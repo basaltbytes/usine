@@ -16,13 +16,13 @@ import {
   CheckoutRequest,
   Executor,
   ExecutorError,
-  githubBotLogin,
+  writerLoginFor,
   type MachineHold,
   type WorkerMachines,
 } from "@usine/executor";
 import { CredentialHolders } from "@usine/engine/engine";
 import { StepExecutor, type WorkerLease } from "@usine/engine/step-executor";
-import { GitHubApp, type GitHubAppError, isRefusal } from "@usine/github/github-app";
+import { GitHubIdentity, type GitHubError, isRefusal } from "@usine/github/identity";
 import {
   type Brand,
   Array as EffectArray,
@@ -219,9 +219,9 @@ const validateWorkers = (
 
 const brainLabel = ({ harness, model, effort }: BrainSpec) => `${harness}/${model}/${effort}`;
 
-/** Returns the Attempt's failure for an unreadable bot account. A refusal isn't retried. */
-const botAccountFailure = (error: GitHubAppError) => {
-  const message = `Can't read the GitHub App's bot account, which authors the attempt's commits: ${error.message}`;
+/** Returns the Attempt's failure for an unreadable writer account. A refusal isn't retried. */
+const writerAccountFailure = (error: GitHubError) => {
+  const message = `Can't read the GitHub account that authors the attempt's commits: ${error.message}`;
   return isRefusal(error)
     ? AgentFailure.make({ message })
     : InfraFailure.make({ message, cause: error });
@@ -297,7 +297,7 @@ export const stepExecutorLayer = (
 ): Layer.Layer<
   StepExecutor | WorkerStatus,
   ExecutorError | UnsupportedWorkerError,
-  CurrentInstance | Executor | GitHubApp | ExpressionEngine
+  CurrentInstance | Executor | GitHubIdentity | ExpressionEngine
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -305,7 +305,7 @@ export const stepExecutorLayer = (
       const instances = yield* CurrentInstance;
       const expressions = yield* ExpressionEngine;
       const positionOf = positionFor(instances, expressions);
-      const app = yield* GitHubApp;
+      const identity = yield* GitHubIdentity;
       const workers = yield* validateWorkers(executor.kind, config.workers);
       const bus = yield* ChangeBus;
       const changedWorker = (worker: WorkerName) =>
@@ -922,28 +922,35 @@ export const stepExecutorLayer = (
         }
       });
 
-      // Every Worker kind commits as the App's bot account; only exe.dev writes to GitHub through
-      // another bot.
-      const writerFor = Effect.fn("WorkerScheduler.writer")(
-        function* (attemptId: AttemptId) {
-          yield* Effect.annotateCurrentSpan({ attemptId });
-          const commitAuthor = yield* app.botAccount;
-          const botLogin = githubBotLogin(executor.kind, commitAuthor.login);
-          return { commitAuthor, botLogin };
-        },
-        (effect, attemptId) =>
-          effect.pipe(
-            Effect.tapError((error) =>
-              Effect.logWarning(
-                isRefusal(error)
-                  ? "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
-                  : "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
-                { attemptId, errorTag: error._tag, message: error.message },
-              ),
+      /**
+       * Returns the account that authors every Attempt's commits: the App's bot account, or the
+       * operator's account with a personal identity.
+       */
+      const commitAuthorFor = (attemptId: AttemptId) =>
+        identity.writer.pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning(
+              isRefusal(error)
+                ? "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
+                : "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
+              {
+                attemptId,
+                errorTag: error._tag,
+                message: error.message,
+              },
             ),
-            Effect.mapError(botAccountFailure),
           ),
-      );
+          Effect.mapBoth({ onFailure: writerAccountFailure, onSuccess: ({ account }) => account }),
+        );
+
+      // Every Worker kind commits as the identity's writer account; only exe.dev writes to GitHub
+      // through another bot.
+      const writerFor = Effect.fn("WorkerScheduler.writer")(function* (attemptId: AttemptId) {
+        yield* Effect.annotateCurrentSpan({ attemptId });
+        const commitAuthor = yield* commitAuthorFor(attemptId);
+        const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
+        return { commitAuthor, writerLogin };
+      });
 
       const execute: StepExecutor["Service"]["execute"] = Effect.fn("WorkerScheduler.execute")(
         function* (execution, io) {
@@ -956,7 +963,7 @@ export const stepExecutorLayer = (
             reattach: execution.reattach,
           });
           const { settings } = (yield* instances.get).config;
-          const { commitAuthor, botLogin } = yield* writerFor(execution.attempt.id);
+          const { commitAuthor, writerLogin } = yield* writerFor(execution.attempt.id);
           yield* machineForAttempt(execution);
           const prepared = yield* executor
             .prepare(
@@ -978,7 +985,7 @@ export const stepExecutorLayer = (
                 salvageRef: salvageRefFor(execution.run.id, execution.attempt.number),
                 resume: execution.resume,
                 reattach: execution.reattach,
-                botLogin: Option.some(botLogin),
+                writerLogin: Option.some(writerLogin),
                 requiresCi: execution.requiresCi,
                 commitAuthor,
               }),
@@ -1080,7 +1087,7 @@ export const stepExecutorLayer = (
         intervene: executor.intervene,
         recover: (attempt, record) =>
           executor
-            .recover(attempt, record, app.botAccount.pipe(Effect.mapError(botAccountFailure)))
+            .recover(attempt, record, commitAuthorFor(attempt.attemptId))
             .pipe(
               Effect.catchIf(Schema.is(ExecutorError), (error) =>
                 error.pipe(asAttemptFailure, Effect.fail),

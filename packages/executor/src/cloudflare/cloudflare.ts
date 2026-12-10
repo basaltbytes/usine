@@ -15,7 +15,7 @@ import { AttemptId } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import type { LoopPermissions } from "@usine/core/loop";
 import { type RepositoryName, safeSegment } from "@usine/core/repository";
-import type { BotAccount, GatewayCredentialKind, WorkerName } from "@usine/core/worker";
+import type { WriterAccount, GatewayCredentialKind, WorkerName } from "@usine/core/worker";
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import {
   Array as Arr,
@@ -458,6 +458,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         repository,
         attemptId,
         permissions,
+        { name: worker.address.name, kind: "cloudflare" },
         ({ value }) => publish(value),
       );
       return { refresh: credential.refresh(), scrub: credential.scrub };
@@ -472,7 +473,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         worker: CloudflareWorker,
         name: SandboxName,
         access: Option.Option<SandboxAccess>,
-        author: Option.Option<BotAccount>,
+        author: Option.Option<WriterAccount>,
       ) =>
       (args: ReadonlyArray<string>) =>
         Option.match(access, { onNone: () => Effect.void, onSome: ({ refresh }) => refresh }).pipe(
@@ -686,6 +687,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
           operation,
         );
         const granted: CheckoutAccess = {
+          scrub: access.scrub,
           inCheckout: (command, program, args, limit) =>
             access.refresh.pipe(
               Effect.andThen(

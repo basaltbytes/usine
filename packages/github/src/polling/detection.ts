@@ -22,7 +22,7 @@ export class BaseRefHead extends Schema.Class<
   entityTag: Schema.OptionFromNullOr(EntityTag),
 }) {}
 
-/** A REST cursor used only for efficiency; losing it is safe because event deduplication is permanent (ADR 0007). */
+/** A REST cursor used only for efficiency; losing it is safe because event deduplication is permanent. */
 export class PollCursor extends Schema.Class<
   PollCursor,
   Brand.Brand<"@usine/github/polling/detection/PollCursor">

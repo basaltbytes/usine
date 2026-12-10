@@ -264,6 +264,15 @@ h1#_top {
   color: var(--sl-color-gray-2);
 }
 
+.sl-markdown-content .expressive-code .frame.has-title:not(.is-terminal) .header::before {
+  border: 0;
+}
+
+.sl-markdown-content .expressive-code .frame.has-title:not(.is-terminal) .title {
+  font-family: var(--sl-font-mono);
+  font-size: 0.78rem;
+}
+
 .sl-markdown-content .expressive-code pre {
   overflow-x: auto;
   border: 0;
@@ -358,15 +367,6 @@ h1#_top {
 
 .pagination-links .link-title {
   overflow-wrap: anywhere;
-}
-
-/* Splash landing page container */
-[data-has-hero] .content-panel {
-  border-top: 0;
-}
-
-[data-has-hero] .sl-container {
-  max-width: 72rem;
 }
 
 .usine-footer-meta {

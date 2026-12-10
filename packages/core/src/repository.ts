@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { nonBlankString } from "./checks.ts";
 
 /** A GitHub `owner/name` in the casing from config; compare with `canonicalRepositoryName`. */
 export const RepositoryName = Schema.String.check(
@@ -50,3 +51,18 @@ export const splitRepositoryName = (repository: RepositoryName) => {
 /** Returns the comparison key for a repository name; GitHub names are case-insensitive. */
 export const canonicalRepositoryName = (repository: RepositoryName): string =>
   repository.toLowerCase();
+
+/** Returns a filter that rejects two names GitHub treats as the same repository. */
+export const uniqueRepositoryNames = <A>(nameOf: (value: A) => RepositoryName) =>
+  Schema.makeFilter<ReadonlyArray<A>>(
+    (values) =>
+      new Set(values.map((value) => canonicalRepositoryName(nameOf(value)))).size === values.length,
+    { message: "Expected unique repository names, ignoring case" },
+  );
+
+/** A repository tag that loop selectors match. */
+export const RegistryTag = nonBlankString("Expected a non-blank registry tag").pipe(
+  Schema.brand("RegistryTag"),
+);
+
+export type RegistryTag = typeof RegistryTag.Type;

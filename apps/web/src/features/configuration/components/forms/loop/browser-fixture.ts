@@ -6,7 +6,7 @@ export const loopEditorResponses = async (
   configuration: string,
   resumeRejections: readonly { readonly status: number; readonly body: string }[] = [],
 ) => {
-  const { ConfigurationView } = await import("@usine/orchestrator/operator");
+  const { ConfigurationView } = await import("@usine/api/configuration");
   const current = Schema.decodeUnknownSync(ConfigurationView)(JSON.parse(configuration));
   let saved = false;
   let paused = true;

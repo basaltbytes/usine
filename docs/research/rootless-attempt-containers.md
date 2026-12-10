@@ -15,7 +15,7 @@ Prefer rootless Podman with `--userns=keep-id` for the SSH worker migration. It 
 
 [`infra/hetzner/cloud-init.yaml`](../../infra/hetzner/cloud-init.yaml) installs `docker.io` and `docker-cli`, then adds `usine` to the `docker` group. The [gateway overlay](../../infra/hetzner/gateway/worker-cloud-init.yaml) configures a system Docker daemon proxy, disables Docker's firewall rules, and exposes gh's HTTP relay at `/run/usine-gateway/http.sock`. The [image](../../infra/worker-image/Dockerfile) runs as `usine`, UID 1000 by default; its home and init script assume `/home/usine`.
 
-[ADR 0011](../adr/0011-github-app-identity-scoped-worker-tokens.md) defines mount and credential isolation. [ADR 0027](../adr/0027-gateway-credential-proxy.md) accepted a root-equivalent SSH user under Docker and relies on host-network traffic passing through nftables' output chain. [ADR 0029](../adr/0029-worker-kinds-and-adapter-set.md) distinguishes persistent SSH workers from machines created per attempt. A rootless implementation must amend the Docker-specific rules; this note proposes that change without replacing those decisions.
+ADR 0011 defines mount and credential isolation. ADR 0027 accepted a root-equivalent SSH user under Docker and relies on host-network traffic passing through nftables' output chain. ADR 0029 distinguishes persistent SSH workers from machines created per attempt. A rootless implementation must amend the Docker-specific rules; this note proposes that change without replacing those decisions.
 
 ## Compatibility
 

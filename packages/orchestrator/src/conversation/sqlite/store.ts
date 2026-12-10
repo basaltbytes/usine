@@ -17,14 +17,11 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import {
   ConversationNotFound,
-  ConversationRecord,
   ConversationStore,
   ConversationStoreError,
-  ConversationSummary,
-  Posted,
-  ReadMarker,
   TurnConflict,
 } from "../store.ts";
+import { ConversationRecord, ConversationSummary, Posted, ReadMarker } from "../model.ts";
 
 const json = <S extends Schema.Top>(schema: S) =>
   schema.pipe(Schema.toCodecJson, Schema.fromJsonString);

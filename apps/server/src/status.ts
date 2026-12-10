@@ -1,6 +1,7 @@
 import type { InstanceDirectory } from "@usine/core/instance";
-import { DateTime, Duration, Effect, Option, Schema } from "effect";
-import { SERVER_HOST, packageVersion } from "./cli.ts";
+import { accessProblemCopy } from "@usine/github/diagnosis";
+import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+import { type Port, SERVER_HOST, packageVersion } from "./cli.ts";
 import {
   SERVER_PACKAGE,
   compareVersions,
@@ -10,7 +11,14 @@ import {
   serverPin,
 } from "./instance/manifest.ts";
 import type { InstanceRecord } from "./instance/record.ts";
-import { type ListedRun, listRuns } from "./instance/operator-api.ts";
+import {
+  type ListedGitHubAccess,
+  type ListedGitHubIdentity,
+  type ListedRun,
+  listRuns,
+  readGitHubAccess,
+  readGitHubIdentity,
+} from "./instance/operator-api.ts";
 import { type InstanceState, probeInstance } from "./instance/state.ts";
 import { supervisingService } from "./instance/service.ts";
 import { LaunchdService } from "./instance/launchd.ts";
@@ -32,6 +40,12 @@ const ago = (since: DateTime.Utc, now: DateTime.Utc): string => {
 
 const field = (label: string, value: string) => `  ${label.padEnd(10)}${value}`;
 
+/** A line under the previous field, aligned with its value. */
+const continued = (value: string) => field("", value);
+
+/** Returns `count` and `noun`, with an `s` unless `count` is 1, such as `2 problems`. */
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
 /** Summarizes the open Runs by state, such as `2 running, 1 queued`. */
 const openRuns = (runs: ReadonlyArray<ListedRun>): string => {
   const counts = OPEN_STATES.map(
@@ -41,6 +55,71 @@ const openRuns = (runs: ReadonlyArray<ListedRun>): string => {
     ? "none open"
     : counts.map(([state, count]) => `${count} ${state.toLowerCase()}`).join(", ");
 };
+
+/** Describes how the instance acts on GitHub, such as `octocat, personal identity, token from gh`. */
+const gitHubLine = (identity: ListedGitHubIdentity): string =>
+  identity.kind === "app"
+    ? `${identity.login}, GitHub App`
+    : `${identity.login}, personal identity, token from ${identity.source === "gh" ? "gh" : "USINE_GITHUB_TOKEN"}`;
+
+/**
+ * Describes the latest GitHub access check, such as `access ok, checked 3m ago`, then each
+ * problem's title and detail on one line and its link on the next.
+ */
+const accessLines = (access: ListedGitHubAccess, now: DateTime.Utc): ReadonlyArray<string> =>
+  Option.match(access.checkedAt, {
+    onNone: () => ["access not checked yet"],
+    onSome: (checkedAt) => {
+      const count = access.problems.length + access.undecoded;
+      const checked = `checked ${ago(checkedAt, now)}`;
+      if (count === 0) return [`access ok, ${checked}`];
+      return [
+        `${plural(count, "access problem")}, ${checked}`,
+        ...access.problems.flatMap((problem) => {
+          const { title, detail, link } = accessProblemCopy(problem);
+          return [
+            `${title}. ${detail}`,
+            ...Option.toArray(Option.map(link, ({ label, url }) => `${label}: ${url}`)),
+          ];
+        }),
+        ...(access.undecoded === 0
+          ? []
+          : [
+              `${plural(access.undecoded, "problem")} that this usine version can't describe; see Needs attention in the web UI.`,
+            ]),
+      ];
+    },
+  });
+
+/**
+ * Returns the `github` field: the identity, and under it the latest access check, which only a
+ * GitHub App has. When neither can be read, as in setup mode, only the identity's reason shows.
+ */
+const gitHubLines = Effect.fn("Cli.statusGitHub")(function* (
+  port: Port,
+  directory: InstanceDirectory,
+  now: DateTime.Utc,
+) {
+  const identity = yield* readGitHubIdentity(port, directory).pipe(
+    Effect.map((found): Result.Result<ListedGitHubIdentity, string> => Result.succeed(found)),
+    Effect.catchTag("OperatorApiError", (error) => Effect.succeed(Result.fail(error.reason))),
+  );
+  if (Result.isSuccess(identity) && identity.success.kind === "personal")
+    return [field("github", gitHubLine(identity.success))];
+  const access = yield* readGitHubAccess(port, directory).pipe(
+    Effect.map((checked): Result.Result<ListedGitHubAccess, string> => Result.succeed(checked)),
+    Effect.catchTag("OperatorApiError", (error) => Effect.succeed(Result.fail(error.reason))),
+  );
+  const identityLine = Result.match(identity, {
+    onSuccess: gitHubLine,
+    onFailure: (reason) => `unavailable: ${reason}`,
+  });
+  const accessStatus = Result.match(access, {
+    onSuccess: (checked) => accessLines(checked, now),
+    onFailure: (reason) => (Result.isSuccess(identity) ? [`access unavailable: ${reason}`] : []),
+  });
+  return [field("github", identityLine), ...accessStatus.map(continued)];
+});
 
 /**
  * Reports a verified supervising service, or `None` for an unsupervised process.
@@ -102,6 +181,7 @@ const runningLines = Effect.fn("Cli.statusRunning")(function* (
     Effect.map(openRuns),
     Effect.catchTag("OperatorApiError", (error) => Effect.succeed(`unavailable: ${error.reason}`)),
   );
+  const github = yield* gitHubLines(record.launch.port, directory, now);
   const instancePath = yield* realPathOrSelf(directory);
   const scriptPath = yield* realPathOrSelf(record.launch.script);
   const installed = installedInInstance(instancePath, scriptPath);
@@ -117,6 +197,7 @@ const runningLines = Effect.fn("Cli.statusRunning")(function* (
       "engine",
       `${SERVER_PACKAGE} ${record.version}, ${installed ? "installed in the instance" : `from ${record.launch.script}`}`,
     ),
+    ...github,
     field("started", `${DateTime.formatIso(record.startedAt)} (${ago(record.startedAt, now)})`),
     ...Option.toArray(serviceStatus),
     field("runs", runs),
@@ -173,8 +254,8 @@ const reportOf = Effect.fn("Cli.statusReport")(function* (
 });
 
 /**
- * Reads whether `usine up` runs in the instance folder, with one request to its operator API and,
- * for an engine installed from a pin, one `npm view`.
+ * Reads whether `usine up` runs in the instance folder, with up to three requests to its operator
+ * API and, for an engine installed from a pin, one `npm view`.
  */
 export const status = Effect.fn("Cli.status")(function* (directory: InstanceDirectory) {
   const instanceProbe = yield* probeInstance(directory);

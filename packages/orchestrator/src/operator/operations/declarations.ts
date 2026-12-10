@@ -1,13 +1,13 @@
+import { type AttentionKey } from "@usine/core/attention";
 import { type AccessScope, InstanceScope } from "@usine/core/access";
 import type { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import type { LoopName } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
-import type { AttentionKey } from "@usine/engine/attention";
 import { Effect } from "effect";
-import type { BoardMove } from "../board.ts";
-import type { PullRequestMerge } from "../merge/merge.ts";
+import type { BoardMove } from "@usine/api/board";
+import type { PullRequestMerge } from "@usine/api/task";
 
 /**
  * The input that decides the target of each write operation: the operations of the operator group
@@ -43,6 +43,8 @@ export interface WriteInputs {
   readonly requestUpgrade: void;
   readonly workers: void;
   readonly configurationRepositories: void;
+  readonly checkGitHubAccess: void;
+  readonly githubAccess: void;
 }
 
 export type WriteOperation = keyof WriteInputs;
@@ -107,6 +109,8 @@ export interface WriteLookups {
   readonly requestUpgrade: never;
   readonly workers: never;
   readonly configurationRepositories: never;
+  readonly checkGitHubAccess: never;
+  readonly githubAccess: never;
 }
 
 /** A write operation's target as the Operator found it. */
@@ -244,6 +248,8 @@ export const writeDeclarations: WriteDeclarations = {
   requestUpgrade: { ...instance, grantable: false },
   workers: { ...instance, grantable: false },
   configurationRepositories: { ...instance, grantable: false },
+  checkGitHubAccess: { ...instance, grantable: false },
+  githubAccess: { ...instance, grantable: false },
 };
 
 /** Whether `name` is a write operation. */

@@ -43,7 +43,7 @@ export class SessionSpec extends Schema.Class<
   cwd: WorkingDirectory,
   /**
    * The complete environment of the harness process and its commands, with nothing inherited from
-   * the launching process (ADR 0011).
+   * the launching process.
    */
   environment: Schema.Record(Schema.String, Schema.String),
   /**

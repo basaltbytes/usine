@@ -4,7 +4,7 @@ import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { overviewQuery } from "~/lib/overview";
-import { LaneName, type SettledItemState } from "@usine/config/board";
+import { LaneName, type SettledItemState } from "@usine/core/project";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
@@ -18,7 +18,7 @@ import {
   ToolStarted,
   UsdAmount,
 } from "@usine/core/agent/session";
-import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
+import { AttemptId, AttemptNumber, AttemptTask, TranscriptSequence } from "@usine/core/attempt";
 import { SessionEvent, WorkerUnresponsive } from "@usine/core/attempt/channel";
 import {
   SalvagePartlyPushed,
@@ -34,7 +34,7 @@ import {
   StartedByInfraRetry,
   StartedByRetry,
 } from "@usine/core/attempt/start";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, ItemNumber, GitHubItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -42,15 +42,10 @@ import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { WorkerName } from "@usine/core/worker";
-import { TranscriptSequence } from "@usine/engine/transcript";
+import { boardRunSummary } from "@usine/orchestrator/operator";
 import {
-  boardRunSummary,
   AgentFailureView,
   ApprovalView,
-  BoardItemLink,
-  BoardLaneId,
-  BoardTaskView,
-  BoardView,
   AttemptView,
   CanceledAttemptView,
   FailedAttemptView,
@@ -61,14 +56,18 @@ import {
   RunView,
   SessionUsageView,
   SucceededAttemptView,
-  ProjectView,
-  ReadOnlyBoardLaneView,
-  ReadyOverview,
-  TranscriptEventView,
   UsageCostView,
   LocalWorkerAccess,
-} from "@usine/orchestrator/operator";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
+} from "@usine/api/run";
+import {
+  BoardItemLink,
+  BoardLaneId,
+  BoardTaskView,
+  BoardView,
+  ReadOnlyBoardLaneView,
+} from "@usine/api/board";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
+import { TranscriptEventView } from "@usine/api/transcript";
 import { DateTime, Option, Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";

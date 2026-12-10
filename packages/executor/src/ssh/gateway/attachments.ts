@@ -72,8 +72,8 @@ const configDirectories = (catalog: HarnessCatalog, machine: SshMachine, attempt
 });
 
 /**
- * Grants each Attempt repository access through the Gateway without a token on the machine
- * (ADR 0027). Attaches the token, renews it before expiry, re-stores it every two minutes, and
+ * Grants each Attempt repository access through the Gateway without a token on the machine.
+ * Attaches the token, renews it before expiry, re-stores it every two minutes, and
  * detaches it when the scope closes. Creates the home of each harness whose Gateway wiring needs
  * one through `holdAttemptHome`. On first use of a Worker, detaches attachments left by an
  * earlier process.
@@ -329,6 +329,7 @@ export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFo
       repository,
       attemptId,
       permissions,
+      { name: worker, kind: "ssh" },
       publish,
     );
     const callerToken = credential.published;

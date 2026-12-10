@@ -1,7 +1,7 @@
 import { useProjectLinks } from "~/hooks/use-project-links";
 import type { ProjectId } from "@usine/core/project";
 import { Link } from "@tanstack/react-router";
-import type { BoardTaskView } from "@usine/orchestrator/operator";
+import type { BoardTaskView } from "@usine/api/board";
 
 import { taskNumber } from "~/lib/tasks/model";
 import { TextTooltip } from "~/components/text-tooltip";

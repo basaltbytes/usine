@@ -25,7 +25,7 @@ import { SettingsPage } from "~/features/configuration/settings.page";
 import { SettingsFields } from "~/features/configuration/components/forms/settings";
 import { WorkersList } from "~/features/configuration/components/workers/list";
 import { WorkerDetail } from "~/features/configuration/components/workers/detail";
-import { ConfigurationView, SettingsView } from "@usine/orchestrator/operator";
+import { ConfigurationView, SettingsView } from "@usine/api/configuration";
 import { Schema } from "effect";
 import {
   configurationFixture,

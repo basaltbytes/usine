@@ -1,6 +1,6 @@
 # Persistence adapters
 
-This inventory lists the persistence boundaries, their current adapters, and the SQLite constructs that a Postgres adapter must replace. #1220 tracks the Postgres adapters. [ADR 0010](adr/0010-runtime-state-in-sqlite-or-postgres-behind-domain-ports.md) records the dual-adapter decision.
+This inventory lists the persistence boundaries, their current adapters, and the SQLite constructs that a Postgres adapter must replace. #1220 tracks the Postgres adapters.
 
 ## Runtime and configuration
 

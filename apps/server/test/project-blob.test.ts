@@ -10,9 +10,10 @@ import {
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { BLOB_BYTES, GitHubBlobs } from "@usine/github/blobs";
-import { GitHubApp, InstallationToken, InstallationWide } from "@usine/github/github-app";
-import { ConfigurationView, Operator, SettingsView } from "@usine/orchestrator/operator";
-import { Clock, DateTime, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
+import { GitHubIdentity } from "@usine/github/identity";
+import { Operator } from "@usine/orchestrator/operator";
+import { ConfigurationView, SettingsView } from "@usine/api/configuration";
+import { Clock, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse, HttpRouter } from "effect/http";
 import { apiRoutes } from "../src/http.ts";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
@@ -59,14 +60,9 @@ const fixture = Effect.fn(function* (
   const requests: Array<{ readonly url: string; readonly accept: string | undefined }> = [];
   const github = GitHubBlobs.layer({ directory }).pipe(
     Layer.provide(
-      Layer.mock(GitHubApp)({
-        installationToken: Effect.succeed(
-          InstallationToken.make({
-            value: Redacted.make("blobs-token"),
-            expiresAt: DateTime.makeUnsafe("2026-12-31T00:00:00Z"),
-            scope: InstallationWide.make(),
-          }),
-        ),
+      Layer.mock(GitHubIdentity)({
+        kind: "app",
+        token: Effect.succeed({ value: Redacted.make("blobs-token") }),
       }),
     ),
     Layer.provide(

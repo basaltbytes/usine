@@ -25,6 +25,7 @@ import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubApp } from "@usine/github/github-app";
+import { appIdentityKind, withAppIdentity } from "../support/github-app.ts";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
 import { IssuePayload, GitHubPolling } from "@usine/github/polling";
 import { localSecretsLayer } from "@usine/github/local-secrets";
@@ -142,17 +143,18 @@ const runtimeLayer = (directory: InstanceDirectory, app: GitHubApp["Service"]) =
     Layer.provide(LoopLabelWriter.none),
   );
   const polling = GitHubPolling.layer.pipe(
-    Layer.provide(Layer.succeed(GitHubApp, app)),
+    Layer.provide(withAppIdentity(Layer.succeed(GitHubApp, app))),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const labelWriter = GitHubLabelWriter.layer.pipe(
-    Layer.provide(Layer.succeed(GitHubApp, app)),
+    Layer.provide(withAppIdentity(Layer.succeed(GitHubApp, app))),
     Layer.provide(FetchHttpClient.layer),
   );
   const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
   const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
   const dependencies = Layer.mergeAll(
+    appIdentityKind,
     engine,
     labelReconciler,
     MarcbachmannCelLayer,

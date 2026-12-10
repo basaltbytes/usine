@@ -21,12 +21,12 @@ const copiedCode = (node) => {
   return code;
 };
 
-test("each bootstrap tab shows the developer agent of its own route", () => {
+test("each developer agent tab shows its own route harness and model, defaulting to Claude Code", () => {
   const groups = [];
   visit(tree, "element", (node) => {
     if (
       node.tagName === "starlight-tabs" &&
-      copiedCode(node).some((code) => code.includes("cat > agents/developer.md"))
+      copiedCode(node).some((code) => code.includes("harness: claude"))
     ) {
       groups.push(node);
     }
@@ -43,17 +43,30 @@ test("each bootstrap tab shows the developer agent of its own route", () => {
     labels,
     quickstartRoutes.map(({ label }) => label),
   );
+  assert.equal(labels[0], "Claude Code");
   assert.equal(panels.length, quickstartRoutes.length);
   quickstartRoutes.forEach((route, index) => {
     const code = copiedCode(panels[index]);
     assert.equal(code.length, 1, route.label);
-    const agent = code[0].match(/^cat > agents\/developer\.md <<'AGENT'\n([\s\S]*?)\nAGENT$/mu);
-    assert.ok(agent, route.label);
-    assert.match(agent[1], new RegExp(`^harness: ${route.harness}$`, "mu"), route.label);
+    assert.match(code[0], new RegExp(`^harness: ${route.harness}$`, "mu"), route.label);
     assert.match(
-      agent[1],
+      code[0],
       new RegExp(`^model: ${route.model.replaceAll(/[./]/gu, "\\$&")}$`, "mu"),
       route.label,
     );
   });
+});
+
+test("quickstart renders standalone copyable usine.yaml and implement-issue.md blocks", () => {
+  const blocks = copiedCode(tree);
+  assert.ok(
+    blocks.some((code) => code.includes("web_pages: essential")),
+    "expected usine.yaml block",
+  );
+  assert.ok(
+    blocks.some(
+      (code) => code.includes("label: ready-for-agent") && code.includes("approval: required"),
+    ),
+    "expected implement-issue.md block",
+  );
 });

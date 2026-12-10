@@ -1,94 +1,106 @@
-import { Effect, Schema } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { authFailure, type AuthError } from "../auth/model.ts";
-import type { Setup } from "./control.ts";
-import { SetupApi } from "./api.ts";
-import { ManifestRequest, RestoreRequest } from "./model.ts";
+import { Effect, Option } from "effect";
+import { HttpServerResponse } from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
+import { setCookies, startSession } from "../auth/cookies.ts";
+import { authFailure } from "../auth/model.ts";
+import { RequestCredentialKind, RequestMember } from "../auth/request.ts";
+import { AccountApi } from "@usine/api";
+import { Setup } from "./control.ts";
 
 const COOKIE = "usine_app_state";
-const json = HttpServerResponse.jsonUnsafe;
-const body = <A, I>(schema: Schema.Codec<A, I>) =>
-  HttpServerRequest.schemaBodyJson(schema, { onExcessProperty: "error" }).pipe(
-    Effect.mapError(() => authFailure("Invalid setup request.", 400)),
+
+/** The message of a GitHub App creation callback that doesn't match the browser's state. */
+export const UNVERIFIED_APP_CREATION =
+  "App creation could not be verified. Open setup and try again.";
+
+/**
+ * Returns the answer to a GitHub App creation callback: a redirect to `/setup`, with `error` when
+ * the creation was refused. Expires the state cookie either way.
+ */
+export const appCreationRedirect = (error: Option.Option<string>) =>
+  HttpServerResponse.redirect(
+    Option.match(error, {
+      onNone: () => "/setup",
+      onSome: (message) => `/setup?error=${encodeURIComponent(message)}`,
+    }),
+  ).pipe(
+    HttpServerResponse.expireCookieUnsafe(COOKIE, { path: "/api/setup" }),
+    HttpServerResponse.setHeaders({
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "x-frame-options": "DENY",
+    }),
   );
 
-export const setupRoutes = (setup: Setup["Service"], origin: string) => ({
-  protected: HttpRouter.addAll([
-    HttpRouter.route(
-      SetupApi.endpoints.runtime.method,
-      SetupApi.endpoints.runtime.path,
-      json({ ready: setup.running }),
-    ),
-    HttpRouter.route(
-      SetupApi.endpoints.activate.method,
-      SetupApi.endpoints.activate.path,
-      Effect.as(setup.activate, json({ ok: true })),
-    ),
-    HttpRouter.route(
-      SetupApi.endpoints.status.method,
-      SetupApi.endpoints.status.path,
-      Effect.map(setup.status, json),
-    ),
-    HttpRouter.route(
-      SetupApi.endpoints.manifest.method,
-      SetupApi.endpoints.manifest.path,
-      Effect.gen(function* () {
-        const manifestRequest = yield* body(ManifestRequest);
-        const result = yield* setup.begin(manifestRequest);
-        return json({ action: result.action, manifest: result.manifest }).pipe(
-          HttpServerResponse.setCookieUnsafe(COOKIE, result.state, {
-            httpOnly: true,
-            secure: new URL(origin).protocol === "https:",
-            sameSite: "lax",
-            path: "/api/setup",
-            maxAge: "10 minutes",
-          }),
-        );
-      }),
-    ),
-    HttpRouter.route(
-      SetupApi.endpoints.restore.method,
-      SetupApi.endpoints.restore.path,
-      Effect.gen(function* () {
-        const { credentials } = yield* body(RestoreRequest);
-        yield* setup.restore(credentials);
-        return json({ ok: true });
-      }),
-    ),
-  ] satisfies ReadonlyArray<HttpRouter.Route<AuthError>>),
-  callback: HttpRouter.add(
-    SetupApi.endpoints.callback.method,
-    SetupApi.endpoints.callback.path,
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      const params = new URL(request.url, origin).searchParams;
-      const state = params.get("state");
-      const code = params.get("code");
-      if (state === null || code === null || request.cookies[COOKIE] !== state)
-        return yield* authFailure(
-          "App creation could not be verified. Open setup and try again.",
-          400,
-        );
-      yield* setup.exchange(state, code);
-      return HttpServerResponse.redirect("/setup");
-    }).pipe(
-      Effect.catchTag("AuthError", (error) =>
-        Effect.logWarning("GitHub App setup callback failed", { status: error.status }).pipe(
-          Effect.as(
-            HttpServerResponse.redirect(`/setup?error=${encodeURIComponent(error.message)}`),
+const setupService = Effect.flatMap(Effect.serviceOption(Setup), (setup) =>
+  Effect.fromOption(setup, () => authFailure("Setup is unavailable. Restart usine.", 503)),
+);
+
+/**
+ * Returns the handlers of the setup group. Each answers HTTP 503 while the server has no `Setup`
+ * service.
+ */
+export const setupHandlers = (origin: string) =>
+  HttpApiBuilder.group(AccountApi, "setup", (routes) =>
+    routes
+      .handle("runtime", () => Effect.map(setupService, (setup) => ({ ready: setup.running })))
+      .handle("activate", () =>
+        Effect.flatMap(setupService, (setup) => Effect.as(setup.activate, { ok: true as const })),
+      )
+      .handle("replaceApp", () =>
+        Effect.flatMap(setupService, (setup) => Effect.as(setup.replaceApp, { ok: true as const })),
+      )
+      .handle("status", () => Effect.flatMap(setupService, (setup) => setup.status))
+      .handle("identity", ({ payload, request }) =>
+        Effect.gen(function* () {
+          const setup = yield* setupService;
+          const credential = yield* RequestCredentialKind;
+          const member = yield* RequestMember;
+          const { outcome, session } = yield* setup.chooseIdentity(payload.identity, {
+            credential,
+            member: Option.map(member, ({ id }) => id),
+            bearer: request.headers.authorization?.startsWith("Bearer ") === true,
+          });
+          if (Option.isSome(session)) yield* startSession(session.value, origin);
+          return outcome;
+        }),
+      )
+      .handle("manifest", ({ payload }) =>
+        Effect.gen(function* () {
+          const setup = yield* setupService;
+          const result = yield* setup.begin(payload);
+          yield* setCookies(
+            HttpServerResponse.setCookieUnsafe(COOKIE, result.state, {
+              httpOnly: true,
+              secure: new URL(origin).protocol === "https:",
+              sameSite: "lax",
+              path: "/api/setup",
+              maxAge: "10 minutes",
+            }),
+          );
+          return { action: result.action, manifest: result.manifest };
+        }),
+      )
+      .handle("restore", ({ payload }) =>
+        Effect.gen(function* () {
+          const setup = yield* setupService;
+          yield* setup.restore(payload.credentials);
+          return { ok: true as const };
+        }),
+      )
+      .handleRaw("callback", ({ query, request }) =>
+        Effect.gen(function* () {
+          const setup = yield* setupService;
+          if (request.cookies[COOKIE] !== query.state)
+            return yield* authFailure(UNVERIFIED_APP_CREATION, 400);
+          yield* setup.exchange(query.state, query.code);
+          return appCreationRedirect(Option.none());
+        }).pipe(
+          Effect.catchTag("AuthError", (error) =>
+            Effect.logWarning("GitHub App setup callback failed", { status: error.status }).pipe(
+              Effect.as(appCreationRedirect(Option.some(error.message))),
+            ),
           ),
         ),
       ),
-      Effect.map((response) =>
-        response.pipe(
-          HttpServerResponse.expireCookieUnsafe(COOKIE, { path: "/api/setup" }),
-          HttpServerResponse.setHeaders({
-            "cache-control": "no-store",
-            "referrer-policy": "no-referrer",
-            "x-frame-options": "DENY",
-          }),
-        ),
-      ),
-    ),
-  ),
-});
+  );

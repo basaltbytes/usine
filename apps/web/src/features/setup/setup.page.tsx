@@ -1,33 +1,23 @@
 import { ProviderConnections } from "~/components/providers/connections";
 import { CheckCircleIcon } from "@phosphor-icons/react";
+import type { AccessProblem } from "@usine/api/github";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
-import { Textarea } from "~/components/ui/textarea";
-import { Label } from "~/components/ui/label";
 import { ErrorAlert } from "~/components/error-alert";
-import { Acknowledged, authRequest } from "~/lib/auth";
 import { rejectionMessage } from "~/lib/api";
+import { AppSetup } from "~/features/setup/components/app-setup";
+import { IdentityChoice } from "~/features/setup/components/identity-choice";
+import { PersonalCard } from "~/features/setup/components/personal-card";
 import { SupervisorSetup } from "~/features/setup/components/supervisor";
-import { prepareManifest, setupQuery, activateInstance } from "./queries";
+import { AccessProblems } from "~/features/setup/components/access-problems";
+import { ReplaceApp } from "~/features/setup/components/replace-app";
+import { setupQuery, activateInstance } from "./queries";
 import {
   steps,
+  accessStep,
+  accessWarnings,
   title as pageTitle,
   openingInstance,
-  appName,
-  organizationLabel,
-  organizationHint,
-  creatingApp,
-  createApp,
-  restoreTitle,
-  restoreHelp,
-  credentialsLabel,
-  saving,
-  restore as restoreLabel,
-  install,
-  checking,
-  recheck,
   signInHelp,
   signIn as signInLabel,
   missingSignIn,
@@ -35,45 +25,35 @@ import {
   continueToInstance,
 } from "./strings";
 
+/** Whether installing the App, or an owner approving its installation, fixes every problem. */
+const installs = (problems: ReadonlyArray<AccessProblem>): boolean =>
+  problems.every(({ _tag }) => _tag === "AppNotInstalled" || _tag === "AppInstallationRequested");
+
 type SetupPageProps = { readonly error?: string | undefined };
 export const SetupPage = ({ error }: SetupPageProps) => {
   const query = useSuspenseQuery(setupQuery());
   const state = query.data;
-  const [name, setName] = useState("usine");
-  const [organization, setOrganization] = useState("");
-  const [credentials, setCredentials] = useState("");
-  const create = useMutation({
-    mutationFn: () => prepareManifest(name, organization),
-    onSuccess: ({ action, manifest }) => {
-      const form = document.createElement("form");
-      form.method = "POST";
-      form.action = action;
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = "manifest";
-      input.value = manifest;
-      form.append(input);
-      document.body.append(form);
-      form.requestSubmit();
-      form.remove();
-    },
-  });
-  const save = useMutation({
-    mutationFn: () =>
-      authRequest("/api/setup/restore", Acknowledged, { method: "POST", body: { credentials } }),
-    onSuccess: async () => {
-      setCredentials("");
-      await query.refetch();
-    },
-  });
   const activate = useMutation({
     mutationFn: async (destination: string) => {
       await activateInstance();
       window.location.assign(destination);
     },
   });
-  const failure = create.error ?? save.error ?? activate.error ?? query.error;
-  const heading = steps[state._tag];
+  const failure = activate.error ?? query.error;
+  const heading =
+    state._tag === "NeedsInstallation" && !installs(state.problems)
+      ? accessStep
+      : steps[state._tag];
+  const check = () => {
+    void query.refetch();
+  };
+  /** Reads setup again after a save, which moves the page to the next step. */
+  const reload = async () => {
+    await query.refetch();
+  };
+  const replaceApp = (problem: AccessProblem) => (
+    <ReplaceApp problem={problem} onReplaced={reload} />
+  );
   return (
     <main data-slot="setup" className="min-h-svh bg-background px-6 py-12 sm:py-20">
       <section className="mx-auto w-full max-w-lg space-y-8" aria-labelledby="setup-title">
@@ -95,89 +75,61 @@ export const SetupPage = ({ error }: SetupPageProps) => {
         </div>
         {error !== undefined && <ErrorAlert message={error} />}
         {failure !== null && <ErrorAlert message={rejectionMessage(failure)} />}
-        {state._tag === "MissingKey" && <ErrorAlert message={state.message} />}
-        {(state._tag === "NoApp" || state._tag === "MissingKey") && (
+        {state._tag === "NoApp" && (
+          <IdentityChoice
+            personal={state.personal}
+            replaced={state.replaced}
+            checking={query.isFetching}
+            onCheck={check}
+            onSaved={reload}
+          >
+            <AppSetup
+              owners={state.owners}
+              repositories={state.repositories}
+              recovering={false}
+              onRestored={reload}
+            />
+          </IdentityChoice>
+        )}
+        {(state._tag === "PersonalReady" || state._tag === "PersonalUnavailable") && (
+          <PersonalCard
+            personal={state}
+            checking={query.isFetching}
+            onCheck={check}
+            onSaved={reload}
+          />
+        )}
+        {state._tag === "MissingKey" && (
           <>
-            <form
-              className="space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                create.mutate();
-              }}
-            >
-              <div className="space-y-2">
-                <Label htmlFor="app-name">{appName}</Label>
-                <Input
-                  id="app-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  required
-                  maxLength={34}
-                  autoComplete="off"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="app-organization">{organizationLabel}</Label>
-                <Input
-                  id="app-organization"
-                  value={organization}
-                  onChange={(event) => setOrganization(event.target.value)}
-                  autoComplete="off"
-                  aria-describedby="organization-hint"
-                />
-                <p id="organization-hint" className="text-sm text-muted-foreground">
-                  {organizationHint}
-                </p>
-              </div>
-              <Button type="submit" disabled={create.isPending || save.isPending}>
-                {create.isPending ? creatingApp : createApp}
-              </Button>
-            </form>
-            <details className="space-y-4 border-t pt-5" open={state._tag === "MissingKey"}>
-              <summary className="cursor-pointer text-md font-medium">{restoreTitle}</summary>
-              <p className="text-sm text-muted-foreground">{restoreHelp}</p>
-              <form
-                className="space-y-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  save.mutate();
-                }}
-              >
-                <Label htmlFor="app-credentials">{credentialsLabel}</Label>
-                <Textarea
-                  id="app-credentials"
-                  value={credentials}
-                  onChange={(event) => setCredentials(event.target.value)}
-                  required
-                  autoComplete="off"
-                  spellCheck={false}
-                  rows={7}
-                />
-                <Button type="submit" disabled={save.isPending || create.isPending}>
-                  {save.isPending ? saving : restoreLabel}
-                </Button>
-              </form>
-            </details>
+            <ErrorAlert message={state.message} />
+            <AppSetup
+              owners={state.owners}
+              repositories={state.repositories}
+              recovering
+              onRestored={reload}
+            />
           </>
         )}
         {state._tag === "NeedsInstallation" && (
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">{state.message}</p>
-            <div className="flex flex-wrap gap-3">
-              <Button nativeButton={false} render={<a href={state.url} />}>
-                {install}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={query.isFetching}
-                onClick={() => {
-                  void query.refetch();
-                }}
-              >
-                {query.isFetching ? checking : recheck}
-              </Button>
-            </div>
-          </div>
+          <AccessProblems
+            problems={state.problems}
+            checking={query.isFetching}
+            onCheck={check}
+            extra={replaceApp}
+          />
+        )}
+        {(state._tag === "Repositories" || state._tag === "Ready") && state.problems.length > 0 && (
+          <section className="space-y-3" aria-labelledby="access-warnings-title">
+            <h2 id="access-warnings-title" className="text-md font-semibold">
+              {accessWarnings}
+            </h2>
+            <AccessProblems
+              problems={state.problems}
+              checking={query.isFetching}
+              onCheck={check}
+              extra={replaceApp}
+            />
+          </section>
         )}
         {state._tag === "Repositories" &&
           (state.signIn ? (

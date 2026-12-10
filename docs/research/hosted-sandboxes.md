@@ -26,9 +26,9 @@ or rented.
   process.
 - An orchestrator whose public IP changes: token authentication, no IP allowlist.
 - Per-Attempt secrets: the one-hour installation token, renewed during the Attempt
-  ([ADR 0011](../adr/0011-github-app-identity-scoped-worker-tokens.md)), and provider API keys,
+ , and provider API keys,
   ideally held outside the sandbox as the gateway holds them
-  ([ADR 0027](../adr/0027-gateway-credential-proxy.md)).
+ .
 - EU residency preferred, and a known cost per Attempt-hour.
 
 ## 1. Hosted providers

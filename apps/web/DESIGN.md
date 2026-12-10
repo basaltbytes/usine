@@ -473,7 +473,7 @@ A right sheet, full width on phones and at most 448px from `sm`. The header (run
 
 Every string on screen, from title to tooltip, states what is true in common app words.
 
-1. **Glossary words are ordinary nouns.** Run, item, loop, worker, agent, attempt, event, task, board, project, and lane are lowercase inside a sentence. Loop, worker, agent, and repository names keep their own spelling. A page title or navigation label that is one plural noun stays capitalized: Loops, Agents, Workers, Repositories, Settings.
+1. **Domain words are ordinary nouns.** Run, item, loop, worker, agent, attempt, event, task, board, project, and lane are lowercase inside a sentence. Loop, worker, agent, and repository names keep their own spelling. A page title or navigation label that is one plural noun stays capitalized: Loops, Agents, Workers, Repositories, Settings.
 2. **Software is not a person.** A run, loop, item, worker, or agent doesn't wait, ask, want, hold, carry, belong, see, act, or own anything, and is never "its", "their", or "theirs". Write the state: `Waiting for approval`, not `Its Run waits for your approval`.
 3. **The fact comes first.** Cut clauses that explain a consequence, such as `so no run opens` or `the loop waits for a retry`. Something for the operator to do is a button, not a sentence.
 4. **Common app words, no factory roleplay, no invented terms.** Overview, Running, Stalled, Needs attention, Recent runs, Last checked. Never Desk, Not moving, Needs you, Running now, Last outcomes, or the factory.

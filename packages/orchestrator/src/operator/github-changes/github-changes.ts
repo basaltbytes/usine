@@ -1,8 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
 import type { AttemptSummary } from "@usine/engine/run-reader";
 import type { Worker } from "@usine/config/factory";
-import { BotLogin } from "@usine/core/worker";
-import { githubBotLogin } from "@usine/executor";
+import { BotLogin, type WriterLogin } from "@usine/core/worker";
+import { writerLoginFor } from "@usine/executor";
 import { LaneName } from "@usine/config/board";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { type Attempt, AttemptId, AttemptWindow, windowHolds, windowOf } from "@usine/core/attempt";
@@ -12,11 +12,8 @@ import { type LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-label
 import type { RunStoreError } from "@usine/engine/engine";
 import { RunReader } from "@usine/engine/run-reader";
 import { TranscriptPageQuery } from "@usine/engine/transcript";
-import {
-  GitHubApp,
-  type GitHubAppError,
-  InvalidGitHubResponseError,
-} from "@usine/github/github-app";
+import { InvalidGitHubResponseError } from "@usine/github/github-app";
+import { GitHubIdentity, type GitHubError } from "@usine/github/identity";
 import {
   GitHubItemHistory,
   type GitHubItemNotFoundError,
@@ -27,7 +24,7 @@ import {
 import type { RepositoryLabel } from "@usine/github/polling";
 import { Clock, Context, DateTime, Effect, Layer, Match, Option, Ref, Schema } from "effect";
 import { GitHubItemKey } from "@usine/core/item";
-import { LabelView } from "../board.ts";
+import { LabelView } from "@usine/api/board";
 import {
   AttemptGitHubChangesView,
   BoardMovedView,
@@ -38,9 +35,9 @@ import {
   LoopLabelsChangedView,
   ReviewedView,
   RunGitHubChangesView,
-} from "./view.ts";
+} from "@usine/api/run";
 
-export type RunGitHubChangesError = RunStoreError | GitHubAppError | GitHubItemNotFoundError;
+export type RunGitHubChangesError = RunStoreError | GitHubError | GitHubItemNotFoundError;
 
 /** The maximum number of ended Attempts whose changes are cached; the oldest are evicted first. */
 const CACHE_CAPACITY = 1_000;
@@ -107,8 +104,8 @@ const madeBy = (change: LabelAdded | LabelRemoved) => (write: RecordedLabelWrite
 };
 
 /**
- * Splits the App's changes into the label changes that `writes` made, by write, and the remaining
- * changes. Leaves out writes with no change on the timeline, such as writes GitHub refused or
+ * Splits the writer's changes into the label changes that `writes` made, by write, and the
+ * remaining changes. Leaves out writes with no change on the timeline, such as writes GitHub refused or
  * labels that were already in the requested state.
  */
 const separateWrites = <W extends RecordedLabelWrite>(
@@ -171,7 +168,7 @@ const moveView = (move: BoardMoveRecord) =>
 const makeRunGitHubChanges = Effect.gen(function* () {
   const reader = yield* RunReader;
   const history = yield* GitHubItemHistory;
-  const app = yield* GitHubApp;
+  const identity = yield* GitHubIdentity;
   const boardMoves = yield* BoardMoves;
   const loopLabels = yield* LoopLabelRecords;
   const cache = yield* Ref.make(new Map<string, ReadonlyArray<GitHubChangeView>>());
@@ -223,13 +220,14 @@ const makeRunGitHubChanges = Effect.gen(function* () {
         ),
       });
     if (snapshot.attempts.length === 0) return view(new Map());
-    const { appSlug } = yield* app.installation;
-    const appActor = BotLogin.make(`${appSlug}[bot]`);
+    const writer = yield* identity.writer;
+    const writerActor: WriterLogin =
+      writer._tag === "AppWriter" ? BotLogin.make(`${writer.slug}[bot]`) : writer.account.login;
     const workerActors = new Map(
-      workers.map(({ name, kind }) => [name, githubBotLogin(kind, appActor)]),
+      workers.map(({ name, kind }) => [name, writerLoginFor(kind, writerActor)]),
     );
     const identityKey = jsonKey([
-      appActor,
+      writerActor,
       [...workerActors].sort(([left], [right]) => left.localeCompare(right)),
     ]);
     const cacheKey = (attempt: Attempt) =>
@@ -265,7 +263,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
         attempt,
       ]),
     );
-    const actors = new Map<AttemptId, BotLogin>();
+    const actors = new Map<AttemptId, WriterLogin>();
     for (const attempt of onItem.values()) {
       const actor = workerActors.get(attempt.worker);
       if (actor === undefined) {
@@ -304,14 +302,14 @@ const makeRunGitHubChanges = Effect.gen(function* () {
           Effect.forEach(
             [
               ...new Set([
-                appActor,
+                writerActor,
                 ...placeable.flatMap(({ attemptId }) =>
                   Option.toArray(Option.fromUndefinedOr(actors.get(attemptId))),
                 ),
               ]),
             ],
             (actor) =>
-              history.appChanges(repository, number, since, actor).pipe(
+              history.writerChanges(repository, number, since, actor).pipe(
                 Effect.map((changes) => [actor, changes] as const),
                 // The run page reports a timeline over the page cap as an invalid response.
                 Effect.catchTag("GitHubTimelineTooLongError", (error) =>
@@ -338,11 +336,17 @@ const makeRunGitHubChanges = Effect.gen(function* () {
         { concurrency: "unbounded" },
       );
       const byActor = new Map(timelines);
-      const appChanges = byActor.get(appActor) ?? [];
-      const { made: moved, rest: withoutMoves } = separateWrites(recorded, appChanges);
+      const writerChanges = byActor.get(writerActor) ?? [];
+      const { made: moved, rest: withoutMoves } = separateWrites(recorded, writerChanges);
       const moves = recorded.filter((move) => moved.has(move));
       const usine = separateWrites(applied, withoutMoves);
-      byActor.set(appActor, usine.rest);
+      // With a personal identity, a label change that no usine record explains is the operator's
+      // own: Agents change no label.
+      const attemptChanges =
+        writer._tag === "PersonalWriter"
+          ? usine.rest.filter(({ _tag }) => _tag !== "LabelAdded" && _tag !== "LabelRemoved")
+          : usine.rest;
+      byActor.set(writerActor, attemptChanges);
       const attributed = new Map<AttemptId, ReadonlyArray<ItemChange>>();
       for (const [actor, changes] of byActor) {
         const matching = windows.filter(
@@ -401,10 +405,12 @@ const makeRunGitHubChanges = Effect.gen(function* () {
         repository,
         item: number,
         since: DateTime.formatIso(since),
-        appChanges: timelines.reduce((count, [, changes]) => count + changes.length, 0),
+        writer: writer._tag,
+        writerChanges: timelines.reduce((count, [, changes]) => count + changes.length, 0),
         boardMoves: recorded.length,
-        boardMoveChanges: appChanges.length - withoutMoves.length,
+        boardMoveChanges: writerChanges.length - withoutMoves.length,
         loopLabelChanges: withoutMoves.length - usine.rest.length,
+        operatorLabelChanges: usine.rest.length - attemptChanges.length,
         placed: placeable.reduce(
           (count, { attemptId }) => count + (attributed.get(attemptId)?.length ?? 0),
           0,
@@ -434,8 +440,10 @@ const makeRunGitHubChanges = Effect.gen(function* () {
  * loop's `labels`, and the operator's board moves on the run's GitHub item during each attempt,
  * using the configured kind of its worker. A removed worker's writer is unknown, so its agent
  * changes are omitted. Label changes made by a recorded board move are the operator's, and those
- * made by a recorded loop label change are usine's. Another exe.dev VM writing in the same attempt window can be attributed to
- * the attempt because exe.dev VMs share one integration bot.
+ * made by a recorded loop label change are usine's. With a personal identity, usine writes as the
+ * operator, so only signed comments and reviews are the agent's, and other label changes are left
+ * out as the operator's. Another exe.dev VM writing in the same attempt window can be attributed
+ * to the attempt because exe.dev VMs share one integration bot.
  */
 export class RunGitHubChanges extends Context.Service<
   RunGitHubChanges,

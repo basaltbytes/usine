@@ -240,7 +240,7 @@ export const runs = snakeCase.table(
      */
     closedAt: text(),
     // The Run's effective context, copied from the claiming submission. Edit-and-retry updates
-    // these columns; the Event's columns never change (ADR 0018).
+    // these columns; the Event's columns never change.
     repository: text().$type<RepositoryName>().notNull(),
     revision: text().$type<RepositoryRevision>().notNull(),
     task: text().$type<AttemptTask>().notNull(),

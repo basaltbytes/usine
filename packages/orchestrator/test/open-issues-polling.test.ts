@@ -48,6 +48,7 @@ import {
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
+import { appIdentityKind } from "./support/github-app.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const config = Schema.decodeEffect(UsineConfig)({
@@ -130,6 +131,7 @@ const gatedExecutor = Layer.succeed(StepExecutor)({
 /** One `usine up` process over the instance database in `directory`. */
 const processLayer = (directory: InstanceDirectory, github: GitHubPolling["Service"]) => {
   const dependencies = Layer.mergeAll(
+    appIdentityKind,
     localEngineLayer(directory).pipe(
       Layer.provide(catalogPools),
       Layer.provide(gatedExecutor),

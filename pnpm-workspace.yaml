@@ -1,4 +1,4 @@
-# The `effect` pin lives here, once, per ADR 0012 — every block references it
+# The `effect` pin lives here, once — every block references it
 # via `catalog:`; `pnpm publish` rewrites those references at pack time.
 packages:
   - apps/*

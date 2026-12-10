@@ -1,4 +1,4 @@
-import type { StatisticsWindow } from "@usine/orchestrator/operator";
+import type { StatisticsWindow } from "@usine/api/statistics";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { windowLabels } from "~/lib/strings";
 

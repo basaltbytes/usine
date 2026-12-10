@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ConfigurationSaveId } from "@usine/orchestrator/operator/http";
+import type { ConfigurationSaveId } from "@usine/api/configuration";
 import { useEffect, useState } from "react";
 import { configurationWritesQuery } from "~/features/configuration/queries";
 import { editorCopy } from "~/features/configuration/strings";

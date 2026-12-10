@@ -1,4 +1,5 @@
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { approvalFor } from "./approval.ts";
 import { payloadLane } from "./board/projection.ts";
 import type { ConfigFileError } from "@usine/config/file";
@@ -144,15 +145,17 @@ export const cycleLimitOf = (loop: LoopFile): Option.Option<CycleLimit> =>
 
 /**
  * Returns the Submission settings that come from the Loop and its Agent: approval, evaluated
- * against `payload`, permissions, CI policy, check run name, cycle limit, and Agent.
+ * against `payload` for the GitHub `identity`, permissions, CI policy, check run name, cycle
+ * limit, and Agent.
  */
 export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   expressions: ExpressionEngine["Service"],
+  identity: GitHubIdentityKind,
   { agent, loop }: ResolvedLoop,
   repository: Pick<ManagedRepo, "name">,
   payload: Schema.Json,
 ) {
-  const decision = yield* approvalFor(expressions, loop, repository, payload);
+  const decision = yield* approvalFor(expressions, identity, loop, repository, payload);
   return {
     ...decision,
     permissions: loop.permissions,
@@ -321,14 +324,21 @@ const eventLane = Effect.fn("TriggerRouting.eventLane")(function* (
 
 /**
  * Builds the Submission that every trigger stream sends to the engine, with the Board lane that
- * the Item's labels in `payload` match.
+ * the Item's labels in `payload` match, and the approval for the GitHub `identity`.
  */
 export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function* (
   expressions: ExpressionEngine["Service"],
+  identity: GitHubIdentityKind,
   options: TriggerSubmissionOptions,
 ) {
   yield* Effect.annotateCurrentSpan({ eventId: options.dedupKey, itemKey: options.itemKey });
-  const settings = yield* loopSettings(expressions, options, options.repository, options.payload);
+  const settings = yield* loopSettings(
+    expressions,
+    identity,
+    options,
+    options.repository,
+    options.payload,
+  );
   return Submission.make({
     event: Event.make({
       id: EventId.make(options.dedupKey),

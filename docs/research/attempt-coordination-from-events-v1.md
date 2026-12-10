@@ -55,7 +55,7 @@ The only point where a model could add judgement is a report without a marker wh
 
 ### 2. Is planned multi-child work a use case to keep?
 
-Not in one attempt. No attempt split a task, and all three personas tell the parent not to. Multi-agent work already exists between loops: review hands to act-on-findings through labels, and step outputs ([ADR 0034](../adr/0034-step-outputs.md)) carry typed results from one run to the next. Keep `parent: pi` as the opt-in for in-attempt orchestration during migration, and remove it unless a loop shows a need that a handoff can't serve (owner question 2).
+Not in one attempt. No attempt split a task, and all three personas tell the parent not to. Multi-agent work already exists between loops: review hands to act-on-findings through labels, and step outputs carry typed results from one run to the next. Keep `parent: pi` as the opt-in for in-attempt orchestration during migration, and remove it unless a loop shows a need that a handoff can't serve (owner question 2).
 
 ### 3. Typed contract of a decision call
 
@@ -72,7 +72,7 @@ Run it through the agent's own harness, on the attempt's worker, with the attemp
 
 For Codex, `thread/start` accepts `ephemeral` and `turn/start` accepts `outputSchema` in the 0.164.0 schema. Disabling Codex's shell and edit tools for that turn is **unverified**, so Codex doesn't declare the capability until a probe shows a tool-less turn. Pi calls a pi-ai provider directly, which is stateless by construction; its structured output is **unverified** in pi-ai 1.4.0.
 
-Terms: this adds no route. The call uses the credential that already pays for the child, through the client already admitted for it ([ADR 0027](../adr/0027-gateway-credential-proxy.md), amendment of 2026-10-26). The Agent SDK overview's restriction on third-party products offering claude.ai login applies to it exactly as it applies to the children today, no more.
+Terms: this adds no route. The call uses the credential that already pays for the child, through the client already admitted for it (amendment of 2026-10-26). The Agent SDK overview's restriction on third-party products offering claude.ai login applies to it exactly as it applies to the children today, no more.
 
 ### 5. Operator input with more than one live child
 
@@ -88,7 +88,7 @@ pi-durable stays: it is the transactional store, the task scheduler, document wa
 
 ## Decision
 
-Coordinate attempts from lifecycle events with rules, as #1150 proposes. The model parent's recorded reason, in-run orchestration ([ADR 0005](../adr/0005-pi-parent-agent-layer-team-roster.md), "Considered options"), isn't used: one child per attempt in 96% of attempts, no split in any, and personas that forbid it. The durable state is the delegation journal, which this design keeps. The decision call is deferred until the classification in answer 1 shows a need. Step 11 of [harness-adapters.md](./harness-adapters.md) (the journaled vendor coordinator) is dropped.
+Coordinate attempts from lifecycle events with rules, as #1150 proposes. The model parent's recorded reason, in-run orchestration ("Considered options"), isn't used: one child per attempt in 96% of attempts, no split in any, and personas that forbid it. The durable state is the delegation journal, which this design keeps. The decision call is deferred until the classification in answer 1 shows a need. Step 11 of [harness-adapters.md](./harness-adapters.md) (the journaled vendor coordinator) is dropped.
 
 ## Options compared
 

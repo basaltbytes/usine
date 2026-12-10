@@ -9,6 +9,7 @@ import type { upDetached } from "./detach.ts";
 import type { exportRun } from "./export-run.ts";
 import type { mcpCommand } from "./mcp/cli.ts";
 import type { instanceEnvironment } from "./instance/environment.ts";
+import type { replaceGitHubApp } from "./replace-github-app.ts";
 import type { restart } from "./restart.ts";
 import type { status } from "./status.ts";
 import type { LifecycleCommandName, stop } from "./stop.ts";
@@ -28,6 +29,7 @@ export type CliFailure =
   | Effect.Error<ReturnType<typeof restart>>
   | Effect.Error<ReturnType<typeof upgrade>>
   | Effect.Error<ReturnType<typeof backup>>
+  | Effect.Error<ReturnType<typeof replaceGitHubApp>>
   | Effect.Error<ReturnType<typeof exportRun>>
   | Effect.Error<ReturnType<typeof mcpCommand>>;
 
@@ -177,6 +179,7 @@ export const failureMessage = (failure: CliFailure): string =>
       `Could not read the installed @usine/server version${because(cause)}. Reinstall @usine/server.`,
     EnvironmentFileError: ({ path, reason }) =>
       `usine did nothing: could not read ${path} (${clause(reason)}). usine reads it for the variables that the environment doesn't set. Make it readable, or remove it.`,
+    ReplaceAppError: ({ message }) => message,
     RunNotFoundError: ({ runId }) => `Run ${runId} was not found.`,
     RunExportError: ({ runId, operation, path, reason }) =>
       `Could not ${operation} the evidence for run ${runId} at ${path} (${reason}). Check the instance database, and choose a new writable output path.`,
@@ -206,6 +209,9 @@ export const failureMessage = (failure: CliFailure): string =>
     ResourceAttributesError: ({ variable, message }) =>
       `usine up did not start: ${variable} is invalid: ${clause(message)}. Set it to comma-separated key=value pairs with percent-encoded keys and values, or unset it.`,
     WebhookConfigurationError: ({ message }) => message,
+    GitHubIdentityError: ({ message }) => `usine up stopped: ${message}`,
+    GitHubAppRequiredError: ({ kind }) =>
+      `usine up did not start: ${kind} workers need the GitHub App, whose ID labels their machines. Set up the App, or use local workers.`,
     AuthError: ({ message }) => message,
     McpStartError: ({ message }) => message,
     ConfigCommandError: ({ message }) => message,

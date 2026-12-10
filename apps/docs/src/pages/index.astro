@@ -1,0 +1,38 @@
+---
+import "@fontsource-variable/inter/opsz.css";
+import "@fontsource-variable/jetbrains-mono";
+import "../styles/landing.css";
+import Landing from "../components/landing/landing.astro";
+
+const title = "usine: coding agents on your GitHub repos, run by loops you write";
+const description =
+  "usine runs coding agents on the issues and pull requests of your GitHub repositories, with loops you define and a web UI to approve and follow their work.";
+const canonical = new URL("/", Astro.site);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#11111b" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="usine" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+  </head>
+  <body>
+    <div id="landing"><Landing /></div>
+    <script>
+      import { init } from "../components/landing/behaviors.ts";
+
+      const root = document.getElementById("landing");
+      if (root) init(root);
+    </script>
+  </body>
+</html>

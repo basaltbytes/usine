@@ -6,27 +6,34 @@ import { ChildProcessSpawner } from "effect/process";
 import { directoryName } from "./names.ts";
 import { collectCommand } from "../child-command.ts";
 
+/** A token that can read a repository, and the git HTTPS user name that goes with it. */
+export interface SourceCredential {
+  readonly token: Redacted.Redacted<string>;
+  /** `x-access-token` for a GitHub App token, the account's login for a user's token. */
+  readonly username: string;
+}
+
 /** Where the orchestrator fetches each repository's source from. */
 export interface SourceOrigin {
   /** The fetch URL of `repository`. */
   readonly url: (repository: RepositoryName) => string;
-  /** A token that can read `repository`, or `None` for a remote that needs no credential. */
-  readonly token: (
+  /** A credential that can read `repository`, or `None` for a remote that needs none. */
+  readonly credential: (
     repository: RepositoryName,
-  ) => Effect.Effect<Option.Option<Redacted.Redacted<string>>, SupervisorUnavailable>;
+  ) => Effect.Effect<Option.Option<SourceCredential>, SupervisorUnavailable>;
 }
 
 const decodeCommit = Schema.decodeUnknownEffect(CommitSha);
 
-/** Git's environment for a fetch: the token as an HTTP authorization header, and no prompt. */
-const fetchEnvironment = (url: string, token: Option.Option<Redacted.Redacted<string>>) =>
-  Option.match(token, {
+/** Git's environment for a fetch: the credential as an HTTP authorization header, and no prompt. */
+const fetchEnvironment = (url: string, credential: Option.Option<SourceCredential>) =>
+  Option.match(credential, {
     onNone: () => ({ GIT_TERMINAL_PROMPT: "0" }),
-    onSome: (secret) => ({
+    onSome: ({ token, username }) => ({
       GIT_TERMINAL_PROMPT: "0",
       GIT_CONFIG_COUNT: "1",
       GIT_CONFIG_KEY_0: `http.${new URL(url).origin}/.extraHeader`,
-      GIT_CONFIG_VALUE_0: `Authorization: Basic ${Base64.encode(`x-access-token:${Redacted.value(secret)}`)}`,
+      GIT_CONFIG_VALUE_0: `Authorization: Basic ${Base64.encode(`${username}:${Redacted.value(token)}`)}`,
     }),
   });
 
@@ -147,7 +154,7 @@ export const makeSupervisorSources = Effect.fn("SupervisorSources.make")(functio
       yield* run(repository, "git", ["init", "--bare", "--quiet", cache]);
     }
     const url = origin.url(repository);
-    const token = yield* origin.token(repository);
+    const credential = yield* origin.credential(repository);
     yield* run(
       repository,
       "git",
@@ -167,7 +174,7 @@ export const makeSupervisorSources = Effect.fn("SupervisorSources.make")(functio
         url,
         "HEAD",
       ],
-      fetchEnvironment(url, token),
+      fetchEnvironment(url, credential),
     );
     const head = yield* run(repository, "git", ["--git-dir", cache, "rev-parse", "FETCH_HEAD"]);
     const revision = yield* decodeCommit(head.stdout.trim()).pipe(

@@ -51,7 +51,7 @@ export interface CompressedStepOutput {
   readonly gzip: Uint8Array;
 }
 
-/** Stores output bodies independently from run snapshots (ADR 0034). */
+/** Stores output bodies independently from run snapshots. */
 export class StepOutputStore extends Context.Service<
   StepOutputStore,
   {

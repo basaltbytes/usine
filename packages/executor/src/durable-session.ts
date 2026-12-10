@@ -61,7 +61,7 @@ export interface DurableCheckout {
    * on other Workers.
    */
   readonly machine: Option.Option<MachineId>;
-  /** The complete environment for the children and harvesting commands (ADR 0011). */
+  /** The complete environment for the children and harvesting commands. */
   readonly environment: Record<string, string>;
   /**
    * Returns the credential kind the Gateway injects for the children, from the Worker's latest

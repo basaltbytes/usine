@@ -1,7 +1,7 @@
 import type { LoadedInstance } from "@usine/config/instance";
 import type { ProjectionRevision, RunReader } from "@usine/engine/run-reader";
 import { Clock, Effect, Option, SynchronizedRef } from "effect";
-import type { StatisticsWindow } from "./view.ts";
+import type { StatisticsWindow } from "@usine/api/statistics";
 
 const MAX_AGE_MILLIS = 5 * 60 * 1_000;
 

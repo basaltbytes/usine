@@ -5,20 +5,19 @@ import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { StateLaneSource, LaneName } from "@usine/config/board";
+import { StateLaneSource, LaneName } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { ItemKey, ItemNumber } from "@usine/core/item";
+import { boardRunSummary } from "@usine/orchestrator/operator";
+import { DeskView } from "@usine/api/desk";
 import {
-  boardRunSummary,
-  DeskView,
   BoardItemLink,
   BoardLaneId,
   BoardTaskView,
   BoardView,
-  ProjectView,
   ReadOnlyBoardLaneView,
-  ReadyOverview,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/board";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -27,7 +26,7 @@ import { overviewQuery, attentionQuery } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { routeTree } from "~/route-tree.gen";
 import { boardOverview } from "~/lib/projects/fixture";
-import { ChangeNotice } from "@usine/orchestrator/operator/http";
+import { ChangeNotice } from "@usine/api/changes";
 import { invalidateChanges } from "~/lib/changes";
 import "~/index.css";
 

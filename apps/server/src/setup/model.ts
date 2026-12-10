@@ -1,11 +1,6 @@
-import { OperatorLogin } from "@usine/core/operator";
 import { AppId, RedactedPrivateKey } from "@usine/github/github-app";
+import { ManifestRequest } from "@usine/api/setup";
 import { Schema } from "effect";
-
-export const ManifestRequest = Schema.Struct({
-  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(34)),
-  organization: Schema.OptionFromOptionalKey(OperatorLogin),
-});
 
 export const ManifestResponse = Schema.Struct({
   appId: AppId,
@@ -22,8 +17,6 @@ export const ManifestResponse = Schema.Struct({
     webhookSecret: "webhook_secret",
   }),
 );
-
-export const RestoreRequest = Schema.Struct({ credentials: Schema.NonEmptyString });
 
 /** The GitHub App manifest submitted by the setup form. */
 export const AppManifest = Schema.Struct({

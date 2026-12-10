@@ -1,6 +1,6 @@
 {
   "name": "@usine/github",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "GitHub App authentication, installation discovery, project coverage, and scoped token minting for usine.",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -15,6 +15,14 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./account": {
+      "types": "./dist/account.d.ts",
+      "default": "./dist/account.js"
+    },
+    "./diagnosis": {
+      "types": "./dist/diagnosis/diagnosis.d.ts",
+      "default": "./dist/diagnosis/diagnosis.js"
+    },
     "./item-history": {
       "types": "./dist/item-history.d.ts",
       "default": "./dist/item-history.js"
@@ -42,6 +50,18 @@
     "./github-app": {
       "types": "./dist/github-app.d.ts",
       "default": "./dist/github-app.js"
+    },
+    "./identity": {
+      "types": "./dist/identity/identity.d.ts",
+      "default": "./dist/identity/identity.js"
+    },
+    "./identity/app": {
+      "types": "./dist/identity/app.d.ts",
+      "default": "./dist/identity/app.js"
+    },
+    "./identity/personal": {
+      "types": "./dist/identity/personal.d.ts",
+      "default": "./dist/identity/personal.js"
     },
     "./check-writer": {
       "types": "./dist/check-writer.d.ts",
@@ -71,7 +91,8 @@
     "build": "tsc -b",
     "check": "effect-tsgo tsc -p tsconfig.check.json",
     "test": "vitest run --exclude 'test/integration/**'",
-    "test:integration": "vitest run test/integration/github-app.test.ts"
+    "test:integration": "vitest run test/integration/github-app.test.ts",
+    "test:integration:personal": "vitest run test/integration/personal-identity.test.ts"
   },
   "dependencies": {
     "@usine/core": "workspace:*",

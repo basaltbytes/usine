@@ -12,7 +12,7 @@ import { stepExecutorLayer } from "./scheduler/scheduler.ts";
 import { withSshWorkerDiscard } from "./ssh.ts";
 
 /**
- * Provides the full engine and `WorkerStatus` for exe.dev Workers. Requires `GitHubApp`,
+ * Provides the full engine and `WorkerStatus` for exe.dev Workers. Requires `GitHubIdentity`,
  * `TriggerCondition`, `LoopLabelWriter`, `AttemptRuntime` (built before the
  * engine), `Harnesses`, and `CurrentInstance`.
  */

@@ -9,6 +9,11 @@ export {
   missingHostCredential,
 } from "./host-route.ts";
 export { type ModelRoute, ModelRouteError, type SupervisorRoute } from "./route.ts";
-export { makeSupervisorSources, type SourceOrigin, type SupervisorSources } from "./sources.ts";
+export {
+  makeSupervisorSources,
+  type SourceCredential,
+  type SourceOrigin,
+  type SupervisorSources,
+} from "./sources.ts";
 export { fileHomesLayer } from "./homes/file.ts";
 export { ConversationHomes, HomeStoreError } from "./homes/homes.ts";

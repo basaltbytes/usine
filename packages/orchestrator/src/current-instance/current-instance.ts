@@ -40,17 +40,16 @@ import {
   reloadAudiences,
   InstanceReload,
   instanceReload,
-  RestartBlock,
   type RestartChange,
   restartChanges,
 } from "./changes.ts";
+import { RestartBlock } from "@usine/api/configuration";
+import { afterRunning, timedStep } from "./steps.ts";
 import {
-  afterRunning,
   type ConfigurationSaveId,
   ConfigurationWriteProgress,
   RevisionStep,
-  timedStep,
-} from "./steps.ts";
+} from "@usine/api/configuration";
 
 /** A configuration save, with the ID that its client gave it. */
 export interface ConfigurationSave extends ConfigurationCommit {
@@ -191,7 +190,7 @@ export class CurrentInstance extends Context.Service<
     readonly changes: Stream.Stream<LoadedInstance>;
     /**
      * Re-reads the configuration store, one reload at a time, and returns what changed. Fails and keeps
-     * the running snapshot on an unreadable store, a changed `tracing` or `auth` block, or
+     * the running snapshot on an unreadable store, a changed `tracing`, `auth`, or `github` block, or
      * a rejected `workers` change.
      */
     readonly reload: Effect.Effect<InstanceReload, InstanceReloadError>;
@@ -497,5 +496,5 @@ export class CurrentInstance extends Context.Service<
     );
 }
 
-export { InstanceReload, RestartBlock } from "./changes.ts";
+export { InstanceReload } from "./changes.ts";
 export { timedStep } from "./steps.ts";

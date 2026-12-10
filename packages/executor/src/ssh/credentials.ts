@@ -97,11 +97,11 @@ export const sshCredentialsFor = Effect.fn("SshExecutor.credentialsFor")(functio
       operation: ExecutorOperation,
       machine: SshMachine,
       directory: string,
-      { value }: WorkerCredential,
+      { value, username }: WorkerCredential,
     ) {
       yield* Effect.annotateCurrentSpan({ host: machine.shell.destination, directory });
       const payload = Redacted.make(
-        `${Redacted.value(value)}\n${value.pipe(Redacted.value, ghHostsConfig)}`,
+        `${Redacted.value(value)}\n${ghHostsConfig(Redacted.value(value), username)}`,
       );
       yield* commands
         .runWithInput(
@@ -158,9 +158,10 @@ export const sshCredentialsFor = Effect.fn("SshExecutor.credentialsFor")(functio
       repository,
       attemptId,
       permissions,
-      (issued) => write(operation, machine, directory, issued),
+      { name: worker, kind: "ssh" },
+      (issued) => write(operation, machine, directory, issued).pipe(Effect.as(issued.username)),
     );
-    const environment = credentialEnvironment(directory);
+    const environment = credentialEnvironment(directory, credential.published);
     return {
       environment,
       gitEnvironment: environment,

@@ -5,7 +5,7 @@ import type {
   MessageSequence,
   TurnEvent,
 } from "@usine/core/conversation";
-import { type ConversationsView, EVENTS_PAGE } from "@usine/orchestrator/operator/http";
+import { type ConversationsView, EVENTS_PAGE } from "@usine/api/conversation";
 import { conversationApi } from "~/lib/api";
 import { changes } from "~/lib/query-changes";
 

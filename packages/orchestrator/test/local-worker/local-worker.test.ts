@@ -18,7 +18,7 @@ import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { Run, RunId } from "@usine/core/run";
 import { Step } from "@usine/core/step";
-import { WorkerName } from "@usine/core/worker";
+import { WorkerName, WriterAccount, WriterAccountId } from "@usine/core/worker";
 import {
   hostLoginLockLayer,
   CheckoutRequest,
@@ -67,7 +67,9 @@ import {
   worksFor,
 } from "@usine/durable/testing";
 import { fixedConfigLayer } from "../support/current-instance.ts";
-import { testAppLayer, testBotAccount } from "../support/github-app.ts";
+import { testAppLayer, testWriterAccount, withAppIdentity } from "../support/github-app.ts";
+import { GitHubIdentity, PersonalWriter } from "@usine/github/identity";
+import { OperatorLogin } from "@usine/core/operator";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { declaredWorkers, runView } from "../../src/operator/projection.ts";
 import {
@@ -614,7 +616,7 @@ describe("local worker", () => {
                 maxAttemptTokens: Option.none(),
                 salvageRef: SalvageRef.make(`usine/salvage/prepare-${phase}/1`),
                 resume: Option.none(),
-                commitAuthor: testBotAccount,
+                commitAuthor: testWriterAccount,
               }),
             );
             if (phase === "diagnostic") {
@@ -700,7 +702,7 @@ describe("local worker", () => {
             maxAttemptTokens: Option.none(),
             salvageRef: SalvageRef.make("usine/salvage/unlaunched/1"),
             resume: Option.none(),
-            commitAuthor: testBotAccount,
+            commitAuthor: testWriterAccount,
           });
           const prepared = yield* Effect.scoped(
             Effect.gen(function* () {
@@ -895,7 +897,7 @@ describe("local worker", () => {
               const [environment] = environments;
               assert(environment !== undefined && environments.length === 1);
               // Nothing from the orchestrator's environment beyond the allowlist, which excludes
-              // the App private key (ADR 0011).
+              // the App private key.
               const allowed = new Set([
                 "HOME",
                 "CLAUDE_CONFIG_DIR",
@@ -909,6 +911,7 @@ describe("local worker", () => {
                 "GH_CONFIG_DIR",
                 "GH_PROMPT_DISABLED",
                 "USINE_GITHUB_TOKEN_FILE",
+                "USINE_GITHUB_USERNAME",
                 "GIT_CONFIG_COUNT",
                 "GIT_CONFIG_KEY_0",
                 "GIT_CONFIG_VALUE_0",
@@ -975,7 +978,7 @@ describe("local worker", () => {
   );
 
   it.effect(
-    "commits as the App's bot on every Worker kind, passes the Run's CI requirement and outcome labels, fails an Attempt whose bot can't be read before preparation, and acquires no checkout when preparation fails",
+    "commits as the App's bot on every Worker kind and as the operator with a personal identity, passes the Run's CI requirement and outcome labels, fails an Attempt whose bot can't be read before preparation, and acquires no checkout when preparation fails",
     () =>
       Effect.gen(function* () {
         const missing = InstallationDiscoveryError.make({
@@ -983,16 +986,30 @@ describe("local worker", () => {
           message:
             "The GitHub App is not installed on any account. Install it on the account that owns the repositories.",
         });
-        const unreadableApp = Layer.succeed(GitHubApp)({
-          installation: Effect.fail(missing),
-          botAccount: Effect.fail(missing),
-          repositories: Effect.die("unused installation repositories"),
-          installationToken: Effect.die("unused"),
-          projectAccess: () => Effect.die("unused"),
-          installationUrl: Effect.die("unused installation URL"),
-          configureWebhook: () => Effect.die("unused webhook configuration"),
-          deliveries: () => Effect.die("unused webhook deliveries"),
-          workerToken: () => Effect.die("unused"),
+        const unreadableApp = withAppIdentity(
+          Layer.succeed(GitHubApp)({
+            installation: Effect.fail(missing),
+            botAccount: Effect.fail(missing),
+            repositories: Effect.die("unused installation repositories"),
+            installationToken: Effect.die("unused"),
+            projectAccess: () => Effect.die("unused"),
+            installationUrl: Effect.die("unused installation URL"),
+            configureWebhook: () => Effect.die("unused webhook configuration"),
+            deliveries: () => Effect.die("unused webhook deliveries"),
+            workerToken: () => Effect.die("unused"),
+          }),
+        );
+        const personal = Layer.mock(GitHubIdentity)({
+          kind: "personal",
+          writer: Effect.succeed(
+            PersonalWriter.make({
+              account: WriterAccount.make({
+                login: OperatorLogin.make("octocat"),
+                id: WriterAccountId.make(583231),
+              }),
+              source: "gh",
+            }),
+          ),
         });
         const author = "4242+usine-test[bot]@users.noreply.github.com";
         // A missing installation is a refusal, which no retry fixes.
@@ -1000,6 +1017,12 @@ describe("local worker", () => {
           ["exe.dev", testAppLayer, [["exe-dev-github-integration[bot]", author]], "InfraFailure"],
           ["local", testAppLayer, [["usine-test[bot]", author]], "InfraFailure"],
           ["local", unreadableApp, [], "AgentFailure"],
+          [
+            "local",
+            personal,
+            [["octocat", "583231+octocat@users.noreply.github.com"]],
+            "InfraFailure",
+          ],
         ] as const;
         for (const [kind, app, expected, failure] of cases) {
           const requested: Array<CheckoutRequest> = [];
@@ -1093,8 +1116,8 @@ describe("local worker", () => {
             ),
           );
           const writers: ReadonlyArray<ReadonlyArray<string | null>> = requested.map(
-            ({ botLogin, commitAuthor }) => [
-              Option.getOrNull(Option.map(botLogin, (login): string => login)),
+            ({ writerLogin, commitAuthor }) => [
+              Option.getOrNull(Option.map(writerLogin, (login): string => login)),
               commitAuthor.noreplyEmail,
             ],
           );

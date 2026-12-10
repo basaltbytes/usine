@@ -1,4 +1,4 @@
-import type { RunSummaryView } from "@usine/orchestrator/operator";
+import type { RunSummaryView } from "@usine/api/run";
 import { Link } from "@tanstack/react-router";
 import { ciFailedOn, continuesTheWork, waitingForCi } from "~/lib/runs/strings";
 import { TextTooltip } from "~/components/text-tooltip";

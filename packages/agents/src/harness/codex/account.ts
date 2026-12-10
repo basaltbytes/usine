@@ -66,7 +66,7 @@ export const codexPoolUnavailable = (model: ModelId) =>
       "Codex children need a ChatGPT login or API key. Connect ChatGPT in usine or run codex login on the worker.",
   });
 
-/** Verifies the Codex account before any model request. Fails with `PoolUnavailableError` for unknown or missing authentication (ADR 0013). */
+/** Verifies the Codex account before any model request. Fails with `PoolUnavailableError` for unknown or missing authentication. */
 export const verifyCodexAccount = Effect.fn("Codex.verifyAccount")(function* (
   connection: CodexConnection,
   model: ModelId,
@@ -107,8 +107,8 @@ export const verifyCodexAccount = Effect.fn("Codex.verifyAccount")(function* (
 
 /**
  * Returns a Codex child's billing pool and login. `routePool` is the pool that the credential route
- * determined at admission: a gateway credential, with which Codex has no login of its own
- * (ADR 0027). Without it, Codex reports the pool of its login.
+ * determined at admission: a gateway credential, with which Codex has no login of its own.
+ * Without it, Codex reports the pool of its login.
  */
 export const codexChildAccount = Effect.fn("Codex.childAccount")(function* (
   connection: CodexConnection,

@@ -251,6 +251,16 @@ describe("attempt channel", () => {
       );
       assert(Option.isNone(storedSpec.preparedAt));
       assert(Option.isNone(storedSpec.botLogin));
+      // A personal identity's Attempt writes as the operator's own login.
+      const operator = yield* Schema.decodeEffect(AttemptChannel.RunSpec)({
+        ...decodedValue2,
+        botLogin: "octocat",
+      });
+      assert.deepStrictEqual(operator.botLogin, Option.some("octocat"));
+      assert.deepStrictEqual(
+        (yield* Schema.encodeEffect(AttemptChannel.RunSpec)(operator)).botLogin,
+        "octocat",
+      );
       // An Attempt stored before the background wait limit waits for background work without one.
       assert(Option.isNone(storedSpec.maxBackgroundWaitMinutes));
       const limited = yield* Schema.decodeEffect(AttemptChannel.RunSpec)(decodedValue2);

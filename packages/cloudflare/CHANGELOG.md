@@ -1,5 +1,14 @@
 # @usine/cloudflare
 
+## 0.3.2
+
+### Patch Changes
+
+- Updated dependencies [ec70db4]
+- Updated dependencies [d97babd]
+  - @usine/core@0.10.0
+  - @usine/agents@0.8.2
+
 ## 0.3.1
 
 ### Patch Changes

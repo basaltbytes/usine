@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { StatisticsView, StatisticsWindow } from "@usine/orchestrator/operator";
+import type { StatisticsView, StatisticsWindow } from "@usine/api/statistics";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { ModelComparison } from "~/components/statistics/models/comparison";

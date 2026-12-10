@@ -1,25 +1,18 @@
 import { AttemptTask } from "@usine/core/attempt";
-import { boardTaskRuns, boardRunSummary, AttemptView, RunView } from "@usine/orchestrator/operator";
+import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
+import { AttemptView, RunView } from "@usine/api/run";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import {
-  BoardTaskView,
-  BoardView,
-  FactoryOverview,
-  MachineQuotaWait,
-  ProjectView,
-  ReadyOverview,
-  RunDetailView,
-  RunSummaryView,
-  StatisticsView,
-  RunStatisticsView,
-  WorkerQuotaNeed,
-  WritableBoardLaneView,
-} from "@usine/orchestrator/operator";
+import { BoardTaskView, BoardView, WritableBoardLaneView } from "@usine/api/board";
+import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
+import { MachineQuotaWait } from "@usine/api/workers";
+import { RunDetailView, RunSummaryView } from "@usine/api/run";
+import { StatisticsView, RunStatisticsView } from "@usine/api/statistics";
+import { WorkerQuotaNeed } from "@usine/api/needs";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";

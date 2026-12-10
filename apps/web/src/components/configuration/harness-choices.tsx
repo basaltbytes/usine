@@ -1,4 +1,4 @@
-import type { HarnessPresentation } from "@usine/agents/harness";
+import type { HarnessPresentation } from "@usine/core/agent";
 import type { Harness } from "@usine/core/agent/brain";
 import { BrandMarkIcon } from "~/components/brand-mark";
 import type { LabeledOption } from "~/components/configuration/choice-select";

@@ -15,7 +15,7 @@ import { SalvageRef } from "@usine/core/attempt/salvage";
 import { jsonKey } from "@usine/core/json-key";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
-import { BotAccount, BotLogin, BotUserId, WorkerName } from "@usine/core/worker";
+import { WriterAccount, BotLogin, WriterAccountId, WorkerName } from "@usine/core/worker";
 import { AttemptRuntime, FailureRecorded } from "@usine/durable/attempt-runtime";
 import {
   completes,
@@ -56,9 +56,9 @@ import { localPlacesFor } from "../../src/local/place.ts";
 const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
   command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
-export const COMMIT_AUTHOR = BotAccount.make({
+export const COMMIT_AUTHOR = WriterAccount.make({
   login: BotLogin.make("usine-test[bot]"),
-  id: BotUserId.make(4242),
+  id: WriterAccountId.make(4242),
 });
 
 const TEST_AGENT = Agent.make({
@@ -96,7 +96,7 @@ export const request = CheckoutRequest.make({
   resume: Option.none(),
   requiresCi: false,
   commitAuthor: COMMIT_AUTHOR,
-  botLogin: Option.some(BotLogin.make("usine-test[bot]")),
+  writerLogin: Option.some(BotLogin.make("usine-test[bot]")),
 });
 
 /** Returns `request` for the Attempt `local-run/execute/<number>`. */
@@ -256,17 +256,17 @@ export const refusePushes = (stand: Stand, message: string) =>
   }).pipe(Effect.orDie);
 
 /**
- * Makes the fake `gh` list `COMMENT` and `LATER_COMMENT` on issue 42, signed by the Attempt's
- * Agent, after the Attempt was prepared. Returns when the comments are posted.
+ * Makes the fake `gh` list `COMMENT` and `LATER_COMMENT` on issue 42 by `login`, signed by the
+ * Attempt's Agent, after the Attempt was prepared. Returns when the comments are posted.
  */
-export const postSignedComments = (stand: Stand) =>
+export const postSignedComments = (stand: Stand, login = "usine-test[bot]") =>
   Effect.map(DateTime.now, (now) => {
     const signed = (url: string, minutes: number) => {
       const at = DateTime.formatIso(DateTime.add(now, { minutes }));
       return {
         html_url: url,
         body: `Fixed.\n\n${githubSignature(TEST_AGENT.name)}`,
-        user: { login: "usine-test[bot]" },
+        user: { login },
         created_at: at,
         updated_at: at,
       };
@@ -333,6 +333,8 @@ export interface ProcessOptions {
   readonly storage?: StubStorage;
   /** Wraps the stub runtime, for tests that change one of its durable operations. */
   readonly runtime?: (stub: Layer.Layer<AttemptRuntime>) => Layer.Layer<AttemptRuntime>;
+  /** Issues the Attempts' credentials instead of the test token. */
+  readonly credentials?: Layer.Layer<CredentialProvider>;
 }
 
 /**
@@ -357,6 +359,7 @@ export const inProcess = <A, E, R>(
     const { PATH } = yield* allowlistedEnvironment(["PATH"]);
     const { placeFor } = yield* localPlacesFor({
       workersRoot: stand.workersRoot,
+      credentialsRoot: `${stand.root}/credentials`,
       repositoryUrl: () => stand.origin,
       // A home without git configuration, so only the Attempt's environment applies.
       baseEnvironment: { PATH: PATH ?? "", HOME: stand.root },
@@ -368,16 +371,17 @@ export const inProcess = <A, E, R>(
       (options.runtime ?? ((stub) => stub))(
         stubAttemptRuntime(options.storage ?? new StubStorage(), options.parent ?? completes),
       ),
-      Layer.succeed(CredentialProvider)({
-        issue: (_repository, attemptId) =>
-          Effect.map(DateTime.now, (now) => {
-            stand.issued.push(attemptId);
-            return WorkerCredential.make({
-              value: Redacted.make("checkout-test-token"),
-              expiresAt: DateTime.add(now, { hours: 1 }),
-            });
-          }),
-      }),
+      options.credentials ??
+        Layer.succeed(CredentialProvider)({
+          issue: (_repository, attemptId) =>
+            Effect.map(DateTime.now, (now) => {
+              stand.issued.push(attemptId);
+              return WorkerCredential.make({
+                value: Redacted.make("checkout-test-token"),
+                expiresAt: DateTime.add(now, { hours: 1 }),
+              });
+            }),
+        }),
     ]),
   );
 

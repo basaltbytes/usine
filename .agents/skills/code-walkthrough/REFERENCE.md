@@ -18,7 +18,7 @@ text/`html` fields is passed through as raw HTML, so you may use `<code>`, `<b>`
 | Security | `security/ir.model.access.csv` (CRUD matrix), `ir.rule` records | `matrix` + `code` |
 | Translations | `i18n/*.po`, `*.pot` — count entries per language, **never paste diffs** | `i18n` block, own section |
 | Tests | `tests/*.py`, tours — read fully, then summarize scenario + assertions | `tests` block, own section |
-| Why | PR body, linked issue, ADR/PRD, CONTEXT.md | `narrative` section |
+| Why | PR body, linked issue, PRD | `narrative` section |
 
 **Keep views, translations, and tests in separate sections**, each with its own nav
 entry — do not fold them into model sections. Reviewers must be able to skip the

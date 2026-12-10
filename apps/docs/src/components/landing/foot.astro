@@ -1,0 +1,74 @@
+---
+import Icon from "./icon.astro";
+
+const columns = [
+  {
+    title: "Get started",
+    links: [
+      { href: "/get-started/quickstart/", label: "Quickstart", note: "Local essential-mode setup" },
+      { href: "/get-started/concepts/", label: "Concepts", note: "Projects, loops, runs, workers" },
+      { href: "/guides/run-usine-locally/", label: "Run usine locally", note: "Foreground, pinned, or stopped" },
+      { href: "/guides/run-usine-on-windows/", label: "Run on Windows", note: "Ubuntu WSL2 setup" },
+    ],
+  },
+  {
+    title: "Operate",
+    links: [
+      { href: "/guides/loops-and-agents/", label: "Loops and Flow view", note: "Edit loops and labels visually" },
+      { href: "/guides/review-fix-loops/", label: "Review, fix, and walkthroughs", note: "CI waits and balade checks" },
+      { href: "/guides/follow-a-run/", label: "Follow a run", note: "Task tabs, drawer, transcripts" },
+      { href: "/guides/ask-the-supervisor/", label: "Ask the supervisor", note: "Conversations and grants" },
+    ],
+  },
+  {
+    title: "Deploy and reference",
+    links: [
+      { href: "/guides/host-usine-on-linux/", label: "Host on Linux", note: "systemd, HTTPS, upgrades" },
+      { href: "/reference/cli/", label: "CLI reference", note: "Commands, flags, environment" },
+      { href: "/reference/configuration/settings/", label: "Configuration", note: "Settings, loops, workers, CEL" },
+      { href: "/reference/operator-api/", label: "Operator HTTP API", note: "OpenAPI 3.1 and MCP tools" },
+    ],
+  },
+];
+---
+
+<footer class="l-foot">
+  <div class="wrap l-foot-grid">
+    <div class="l-foot-brand">
+      <a class="l-brand" href="/" aria-label="usine home">
+        <svg width="20" height="20" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16" rx="4" fill="#585b70"></rect>
+          <rect x="4" y="24" width="16" height="16" rx="4" fill="#6c7086"></rect>
+          <rect x="4" y="44" width="16" height="16" rx="4" fill="#7f849c"></rect>
+          <rect x="24" y="44" width="16" height="16" rx="4" fill="#9399b2"></rect>
+          <rect x="44" y="44" width="16" height="16" rx="4" fill="#a6adc8"></rect>
+          <rect x="44" y="24" width="16" height="16" rx="4" fill="#bac2de"></rect>
+          <rect x="44" y="4" width="16" height="16" rx="4" fill="#cdd6f4"></rect>
+          <circle cx="32" cy="32" r="6" fill="#cba6f7"></circle>
+        </svg>
+        usine
+      </a>
+      <p>Alpha software under the GNU AGPL-3.0, published by Basaltbytes.</p>
+      <p class="l-foot-links">
+        <a href="https://github.com/basaltbytes/usine"><Icon name="github" size={14} /> GitHub</a>
+        <a href="https://www.npmjs.com/package/@usine/server">npm</a>
+        <a href="/llms.txt">llms.txt</a>
+      </p>
+    </div>
+    {
+      columns.map((column) => (
+        <nav aria-label={column.title}>
+          <h3>{column.title}</h3>
+          <ul>
+            {column.links.map((link) => (
+              <li>
+                <a href={link.href}>{link.label}</a>
+                <span>{link.note}</span>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ))
+    }
+  </div>
+</footer>

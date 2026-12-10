@@ -33,7 +33,7 @@ export class SupervisorSeat extends Schema.Class<
   ),
   /** The directory that the conversation's harness process starts in. */
   cwd: WorkingDirectory,
-  /** The complete environment of the harness process, with its credential wiring (ADR 0011). */
+  /** The complete environment of the harness process, with its credential wiring. */
   environment: Schema.Record(Schema.String, Schema.String),
   credential: CredentialRoute,
   tools: SupervisorTools.pipe(Schema.withConstructorDefault(Effect.succeed("read" as const))),

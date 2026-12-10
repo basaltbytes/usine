@@ -16,7 +16,7 @@ import {
   QuestionFailureView,
   RunView,
   SucceededAttemptView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
 import { assert, describe, it } from "vitest";
 import {
   actionLabel,

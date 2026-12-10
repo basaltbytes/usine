@@ -1,0 +1,148 @@
+---
+// The four quickstart steps, each beside the thing it produces. The files are the ones the
+// quickstart page shows, from the essential starter folder.
+import { developerAgent, essentialImplementLoop, essentialUsineYaml } from "../../quickstart/bootstrap.ts";
+import { quickstartRoutes } from "../../quickstart/routes.ts";
+import Chip from "./chip.astro";
+import { proseHtml, yamlHtml } from "./data.ts";
+import Icon from "./icon.astro";
+import Mark from "./mark.astro";
+
+/** Colors a Markdown file with YAML frontmatter: the frontmatter as YAML, the rest as a prompt. */
+const fileHtml = (source: string) => {
+  const lines = source.trimEnd().split("\n");
+  const end = lines.indexOf("---", 1);
+  return [yamlHtml(lines.slice(0, end + 1)), proseHtml(lines.slice(end + 1))].join("\n");
+};
+const routes = quickstartRoutes;
+const settings = essentialUsineYaml.trimEnd().split("\n");
+const agent = (route: (typeof quickstartRoutes)[number]) => fileHtml(developerAgent(route));
+const loop = fileHtml(essentialImplementLoop);
+
+const steps = [
+  { id: "install", title: "Install", text: "One global package holds the CLI and the web UI. It needs Node.js 22.22 or later." },
+  { id: "files", title: "Create the instance folder", text: "Copy the starter folder: your repository, one agent, and one loop. Pick the harness you are signed in to." },
+  { id: "up", title: "Start it", text: "usine up runs in the foreground and prints its address. The first start opens setup, where you create the GitHub App." },
+  { id: "label", title: "Label an issue", text: "The loop matches the issue and waits for your approval. Then the agent opens a pull request and leaves the merge to you." },
+];
+const setup = ["Create App on GitHub", "Install App on GitHub", "Check installation", "Sign in with GitHub", "Open usine"];
+---
+
+<div class="st" data-tabs>
+  <div class="st-steps" role="tablist" aria-label="Quickstart steps" aria-orientation="vertical">
+    {
+      steps.map((step, index) => (
+        <button type="button" role="tab" class="st-step" data-tab={step.id} aria-selected={index === 0 ? "true" : "false"}>
+          <span class="st-n u-num">{index + 1}</span>
+          <span class="st-step-copy">
+            <span class="st-step-title">{step.title}</span>
+            <span class="st-step-text">{step.text}</span>
+          </span>
+        </button>
+      ))
+    }
+  </div>
+
+  <div class="st-panel" data-panel="install">
+    <p class="st-bar"><span class="u-mono">Terminal</span></p>
+    <pre class="st-term"><code><span class="p">$</span> npm install --global @usine/server
+<span class="p">$</span> usine --version</code></pre>
+    <p class="st-foot">
+      <button type="button" class="cmd-copy" data-copy="npm install --global @usine/server" aria-label="Copy install command">
+        <Icon name="copy" size={14} />
+        <span data-copy-label>Copy</span>
+      </button>
+      <span class="u-muted">macOS, Linux, or Windows with WSL2</span>
+    </p>
+  </div>
+
+  <div class="st-panel" data-panel="files" hidden>
+    <pre class="st-term st-term-top"><code><span class="p">$</span> npx degit basaltbytes/usine/examples/essential ~/usine-instance</code></pre>
+    <!-- The file tabs are their own group, inside the step's panel, so each group owns its panels. -->
+    <div class="st-group" data-tabs>
+    <div class="st-bar st-files" role="tablist" aria-label="Instance files">
+      <button type="button" role="tab" class="st-file u-mono" data-tab="agent" aria-selected="true">agents/developer.md</button>
+      <button type="button" role="tab" class="st-file u-mono" data-tab="settings" aria-selected="false">usine.yaml</button>
+      <button type="button" role="tab" class="st-file u-mono" data-tab="loop" aria-selected="false">projects/main/loops/implement-issue.md</button>
+    </div>
+    <div data-panel="agent">
+      <div data-tabs>
+      <div class="u-seg st-harness" role="tablist" aria-label="Harness">
+        {
+          routes.map((route, index) => (
+            <button type="button" role="tab" data-tab={route.harness} aria-selected={index === 0 ? "true" : "false"}>
+              <Mark harness={route.harness} size={12} />
+              {route.label}
+            </button>
+          ))
+        }
+      </div>
+      {
+        routes.map((route, index) => (
+          <pre class="lf-code st-code" data-panel={route.harness} hidden={index > 0}><code set:html={agent(route)} /></pre>
+        ))
+      }
+      </div>
+    </div>
+    <div data-panel="settings" hidden>
+      <pre class="lf-code st-code"><code set:html={yamlHtml(settings)} /></pre>
+    </div>
+    <div data-panel="loop" hidden>
+      <pre class="lf-code st-code" tabindex="0" aria-label="implement-issue.md"><code set:html={loop} /></pre>
+    </div>
+    </div>
+    <p class="st-foot">
+      <span class="u-muted">
+        Or pin usine in the folder: <code>npm create usine@latest ~/usine-instance -- --template essential</code>
+      </span>
+      <button
+        type="button"
+        class="cmd-copy st-foot-copy"
+        data-copy="npm create usine@latest ~/usine-instance -- --template essential"
+        aria-label="Copy the create-usine command"
+      >
+        <Icon name="copy" size={14} />
+        <span data-copy-label>Copy</span>
+      </button>
+    </p>
+  </div>
+
+  <div class="st-panel" data-panel="up" hidden>
+    <p class="st-bar"><span class="u-mono">Terminal</span></p>
+    <pre class="st-term"><code><span class="p">$</span> cd ~/usine-instance
+<span class="p">$</span> usine up
+<span class="o">usine is running in setup mode at http://127.0.0.1:7331</span></code></pre>
+    <div class="st-setup">
+      <p class="u-caps">In the setup screen</p>
+      <ol>
+        {setup.map((name) => <li><Icon name="check" size={14} class="u-faint" />{name}</li>)}
+      </ol>
+    </div>
+    <pre class="st-term"><code><span class="o">usine is running at http://127.0.0.1:7331</span></code></pre>
+  </div>
+
+  <div class="st-panel" data-panel="label" hidden>
+    <p class="st-bar"><span class="u-mono">What happens</span></p>
+    <ol class="st-trail">
+      <li>
+        <Chip name="ready-for-agent" />
+        <span>You add the label to an open issue on GitHub</span>
+      </li>
+      <li>
+        <span class="st-run"><span class="u-dot" data-state="waiting"></span><span class="u-mono">implement-issue</span></span>
+        <span><span class="u-needs">Waiting for approval</span> on Overview and on the task page</span>
+      </li>
+      <li>
+        <span class="st-run"><span class="u-dot" data-state="running"></span><span class="u-mono">implement-issue</span></span>
+        <span>The developer agent works in a checkout on this machine</span>
+      </li>
+      <li>
+        <span class="st-run u-ref"><Icon name="pr" size={14} />Pull request</span>
+        <span>Opened as non-draft, with <code>Closes #</code> and the issue number. You merge it.</span>
+      </li>
+    </ol>
+    <p class="st-foot">
+      <a class="text-link" href="#app">Replay it in the app at the top of the page</a>
+    </p>
+  </div>
+</div>

@@ -2,7 +2,7 @@ import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkerName } from "@usine/core/worker";
-import { UnconfiguredWorkerNeed } from "@usine/orchestrator/operator";
+import { UnconfiguredWorkerNeed } from "@usine/api/needs";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";

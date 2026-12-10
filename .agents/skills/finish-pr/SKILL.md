@@ -9,7 +9,7 @@ Own the PR through completion: resolve its latest findings, give the final diff 
 
 ## Load first
 
-`/thermo-nuclear-code-quality-review`, `/effect-ts`, `/coding-guidelines`. Apply their standards yourself during this finishing pass. Follow AGENTS.md, including its observability and exhaustive-error-handling rules. Read the issue the PR closes and the ADRs it cites.
+`/thermo-nuclear-code-quality-review`, `/effect-ts`, `/coding-guidelines`. Apply their standards yourself during this finishing pass. Follow AGENTS.md, including its observability and exhaustive-error-handling rules. Read the issue the PR closes.
 
 ## Workflow
 

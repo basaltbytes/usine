@@ -7,11 +7,17 @@ import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Effect, FileSystem, Layer } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { bootstrapCommand, developerAgent } from "../src/quickstart/bootstrap.ts";
+import {
+  developerAgent,
+  essentialGitignore,
+  essentialImplementLoop,
+  essentialUsineYaml,
+} from "../src/quickstart/bootstrap.ts";
 import { type QuickstartRoute, quickstartRoutes } from "../src/quickstart/routes.ts";
 
-const bootstrap = InstanceDirectory.make(fileURLToPath(new URL("../quickstart", import.meta.url)));
+const example = InstanceDirectory.make(
+  fileURLToPath(new URL("../../../examples/essential", import.meta.url)),
+);
 const folderLayer = ConfigurationFolder.layer.pipe(
   Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
   Layer.provide(NodeServices.layer),
@@ -44,31 +50,34 @@ const loadsQuickstart = (root: InstanceDirectory, route: QuickstartRoute) =>
     expect(instance.warnings).toEqual([]);
   });
 
+it.effect("loads the committed examples/essential folder with its Claude Code starter agent", () =>
+  Effect.gen(function* () {
+    const claudeRoute = quickstartRoutes.find((route) => route.harness === "claude");
+    if (claudeRoute === undefined) {
+      throw new Error("Expected a Claude Code entry in quickstartRoutes.");
+    }
+    yield* loadsQuickstart(example, claudeRoute);
+  }).pipe(Effect.scoped, Effect.provide(folderLayer.pipe(Layer.provideMerge(NodeServices.layer)))),
+);
+
+it("keeps local runtime state and secrets out of Git in the essential .gitignore", () => {
+  expect(essentialGitignore).toEqual(".usine/\n.env\n");
+});
+
 for (const route of quickstartRoutes) {
-  it.effect(`loads the folder that the ${route.label} bootstrap command writes`, () =>
+  it.effect(`loads the quickstart files for ${route.label}`, () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const home = yield* fs.makeTempDirectoryScoped();
-      const exitCode = yield* spawner.exitCode(
-        ChildProcess.make("sh", ["-c", bootstrapCommand(route)], {
-          cwd: home,
-          env: { HOME: home },
-          extendEnv: true,
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "inherit",
-        }),
-      );
-      expect(exitCode).toEqual(0);
-      const root = InstanceDirectory.make(`${home}/usine-instance`);
-      const committed = (file: string) => fs.readFileString(`${bootstrap}/${file}`);
-      const written = (file: string) => fs.readFileString(`${root}/${file}`);
-      expect(yield* written(".gitignore")).toEqual(".usine/\n.env\n");
-      expect(yield* written("usine.yaml")).toEqual(yield* committed("usine.yaml"));
-      expect(yield* written("agents/developer.md")).toEqual(developerAgent(route));
-      expect(yield* written("projects/main/loops/implement-issue.md")).toEqual(
-        yield* committed("projects/main/loops/implement-issue.md"),
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const root = InstanceDirectory.make(directory);
+      yield* fs.makeDirectory(`${root}/agents`, { recursive: true });
+      yield* fs.makeDirectory(`${root}/projects/main/loops`, { recursive: true });
+      yield* fs.writeFileString(`${root}/.gitignore`, essentialGitignore);
+      yield* fs.writeFileString(`${root}/usine.yaml`, essentialUsineYaml);
+      yield* fs.writeFileString(`${root}/agents/developer.md`, developerAgent(route));
+      yield* fs.writeFileString(
+        `${root}/projects/main/loops/implement-issue.md`,
+        essentialImplementLoop,
       );
       yield* loadsQuickstart(root, route);
     }).pipe(
@@ -85,7 +94,7 @@ it.effect("rejects an invalid quickstart file: projects/main/loops/implement-iss
     const directory = yield* fs.makeTempDirectoryScoped();
     const root = InstanceDirectory.make(directory);
     const file = "projects/main/loops/implement-issue.md";
-    yield* fs.copy(bootstrap, root);
+    yield* fs.copy(example, root);
     yield* fs.writeFileString(`${root}/${file}`, "invalid: true\n");
     const failure = yield* folder.load(root).pipe(Effect.flip);
     expect(failure.problems.map(({ file }) => file)).toContain(file);

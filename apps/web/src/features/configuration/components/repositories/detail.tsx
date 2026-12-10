@@ -1,6 +1,6 @@
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import { entityKey, repositoryProject } from "~/features/configuration/lib/entities";
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { ConfigurationView } from "@usine/api/configuration";
 import { LabelBadge } from "~/components/label-badge";
 import { RepositoryMark } from "~/components/repository-mark";
 import { LabelStanding } from "~/features/configuration/components/repositories/label-standing";

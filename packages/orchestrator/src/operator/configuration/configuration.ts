@@ -14,10 +14,10 @@ import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
-import { LabelPreflightFinding } from "../../label-reconciler.ts";
+import { LabelPreflightFinding } from "@usine/api/needs";
 import { PollingTriggers } from "../../polling-triggers.ts";
 import { WorkerStatus } from "../../worker-status.ts";
-import { machineView, provisioningPauseView, provisionerView } from "../machines.ts";
+import { machineView, provisioningPauseView, provisionerView } from "../machines/projection.ts";
 import {
   AgentFileView,
   ConfigurationView,
@@ -39,8 +39,8 @@ import {
   StateLaneSourceView,
   WorkerConfigurationView,
   WorkerSlotsView,
-  checkView,
-} from "./view.ts";
+} from "@usine/api/configuration";
+import { checkView } from "./projection.ts";
 
 const fileStem = (file: InstancePath): string => {
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.md$/u, "");

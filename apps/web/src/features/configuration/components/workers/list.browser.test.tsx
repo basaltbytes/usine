@@ -1,5 +1,5 @@
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
-import { PassedCheckView, FailedCheckView } from "@usine/orchestrator/operator";
+import { PassedCheckView, FailedCheckView } from "@usine/api/configuration";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { workersQuery } from "~/features/configuration/queries";
@@ -8,11 +8,8 @@ import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { Schema } from "effect";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import {
-  ConfigurationView,
-  WorkerConfigurationView,
-  ReadyOverview,
-} from "@usine/orchestrator/operator";
+import { ConfigurationView, WorkerConfigurationView } from "@usine/api/configuration";
+import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -23,7 +20,7 @@ import { creationFailuresLine, nextCreationLine } from "~/lib/workers/strings";
 import { routeTree } from "~/route-tree.gen";
 import { configurationFixture, capabilitiesFixture } from "~/lib/configuration/fixture";
 import "~/index.css";
-import { ChangeNotice } from "@usine/orchestrator/operator/http";
+import { ChangeNotice } from "@usine/api/changes";
 import { invalidateChanges } from "~/lib/changes";
 
 let host: HTMLDivElement;

@@ -6,7 +6,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import type { ItemNumber } from "@usine/core/item";
 import type { RepositoryName } from "@usine/core/repository";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+import { OperatorHttpError } from "@usine/api/operator";
 import { type ReactNode, useState } from "react";
 import { TaskNotFound } from "~/features/tasks/components/not-found";
 import { ErrorAlert } from "~/components/error-alert";

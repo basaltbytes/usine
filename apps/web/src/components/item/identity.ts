@@ -1,9 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import type {
-  TaskIdentityView,
-  BoardTaskView,
-  FactoryOverview,
-} from "@usine/orchestrator/operator";
+import type { TaskIdentityView, FactoryOverview } from "@usine/api/overview";
+import type { BoardTaskView } from "@usine/api/board";
 import { Array as EffectArray, Option } from "effect";
 import { overviewQuery } from "~/lib/overview";
 import type { ItemRef } from "~/components/item/mark";
@@ -13,7 +10,7 @@ export interface TitledItem extends ItemRef {
   readonly title: string;
 }
 
-/** The item that names a Task, and the Task's other pull requests (ADR 0008). */
+/** The item that names a Task, and the Task's other pull requests. */
 export interface TaskIdentity {
   /** The earliest issue, else the earliest pull request; its title is the Task's title. */
   readonly origin: TitledItem;

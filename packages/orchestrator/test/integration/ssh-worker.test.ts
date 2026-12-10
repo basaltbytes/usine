@@ -29,6 +29,7 @@ import {
 import { layer as sshExecutorLayer } from "@usine/executor/ssh";
 import { GatewayAdminApi } from "@usine/gateway/admin";
 import { GitHubApp } from "@usine/github/github-app";
+import { withAppIdentity } from "../support/github-app.ts";
 import { localSecretsLayer } from "@usine/github/local-secrets";
 import {
   Config,
@@ -271,13 +272,15 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
             return "The SSH Worker ran the Attempt's commands";
           }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
 
-        const app = GitHubApp.layer.pipe(
-          Layer.provide(
-            localSecretsLayer(InstanceDirectory.make(values.credentialsDirectory)).pipe(
-              Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+        const app = withAppIdentity(
+          GitHubApp.layer.pipe(
+            Layer.provide(
+              localSecretsLayer(InstanceDirectory.make(values.credentialsDirectory)).pipe(
+                Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+              ),
             ),
+            Layer.provide(FetchHttpClient.layer),
           ),
-          Layer.provide(FetchHttpClient.layer),
         );
 
         const runtime = sshLayer(instanceDirectory, config, [agent.brain], {
@@ -661,13 +664,15 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
             return "The Worker reached GitHub through its Gateway";
           }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
 
-        const app = GitHubApp.layer.pipe(
-          Layer.provide(
-            localSecretsLayer(InstanceDirectory.make(values.credentialsDirectory)).pipe(
-              Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+        const app = withAppIdentity(
+          GitHubApp.layer.pipe(
+            Layer.provide(
+              localSecretsLayer(InstanceDirectory.make(values.credentialsDirectory)).pipe(
+                Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+              ),
             ),
+            Layer.provide(FetchHttpClient.layer),
           ),
-          Layer.provide(FetchHttpClient.layer),
         );
 
         const runtime = sshLayer(instanceDirectory, config, [agent.brain], {

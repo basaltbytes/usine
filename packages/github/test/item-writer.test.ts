@@ -5,6 +5,7 @@ import { ItemNumber } from "@usine/core/item";
 import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "../src/github-app.ts";
+import { appIdentityLayer } from "../src/identity/app.ts";
 import { GitHubItemWriter, ItemLabelMutation } from "../src/item-writer.ts";
 import {
   AppSlug,
@@ -92,7 +93,7 @@ describe("GitHubItemWriter", () => {
       ),
     );
     const layer = GitHubItemWriter.layer.pipe(
-      Layer.provide(appLayer),
+      Layer.provide(appIdentityLayer.pipe(Layer.provide(appLayer))),
       Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
     );
 
@@ -153,7 +154,7 @@ it.effect("removes labels without sending an empty additions request", () => {
     );
   });
   const layer = GitHubItemWriter.layer.pipe(
-    Layer.provide(appLayer),
+    Layer.provide(appIdentityLayer.pipe(Layer.provide(appLayer))),
     Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
   );
   return Effect.gen(function* () {

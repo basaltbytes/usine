@@ -14,14 +14,19 @@ import { SalvagePushed, SalvageRef } from "@usine/core/attempt/salvage";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId, type Run } from "@usine/core/run";
 import {
-  BotAccount,
-  BotLogin,
   ContainerImage,
   ContainerLimits,
+  ExecutorOperation,
   MachineId,
   MachineProvider,
+  MachineStarts,
+  MachineState,
+  MachineUnavailableReason,
+  WorkerCapability,
   WorkerName,
   WorkerKind,
+  WriterAccount,
+  WriterLogin,
 } from "@usine/core/worker";
 import { StepCompletion } from "@usine/core/step/result";
 import {
@@ -37,39 +42,28 @@ import {
 } from "effect";
 import { EXE_DEV_BOT_LOGIN } from "./exe-dev/model.ts";
 
-/** Returns the GitHub writer for a worker kind; provisioned workers use the SSH kind. */
-export const githubBotLogin = (kind: WorkerKind, appLogin: BotLogin): BotLogin => {
+export {
+  ExecutorOperation,
+  MachineStarts,
+  MachineState,
+  MachineUnavailableReason,
+  WorkerCapability,
+} from "@usine/core/worker";
+
+/**
+ * Returns the GitHub login that an Attempt on a worker kind writes as: the identity's own writer,
+ * except on exe.dev, whose integration bot writes. Provisioned workers use the SSH kind.
+ */
+export const writerLoginFor = (kind: WorkerKind, writer: WriterLogin): WriterLogin => {
   switch (kind) {
     case "local":
     case "ssh":
     case "cloudflare":
-      return appLogin;
+      return writer;
     case "exe.dev":
       return EXE_DEV_BOT_LOGIN;
   }
 };
-
-export const ExecutorOperation = Schema.Literals([
-  "preflight",
-  "prepare",
-  "launch",
-  "cancel",
-  "cleanup",
-]);
-export type ExecutorOperation = typeof ExecutorOperation.Type;
-
-export const WorkerCapability = Schema.Literals([
-  "machine",
-  "toolchain",
-  "memory",
-  "disk",
-  "harness-login",
-  "credentials",
-  "gateway",
-  "container",
-  "provider",
-]);
-export type WorkerCapability = typeof WorkerCapability.Type;
 
 export class ExecutorOperationError extends Schema.TaggedError<
   ExecutorOperationError,
@@ -133,22 +127,6 @@ export class WorkerCapabilityError extends Schema.TaggedError<
   /** The observed value, for example unrecognized `git --version` output or the harness readiness report. */
   cause: Schema.Defect(),
 }) {}
-
-/**
- * `capacity` if the provider has no machine of the configured type now, `quota` if the account's
- * limits are reached, `refused` if the provider refuses the token or the request, `provider` for
- * an API error or rate limit, `unreachable` if the API doesn't respond, and `timeout` if the
- * machine didn't answer over SSH in time. Each is retried later.
- */
-export const MachineUnavailableReason = Schema.Literals([
-  "capacity",
-  "quota",
-  "refused",
-  "provider",
-  "unreachable",
-  "timeout",
-]);
-export type MachineUnavailableReason = typeof MachineUnavailableReason.Type;
 
 /**
  * The error when a provisioned Worker can't create a machine for an Attempt. The Run keeps
@@ -258,12 +236,12 @@ export class CheckoutRequest extends Schema.Class<
   /** The checkout directory name, and the key for `cancel`, `intervene`, `isLive`, and `outcome`. */
   attemptId: AttemptId,
   worker: WorkerName,
-  /** The only repository the Attempt's credential can access (ADR 0011). */
+  /** The only repository the Attempt's credential can access. */
   repository: RepositoryName,
   /** The Loop of the Attempt's Run, shown in a `read` checkout's pre-push hook message. */
   loop: LoopName,
   /**
-   * The Attempt's access to `repository` (ADR 0011). With `read`, the credential can't push, a
+   * The Attempt's access to `repository`. With `read`, the credential can't push, a
    * pre-push hook explains rejected pushes, and an unsuccessful Attempt's checkout is removed
    * without salvage. A Worker kind that can't issue such a credential fails `prepare` with a
    * `credentials` capability error.
@@ -305,11 +283,11 @@ export class CheckoutRequest extends Schema.Class<
    */
   reattach: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
   /**
-   * The GitHub login the Attempt writes as, copied into the RunSpec; harvesting collects comments
-   * by this author. If `None`, harvesting asks GitHub for the credential's login.
+   * The GitHub login the Attempt writes as, copied into the RunSpec's `botLogin`; harvesting
+   * collects comments by this author. If `None`, harvesting asks GitHub for the credential's login.
    */
-  botLogin: Schema.Option(BotLogin).pipe(
-    Schema.withConstructorDefault(Effect.succeed(Option.none<BotLogin>())),
+  writerLogin: Schema.Option(WriterLogin).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<WriterLogin>())),
   ),
   /**
    * Whether the Run's Loop has a CI policy, copied into the RunSpec. If true, harvesting a
@@ -320,7 +298,7 @@ export class CheckoutRequest extends Schema.Class<
    * The author and committer of every commit that the Attempt's parent and children make. Their
    * environment sets it, so no git config on the Worker's machine applies.
    */
-  commitAuthor: BotAccount,
+  commitAuthor: WriterAccount,
 }) {}
 
 export const WorktreePath = Schema.NonEmptyString.pipe(Schema.brand("WorktreePath"));
@@ -370,30 +348,47 @@ export class WorkerCredential extends Schema.Class<
 >("@usine/executor/WorkerCredential")({
   /**
    * The token for git and gh, never written inside the checkout. Wiped when the Attempt's scope
-   * closes; `Redacted.value` then throws.
+   * closes; `Redacted.value` then throws. Wiping revokes nothing on GitHub: an App token expires
+   * within the hour, and a personal identity's token, the operator's own, stays valid.
    */
   value: IssuedToken,
   /** A new credential is requested when five minutes or less remain. */
   expiresAt: Schema.DateTimeUtc,
+  /**
+   * The git HTTPS user name that goes with the token: `x-access-token` for a GitHub App token, the
+   * account's login for a user's token.
+   */
+  username: Schema.NonEmptyString.pipe(
+    Schema.withConstructorDefault(Effect.succeed("x-access-token")),
+  ),
 }) {}
+
+/** The Worker that an Attempt's credential is issued for. */
+export interface CredentialWorker {
+  readonly name: WorkerName;
+  /** The executor's kind; provisioned Workers have the `ssh` kind. */
+  readonly kind: WorkerKind;
+}
 
 export class CredentialProvider extends Context.Service<
   CredentialProvider,
   {
     /**
-     * Returns a credential for `repository` only, with `permissions` (`read` can't push). The local
-     * and SSH executors call it during `prepare` and again before each expiry until the Attempt's
-     * resources are released; a failed renewal is logged and retried after 30 seconds.
+     * Returns a credential for `repository` only, with `permissions` (`read` can't push), for an
+     * Attempt on `worker`. The local and SSH executors call it during `prepare` and again before
+     * each expiry until the Attempt's resources are released; a failed renewal is logged and
+     * retried after 30 seconds.
      */
     readonly issue: (
       repository: RepositoryName,
       attemptId: AttemptId,
       permissions: LoopPermissions,
+      worker: CredentialWorker,
     ) => Effect.Effect<WorkerCredential, CredentialUnavailableError>;
   }
 >()("@usine/executor/executor/CredentialProvider") {}
 
-/** The service that prepares checkouts, runs Attempts on a Worker, and releases their resources (ADR 0006). */
+/** The service that prepares checkouts, runs Attempts on a Worker, and releases their resources. */
 export class Executor extends Context.Service<
   Executor,
   {
@@ -410,7 +405,7 @@ export class Executor extends Context.Service<
     readonly recover: <E, A>(
       attempt: AttemptRecovery,
       record: RecoverySink<E>,
-      commitAuthor: Effect.Effect<BotAccount, A>,
+      commitAuthor: Effect.Effect<WriterAccount, A>,
     ) => Effect.Effect<RecoveredLeftovers, E | A | ExecutorError>;
     /** The orchestrator doesn't start if a configured Worker has a different kind. */
     readonly kind: WorkerKind;
@@ -512,14 +507,6 @@ export class MachineGrant extends Schema.Class<
   checked: Schema.Option(MachineCheck),
 }) {}
 
-/**
- * `creating` until the machine answers over SSH, `preparing` during machine preflight,
- * `ready` while an attempt uses it, `idle` between attempts, and
- * `deleting` until its deletion succeeds.
- */
-export const MachineState = Schema.Literals(["creating", "preparing", "ready", "idle", "deleting"]);
-export type MachineState = typeof MachineState.Type;
-
 /** A machine in flight on a provisioned Worker. */
 export class MachineStatus extends Schema.Class<
   MachineStatus,
@@ -539,17 +526,6 @@ export class MachineStatus extends Schema.Class<
   attempts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
     Schema.withConstructorDefault(Effect.succeed(0)),
   ),
-}) {}
-
-/** Accepted provider creations by worker and UTC day, including failed preflights. */
-export class MachineStarts extends Schema.Class<
-  MachineStarts,
-  Brand.Brand<"@usine/executor/executor/MachineStarts">
->("@usine/executor/MachineStarts")({
-  worker: WorkerName,
-  provider: MachineProvider,
-  day: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
-  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 }) {}
 
 /**

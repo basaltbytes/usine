@@ -41,12 +41,10 @@ import {
 import { TestClock } from "effect/testing";
 import { fixedInstance } from "./support/current-instance.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";
-import {
-  ScheduleCronFailure,
-  ScheduleTickFailure,
-  ScheduleTriggers,
-} from "../src/schedule-triggers.ts";
+import { ScheduleTriggers } from "../src/schedule-triggers.ts";
+import { ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
 import { catalogPools } from "./support/pools.ts";
+import { appIdentityKind } from "./support/github-app.ts";
 
 const agent = AgentFile.make({
   name: AgentName.make("developer"),
@@ -172,7 +170,13 @@ const fakeLayer = (
     states: Effect.succeed(states),
     unpause: () => Effect.die("unused"),
   });
-  const dependencies = Layer.mergeAll(runs, loopControl, MarcbachmannCelLayer, parser);
+  const dependencies = Layer.mergeAll(
+    appIdentityKind,
+    runs,
+    loopControl,
+    MarcbachmannCelLayer,
+    parser,
+  );
   return ScheduleTriggers.layer.pipe(Layer.provide(dependencies));
 };
 
@@ -209,7 +213,7 @@ const runtimeLayer = (directory: InstanceDirectory) => {
     Layer.provide(LoopLabelWriter.none),
   );
   const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
-  const dependencies = Layer.mergeAll(engine, MarcbachmannCelLayer, parser);
+  const dependencies = Layer.mergeAll(appIdentityKind, engine, MarcbachmannCelLayer, parser);
   return Layer.merge(dependencies, ScheduleTriggers.layer.pipe(Layer.provide(dependencies)));
 };
 

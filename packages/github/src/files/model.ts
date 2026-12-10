@@ -1,16 +1,14 @@
 import { ItemNumber } from "@usine/core/item";
-import { CommitSha, RepositoryName } from "@usine/core/repository";
+import { RepositoryName } from "@usine/core/repository";
+import { ChangedFile, CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
 import { type Brand, Schema } from "effect";
 
-export class PullRequestFilesQuery extends Schema.TaggedClass<
-  PullRequestFilesQuery,
-  Brand.Brand<"@usine/github/files/PullRequestFilesQuery">
->("PullRequestFilesQuery")("PullRequestFiles", { base: CommitSha, head: CommitSha }) {}
-
-export class CommitRangeFilesQuery extends Schema.TaggedClass<
+export {
+  ChangedFile,
   CommitRangeFilesQuery,
-  Brand.Brand<"@usine/github/files/CommitRangeFilesQuery">
->("CommitRangeFilesQuery")("CommitRangeFiles", { base: CommitSha, head: CommitSha }) {}
+  FileChanges,
+  PullRequestFilesQuery,
+} from "@usine/core/files";
 
 export const FileChangesQuery = Schema.Union([
   PullRequestFilesQuery.pipe(Schema.encodeKeys({ _tag: "scope" })),
@@ -26,43 +24,6 @@ export class PullRequestFilesChangedError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
-const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-/** A GitHub file patch; omitted patches can be binary or too large for GitHub. */
-const FilePatch = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("text"), text: Schema.String, truncated: Schema.Boolean }),
-  Schema.Struct({ kind: Schema.Literal("omitted") }),
-]);
-
-export class ChangedFile extends Schema.Class<
-  ChangedFile,
-  Brand.Brand<"@usine/github/files/ChangedFile">
->("ChangedFile")({
-  path: Schema.NonEmptyString,
-  oldPath: Schema.NullOr(Schema.NonEmptyString),
-  status: Schema.Literals(["added", "modified", "removed", "renamed"]),
-  additions: Count,
-  deletions: Count,
-  patch: FilePatch,
-  test: Schema.Boolean,
-  generated: Schema.Boolean,
-}) {}
-
-/** Immutable files for the returned commit range, with GitHub's file-list limit reported. */
-export class FileChanges extends Schema.Class<
-  FileChanges,
-  Brand.Brand<"@usine/github/files/FileChanges">
->("FileChanges")({
-  base: CommitSha,
-  head: CommitSha,
-  files: Schema.Array(ChangedFile),
-  filesTruncated: Schema.Boolean,
-  /** The number of files in all pages, when `files` is one page of them. */
-  total: Schema.optionalKey(Count),
-  /** The offset of the next page of files, or null after the last; absent when unpaged. */
-  nextOffset: Count.pipe(Schema.NullOr, Schema.optionalKey),
-}) {}
-
 export class FileRead extends Schema.Class<FileRead, Brand.Brand<"@usine/github/files/FileRead">>(
   "FileRead",
 )({
@@ -70,6 +31,8 @@ export class FileRead extends Schema.Class<FileRead, Brand.Brand<"@usine/github/
   item: ItemNumber,
   selection: FileChangesQuery,
 }) {}
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const GitHubFile = Schema.Struct({
   filename: Schema.NonEmptyString,

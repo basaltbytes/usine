@@ -3,22 +3,26 @@
 Create an instance folder with an exact-pinned `@usine/server` installation. Requires Node.js 22 or later.
 
 ```sh
-npm create usine@latest my-factory
+npm create usine@latest my-factory -- --template essential
 cd my-factory
+# Replace YOUR_ORG/YOUR_REPO in usine.yaml
 npm run usine -- up
 ```
 
 With pnpm:
 
 ```sh
-pnpm create usine my-factory
+pnpm create usine my-factory --template essential
 cd my-factory
+# Replace YOUR_ORG/YOUR_REPO in usine.yaml
 pnpm usine up
 ```
 
-The destination must be new or empty. The command writes `package.json`, `.gitignore`, and a mode-0600 `.env` template, then runs the invoking package manager's install command to create its lockfile and `node_modules/`. Both installers run independently of any enclosing workspace. Direct invocation defaults to npm. If installation fails, run `npm install --workspaces=false` or `pnpm install --ignore-workspace` in the destination to retry.
+Pass `--template essential` (or `-t essential`) to include the starter `usine.yaml` (essential mode), `agents/developer.md` (Claude Code), and `projects/main/loops/implement-issue.md` files from `examples/essential/`. Omit `--template` (or pass `--template empty`) for an empty instance folder configured from the web UI.
 
-The first `usine up` creates an empty configuration revision and opens GitHub App setup. Configuration and credentials are saved under `.usine/`. `.gitignore` excludes that directory, `.env`, and `node_modules/`. Keep the instance folder on persistent storage and include its runtime data in backups.
+The destination must be new or empty. The command writes `package.json`, `.gitignore`, and a mode-0600 `.env` template (plus the starter files when `--template essential` is selected), then runs the invoking package manager's install command to create its lockfile and `node_modules/`. Both installers run independently of any enclosing workspace. Direct invocation defaults to npm. If installation fails, run `npm install --workspaces=false` or `pnpm install --ignore-workspace` in the destination to retry.
+
+With `--template essential`, the first `usine up` imports the starter files into `.usine/runtime.sqlite` and opens GitHub App setup; without a template (or with `--template empty`), it creates an empty configuration revision. Configuration and credentials are saved under `.usine/`. `.gitignore` excludes that directory, `.env`, and `node_modules/`. Keep the instance folder on persistent storage and include its runtime data in backups.
 
 Use `npm run usine -- up --detach` or `pnpm usine up --detach` to run in the background. Run the local CLI with the same package manager for `status`, `stop`, `restart`, and `sign-in-link`. See [Quickstart](https://docs.usine.dev/get-started/quickstart/) for setup and [the CLI reference](https://docs.usine.dev/reference/cli/) for lifecycle commands.
 

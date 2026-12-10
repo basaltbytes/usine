@@ -1,0 +1,73 @@
+---
+import { tasks } from "./data.ts";
+import Icon from "./icon.astro";
+
+interface Props {
+  rows?: number;
+  /** Makes task #1598 open the task view of the surrounding tabs. */
+  openTask?: boolean;
+}
+const { rows = tasks.length, openTask = false } = Astro.props;
+---
+
+<div class="u-tasks">
+  <div class="u-page-title">
+    <h3>Tasks</h3>
+    <span class="u-muted">187 done</span>
+  </div>
+  <p class="u-muted u-xs u-tasks-sum">1302 runs, 603 h 26 min elapsed, 425.6M tokens, $5882.34 estimated</p>
+  <div class="u-table-scroll" tabindex="0" role="group" aria-label="Tasks table">
+    <table class="u-table">
+      <thead>
+        <tr>
+          <th scope="col">Task</th>
+          <th scope="col">Status</th>
+          <th scope="col">Runs</th>
+          <th scope="col">Pull request</th>
+          <th scope="col" class="u-right">Elapsed time</th>
+          <th scope="col" class="u-right">Tokens</th>
+          <th scope="col" class="u-right">Estimated cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          tasks.slice(0, rows).map((task) => (
+            <tr>
+              <td>
+                <div class="u-task-cell">
+                <span class="u-ref">
+                  <Icon name={task.kind === "pr" ? "merge" : "check"} size={14} />
+                  {task.ref}
+                </span>
+                {openTask && task.ref === "#1598" ? (
+                  <button type="button" class="u-card-open u-truncate" data-tab="task">{task.title}</button>
+                ) : (
+                  <span class="u-truncate">{task.title}</span>
+                )}
+                </div>
+              </td>
+              <td>
+                <div class="u-inline">
+                  <Icon name="merge" size={14} class="u-mauve" />
+                  <span>Done</span>
+                  <span class="u-muted">{`· ${task.ago}`}</span>
+                </div>
+              </td>
+              <td>
+                <div class="u-inline">
+                  <span class="u-dot" data-state="done" />
+                  <span class="u-muted">basaltbytes-usine/{task.loop}</span>
+                  <span class="u-muted u-num">{task.runs}</span>
+                </div>
+              </td>
+              <td class="u-nowrap">{task.pr && <span class="u-ref"><Icon name="merge" size={14} />{task.pr}</span>}</td>
+              <td class="u-right u-nowrap u-num">{task.elapsed}</td>
+              <td class="u-right u-mono u-num">{task.tokens}</td>
+              <td class="u-right u-mono u-num">{task.cost}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+</div>

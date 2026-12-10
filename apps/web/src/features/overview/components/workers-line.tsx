@@ -1,5 +1,6 @@
 import { upgradeWaitLine } from "~/lib/runs/strings";
-import type { ProvisioningPauseView, WorkerView } from "@usine/orchestrator/operator";
+import type { ProvisioningPauseView } from "@usine/api/workers";
+import type { WorkerView } from "@usine/api/desk";
 import { StateMark } from "~/components/status-badge";
 import { machineReuseLine } from "~/features/overview/strings";
 import { agoLabel, timestampLabel } from "~/lib/strings";

@@ -18,6 +18,8 @@ import {
   UnconfirmedStops,
 } from "@usine/engine/engine";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
+import { GitHubIdentity, type GitHubWriter } from "@usine/github/identity";
+import { OperatorLogin } from "@usine/core/operator";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RunReader, type RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import {
@@ -39,7 +41,7 @@ import {
 import { settledItemState } from "../../board/items.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { repositoryScope } from "../access.ts";
-import { machineView, quotaWaits } from "../machines.ts";
+import { machineView, quotaWaits } from "../machines/projection.ts";
 import { fillText } from "../page.ts";
 import {
   declaredWorkers,
@@ -51,15 +53,15 @@ import {
   runView,
   transcriptEvent,
 } from "../projection.ts";
-import { RunDetailView, UnconfirmedStopView } from "../run.ts";
+import { PersonalTokenView, RunDetailView, UnconfirmedStopView } from "@usine/api/run";
 import {
   ColdTranscriptRequest,
-  TranscriptAttemptNotFoundError,
   TranscriptPayload,
   type TranscriptRequest,
-} from "../transcript.ts";
+} from "@usine/api/transcript";
+import { TranscriptAttemptNotFoundError } from "../errors.ts";
 import { RunUsageReader } from "../usage/usage.ts";
-import { runUsageSource } from "../usage/view.ts";
+import { runUsageSource } from "../usage/projection.ts";
 import {
   AttemptReportView,
   RunBriefView,
@@ -67,13 +69,13 @@ import {
   RunTextPageView,
   RunTranscriptCursor,
   RunTranscriptPageView,
-  StepOutputNotFoundError,
   type TranscriptTextView,
-  runTextPage,
-  textExcerpt,
-  transcriptEntries,
-  transcriptPageBytes,
-} from "./view.ts";
+} from "@usine/api/run";
+import { runTextPage, textExcerpt, transcriptEntries, transcriptPageBytes } from "./projection.ts";
+import { StepOutputNotFoundError } from "../errors.ts";
+
+/** Whether `writer` acts as a user's login rather than a bot's. */
+const isPersonalLogin = (writer: GitHubWriter) => Schema.is(OperatorLogin)(writer.account.login);
 
 /** The transcript rows that one read of a transcript page loads. */
 const TRANSCRIPT_PAGE_ROWS = 20;
@@ -88,6 +90,38 @@ const makeRunPages = Effect.gen(function* () {
   const readWaits = readEngineWaits(engine);
   const workerStatus = yield* WorkerStatus;
   const outputStore = yield* StepOutputStore;
+  // Absent before GitHub is connected in setup.
+  const identity = yield* Effect.serviceOption(GitHubIdentity);
+
+  /**
+   * Returns the operator's token that a personal identity gives the Run's Attempts, or null for
+   * the App and before GitHub is connected. A personal identity's writer is known without a
+   * request.
+   */
+  const personalTokenOf = Effect.fn("Operator.personalToken")(function* (snapshot: RunSnapshot) {
+    if (Option.isNone(identity) || identity.value.kind !== "personal") return null;
+    const writer = yield* identity.value.writer.pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning(
+          "Could not read the personal identity's account; the Run view names no token",
+          {
+            runId: snapshot.run.id,
+            errorTag: error._tag,
+            message: error.message,
+          },
+        ),
+      ),
+      Effect.option,
+    );
+    return Option.match(Option.filter(writer, isPersonalLogin), {
+      onNone: () => null,
+      onSome: ({ account }) =>
+        PersonalTokenView.make({
+          login: OperatorLogin.make(account.login),
+          permissions: snapshot.permissions,
+        }),
+    });
+  });
 
   /**
    * Returns the unconfirmed stop on the Item of the open Run of `snapshot`, which keeps
@@ -192,7 +226,7 @@ const makeRunPages = Effect.gen(function* () {
       instance,
       runId,
     );
-    const [transcript, sessionState] = yield* Effect.all(
+    const [transcript, sessionState, personalToken] = yield* Effect.all(
       [
         readTranscript(reader, snapshot, request),
         Effect.forEach(
@@ -200,11 +234,13 @@ const makeRunPages = Effect.gen(function* () {
           (attempt) => reader.transcript(TranscriptSessionsQuery.make({ attemptId: attempt.id })),
           { concurrency: "unbounded" },
         ),
+        personalTokenOf(snapshot),
       ],
       { concurrency: "unbounded" },
     );
     return RunDetailView.make({
       ...context,
+      personalToken,
       run: runView(snapshot, paused, runWorkers, waits, engineWaits),
       eventDedupKey: snapshot.event.dedupKey,
       eventPayload: snapshot.event.payload,

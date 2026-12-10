@@ -59,7 +59,7 @@ import {
 } from "@usine/github/polling";
 import { DateTime, Effect, FileSystem, Layer, Option, Schedule, Schema } from "effect";
 import { Operator } from "../src/operator/operator.ts";
-import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
+import { BoardLaneId, BoardMove } from "@usine/api/board";
 import { PollingTriggers } from "../src/polling-triggers.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { ScheduleTriggers } from "../src/schedule-triggers.ts";
@@ -293,7 +293,7 @@ const withFactory = <A, E>(
           }),
       }),
       Layer.succeed(GitHubItemHistory)({
-        appChanges: () => Effect.die("these tests read no Item history"),
+        writerChanges: () => Effect.die("these tests read no Item history"),
       }),
       noGitHubMerges,
       Layer.succeed(ScheduleTriggers)({

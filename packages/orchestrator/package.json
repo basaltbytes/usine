@@ -1,6 +1,6 @@
 {
   "name": "@usine/orchestrator",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "The embeddable usine composition: the full engine as an Effect layer, startable in-process.",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -87,6 +87,10 @@
       "types": "./dist/local.d.ts",
       "default": "./dist/local.js"
     },
+    "./loop-trigger": {
+      "types": "./dist/loop-trigger.d.ts",
+      "default": "./dist/loop-trigger.js"
+    },
     "./operator": {
       "types": "./dist/operator/operator.d.ts",
       "default": "./dist/operator/operator.js"
@@ -160,6 +164,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@usine/agents": "workspace:*",
+    "@usine/api": "workspace:*",
     "@usine/config": "workspace:*",
     "@usine/core": "workspace:*",
     "@usine/durable": "workspace:*",

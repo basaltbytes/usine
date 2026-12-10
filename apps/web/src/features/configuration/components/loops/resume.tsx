@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
-import { LoopPreviewRequest } from "@usine/orchestrator/operator/http";
+import { LoopPreviewRequest } from "@usine/api/configuration";
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
 import {

@@ -55,7 +55,7 @@ const childBudget = ChildSessionBudgetFailure.make({
 });
 const n = AttemptNumber.make;
 
-describe("auto-retry law (ADR 0002, ADR 0013)", () => {
+describe("auto-retry law", () => {
   it("infrastructure and capacity failures permit automatic retries", () => {
     expect(isAutoRetryableFailure(infra)).toBe(true);
     expect(isAutoRetryableFailure(ProviderCapacityFailure.make({ message: "At capacity" }))).toBe(

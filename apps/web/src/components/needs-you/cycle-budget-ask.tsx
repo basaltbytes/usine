@@ -1,7 +1,7 @@
 import { useCanOperateRepository } from "~/lib/permissions";
 import { type ReactNode, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { CycleBudgetNeed } from "@usine/orchestrator/operator";
+import type { CycleBudgetNeed } from "@usine/api/needs";
 import { Option } from "effect";
 import { taskCard, useOverview } from "~/components/item/identity";
 import { DropdownMenuItem, DropdownMenuLinkItem } from "~/components/ui/dropdown-menu";

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { UnconfiguredWorkerNeed } from "@usine/orchestrator/operator";
+import type { UnconfiguredWorkerNeed } from "@usine/api/needs";
 import { useState } from "react";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import {

@@ -396,7 +396,7 @@ export const capacityRefusals = <A extends Pick<Attempt, "outcome" | "worker" | 
 };
 
 /**
- * Returns whether `failure` permits an automatic retry (ADR 0002). A capacity refusal always
+ * Returns whether `failure` permits an automatic retry. A capacity refusal always
  * does. Another retryable failure does while the failed Attempt and the `earlier` ones, without
  * those that a provider refused for capacity, are fewer than `maxAutoAttempts`.
  */
@@ -502,3 +502,10 @@ export const pendingProviderRetry = (
     }),
   );
 };
+
+/** The global append order of the stored transcript; distinct from `AttemptChannel.Sequence`. */
+export const TranscriptSequence = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  Schema.brand("TranscriptSequence"),
+);
+
+export type TranscriptSequence = typeof TranscriptSequence.Type;

@@ -1,10 +1,10 @@
 import type {
   ConnectivityWarningView,
   DeskView,
-  MachineView,
   RepositoryPollView,
   WorkerView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/desk";
+import type { MachineView } from "@usine/api/workers";
 import { Match } from "effect";
 import type {
   AttemptCountView,
@@ -12,7 +12,7 @@ import type {
   StatisticsBucket,
   StatisticsWindow,
   UntimedTasksView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/statistics";
 import { agoLabel, clockLabel, elapsedLabel, spanLabel, windowPhrase } from "~/lib/strings";
 
 export const warningLine = (warning: ConnectivityWarningView): string =>

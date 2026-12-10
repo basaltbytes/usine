@@ -46,7 +46,7 @@ export type TokenPermissions = Readonly<
 >;
 
 /**
- * The repository permissions of an attempt's token for each loop permission level (ADR 0011).
+ * The repository permissions of an attempt's token for each loop permission level.
  * A `read` token can read code and post reviews and comments (`pull_requests` and `issues` are
  * `write`), but can't push, merge, or update a branch, which need `contents: write`. Names and
  * levels follow the installation token API:
@@ -162,7 +162,7 @@ export interface InstalledRepository {
  * Returns one coverage result per entry in `registry`, preserving its order and spelling.
  * Matches names against `installed` without case sensitivity and uses `installation.id` for
  * covered repositories. Missing repositories produce individual `ProjectNotInstalledError`
- * values, so callers can continue with covered repositories (ADR 0011).
+ * values, so callers can continue with covered repositories.
  */
 export const deriveProjectAccess = (
   installation: Installation,

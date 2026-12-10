@@ -4,19 +4,23 @@ import { KeyIcon, SignOutIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { ErrorAlert } from "~/components/error-alert";
-import { Acknowledged, authRequest } from "~/lib/auth";
-import { rejectionMessage } from "~/lib/api";
+import { authApi, rejectionMessage } from "~/lib/api";
 import { tokensPageLabel, signOutLabel } from "~/lib/strings";
 
-export const SessionMenu = () => {
-  const tokens = useShowsView("tokens");
+type SessionMenuProps = {
+  /** Whether the menu links to the Tokens page; a refused member has no tokens to manage. */
+  readonly withTokens?: boolean;
+};
+
+export const SessionMenu = ({ withTokens = true }: SessionMenuProps) => {
+  const tokens = useShowsView("tokens") && withTokens;
   const matchRoute = useMatchRoute();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const signOut = async () => {
     setPending(true);
     try {
-      await authRequest("/api/auth/sign-out", Acknowledged, { method: "POST" });
+      await authApi((client) => client.signOut());
       window.location.replace("/sign-in");
     } catch (cause) {
       setError(rejectionMessage(cause));

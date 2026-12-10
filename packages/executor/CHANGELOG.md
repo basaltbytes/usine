@@ -1,5 +1,23 @@
 # @usine/executor
 
+## 0.8.0
+
+### Minor Changes
+
+- d97babd: Attempts can run with a personal GitHub identity, as the operator's own account, and every attempt's token stays out of its transcript. In `@usine/core`, `WriterAccount`, `WriterAccountId`, and `WriterLogin` (a bot login or a user's login) replace `BotAccount` and `BotUserId`, a RunSpec's `botLogin` accepts a user's login, and `hasAgentSignature` tells whether a comment ends with an agent's signature. In `@usine/executor`, `CredentialProvider.issue` takes the attempt's worker (`CredentialWorker`), `WorkerCredential.username` sets the user name that git and gh in the attempt use (`x-access-token` by default), `writerLoginFor` replaces `githubBotLogin`, `CheckoutRequest.writerLogin` replaces `botLogin`, supervisor sources fetch with a `SourceCredential`, and the executor replaces the attempt's tokens with `[REDACTED]` in transcript events and in the result before they are stored. A local worker keeps each attempt's credential under `.usine/credentials/`, and `usine up` removes the folders that a crash left. In `@usine/github`, `GitHubIdentity` has a `kind`, `PersonalWriter.account` is a `WriterAccount`, `readsActors` tells whether an expression reads label actors or authors, and `GitHubItemHistory.writerChanges` replaces `appChanges`: for a user's login, it counts only the comments and reviews that end with an agent's signature. In `@usine/orchestrator`, `gitHubCredentialLayer` gives a personal identity's token only to attempts on local workers; with a personal identity, approval conditions that read label actors or authors always require approval, a run's GitHub changes leave out the operator's own label changes and unsigned comments, and `RunDetailView.personalToken` names the token's account and the run's access. `PollingTriggers`, `ScheduleTriggers`, `CiMonitor`, `triggerConditionLayer`, and `engineItemChecksLayer` require `GitHubIdentity`.
+- 69ba850: A script can now run one loop step without the server, the engine, or a runtime database. `@usine/durable/live` exports `memoryLayer`, the attempt runtime with real child sessions and an attempt journal in memory. `@usine/executor/host-login-lock` exports the lock that harness logins need. `@usine/orchestrator/loop-trigger` exports `evaluateTrigger`, `evaluateTriggerOnEach`, and `withGeneratedInstructions`.
+
+### Patch Changes
+
+- Updated dependencies [ec70db4]
+- Updated dependencies [d97babd]
+- Updated dependencies [69ba850]
+  - @usine/core@0.10.0
+  - @usine/durable@0.5.0
+  - @usine/agents@0.8.2
+  - @usine/cloudflare@0.3.2
+  - @usine/gateway@0.4.2
+
 ## 0.7.1
 
 ### Patch Changes

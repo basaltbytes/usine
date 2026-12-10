@@ -3,8 +3,8 @@ import { MergeMethod } from "@usine/core/merge";
 import { CommitSha, type RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import { type Brand, Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { GitHubApp } from "./github-app.ts";
-import type { GitHubAppError } from "./error.ts";
+import { GitHubIdentity } from "./identity/identity.ts";
+import type { GitHubError } from "./error.ts";
 import { queryGraphql } from "./graphql.ts";
 import { ciRollupState, STATUS_CHECK_ROLLUP_FIELDS, StatusCheckRollup } from "./ci-rollup.ts";
 import {
@@ -114,7 +114,7 @@ const repositoryPath = (repository: RepositoryName) => {
 };
 
 /**
- * The service that merges pull requests with the App installation token, which needs
+ * The service that merges pull requests with the GitHub identity's token, which needs
  * `contents: write` and `pull_requests: write`.
  */
 export class GitHubMerges extends Context.Service<
@@ -124,7 +124,7 @@ export class GitHubMerges extends Context.Service<
     readonly candidate: (
       repository: RepositoryName,
       pullRequest: ItemNumber,
-    ) => Effect.Effect<MergeCandidate, GitHubAppError>;
+    ) => Effect.Effect<MergeCandidate, GitHubError>;
     /**
      * Merges the pull request with `method` while its head is `head`, and returns the commit that
      * the merge made on the base. Fails with `GitHubMergeRefusedError` when GitHub refuses the
@@ -135,7 +135,7 @@ export class GitHubMerges extends Context.Service<
       pullRequest: ItemNumber,
       head: CommitSha,
       method: MergeMethod,
-    ) => Effect.Effect<CommitSha, GitHubAppError | GitHubMergeRefusedError>;
+    ) => Effect.Effect<CommitSha, GitHubError | GitHubMergeRefusedError>;
     /**
      * Deletes the branch `branch` while its tip is `head`. Returns `false`, and keeps the branch,
      * when it no longer exists, points at another commit, is the default branch, is protected, or
@@ -145,15 +145,15 @@ export class GitHubMerges extends Context.Service<
       repository: RepositoryName,
       branch: string,
       head: CommitSha,
-    ) => Effect.Effect<boolean, GitHubAppError>;
+    ) => Effect.Effect<boolean, GitHubError>;
   }
 >()("@usine/github/merge/GitHubMerges") {
-  /** Merges through the HTTP client with the App's shared token. */
-  static readonly layer: Layer.Layer<GitHubMerges, never, GitHubApp | HttpClient.HttpClient> =
+  /** Merges through the HTTP client with the GitHub identity's token. */
+  static readonly layer: Layer.Layer<GitHubMerges, never, GitHubIdentity | HttpClient.HttpClient> =
     Layer.effect(
       GitHubMerges,
       Effect.gen(function* () {
-        const app = yield* GitHubApp;
+        const identity = yield* GitHubIdentity;
         const http = yield* HttpClient.HttpClient;
         return {
           candidate: Effect.fn("GitHubMerges.candidate")(function* (
@@ -162,7 +162,7 @@ export class GitHubMerges extends Context.Service<
           ) {
             yield* Effect.annotateCurrentSpan({ repository, pullRequest });
             const { owner, name } = splitRepositoryName(repository);
-            const token = yield* app.installationToken;
+            const token = yield* identity.token;
             const data = yield* queryGraphql(
               http,
               token,
@@ -179,7 +179,7 @@ export class GitHubMerges extends Context.Service<
                 `Pull request ${repository}#${pullRequest} is unavailable`,
               );
             const rollup = yield* ciRollupState(
-              { http, app },
+              { http, identity },
               token,
               { owner, name },
               pr.headRefOid,
@@ -209,7 +209,7 @@ export class GitHubMerges extends Context.Service<
             method: MergeMethod,
           ) {
             yield* Effect.annotateCurrentSpan({ repository, pullRequest, head, method });
-            const token = yield* app.installationToken;
+            const token = yield* identity.token;
             const response = yield* http
               .execute(
                 HttpClientRequest.put(
@@ -263,7 +263,7 @@ export class GitHubMerges extends Context.Service<
           ) {
             yield* Effect.annotateCurrentSpan({ repository, branch, head });
             const { owner, name } = splitRepositoryName(repository);
-            const token = yield* app.installationToken;
+            const token = yield* identity.token;
             const use = yield* queryGraphql(
               http,
               token,

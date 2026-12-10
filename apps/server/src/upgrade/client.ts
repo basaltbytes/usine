@@ -1,6 +1,7 @@
 import type { InstanceDirectory } from "@usine/core/instance";
 import { ReleaseVersion } from "@usine/core/upgrade";
-import { OperatorApi, UpgradeRequest } from "@usine/orchestrator/operator/http";
+import { OperatorApi } from "@usine/api/operator";
+import { UpgradeRequest } from "@usine/api/upgrade";
 import { Console, Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { readAdminToken } from "../auth/local.ts";

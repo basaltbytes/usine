@@ -1,5 +1,6 @@
 import { type Brand, Effect, Schema } from "effect";
 import type { Harness } from "./agent/brain.ts";
+import { OperatorLogin } from "./operator.ts";
 
 /** A worker's kebab-case name in the instance configuration. */
 export const WorkerName = Schema.String.check(
@@ -17,8 +18,8 @@ export const WorkerKind = Schema.Literals(WORKER_KINDS);
 export type WorkerKind = typeof WorkerKind.Type;
 
 /**
- * The GitHub bot login that an Attempt writes as: the factory's GitHub App on local, SSH, and
- * Cloudflare Workers, or the exe.dev GitHub integration on exe.dev Workers (ADR 0011).
+ * The login of a GitHub App's bot account: the factory's GitHub App, or the exe.dev GitHub
+ * integration on exe.dev Workers.
  */
 export const BotLogin = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\[bot\]$/u, {
@@ -27,24 +28,34 @@ export const BotLogin = Schema.String.check(
 ).pipe(Schema.brand("BotLogin"));
 export type BotLogin = typeof BotLogin.Type;
 
-/** The user ID of a GitHub App's bot account. It differs from the App ID. */
-export const BotUserId = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
-  Schema.brand("BotUserId"),
+/**
+ * The GitHub login that an Attempt writes as: a bot login, or the operator's own login with a
+ * personal identity.
+ */
+export const WriterLogin = Schema.Union([BotLogin, OperatorLogin]);
+export type WriterLogin = typeof WriterLogin.Type;
+
+/** Returns whether `login` is a bot login, which ends with `[bot]`; a user login can't. */
+export const isBotLogin = (login: WriterLogin): login is BotLogin => login.endsWith("[bot]");
+
+/** The user ID of the account that an Attempt writes as. A bot's differs from its App's ID. */
+export const WriterAccountId = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  Schema.brand("WriterAccountId"),
 );
-export type BotUserId = typeof BotUserId.Type;
+export type WriterAccountId = typeof WriterAccountId.Type;
 
 /**
- * A GitHub App's bot account. The factory App's account authors and commits every Attempt's
- * commits on every Worker kind (ADR 0011).
+ * The GitHub account that authors and commits every Attempt's commits on every Worker kind: the
+ * factory App's bot account, or the operator's account with a personal identity.
  */
-export class BotAccount extends Schema.Class<
-  BotAccount,
-  Brand.Brand<"@usine/core/worker/BotAccount">
->("BotAccount")({
-  /** The GitHub bot login used to author attempt commits. */
-  login: BotLogin,
-  /** The bot account's user ID, used in its noreply email address. */
-  id: BotUserId,
+export class WriterAccount extends Schema.Class<
+  WriterAccount,
+  Brand.Brand<"@usine/core/worker/WriterAccount">
+>("WriterAccount")({
+  /** The GitHub login used to author attempt commits. */
+  login: WriterLogin,
+  /** The account's user ID, used in its noreply email address. */
+  id: WriterAccountId,
 }) {
   /** The ID-based noreply address, which GitHub links to the account even after a rename. */
   get noreplyEmail(): string {
@@ -94,8 +105,7 @@ export type WorkerRoot = typeof WorkerRoot.Type;
 
 /**
  * The Gateway's private DNS domain, which serves `git.<domain>` for GitHub, `llm.<domain>` for
- * LLM providers, and `<domain>` for the forward proxy
- * (ADR 0027).
+ * LLM providers, and `<domain>` for the forward proxy.
  */
 export const GatewayDomain = Schema.String.check(
   Schema.isPattern(
@@ -115,8 +125,7 @@ export type GatewayAdminPort = typeof GatewayAdminPort.Type;
  * The kind of LLM provider credential that the Gateway stores, as reported by its admin API, or
  * that a Cloudflare Worker's outbound handler holds, always `api-key`. `api-key` is billed at
  * API rates; `subscription` uses a plan: a Claude plan from `claude setup-token`, or a ChatGPT
- * plan from `codex login`
- * (ADR 0013).
+ * plan from `codex login`.
  */
 export const GatewayCredentialKind = Schema.Literals(["api-key", "subscription"]);
 export type GatewayCredentialKind = typeof GatewayCredentialKind.Type;
@@ -132,7 +141,7 @@ export class WorkerCredentialHolder extends Schema.TaggedClass<
   worker: WorkerName,
 }) {}
 
-/** A Gateway that holds a provider's credential for every Worker behind it (ADR 0027). */
+/** A Gateway that holds a provider's credential for every Worker behind it. */
 export class GatewayCredentialHolder extends Schema.TaggedClass<
   GatewayCredentialHolder,
   Brand.Brand<"@usine/core/worker/GatewayCredentialHolder">
@@ -655,3 +664,60 @@ export class ProvisionerReuse extends Schema.Class<
     return ageMillis(this.maxAge);
   }
 }
+
+export const ExecutorOperation = Schema.Literals([
+  "preflight",
+  "prepare",
+  "launch",
+  "cancel",
+  "cleanup",
+]);
+export type ExecutorOperation = typeof ExecutorOperation.Type;
+
+export const WorkerCapability = Schema.Literals([
+  "machine",
+  "toolchain",
+  "memory",
+  "disk",
+  "harness-login",
+  "credentials",
+  "gateway",
+  "container",
+  "provider",
+]);
+export type WorkerCapability = typeof WorkerCapability.Type;
+
+/**
+ * `capacity` if the provider has no machine of the configured type now, `quota` if the account's
+ * limits are reached, `refused` if the provider refuses the token or the request, `provider` for
+ * an API error or rate limit, `unreachable` if the API doesn't respond, and `timeout` if the
+ * machine didn't answer over SSH in time. Each is retried later.
+ */
+export const MachineUnavailableReason = Schema.Literals([
+  "capacity",
+  "quota",
+  "refused",
+  "provider",
+  "unreachable",
+  "timeout",
+]);
+export type MachineUnavailableReason = typeof MachineUnavailableReason.Type;
+
+/**
+ * `creating` until the machine answers over SSH, `preparing` during machine preflight,
+ * `ready` while an attempt uses it, `idle` between attempts, and
+ * `deleting` until its deletion succeeds.
+ */
+export const MachineState = Schema.Literals(["creating", "preparing", "ready", "idle", "deleting"]);
+export type MachineState = typeof MachineState.Type;
+
+/** Accepted provider creations by worker and UTC day, including failed preflights. */
+export class MachineStarts extends Schema.Class<
+  MachineStarts,
+  Brand.Brand<"@usine/core/worker/MachineStarts">
+>("@usine/executor/MachineStarts")({
+  worker: WorkerName,
+  provider: MachineProvider,
+  day: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+}) {}

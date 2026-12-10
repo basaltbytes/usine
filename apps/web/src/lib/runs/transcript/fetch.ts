@@ -1,8 +1,5 @@
-import {
-  type ColdTranscriptRequest,
-  RunDetailView,
-  TailTranscriptRequest,
-} from "@usine/orchestrator/operator";
+import { type ColdTranscriptRequest, TailTranscriptRequest } from "@usine/api/transcript";
+import { RunDetailView } from "@usine/api/run";
 import { mergeTranscript } from "~/lib/runs/transcript/cache";
 
 type DetailRequest = ColdTranscriptRequest | TailTranscriptRequest;

@@ -49,6 +49,8 @@ describe("cloudflare Worker", { timeout: SANDBOX_TEST_TIMEOUT }, () => {
           sandboxes.push(sandbox);
           // The sandbox starts without credentials; the token comes after the harness check.
           assert.deepStrictEqual(sandbox.github, [null, `${TOKEN_PREFIX}1`]);
+          // The token is for a Cloudflare Worker, which a personal identity's token never reaches.
+          assert.deepStrictEqual(credentials.workers, [{ name: WORKER, kind: "cloudflare" }]);
           yield* prepared.launch(sink);
           assert.deepStrictEqual(output, ["hello from the parent"]);
           assert.strictEqual(sandbox.stops, 1);

@@ -1,5 +1,6 @@
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
-import type { LoopView, StatisticsWindow } from "@usine/orchestrator/operator";
+import type { LoopView } from "@usine/api/overview";
+import type { StatisticsWindow } from "@usine/api/statistics";
 
 /** Returns a brain as text: its harness's label, model, and effort, separated by " · ". */
 export const brainLine = (
@@ -146,6 +147,7 @@ export const accountLabel = "Account";
 export const noAccessTitle = "No project access";
 export const noAccessDescription =
   "Ask an instance admin to grant you a role. You can still manage your tokens or sign out.";
+export const signInRefusedTitle = "Sign-in not allowed";
 
 export const pageNotShownCopy = {
   title: "Page not shown",

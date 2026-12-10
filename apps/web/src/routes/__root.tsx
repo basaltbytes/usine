@@ -40,7 +40,7 @@ import {
 } from "@tanstack/react-router";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import type { FactoryOverview, ProjectView } from "@usine/orchestrator/operator";
+import type { FactoryOverview, ProjectView } from "@usine/api/overview";
 import { Schema } from "effect";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { runDetailQuery } from "~/lib/runs/queries";
@@ -390,11 +390,11 @@ const Shell = () => {
               {data._tag === "NeedsSetup" && (
                 <Alert variant="banner">
                   <WarningIcon weight="fill" className="text-needs-you" />
-                  <AlertTitle size="lg">GitHub App not set up</AlertTitle>
+                  <AlertTitle size="lg">GitHub not connected</AlertTitle>
                   <AlertDescription className="max-w-prose">
                     <p>
                       <a href="/setup" className="underline underline-offset-4">
-                        Finish GitHub App setup
+                        Finish setup
                       </a>{" "}
                       to connect this instance.
                     </p>

@@ -15,7 +15,7 @@ import {
   RepositoryLabelProjectionReader,
   RepositoryLabelProjectionWriter,
 } from "@usine/engine/repository-label-projection";
-import type { GitHubAppError } from "@usine/github/github-app";
+import type { GitHubError } from "@usine/github/identity";
 import {
   type ChangedItem,
   EntityTag,
@@ -29,9 +29,10 @@ import { type LabelReconciliation, LabelReconciler } from "../label-reconciler.t
 import {
   type InterruptedRepositoryCycle,
   latestPollAt,
-  RepositoryPollFailure,
   repositoryFailureLogFields,
 } from "./cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
+import { failureStatus } from "../github-access/github-access.ts";
 
 // The repository and item number are already validated before encoding.
 // @effect-diagnostics-next-line schemaSync:off
@@ -77,7 +78,7 @@ const DEFERRED_RECONCILIATION: LabelReconciliation = {
 const applyLabelCatalog = Effect.fn("PollingTriggers.applyLabelCatalog")(function* (
   repository: RepositoryName,
   labelEntityTag: Option.Option<EntityTag>,
-  result: Result.Result<RepositoryLabelDetection, GitHubAppError>,
+  result: Result.Result<RepositoryLabelDetection, GitHubError>,
 ) {
   yield* Effect.annotateCurrentSpan({ repository });
   const repositoryLabelReader = yield* RepositoryLabelProjectionReader;
@@ -116,6 +117,7 @@ const applyLabelCatalog = Effect.fn("PollingTriggers.applyLabelCatalog")(functio
           repository,
           errorTag: error._tag,
           message: repositoryFailureLogFields(error).message,
+          ...failureStatus(error),
         }),
       ],
     };

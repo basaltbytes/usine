@@ -6,7 +6,7 @@ import {
 } from "~/features/configuration/strings";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
-import type { ConfigurationView, SettingsView } from "@usine/orchestrator/operator";
+import type { ConfigurationView, SettingsView } from "@usine/api/configuration";
 import type { ReactNode } from "react";
 import { BrainLine } from "~/components/brain-line";
 import { supervisorFieldsCopy } from "~/lib/configuration/strings";

@@ -3,8 +3,15 @@ import { RoleBinding } from "@usine/core/access";
 import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
+import { GitHubIdentityKind } from "@usine/core/github-identity";
 import { OperatorLogin } from "@usine/core/operator";
-import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
+import {
+  canonicalRepositoryName,
+  RegistryTag,
+  RepositoryName,
+  uniqueRepositoryNames,
+} from "@usine/core/repository";
+import { WebPages } from "@usine/core/configuration";
 import {
   ProvisionerTimings,
   ProvisionerReuse,
@@ -51,16 +58,12 @@ import {
   SchemaTransformation,
 } from "effect";
 import { IpNetwork } from "effect/net";
-import { nonBlankString, uniqueRepositoryNames } from "./checks.ts";
+import { nonBlankString } from "@usine/core/checks";
 import { Lanes, ProjectFromYaml } from "./project/project.ts";
 import { MergeMethod } from "@usine/core/merge";
 
-/** A repository tag that loop selectors match. */
-export const RegistryTag = nonBlankString("Expected a non-blank registry tag").pipe(
-  Schema.brand("RegistryTag"),
-);
-
-export type RegistryTag = typeof RegistryTag.Type;
+export { RegistryTag } from "@usine/core/repository";
+export { WebPages } from "@usine/core/configuration";
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
@@ -158,7 +161,7 @@ const EnvironmentVariableName = Schema.String.check(
 ).pipe(Schema.brand("EnvironmentVariableName"));
 
 /**
- * The credential proxy for an SSH worker on a private network (ADR 0027). Credential fields
+ * The credential proxy for an SSH worker on a private network. Credential fields
  * contain orchestrator environment-variable names, not secret values.
  */
 export class WorkerGateway extends Schema.Class<
@@ -233,7 +236,7 @@ const ProvisionerReuseFromYaml = Schema.OptionFromOptionalKey(
 );
 
 /**
- * Settings for Hetzner Cloud machines, with optional reuse across attempts (ADR 0029).
+ * Settings for Hetzner Cloud machines, with optional reuse across attempts.
  */
 export class HetznerProvisioner extends Schema.Class<
   HetznerProvisioner,
@@ -301,7 +304,7 @@ const ProvisionerTailnetFromYaml = Schema.OptionFromOptionalKey(
   ),
 );
 
-/** Settings for Boat machines, optionally from a snapshot and with bounded reuse (ADR 0029). */
+/** Settings for Boat machines, optionally from a snapshot and with bounded reuse. */
 export class BoatProvisioner extends Schema.Class<
   BoatProvisioner,
   Brand.Brand<"@usine/config/factory/BoatProvisioner">
@@ -397,8 +400,7 @@ const WorkerProvisionerFromYaml = Schema.Union([
 
 /**
  * An SSH worker with state under `<root>/workers/<name>`. Configures either a long-lived
- * destination or a provisioner for one machine per attempt; concurrency caps active attempts (ADR
- * 0029).
+ * destination or a provisioner for one machine per attempt; concurrency caps active attempts.
  */
 export class SshWorker extends Schema.Class<
   SshWorker,
@@ -580,7 +582,7 @@ const uniqueProviders = Schema.makeFilter<ReadonlyArray<CloudflareLlmProviderKey
 
 /**
  * A worker that runs each attempt in a Cloudflare sandbox through a deployed `@usine/cloudflare`
- * Worker. Outbound handlers inject the configured provider credentials (ADR 0029).
+ * Worker. Outbound handlers inject the configured provider credentials.
  */
 export class CloudflareWorker extends Schema.Class<
   CloudflareWorker,
@@ -658,14 +660,6 @@ const TrustedProxy = Schema.String.pipe(
     }),
   ),
 );
-
-/**
- * The pages the web UI shows: `all`, or `essential` for Overview without statistics, each
- * project's board, Tasks list, and Loops pages, task pages, and run pages. The operator API is
- * the same for both.
- */
-export const WebPages = Schema.Literals(["all", "essential"]);
-export type WebPages = typeof WebPages.Type;
 
 /**
  * Instance-wide defaults for polling, upgrades, agent attempts, step output retention, and the web
@@ -762,6 +756,29 @@ export const Webhooks = Schema.Union([
 
 export type Webhooks = typeof Webhooks.Type;
 
+/**
+ * Returns why `config` can't act on GitHub with a personal identity: a worker that isn't local,
+ * whose attempts would get the operator's own token, or webhook hints, which need a GitHub App.
+ * Returns `None` for an App identity.
+ */
+export const personalIdentityRefusal = (config: {
+  readonly github: { readonly identity: GitHubIdentityKind };
+  readonly workers: ReadonlyArray<{ readonly name: string; readonly kind: string }>;
+  readonly webhooks: { readonly mode: Webhooks["mode"] };
+}): Option.Option<string> => {
+  if (config.github.identity !== "personal") return Option.none();
+  const remote = config.workers.find(({ kind }) => kind !== "local");
+  if (remote !== undefined)
+    return Option.some(
+      `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker ${remote.name} is ${remote.kind}.`,
+    );
+  if (config.webhooks.mode !== "off")
+    return Option.some(
+      "github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
+    );
+  return Option.none();
+};
+
 const OtlpUrl = Schema.URLFromString.check(
   Schema.makeFilter((url: URL) => url.protocol === "http:" || url.protocol === "https:", {
     message: "Expected an http or https URL",
@@ -772,7 +789,7 @@ const OtlpUrl = Schema.URLFromString.check(
   }),
 );
 
-/** Span export over OTLP/HTTP (ADR 0028). */
+/** Span export over OTLP/HTTP. */
 export class Tracing extends Schema.Class<Tracing, Brand.Brand<"@usine/config/factory/Tracing">>(
   "@usine/config/Tracing",
 )({
@@ -843,8 +860,7 @@ export class UsineConfig extends Schema.Class<
 >("@usine/config/UsineConfig")(
   Schema.Struct({
     /**
-     * The configuration format: 1 for repository lanes, or 2 for projects and qualified loops (ADR
-     * 0031).
+     * The configuration format: 1 for repository lanes, or 2 for projects and qualified loops.
      */
     version: Schema.Literals([1, 2]),
     bindings: Schema.Array(RoleBinding).pipe(
@@ -874,6 +890,14 @@ export class UsineConfig extends Schema.Class<
      * The source of early-poll hints; decoding defaults to `off` while regular polling continues.
      */
     webhooks: Webhooks.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ mode: "off" }))),
+    /** How the instance acts on GitHub; changes require a restart while workers run. */
+    github: Schema.Struct({
+      /** The GitHub identity; decoding defaults to `app`. */
+      identity: GitHubIdentityKind.pipe(Schema.withDecodingDefaultKey(Effect.succeed("app"))),
+    }).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({})),
+      Schema.withConstructorDefault(Effect.succeed({ identity: "app" as const })),
+    ),
     /** Browser origins and reverse proxies that the server trusts; changes require a restart. */
     auth: Schema.Struct({
       origins: Schema.Array(UiOrigin).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -891,7 +915,7 @@ export class UsineConfig extends Schema.Class<
     ),
     /** The configured operator login for revision attribution, or `None` when unset. */
     operator: Schema.OptionFromOptionalKey(OperatorLogin),
-    /** The OTLP span exporter settings, or `None` to disable export (ADR 0028). */
+    /** The OTLP span exporter settings, or `None` to disable export. */
     tracing: Schema.OptionFromOptionalKey(
       Tracing.pipe(Schema.encodeKeys({ otlpUrl: "otlp_url", serviceName: "service_name" })),
     ),
@@ -923,6 +947,9 @@ export class UsineConfig extends Schema.Class<
         message:
           "Projects require version 2, unique identifiers, and registered repositories in at most one project; lanes belong to projects",
       },
+    ),
+    Schema.makeFilter((config) =>
+      Option.getOrElse(personalIdentityRefusal(config), (): string | true => true),
     ),
   ),
 ) {}

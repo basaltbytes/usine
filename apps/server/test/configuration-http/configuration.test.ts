@@ -5,7 +5,9 @@ import { jsonKey } from "@usine/core/json-key";
 import { catalog } from "@usine/agents/harness";
 import { LoopFile } from "@usine/config/loop";
 import { ManagedRepo } from "@usine/config/factory";
+import { GitHubUserId } from "@usine/core/access";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
+import { KeptAdministrator } from "@usine/orchestrator/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubPolling, RepositoryLabelCatalog } from "@usine/github/polling";
 import { expect, it } from "vitest";
@@ -15,7 +17,8 @@ import { LoopName } from "@usine/core/loop";
 import { RETIRED_OUTCOME_LABELS_MESSAGE } from "@usine/config/parser";
 import { WorkerName } from "@usine/core/worker";
 
-import { GitHubApp, InvalidGitHubResponseError } from "@usine/github/github-app";
+import { InvalidGitHubResponseError } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 
 import { Effect, Layer, Option, Ref, Schema } from "effect";
 
@@ -63,6 +66,49 @@ it("attributes binding creation, edits, and deletion to the authenticated member
           ],
         },
       });
+    }).pipe(Effect.scoped),
+  ));
+
+it("refuses binding changes that leave the kept instance admin without admin access", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const reason =
+        "This instance acts on GitHub as octocat, so octocat keeps instance admin access.";
+      const { request } = yield* harness(
+        Layer.succeed(KeptAdministrator, Option.some({ member: GitHubUserId.make(42), reason })),
+      );
+      const admin = {
+        name: "octocat-admin",
+        member: 42,
+        role: "admin",
+        scope: { _tag: "Instance" },
+      };
+      const created = yield* request("PUT", "/entities/binding/octocat-admin", {
+        expected: 1,
+        value: admin,
+      });
+      expect(created).toMatchObject({ status: 200, body: { number: 2 } });
+      const refusal = {
+        status: 422,
+        body: {
+          error: "ConfigurationInvalid",
+          problems: [{ entity: { kind: "binding", identifier: "octocat-admin" }, message: reason }],
+        },
+      };
+      const demoted = yield* request("PUT", "/entities/binding/octocat-admin", {
+        expected: 2,
+        value: { ...admin, role: "viewer", scope: { _tag: "Project", project: "acme-project" } },
+      });
+      expect(demoted).toMatchObject(refusal);
+      const deleted = yield* request("DELETE", "/entities/binding/octocat-admin", { expected: 2 });
+      expect(deleted).toMatchObject(refusal);
+      const other = yield* request("PUT", "/entities/binding/octocat-second-admin", {
+        expected: 2,
+        value: { ...admin, name: "octocat-second-admin" },
+      });
+      expect(other).toMatchObject({ status: 200, body: { number: 3 } });
+      const replaced = yield* request("DELETE", "/entities/binding/octocat-admin", { expected: 3 });
+      expect(replaced).toMatchObject({ status: 200, body: { number: 4 } });
     }).pipe(Effect.scoped),
   ));
 
@@ -752,15 +798,8 @@ it("serves installation repositories, live labels and supported harnesses, and r
   Effect.runPromise(
     Effect.gen(function* () {
       const repository = RepositoryName.make("acme/repo");
-      const github = Layer.succeed(GitHubApp)({
-        installation: unused,
-        installationToken: unused,
-        botAccount: unused,
-        projectAccess: () => unused,
-        installationUrl: Effect.die("unused installation URL"),
-        configureWebhook: () => Effect.die("unused webhook configuration"),
-        deliveries: () => Effect.die("unused webhook deliveries"),
-        workerToken: () => unused,
+      const github = Layer.mock(GitHubIdentity)({
+        kind: "app",
         repositories: Effect.succeed([repository]),
       });
       const labelCatalog = yield* Schema.decodeEffect(RepositoryLabelCatalog)({

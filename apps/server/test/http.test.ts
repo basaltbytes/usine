@@ -1,11 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
 import { fileURLToPath } from "node:url";
 import { webRequest } from "../../../tooling/test/http.mts";
-import {
-  RunSummaryView,
-  AttemptSummaryView,
-  StepOutputNotFoundError,
-} from "@usine/orchestrator/operator";
+import { StepOutputNotFoundError } from "@usine/orchestrator/operator";
+import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import {
   administratorPermissions,
@@ -16,18 +13,20 @@ import {
   GitHubUserId,
 } from "@usine/core/access";
 import { operatorPermissions } from "@usine/orchestrator/operator/http";
-import { ProviderApi } from "../src/providers/api.ts";
-import { providerRoutes } from "../src/providers/http.ts";
-import { SetupApi } from "../src/setup/api.ts";
-import { setupRoutes } from "../src/setup/http.ts";
+import { DocumentationApi } from "@usine/api";
+import { ProviderApi } from "@usine/api/providers";
+import { SetupApi } from "@usine/api/setup";
+import { Setup } from "../src/setup/control.ts";
+import { AuthApi } from "@usine/api/auth";
 import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
-import { DocumentationApi, operationPermission, operatorOpenApi } from "../src/openapi.ts";
+import { operationPermission, operatorOpenApi } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
 import { Project } from "@usine/config/project";
-import { authenticatedRoutes, RequestCredentialKind } from "../src/auth/http.ts";
+import { authenticatedRoutes } from "../src/auth/http.ts";
+import { RequestCredentialKind } from "../src/auth/request.ts";
 import { authFixture, localSecret } from "./auth/fixture.ts";
-import { UpgradeView } from "@usine/orchestrator/operator/http";
+import { UpgradeView } from "@usine/api/upgrade";
 import { ServerUpgrades } from "../src/upgrade/control.ts";
 import {
   AttentionKey,
@@ -80,67 +79,64 @@ import { CycleBudgetResetRejectedError } from "@usine/engine/cycle-budget";
 import { TranscriptSequence } from "@usine/engine/transcript";
 import { GitHubItemNotFoundError } from "@usine/github/item-history";
 import {
-  ApprovalNeed,
-  ApprovalView,
-  AttemptGitHubChangesView,
-  CommentedView,
-  LabelRemovedView,
-  LabelView,
-  RunGitHubChangesView,
-  EditAndRetry,
   LoopNotFoundError,
-  SessionIntervention,
-  BoardLaneId,
   BoardLaneReadOnlyError,
   BoardLaneNotFoundError,
-  type BoardMove,
-  BoardView,
-  ColdTranscriptRequest,
-  DeskView,
-  EarlierTranscriptRequest,
-  FactoryOverview,
-  FailedTranscriptView,
-  InfraFailureView,
-  LoopView,
-  ProjectView,
-  ReadyOverview,
-  RepositoryPollView,
-  RunDetailView,
-  RunView,
   TranscriptAttemptNotFoundError,
-  TranscriptEventView,
-  TranscriptPageCursor,
-  TailTranscriptRequest,
-  type TranscriptRequest,
   Operator,
   OperatorObservation,
   BackendUnavailableError,
   BoardItemNotFoundError,
-  TaskCommentView,
-  TaskItemView,
-  TaskLaneView,
-  TaskView,
+  boardRunSummary,
+  CiNotPassedError,
+  configurationSummary,
+  jsonBytes,
+  PAGE_BYTES,
+} from "@usine/orchestrator/operator";
+import { ApprovalNeed, CycleBudgetResetView } from "@usine/api/needs";
+import {
+  ApprovalView,
+  AttemptGitHubChangesView,
+  CommentedView,
+  LabelRemovedView,
+  RunGitHubChangesView,
+  EditAndRetry,
+  SessionIntervention,
+  InfraFailureView,
+  RunDetailView,
+  RunView,
+  TaskUsageView,
+} from "@usine/api/run";
+import {
+  LabelView,
+  BoardLaneId,
+  type BoardMove,
+  BoardView,
   BoardItemLink,
   BoardTaskView,
   ReadOnlyBoardLaneView,
-  boardRunSummary,
-  TaskUsageView,
-  ConfigurationView,
-  SettingsView,
+} from "@usine/api/board";
+import {
+  ColdTranscriptRequest,
+  EarlierTranscriptRequest,
+  FailedTranscriptView,
+  TranscriptEventView,
+  TranscriptPageCursor,
+  TailTranscriptRequest,
+  type TranscriptRequest,
+} from "@usine/api/transcript";
+import { DeskView, RepositoryPollView, ClosedRunView } from "@usine/api/desk";
+import { FactoryOverview, LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
+import { TaskCommentView, TaskItemView, TaskLaneView, TaskView } from "@usine/api/task";
+import { ConfigurationView, SettingsView, WorkerConfigurationView } from "@usine/api/configuration";
+import {
   NeedsAttentionView,
   OutcomeCountsView,
   RunStatisticsView,
   StatisticsView,
   type StatisticsWindow,
-  WorkerConfigurationView,
-  CycleBudgetResetView,
-  CiNotPassedError,
-  ClosedRunView,
-  configurationSummary,
-  jsonBytes,
-  PAGE_BYTES,
-} from "@usine/orchestrator/operator";
-import { OperatorApi, OperatorHttpError } from "@usine/orchestrator/operator/http";
+} from "@usine/api/statistics";
+import { OperatorApi, OperatorHttpError } from "@usine/api/operator";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Schema, FileSystem } from "effect";
 import { HttpClient, HttpClientRequest, HttpRouter, FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
@@ -501,27 +497,23 @@ it.live(
       const fixtureBackend = backend;
       const services = yield* authFixture();
       const auth = authenticatedRoutes(services);
-      const setup = setupRoutes(
-        {
-          running: false,
-          status: Effect.die("unused"),
-          activate: Effect.die("unused"),
-          changed: Effect.never,
-          begin: () => Effect.die("unused"),
-          exchange: () => Effect.die("unused"),
-          restore: () => Effect.die("unused"),
-        },
-        services.authentication.origin,
-      );
+      const setup = Layer.succeed(Setup, {
+        running: false,
+        status: Effect.die("unused"),
+        activate: Effect.die("unused"),
+        changed: Effect.never,
+        chooseIdentity: () => Effect.die("unused"),
+        begin: () => Effect.die("unused"),
+        exchange: () => Effect.die("unused"),
+        replaceApp: Effect.die("unused"),
+        restore: () => Effect.die("unused"),
+      });
       const secured = HttpRouter.toWebHandler(
         Layer.mergeAll(
           operatorRoutes.pipe(Layer.provide(auth.guard.layer)),
           auth.routes,
-          setup.protected.pipe(Layer.provide(auth.guard.layer)),
-          providerRoutes.pipe(Layer.provide(auth.guard.layer)),
-          setup.callback,
           securityMiddleware(services.authentication),
-        ).pipe(HttpRouter.provideRequest(fixtureBackend)),
+        ).pipe(HttpRouter.provideRequest(Layer.merge(fixtureBackend, setup))),
         { disableLogger: true },
       );
       yield* Effect.addFinalizer(() => Effect.promise(() => secured.dispose()));
@@ -567,7 +559,7 @@ it.live(
       ]);
       const endpoints = [
         ...Object.values(OperatorApi.groups).flatMap((group) => Object.values(group.endpoints)),
-        ...auth.endpoints,
+        ...Object.values(AuthApi.endpoints),
         ...Object.values(DocumentationApi.endpoints),
         ...Object.values(SetupApi.endpoints),
         ...Object.values(ProviderApi.endpoints),
@@ -1010,7 +1002,7 @@ describe("operator HTTP API", () => {
         const actual8 = yield* Effect.promise(() => action.json());
         assert.deepStrictEqual(actual8, {
           error: "BackendUnavailableError",
-          message: "The GitHub App is not set up. Set it up to use operator actions.",
+          message: "GitHub isn't connected. Finish setup to use operator actions.",
         });
 
         const configurationResponse = yield* Effect.promise(() =>

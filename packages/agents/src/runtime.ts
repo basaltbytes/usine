@@ -139,7 +139,7 @@ const restartFields = {
   ),
   /**
    * Whether the restored idle report replies to an operator message or steer that the session read
-   * after its last tool call (ADR 0018).
+   * after its last tool call.
    */
   idleAnsweredOperator: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
@@ -178,7 +178,7 @@ export class ChildRequest extends Schema.Class<
   /**
    * The complete environment of the child process and its commands: the worker's allowlisted
    * variables plus the attempt's credential configuration, with nothing inherited from the launching
-   * process (ADR 0011). On a `RemoteShell` host, the variables are exported on top of the remote
+   * process. On a `RemoteShell` host, the variables are exported on top of the remote
    * environment, which contains no orchestrator secret.
    */
   environment: Schema.Record(Schema.String, Schema.String),
@@ -215,7 +215,7 @@ export class SessionResult extends Schema.Class<
   message: Schema.NonEmptyString,
   /**
    * Whether the final answer replies to an operator message or steer that the session read after
-   * its last tool call (ADR 0018).
+   * its last tool call.
    */
   answeredOperator: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
@@ -563,7 +563,7 @@ export const reportText = (report: AgentReport): string => {
 /**
  * Maps a session error to an attempt failure: SDK and process failures are retryable infrastructure
  * failures; capacity refusals and usage limits use a delayed retry. Roster errors and other
- * agent-reported failures wait for the operator (ADR 0002).
+ * agent-reported failures wait for the operator.
  */
 export const toAttemptFailure = (error: AgentSessionError): AttemptFailure =>
   Match.valueTags(error, {

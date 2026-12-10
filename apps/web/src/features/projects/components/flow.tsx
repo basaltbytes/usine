@@ -1,5 +1,7 @@
 import { boardTaskRuns } from "@usine/orchestrator/operator";
-import type { BoardLaneId, BoardLaneView, LoopView, RunView } from "@usine/orchestrator/operator";
+import type { BoardLaneId, BoardLaneView } from "@usine/api/board";
+import type { LoopView } from "@usine/api/overview";
+import type { RunView } from "@usine/api/run";
 import { Fragment } from "react";
 import { cn } from "~/lib/utils";
 import { TextTooltip } from "~/components/text-tooltip";

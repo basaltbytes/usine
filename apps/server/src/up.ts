@@ -13,7 +13,7 @@ import { Setup } from "./setup/control.ts";
 import { webhookEndpoint } from "./webhooks.ts";
 import { WebhookHealth } from "@usine/orchestrator/webhooks";
 import { PollingTriggers } from "@usine/orchestrator/polling-triggers";
-import { Authentication, authenticationLayer, seedOperator } from "./auth/authentication.ts";
+import { Authentication, authenticationLayer, enrollAtStart } from "./auth/authentication.ts";
 import { GitHubSignIn, githubSignInLayer } from "./auth/github.ts";
 import { AuthStore } from "./auth/store.ts";
 import { sqliteAuthLayer } from "./auth/sqlite.ts";
@@ -40,12 +40,18 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
 import type { ReleaseVersion } from "@usine/core/upgrade";
 import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
-import { GitHubApp, GitHubCredentials } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
+import { admitSoleMember, prepareGitHub, reportPersonalLoops } from "./github-identity.ts";
 import { loadLocalCredentials, loadLocalSecrets } from "@usine/github/local-secrets";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { Orchestrator } from "@usine/orchestrator/orchestrator";
-import { operatorObservationLayer, runtimeLayer } from "@usine/orchestrator/runtime";
+import {
+  gitHubAppLayer,
+  personalGitHubLayer,
+  operatorObservationLayer,
+  runtimeLayer,
+} from "@usine/orchestrator/runtime";
 import { InstanceOrigin } from "@usine/orchestrator/run-checks";
 import {
   Cause,
@@ -60,6 +66,7 @@ import {
   Path,
   References,
   Result,
+  Stream,
 } from "effect";
 import { UiOrigin } from "@usine/config/factory";
 import { type Port, type UpCommand, gatewayRelease, openBrowser, packageVersion } from "./cli.ts";
@@ -87,7 +94,7 @@ const serve = Effect.fnUntraced(function* (options: {
   readonly openSetupPage: boolean;
   readonly upgrades: ServerUpgrades["Service"];
   readonly configurationEditor: ConfigurationEditor["Service"];
-  readonly catalog?: Layer.Layer<GitHubApp | GitHubPolling | GitHubFiles | GitHubBlobs>;
+  readonly catalog?: Layer.Layer<GitHubIdentity | GitHubPolling | GitHubFiles | GitHubBlobs>;
   readonly webhooks?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
   readonly conversations?: Layer.Layer<Conversations | Permissions, never, HttpRouter.HttpRouter>;
   readonly listener: StartupListener;
@@ -140,7 +147,11 @@ const serve = Effect.fnUntraced(function* (options: {
   return yield* Effect.never;
 });
 
-/** Serves setup mode if the GitHub App credentials are absent, otherwise runs the factory. */
+/**
+ * Serves setup mode if the GitHub App credentials are absent or, when `github.identity` is
+ * `personal`, if usine can't use the operator's token; otherwise runs the factory. With a personal
+ * identity, only its account can sign in.
+ */
 const start = Effect.fnUntraced(function* (
   directory: InstanceDirectory,
   instanceId: InstanceId,
@@ -156,14 +167,27 @@ const start = Effect.fnUntraced(function* (
   listener: StartupListener,
 ) {
   yield* reloadOnHangup(instances);
+  const { config: initial } = yield* instances.get;
+  const identity = initial.github.identity;
   const credentials = yield* loadLocalCredentials(directory).pipe(Effect.result);
+  // The App identity needs its credentials, and a personal identity a token that usine can use;
+  // until then, setup mode serves.
+  const prepared = yield* prepareGitHub(identity, credentials, initial, {
+    app: gitHubAppLayer,
+    personal: personalGitHubLayer,
+  });
   const setupContext = yield* Layer.build(
     Setup.layer(
       directory,
-      Effect.map(instances.get, ({ config }) => config.repos.length > 0),
+      Effect.map(instances.get, ({ config }) => config),
       auth,
-      Result.isFailure(credentials) ? "setup" : "runtime",
-    ).pipe(Layer.provide(NodeServices.layer), Layer.provide(FetchHttpClient.layer)),
+      Result.isFailure(prepared) ? "setup" : "runtime",
+      personalGitHubLayer([]),
+    ).pipe(
+      Layer.provide(Layer.succeed(ConfigurationEditor, configurationEditor)),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(FetchHttpClient.layer),
+    ),
   );
   const setup = Context.get(setupContext, Setup);
   const release = yield* gatewayRelease().pipe(
@@ -191,13 +215,14 @@ const start = Effect.fnUntraced(function* (
   const webRoot = path.resolve(path.dirname(modulePath), "web");
   const url = `http://127.0.0.1:${port}`;
 
-  if (Result.isFailure(credentials)) {
-    const error = credentials.failure;
-    yield* Effect.logWarning("GitHub App credentials are absent; pollers are idle", {
-      errorTag: error._tag,
-      message: error.message,
-      instanceDirectory: directory,
-    });
+  if (Result.isFailure(prepared)) {
+    const error = prepared.failure;
+    yield* Effect.logWarning(
+      identity === "personal"
+        ? "usine can't use the token of the personal identity; setup mode serves and pollers are idle"
+        : "GitHub App credentials are absent; pollers are idle",
+      { errorTag: error._tag, message: error.message, instanceDirectory: directory },
+    );
     const operatorContext = yield* Layer.build(
       Operator.setup(error._tag).pipe(
         Layer.provide(operatorObservationLayer(directory, database)),
@@ -230,25 +255,42 @@ const start = Effect.fnUntraced(function* (
       upgrades: Context.get(upgradeContext, ServerUpgrades),
     }).pipe(
       Effect.raceFirst(setup.changed),
-      Effect.tap(() => Effect.logInfo("Activating saved GitHub App credentials")),
+      Effect.tap(() => Effect.logInfo("Activating the runtime that setup prepared")),
     );
   }
 
   const shutdown = yield* Deferred.make<void>();
   const startup = Effect.gen(function* () {
-    const runtime = runtimeLayer(directory, instanceId, database).pipe(
-      Layer.provide(Layer.succeed(GitHubCredentials, credentials.success)),
+    yield* listener.started;
+    const { config } = yield* instances.get;
+    const github = yield* prepared.success;
+    // With a personal identity, the loops that the operator's token makes riskier are logged at
+    // startup and after each reload.
+    if (Option.isNone(github.app))
+      yield* instances.changes.pipe(
+        Stream.runForEach(({ loops }) => reportPersonalLoops(loops)),
+        Effect.forkScoped,
+      );
+    const runtime = runtimeLayer(directory, instanceId, github, database).pipe(
       Layer.provide(Layer.succeed(CurrentInstance, instances)),
     );
-    yield* listener.started;
     const context = yield* Layer.build(runtime).pipe(
       Effect.provideService(RunEngineShutdown, shutdown),
     );
-    const webhooks = yield* webhookEndpoint(
-      instances,
-      Context.get(context, PollingTriggers),
-      Context.get(context, WebhookHealth),
-      Context.get(context, GitHubApp),
+    // A personal identity has no App to receive webhook deliveries; polling still runs.
+    const webhooks = yield* Option.match(github.app, {
+      onNone: () => Effect.succeed(Layer.empty),
+      onSome: ({ app }) =>
+        webhookEndpoint(
+          instances,
+          Context.get(context, PollingTriggers),
+          Context.get(context, WebhookHealth),
+          app,
+        ),
+    });
+    // Sign-in follows the identity before `serve` installs any route.
+    yield* admitSoleMember(Context.get(context, GitHubIdentity), config.operator).pipe(
+      Effect.provideService(Authentication, auth.authentication),
     );
     const operator = Context.get(context, Operator);
     const orchestrator = Context.get(context, Orchestrator);
@@ -278,7 +320,7 @@ const start = Effect.fnUntraced(function* (
           operator,
           configurationEditor,
           catalog: Layer.mergeAll(
-            Layer.succeed(GitHubApp, Context.get(context, GitHubApp)),
+            Layer.succeed(GitHubIdentity, Context.get(context, GitHubIdentity)),
             Layer.succeed(GitHubPolling, Context.get(context, GitHubPolling)),
             Layer.succeed(GitHubFiles, Context.get(context, GitHubFiles)),
             Layer.succeed(GitHubBlobs, Context.get(context, GitHubBlobs)),
@@ -414,7 +456,7 @@ export const up = (command: UpCommand) =>
             Layer.provide(database),
           ),
         );
-        yield* seedOperator(config.operator).pipe(
+        yield* enrollAtStart(config).pipe(
           Effect.provideContext(
             Context.merge(Context.merge(authStoreContext, githubContext), accessContext),
           ),

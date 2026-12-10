@@ -1,5 +1,5 @@
 import { useState, type RefObject } from "react";
-import type { Stream } from "@usine/config/trigger";
+import type { Stream } from "@usine/core/trigger";
 import {
   Command,
   CommandEmpty,

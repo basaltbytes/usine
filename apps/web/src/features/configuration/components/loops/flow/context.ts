@@ -1,7 +1,7 @@
 import type { BrainSpec } from "@usine/core/agent/brain";
 import type { GitHubLabelName } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
-import type { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
+import type { ConfigurationEntityView } from "@usine/api/configuration";
 import type { Schema } from "effect";
 import { createContext, use } from "react";
 import type { FlowLabel, LabelFields, RowKey } from "~/features/configuration/lib/flow/graph";

@@ -1,7 +1,7 @@
 import { catalog, harnessPresentations } from "@usine/agents/harness";
 import { supervisorHarnesses } from "@usine/config/instance";
 import { EFFORTS, Harness } from "@usine/core/agent/brain";
-import { ConfigurationView } from "@usine/orchestrator/operator";
+import { ConfigurationView } from "@usine/api/configuration";
 import { Schema } from "effect";
 
 const label = (

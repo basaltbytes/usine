@@ -2,7 +2,7 @@ import type { ProjectId } from "@usine/core/project";
 import { RepositoryMark } from "~/components/repository-mark";
 import { Link } from "@tanstack/react-router";
 import type { RepositoryName } from "@usine/core/repository";
-import type { BoardTaskView } from "@usine/orchestrator/operator";
+import type { BoardTaskView } from "@usine/api/board";
 import { Option } from "effect";
 import { Fragment } from "react";
 import { FillCell } from "~/components/fill-cell";

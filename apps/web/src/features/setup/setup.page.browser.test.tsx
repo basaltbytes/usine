@@ -1,6 +1,6 @@
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
-import type { SetupState } from "@usine/orchestrator/operator";
+import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { Suspense } from "react";
@@ -9,6 +9,19 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { Harness } from "@usine/core/agent/brain";
+import { OperatorLogin } from "@usine/core/operator";
+import { RepositoryName } from "@usine/core/repository";
+import { WorkerName } from "@usine/core/worker";
+import {
+  AppCredentialsRejected,
+  AppId,
+  AppIdentity,
+  AppNotInstalled,
+  AppOwnedByOtherAccount,
+  AppRepositoryNotSelected,
+  AppSlug,
+  GitHubAccount,
+} from "@usine/api/github";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { TextTooltipProvider } from "~/components/text-tooltip";
@@ -64,6 +77,29 @@ const roster = [helper, ...configurationJson.agents];
 
 const developer: Brain = { harness: "codex", model: "gpt-5.6-sol", effort: "high" };
 
+/** The personal option while gh isn't signed in. */
+const signedOut = {
+  _tag: "PersonalUnavailable",
+  message: "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.",
+} as const;
+
+/** The personal option of andril-huco, whose gh token has the workflow scope or lacks it. */
+const andril = (workflows: "granted" | "withheld" = "granted") =>
+  ({
+    _tag: "PersonalReady",
+    login: OperatorLogin.make("andril-huco"),
+    source: "gh",
+    workflows,
+  }) as const;
+
+/** An App on the personal account andril-huco. */
+const personalApp = AppIdentity.make({
+  slug: AppSlug.make("usine-test"),
+  owner: GitHubAccount.make({ login: "andril-huco", type: "User" }),
+  settingsUrl: "https://github.com/settings/apps/usine-test",
+  installUrl: "https://github.com/apps/usine-test/installations/new",
+});
+
 /** The `settings` of the settings entity that the fake server returns. */
 type SettingsJson = { poll_interval: number; web_pages: "essential"; supervisor?: Brain };
 
@@ -95,7 +131,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
   instance.requests.push(`${request.method} ${url.pathname}`);
   switch (`${request.method} ${url.pathname}`) {
     case "GET /api/setup":
-      return Response.json(instance.state);
+      return Response.json(Schema.encodeSync(SetupState)(instance.state));
     case "GET /api/setup/runtime":
       return Response.json({ ready: instance.runtime });
     case "GET /api/providers":
@@ -201,7 +237,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       await commands.configurationEditorScreenshot(`779-${state}-${device}-${theme}`);
     };
     instance = {
-      state: { _tag: "NoApp" },
+      state: { _tag: "NoApp", owners: [], repositories: [], personal: signedOut, replaced: false },
       runtime: false,
       supervisor: null,
       number: 1,
@@ -235,7 +271,12 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       }
       if (request.url.endsWith("/manifest")) {
         expect(await request.json()).toEqual({ name: "usine-test", organization: "acme" });
-        instance.state = { _tag: "MissingKey", message: "The App key was not saved." };
+        instance.state = {
+          _tag: "MissingKey",
+          message: "The App key was not saved.",
+          owners: [],
+          repositories: [],
+        };
         return Response.json({
           action: "https://github.com/organizations/acme/settings/apps/new?state=test",
           manifest: "{}",
@@ -244,8 +285,13 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       if (request.url.endsWith("/restore")) {
         instance.state = {
           _tag: "NeedsInstallation",
-          url: "https://github.com/apps/usine-test/installations/new",
-          message: "No installation found.",
+          problems: [
+            AppNotInstalled.make({
+              app: personalApp,
+              account: personalApp.owner,
+              repositories: [],
+            }),
+          ],
         };
         return Response.json({ ok: true });
       }
@@ -253,9 +299,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     };
     try {
       const client = mount();
-      await expect
-        .element(page.getByRole("heading", { name: "Create your GitHub App" }))
-        .toBeVisible();
+      await expect.element(page.getByRole("heading", { name: "Connect GitHub" })).toBeVisible();
       await capture("no-app");
       await page.getByLabelText("App name").fill("usine-test");
       await page.getByLabelText("Organization (optional)").fill("acme");
@@ -272,23 +316,24 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
         .element(page.getByRole("heading", { name: "Install your GitHub App" }))
         .toBeVisible();
       await expect
-        .element(page.getByRole("button", { name: "Install App on GitHub" }))
+        .element(page.getByRole("link", { name: "Install App (opens in a new tab)" }))
         .toHaveAttribute("href", "https://github.com/apps/usine-test/installations/new");
       await capture("no-installation");
-      instance.state = { _tag: "Repositories", signIn: true, github: true };
+      instance.state = { _tag: "Repositories", signIn: true, github: true, problems: [] };
       await page.getByRole("button", { name: "Check installation" }).click();
       await expect
         .element(page.getByRole("button", { name: "Sign in with GitHub" }))
         .toHaveAttribute("href", "/api/auth/github");
+      expect(page.getByRole("heading", { name: "GitHub App access" }).elements()).toHaveLength(0);
       await capture("empty-registry");
-      instance.state = { _tag: "Repositories", signIn: false, github: true };
+      instance.state = { _tag: "Repositories", signIn: false, github: true, problems: [] };
       await client.invalidateQueries(setupQuery());
       await expect.element(page.getByRole("button", { name: "Add repositories" })).toBeVisible();
       await capture("repository-handoff");
       activating = true;
       await activateInstance();
       expect(runtimeChecks).toBe(3);
-      instance.state = { _tag: "Ready" };
+      instance.state = { _tag: "Ready", problems: [] };
       await client.invalidateQueries(setupQuery());
       await expect.element(page.getByRole("button", { name: "Open usine" })).toBeVisible();
     } finally {
@@ -297,6 +342,472 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     }
   },
 );
+
+describe("the GitHub identity choice", () => {
+  const personalOption = () => page.getByRole("radio", { name: /Use my GitHub login/u });
+  const appOption = () => page.getByRole("radio", { name: /Create a GitHub App/u });
+
+  /**
+   * Opens setup in `state`, and answers each choice that the page posts with `answer`, which can
+   * move the instance to its next state.
+   */
+  const open = (state: SetupState, answer: (identity: string) => Response) => {
+    const chosen: Array<string> = [];
+    instance = {
+      state,
+      runtime: false,
+      supervisor: null,
+      number: 1,
+      status: { state: "setup-required", reason: "Not in this test" },
+      placement: "container",
+      refusal: undefined,
+      agents: roster,
+      requests: [],
+      writes: [],
+    };
+    respond = async (request) => {
+      if (!request.url.endsWith("/api/setup/identity")) return instanceServer(request);
+      const { identity } = Schema.decodeUnknownSync(Schema.Struct({ identity: Schema.String }))(
+        await request.json(),
+      );
+      chosen.push(identity);
+      return answer(identity);
+    };
+    return chosen;
+  };
+
+  it("selects my GitHub login, and continues as that account into the next step", async () => {
+    await page.viewport(1280, 900);
+    const chosen = open(
+      {
+        _tag: "NoApp",
+        owners: [],
+        repositories: [],
+        personal: andril("withheld"),
+        replaced: false,
+      },
+      () => {
+        instance.state = { _tag: "Ready", problems: [] };
+        return Response.json({ _tag: "Saved" });
+      },
+    );
+    mount();
+    await expect.element(page.getByRole("heading", { name: "Connect GitHub" })).toBeVisible();
+    await expect.element(personalOption()).toBeChecked();
+    await expect
+      .element(personalOption())
+      .toHaveAccessibleDescription(
+        "usine acts as andril-huco, with the token from gh. Agents can reach every repository you can, and their commits, comments, and pull requests show your name. Only for instances whose attempts run on this machine.",
+      );
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent(
+        "The token from gh lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows. To add it, run gh auth refresh --scopes workflow.",
+      );
+    // The App form appears only once the App is chosen.
+    expect(page.getByLabelText("App name").elements()).toHaveLength(0);
+    await appOption().click();
+    await expect.element(page.getByLabelText("App name")).toBeVisible();
+    await personalOption().click();
+    await page.getByRole("button", { name: "Continue as andril-huco" }).click();
+    await expect.element(page.getByRole("button", { name: "Open usine" })).toBeVisible();
+    expect(chosen).toEqual(["personal"]);
+  });
+
+  it("lists the repositories that the account can't use, and stays on the choice", async () => {
+    await page.viewport(390, 844);
+    const message =
+      "andril-huco can read acme/site but can't push to it. usine needs write access to push branches and change labels.";
+    const chosen = open(
+      { _tag: "NoApp", owners: [], repositories: [], personal: andril(), replaced: false },
+      () =>
+        Response.json({
+          _tag: "AccessRefused",
+          repositories: [{ repository: "acme/site", message }],
+        }),
+    );
+    mount();
+    await page.getByRole("button", { name: "Continue as andril-huco" }).click();
+    const refusal = page.getByRole("region", { name: "usine can't use these repositories" });
+    await expect.element(refusal).toBeVisible();
+    await expect.element(refusal.getByRole("listitem")).toHaveTextContent(`acme/site${message}`);
+    await expect.element(personalOption()).toBeChecked();
+    await expect
+      .element(page.getByRole("button", { name: "Continue as andril-huco" }))
+      .toBeEnabled();
+    expect(chosen).toEqual(["personal"]);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  });
+
+  it("disables my GitHub login with the reason while a worker isn't local", async () => {
+    await page.viewport(1280, 900);
+    open(
+      {
+        _tag: "NoApp",
+        owners: [],
+        repositories: [],
+        personal: { _tag: "PersonalNotLocal", worker: WorkerName.make("build"), kind: "ssh" },
+        replaced: false,
+      },
+      () => Response.json({ message: "Not in this test" }, { status: 404 }),
+    );
+    mount();
+    await expect.element(personalOption()).toBeDisabled();
+    await expect
+      .element(personalOption())
+      .toHaveAccessibleDescription(
+        "Only for instances whose workers are all local. Worker build is ssh.",
+      );
+    await expect.element(appOption()).toBeChecked();
+    await expect.element(page.getByLabelText("App name")).toBeVisible();
+  });
+
+  it("shows why usine can't use the token, and checks again", async () => {
+    await page.viewport(1280, 900);
+    open(
+      { _tag: "NoApp", owners: [], repositories: [], personal: signedOut, replaced: false },
+      () => Response.json({ message: "Not in this test" }, { status: 404 }),
+    );
+    mount();
+    await expect.element(appOption()).toBeChecked();
+    await expect.element(personalOption()).toHaveAccessibleDescription(signedOut.message);
+    await personalOption().click();
+    // The operator signs gh in, then checks again.
+    instance.state = {
+      _tag: "NoApp",
+      owners: [],
+      repositories: [],
+      personal: andril(),
+      replaced: false,
+    };
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Continue as andril-huco" }))
+      .toBeVisible();
+  });
+
+  it("serves the personal card when the configuration sets my login, and turns to an App", async () => {
+    await page.viewport(390, 844);
+    const chosen = open(signedOut, (identity) => {
+      instance.state = {
+        _tag: "NoApp",
+        owners: [],
+        repositories: [],
+        personal: signedOut,
+        replaced: false,
+      };
+      return Response.json(identity === "app" ? { _tag: "Saved" } : { message: "Unexpected" });
+    });
+    mount();
+    await expect.element(page.getByRole("heading", { name: "Connect GitHub" })).toBeVisible();
+    await expect.element(page.getByText(signedOut.message)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Check again" })).toBeVisible();
+    await page.getByRole("button", { name: "Create a GitHub App instead" }).click();
+    await expect.element(appOption()).toBeChecked();
+    expect(chosen).toEqual(["app"]);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  });
+});
+
+describe("the App form", () => {
+  const organization = () => page.getByLabelText("Organization (optional)");
+  const humans = GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" });
+
+  /** Opens setup without App credentials for a registry of `repositories` owned by `owners`. */
+  const noApp = (owners: ReadonlyArray<GitHubAccount>, repositories: ReadonlyArray<string>) => {
+    instance = {
+      state: {
+        _tag: "NoApp",
+        owners,
+        repositories: repositories.map((name) => RepositoryName.make(name)),
+        personal: signedOut,
+        replaced: false,
+      },
+      runtime: false,
+      supervisor: null,
+      number: 1,
+      status: { state: "setup-required", reason: "Not in this test" },
+      placement: "container",
+      refusal: undefined,
+      agents: roster,
+      requests: [],
+      writes: [],
+    };
+    respond = instanceServer;
+  };
+
+  it("fills in the organization that owns the registry repository and posts it to GitHub", async () => {
+    await page.viewport(1280, 900);
+    noApp([humans], ["Humans-Connexion/OSports_Odoo"]);
+    const manifests: Array<unknown> = [];
+    const actions: Array<string> = [];
+    respond = async (request) => {
+      if (!request.url.endsWith("/manifest")) return instanceServer(request);
+      manifests.push(await request.json());
+      return Response.json({
+        action: "https://github.com/organizations/Humans-Connexion/settings/apps/new?state=test",
+        manifest: "{}",
+      });
+    };
+    const stopNavigation = (event: SubmitEvent) => {
+      if (event.target instanceof HTMLFormElement && event.target.action.startsWith("https://")) {
+        event.preventDefault();
+        actions.push(event.target.action);
+      }
+    };
+    document.addEventListener("submit", stopNavigation);
+    try {
+      mount();
+      await expect.element(organization()).toHaveValue("Humans-Connexion");
+      await expect
+        .element(organization())
+        .toHaveAccessibleDescription(
+          "Humans-Connexion owns Humans-Connexion/OSports_Odoo, so the App must belong to Humans-Connexion. An owner of Humans-Connexion, or a GitHub App manager in Humans-Connexion, can create it there; only an owner can install it.",
+        );
+      expect(page.getByRole("status").elements()).toHaveLength(0);
+      await page.getByRole("button", { name: "Create App on GitHub" }).click();
+      await expect
+        .poll(() => actions)
+        .toEqual([
+          "https://github.com/organizations/Humans-Connexion/settings/apps/new?state=test",
+        ]);
+      expect(manifests).toEqual([{ name: "usine", organization: "Humans-Connexion" }]);
+    } finally {
+      document.removeEventListener("submit", stopNavigation);
+    }
+  });
+
+  it("links to the guide for an owner GitHub doesn't have, and warns about a second owner", async () => {
+    await page.viewport(390, 844);
+    noApp(
+      [GitHubAccount.make({ login: "YOUR_ORG", type: "Missing" }), humans],
+      ["YOUR_ORG/YOUR_REPO", "Humans-Connexion/OSports_Odoo"],
+    );
+    const client = mount();
+    const hint =
+      "GitHub has no account named YOUR_ORG. Correct YOUR_ORG/YOUR_REPO in the registry before you create the App.";
+    const warning =
+      "The registry has repositories on YOUR_ORG and Humans-Connexion. usine works with one App installation, which covers one account, so keep the repositories of one account.";
+    await expect
+      .element(page.getByRole("link", { name: "Change the registry" }))
+      .toHaveAttribute(
+        "href",
+        "https://docs.usine.dev/guides/fix-github-access/#change-the-registry",
+      );
+    await expect.element(page.getByRole("status")).toHaveTextContent(warning);
+    await expect.element(organization()).toHaveValue("");
+    await expect
+      .element(organization())
+      .toHaveAccessibleDescription(`${hint} Change the registry ${warning}`);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+    // The operator corrects the registry, and setup reads it again.
+    noApp([humans], ["Humans-Connexion/OSports_Odoo"]);
+    await client.invalidateQueries(setupQuery());
+    await expect.element(organization()).toHaveValue("Humans-Connexion");
+    expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+});
+
+describe("GitHub App access", () => {
+  const humans = GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" });
+
+  /** Opens setup in `state`, with the App credentials saved. */
+  const open = (state: SetupState) => {
+    instance = {
+      state,
+      runtime: false,
+      supervisor: null,
+      number: 4,
+      status: { state: "setup-required", reason: "Not in this test" },
+      placement: "container",
+      refusal: undefined,
+      agents: roster,
+      requests: [],
+      writes: [],
+    };
+    respond = instanceServer;
+  };
+
+  it("stops on an App that the owner of the registry repository can't install, and says how to move it", async () => {
+    await page.viewport(390, 844);
+    open({
+      _tag: "NeedsInstallation",
+      problems: [
+        AppOwnedByOtherAccount.make({
+          app: personalApp,
+          account: humans,
+          repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
+        }),
+      ],
+    });
+    mount();
+    await expect
+      .element(page.getByRole("heading", { name: "Fix GitHub App access" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("listitem"))
+      .toHaveTextContent(
+        "GitHub App can't be installed on Humans-Connexion" +
+          "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. To create another App under Humans-Connexion instead, stop usine and run usine replace-github-app." +
+          "Open advanced settings(opens in a new tab)" +
+          "Create another App",
+      );
+    const link = page.getByRole("link", { name: "Open advanced settings (opens in a new tab)" });
+    await expect
+      .element(link)
+      .toHaveAttribute("href", "https://github.com/settings/apps/usine-test/advanced");
+    await expect.element(link).toHaveAttribute("target", "_blank");
+    expect(page.getByRole("link", { name: /Install App/u }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Open usine" }).elements()).toHaveLength(0);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+    // An owner of Humans-Connexion moved the App and installed it there.
+    instance.state = { _tag: "Repositories", signIn: true, github: true, problems: [] };
+    await page.getByRole("button", { name: "Check installation" }).click();
+    await expect.element(page.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+    expect(instance.requests.filter((request) => request === "GET /api/setup")).toHaveLength(2);
+  });
+
+  it("lists a repository that the installation doesn't cover as a warning above Open usine", async () => {
+    await page.viewport(1280, 900);
+    open({
+      _tag: "Ready",
+      problems: [
+        AppRepositoryNotSelected.make({
+          app: AppIdentity.make({
+            ...personalApp,
+            owner: humans,
+            settingsUrl:
+              "https://github.com/organizations/Humans-Connexion/settings/apps/usine-test",
+          }),
+          repository: RepositoryName.make("Humans-Connexion/website"),
+          account: humans,
+          settingsUrl: "https://github.com/organizations/Humans-Connexion/settings/installations/1",
+        }),
+      ],
+    });
+    mount();
+    await expect
+      .element(page.getByRole("heading", { name: "Your instance is connected" }))
+      .toBeVisible();
+    const warnings = page.getByRole("region", { name: "GitHub App access" });
+    await expect
+      .element(warnings.getByRole("listitem"))
+      .toHaveTextContent(
+        "Humans-Connexion/website not in the GitHub App installation" +
+          "The installation on Humans-Connexion has access to selected repositories only. Add website under Repository access in the installation settings. An owner of Humans-Connexion, or an admin of website, can add it." +
+          "Open installation(opens in a new tab)",
+      );
+    await expect
+      .element(warnings.getByRole("link", { name: "Open installation (opens in a new tab)" }))
+      .toHaveAttribute(
+        "href",
+        "https://github.com/organizations/Humans-Connexion/settings/installations/1",
+      );
+    await expect
+      .element(warnings.getByRole("button", { name: "Check installation" }))
+      .toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Open usine" })).toBeEnabled();
+    // Another App doesn't fix a repository missing from the installation.
+    expect(page.getByRole("button", { name: "Create another App" }).elements()).toHaveLength(0);
+  });
+
+  /** The App of the incident, on andril-huco, and the organization that owns the repository. */
+  const incident = AppOwnedByOtherAccount.make({
+    app: personalApp,
+    account: humans,
+    repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
+  });
+
+  /** Answers the request that sets the App aside with `answer`, and records it. */
+  const answerReplace = (answer: () => Response) => {
+    const replaced: Array<string> = [];
+    respond = async (request) => {
+      const url = new URL(request.url);
+      if (url.pathname !== "/api/setup/replace-app") return instanceServer(request);
+      replaced.push(request.method);
+      return answer();
+    };
+    return replaced;
+  };
+
+  it("creates another App after a confirmation, and opens the App form for the organization", async () => {
+    await page.viewport(390, 844);
+    open({ _tag: "NeedsInstallation", problems: [incident] });
+    const replaced = answerReplace(() => {
+      instance.state = {
+        _tag: "NoApp",
+        owners: [humans],
+        repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
+        personal: andril(),
+        replaced: true,
+      };
+      return Response.json({ ok: true });
+    });
+    mount();
+    const create = page.getByRole("button", { name: "Create another App" });
+    await create.click();
+    const dialog = page.getByRole("alertdialog", { name: "Create another App?" });
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        "usine stops using usine-test, and the credentials of usine-test move to a backup file in .usine. Setup then shows Create a GitHub App and Use my GitHub login. Delete usine-test on GitHub after the new App works.",
+      );
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(replaced).toEqual([]);
+    await create.click();
+    await dialog.getByRole("button", { name: "Create another App" }).click();
+    await expect.element(page.getByRole("heading", { name: "Connect GitHub" })).toBeVisible();
+    expect(replaced).toEqual(["POST"]);
+    // The operator asked for a new App, so it's selected even though gh is signed in.
+    await expect.element(page.getByRole("radio", { name: /Create a GitHub App/u })).toBeChecked();
+    await expect
+      .element(page.getByLabelText("Organization (optional)"))
+      .toHaveValue("Humans-Connexion");
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  });
+
+  it("shows why the App can't be set aside in the dialog, and keeps the step", async () => {
+    await page.viewport(1280, 900);
+    open({
+      _tag: "NeedsInstallation",
+      problems: [AppCredentialsRejected.make({ appId: AppId.make(123), status: 401, reason: "" })],
+    });
+    const refusal =
+      "USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY set this instance's App. Unset them to create another App.";
+    const replaced = answerReplace(() =>
+      Response.json({ error: "AuthenticationError", message: refusal }, { status: 409 }),
+    );
+    mount();
+    await page.getByRole("button", { name: "Create another App" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Create another App?" });
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        "usine stops using App 123, and the credentials of App 123 move to a backup file in .usine. Setup then shows Create a GitHub App and Use my GitHub login. To keep App 123, paste its credentials with a new private key under I already have an App.",
+      );
+    await dialog.getByRole("button", { name: "Create another App" }).click();
+    await expect.element(dialog.getByRole("alert")).toHaveTextContent(refusal);
+    expect(replaced).toEqual(["POST"]);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect
+      .element(page.getByRole("heading", { name: "Fix GitHub App access" }))
+      .toBeVisible();
+  });
+
+  it("offers no other App once usine runs, which uses the App", async () => {
+    await page.viewport(1280, 900);
+    open({ _tag: "Ready", problems: [incident] });
+    instance.runtime = true;
+    mount();
+    const warnings = page.getByRole("region", { name: "GitHub App access" });
+    await expect
+      .element(warnings.getByRole("link", { name: "Open advanced settings (opens in a new tab)" }))
+      .toBeVisible();
+    await expect.poll(() => instance.requests).toContain("GET /api/setup/runtime");
+    expect(page.getByRole("button", { name: "Create another App" }).elements()).toHaveLength(0);
+  });
+});
 
 describe("the Supervisor section", () => {
   const section = () => page.getByRole("region", { name: "Supervisor", exact: true });
@@ -308,7 +819,7 @@ describe("the Supervisor section", () => {
   /** Sets up an instance in setup's last step, before Open usine, with `changes`. */
   const ready = (changes: Partial<Instance> = {}) => {
     instance = {
-      state: { _tag: "Ready" },
+      state: { _tag: "Ready", problems: [] },
       runtime: false,
       supervisor: null,
       number: 4,
@@ -424,7 +935,10 @@ describe("the Supervisor section", () => {
     respond = (request) =>
       request.url.endsWith("/api/setup/activate")
         ? Promise.resolve(
-            Response.json({ message: "Activation refused by the test." }, { status: 503 }),
+            Response.json(
+              { error: "AuthenticationError", message: "Activation refused by the test." },
+              { status: 503 },
+            ),
           )
         : instanceServer(request);
     await page.getByRole("button", { name: "Open usine" }).click();

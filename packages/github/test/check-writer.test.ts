@@ -4,7 +4,7 @@ import { CheckRunId, CheckRunName } from "@usine/core/check-run";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { CheckRunReport, GitHubCheckWriter } from "../src/check-writer.ts";
-import { appLayer, head, json, repository } from "./checks/support.ts";
+import { head, identityLayer, json, repository } from "./checks/support.ts";
 
 interface Sent {
   readonly method: string;
@@ -14,7 +14,7 @@ interface Sent {
 
 const writerWith = (sent: Array<Sent>, respond: () => Response) =>
   GitHubCheckWriter.layer.pipe(
-    Layer.provide(appLayer),
+    Layer.provide(identityLayer),
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,

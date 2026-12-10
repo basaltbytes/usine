@@ -46,21 +46,24 @@ interface LocalAttempt {
 export interface LocalPlaceOptions {
   /** The directory that holds each local Worker's cached clones and Attempt checkouts. */
   readonly workersRoot: string;
+  /** The directory, outside every checkout, that holds each Attempt's credential folder. */
+  readonly credentialsRoot: string;
   readonly repositoryUrl: (repository: RepositoryName) => string;
-  /** The only process variables that an Attempt's commands receive (ADR 0011). */
+  /** The only process variables that an Attempt's commands receive. */
   readonly baseEnvironment: Record<string, string>;
 }
 
 /**
  * Returns the commands on this host and the place of each local Attempt: its checkout, a linked
- * worktree of its Worker's cached clone, with its credential in a private temporary directory.
+ * worktree of its Worker's cached clone, with its credential in a private folder under
+ * `credentialsRoot`.
  * Commands receive only `baseEnvironment` and the Attempt's credential, never this process's
- * environment, which contains the App private key (ADR 0011).
+ * environment, which contains the App private key.
  */
 export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
   options: LocalPlaceOptions,
 ) {
-  const credentials = yield* localCredentialsFor;
+  const credentials = yield* localCredentialsFor(options.credentialsRoot);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -162,6 +165,7 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
         attempt.repository,
         attempt.attemptId,
         attempt.permissions,
+        attempt.worker,
         baseEnvironment,
       );
       /** Runs `command` with the credential, refreshed first, and `environment` on top of it. */
@@ -189,6 +193,7 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
           ),
         );
       const preparation: PreparationAccess = {
+        scrub: credential.scrub,
         inCheckout: (operation, command, args, limit) =>
           withCredential(operation, command, args, {
             environment: {},

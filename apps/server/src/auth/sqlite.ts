@@ -5,6 +5,7 @@ import { Clock, Effect, Layer, Option, Schema } from "effect";
 import {
   AuthError,
   authFailure,
+  type GitHubUserId,
   InstanceToken,
   Member,
   OperationCeilingChange,
@@ -49,6 +50,12 @@ export const sqliteAuthLayer = Layer.effect(
         sql.withTransaction,
         Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
       );
+    const removeMember = (id: GitHubUserId) =>
+      Effect.gen(function* () {
+        yield* sql`DELETE FROM usine_instance_tokens WHERE member_id = ${id}`;
+        yield* sql`DELETE FROM usine_members WHERE id = ${id}`;
+        yield* Effect.logInfo("Member removed", { memberId: id });
+      });
     return AuthStore.of({
       members,
       add: Effect.fn("AuthStore.add")((member, onlyIfEmpty) =>
@@ -110,9 +117,7 @@ export const sqliteAuthLayer = Layer.effect(
           const current = yield* members;
           if (current.length === 1 && current.some((entry) => entry.id === id))
             return yield* authFailure("Add another member before removing the last admin.", 409);
-          yield* sql`DELETE FROM usine_instance_tokens WHERE member_id = ${id}`;
-          yield* sql`DELETE FROM usine_members WHERE id = ${id}`;
-          yield* Effect.logInfo("Member removed", { memberId: id });
+          yield* removeMember(id);
         }).pipe(
           transaction,
           Effect.catchIf(
@@ -120,6 +125,9 @@ export const sqliteAuthLayer = Layer.effect(
             (error) => failure("remove member")(error),
           ),
         ),
+      ),
+      release: Effect.fn("AuthStore.release")((id) =>
+        removeMember(id).pipe(transaction, Effect.catch(failure("release member"))),
       ),
       issue: Effect.fn("AuthStore.issue")((token) =>
         Effect.gen(function* () {

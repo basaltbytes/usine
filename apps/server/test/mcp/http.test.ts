@@ -12,7 +12,9 @@ import { jsonKey } from "@usine/core/json-key";
 import { ActingMember, localActor } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { type RunId } from "@usine/core/run";
-import { OperatorApi, operatorPermissions, UpgradeView } from "@usine/orchestrator/operator/http";
+import { operatorPermissions } from "@usine/orchestrator/operator/http";
+import { OperatorApi } from "@usine/api/operator";
+import { UpgradeView } from "@usine/api/upgrade";
 import { WebhookHealth } from "@usine/orchestrator/webhooks";
 // This synchronous Node crypto boundary signs the test's webhook delivery.
 // @effect-diagnostics-next-line nodeBuiltinImport:off

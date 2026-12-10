@@ -19,12 +19,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import {
-  TaskItemView,
-  TaskMergeView,
-  TaskPullRequestState,
-  TaskView,
-} from "@usine/orchestrator/operator";
+import { TaskItemView, TaskMergeView, TaskPullRequestState, TaskView } from "@usine/api/task";
 import { Array as EffectArray } from "effect";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";

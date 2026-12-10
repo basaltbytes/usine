@@ -37,7 +37,7 @@ export {
 } from "./format.ts";
 
 /**
- * Imports and exports configuration as instance-folder files (ADR 0031). Import rejects invalid
+ * Imports and exports configuration as instance-folder files. Import rejects invalid
  * files as a whole.
  */
 export class ConfigurationFolder extends Context.Service<

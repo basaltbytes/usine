@@ -16,12 +16,11 @@ import {
   ToolStarted,
   type AgentSession,
 } from "@usine/core/agent/session";
-import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
+import { AttemptId, AttemptNumber, AttemptTask, TranscriptSequence } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { StepResult } from "@usine/core/step/result";
 import { GitHubLabelName } from "@usine/core/label";
 import { SshDestination, WorkerName } from "@usine/core/worker";
-import { TranscriptSequence } from "@usine/engine/transcript";
 import {
   AgentFailureView,
   AttemptView,
@@ -29,13 +28,12 @@ import {
   LabelAddedView,
   LabelRemovedView,
   LoopLabelsChangedView,
-  LabelView,
   FailedAttemptView,
-  FailedTranscriptView,
   InfraFailureView,
-  TranscriptEventView,
   SshWorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import { LabelView } from "@usine/api/board";
+import { FailedTranscriptView, TranscriptEventView } from "@usine/api/transcript";
 import { DateTime, Option } from "effect";
 import { assert, describe, it } from "vitest";
 import { clockLabel } from "~/lib/strings";

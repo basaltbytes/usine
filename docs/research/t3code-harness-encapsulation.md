@@ -34,7 +34,7 @@ t3code at `337c585` (base URL `https://github.com/pingdotgg/t3code/blob/337c5858
 
 usine at `f7c670a`:
 
-- **U1:** [Harness adapters](./harness-adapters.md), [ADR 0021](https://github.com/basaltbytes/usine/blob/2557b04fff7602e8c4bce3f5f59bed724f43b3b7/docs/adr/0021-pi-parent-pool-follows-authentication.md), [ADR 0027](../adr/0027-gateway-credential-proxy.md).
+- **U1:** [Harness adapters](./harness-adapters.md), ADR 0021, ADR 0027.
 - **U2:** [`packages/agents/src/harness/`](../../packages/agents/src/harness/) (`claude/`, `codex/`, `pi/`, `launch.ts`, `conversation.ts`, `session.ts`, `runtime.ts`, `capability.ts`, `harness.ts`), [`packages/agents/src/runtime.ts`](../../packages/agents/src/runtime.ts), [`packages/agents/src/child-host/child-host.ts`](../../packages/agents/src/child-host/child-host.ts), [`packages/durable/src/attempt/subagent.ts`](../../packages/durable/src/attempt/subagent.ts).
 - **U3:** [`packages/executor/src/ssh/gateway/environment.ts`](../../packages/executor/src/ssh/gateway/environment.ts), [`packages/executor/src/ssh/api-keys.ts`](../../packages/executor/src/ssh/api-keys.ts), [`packages/agents/package.json`](../../packages/agents/package.json), [`packages/agents/test/`](../../packages/agents/test/).
 - **U4:** review threads on [#999](https://github.com/basaltbytes/usine/pull/999) (head `57b109d`), [#1000](https://github.com/basaltbytes/usine/pull/1000) (head `77a441f`), and [#1001](https://github.com/basaltbytes/usine/pull/1001) (head `942cd2a`, closed and parked by the owner).
@@ -159,7 +159,7 @@ usine doesn't need t3code's forks, rollback, snapshots, or provider switching, w
 
 ### Credentials and environment
 
-**Mixed.** usine's gateway caller token ([ADR 0027](../adr/0027-gateway-credential-proxy.md)) is stronger than anything in t3code, whose closest mechanism is the managed Codex token broker. t3code inherits the server's environment and removes known leaks; usine builds a complete environment with nothing inherited ([`runtime.ts:49-56`](../../packages/agents/src/runtime.ts), ADR 0011). **For inheritance, t3code differs for a reason that doesn't apply:** a desktop app runs the user's tools as the user, and a factory runs untrusted work with scoped credentials.
+**Mixed.** usine's gateway caller token is stronger than anything in t3code, whose closest mechanism is the managed Codex token broker. t3code inherits the server's environment and removes known leaks; usine builds a complete environment with nothing inherited ([`runtime.ts:49-56`](../../packages/agents/src/runtime.ts)). **For inheritance, t3code differs for a reason that doesn't apply:** a desktop app runs the user's tools as the user, and a factory runs untrusted work with scoped credentials.
 
 **For scoping and resume, t3code does it better.** t3code applies an instance's variables to that harness's process only. usine merges every registered descriptor's wiring into the attempt environment ([`environment.ts:150-175`](../../packages/executor/src/ssh/gateway/environment.ts), [`api-keys.ts:59-110`](../../packages/executor/src/ssh/api-keys.ts)), which is how #1001's `XDG_DATA_HOME` reached Claude, Codex, and Pi children. t3code also separates a continuation identity from the credential. A usine saved session stores `gatewayCredential` from the original launch, which is #1000's stale credential kind. t3code's note that Codex needs the `model_provider` ID unchanged to resume suggests the same constraint for usine's gateway route, which writes a custom `model_provider` into `CODEX_HOME/config.toml`; the [0.164.0 probe](#codex-provider-continuation-probe-2026-11-05) below verifies its native behavior. #999's optional Promise callback is the same problem for the coordinator: the route should be a tagged value, as `CredentialRoute` already is for children ([`capability.ts:19-26`](../../packages/agents/src/harness/capability.ts)). Recommendation 5.
 
@@ -169,7 +169,7 @@ usine doesn't need t3code's forks, rollback, snapshots, or provider switching, w
 
 ### Token usage and cost
 
-**t3code differs for a reason that doesn't apply.** t3code shows estimates after the fact from native files. usine needs live tokens per session, billing pools, and plan windows for budgets ([ADR 0013](../adr/0013-cost-accounting-native-meters-guardrails.md), [`harness/usage.ts`](../../packages/agents/src/harness/usage.ts), [`claude/rate-limits.ts`](../../packages/agents/src/harness/claude/rate-limits.ts)). Keep usine's live meters. t3code's rule that quota errors are a usage limit with a reset time, not a generic failure, matches usine's `AgentCapacityError`.
+**t3code differs for a reason that doesn't apply.** t3code shows estimates after the fact from native files. usine needs live tokens per session, billing pools, and plan windows for budgets ([`harness/usage.ts`](../../packages/agents/src/harness/usage.ts), [`claude/rate-limits.ts`](../../packages/agents/src/harness/claude/rate-limits.ts)). Keep usine's live meters. t3code's rule that quota errors are a usage limit with a reset time, not a generic failure, matches usine's `AgentCapacityError`.
 
 ### Model listing and preflight
 
@@ -198,7 +198,7 @@ usine doesn't need t3code's forks, rollback, snapshots, or provider switching, w
 | One person at the keyboard answers prompts and presses Stop | Unattended attempts; an operator steps in rarely | Yes for approvals, permission modes, forks, rollback, and provider switching: don't copy. Yes for holds: usine-only. |
 | Harnesses run on the machine whose server owns the workspace | The orchestrator drives harnesses on SSH workers, containers, and sandboxes | Yes for the transport. It's the reason to put a process owner on the worker (recommendation 2). |
 | The user's repositories are trusted; Claude settings resolve from user, project, and local sources (`ClaudeAdapterV2.ts:4897`), and project skills load (`providers-claude.md`, "Skills") | Worktrees are untrusted; `settingSources: ["user"]` ([`claude.ts:162`](../../packages/agents/src/harness/claude/claude.ts)) and a Codex trust override | Yes. Keep usine's choice. |
-| Children inherit the server's environment | A complete environment per attempt, nothing inherited (ADR 0011) | Yes for inheritance. No for scoping wiring per harness (recommendation 5). |
+| Children inherit the server's environment | A complete environment per attempt, nothing inherited | Yes for inheritance. No for scoping wiring per harness (recommendation 5). |
 | Usage is an estimate for the user | Pools, budgets, and plan windows drive admission | Yes. Keep usine's live meters. |
 | Processes die with the server, and a continuation turn resumes the thread | After #1000, children resume after a restart too | No. The same problem, so the same answer (recommendation 3). |
 | Many providers, added by a team with replay fixtures | Few harnesses, added by factory agents with review rounds | No. Replay tests matter more for agent-written adapters (recommendation 1). |

@@ -43,23 +43,20 @@ import { Source } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
+import { Operator, OperatorObservation, PAGE_BYTES } from "@usine/orchestrator/operator";
+import { BoardTaskView } from "@usine/api/board";
+import { ConfigurationSummaryView } from "@usine/api/configuration";
+import { DeskView } from "@usine/api/desk";
+import { FactoryOverview } from "@usine/api/overview";
+import { ItemView, TaskView } from "@usine/api/task";
 import {
-  BoardTaskView,
-  ConfigurationSummaryView,
-  DeskView,
-  FactoryOverview,
-  ItemView,
   RunBriefView,
   RunTextPageView,
   RunTranscriptCursor,
   RunTranscriptPageView,
-  Operator,
-  OperatorObservation,
-  PAGE_BYTES,
   RunDetailView,
   RunSummaryView,
-  TaskView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
 import { ProjectId } from "@usine/core/project";
 import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
 import { WorkerStatus } from "@usine/orchestrator/worker-status";
@@ -387,6 +384,10 @@ interface FullReads {
 const NOT_CALLED = new Map([
   ["githubChanges", "It reads the GitHub timeline of the run's item; this fixture has no GitHub."],
   ["configurationLabels", "It reads live GitHub labels; this fixture has no GitHub."],
+  [
+    "github",
+    "It reads the GitHub identity, which this fixture doesn't have; it returns three short fields.",
+  ],
   [
     "mergeCheck",
     "It reads the merge state of a pull request on GitHub; this fixture has no GitHub.",

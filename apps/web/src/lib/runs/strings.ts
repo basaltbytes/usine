@@ -1,4 +1,4 @@
-import type { UpgradeWait } from "@usine/engine/engine";
+import type { UpgradeWait } from "@usine/core/upgrade";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { OutOfMemoryKills } from "@usine/core/attempt";
 import type { SalvagePushed } from "@usine/core/attempt/salvage";
@@ -6,12 +6,11 @@ import type { AttemptStart } from "@usine/core/attempt/start";
 import type { ApprovalChannel } from "@usine/core/run/approval";
 import type {
   FailureView,
-  MachineView,
-  MachineQuotaWait,
   RunSummaryView,
   AttemptSummaryView,
   UnconfirmedStopView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import type { MachineView, MachineQuotaWait } from "@usine/api/workers";
 import { DateTime, Match, Option } from "effect";
 import type { RunActionRequest } from "~/hooks/runs/actions";
 import type { Chapter } from "~/lib/runs/transcript/document/model";
@@ -287,3 +286,10 @@ export const ciPassedLine = (head: string, pullRequest: number): string =>
 export const labelAdded = (label: string, item: number): string => `Added ${label} to #${item}`;
 export const labelRemoved = (label: string, item: number): string =>
   `Removed ${label} from #${item}`;
+
+/** The scope of the operator's token, which a personal identity gives every attempt. */
+export const personalTokenLine = (login: string): string =>
+  `Attempts use ${login}'s GitHub token: access to every repository ${login} can access, no expiry`;
+/** What stops a `permissions: read` run's writes with the operator's token. */
+export const readByHookLine =
+  "With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API";

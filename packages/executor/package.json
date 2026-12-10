@@ -1,6 +1,6 @@
 {
   "name": "@usine/executor",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "The usine scoped Worker contract with local, exe.dev, SSH, and Cloudflare adapters.",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -30,6 +30,10 @@
     "./local": {
       "types": "./dist/local/local.d.ts",
       "default": "./dist/local/local.js"
+    },
+    "./host-login-lock": {
+      "types": "./dist/host-login-lock.d.ts",
+      "default": "./dist/host-login-lock.js"
     },
     "./ssh": {
       "types": "./dist/ssh/ssh.d.ts",

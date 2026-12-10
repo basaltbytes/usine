@@ -1,23 +1,22 @@
 import { isSettledItemState } from "@usine/config/board";
 import { ChangedFile, FileChanges } from "@usine/github/file-changes";
+import { jsonBytes, PAGE_BYTES, pageOf, textPrefix } from "@usine/orchestrator/operator";
 import {
   BoardView,
-  DeskView,
-  jsonBytes,
-  PAGE_BYTES,
-  pageOf,
-  ProjectView,
-  TaskIdentityView,
-  TaskView,
-  ReadyOverview,
-  NeedsSetupOverview,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-  textPrefix,
-  type FactoryOverview,
   type BoardLaneView,
-} from "@usine/orchestrator/operator";
-import { ConfigurationRevisionPage } from "@usine/orchestrator/operator/http";
+} from "@usine/api/board";
+import { DeskView } from "@usine/api/desk";
+import {
+  ProjectView,
+  TaskIdentityView,
+  ReadyOverview,
+  NeedsSetupOverview,
+  type FactoryOverview,
+} from "@usine/api/overview";
+import { TaskView } from "@usine/api/task";
+import { ConfigurationRevisionPage } from "@usine/api/configuration";
 import { Struct } from "effect";
 
 const historyLane = (lane: BoardLaneView): boolean =>

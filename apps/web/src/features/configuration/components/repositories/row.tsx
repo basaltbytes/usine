@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { LabelStateView, RepositoryConfigurationView } from "@usine/orchestrator/operator";
+import type { LabelStateView, RepositoryConfigurationView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import { RepositoryMark } from "~/components/repository-mark";
 import { TableCell } from "~/components/ui/table";

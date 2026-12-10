@@ -1,7 +1,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { ConversationId } from "@usine/core/conversation";
-import { FactoryOverview } from "@usine/orchestrator/operator";
-import { ChangeNotice } from "@usine/orchestrator/operator/http";
+import { FactoryOverview } from "@usine/api/overview";
+import { ChangeNotice } from "@usine/api/changes";
 import { Schema } from "effect";
 import { afterEach, expect, it } from "vitest";
 import { invalidateChanges } from "~/lib/changes";

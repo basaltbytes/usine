@@ -1,9 +1,6 @@
 import { BillingPools } from "@usine/core/agent/pool";
-import {
-  harvestedAttemptChanges,
-  type TaskAttemptChangesView,
-  taskPullRequestState,
-} from "../task-changes.ts";
+import type { TaskAttemptChangesView } from "@usine/api/task";
+import { harvestedAttemptChanges, taskPullRequestState } from "./changes.ts";
 import { LaneName } from "@usine/config/board";
 import { boardRepositories } from "@usine/config/project";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -15,7 +12,7 @@ import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
 import { StepOutputStore, type StoredStepOutput } from "@usine/engine/step-outputs";
 import { PullRequestMerges } from "@usine/engine/pull-request-merges";
-import { TaskMergeView } from "../merge/merge.ts";
+import { TaskMergeView } from "@usine/api/task";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { type RunSnapshot, RunReader } from "@usine/engine/run-reader";
 import {
@@ -29,11 +26,11 @@ import {
   Schema,
 } from "effect";
 import { WorkerStatus } from "../../worker-status.ts";
-import { quotaWaits } from "../machines.ts";
+import { quotaWaits } from "../machines/projection.ts";
 import { readBoardItems } from "../../board/selection.ts";
 import { projectedItem } from "../../board/items.ts";
 import { payloadLane, projectBoard } from "../../board/projection.ts";
-import { BoardItemNotFoundError, BoardProjectNotFoundError } from "../board.ts";
+import { BoardItemNotFoundError, BoardProjectNotFoundError } from "../errors.ts";
 import { readRunningEvents, runSummaryView, declaredWorkers } from "../projection.ts";
 import {
   TaskCommentView,
@@ -42,9 +39,9 @@ import {
   TaskOutputView,
   TaskRunLaneView,
   type TaskReadDepth,
-  type TaskReadError,
   TaskView,
-} from "./view.ts";
+} from "@usine/api/task";
+import type { TaskReadError } from "../errors.ts";
 
 const isoOrNull = Option.match({ onNone: () => null, onSome: DateTime.formatIso });
 

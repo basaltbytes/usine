@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { UpgradeTiming } from "@usine/core/upgrade";
-import { UpgradeRequest } from "@usine/orchestrator/operator/http";
+import { UpgradeRequest } from "@usine/api/upgrade";
 import { Option } from "effect";
 import { CommandButton } from "~/components/command-palette/button";
 import { upgradeQuery } from "~/features/configuration/queries";

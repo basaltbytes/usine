@@ -1,34 +1,48 @@
 import { BillingPool } from "@usine/core/agent/pool";
-import { ProjectView } from "@usine/orchestrator/operator";
+import { ProjectView } from "@usine/api/overview";
 import { ProjectId } from "@usine/core/project";
 import { boardOverview } from "~/lib/projects/fixture";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { RunId } from "@usine/core/run";
+import { RunId, CiFixRun } from "@usine/core/run";
 import {
   GatewayCredentialHolder,
   SshDestination,
   WorkerCredentialHolder,
   WorkerName,
+  WriterLogin,
 } from "@usine/core/worker";
 import { AgentName } from "@usine/core/agent";
 import {
-  ConfigurationFailureView,
+  AppIdentity,
+  AppInstallationSuspended,
+  AppOwnedByOtherAccount,
+  AppSlug,
+  GitHubAccount,
+} from "@usine/api/github";
+import {
+  CheckRunsWithheldNeed,
+  GitHubAccessCheckFailedNeed,
+  GitHubAccessNeed,
+  GitHubTokenNeed,
   LabelChangeFailureView,
-  MissingLabelsFailureView,
   PoolLimitNeed,
   ProviderCapacityNeed,
-  QuestionFailureView,
   RunFailureNeed,
   UnconfiguredWorkerNeed,
   UnresponsiveWorkerNeed,
   UnconfirmedStopNeed,
-} from "@usine/orchestrator/operator";
-import { DateTime, Option } from "effect";
+} from "@usine/api/needs";
+import {
+  ConfigurationFailureView,
+  MissingLabelsFailureView,
+  QuestionFailureView,
+} from "@usine/api/run";
+import { DateTime, Option, Schema } from "effect";
+import { CheckRunName } from "@usine/core/check-run";
 import { assert, describe, it } from "vitest";
 import { needsYouByProject } from "~/lib/overview";
-import { CiFixRun } from "@usine/engine/run-reader";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { harnessPresentations } from "@usine/agents/harness";
 import { fixRunStatus, labelChangeFailureStatus, needCopy } from "~/lib/needs-you/strings";
@@ -245,5 +259,147 @@ describe("refused loop label changes in Needs attention", () => {
       ),
       "usine couldn't remove agent-in-progress and add ready-for-agent after the question: Label does not exist",
     );
+  });
+});
+
+describe("GitHub access copy in Needs attention", () => {
+  const odoo = RepositoryName.make("Humans-Connexion/OSports_Odoo");
+  const app = AppIdentity.make({
+    slug: AppSlug.make("usine-andril"),
+    owner: GitHubAccount.make({ login: "andril-huco", type: "User" }),
+    settingsUrl: "https://github.com/settings/apps/usine-andril",
+    installUrl: "https://github.com/apps/usine-andril/installations/new",
+  });
+  const need = GitHubAccessNeed.make({
+    id: "github-access:app-owner:humans-connexion",
+    problem: AppOwnedByOtherAccount.make({
+      app,
+      account: GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" }),
+      repositories: [odoo],
+    }),
+  });
+
+  it("names the problem and its fix, with no repository on the row", () => {
+    assert.deepStrictEqual(needCopy(need, harnessLabel), {
+      title: "GitHub App can't be installed on Humans-Connexion",
+      detail:
+        "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. To create another App under Humans-Connexion instead, stop usine and run usine replace-github-app.",
+      repository: null,
+      runId: null,
+    });
+  });
+
+  it("counts the entry for the project of each repository that the problem names", () => {
+    const projects = boardOverview().projects.map((project) =>
+      ProjectView.make({
+        ...project,
+        id: ProjectId.make("osports"),
+        repository: odoo,
+        repositories: [odoo],
+      }),
+    );
+    assert.deepStrictEqual([...needsYouByProject([need], projects)], [["osports", 1]]);
+  });
+
+  it("counts a problem that stops every request for every project", () => {
+    const [template] = boardOverview().projects;
+    if (template === undefined) throw new Error("Missing project fixture");
+    const projects = ["one", "two"].map((name) =>
+      ProjectView.make({
+        ...template,
+        id: ProjectId.make(name),
+        repository: RepositoryName.make(`test/${name}`),
+        repositories: [RepositoryName.make(`test/${name}`)],
+      }),
+    );
+    const suspended = GitHubAccessNeed.make({
+      id: "github-access:suspended:andril-huco",
+      problem: AppInstallationSuspended.make({
+        app,
+        account: GitHubAccount.make({ login: "andril-huco", type: "User" }),
+        settingsUrl: "https://github.com/settings/installations/9",
+        suspendedBy: Option.none(),
+        suspendedAt: DateTime.makeUnsafe("2026-12-06T16:00:00Z"),
+      }),
+    });
+    assert.deepStrictEqual(
+      [...needsYouByProject([suspended], projects)],
+      [
+        ["one", 1],
+        ["two", 1],
+      ],
+    );
+  });
+
+  it("shows one GitHub token entry with the token's problem, counted for every project", () => {
+    const message =
+      "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.";
+    const need = GitHubTokenNeed.make({
+      id: "github-token",
+      message,
+      since: "2026-12-07T10:00:00.000Z",
+    });
+    assert.deepStrictEqual(needCopy(need, harnessLabel), {
+      title: "GitHub token unavailable",
+      detail: message,
+      repository: null,
+      runId: null,
+    });
+    const [template] = boardOverview().projects;
+    if (template === undefined) throw new Error("Missing project fixture");
+    const projects = ["one", "two"].map((name) =>
+      ProjectView.make({
+        ...template,
+        id: ProjectId.make(name),
+        repository: RepositoryName.make(`test/${name}`),
+        repositories: [RepositoryName.make(`test/${name}`)],
+      }),
+    );
+    assert.deepStrictEqual(
+      [...needsYouByProject([need], projects)],
+      [
+        ["one", 1],
+        ["two", 1],
+      ],
+    );
+  });
+
+  it("says why a loop's check run isn't posted, for the App and for a personal identity", () => {
+    const need = (reason: "withheld" | "personal-identity", login: string) =>
+      CheckRunsWithheldNeed.make({
+        id: "check-runs-withheld:widgets/walkthrough",
+        loop: LoopName.make("widgets/walkthrough"),
+        check: CheckRunName.make("usine/walkthrough"),
+        reason,
+        login: Schema.decodeSync(WriterLogin)(login),
+      });
+    const app = needCopy(need("withheld", "usine-acme[bot]"), harnessLabel);
+    assert.strictEqual(app.title, "Loop widgets/walkthrough can't post its check run");
+    assert.include(app.detail, "The GitHub App installation withholds checks: write");
+    const personal = needCopy(need("personal-identity", "octocat"), harnessLabel);
+    assert.deepStrictEqual(personal, {
+      title: "Loop widgets/walkthrough can't post its check run",
+      detail:
+        "GitHub lets only GitHub Apps create check runs, so usine posts no usine/walkthrough check run while it acts as octocat. Runs of this loop still succeed.",
+      repository: null,
+      runId: null,
+    });
+  });
+
+  it("says that the checks fail, since when, and why", () => {
+    const copy = needCopy(
+      GitHubAccessCheckFailedNeed.make({
+        id: "github-access-check",
+        errorTag: "GitHubApiError",
+        message: "list-installations: GitHub returned HTTP status 502.",
+        since: "2026-12-07T10:00:00.000Z",
+        failures: 3,
+      }),
+      harnessLabel,
+    );
+    assert.strictEqual(copy.title, "GitHub access checks failing");
+    assert.include(copy.detail, "The last 3 checks of the GitHub App's access failed");
+    assert.include(copy.detail, "list-installations: GitHub returned HTTP status 502. usine");
+    assert.strictEqual(copy.repository, null);
   });
 });

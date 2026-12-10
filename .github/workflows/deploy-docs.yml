@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "apps/docs/**"
+      - "examples/**"
       - "packages/*/src/**"
       - "packages/*/package.json"
       - "packages/*/README.md"

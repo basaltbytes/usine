@@ -10,7 +10,8 @@ import type {
 } from "@usine/core/agent/session";
 import type { Harness } from "@usine/core/agent/brain";
 import type { AttemptId } from "@usine/core/attempt";
-import type { AttemptView, TranscriptEventView } from "@usine/orchestrator/operator";
+import type { AttemptView } from "@usine/api/run";
+import type { TranscriptEventView } from "@usine/api/transcript";
 import { DateTime, Match, Option, type Schema } from "effect";
 import { brainLine, clockLabel, durationLabel } from "~/lib/strings";
 import { conflictingSalvageMessage, failureMessage } from "~/lib/runs/strings";

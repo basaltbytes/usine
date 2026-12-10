@@ -18,24 +18,21 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
-import { BotAccount, BotLogin, BotUserId, WorkerName } from "@usine/core/worker";
+import { WriterAccount, BotLogin, WriterAccountId, WorkerName } from "@usine/core/worker";
 import { RunEngine, Submission } from "@usine/engine/engine";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "@usine/engine/trigger-condition";
 import { Executor, ExecutorOperationError, fullPreflight } from "@usine/executor";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { GitHubApp } from "@usine/github/github-app";
+import { AppSlug } from "@usine/github/github-app";
+import { AppWriter, GitHubIdentity } from "@usine/github/identity";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
-import {
-  DeskView,
-  FactoryOverview,
-  Operator,
-  OperatorObservation,
-  WorkerPreflightView,
-  ConfigurationView,
-} from "@usine/orchestrator/operator";
+import { Operator, OperatorObservation } from "@usine/orchestrator/operator";
+import { DeskView } from "@usine/api/desk";
+import { FactoryOverview } from "@usine/api/overview";
+import { WorkerPreflightView, ConfigurationView } from "@usine/api/configuration";
 import { stepExecutorLayer } from "@usine/orchestrator/scheduler";
 import {
   DateTime,
@@ -151,11 +148,15 @@ it.live(
           writes: Effect.succeed([]),
           registerWorkers: () => Effect.void,
         });
-        const app = Layer.mock(GitHubApp)({
-          botAccount: Effect.succeed(
-            BotAccount.make({
-              login: BotLogin.make("usine-test[bot]"),
-              id: BotUserId.make(4242),
+        const app = Layer.mock(GitHubIdentity)({
+          kind: "app",
+          writer: Effect.succeed(
+            AppWriter.make({
+              slug: AppSlug.make("usine-test"),
+              account: WriterAccount.make({
+                login: BotLogin.make("usine-test[bot]"),
+                id: WriterAccountId.make(4242),
+              }),
             }),
           ),
         });

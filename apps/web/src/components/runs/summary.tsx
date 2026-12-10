@@ -1,5 +1,6 @@
 import { CiHandoffLine, CiWaitLine } from "~/components/runs/ci";
-import type { MachineView, RunDetailView } from "@usine/orchestrator/operator";
+import type { MachineView } from "@usine/api/workers";
+import type { RunDetailView } from "@usine/api/run";
 import { Option } from "effect";
 import { useNow } from "~/hooks/use-now";
 import { clockLabel, timestampLabel } from "~/lib/strings";

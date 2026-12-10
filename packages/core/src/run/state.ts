@@ -142,7 +142,7 @@ export const Open = Schema.Union([Pending, Waiting, Queued, Running, AwaitingCi]
 export type Open = typeof Open.Type;
 
 /**
- * The run state machine (ADR 0002):
+ * The run state machine:
  *
  *   pending ─────────────────────────► running ──► succeeded
  *      │                               ▲  │
@@ -151,9 +151,9 @@ export type Open = typeof Open.Type;
  *
  *   pending | waiting | queued | running ──► canceled   (operator cancel)
  *   pending | waiting | queued           ──► canceled   (supersede, revoke: a started
- *                                                        attempt always finishes, ADR 0007)
+ *                                                        attempt always finishes)
  *
- *   running ──► awaiting CI ──► succeeded / handed off / failed / canceled (ADR 0033)
+ *   running ──► awaiting CI ──► succeeded / handed off / failed / canceled
  *
  *   failed ──(operator picks an outcome)──► succeeded
  *
@@ -272,10 +272,10 @@ export const cancelByOperator = (
 
 /**
  * Returns `Canceled` for a Run replaced by the newer Event `by`. A running Run isn't
- * superseded; the engine evaluates the newer Event after its Attempt ends (ADR 0007).
+ * superseded; the engine evaluates the newer Event after its Attempt ends.
  */
 export const supersede = (_state: Unstarted, by: EventId): Canceled =>
   Canceled.make({ reason: Superseded.make({ by }) });
 
-/** Returns a canceled state for an unstarted run whose item no longer matches its loop's trigger (ADR 0007). */
+/** Returns a canceled state for an unstarted run whose item no longer matches its loop's trigger. */
 export const revoke = (_state: Unstarted): Canceled => Canceled.make({ reason: Revoked.make() });

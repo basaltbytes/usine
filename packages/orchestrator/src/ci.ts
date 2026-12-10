@@ -51,7 +51,7 @@ import {
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import { ItemProjectionWriter } from "@usine/engine/item-projection";
 import { ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
-import { type GitHubAppError, isRefusal } from "@usine/github/github-app";
+import { type GitHubError, GitHubIdentity, isRefusal } from "@usine/github/identity";
 import {
   type Brand,
   Context,
@@ -70,11 +70,12 @@ import {
   triggerSubmission,
 } from "./trigger-submission.ts";
 import {
-  RepositoryPollFailure,
   type RepositoryPollError,
   latestPollAt,
   repositoryFailureLogFields,
 } from "./polling/cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
+import { failureStatus } from "./github-access/github-access.ts";
 import type { RepositoryOutcome } from "./polling/failure-streaks.ts";
 import { observeItem } from "./polling/repository-sync.ts";
 
@@ -310,7 +311,7 @@ export class CiMonitor extends Context.Service<
       runId: RunId,
       attemptId: AttemptId,
       operator: Option.Option<OperatorActor>,
-    ) => Effect.Effect<void, CiNotPassedError | RunEngineError | GitHubAppError>;
+    ) => Effect.Effect<void, CiNotPassedError | RunEngineError | GitHubError>;
   }
 >()("@usine/orchestrator/ci/CiMonitor") {
   static readonly layer = Layer.effect(
@@ -323,6 +324,7 @@ export class CiMonitor extends Context.Service<
       const writer = yield* GitHubItemWriter;
       const parser = yield* ConfigParser;
       const expressions = yield* ExpressionEngine;
+      const identity = yield* GitHubIdentity;
       const control = yield* LoopControl;
       const repositoryLabels = yield* RepositoryLabelProjectionReader;
 
@@ -767,7 +769,7 @@ export class CiMonitor extends Context.Service<
         });
         const inherited = handoff.onGreen;
         const inheritedMissing = missingLoopLabels(handoff, wait.run.loop);
-        const submission = yield* triggerSubmission(expressions, {
+        const submission = yield* triggerSubmission(expressions, identity.kind, {
           ...fix,
           repository,
           dedupKey,
@@ -979,6 +981,7 @@ export class CiMonitor extends Context.Service<
                 repository: wait.repository,
                 errorTag: error._tag,
                 message: repositoryFailureLogFields(error).message,
+                ...failureStatus(error),
               }),
             );
             if (error._tag === "GitHubRateLimitError") {

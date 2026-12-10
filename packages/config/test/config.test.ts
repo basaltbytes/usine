@@ -231,6 +231,54 @@ describe("ConfigParser", () => {
     }).pipe(Effect.provide(parserLayer)),
   );
 
+  it.effect(
+    "reads the GitHub identity, defaults to the App, and refuses a personal identity with a worker that isn't local or with webhook hints",
+    () =>
+      Effect.gen(function* () {
+        const parser = yield* ConfigParser;
+        const parse = (lines: ReadonlyArray<string>) =>
+          parser.parseUsineYaml(
+            InstancePath.make("usine.yaml"),
+            ["version: 1", "repos: []", ...lines].join("\n"),
+          );
+
+        expect((yield* parse([])).github.identity).toBe("app");
+        const personal = yield* parse(["github:", "  identity: personal"]);
+        expect(personal.github.identity).toBe("personal");
+        const exported = yield* Schema.encodeEffect(UsineConfig)(personal);
+        expect(exported.github).toEqual({ identity: "personal" });
+
+        const unknown = yield* parse(["github:", "  identity: token"]).pipe(Effect.flip);
+        expect(unknown.stage).toBe("schema");
+        const remote = yield* parse([
+          "github:",
+          "  identity: personal",
+          "workers:",
+          "  - name: laptop",
+          "    kind: local",
+          "  - name: build",
+          "    kind: ssh",
+          "    destination: usine@203.0.113.7",
+          "    root: /work",
+        ]).pipe(Effect.flip);
+        expect(remote.stage).toBe("schema");
+        expect(remote.message).toContain(
+          "github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.",
+        );
+        const hinted = yield* parse([
+          "github:",
+          "  identity: personal",
+          "webhooks:",
+          "  mode: deliveries",
+        ]).pipe(Effect.flip);
+        expect(hinted.message).toContain(
+          "github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
+        );
+        const app = yield* parse(["webhooks:", "  mode: deliveries"]);
+        expect(app.github.identity).toBe("app");
+      }).pipe(Effect.provide(parserLayer)),
+  );
+
   it.effect("parses an ssh Worker's address and refuses it on other kinds", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;

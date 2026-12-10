@@ -30,6 +30,7 @@ import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { unmovedBaseRefHead } from "./support/polling.ts";
+import { appIdentityKind } from "./support/github-app.ts";
 
 const config = Schema.decodeEffect(UsineConfig)({
   version: 1,
@@ -108,6 +109,7 @@ const layerWith = (
 ) =>
   triggerConditionLayer.pipe(
     Layer.provide(Layer.succeed(GitHubPolling, github)),
+    Layer.provide(appIdentityKind),
     Layer.provide(MarcbachmannCelLayer),
     Layer.provide(current),
   );

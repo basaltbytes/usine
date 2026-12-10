@@ -2,7 +2,7 @@ import { projectTasksQuery } from "~/lib/tasks/queries";
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+import { OperatorHttpError } from "@usine/api/operator";
 import { Option, Schema } from "effect";
 import { RouteError, RoutePending } from "~/components/route-status";
 import { TaskPage, TaskTab } from "~/features/tasks/task.page";

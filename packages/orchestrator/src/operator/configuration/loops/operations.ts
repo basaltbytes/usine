@@ -22,8 +22,14 @@ import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Array as Arr, Effect, Option, Result } from "effect";
 import { projectedItem } from "../../../board/items.ts";
 import { evaluateTriggerOnEach } from "../../../polling/loop-evaluation.ts";
-import { ConfigurationNotFound } from "../model.ts";
-import { LoopCheck, LoopDraft, LoopPreview, LoopPreviewItem, LoopPreviewRequest } from "./model.ts";
+import { ConfigurationNotFound } from "../../errors.ts";
+import {
+  LoopCheck,
+  LoopDraft,
+  LoopPreview,
+  LoopPreviewItem,
+  LoopPreviewRequest,
+} from "@usine/api/configuration";
 
 export const configurationLoopOperations = Effect.gen(function* () {
   const store = yield* ConfigurationStore;

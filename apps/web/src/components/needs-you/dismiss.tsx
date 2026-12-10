@@ -1,13 +1,8 @@
 import { useCan } from "~/lib/permissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  attentionKey,
-  type FactoryOverview,
-  type NeedView,
-  projectAttention,
-  ReadyOverview,
-  NeedsSetupOverview,
-} from "@usine/orchestrator/operator";
+import { attentionKey, projectAttention } from "@usine/orchestrator/operator";
+import { type FactoryOverview, ReadyOverview, NeedsSetupOverview } from "@usine/api/overview";
+import { type NeedView } from "@usine/api/needs";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import { Button } from "~/components/ui/button";
 import { api } from "~/lib/api";

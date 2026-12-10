@@ -30,6 +30,7 @@ import {
   withGeneratedInstructions,
 } from "./trigger-submission.ts";
 import { GitHubItemKey } from "@usine/core/item";
+import { GitHubIdentity } from "@usine/github/identity";
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 
@@ -52,12 +53,13 @@ const logFields = (submission: Submission) => ({
 export const triggerConditionLayer: Layer.Layer<
   TriggerCondition,
   never,
-  CurrentInstance | ExpressionEngine | GitHubPolling
+  CurrentInstance | ExpressionEngine | GitHubIdentity | GitHubPolling
 > = Layer.effect(
   TriggerCondition,
   Effect.gen(function* () {
     const github = yield* GitHubPolling;
     const expressions = yield* ExpressionEngine;
+    const identity = yield* GitHubIdentity;
     const instances = yield* CurrentInstance;
 
     /** Returns the CI fix's current Loop settings, or `None` if the Loop lost its Agent. */
@@ -78,6 +80,7 @@ export const triggerConditionLayer: Layer.Layer<
       }
       const settings = yield* loopSettings(
         expressions,
+        identity.kind,
         resolved.success,
         repository,
         submission.event.payload,

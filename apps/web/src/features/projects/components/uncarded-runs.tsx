@@ -1,6 +1,6 @@
 import { ArrowUpRightIcon } from "@phosphor-icons/react";
 import { RunId } from "@usine/core/run";
-import type { RunSummaryView } from "@usine/orchestrator/operator";
+import type { RunSummaryView } from "@usine/api/run";
 import { StatusBadge } from "~/components/status-badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";

@@ -2,7 +2,7 @@ import { useCanOperateRepository } from "~/lib/permissions";
 import { usePageCommands } from "~/components/command-palette/context";
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { RunId } from "@usine/core/run";
-import type { RunDetailView } from "@usine/orchestrator/operator";
+import type { RunDetailView } from "@usine/api/run";
 import { Match } from "effect";
 import { useId, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";

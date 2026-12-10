@@ -1,4 +1,4 @@
-import type { ModelOutcomeView } from "@usine/orchestrator/operator";
+import type { ModelOutcomeView } from "@usine/api/statistics";
 import { HarnessName } from "~/components/harness-name";
 import { FirstReviewChart } from "~/components/statistics/models/chart";
 import { comparisonLine, firstReviewTitle, modelLines, sameModel } from "~/lib/statistics/models";

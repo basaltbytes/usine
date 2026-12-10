@@ -13,7 +13,7 @@ import { memoryAuthLayer } from "../../src/auth/memory.ts";
 import { sqliteAuthLayer } from "../../src/auth/sqlite.ts";
 import {
   GitHubUserId,
-  GitHubIdentity,
+  GitHubUser,
   Member,
   InstanceToken,
   OperationCeilingChange,
@@ -164,7 +164,7 @@ for (const [name, layer] of [
         const nextAuthenticatedToken = yield* store.authenticate(token.hash, 6);
         assert.isTrue(Option.isSome(nextAuthenticatedToken));
         const renamed = yield* store.rename(
-          GitHubIdentity.make({ id: alice.id, login: OperatorLogin.make("alice-renamed") }),
+          GitHubUser.make({ id: alice.id, login: OperatorLogin.make("alice-renamed") }),
         );
         assert.deepEqual(
           renamed,
@@ -174,7 +174,7 @@ for (const [name, layer] of [
         assert.equal(Option.getOrNull(updatedAuthenticatedToken)?.member.login, renamed.login);
         assert.equal(
           (yield* store
-            .rename(GitHubIdentity.make({ id: alice.id, login: bob.login }))
+            .rename(GitHubUser.make({ id: alice.id, login: bob.login }))
             .pipe(Effect.flip)).status,
           409,
         );
@@ -182,7 +182,7 @@ for (const [name, layer] of [
         yield* store.remove(alice.id);
         assert.equal(
           (yield* store
-            .rename(GitHubIdentity.make({ id: alice.id, login: renamed.login }))
+            .rename(GitHubUser.make({ id: alice.id, login: renamed.login }))
             .pipe(Effect.flip)).status,
           403,
         );

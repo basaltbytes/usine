@@ -707,7 +707,7 @@ export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(functio
         resume: checkout.resume,
         conflictingSalvage: checkout.conflicting,
         preparedAt: Option.some(preparedAt),
-        botLogin: request.botLogin,
+        botLogin: request.writerLogin,
         requiresCi: request.requiresCi,
       }),
       worktree: WorktreePath.make(layout.worktree),

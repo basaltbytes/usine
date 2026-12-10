@@ -1,7 +1,8 @@
 import { InstanceDirectory } from "@usine/core/instance";
 import { readAdminToken } from "../auth/local.ts";
 import { RunId } from "@usine/core/run";
-import { type Brand, Effect, Redacted, Schema } from "effect";
+import { AccessProblem } from "@usine/github/diagnosis";
+import { type Brand, type DateTime, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { type Port, SERVER_HOST } from "../cli.ts";
 
@@ -22,6 +23,39 @@ export class ListedRun extends Schema.Class<
 const Overview = Schema.Struct({
   projects: Schema.Array(Schema.Struct({ runs: Schema.Array(ListedRun) })),
 });
+
+/** How the instance acts on GitHub, as `GET /api/github` describes it. */
+const ListedGitHubIdentity = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("app"), login: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("personal"),
+    login: Schema.String,
+    source: Schema.Literals(["gh", "environment"]),
+  }),
+]);
+export type ListedGitHubIdentity = typeof ListedGitHubIdentity.Type;
+
+/**
+ * The latest GitHub access check, as `GET /api/github/access` returns it. Each problem decodes on
+ * its own, so that a problem of another engine version doesn't fail the whole answer.
+ */
+const GitHubAccessAnswer = Schema.Struct({
+  checkedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  problems: Schema.Array(Schema.Unknown),
+});
+
+const decodeProblem = Schema.decodeUnknownOption(AccessProblem);
+
+/** The latest GitHub access check of a running instance. */
+export interface ListedGitHubAccess {
+  /** When the check ended, or `None` before the first check ends and without a GitHub App. */
+  readonly checkedAt: Option.Option<DateTime.Utc>;
+  readonly problems: ReadonlyArray<AccessProblem>;
+  /** The number of problems that this usine version can't decode. */
+  readonly undecoded: number;
+}
+
+const decodeFailure = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }));
 
 const Configuration = Schema.Struct({
   workers: Schema.Array(
@@ -50,19 +84,34 @@ const getJson = <A, I>(
   headers: Readonly<Record<string, string>> = {},
 ) => {
   const url = apiUrl(port, path);
-  return Effect.gen(function* () {
+  const read = Effect.gen(function* () {
     const token = yield* readAdminToken(directory);
     const client = yield* HttpClient.HttpClient;
-    return yield* HttpClient.filterStatusOk(client)
-      .get(url, {
-        headers: { ...headers, authorization: `Bearer ${Redacted.value(token)}` },
-      })
-      .pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
-        Effect.timeout(OPERATOR_API_TIMEOUT),
-        Effect.mapError((error) => OperatorApiError.make({ url, reason: error.message })),
-      );
+    const response = yield* client.get(url, {
+      headers: { ...headers, authorization: `Bearer ${Redacted.value(token)}` },
+    });
+    if (response.status >= 200 && response.status < 300)
+      return yield* HttpClientResponse.schemaBodyJson(schema)(response);
+    // The operator API explains a refusal in the `message` of its error body.
+    const body = yield* Effect.orElseSucceed(response.json, () => null);
+    return yield* OperatorApiError.make({
+      url,
+      reason: Option.match(decodeFailure(body), {
+        onNone: () => `HTTP status ${response.status}`,
+        onSome: ({ message }) => message,
+      }),
+    });
   });
+  const unanswered = (error: { readonly message: string }) =>
+    Effect.fail(OperatorApiError.make({ url, reason: error.message }));
+  return read.pipe(
+    Effect.timeout(OPERATOR_API_TIMEOUT),
+    Effect.catchTags({
+      HttpClientError: unanswered,
+      SchemaError: unanswered,
+      TimeoutError: unanswered,
+    }),
+  );
 };
 
 /**
@@ -77,6 +126,36 @@ export const listRuns = Effect.fn("Instance.listRuns")(function* (
     "x-usine-view": "shell",
   });
   return overview.projects.flatMap(({ runs }) => runs);
+});
+
+/**
+ * Reads how the instance that listens on `port` acts on GitHub, with one `GET /api/github`. The
+ * answer never carries a token.
+ */
+export const readGitHubIdentity = Effect.fn("Instance.readGitHubIdentity")(function* (
+  port: Port,
+  directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
+) {
+  return yield* getJson(port, "/api/github", ListedGitHubIdentity, directory);
+});
+
+/**
+ * Reads the latest GitHub access check of the instance that listens on `port`, with one
+ * `GET /api/github/access`, which needs the instance admin role.
+ */
+export const readGitHubAccess = Effect.fn("Instance.readGitHubAccess")(function* (
+  port: Port,
+  directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
+) {
+  const answer = yield* getJson(port, "/api/github/access", GitHubAccessAnswer, directory);
+  const decoded = answer.problems.map((problem) => decodeProblem(problem));
+  const problems = decoded.flatMap(Option.toArray);
+  const access: ListedGitHubAccess = {
+    checkedAt: Option.fromNullOr(answer.checkedAt),
+    problems,
+    undecoded: decoded.length - problems.length,
+  };
+  return access;
 });
 
 /**

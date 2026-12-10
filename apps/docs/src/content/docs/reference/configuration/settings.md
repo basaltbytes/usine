@@ -1,9 +1,9 @@
 ---
 title: Settings
-description: Instance settings, supervisor configuration, web pages, webhook hints, browser origins, trusted proxies, and tracing.
+description: Instance settings, supervisor configuration, web pages, GitHub identity, webhook hints, browser origins, trusted proxies, and tracing.
 ---
 
-Edit stored instance settings in **Instance > Settings** or with `usine config edit settings instance`. The settings document contains `version`, `settings`, `operator`, `webhooks`, `auth`, and `tracing`. Secrets come from `.env` and stay outside configuration revisions.
+Edit stored instance settings in **Instance > Settings** or with `usine config edit settings instance`. The settings document contains `version`, `settings`, `operator`, `github`, `webhooks`, `auth`, and `tracing`. Secrets come from `.env` and stay outside configuration revisions.
 
 ## Instance settings
 
@@ -182,7 +182,27 @@ usine config edit settings instance
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `version` | integer | required | Configuration format version (`2`). |
-| `operator` | GitHub login | omitted | Login used for initial instance enrollment. |
+| `operator` | GitHub login | omitted | Login used for initial instance enrollment. Ignored with a [personal identity](#github-identity). |
+
+## GitHub identity
+
+`github.identity` selects the GitHub account that usine acts as when it polls, changes labels, and runs attempts.
+
+| Field in `github` | Type | Default | Description |
+| --- | --- | --- | --- |
+| `identity` | `app` or `personal` | `app` | `app` acts as the instance's GitHub App. `personal` acts as your own GitHub account, with the token of your `gh` login or `USINE_GITHUB_TOKEN` (requires restart). |
+
+```yaml
+github:
+  identity: personal
+```
+
+With `identity: personal`, every worker must have `kind: local` and `webhooks.mode` must be `off`. Saving, importing, or starting a configuration that breaks either rule fails with one of these messages:
+
+- `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.`
+- `github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.`
+
+Before the runtime starts, setup saves this field when you choose **Use my GitHub login** or **Create a GitHub App**. A change to `github` applies at the next start, so the web UI rejects it while the runtime runs. Run `usine config edit settings instance`, then `usine restart`. See [Use your GitHub login](/guides/use-your-github-login/) for the token, sign-in, and what attempts can access.
 
 ## Webhook hints
 
@@ -199,7 +219,7 @@ webhooks:
   public_url: https://usine.example.com/webhooks/github
 ```
 
-`deliveries` polls the GitHub App's delivery summaries roughly every ten seconds. `endpoint` receives signed webhook deliveries directly on the orchestrator (requires `USINE_GITHUB_WEBHOOK_SECRET` in `.env`, HTTPS exposure, and an active App webhook; **Instance > Settings** shows the active mode and last hint, warning in **Needs attention** after ten minutes without a verified delivery).
+`deliveries` polls the GitHub App's delivery summaries roughly every ten seconds. `endpoint` receives signed webhook deliveries directly on the orchestrator (requires `USINE_GITHUB_WEBHOOK_SECRET` in `.env`, HTTPS exposure, and an active App webhook; **Instance > Settings** shows the active mode and last hint, warning in **Needs attention** after ten minutes without a verified delivery). Both modes need a GitHub App, so a [personal identity](#github-identity) requires `mode: off`.
 
 ## Browser origins
 
@@ -244,4 +264,4 @@ tracing:
 
 The orchestrator exports protobuf batches every five seconds (flushing on shutdown), tracing poll cycles, HTTP requests, runs, and attempts (SQL spans exclude parameter values, and worker harnesses export no spans). Add extra resource attributes with `OTEL_RESOURCE_ATTRIBUTES`.
 
-Changes to `tracing`, `auth`, `supervisor_limits`, and `supervisor_image_pull_timeout_minutes` require an orchestrator restart. See [Revision application](/reference/configuration/config/#revision-application).
+Changes to `github`, `tracing`, `auth`, `supervisor_limits`, and `supervisor_image_pull_timeout_minutes` require an orchestrator restart. See [Revision application](/reference/configuration/config/#revision-application).

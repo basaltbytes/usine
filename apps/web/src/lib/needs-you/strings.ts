@@ -9,7 +9,8 @@ import type {
   ProviderCapacityNeed,
   RunFailureNeed,
   UnresponsiveWorkerNeed,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/needs";
+import { accessProblemCopy } from "~/lib/github-access";
 import { DateTime, Match, Option } from "effect";
 import { timestampLabel } from "~/lib/strings";
 import { failureMessage, failureReason } from "~/lib/runs/strings";
@@ -36,6 +37,23 @@ const credentialPlace = (holder: ProviderCapacityNeed["group"]["holder"]): strin
 /** Returns a need's title and detail; `harnessLabel` names the harnesses they mention. */
 export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string): NeedCopy =>
   Match.valueTags(need, {
+    // No repository, so the row's second line shows the cause and the fix.
+    GitHubAccessNeed: ({ problem }) => {
+      const { title, detail } = accessProblemCopy(problem);
+      return { title, detail, repository: null, runId: null };
+    },
+    GitHubAccessCheckFailedNeed: ({ failures, since, message }) => ({
+      title: "GitHub access checks failing",
+      detail: `The last ${failures} checks of the GitHub App's access failed, the first at ${timestampLabel(since)}: ${message.replace(/\.$/u, "")}. usine keeps checking; until a check succeeds, the GitHub access entries can be out of date.`,
+      repository: null,
+      runId: null,
+    }),
+    GitHubTokenNeed: ({ message }) => ({
+      title: "GitHub token unavailable",
+      detail: message,
+      repository: null,
+      runId: null,
+    }),
     UpgradeDrainNeed: ({ wait, deferredRuns }) => ({
       title: `Upgrade to ${wait.target} is deferring runs`,
       detail: `${deferredRuns} ${deferredRuns === 1 ? "run waits" : "runs wait"} for the upgrade restart. Cancel the pending upgrade in Settings to resume attempts.`,
@@ -54,9 +72,12 @@ export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string):
       repository: null,
       runId: null,
     }),
-    CheckRunsWithheldNeed: ({ loop, check }) => ({
+    CheckRunsWithheldNeed: ({ loop, check, reason, login }) => ({
       title: `Loop ${loop} can't post its check run`,
-      detail: `The GitHub App installation withholds checks: write, so usine posts no ${check} check run. Its runs still succeed. Grant Checks: Read and write in the GitHub App settings, then approve the change on the installation.`,
+      detail:
+        reason === "personal-identity"
+          ? `GitHub lets only GitHub Apps create check runs, so usine posts no ${check} check run while it acts as ${login}. Runs of this loop still succeed.`
+          : `The GitHub App installation withholds checks: write, so usine posts no ${check} check run. Its runs still succeed. Grant Checks: Read and write in the GitHub App settings, then approve the change on the installation.`,
       repository: null,
       runId: null,
     }),
@@ -188,6 +209,11 @@ export const workerAttemptLabel = ({
 
 export const openWorkerLabel = "Open worker";
 export const needSettingsLabel = "Settings";
+/** Runs the GitHub access check again. */
+export const checkAccess = "Check again";
+export const checkingAccess = "Checking…";
+/** Tells screen readers that a fix link opens a GitHub page or the guide in a new tab. */
+export const opensInNewTab = "(opens in a new tab)";
 
 export const attentionTitle = "Needs attention";
 export const attentionEmpty = "Nothing needs attention";
@@ -195,6 +221,9 @@ export const attentionOverviewLink = "View all on Overview";
 export const attentionBellLabel = (count: number) => `Needs attention (${count})`;
 
 export const needKindLabel = {
+  GitHubAccessNeed: "GitHub access",
+  GitHubAccessCheckFailedNeed: "GitHub access check failed",
+  GitHubTokenNeed: "GitHub token",
   WebhookSilenceNeed: "Webhook endpoint silent",
   CheckRunsWithheldNeed: "Check run not posted",
   UpgradeDrainNeed: "Upgrade waiting",

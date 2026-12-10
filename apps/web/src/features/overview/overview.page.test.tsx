@@ -1,39 +1,37 @@
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
-import { PriorityValue } from "@usine/config/loop";
+import { PriorityValue } from "@usine/core/loop";
 import { attentionQuery, overviewQuery } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { WorkerName } from "@usine/core/worker";
-import { UpgradeWait } from "@usine/engine/engine";
-import { ReleaseVersion } from "@usine/core/upgrade";
+import { WorkerName, WorkerCredentialHolder } from "@usine/core/worker";
+import { UpgradeWait, ReleaseVersion } from "@usine/core/upgrade";
 import { DateTime } from "effect";
 import { AgentName } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { CapacityGroup } from "@usine/core/attempt";
-import { WorkerCredentialHolder } from "@usine/core/worker";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
+import { ConfigurationFailureView } from "@usine/api/run";
 import {
-  ConfigurationFailureView,
   ConfigurationHeldView,
-  DegradedCheckView,
+  QueuedForWorkerView,
+  StalledItemView,
+  WorkerView,
+} from "@usine/api/desk";
+import { DegradedCheckView, PassedCheckView, WorkerSlotsView } from "@usine/api/configuration";
+import {
   ProviderCapacityNeed,
   RunFailureNeed,
   UnconfiguredWorkerNeed,
   UpgradeDrainNeed,
   WorkerPreflightNeed,
   WorkerQuotaNeed,
-  PassedCheckView,
-  QueuedForWorkerView,
-  ReadyOverview,
-  StalledItemView,
-  WorkerSlotsView,
-  WorkerView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/needs";
+import { ReadyOverview } from "@usine/api/overview";
 import { assert, describe, it } from "vitest";
 import { Desk, DeskNeedsYou } from "~/features/overview/overview.page";
 import { LastOutcomes } from "~/features/overview/components/last-outcomes";

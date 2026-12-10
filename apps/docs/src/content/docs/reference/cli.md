@@ -20,9 +20,9 @@ usine up
 usine up --detach --origin https://usine.example.com
 ```
 
-Startup acquires the instance lock, opens the HTTP listener, applies database migrations, loads stored configuration, reads GitHub App and worker credentials, checks workers, and reconciles retained attempts (removing finished checkouts once salvage is pushed and leaving active or retained checkouts tracked). Empty configuration tables import bootstrap files from the folder (see [Import and export format](/reference/configuration/import-export/)) or initialize empty setup configuration; subsequent starts read the database.
+Startup acquires the instance lock, opens the HTTP listener, applies database migrations, loads stored configuration, reads the credentials of the [GitHub identity](/reference/configuration/settings/#github-identity) and the workers, checks workers, and reconciles retained attempts (removing finished checkouts once salvage is pushed and leaving active or retained checkouts tracked). Empty configuration tables import bootstrap files from the folder (see [Import and export format](/reference/configuration/import-export/)) or initialize empty setup configuration; subsequent starts read the database.
 
-The listener answers immediately with HTTP 503 (`Retry-After: 1`) until migrations complete, configuration loads, and the admin token is written. Once started, `GET /api/version` returns HTTP 200; in runtime mode, `GET /api/ready` returns HTTP 200 after worker checks and attempt recovery complete. Missing or invalid GitHub App credentials open setup mode (polling stays idle until setup finishes). `.usine/github-app.json` must be a regular file with mode `0600`; environment variables override matching file fields.
+The listener answers immediately with HTTP 503 (`Retry-After: 1`) until migrations complete, configuration loads, and the admin token is written. Once started, `GET /api/version` returns HTTP 200; in runtime mode, `GET /api/ready` returns HTTP 200 after worker checks and attempt recovery complete. Missing or invalid GitHub App credentials open setup mode (polling stays idle until setup finishes). `.usine/github-app.json` must be a regular file with mode `0600`; environment variables override matching file fields. With `github.identity: personal`, startup reads your GitHub token instead; when GitHub or `gh` refuses it, setup mode opens and shows the reason (for example, `gh isn't signed in to github.com. Run gh auth login as the user that runs usine.`) with **Check again**. See [Use your GitHub login](/guides/use-your-github-login/).
 
 Only one process can own an instance folder. `usine up` rejects temporary paths by default, and on Linux under WSL2 rejects folders on Windows drives (such as `/mnt/c`) with no override because those mounts cannot enforce `0600` credential permissions or safe SQLite locking; see [Run usine on Windows](/guides/run-usine-on-windows/). On macOS, startup warns if system sleep can interrupt remote sessions. Logs use ISO 8601 UTC timestamps, and `--log-level debug` adds per-report session usage and billing-window projection logs.
 
@@ -73,13 +73,41 @@ Instance admins have the same controls in `/setup` and **Instance > Settings** (
 
 | Argument | Type | Default | Description |
 | --- | --- | --- | --- |
-| none | none | instance folder | Report owning PID, listener, version, uptime, open runs, and supervising service. |
+| none | none | instance folder | Report owning PID, listener, version, GitHub identity and access, uptime, open runs, and supervising service. |
 
 ```sh
 usine status
 ```
 
 Exits with `0` when running and `3` when stopped, reporting stale process records and active drains.
+
+The `github` line names the account that usine acts as on GitHub, from `GET /api/github`:
+
+```text
+  github    octocat, personal identity, token from gh
+  github    octocat, personal identity, token from USINE_GITHUB_TOKEN
+  github    usine-acme[bot], GitHub App
+```
+
+When the request fails, as in setup mode, the line reads `github    unavailable: <reason>`.
+
+With a GitHub App, the lines under it give the latest check of the App's access to the repositories in the registry, from `GET /api/github/access`. The check doesn't run again for `usine status`. Without a problem:
+
+```text
+  github    usine-acme[bot], GitHub App
+            access ok, checked 3m ago
+```
+
+With problems, each one has a line with the cause and the fix, then a line with the link to the page where you make the fix. This is the same text as the **GitHub access** entry in **Needs attention**:
+
+```text
+  github    usine-andril[bot], GitHub App
+            1 access problem, checked 1m ago
+            GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. To create another App under Humans-Connexion instead, stop usine and run usine replace-github-app.
+            Open advanced settings: https://github.com/settings/apps/usine-andril/advanced
+```
+
+Before the first check ends, the line reads `access not checked yet`. When the access can't be read, it reads `access unavailable: <reason>`. When the running engine reports a problem that this `usine` version doesn't know, the count includes it, and a last line points to **Needs attention** in the web UI. A personal identity has no access line. See [Fix GitHub access](/guides/fix-github-access/) for each problem.
 
 ## usine stop
 
@@ -153,11 +181,33 @@ usine export-run <run-id> --output /evidence/run.json
 
 Reads `.usine/runtime.sqlite` directly without starting the orchestrator and writes a mode `0600` JSON file containing `version`, `exportedAt`, `snapshot`, and `transcript`.
 
+## usine replace-github-app
+
+| Argument | Type | Default | Description |
+| --- | --- | --- | --- |
+| none | none | none | Move the GitHub App credentials aside so that setup creates another App. |
+
+```sh
+usine stop
+usine replace-github-app
+usine up
+```
+
+Renames `.usine/github-app.json` to `.usine/github-app.replaced-<UTC time>.json`, such as `.usine/github-app.replaced-20261208T143005Z.json`, with mode `0600`, and removes `.usine/github-app-setup`. It prints `Moved the GitHub App credentials to <path>. Run usine up and create the new App in setup.` The next `usine up` opens setup on **Connect GitHub** with **Create a GitHub App** selected and **Organization** filled in when an organization owns the repositories; **Use my GitHub login** stays available. To keep the App and only change its private key, paste its credentials with the new key under **I already have an App**. In setup mode, **Create another App** on a **GitHub App can't be installed on** or **GitHub rejected the credentials of App** problem does the same without stopping usine. See [Create another App](/guides/fix-github-access/#create-another-app).
+
+The command changes nothing and exits with status `1` when:
+
+- `usine up` runs in the folder: `usine is running in <folder>. Stop it with usine stop, then run usine replace-github-app again.`
+- The folder has no credential file: `No GitHub App credentials in <folder>/.usine/github-app.json.`
+- `USINE_GITHUB_APP_ID` or `USINE_GITHUB_PRIVATE_KEY` is set in the environment or `.env`, because they override the file: `USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY set this instance's App. Unset them to create another App.`
+
+The backup file contains the old App's private key and secrets. Delete it after the new App works.
+
 ## usine sign-in
 
 | Argument | Type | Default | Description |
 | --- | --- | --- | --- |
-| `<origin>` | instance origin | `USINE_ORIGIN`, then `http://127.0.0.1:<port>` | Instance that issues the device token after GitHub Device Flow authorization. |
+| `<origin>` | instance origin | `USINE_ORIGIN`, then `http://127.0.0.1:<port>` | Instance that issues the device token after GitHub Device Flow authorization (unavailable with a personal identity). |
 
 ```sh
 usine sign-in https://usine.example.com
@@ -175,7 +225,7 @@ Prints the issued bearer token once. See [Create a device token](/guides/create-
 usine sign-in-link
 ```
 
-Requires a regular `.usine/admin-token` file owned by the current user with mode `0600`. See [Access](/reference/access/).
+Requires a regular `.usine/admin-token` file owned by the current user with mode `0600`. With a [personal identity](/guides/use-your-github-login/), the link is the only way to sign in, and it signs in as the GitHub account of the token. See [Access](/reference/access/).
 
 ## usine mcp
 
@@ -209,6 +259,7 @@ See [`usine config`](/reference/configuration/config/) for `export`, `import`, `
 | `USINE_GITHUB_CLIENT_ID` | string | App secrets file | GitHub App OAuth client ID. |
 | `USINE_GITHUB_CLIENT_SECRET` | secret string | App secrets file | GitHub App OAuth client secret. |
 | `USINE_GITHUB_WEBHOOK_SECRET` | secret string | App secrets file | Signature secret for GitHub webhook hints. |
+| `USINE_GITHUB_TOKEN` | secret string | none | GitHub token of a [personal identity](/guides/use-your-github-login/); when unset, usine runs `gh auth token`. |
 | `CLAUDE_CONFIG_DIR` | path | `~/.claude` | Configuration and credential directory for local Claude Code sessions. |
 | `CODEX_HOME` | path | `~/.codex` | Configuration and credential directory for local Codex sessions. |
 | `PI_CODING_AGENT_DIR` | path | `~/.pi/agent` | Configuration and credential directory for local Pi sessions. |

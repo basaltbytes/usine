@@ -5,7 +5,7 @@ import { CommitSha, RepositoryName, splitRepositoryName } from "@usine/core/repo
 import { Array as Arr, Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { GitHubApp } from "../github-app.ts";
+import { GitHubIdentity } from "../identity/identity.ts";
 import { isTransientStatus, retryTransientRequest } from "../retry.ts";
 import { queryGraphql } from "../graphql.ts";
 import {
@@ -19,7 +19,7 @@ import {
   statusError,
   transportError,
 } from "../http.ts";
-import { GitHubItemNotFoundError, type GitHubAppError, type GitHubOperation } from "../error.ts";
+import { GitHubItemNotFoundError, type GitHubError, type GitHubOperation } from "../error.ts";
 import {
   BaseRefHead,
   type BaseRefName,
@@ -203,12 +203,12 @@ export class GitHubPolling extends Context.Service<
      * Returns issue and pull request updates in `repository` since `cursor`, with a five-second
      * watermark overlap. Reads at most ten REST pages; `backlog` reports remaining pages.
      * Persist the returned cursor after processing detected items and respect its poll and
-     * backoff deadlines (ADR 0007).
+     * backoff deadlines.
      */
     readonly changes: (
       repository: RepositoryName,
       cursor: PollCursor,
-    ) => Effect.Effect<ChangeDetection, GitHubAppError>;
+    ) => Effect.Effect<ChangeDetection, GitHubError>;
     /**
      * Returns the complete label catalog for `repository`, or confirms that `entityTag` is
      * unchanged. Pass `None` without a cached catalog. Fails with `InvalidGitHubResponseError`
@@ -217,12 +217,12 @@ export class GitHubPolling extends Context.Service<
     readonly labels: (
       repository: RepositoryName,
       entityTag: Option.Option<EntityTag>,
-    ) => Effect.Effect<RepositoryLabelCatalog | RepositoryLabelsNotModified, GitHubAppError>;
+    ) => Effect.Effect<RepositoryLabelCatalog | RepositoryLabelsNotModified, GitHubError>;
     /** Returns every current label on an issue or pull request through the REST API. */
     readonly itemLabels: (
       repository: RepositoryName,
       item: ItemNumber,
-    ) => Effect.Effect<ReadonlyArray<RepositoryLabel>, GitHubAppError>;
+    ) => Effect.Effect<ReadonlyArray<RepositoryLabel>, GitHubError>;
     /**
      * Returns the head commit of branch `baseRefName`. Sends the ETag of `known`, a head read
      * earlier for the same repository and branch, and returns `known` if GitHub answers 304,
@@ -232,7 +232,7 @@ export class GitHubPolling extends Context.Service<
       repository: RepositoryName,
       baseRefName: BaseRefName,
       known: Option.Option<BaseRefHead>,
-    ) => Effect.Effect<BaseRefHead, GitHubAppError>;
+    ) => Effect.Effect<BaseRefHead, GitHubError>;
     /**
      * Fetches the issue or pull request identified by `item` in `repository`; its update time
      * does not limit the fetch. Returns the selection and prompt payload with a timestamp-free
@@ -243,7 +243,7 @@ export class GitHubPolling extends Context.Service<
     readonly snapshot: (
       repository: RepositoryName,
       item: ChangedItem,
-    ) => Effect.Effect<PayloadSnapshot, GitHubAppError | GitHubItemNotFoundError>;
+    ) => Effect.Effect<PayloadSnapshot, GitHubError | GitHubItemNotFoundError>;
     /**
      * Returns the issue numbers in `numbers` that the repository no longer has (deleted,
      * transferred, or not readable by the App). Sends sequential GraphQL requests of 50 numbers,
@@ -253,21 +253,21 @@ export class GitHubPolling extends Context.Service<
     readonly missingIssues: (
       repository: RepositoryName,
       numbers: ReadonlyArray<ItemNumber>,
-    ) => Effect.Effect<ReadonlyArray<ItemNumber>, GitHubAppError>;
+    ) => Effect.Effect<ReadonlyArray<ItemNumber>, GitHubError>;
   }
 >()("@usine/github/polling/polling/GitHubPolling") {
   /**
-   * Provides REST change detection and GraphQL snapshots with the App's shared token.
+   * Provides REST change detection and GraphQL snapshots with the GitHub identity's token.
    * Uses the supplied HTTP client for requests and digest service for SHA-256 content hashes.
    */
   static readonly layer: Layer.Layer<
     GitHubPolling,
     never,
-    Digest.Digest | GitHubApp | HttpClient.HttpClient
+    Digest.Digest | GitHubIdentity | HttpClient.HttpClient
   > = Layer.effect(
     GitHubPolling,
     Effect.gen(function* () {
-      const app = yield* GitHubApp;
+      const identity = yield* GitHubIdentity;
       const digests = yield* Digest.Digest;
       const http = yield* HttpClient.HttpClient;
       const contentHash = makeContentHash(digests);
@@ -288,7 +288,7 @@ export class GitHubPolling extends Context.Service<
       }, retryTransientRequest);
 
       const changesPage = Effect.fn("GitHubPolling.changesPage")(function* (url: string) {
-        const token = yield* app.installationToken;
+        const token = yield* identity.token;
         const request = HttpClientRequest.get(url).pipe(authorized(token.value));
         const response = yield* execute("poll-repository-changes", request);
         const now = yield* Clock.currentTimeMillis;
@@ -308,7 +308,7 @@ export class GitHubPolling extends Context.Service<
         operation: GitHubOperation,
         url: string,
       ) {
-        const token = yield* app.installationToken;
+        const token = yield* identity.token;
         const request = HttpClientRequest.get(url).pipe(authorized(token.value));
         const response = yield* execute(operation, request);
         const now = yield* Clock.currentTimeMillis;
@@ -371,7 +371,7 @@ export class GitHubPolling extends Context.Service<
         entityTag: Option.Option<EntityTag>,
       ) {
         yield* Effect.annotateCurrentSpan({ repository });
-        const token = yield* app.installationToken;
+        const token = yield* identity.token;
         let request = HttpClientRequest.get(labelsUrl(repository)).pipe(authorized(token.value));
         if (Option.isSome(entityTag)) {
           request = HttpClientRequest.setHeader(request, "if-none-match", entityTag.value);
@@ -407,7 +407,7 @@ export class GitHubPolling extends Context.Service<
         repository: RepositoryName,
         cursor: PollCursor,
       ) {
-        const token = yield* app.installationToken;
+        const token = yield* identity.token;
         let request = HttpClientRequest.get(changesUrl(repository, cursor)).pipe(
           authorized(token.value),
         );
@@ -473,7 +473,7 @@ export class GitHubPolling extends Context.Service<
         known: Option.Option<BaseRefHead>,
       ) {
         yield* Effect.annotateCurrentSpan({ repository, baseRefName });
-        const token = yield* app.installationToken;
+        const token = yield* identity.token;
         let request = HttpClientRequest.get(baseRefUrl(repository, baseRefName)).pipe(
           authorized(token.value),
         );
@@ -512,7 +512,7 @@ export class GitHubPolling extends Context.Service<
         query: string,
         dataSchema: S,
       ) {
-        const token = yield* app.installationToken;
+        const token = yield* identity.token;
         const { name, owner } = splitRepositoryName(repository);
         return yield* queryGraphql(
           http,
@@ -528,7 +528,7 @@ export class GitHubPolling extends Context.Service<
         (
           repository: RepositoryName,
           item: ChangedItem,
-        ): Effect.Effect<PayloadSnapshot, GitHubAppError | GitHubItemNotFoundError> =>
+        ): Effect.Effect<PayloadSnapshot, GitHubError | GitHubItemNotFoundError> =>
           Effect.gen(function* () {
             const repositoryGone = (operation: GitHubOperation) =>
               invalidResponse(
@@ -578,7 +578,7 @@ export class GitHubPolling extends Context.Service<
                 ...itemPayload,
                 labels,
                 labelEvents: yield* readLabelEvents(
-                  { http, app },
+                  { http, identity },
                   repository,
                   item.number,
                   labels.nodes,
@@ -609,7 +609,7 @@ export class GitHubPolling extends Context.Service<
               ...itemPayload,
               labels,
               labelEvents: yield* readLabelEvents(
-                { http, app },
+                { http, identity },
                 repository,
                 item.number,
                 labels.nodes,
@@ -633,7 +633,7 @@ export class GitHubPolling extends Context.Service<
           Arr.chunksOf(numbers, ISSUES_PER_PRESENCE_CHECK),
           (chunk) =>
             Effect.gen(function* () {
-              const token = yield* app.installationToken;
+              const token = yield* identity.token;
               const data = yield* queryGraphql(
                 http,
                 token,

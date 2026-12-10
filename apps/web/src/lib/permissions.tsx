@@ -3,34 +3,34 @@ import type { RepositoryName } from "@usine/core/repository";
 import { overviewQuery, projectForRepository } from "./overview";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
-  GitHubUserId,
   PermissionGrant,
   InstanceScope,
   ProjectScope,
   permits,
   type Permission,
 } from "@usine/core/access";
-import { OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { Option, Schema } from "effect";
 import { createContext, useContext } from "react";
-import { authRequest } from "./auth";
+import type { Member } from "@usine/api/auth";
+import { authApi } from "./api";
+
+/**
+ * What the web reads of the session: the effective permissions, and the signed-in member and the
+ * refusal when the server sends them.
+ */
+export type Session = {
+  readonly permissions: ReadonlyArray<PermissionGrant>;
+  /** The signed-in member; null for the local admin token or setup. */
+  readonly member?: Pick<Member, "id" | "login"> | null;
+  /** Why the member can't sign in while the instance acts as a personal identity. */
+  readonly refusal?: string;
+};
 
 export const sessionQuery = () =>
   queryOptions({
     queryKey: ["auth-session"],
-    queryFn: () =>
-      authRequest(
-        "/api/auth/session",
-        Schema.Struct({
-          permissions: Schema.Array(PermissionGrant),
-          /** The signed-in member; null for the local admin token or setup. */
-          member: Schema.Struct({ id: GitHubUserId, login: OperatorLogin }).pipe(
-            Schema.NullOr,
-            Schema.optionalKey,
-          ),
-        }),
-      ),
+    queryFn: (): Promise<Session> => authApi((client) => client.session()),
     staleTime: 60_000,
     refetchInterval: (query) =>
       canReadOverview(query.state.data?.permissions ?? []) ? false : 60_000,

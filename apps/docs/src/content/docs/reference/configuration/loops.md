@@ -79,6 +79,12 @@ item.labelEvents["ready-for-agent"].actor.type != "User"
 
 The approval decision is stored with the trigger event; **Retry** keeps it, while **Run again** re-evaluates the current condition against the saved payload.
 
+With a [personal identity](/guides/use-your-github-login/), usine's label changes and the agents' pull requests, comments, and reviews have your account as their actor or author, so those fields can't tell your changes from usine's. An approval expression that reads who made a change (one that contains `labelEvents`, `actor`, or `author`, anywhere in the expression) always requires approval, with the reason:
+
+```text
+Approval required: with a personal identity, label actors and authors can't tell your changes from usine's (item.labelEvents["ready-for-agent"].actor.type != "User")
+```
+
 ## Cycle budget
 
 Each loop tracks its own `max_cycles` count per item (retries reuse the reservation; cancellations before the first attempt return it; schedule loops have no cycle budget). When exhausted, **Cycle budget exhausted** appears in **Needs attention** until an operator selects **Reset cycle budget**.
@@ -89,6 +95,8 @@ Each loop tracks its own `max_cycles` count per item (retries reuse the reservat
 - `write` mints `contents: write` plus optional `workflows: write` when the GitHub App installation grants **Workflows** (permission changes apply to the next minted or hourly-renewed token without restart).
 
 Permissions apply to the GitHub token; local worker children still run under the orchestrator's Unix user, whereas SSH attempt containers mount only their checkout and credential directory.
+
+With a [personal identity](/guides/use-your-github-login/), every attempt gets your own token, whatever its `permissions`. For `read`, only the pre-push hook stops code pushes, and nothing stops writes through the GitHub API. usine logs the loops with `permissions: read` at startup and after each configuration change, and the run page says so for each of their runs.
 
 ## Label changes
 
@@ -217,7 +225,7 @@ usine creates the check run once the first attempt starts and updates it as the 
 
 Retrying a run returns its check run to **In progress**. The check run's **Details** link opens the task page at `USINE_ORIGIN` / `--origin` (or `http://127.0.0.1:<port>`).
 
-Posting check runs requires **Checks: read and write** on the GitHub App installation; with **Checks: read-only**, runs still succeed without a check run while **Needs attention** shows **Check run not posted** (checked again on the next hourly token renewal). CI waits ignore check runs posted by the App so they never block or fail CI waits.
+Posting check runs requires **Checks: read and write** on the GitHub App installation; with **Checks: read-only**, runs still succeed without a check run while **Needs attention** shows **Check run not posted** (checked again on the next hourly token renewal). CI waits ignore check runs posted by the App so they never block or fail CI waits. With a [personal identity](/guides/use-your-github-login/), usine posts no check run, because GitHub lets only GitHub Apps create them; runs still succeed, and **Needs attention** shows **Check run not posted** with that reason.
 
 ## CI policy
 

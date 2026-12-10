@@ -15,7 +15,7 @@ import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { Step, StepName } from "@usine/core/step";
-import { BotLogin, WorkerName } from "@usine/core/worker";
+import { BotLogin, WorkerName, type WriterLogin } from "@usine/core/worker";
 import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
 import { LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-labels";
 import { GitHubLabelName } from "@usine/core/label";
@@ -29,10 +29,13 @@ import {
   LabelRemoved,
 } from "@usine/github/item-history";
 import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/github/polling";
+import { GitHubIdentity, PersonalWriter } from "@usine/github/identity";
+import { OperatorLogin } from "@usine/core/operator";
+import { WriterAccount, WriterAccountId } from "@usine/core/worker";
 import { DateTime, Effect, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { RunGitHubChanges } from "../src/operator/github-changes/github-changes.ts";
-import type { RunGitHubChangesView } from "../src/operator/github-changes/view.ts";
+import type { RunGitHubChangesView } from "@usine/api/run";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 
 const appActor = BotLogin.make("usine-test[bot]");
@@ -249,8 +252,11 @@ const loopLabelRecord = (
 const testLayer = (
   current: Ref.Ref<RunSnapshot>,
   requests: Ref.Ref<ReadonlyArray<string>>,
-  timelines: ReadonlyMap<BotLogin, ReadonlyArray<ItemChange>> = new Map([[appActor, appChanges]]),
+  timelines: ReadonlyMap<WriterLogin, ReadonlyArray<ItemChange>> = new Map([
+    [appActor, appChanges],
+  ]),
   loopLabelChanges: ReadonlyArray<LoopLabelRecord> = [],
+  identity: Layer.Layer<GitHubIdentity> = testAppLayer,
 ) => {
   const reader = Layer.succeed(RunReader)({
     runForEvent: () => Effect.die("unused"),
@@ -288,7 +294,7 @@ const testLayer = (
     sightings: () => Effect.die("unused"),
   });
   const history = Layer.succeed(GitHubItemHistory)({
-    appChanges: (_repository, _item, since, actor) =>
+    writerChanges: (_repository, _item, since, actor) =>
       Ref.update(requests, (sent) => [...sent, DateTime.formatIso(since)]).pipe(
         Effect.as(
           (timelines.get(actor) ?? []).filter(({ at }) =>
@@ -317,7 +323,7 @@ const testLayer = (
       ),
   });
   return RunGitHubChanges.layer.pipe(
-    Layer.provide(Layer.mergeAll(reader, history, boardMoves, loopLabels, testAppLayer)),
+    Layer.provide(Layer.mergeAll(reader, history, boardMoves, loopLabels, identity)),
   );
 };
 
@@ -566,6 +572,72 @@ describe("RunGitHubChanges", () => {
           ]);
         }).pipe(
           Effect.provide(testLayer(current, requests, new Map([[appActor, timeline]]), records)),
+        );
+      }),
+  );
+
+  it.effect(
+    "with a personal identity, shows usine's recorded label changes and the Agent's signed comments, and leaves out the operator's own label changes",
+    () =>
+      Effect.gen(function* () {
+        const operator = OperatorLogin.make("octocat");
+        const personal = Layer.mock(GitHubIdentity)({
+          kind: "personal",
+          writer: Effect.succeed(
+            PersonalWriter.make({
+              account: WriterAccount.make({ login: operator, id: WriterAccountId.make(583231) }),
+              source: "gh",
+            }),
+          ),
+        });
+        const current = yield* Ref.make(snapshot([second]));
+        const requests = yield* Ref.make<ReadonlyArray<string>>([]);
+        // The history service already left out the operator's unsigned comments.
+        const timeline: ReadonlyArray<ItemChange> = [
+          LabelRemoved.make({
+            at: time("2026-10-16T09:46:08Z"),
+            label: label("ready-for-agent", "1f883d"),
+          }),
+          LabelAdded.make({
+            at: time("2026-10-16T09:46:09Z"),
+            label: label("agent-in-progress", "fbca04"),
+          }),
+          // The operator labeled the Item on GitHub while the Attempt worked.
+          LabelAdded.make({
+            at: time("2026-10-16T09:47:00Z"),
+            label: label("needs-operator", "d93f0b"),
+          }),
+          // The Board move's label.
+          LabelAdded.make({
+            at: time("2026-10-16T09:47:10Z"),
+            label: label("ready-for-review", "0e8a16"),
+          }),
+          comment("2026-10-16T09:48:00Z", 6212798620),
+        ];
+        const records = [
+          loopLabelRecord(
+            second,
+            "start",
+            "2026-10-16T09:46:08.500Z",
+            ["agent-in-progress"],
+            ["ready-for-agent"],
+          ),
+        ];
+        yield* time("2026-10-16T13:10:00Z").pipe(DateTime.toEpochMillis, TestClock.setTime);
+        yield* Effect.gen(function* () {
+          const changes = yield* RunGitHubChanges;
+          const read = yield* changes.read([localWorker], runId);
+          assert.deepStrictEqual(summary(read), [
+            [
+              "2026-10-16T09:46:08.500Z LoopLabelsChanged start +agent-in-progress -ready-for-agent",
+              "2026-10-16T09:47:10.250Z BoardMoved In progress -> Review",
+              "2026-10-16T09:48:00.000Z Commented issuecomment-6212798620",
+            ],
+          ]);
+        }).pipe(
+          Effect.provide(
+            testLayer(current, requests, new Map([[operator, timeline]]), records, personal),
+          ),
         );
       }),
   );

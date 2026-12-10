@@ -11,12 +11,19 @@ import {
 export const API_ROOT = "https://api.github.com";
 const API_VERSION = "2026-03-10";
 
+const GITHUB_HEADERS = {
+  accept: "application/vnd.github+json",
+  "user-agent": "usine",
+  "x-github-api-version": API_VERSION,
+};
+
+/** Sets GitHub's media type, API version, and user agent, with no credential. */
+export const anonymous = HttpClientRequest.setHeaders(GITHUB_HEADERS);
+
 export const authorized = (credential: Redacted.Redacted<string>) =>
   HttpClientRequest.setHeaders({
-    accept: "application/vnd.github+json",
+    ...GITHUB_HEADERS,
     authorization: `Bearer ${Redacted.value(credential)}`,
-    "user-agent": "usine",
-    "x-github-api-version": API_VERSION,
   });
 
 export const transportError = (
@@ -32,15 +39,45 @@ export const transportError = (
         : `GitHub returned HTTP status ${error.response.status}`,
   });
 
+/** A refusal of a token that isn't authorized for an organization's SAML single sign-on. */
+interface SsoRefusal {
+  /** GitHub's link that authorizes the token for the organization, valid for one hour. */
+  readonly authorizeUrl: Option.Option<string>;
+}
+
+/**
+ * Matches the `url` parameter of an `X-GitHub-SSO` header, such as
+ * `required; url=https://github.com/orgs/acme/sso?authorization_request=…`, in any case, with or
+ * without quotes. The value ends at whitespace, a semicolon, or a quote.
+ */
+const SSO_URL_PARAMETER = /(?:^|[\s;])url\s*=\s*"?([^\s;"]+)/iu;
+
+const httpsUrl = (candidate: string): Option.Option<string> =>
+  URL.canParse(candidate) && new URL(candidate).protocol === "https:"
+    ? Option.some(candidate)
+    : Option.none();
+
+/**
+ * Returns the SAML single sign-on refusal of `response`: a 403 with a non-blank `X-GitHub-SSO`
+ * header, which GitHub sends when the token isn't authorized for the organization. The link is
+ * the header's first `url` parameter, without the trailing comma that separates the values of a
+ * repeated header, if it's an HTTPS URL.
+ */
+export const ssoRefusal = (
+  response: HttpClientResponse.HttpClientResponse,
+): Option.Option<SsoRefusal> => {
+  const header = response.headers["x-github-sso"]?.trim() ?? "";
+  if (response.status !== 403 || header === "") return Option.none();
+  const parameter = Option.fromNullishOr(SSO_URL_PARAMETER.exec(header)?.[1]);
+  return Option.some({
+    authorizeUrl: Option.flatMap(parameter, (value) => httpsUrl(value.replace(/,+$/u, ""))),
+  });
+};
+
 const ErrorBody = Schema.Struct({ message: Schema.NonEmptyString });
 const decodeErrorBody = Schema.decodeUnknownOption(ErrorBody);
 
-/**
- * Returns `failure` with the `message` field of GitHub's error response appended, for example
- * `The permissions requested are not granted to this installation.`. Returns `failure`
- * unchanged if the body has no such field.
- */
-export const withGitHubReason = (
+const appendReason = (
   failure: GitHubApiError,
   response: HttpClientResponse.HttpClientResponse,
 ): Effect.Effect<GitHubApiError> =>
@@ -63,6 +100,24 @@ export const withGitHubReason = (
       }).pipe(Effect.as(failure)),
     ),
   );
+
+/**
+ * Returns `failure` with the `message` field of GitHub's error response appended, for example
+ * `The permissions requested are not granted to this installation.`. Returns `failure`
+ * unchanged if the body has no such field, or if the response is a SAML single sign-on refusal,
+ * which `statusError` already explains.
+ */
+export const withGitHubReason = (
+  failure: GitHubApiError,
+  response: HttpClientResponse.HttpClientResponse,
+): Effect.Effect<GitHubApiError> =>
+  Option.match(ssoRefusal(response), {
+    onNone: () => appendReason(failure, response),
+    onSome: () =>
+      Effect.logDebug("Left GitHub's message out of a SAML single sign-on refusal", {
+        operation: failure.operation,
+      }).pipe(Effect.as(failure)),
+  });
 
 export const invalidResponse = (operation: GitHubOperation, detail: string) =>
   InvalidGitHubResponseError.make({
@@ -112,7 +167,26 @@ const latestEpoch = (candidates: ReadonlyArray<Option.Option<number>>): Option.O
 export const rateLimitRetryEpoch = (headers: Headers, now: number): Option.Option<number> =>
   latestEpoch([retryAfterMillis(headers["retry-after"], now), rateLimitResetMillis(headers, 0)]);
 
-/** Returns the typed error for a non-2xx GitHub response: `GitHubRateLimitError` for a 403 or 429 with a known retry time, otherwise `GitHubApiError`. */
+const statusMessage = (response: HttpClientResponse.HttpClientResponse) => {
+  const status = `GitHub returned HTTP status ${response.status}`;
+  return Option.match(ssoRefusal(response), {
+    onNone: () => status,
+    onSome: ({ authorizeUrl }) => {
+      const required = `${status}: the organization requires SAML single sign-on for this token.`;
+      return Option.match(authorizeUrl, {
+        onNone: () => required,
+        onSome: (url) =>
+          `${required} Open ${url} to authorize it; the link expires after one hour.`,
+      });
+    },
+  });
+};
+
+/**
+ * Returns the typed error for a non-2xx GitHub response: `GitHubRateLimitError` for a 403 or 429
+ * with a known retry time, otherwise `GitHubApiError`. The message of a SAML single sign-on
+ * refusal says so, with GitHub's link to authorize the token when the response has one.
+ */
 export const statusError = (
   operation: GitHubOperation,
   response: HttpClientResponse.HttpClientResponse,
@@ -128,7 +202,7 @@ export const statusError = (
     : GitHubApiError.make({
         operation,
         status: Option.some(response.status),
-        message: `GitHub returned HTTP status ${response.status}`,
+        message: statusMessage(response),
       });
 };
 

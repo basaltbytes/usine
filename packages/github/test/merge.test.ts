@@ -5,7 +5,7 @@ import { CommitSha } from "@usine/core/repository";
 import { Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { GitHubMerges } from "../src/merge.ts";
-import { appLayer, head, json, repository } from "./checks/support.ts";
+import { head, identityLayer, json, repository } from "./checks/support.ts";
 
 const refusal = (message: string, status: number) =>
   new Response(jsonKey({ message }), {
@@ -21,7 +21,7 @@ interface Sent {
 
 const mergesWith = (sent: Array<Sent>, respond: (request: Sent) => Response) =>
   GitHubMerges.layer.pipe(
-    Layer.provide(appLayer),
+    Layer.provide(identityLayer),
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,

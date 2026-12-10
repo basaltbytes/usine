@@ -9,7 +9,7 @@ On Windows, run usine inside an Ubuntu distribution of WSL2 (Windows Subsystem f
 
 - A Windows computer that meets Microsoft's [Install WSL](https://learn.microsoft.com/en-us/windows/wsl/install) requirements
 - An administrator account on Windows for the WSL installation
-- A GitHub account that can create and install a GitHub App
+- A GitHub account with push access to your repository
 - One model login or API key, as listed in the [quickstart prerequisites](/get-started/quickstart/#prerequisites)
 
 ## Install WSL2 and Ubuntu
@@ -38,7 +38,12 @@ Run every command below in the Ubuntu terminal unless a step specifies PowerShel
 sudo apt update && sudo apt install -y git curl
 ```
 
-Install the GitHub CLI using the Debian and Ubuntu instructions in [GitHub CLI Linux installation](https://github.com/cli/cli/blob/trunk/docs/install_linux.md).
+Install the GitHub CLI using the Debian and Ubuntu instructions in [GitHub CLI Linux installation](https://github.com/cli/cli/blob/trunk/docs/install_linux.md), then sign it in to your GitHub account inside Ubuntu, where usine reads its token:
+
+```sh
+gh auth login
+gh auth status
+```
 
 ## Install Node.js with nvm
 

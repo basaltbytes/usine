@@ -12,8 +12,8 @@ import {
   Stream,
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
-import type { GitHubApiError, GitHubAppError } from "../error.ts";
-import { GitHubApp } from "../github-app.ts";
+import type { GitHubApiError, GitHubError } from "../error.ts";
+import { GitHubIdentity } from "../identity/identity.ts";
 import { API_ROOT, authorized, statusError, transportError } from "../http.ts";
 import { retryTransientRequest } from "../retry.ts";
 import { BlobCache } from "./cache.ts";
@@ -31,7 +31,7 @@ class BlobRead extends Schema.Class<BlobRead, Brand.Brand<"@usine/github/blobs/B
 )({ repository: RepositoryName, sha: BlobSha }) {}
 
 /** The errors of a blob read. */
-export type BlobError = GitHubAppError | BlobNotFoundError | BlobTooLargeError | BlobNotTextError;
+export type BlobError = GitHubError | BlobNotFoundError | BlobTooLargeError | BlobNotTextError;
 
 /**
  * Reads the text of a blob of a repository by its SHA, with installation authentication. A blob
@@ -49,13 +49,13 @@ export class GitHubBlobs extends Context.Service<
     Layer.effect(
       GitHubBlobs,
       Effect.gen(function* () {
-        const app = yield* GitHubApp;
+        const identity = yield* GitHubIdentity;
         const http = yield* HttpClient.HttpClient;
         const cache = yield* BlobCache;
         const inFlight = yield* Semaphore.make(IN_FLIGHT);
 
         const send = Effect.fn("GitHubBlobs.send")(function* ({ repository, sha }: BlobRead) {
-          const token = yield* app.installationToken;
+          const token = yield* identity.token;
           const response = yield* http
             .execute(
               HttpClientRequest.get(`${API_ROOT}/repos/${repository}/git/blobs/${sha}`).pipe(

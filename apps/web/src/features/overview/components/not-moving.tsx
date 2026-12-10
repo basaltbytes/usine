@@ -1,4 +1,5 @@
-import type { FactoryOverview, StalledItemView } from "@usine/orchestrator/operator";
+import type { FactoryOverview } from "@usine/api/overview";
+import type { StalledItemView } from "@usine/api/desk";
 import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
 import { ItemHeading } from "~/components/item/heading";

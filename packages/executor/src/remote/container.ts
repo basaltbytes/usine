@@ -483,7 +483,7 @@ export const containersFor = (commands: RemoteCommands) => {
       ),
     ];
     // Host networking keeps the machine's nftables rules, which admit only the Gateway, in front
-    // of the container (ADR 0027).
+    // of the container.
     const args = [
       "run",
       ...runtimeOptions(spec.settings.runtime),

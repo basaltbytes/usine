@@ -1,0 +1,120 @@
+---
+import { labelColorOf } from "./data.ts";
+import Chip from "./chip.astro";
+import Icon from "./icon.astro";
+import Mark from "./mark.astro";
+
+type Row = { icon: string; when: string; pr?: boolean; add?: string[]; remove?: string[] };
+type Loop = { name: string; agent: string; on: "Issue" | "PR"; x: number; y: number; skips?: string[]; rows: Row[]; lit: string };
+type Label = { name: string; lane: string; x: number; y: number; items: string[]; lit: string };
+
+const loops: Loop[] = [
+  {
+    name: "start-dev", agent: "developer", on: "Issue", x: 40, y: 96, lit: "start-dev",
+    rows: [
+      { icon: "play", when: "At start", add: ["agent-in-progress"], remove: ["ready-for-agent"] },
+      { icon: "check", when: "CI passes", remove: ["agent-in-progress"] },
+      { icon: "check", when: "CI passes", pr: true, add: ["ready-for-review"] },
+    ],
+  },
+  {
+    name: "review-pr", agent: "reviewer", on: "PR", x: 40, y: 383, lit: "review-pr", skips: ["review-passed", "ready-to-merge"],
+    rows: [
+      { icon: "play", when: "At start", remove: ["ready-for-review"] },
+      { icon: "flow", when: "passed", add: ["ready-to-merge"] },
+      { icon: "flow", when: "findings", add: ["agent-review-findings"] },
+    ],
+  },
+  {
+    name: "act-on-findings", agent: "developer", on: "PR", x: 400, y: 479, lit: "act-on-findings",
+    rows: [
+      { icon: "play", when: "At start", remove: ["agent-review-findings"] },
+      { icon: "check", when: "CI passes", add: ["ready-for-review"] },
+    ],
+  },
+];
+
+const labels: Label[] = [
+  { name: "ready-for-agent", lane: "Ready · Added by hand", x: 90, y: 0, items: ["issue"], lit: "start-dev" },
+  { name: "agent-in-progress", lane: "In progress", x: 450, y: 143, items: ["issue"], lit: "start-dev" },
+  { name: "ready-for-review", lane: "Review", x: 90, y: 287, items: ["pr"], lit: "start-dev review-pr act-on-findings" },
+  { name: "agent-review-findings", lane: "Findings", x: 450, y: 383, items: ["pr"], lit: "review-pr act-on-findings" },
+  { name: "ready-to-merge", lane: "Merge", x: 90, y: 600, items: ["pr"], lit: "review-pr" },
+];
+
+// `d` is the line, `head` the arrow head. Dashed lines start a loop; solid lines are label changes.
+const edges = [
+  { lit: "start-dev", color: labelColorOf("ready-for-agent"), dashed: true, d: "M190 52V90", head: "M186 86l4 6 4-6z" },
+  { lit: "start-dev", color: labelColorOf("agent-in-progress"), dashed: false, d: "M340 169H444", head: "M442 165l6 4-6 4z" },
+  { lit: "start-dev", color: labelColorOf("ready-for-review"), dashed: false, d: "M40 225H28Q20 225 20 233V305Q20 313 28 313H84", head: "M82 309l6 4-6 4z" },
+  { lit: "review-pr", color: labelColorOf("ready-for-review"), dashed: true, d: "M190 339V377", head: "M186 373l4 6 4-6z" },
+  { lit: "review-pr", color: labelColorOf("ready-to-merge"), dashed: false, d: "M40 510H28Q20 510 20 518V618Q20 626 28 626H84", head: "M82 622l6 4-6 4z" },
+  { lit: "review-pr", color: labelColorOf("agent-review-findings"), dashed: false, d: "M340 538H354Q362 538 362 530V417Q362 409 370 409H444", head: "M442 405l6 4-6 4z" },
+  { lit: "act-on-findings", color: labelColorOf("agent-review-findings"), dashed: true, d: "M550 435V473", head: "M546 469l4 6 4-6z" },
+  { lit: "act-on-findings", color: labelColorOf("ready-for-review"), dashed: false, d: "M400 580H393Q385 580 385 572V321Q385 313 377 313H296", head: "M298 309l-6 4 6 4z" },
+];
+---
+
+<div class="u-flow-scroll" tabindex="0" role="group" aria-label="Flow view of the project's loops">
+  <div class="u-flow" data-flow>
+    <svg class="u-flow-lines" width="720" height="660" viewBox="0 0 720 660" aria-hidden="true">
+      {
+        edges.map((edge) => (
+          <g data-in={edge.lit} style={`color:${edge.color}`}>
+            <path d={edge.d} fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray={edge.dashed ? "3 4" : undefined} />
+            <path d={edge.head} fill="currentColor" />
+          </g>
+        ))
+      }
+    </svg>
+    {
+      labels.map((label) => (
+        <div class="u-flow-label" data-in={label.lit} style={`left:${label.x}px;top:${label.y}px;--c:${labelColorOf(label.name)}`}>
+          <span class="u-flow-label-name">
+            <span>{label.name}</span>
+            {label.items.map((item) => <Icon name={item} size={14} />)}
+          </span>
+          <span class="u-muted u-xs">{label.lane}</span>
+        </div>
+      ))
+    }
+    {
+      loops.map((loop) => (
+        <div class="u-flow-loop" data-trace={loop.name} data-in={loop.lit} style={`left:${loop.x}px;top:${loop.y}px`}>
+          <button type="button" class="u-flow-loop-head" data-trace={loop.name} aria-pressed="false">
+            <span class="u-flow-loop-name">
+              <span class="u-mono">{loop.name}</span>
+              <span class="u-muted u-xs"><Icon name={loop.on === "PR" ? "pr" : "issue"} size={14} />{loop.on}</span>
+            </span>
+            <span class="u-muted u-xs u-flow-loop-agent">
+              {loop.agent}
+              <Mark harness="claude" />
+              <span class="u-mono">claude-opus-5-5</span>
+            </span>
+          </button>
+          {loop.skips && (
+            <p class="u-flow-skips">
+              <span class="u-muted">Skips items with</span>
+              {loop.skips.map((name) => <Chip name={name} as="token" />)}
+            </p>
+          )}
+          <ul>
+            {loop.rows.map((row) => (
+              <li>
+                <span class="u-flow-when">
+                  <Icon name={row.icon} size={14} class="u-faint" />
+                  {row.when}
+                  {row.pr && <span class="u-muted"><Icon name="pr" size={14} />PR</span>}
+                </span>
+                <span class="u-flow-changes">
+                  {(row.add ?? []).map((name) => <Chip name={name} as="token" sign="+" />)}
+                  {(row.remove ?? []).map((name) => <Chip name={name} as="token" sign="-" />)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
+</div>

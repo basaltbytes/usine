@@ -3,8 +3,8 @@ import type { AttentionAcknowledgements } from "@usine/engine/attention";
 import { DateTime, Effect } from "effect";
 import type { WebhookHealth } from "../webhooks.ts";
 import { partitionNeeds } from "./attention.ts";
-import { WebhookSilenceNeed } from "./need.ts";
-import { ReadyOverview } from "./overview/view.ts";
+import { WebhookSilenceNeed } from "@usine/api/needs";
+import { ReadyOverview } from "@usine/api/overview";
 
 export const webhookAttentionFor = (
   health: WebhookHealth["Service"],

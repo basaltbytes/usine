@@ -50,7 +50,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
+import { BoardLaneId, BoardMove } from "@usine/api/board";
 import { Operator } from "../src/operator/operator.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
@@ -231,7 +231,7 @@ describe("Board self-writes", () => {
             inertLabelReconcilerLayer,
             Layer.succeed(GitHubPolling, github),
             Layer.succeed(GitHubItemHistory)({
-              appChanges: () => Effect.die("Board moves read no Item history"),
+              writerChanges: () => Effect.die("Board moves read no Item history"),
             }),
             noGitHubMerges,
             Layer.succeed(ScheduleTriggers)({

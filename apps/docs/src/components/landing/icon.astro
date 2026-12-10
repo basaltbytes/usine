@@ -1,0 +1,69 @@
+---
+interface Props {
+  name: string;
+  size?: number;
+  class?: string;
+}
+const { name, size = 16, class: cls } = Astro.props;
+const dot = (x: number, y: number, r = 0.9) =>
+  `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" stroke="none"/>`;
+const paths = new Map(
+  Object.entries({
+  issue: `<circle cx="8" cy="8" r="6.25"/>${dot(8, 8, 1.6)}`,
+  pr: `<circle cx="4.5" cy="4" r="1.75"/><circle cx="4.5" cy="12" r="1.75"/><circle cx="11.5" cy="12" r="1.75"/><path d="M4.5 5.75v4.5M11.5 10.25V7a2 2 0 0 0-2-2H8M9.5 3.5 8 5l1.5 1.5"/>`,
+  merge: `<circle cx="4.5" cy="4" r="1.75"/><circle cx="4.5" cy="12" r="1.75"/><circle cx="11.5" cy="8.5" r="1.75"/><path d="M4.5 5.75v4.5M4.5 6c.2 1.9 1.7 2.5 5.25 2.5"/>`,
+  check: `<circle cx="8" cy="8" r="6.25"/><path d="m5.4 8.2 1.8 1.8 3.4-3.6"/>`,
+  tick: `<path d="m3.5 8.5 3 3 6-7"/>`,
+  play: `<path d="M5.5 3.75v8.5l6.75-4.25z"/>`,
+  board: `<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.2 3v10M9.8 3v6.5"/>`,
+  tasks: `<path d="M6.5 4.5h7M6.5 8h7M6.5 11.5h7"/>${dot(3.25, 4.5)}${dot(3.25, 8)}${dot(3.25, 11.5)}`,
+  loops: `<path d="M3 7a5 5 0 0 1 9-2.5M12.5 2.5v2.75H9.75M13 9a5 5 0 0 1-9 2.5M3.5 13.5v-2.75h2.75"/>`,
+  settings: `<path d="M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5"/><circle cx="9.5" cy="5" r="1.75"/><circle cx="6.5" cy="11" r="1.75"/>`,
+  overview: `<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>`,
+  agents: `<rect x="3" y="5.5" width="10" height="7.5" rx="2"/><path d="M8 5.5V3.6"/>${dot(8, 2.8, 0.8)}${dot(6, 9.25)}${dot(10, 9.25)}`,
+  workers: `<rect x="2.5" y="3" width="11" height="4" rx="1.25"/><rect x="2.5" y="9" width="11" height="4" rx="1.25"/>${dot(5, 5, 0.7)}${dot(5, 11, 0.7)}`,
+  members: `<circle cx="6" cy="6" r="2.25"/><path d="M2 13c.4-2.2 2-3.5 4-3.5s3.6 1.3 4 3.5M10.5 3.9a2.25 2.25 0 0 1 0 4.2M11.6 9.8c1.3.4 2.2 1.5 2.5 3.2"/>`,
+  search: `<circle cx="7" cy="7" r="4.25"/><path d="m10.2 10.2 3.3 3.3"/>`,
+  chat: `<path d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8.2l-3 2.3v-2.3H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"/>`,
+  bell: `<path d="M4 11.5v-4a4 4 0 0 1 8 0v4l1 1.25H3zM6.75 14a1.4 1.4 0 0 0 2.5 0"/>`,
+  copy: `<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>`,
+  arrow: `<path d="M3 8h10M9 4l4 4-4 4"/>`,
+  plus: `<path d="M8 3v10M3 8h10"/>`,
+  sidebar: `<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3v10"/>`,
+  eye: `<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8z"/><circle cx="8" cy="8" r="1.75"/>`,
+  info: `<circle cx="8" cy="8" r="6.25"/><path d="M8 7.4v3.4"/>${dot(8, 5.2, 0.8)}`,
+  bulb: `<path d="M5.75 10.4a4 4 0 1 1 4.5 0v1.35h-4.5zM6.5 14h3"/>`,
+  file: `<path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3"/>`,
+  diff: `<rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M8 5v3.5M6.25 6.75h3.5M6.25 11h3.5"/>`,
+  flow: `<rect x="2.5" y="2.5" width="4.5" height="4" rx="1"/><rect x="9" y="9.5" width="4.5" height="4" rx="1"/><path d="M4.75 6.5v3a2 2 0 0 0 2 2H9"/>`,
+  shield: `<path d="M8 2.25 13 4v4c0 3-2.1 4.9-5 5.75C5.1 12.9 3 11 3 8V4z"/>`,
+  flask: `<path d="M6.25 2.5h3.5M6.75 2.5v4L3.5 12.4a.75.75 0 0 0 .66 1.1h7.68a.75.75 0 0 0 .66-1.1L9.25 6.5v-4M5.2 10h5.6"/>`,
+  window: `<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/>`,
+  link: `<path d="M6.75 9.25a2.5 2.5 0 0 0 3.5 0l2-2a2.5 2.5 0 0 0-3.5-3.5l-.75.75M9.25 6.75a2.5 2.5 0 0 0-3.5 0l-2 2a2.5 2.5 0 0 0 3.5 3.5l.75-.75"/>`,
+  dots: `${dot(3.5, 8, 1.1)}${dot(8, 8, 1.1)}${dot(12.5, 8, 1.1)}`,
+  key: `<circle cx="5.5" cy="10.5" r="2.5"/><path d="M7.4 8.6 13 3M10.5 5.5l1.75 1.75"/>`,
+  signout: `<path d="M6.5 3h-3v10h3M7 8h6.5M11 5.5 13.5 8 11 10.5"/>`,
+  ext: `<path d="M6.5 3.5h-3v9h9v-3M9 3.5h3.5V7M12.5 3.5l-5 5"/>`,
+  thumb: `<path d="M5.5 7.25 8 2.5a1.6 1.6 0 0 1 1.6 1.9L9.2 6.5h3a1.3 1.3 0 0 1 1.3 1.55l-.75 4a1.3 1.3 0 0 1-1.3 1.05H5.5zM5.5 7.25H3v5.85h2.5"/>`,
+  commit: `<circle cx="8" cy="8" r="2.25"/><path d="M1.5 8h4.25M10.25 8h4.25"/>`,
+  chevron: `<path d="m6 4 4 4-4 4"/>`,
+  down: `<path d="m4 6 4 4 4-4"/>`,
+  github: `<path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>`,
+}),
+);
+---
+
+<svg
+  class:list={["u-ic", cls]}
+  width={size}
+  height={size}
+  viewBox="0 0 16 16"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.3"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+  focusable="false"
+  set:html={paths.get(name) ?? ""}
+/>

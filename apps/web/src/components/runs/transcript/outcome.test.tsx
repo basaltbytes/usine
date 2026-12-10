@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { AgentFailureView } from "@usine/orchestrator/operator";
+import { AgentFailureView } from "@usine/api/run";
 import { Option } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";

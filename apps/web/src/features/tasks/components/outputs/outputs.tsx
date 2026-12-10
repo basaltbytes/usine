@@ -1,5 +1,5 @@
 import type { RunId } from "@usine/core/run";
-import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
+import type { TaskOutputView, TaskView } from "@usine/api/task";
 import type { ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { otherOutputsOf, runLoop } from "~/features/tasks/lib/outputs";

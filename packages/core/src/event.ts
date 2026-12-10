@@ -5,7 +5,7 @@ export const EventId = Schema.NonEmptyString.pipe(Schema.brand("EventId"));
 
 export type EventId = typeof EventId.Type;
 
-/** The idempotency key that the engine derives from the watched state, excluding timestamps (ADR 0002). */
+/** The idempotency key that the engine derives from the watched state, excluding timestamps. */
 export const DedupKey = Schema.NonEmptyString.pipe(Schema.brand("DedupKey"));
 
 export type DedupKey = typeof DedupKey.Type;

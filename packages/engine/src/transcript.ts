@@ -1,13 +1,8 @@
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { AttemptId } from "@usine/core/attempt";
+import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
 import { type Brand, Schema } from "effect";
 
-/** The global append order of the stored transcript; distinct from `AttemptChannel.Sequence`. */
-export const TranscriptSequence = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
-  Schema.brand("TranscriptSequence"),
-);
-
-export type TranscriptSequence = typeof TranscriptSequence.Type;
+export { TranscriptSequence } from "@usine/core/attempt";
 
 /**
  * The stored protocol versions that need a separate schema: v3 and v4 inbound frames have no

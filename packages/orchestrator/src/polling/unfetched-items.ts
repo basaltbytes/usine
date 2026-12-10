@@ -4,7 +4,9 @@ import type { GitHubServerError } from "@usine/github/github-app";
 import type { ChangedItem } from "@usine/github/polling";
 import { type Brand, Effect, Schema } from "effect";
 import { changedItem, FailingItem } from "./evaluation-failures.ts";
-import { RepositoryPollFailure, repositoryFailureLogFields } from "./cycle.ts";
+import { repositoryFailureLogFields } from "./cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
+import { failureStatus } from "../github-access/github-access.ts";
 
 /**
  * An Item that GitHub couldn't return in a cycle because of a server error. The poll cursor keeps
@@ -49,6 +51,7 @@ export const deferItem = Effect.fn("PollingTriggers.deferItem")(function* (
       repository,
       errorTag: error._tag,
       message: `${repositoryFailureLogFields(error).message} (item ${item.number})`,
+      ...failureStatus(error),
     }),
     unfetched: UnfetchedItem.make({
       stream: item._tag === "ChangedIssue" ? "issue" : "pr",

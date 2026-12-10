@@ -2,23 +2,20 @@ import { administratorPermissions } from "@usine/core/access";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
-import { ItemNumber } from "@usine/core/item";
+import { ItemNumber, GitHubItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import {
   AttemptSummaryView,
-  BoardItemLink,
   ConfigurationFailureView,
-  ConfigurationHeldView,
   FailedAttemptView,
   LocalWorkerAccess,
-  RunFailedView,
   RunSummaryView,
-  StalledItemView,
-} from "@usine/orchestrator/operator";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
+} from "@usine/api/run";
+import { BoardItemLink } from "@usine/api/board";
+import { ConfigurationHeldView, RunFailedView, StalledItemView } from "@usine/api/desk";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";

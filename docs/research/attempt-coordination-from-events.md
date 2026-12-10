@@ -40,7 +40,7 @@ Counted from `packages/durable/src` (6,155 lines): 37 `tx.doc`, 30 `durable.use`
 | --- | --- | --- |
 | Task store and checkpoints (`defineTask`, phases, `NextTaskState`) | The `usine.attempt` task, its `prepare` and `run` phases, and the terminal outcome | The coordinator's state row and the event ledger in `AttemptJournal`. The engine's run fiber is the driver: it already restarts each open run at startup and calls `StepExecutor.execute` with `reattach` (ADR 0003 amendment of 2026-10-11). |
 | Documents in one transaction (`AttemptRecordDoc`, `HoldDoc`, `SubagentDoc`) | Children count, child blocker, budget, relay cursor, pending outbound envelopes, queued inputs, holds, pauses, each delegation's saved session, output, idle report, continuations, and in-flight tools | Journal tables, written through `SqlClient` transactions (table list below) |
-| Document watches (`watchDoc` with `firstAccepted`) | Waiting for a hold to end, guidance to arrive, and the budget flag | An in-process `SubscriptionRef` per attempt in the hub, signalled after each commit. One orchestrator process owns the runtime database ([ADR 0010](../adr/0010-runtime-state-in-sqlite-or-postgres-behind-domain-ports.md)), so an in-process signal is enough; a multi-process Postgres deployment would need a notification channel (out of scope). |
+| Document watches (`watchDoc` with `firstAccepted`) | Waiting for a hold to end, guidance to arrive, and the budget flag | An in-process `SubscriptionRef` per attempt in the hub, signalled after each commit. One orchestrator process owns the runtime database, so an in-process signal is enough; a multi-process Postgres deployment would need a notification channel (out of scope). |
 | Task ownership (`createTask`, `waitForTask`, `abortOwned`) | Version 1's delegation tasks | The delegation row and its intent, resumed by the coordinator's own fiber |
 | Restart resume (`durable.resume`, `repairUnreadableConversations`, `abortEndedAttempts`) | Re-running unfinished tasks at layer build; repairing unreadable pi-durable conversations | `AttemptRuntime.execute` with `reattach`, called by the engine as today. Repair has no equivalent: it exists for pi-durable's own storage. |
 | Idempotent submission (`requestId`, `submissionByRequest`) | Exactly one parent turn per guidance; queued operator input to the parent | Not needed without a parent conversation. Operator input to children is already acknowledged by ID (ADR 0005 amendment of 2026-11-06). |
@@ -138,7 +138,7 @@ The coordinator has no budget event: each transition numbers its delegation with
 Some inputs are deliberately not coordinator events:
 
 - **Restart.** The coordinator resumes its latest delegation from the journal; a resume that fails becomes `ChildInterrupted`.
-- **Operator input.** Messages, steers, interrupts, and releases go to the live child through `intervene`, as interventions do today, never as events ([ADR 0018](../adr/0018-takeover-and-edit-and-retry.md)). With no live child, the input is refused. Until #1163, the coordinator refuses all operator input.
+- **Operator input.** Messages, steers, interrupts, and releases go to the live child through `intervene`, as interventions do today, never as events. With no live child, the input is refused. Until #1163, the coordinator refuses all operator input.
 - **A provider limit on a decision call.** It makes that handler return `None`, so the rule applies.
 
 ### Atomic transitions

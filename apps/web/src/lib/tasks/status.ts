@@ -1,5 +1,5 @@
 import type { Harness } from "@usine/core/agent/brain";
-import type { StalledItemView } from "@usine/orchestrator/operator";
+import type { StalledItemView } from "@usine/api/desk";
 import { Match } from "effect";
 import { handedOff, waitingForCi } from "~/lib/runs/strings";
 import { stallNamesLoop, stallSentence } from "~/lib/stall/strings";

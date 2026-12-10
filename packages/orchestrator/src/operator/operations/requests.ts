@@ -1,26 +1,23 @@
-import { AttemptId } from "@usine/core/attempt";
-import { CycleBudgetAskId } from "@usine/core/cycle-budget";
-import { ItemNumber } from "@usine/core/item";
-import { LoopName, OutcomeName } from "@usine/core/loop";
+import { AttentionKey } from "@usine/core/attention";
+
+import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { ConfigurationRevisionNumber } from "@usine/config/configuration";
-import { AttentionKey } from "@usine/engine/attention";
 import { Effect, Schema } from "effect";
-import { BoardLaneId, BoardMove } from "../board.ts";
+import { BoardMove } from "@usine/api/board";
 import type { ConfigurationInputs } from "../configuration/declarations.ts";
-import { LoopDraft } from "../configuration/loops/model.ts";
+import { LoopDraft } from "@usine/api/configuration";
 import {
   ConfigurationEntityRequest,
   ConfigurationReplacement,
   ConfigurationWrite,
-} from "../configuration/model.ts";
-import { repositoryPart } from "../reads.ts";
-import { EditAndRetry, SessionIntervention } from "../run.ts";
-import { PullRequestMerge, PullRequestMergePayload } from "../merge/merge.ts";
-import { UpgradeRequest } from "../upgrade.ts";
+} from "@usine/api/configuration";
+
+import { EditAndRetry, SessionIntervention } from "@usine/api/run";
+import { PullRequestMerge, PullRequestMergePayload } from "@usine/api/task";
+import { UpgradeRequest } from "@usine/api/upgrade";
 import {
   isWriteOperation,
   type WriteInputs,
@@ -28,32 +25,20 @@ import {
   type WriteRequest,
 } from "./declarations.ts";
 
-const itemNumber = Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber));
-
-export const runParams = { runId: RunId };
-export const loopParams = { loop: LoopName };
-export const projectLoopParams = { project: ProjectId, loop: LoopName };
-export const workerParams = { worker: WorkerName };
-export const projectItemParams = { project: ProjectId, item: itemNumber };
-export const repositoryItemParams = {
-  owner: repositoryPart,
-  repository: repositoryPart,
-  item: itemNumber,
-};
-export const attemptPayload = Schema.Struct({ attemptId: AttemptId });
-
-/** The failed Attempt whose Run closes with the operator's pick, and the picked Loop outcome. */
-export const outcomePickPayload = Schema.Struct({ attemptId: AttemptId, outcome: OutcomeName });
-export const projectItemMovePayload = Schema.Struct({
-  repository: RepositoryName,
-  toLane: BoardLaneId,
-});
-export const laneMovePayload = Schema.Struct({ toLane: BoardLaneId });
-export const cycleBudgetResetPayload = Schema.Struct({ askId: CycleBudgetAskId });
-export const revisionParams = {
-  number: Schema.FiniteFromString.pipe(Schema.decodeTo(ConfigurationRevisionNumber)),
-};
-export const entityParams = ConfigurationEntityRequest.fields;
+import {
+  runParams,
+  loopParams,
+  projectLoopParams,
+  workerParams,
+  projectItemParams,
+  repositoryItemParams,
+  attemptPayload,
+  outcomePickPayload,
+  projectItemMovePayload,
+  laneMovePayload,
+  cycleBudgetResetPayload,
+  entityParams,
+} from "@usine/api/operator";
 
 type ProjectItemRequest = {
   readonly params: Schema.Struct<typeof projectItemParams>["Type"];
@@ -194,6 +179,8 @@ const writeInputs: WriteInputDecoders = {
   requestUpgrade: (raw) => Effect.asVoid(upgradeRequestOf(raw)),
   workers: nothing,
   configurationRepositories: nothing,
+  checkGitHubAccess: nothing,
+  githubAccess: nothing,
 };
 
 /**

@@ -7,6 +7,7 @@ import { Clock, DateTime, Effect, Fiber, Layer, Option, Redacted, Schema } from 
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubApp, isServerError } from "../src/github-app.ts";
+import { appIdentityLayer } from "../src/identity/app.ts";
 import {
   AppSlug,
   Installation,
@@ -53,7 +54,7 @@ const appLayer = Layer.succeed(GitHubApp)({
 
 const pollingLayer = (client: HttpClient.HttpClient) =>
   GitHubPolling.layer.pipe(
-    Layer.provide(appLayer),
+    Layer.provide(appIdentityLayer.pipe(Layer.provide(appLayer))),
     Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
     Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
@@ -286,7 +287,7 @@ describe("GitHubPolling", () => {
 
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
-      // The cursor is only for efficiency (ADR 0007); a page without an ETag falls back to unconditional polling and never fails the cycle.
+      // The cursor is only for efficiency; a page without an ETag falls back to unconditional polling and never fails the cycle.
       const detected = yield* polling.changes(repository, PollCursor.empty);
       assert.strictEqual(detected._tag, "RepositoryChanges");
       if (detected._tag !== "RepositoryChanges") return;

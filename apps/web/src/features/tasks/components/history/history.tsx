@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { RunId } from "@usine/core/run";
-import type { TaskView } from "@usine/orchestrator/operator";
+import type { TaskView } from "@usine/api/task";
 import { Option } from "effect";
 import { useEffect, useRef } from "react";
 import { pullRequestAt } from "~/components/item/identity";

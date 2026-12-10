@@ -1,6 +1,7 @@
 import { upgradeWaitLine } from "~/lib/runs/strings";
 import { WarningIcon } from "@phosphor-icons/react";
-import type { FactoryOverview, RunningAttemptView, WorkerView } from "@usine/orchestrator/operator";
+import type { FactoryOverview } from "@usine/api/overview";
+import type { RunningAttemptView, WorkerView } from "@usine/api/desk";
 import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
 import { ItemHeading } from "~/components/item/heading";

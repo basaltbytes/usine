@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ConfigurationEntityId, ConfigurationEntityKind } from "@usine/config/configuration";
+import { ConfigurationEntityId, ConfigurationEntityKind } from "@usine/core/configuration";
 import { ProjectId } from "@usine/core/project";
 import { Schema } from "effect";
 import { missingProjectDescription, ProjectNotFound } from "~/components/project-not-found";

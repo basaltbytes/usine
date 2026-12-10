@@ -8,7 +8,7 @@ import {
   MessageBody,
 } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
-import type { RunView } from "@usine/orchestrator/operator";
+import type { RunView } from "@usine/api/run";
 import { useState } from "react";
 import { PromptInput } from "~/components/conversations/prompt-input";
 import { ErrorAlert } from "~/components/error-alert";

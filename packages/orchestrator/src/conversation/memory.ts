@@ -15,16 +15,14 @@ import {
   type TurnEvent,
 } from "@usine/core/conversation";
 import { DateTime, Effect, Layer, Option, Ref, Semaphore } from "effect";
+import { ConversationNotFound, ConversationStore, TurnConflict } from "./store.ts";
 import {
-  ConversationNotFound,
   ConversationRecord,
-  ConversationStore,
   ConversationSummary,
   isUnread,
   Posted,
   type ReadMarker,
-  TurnConflict,
-} from "./store.ts";
+} from "./model.ts";
 
 interface Stored {
   readonly conversation: Conversation;

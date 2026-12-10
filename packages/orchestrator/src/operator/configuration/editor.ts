@@ -1,10 +1,13 @@
 import {
   AccessDenied,
+  type GitHubUserId,
   InstanceScope,
   RequestPermissions,
+  RoleBinding,
   permits,
   requirePermission,
 } from "@usine/core/access";
+import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { changePermission, entityPermission, loopScope } from "../access.ts";
 import {
   type CallRefusedError,
@@ -22,7 +25,12 @@ import {
 import { repositoryEditorEntity, repositoryEditorChanges } from "./repositories.ts";
 import { requestActor } from "@usine/core/operator";
 import { configurationLoopOperations } from "./loops/operations.ts";
-import type { LoopDraft, LoopCheck, LoopPreviewRequest, LoopPreview } from "./loops/model.ts";
+import type {
+  LoopDraft,
+  LoopCheck,
+  LoopPreviewRequest,
+  LoopPreview,
+} from "@usine/api/configuration";
 import {
   Configuration,
   ConfigurationChange,
@@ -38,7 +46,7 @@ import {
   resolveConfigurationEntityKey,
   qualifyLoopValue,
   projectHistory,
-  type ConfigurationInvalid,
+  ConfigurationInvalid,
   type ConfigurationRevision,
   type ConfigurationRevisionNumber,
   type ConfigurationStoreError,
@@ -54,17 +62,75 @@ import {
   CurrentInstance,
   type InstanceReloadError,
 } from "../../current-instance/current-instance.ts";
-import type { ConfigurationWriteProgress } from "../../current-instance/steps.ts";
+import type { ConfigurationWriteProgress } from "@usine/api/configuration";
 import {
   ConfigurationEntityRequest,
   ConfigurationEntityView,
-  ConfigurationNotFound,
   ConfigurationReplacement,
   ConfigurationRevisionPage,
   ConfigurationRevisionQuery,
   ConfigurationRevisionSummary,
   ConfigurationWrite,
-} from "./model.ts";
+} from "@usine/api/configuration";
+import { ConfigurationNotFound } from "../errors.ts";
+
+/**
+ * The member who must keep an instance admin binding, and the reason, such as the account of a
+ * personal identity, which is the only member who can sign in; `None` when every admin binding can
+ * be removed. The server sets it for each request.
+ */
+export const KeptAdministrator = Context.Reference<
+  Option.Option<{ readonly member: GitHubUserId; readonly reason: string }>
+>("@usine/orchestrator/operator/configuration/editor/KeptAdministrator", {
+  defaultValue: Option.none,
+});
+
+/**
+ * Refuses `changes` when they leave the member of `KeptAdministrator` without an instance admin
+ * binding in `snapshot`. Changes to other entities pass.
+ */
+const keepAdministrator = Effect.fn("ConfigurationEditor.keepAdministrator")(function* (
+  snapshot: Configuration,
+  changes: ReadonlyArray<ConfigurationChange>,
+) {
+  const kept = yield* KeptAdministrator;
+  const changed = changes.filter(({ key }) => key.kind === "binding");
+  const [first] = changed;
+  if (Option.isNone(kept) || first === undefined) return;
+  const { member, reason } = kept.value;
+  yield* Effect.annotateCurrentSpan({ memberId: member });
+  const bindings = new Map(
+    Option.match(snapshot.instance, {
+      onNone: () => [],
+      onSome: ({ config }) => config.bindings.map((binding) => [binding.name, binding] as const),
+    }),
+  );
+  for (const { key, after } of changed) {
+    bindings.delete(key.identifier);
+    // A binding that doesn't decode fails validation when the revision commits.
+    const binding = Option.flatMap(after, Schema.decodeUnknownOption(RoleBinding));
+    if (Option.isSome(binding)) bindings.set(key.identifier, binding.value);
+  }
+  const admin = [...bindings.values()].some(
+    (binding) =>
+      binding.member === member && permits(binding.permissions, "admin", InstanceScope.make()),
+  );
+  if (admin) return;
+  yield* Effect.logInfo("Refused a binding change that removes the kept instance admin", {
+    memberId: member,
+    entity: first.key.key,
+  });
+  return yield* ConfigurationInvalid.make({
+    problems: [
+      ConfigFileError.make({
+        file: InstancePath.make(first.key.key),
+        stage: "schema",
+        expression: Option.none(),
+        message: reason,
+      }),
+    ],
+  });
+});
 
 /** A configuration lookup, validation, revision conflict, persistence, or reload failure. */
 export type ConfigurationEditorError =
@@ -234,6 +300,7 @@ export class ConfigurationEditor extends Context.Service<
             )
               return yield* AccessDenied.make({ permission: "admin" });
           }
+          yield* keepAdministrator(snapshot, changes);
 
           return yield* current.commit({
             expected: input.expected,

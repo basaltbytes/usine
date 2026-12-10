@@ -10,7 +10,7 @@ import {
 import { conversationsTitle } from "~/lib/conversations/strings";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import type { ProjectId } from "@usine/core/project";
-import type { ProjectView } from "@usine/orchestrator/operator";
+import type { ProjectView } from "@usine/api/overview";
 import { RepositoryMark } from "~/components/repository-mark";
 import {
   Sidebar,

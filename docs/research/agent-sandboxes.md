@@ -9,9 +9,9 @@ are marked. This extends the August study of exe.dev's product surface,
 An exe.dev worker is one persistent VM (`ssh <vm>.exe.xyz`) that runs each Claude Code or Codex child
 as one SSH command with a pid file beside the worktree
 (`packages/agents/src/child-host/child-host.ts`). Harness logins are on the VM
-([ADR 0006](../adr/0006-executor-prepares-checkouts-runs-children-on-workers.md)), and exe.dev's GitHub
+(ADR 0006), and exe.dev's GitHub
 integration attaches a per-repository grant for the attempt window
-([ADR 0011](../adr/0011-github-app-identity-scoped-worker-tokens.md)). A replacement needs an SSH
+(ADR 0011). A replacement needs an SSH
 destination, a checkout on a persistent disk, and machine-attached credentials the agent can't read.
 
 ## 1. exe.dev architecture
@@ -208,7 +208,7 @@ doesn't fit unattended workers.
 ## 3. Components to build
 
 usine needs less than exe.dev sells: the orchestrator is the only SSH client, workers serve no public
-HTTPS, and durable work is pushed to GitHub before a worktree is removed (salvage, ADR 0006).
+HTTPS, and durable work is pushed to GitHub before a worktree is removed (salvage).
 
 ### 3.1 Isolation
 
@@ -233,7 +233,7 @@ HTTPS, and durable work is pushed to GitHub before a worktree is removed (salvag
   approach with a mounted image ([rootfs guide](https://github.com/firecracker-microvm/firecracker/blob/main/docs/rootfs-and-kernel-setup.md)).
   We build the kernel, with the root filesystem driver built in. Per-VM disks are copy-on-write
   clones of that base (LVM thin snapshots, ZFS clones, or qcow2 backing files).
-- **Harness logins** stay the operator's task (ADR 0006). Claude Code accepts a one-year subscription
+- **Harness logins** stay the operator's task. Claude Code accepts a one-year subscription
   token from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`, or a `/login` stored in
   `~/.claude/.credentials.json` on Linux
   ([authentication](https://code.claude.com/docs/en/authentication)). Codex accepts
@@ -340,7 +340,7 @@ usine's workers are busy or deleted.
 
 - At minimum, one VM per customer worker. Attempts on one exe.dev VM share the machine and its edge
   grants for every repository it runs
-  ([ADR 0011](../adr/0011-github-app-identity-scoped-worker-tokens.md)); per-customer workers limit
+ ; per-customer workers limit
   that sharing to one customer.
 - On shared hosts, Linux core scheduling keeps two tenants off sibling hyper-threads, as exe.dev does
   per team ([post](https://blog.exe.dev/crossing-the-hyper-thread-boundary),
@@ -394,7 +394,7 @@ credential proxy (see section 2): the projects that inject credentials (CubeSand
 OpenShell, Gondolin, microsandbox) are under a year old or are libraries. The pieces exist
 separately and are small enough to assemble. No stage changes the executor seam: credentials are
 machine-attached capabilities, and making a worker ready is adapter-specific
-([ADR 0006](../adr/0006-executor-prepares-checkouts-runs-children-on-workers.md)).
+(ADR 0006).
 
 ### Stage 1: an `ssh` Worker on a rented EU VM
 
@@ -409,7 +409,7 @@ accepts for the local worker), egress control is only IP firewall rules, and a w
 to create and can't be cloned. In exchange, customer code is on EU infrastructure under the
 provider's DPA with no US control plane, and pushes are attributed to the instance's own GitHub App
 instead of `exe-dev-github-integration[bot]`
-([ADR 0011](../adr/0011-github-app-identity-scoped-worker-tokens.md)).
+(ADR 0011).
 
 ### Stage 2: a gateway host with the credential proxy and egress allowlist
 

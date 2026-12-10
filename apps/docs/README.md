@@ -20,7 +20,7 @@ Use `pnpm --filter @usine/docs dev` for a development server. `pnpm --filter @us
 
 ## Writing rules
 
-Pages are under `src/content/docs/`. Use Google developer documentation style and the glossary in `CONTEXT.md`. Describe supported behavior in the present tense; keep issue references, ADR citations, migration history, and compatibility windows out of product pages.
+Pages are under `src/content/docs/`. Use Google developer documentation style. Describe supported behavior in the present tense; keep issue references, migration history, and compatibility windows out of product pages.
 
 Each guide covers one task: goal, prerequisites, numbered steps, and a result check. Reference tables give each entity or command's types, defaults, and field descriptions, followed by examples. Describe stored configuration and its UI or CLI edits; keep file syntax in the import and export reference and quickstart.
 
@@ -28,15 +28,23 @@ Link to site routes, such as `/guides/follow-a-run/`. Update `astro.config.mjs` 
 
 `sidebar.mjs` lists guides in five task groups. Add each guide to its group and link it from that group's overview page. `node --test scripts/docs/sidebar.test.mjs` from the repository root compares the sidebar with every file under `guides/` and checks group overview links. The root `pnpm test` includes this check.
 
-Custom styling lives in `src/styles/theme.css` (palette tokens, typography, clean tabs, Expressive Code copy controls, and 44-pixel mobile menu targets) and `src/components/home.astro` (landing page). After generating the site, `test/built-navigation.mjs` verifies that Starlight's `#starlight__sidebar` renders every guide group and its links.
+Custom styling lives in `src/styles/theme.css` (palette tokens, typography, clean tabs, Expressive Code copy controls, and 44-pixel mobile menu targets). After generating the site, `test/built-navigation.mjs` verifies that Starlight's `#starlight__sidebar` renders every guide group and its links.
+
+## Landing page
+
+The landing page is `src/pages/index.astro`, a page of its own outside Starlight, in the web UI's dark theme only. Its components are in `src/components/landing/` and its styles in `src/styles/landing.css`, which copies the dark tokens of `apps/web/src/index.css`.
+
+The page replicates parts of the web UI in plain HTML and CSS: a board that replays one task, the Flow view, the task page with its walkthrough, and the Overview statistics. `data.ts` holds what they show, a snapshot of the instance that works on `basaltbytes/usine`, read on 6 December 2026. When the web UI changes, update the matching component by hand. The loop files in `loop-file.astro` follow the loops reference; the starter files in `start.astro` come from `src/quickstart/`, as on the quickstart page.
+
+`behaviors.ts` holds every interaction. After generating the site, `test/built-landing.mjs` verifies that each link from the landing page to a page of the site resolves, and that the quickstart step shows each harness route.
 
 A fenced `mermaid` code block renders to SVG at build time with [Pele](https://pele.run/). The rehype plugin in `diagrams/rehype.mjs` runs for Markdown and MDX through Astro's unified processor. Invalid diagrams fail the build with the page path, fence position, and Pele error. Diagram colors use Starlight theme tokens through `--pele-*` variables in `src/styles/diagrams.css`, so switching themes updates the SVG through CSS.
 
 Diagrams retain their measured label sizes. Wide diagrams scroll inside a keyboard-focusable frame, including on mobile. Prefer vertical layouts when a horizontal diagram would require extensive scrolling. `test/diagrams.test.ts` renders every diagram page in `src/content/docs/` through the same plugin during the docs build; it also checks parse failures and distinct SVG reference IDs for pages with multiple diagrams.
 
-`node scripts/docs/check.mjs` checks every Markdown and MDX page for issue references and historical wording. The root `pnpm check` runs it, and `pnpm test` tests rejection with fixture pages. Quickstart files in `quickstart/` are imported directly by the quickstart page; edit them instead of duplicating examples. Their parser tests run in the docs build.
+`node scripts/docs/check.mjs` checks every Markdown and MDX page for issue references and historical wording. The root `pnpm check` runs it, and `pnpm test` tests rejection with fixture pages. Starter files in `examples/essential/` are imported directly by the quickstart page; edit them instead of duplicating examples. Their parser tests run in the docs build.
 
-The quickstart shows one developer agent route per local harness: Claude Code, Codex, and Pi. `src/quickstart/routes.ts` lists each route's harness and example model, and `src/quickstart/bootstrap.ts` builds each route's bootstrap command. The bootstrap test runs each command and loads the folder it writes, and `test/built-quickstart.mjs` checks that each tab of the built page shows its route's harness and model. Keep the login instructions, the routes, and the bootstrap files aligned.
+The quickstart defaults to Claude Code and shows one `agents/developer.md` tab per local harness: Claude Code, Codex, and Pi. `src/quickstart/routes.ts` lists each route's harness and example model, and `src/quickstart/bootstrap.ts` exports the files from `examples/essential/` and substitutes each route's harness and model. `test/quickstart.test.ts` loads `examples/essential/` and every route variant through `@usine/config`, and `test/built-quickstart.mjs` checks that each tab of the built page shows its route's harness and model. Keep the login instructions, the routes, and `examples/essential/` aligned.
 
 ## OpenAPI
 

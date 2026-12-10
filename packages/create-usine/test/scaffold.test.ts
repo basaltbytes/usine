@@ -78,6 +78,15 @@ if (!process.env.NO_LOCKFILE) writeFileSync(${jsonKey(installer === "npm" ? "pac
         { mode: 0o755 },
       ),
     );
+    // Setup offers the operator's gh login. This gh is signed out, so the test never reads the
+    // tester's own login.
+    yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+      fileSystem.writeFileString(
+        join(bin, "gh"),
+        "#!/bin/sh\necho 'no oauth token found for github.com' >&2\nexit 1\n",
+        { mode: 0o755 },
+      ),
+    );
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATH: `${bin}:${environmentPATH1}`,
@@ -86,6 +95,10 @@ if (!process.env.NO_LOCKFILE) writeFileSync(${jsonKey(installer === "npm" ? "pac
     for (const key of Object.keys(env)) {
       if (key.startsWith("USINE_")) delete env[key];
     }
+    delete env["GH_TOKEN"];
+    delete env["GITHUB_TOKEN"];
+    // A blank token is refused before gh runs.
+    env["USINE_GITHUB_TOKEN"] = "";
     const folder = join(root, "instance with spaces");
     return {
       root,
@@ -367,7 +380,17 @@ it.live(
       });
       assert.equal(response.status, 200);
       const actual10 = yield* Effect.promise(() => response.json());
-      assert.deepEqual(actual10, { _tag: "NoApp" });
+      assert.deepEqual(actual10, {
+        _tag: "NoApp",
+        owners: [],
+        repositories: [],
+        personal: {
+          _tag: "PersonalUnavailable",
+          message:
+            "USINE_GITHUB_TOKEN is empty. Set it to a GitHub token, or remove it to use your gh login.",
+        },
+        replaced: false,
+      });
       const actual11 = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
         fileSystem.readFileString(join(f.folder, ".usine/usine.log")),
       );
@@ -394,4 +417,96 @@ it.live(
       }
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, FetchHttpClient.layer))),
   60_000,
+);
+
+it.live(
+  "scaffolds the essential template, rejects unknown templates, and imports its files on first start",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(() => f.usine("stop", "--force", "--timeout", "10")).pipe(
+          Effect.ensuring(
+            Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+              fileSystem.remove(f.root, { recursive: true, force: true }),
+            ).pipe(Effect.orDie),
+          ),
+        ),
+      );
+      yield* Effect.promise(() =>
+        rejects(f.create(f.folder, "--template", "unknown"), /empty|essential/i),
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const folderExists = yield* fs.exists(f.folder);
+      assert.isFalse(folderExists);
+
+      const { stdout } = yield* Effect.promise(() => f.create(f.folder, "--template", "essential"));
+      assert.include(stdout, "replace YOUR_ORG/YOUR_REPO in usine.yaml");
+      assert.include(stdout, "npm run usine -- up");
+
+      const exampleRoot = fileURLToPath(new URL("../../../examples/essential", import.meta.url));
+      for (const relative of [
+        "usine.yaml",
+        "agents/developer.md",
+        "projects/main/loops/implement-issue.md",
+      ]) {
+        const expected = yield* fs.readFileString(join(exampleRoot, relative));
+        const actual = yield* fs.readFileString(join(f.folder, relative));
+        assert.equal(actual, expected, relative);
+      }
+
+      const port = yield* freePort();
+      const args = ["up", "--detach", "--port", String(port), "--allow-volatile-instance"];
+      yield* Effect.promise(() => f.usine(...args));
+      yield* Effect.promise(() => f.usine("stop"));
+
+      const database = new DatabaseSync(join(f.folder, ".usine/runtime.sqlite"), {
+        readOnly: true,
+      });
+      try {
+        const revisions = database
+          .prepare("SELECT number FROM usine_configuration_revisions")
+          .all();
+        assert.lengthOf(revisions, 1);
+        const keys = database
+          .prepare("SELECT key FROM usine_configuration_entities")
+          .all()
+          .map(({ key }) => String(key));
+        assert.include(keys, "project:main");
+        assert.include(keys, "agent:developer");
+        assert.include(keys, "loop:main/implement-issue");
+      } finally {
+        database.close();
+      }
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  60_000,
+);
+
+it.live("accepts -t essential with pnpm and --template empty explicitly", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("pnpm");
+    yield* Effect.addFinalizer(() =>
+      Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+        fileSystem.remove(f.root, { recursive: true, force: true }),
+      ).pipe(Effect.orDie),
+    );
+    const fs = yield* FileSystem.FileSystem;
+
+    const { stdout: essentialOut } = yield* Effect.promise(() =>
+      f.create(f.folder, "-t", "essential"),
+    );
+    assert.include(essentialOut, "pnpm usine up");
+    assert.include(essentialOut, "replace YOUR_ORG/YOUR_REPO in usine.yaml");
+    const hasUsineYaml = yield* fs.exists(join(f.folder, "usine.yaml"));
+    assert.isTrue(hasUsineYaml);
+
+    const emptyFolder = join(f.root, "empty-instance");
+    const { stdout: emptyOut } = yield* Effect.promise(() =>
+      f.create(emptyFolder, "--template", "empty"),
+    );
+    assert.include(emptyOut, "pnpm usine up");
+    assert.notInclude(emptyOut, "YOUR_ORG/YOUR_REPO");
+    const hasEmptyUsineYaml = yield* fs.exists(join(emptyFolder, "usine.yaml"));
+    assert.isFalse(hasEmptyUsineYaml);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

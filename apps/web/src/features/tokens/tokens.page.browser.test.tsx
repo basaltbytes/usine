@@ -1,7 +1,9 @@
-import { administratorPermissions } from "@usine/core/access";
+import { TokenView } from "@usine/api/auth";
+import { PermissionGrant, administratorPermissions } from "@usine/core/access";
+import { Schema } from "effect";
 import { PermissionsContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ReadyOverview } from "@usine/orchestrator/operator";
+import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
@@ -13,25 +15,32 @@ import { TokensPage } from "./tokens.page";
 import { tokensQuery } from "./queries";
 import "~/index.css";
 
+const decodeTokens = Schema.decodeUnknownSync(Schema.Array(TokenView));
+const encodedAdministrator = Schema.encodeSync(Schema.Array(PermissionGrant))(
+  administratorPermissions,
+);
+
 it("distinguishes tokens with the same name and confirms revocation through the page control", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
-  let tokens = ["first", "second"].map((id) => ({
-    id,
-    name: "Laptop",
-    createdAt: 0,
-    lastUsedAt: 0,
-    kind: id === "first" ? "session" : "device",
-    scopes: administratorPermissions,
-    expiresAt: null,
-  }));
+  let tokens = decodeTokens(
+    ["first", "second"].map((id) => ({
+      id,
+      name: "Laptop",
+      createdAt: 0,
+      lastUsedAt: 0,
+      kind: id === "first" ? "session" : "device",
+      scopes: encodedAdministrator,
+      expiresAt: null,
+    })),
+  );
   client.setQueryData(tokensQuery().queryKey, tokens);
   const requests: string[] = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     if (init?.method === "GET") return Response.json(tokens);
-    requests.push(`${init?.method} ${input}`);
+    requests.push(`${init?.method} ${new URL(String(input)).pathname}`);
     tokens = tokens.filter(({ id }) => id !== "second");
     return Response.json({ ok: true });
   };
@@ -101,19 +110,22 @@ it("shows a device token's operation ceiling, its unknown operations, and expiry
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   const expiresAt = Date.UTC(2027, 0, 2, 3, 4);
-  client.setQueryData(tokensQuery().queryKey, [
-    {
-      id: "agent",
-      name: "Laptop agent",
-      createdAt: 0,
-      lastUsedAt: 0,
-      kind: "device",
-      scopes: administratorPermissions,
-      operations: ["operator.overview", "operator.approve", "operator.renamed"],
-      unknownOperations: ["operator.renamed"],
-      expiresAt,
-    },
-  ]);
+  client.setQueryData(
+    tokensQuery().queryKey,
+    decodeTokens([
+      {
+        id: "agent",
+        name: "Laptop agent",
+        createdAt: 0,
+        lastUsedAt: 0,
+        kind: "device",
+        scopes: encodedAdministrator,
+        operations: ["operator.overview", "operator.approve", "operator.renamed"],
+        unknownOperations: ["operator.renamed"],
+        expiresAt,
+      },
+    ]),
+  );
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);

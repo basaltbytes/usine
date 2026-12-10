@@ -1,4 +1,4 @@
-import type { BotAccount } from "@usine/core/worker";
+import type { WriterAccount } from "@usine/core/worker";
 import type { Option } from "effect";
 import { withGitHooks } from "./pre-push-hook.ts";
 
@@ -7,7 +7,7 @@ import { withGitHooks } from "./pre-push-hook.ts";
  * with them. They take precedence over `user.name` and `user.email` in every git config,
  * including the Worker user's global one.
  */
-export const commitIdentity = (author: BotAccount) =>
+export const commitIdentity = (author: WriterAccount) =>
   ({
     GIT_AUTHOR_NAME: author.login,
     GIT_AUTHOR_EMAIL: author.noreplyEmail,
@@ -16,8 +16,7 @@ export const commitIdentity = (author: BotAccount) =>
   }) satisfies Record<string, string>;
 
 /**
- * The only variables of this process that a command or harness session on this host receives
- * (ADR 0011).
+ * The only variables of this process that a command or harness session on this host receives.
  */
 export const HOST_ENVIRONMENT_ALLOWLIST = [
   "HOME",
@@ -43,7 +42,7 @@ export const harnessDefaults = {
  */
 export const childEnvironment = (
   environment: Readonly<Record<string, string>>,
-  author: BotAccount,
+  author: WriterAccount,
   gitHooks: Option.Option<string>,
 ): Record<string, string> =>
   withGitHooks(

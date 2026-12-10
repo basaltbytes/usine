@@ -1,11 +1,11 @@
 import { GitHubFiles } from "@usine/github/files";
 import { GitHubBlobs } from "@usine/github/blobs";
 import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file-changes";
-import { providerRoutes } from "./providers/http.ts";
 import type { ProviderLogins } from "./providers/control.ts";
 import { catalog, harnessPresentations } from "@usine/agents/harness";
 import { supervisorHarnesses } from "@usine/config/instance";
-import { configurationSummary, ItemEntryCursor, pageOf } from "@usine/orchestrator/operator";
+import { configurationSummary, pageOf } from "@usine/orchestrator/operator";
+import { ItemEntryCursor } from "@usine/api/task";
 import type { ItemNumber } from "@usine/core/item";
 import {
   attentionOverview,
@@ -26,22 +26,18 @@ import { stepOutputResponse } from "./step-output.ts";
 import { blobResponse } from "./blob.ts";
 import type { StartupListener } from "./listener.ts";
 import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
-import { DocumentationApi, operationPermissions, operatorOpenApi } from "./openapi.ts";
-import { setupRoutes } from "./setup/http.ts";
-import type { Setup } from "./setup/control.ts";
+import { DocumentationApi } from "@usine/api";
+import { operationPermissions, operatorOpenApi } from "./openapi.ts";
+import { Setup } from "./setup/control.ts";
 import { securityMiddleware } from "./security.ts";
 import { ProjectId } from "@usine/core/project";
-import {
-  authenticatedRoutes,
-  RequestCredentialKind,
-  RequestOperations,
-  type AuthServices,
-} from "./auth/http.ts";
+import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
+import { RequestCredentialKind, RequestOperations } from "./auth/request.ts";
 import { ceilingAdmits } from "./auth/model.ts";
 import { mcpRoutes } from "./mcp/http.ts";
 import { EFFORTS } from "@usine/core/agent/brain";
 import { BillingPools } from "@usine/core/agent/pool";
-import { GitHubApp } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 import { GitHubPolling } from "@usine/github/polling";
 import { configurationRepositories, configurationLabels } from "./configuration/catalog.ts";
 import { fromConfiguration, fromConfigurationRevision } from "./configuration/http.ts";
@@ -54,11 +50,7 @@ import {
   type OperatorError,
 } from "@usine/orchestrator/operator";
 import {
-  ConfigurationEntityRequest,
-  ConfigurationRevisionQuery,
-  OperatorApi,
-  OperatorHttpError,
-  OperatorHttpPolicy,
+  gitHubIdentityView,
   MinimumPermission,
   needsMoreThanRead,
   permitsSomewhere,
@@ -68,6 +60,8 @@ import {
   repositoryItemMove,
   repositoryOf,
 } from "@usine/orchestrator/operator/http";
+import { ConfigurationEntityRequest, ConfigurationRevisionQuery } from "@usine/api/configuration";
+import { OperatorApi, OperatorHttpError, OperatorHttpPolicy } from "@usine/api/operator";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
 import { conversationHandlers } from "./supervisor/conversations-http.ts";
@@ -132,6 +126,7 @@ const operatorFailure = (error: OperatorError) => {
         return error.message;
       case "InstallationDiscoveryError":
       case "AppPermissionError":
+      case "GitHubTokenUnavailableError":
         return error.message;
       case "GitHubApiError":
       case "InvalidGitHubResponseError":
@@ -326,6 +321,26 @@ const fromUpgrades = <A>(
     );
   });
 
+/** Serves `GET /api/github`: how the instance acts on GitHub, from the runtime's identity. */
+const gitHubIdentityRead = Effect.fn("Http.gitHubIdentity")(function* () {
+  const unavailable = (message: string) =>
+    OperatorHttpError.make({ error: "BackendUnavailableError", message });
+  const identity = yield* Effect.serviceOption(GitHubIdentity);
+  if (Option.isNone(identity)) {
+    yield* Effect.logInfo("The GitHub identity is unavailable in setup mode");
+    return yield* unavailable("The GitHub identity is unavailable until setup connects GitHub.");
+  }
+  return yield* gitHubIdentityView(identity.value).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("Could not read the GitHub identity", {
+        errorTag: error._tag,
+        message: error.message,
+      }),
+    ),
+    Effect.mapError((error) => unavailable(`Could not read the GitHub identity: ${error.message}`)),
+  );
+});
+
 const handlers = HttpApiBuilder.group(
   OperatorApi,
   "operator",
@@ -349,6 +364,8 @@ const handlers = HttpApiBuilder.group(
       .handle("requestUpgrade", ({ payload }) =>
         fromUpgrades((upgrades) => upgrades.request(payload)).pipe(acknowledge),
       )
+      .handle("github", () => gitHubIdentityRead())
+      .handle("githubAccess", () => fromOperator((operator) => operator.githubAccess))
       .handle("workers", () =>
         fromOperator((operator) => operator.configuration).pipe(
           Effect.map(({ workers, removedWorkers }) => ({ workers, removedWorkers })),
@@ -440,10 +457,14 @@ const handlers = HttpApiBuilder.group(
                 Effect.mapError((error) => {
                   if (error._tag === "PullRequestFilesChangedError")
                     return OperatorHttpError.make({ error: error._tag, message: error.message });
-                  if (error._tag === "ProjectNotInstalledError")
+                  // The envelope keeps the tag that the operator API documents.
+                  if (error._tag === "RepositoryUnreachableError")
                     return OperatorHttpError.make({
-                      error: error._tag,
-                      message: `The GitHub App has lost access to ${error.repository}. Grant the App installation access to the repository, then retry.`,
+                      error: "ProjectNotInstalledError",
+                      message:
+                        error.reason === "not-installed"
+                          ? `The GitHub App has lost access to ${error.repository}. Grant the App installation access to the repository, then retry.`
+                          : error.message,
                     });
                   if (
                     error._tag === "GitHubApiError" &&
@@ -583,6 +604,7 @@ const handlers = HttpApiBuilder.group(
       .handle("runWorkerPreflight", ({ params }) =>
         fromOperator((operator) => operator.runWorkerPreflight(params.worker)),
       )
+      .handle("checkGitHubAccess", () => fromOperator((operator) => operator.checkGitHubAccess))
       .handle("discardLeftovers", ({ params }) =>
         fromOperator((operator) => operator.discardLeftovers(params.worker)).pipe(acknowledge),
       )
@@ -860,7 +882,7 @@ export const serverLayer = (
     | Layer.Layer<
         | ServerUpgrades
         | ConfigurationEditor
-        | GitHubApp
+        | GitHubIdentity
         | GitHubPolling
         | GitHubFiles
         | GitHubBlobs
@@ -874,24 +896,28 @@ export const serverLayer = (
     | Layer.Layer<never> = Layer.empty,
 ) => {
   const authenticated = authenticatedRoutes(auth);
-  const setupHttp =
-    setup === undefined ? undefined : setupRoutes(setup, auth.authentication.origin);
   const routes = Layer.mergeAll(
-    setupHttp?.protected.pipe(Layer.provide(authenticated.guard.layer)) ?? Layer.empty,
-    setupHttp?.callback ?? Layer.empty,
     apiRoutes.pipe(Layer.provide(authenticated.guard.layer)),
     mcpRoutes(auth.authentication.origins).pipe(
       Layer.provide(authenticated.guard.layer),
       Layer.provide(NodeHttpServer.layerHttpServices),
     ),
-    providerRoutes.pipe(Layer.provide(authenticated.guard.layer)),
     staticRoutes(webRoot),
     authenticated.routes,
     webhooks,
     securityMiddleware(auth.authentication),
     responseCompression,
     requestBodyLimit,
-  ).pipe(HttpRouter.provideRequest(Layer.mergeAll(operator, services, conversations)));
+  ).pipe(
+    HttpRouter.provideRequest(
+      Layer.mergeAll(
+        operator,
+        services,
+        conversations,
+        setup === undefined ? Layer.empty : Layer.succeed(Setup, setup),
+      ),
+    ),
+  );
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const platform = yield* HttpPlatform.HttpPlatform;

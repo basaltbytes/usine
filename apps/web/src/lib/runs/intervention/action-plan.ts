@@ -1,5 +1,5 @@
 import type { AttemptId } from "@usine/core/attempt";
-import type { RunView } from "@usine/orchestrator/operator";
+import type { RunView } from "@usine/api/run";
 import { Match } from "effect";
 import { runActionLabel } from "~/lib/runs/strings";
 

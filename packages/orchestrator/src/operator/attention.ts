@@ -1,25 +1,32 @@
+import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
 import type { ChangeAudience } from "@usine/core/changes";
 import { declaredPool, type PoolDescriptor } from "@usine/core/agent/pool";
 import type { PoolRateLimitsUpdated } from "@usine/core/agent/session";
-import {
-  AttentionKey,
-  AttentionRevision,
-  type AttentionAcknowledgements,
-} from "@usine/engine/attention";
+import { type AttentionAcknowledgements } from "@usine/engine/attention";
 import type { RunReader } from "@usine/engine/run-reader";
 import { DateTime, Effect, Match, Option, Schema, Struct } from "effect";
 import {
-  boardTaskRuns,
   BoardTaskView,
   BoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-} from "./board.ts";
-import { NeedView, PoolLimitNeed, POOL_LIMIT_WARNING_PERCENT, RunFailureNeed } from "./need.ts";
-import type { RunSummaryView } from "./run.ts";
-import { ProjectView, ReadyOverview } from "./overview/view.ts";
+} from "@usine/api/board";
+import { boardTaskRuns } from "./board/projection.ts";
+import {
+  accessNeedRevision,
+  accessRevisionRepositories,
+  problemRepositories,
+} from "./github-access/projection.ts";
+import {
+  NeedView,
+  PoolLimitNeed,
+  POOL_LIMIT_WARNING_PERCENT,
+  RunFailureNeed,
+} from "@usine/api/needs";
+import type { RunSummaryView } from "@usine/api/run";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
 
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off
@@ -46,6 +53,12 @@ export const attentionKey = (need: NeedView): AttentionKey => {
     Match.tag("RunFailureNeed", (failure) => Struct.omit(encodeRunFailure(failure), ["fixRun"])),
     // A dismissal holds while the group keeps refusing, through each test and new refusal.
     Match.tag("ProviderCapacityNeed", ({ id, since }) => ({ id, since })),
+    // A dismissal holds while the checks keep failing, through each new failure.
+    Match.tag("GitHubAccessCheckFailedNeed", ({ id, since }) => ({ id, since })),
+    // A dismissal holds while polls keep failing for the token, whatever the reason.
+    Match.tag("GitHubTokenNeed", ({ id, since }) => ({ id, since })),
+    // A dismissal holds while later checks find the same problem, whatever GitHub's wording.
+    Match.tag("GitHubAccessNeed", accessNeedRevision),
     Match.orElse(encodeNeed),
   );
   return AttentionKey.make({
@@ -56,6 +69,9 @@ export const attentionKey = (need: NeedView): AttentionKey => {
 
 export const needRepositories = (need: NeedView) =>
   Match.valueTags(need, {
+    GitHubAccessNeed: ({ problem }) => problemRepositories(problem),
+    GitHubAccessCheckFailedNeed: () => [],
+    GitHubTokenNeed: () => [],
     ApprovalNeed: ({ repository }) => [repository],
     RunFailureNeed: ({ repository }) => [repository],
     UnconfirmedStopNeed: ({ repository }) => [repository],
@@ -205,9 +221,16 @@ export const poolAttentionFor = (
 
 /** Uses the validated attention revision to scope dismissal notices like the displayed entry. */
 export const attentionAudiences = (key: AttentionKey): ReadonlyArray<ChangeAudience> => {
-  const need = Schema.decodeOption(Schema.fromJsonString(NeedView))(key.revision);
-  if (Option.isNone(need)) return [InstanceScope.make()];
-  const repositories = needRepositories(need.value);
+  const repositories = Option.getOrElse(
+    Option.orElse(
+      Option.map(
+        Schema.decodeOption(Schema.fromJsonString(NeedView))(key.revision),
+        needRepositories,
+      ),
+      () => accessRevisionRepositories(key.revision),
+    ),
+    () => [],
+  );
   return repositories.length === 0
     ? [InstanceScope.make()]
     : repositories.map((repository) => ({ _tag: "Repository", repository }));

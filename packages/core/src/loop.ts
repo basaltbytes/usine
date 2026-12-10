@@ -1,4 +1,6 @@
 import { type Brand, Effect, Option, Schema } from "effect";
+import { nonBlankString } from "./checks.ts";
+import { Source } from "./expression.ts";
 import { GitHubLabelName, uniqueLabelNames } from "./label.ts";
 
 /** The Loop's identity; a Loop under a new name is a new Loop. */
@@ -15,10 +17,10 @@ export type ApprovalRequirement = typeof ApprovalRequirement.Type;
 /**
  * The repository access modes. With `write`, Attempts can push and merge. With `read`, they can
  * read code and post reviews and comments but can't push; a Worker kind that can't issue such a
- * token rejects the Attempt (ADR 0011).
+ * token rejects the Attempt.
  */
 export const LOOP_PERMISSIONS = ["write", "read"] as const;
-/** The repository access granted to attempts: `read` allows comments and reviews, while `write` also allows pushes and merges (ADR 0011). */
+/** The repository access granted to attempts: `read` allows comments and reviews, while `write` also allows pushes and merges. */
 export const LoopPermissions = Schema.Literals(LOOP_PERMISSIONS);
 export type LoopPermissions = typeof LoopPermissions.Type;
 
@@ -139,3 +141,30 @@ export const markedOutcome = (report: string): Option.Option<string> => {
 /** Returns the label change of `outcome`. */
 export const outcomeLabelChange = (outcome: LoopOutcome): LoopLabelChange =>
   LoopLabelChange.make({ add: outcome.add, remove: outcome.remove });
+
+const KebabCase = Schema.isPattern(/^(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)?[a-z0-9]+(?:-[a-z0-9]+)*$/u, {
+  message: "Expected a loop name or project/loop identifier",
+});
+
+/** The name of a loop file: a kebab-case loop name, qualified by its project or not. */
+export const LoopFileName = LoopName.check(KebabCase);
+
+/** The loop's Markdown task template, with CEL expressions inside `{{ ... }}`. */
+export const PromptTemplate = nonBlankString("Expected a non-blank Markdown prompt").pipe(
+  Schema.brand("PromptTemplate"),
+);
+
+export type PromptTemplate = typeof PromptTemplate.Type;
+
+/** A queue priority that can be represented exactly in JSON, higher first. */
+export const PriorityValue = Schema.Int.pipe(Schema.brand("PriorityValue"));
+export type PriorityValue = typeof PriorityValue.Type;
+
+/** A literal queue priority or a CEL expression with an `int` result. */
+export const LoopPriority = Schema.Union([PriorityValue, Source]);
+
+export type LoopPriority = typeof LoopPriority.Type;
+
+/** A fixed approval requirement or a CEL condition whose true result requires approval. */
+export const LoopApproval = Schema.Union([ApprovalRequirement, Source]);
+export type LoopApproval = typeof LoopApproval.Type;

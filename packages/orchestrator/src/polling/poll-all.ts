@@ -2,9 +2,10 @@ import type { ManagedRepo } from "@usine/config/factory";
 import type { ScopedChange } from "@usine/core/changes";
 import { jsonKey } from "@usine/core/json-key";
 import { canonicalRepositoryName } from "@usine/core/repository";
-import { DateTime, Effect, Option, Ref, Result } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Ref, Result } from "effect";
 import type { CiMonitor } from "../ci.ts";
-import type { LabelPreflightFinding } from "../label-reconciler.ts";
+import { failureStatus, isAccessRefusal } from "../github-access/github-access.ts";
+import type { LabelPreflightFinding } from "@usine/api/needs";
 import {
   type InterruptedRepositoryCycle,
   latestPollAt,
@@ -12,9 +13,11 @@ import {
   type RepositoryCycle,
   RepositoryPoll,
   type RepositoryPollError,
-  RepositoryPollFailure,
   repositoryFailureLogFields,
+  TokenUnavailability,
 } from "./cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
+import { isTokenUnavailable } from "./token.ts";
 import {
   advance,
   decisionLogFields,
@@ -31,7 +34,11 @@ interface PollAllState {
   readonly failureStreaks: Ref.Ref<ReadonlyMap<string, PollFailureStreak>>;
 }
 
-/** Settles repository polls and CI observations, retaining failures and publishing attention changes. */
+/**
+ * Settles repository polls and CI observations, retaining failures and publishing attention
+ * changes. Runs `refused` once when GitHub refused a request of the cycle with 401, 403, or 404,
+ * or the App's installation or permissions refused one, so that the GitHub access check runs soon.
+ */
 export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
   Watched extends { readonly repository: ManagedRepo },
   R,
@@ -43,12 +50,14 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
     pollRepository,
     defer,
     publish,
+    refused,
   }: {
     readonly pollRepository: (
       watched: Watched,
     ) => Effect.Effect<RepositoryCycle, RepositoryPollError | InterruptedRepositoryCycle, R>;
     readonly defer: (until: Option.Option<DateTime.Utc>) => Effect.Effect<void>;
     readonly publish: (changes: ReadonlyArray<ScopedChange>) => Effect.Effect<void>;
+    readonly refused: Effect.Effect<void>;
   },
 ) {
   yield* Effect.annotateCurrentSpan({
@@ -135,8 +144,25 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
         repository: repository.repository.name,
         errorTag: error._tag,
         message: repositoryFailureLogFields(error).message,
+        ...failureStatus(error),
       }),
     });
+  }
+  const refusal = outcomes
+    .flatMap((outcome) =>
+      outcome._tag === "Failed" ? [outcome.failure, ...outcome.failures] : outcome.failures,
+    )
+    .find(isAccessRefusal);
+  if (refusal !== undefined) {
+    yield* Effect.logDebug(
+      "GitHub refused a request of the poll cycle; requesting an access check",
+      {
+        repository: refusal.repository,
+        errorTag: refusal.errorTag,
+        status: refusal.status,
+      },
+    );
+    yield* refused;
   }
   const failureStreaksState = yield* Ref.get(failureStreaks);
   const reported = advance(
@@ -153,6 +179,31 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
     yield* Effect.logWithLevel(level)("Repository poll failure streak updated", fields);
   }
   const polls = yield* Ref.get(completedPolls);
+  const lastCycle = yield* Ref.get(latest);
+  const before = Option.flatMap(lastCycle, ({ tokenUnavailable }) => tokenUnavailable);
+  const tokenUnavailable = Option.map(
+    Arr.findLast(reported.failures, isTokenUnavailable),
+    ({ message }) =>
+      TokenUnavailability.make({
+        message,
+        since: Option.match(before, { onNone: () => completedAt, onSome: ({ since }) => since }),
+      }),
+  );
+  if (Option.isNone(before) && Option.isSome(tokenUnavailable)) {
+    yield* Effect.logWarning(
+      "Polls failed because the GitHub token can't be used; Needs attention shows one entry for them",
+      {
+        repositories: new Set(
+          reported.failures.filter(isTokenUnavailable).map(({ repository }) => repository),
+        ).size,
+        message: tokenUnavailable.value.message,
+      },
+    );
+  } else if (Option.isSome(before) && Option.isNone(tokenUnavailable)) {
+    yield* Effect.logInfo("No poll failed because of the GitHub token anymore", {
+      since: DateTime.formatIso(before.value.since),
+    });
+  }
   const cycle = PollCycle.make({
     repositoryPolls: watched.flatMap(({ repository }) =>
       Option.toArray(Option.fromNullishOr(polls.get(canonicalRepositoryName(repository.name)))),
@@ -164,6 +215,7 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
     failures: reported.failures,
     preflightFindings,
     nextPollAt: latestPollAt([...cycles.map(({ nextPollAt }) => nextPollAt), ...backoffs]),
+    tokenUnavailable,
   });
   const previous = yield* Ref.getAndSet(latest, Option.some(cycle));
   yield* publish(

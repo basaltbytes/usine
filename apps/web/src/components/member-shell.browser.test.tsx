@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
-import { ReadyOverview } from "@usine/orchestrator/operator";
+import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
@@ -23,9 +23,14 @@ it("opens access granted while the No project access page stays focused", async 
   let reads = 0;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
-    if (String(input) !== "/api/auth/session") return originalFetch(input, init);
+    if (new URL(String(input), location.href).pathname !== "/api/auth/session")
+      return originalFetch(input, init);
     reads += 1;
-    return Response.json({ permissions: granted ? administratorPermissions : [] });
+    return Response.json({
+      member: null,
+      csrf: "",
+      permissions: granted ? administratorPermissions : [],
+    });
   };
   const router = memoryRouter(() => (
     <MemberShell>
@@ -63,6 +68,64 @@ it("opens access granted while the No project access page stays focused", async 
   }
 });
 
+it("shows why a personal identity refuses the member, with sign-out and no tokens", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  const refusal = "This instance acts on GitHub as octocat, so only octocat can sign in.";
+  const requests: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input), location.href).pathname;
+    requests.push(`${init?.method ?? "GET"} ${path}`);
+    if (path === "/api/auth/session")
+      return Response.json({
+        member: { id: 2, login: "bob", addedAt: 0, addedBy: "octocat" },
+        csrf: "",
+        permissions: [],
+        refusal,
+      });
+    if (path === "/api/auth/sign-out")
+      return Response.json(
+        { error: "AuthenticationError", message: "Sign-out test response" },
+        { status: 503 },
+      );
+    return Response.json({ error: "AuthenticationError", message: refusal }, { status: 403 });
+  };
+  const router = createRouter({
+    routeTree,
+    context: { queryClient: client },
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await router.load();
+    flushSync(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>,
+      ),
+    );
+    await expect.element(page.getByText("Sign-in not allowed", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(refusal, { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Tokens", exact: true }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect.element(page.getByText("Sign-out test response", { exact: true })).toBeVisible();
+    expect(requests).toContain("POST /api/auth/sign-out");
+    expect(requests.some((request) => request.endsWith("/api/overview"))).toBe(false);
+  } finally {
+    flushSync(() => root.unmount());
+    client.clear();
+    host.remove();
+    globalThis.fetch = originalFetch;
+  }
+});
+
 for (const [permission, initial] of [
   ["none", "/"],
   ["none", "/tokens"],
@@ -91,21 +154,36 @@ for (const [permission, initial] of [
     }
     const requests: string[] = [];
     let tokens = [
-      { id: "device", name: "Laptop", createdAt: 0, lastUsedAt: 0, kind: "device", scopes: [] },
+      {
+        id: "device",
+        name: "Laptop",
+        createdAt: 0,
+        lastUsedAt: 0,
+        kind: "device",
+        scopes: [],
+        expiresAt: null,
+      },
     ];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
-      const path = String(input);
+      const path = new URL(String(input), location.href).pathname;
       requests.push(`${init?.method ?? "GET"} ${path}`);
-      if (path === "/api/auth/session") return Response.json({ permissions });
+      if (path === "/api/auth/session")
+        return Response.json({ member: null, csrf: "", permissions });
       if (path === "/api/tokens") return Response.json(tokens);
       if (path === "/api/tokens/device" && init?.method === "DELETE") {
         tokens = [];
         return Response.json({ ok: true });
       }
       if (path === "/api/auth/sign-out")
-        return Response.json({ message: "Sign-out test response" }, { status: 503 });
-      return Response.json({ message: "Access denied" }, { status: 403 });
+        return Response.json(
+          { error: "AuthenticationError", message: "Sign-out test response" },
+          { status: 503 },
+        );
+      return Response.json(
+        { error: "AuthenticationError", message: "Access denied" },
+        { status: 403 },
+      );
     };
     const router = createRouter({
       routeTree,

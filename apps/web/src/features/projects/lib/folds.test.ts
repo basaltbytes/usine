@@ -1,5 +1,5 @@
 import { ProjectId } from "@usine/core/project";
-import { BoardLaneId } from "@usine/orchestrator/operator";
+import { BoardLaneId } from "@usine/api/board";
 import { afterEach, assert, it, vi } from "vitest";
 import { laneFoldMemory } from "~/features/projects/lib/folds";
 

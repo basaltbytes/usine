@@ -32,11 +32,11 @@ export class AttemptRequest extends Schema.Class<
   machine: Schema.Option(MachineId),
   /**
    * The environment variables passed to the children: the Worker's allowlisted variables plus the
-   * Attempt's credential configuration (ADR 0011).
+   * Attempt's credential configuration.
    */
   environment: Schema.Record(Schema.String, Schema.String),
   /**
-   * Returns the credential kind that the Worker's Gateway injects (ADR 0027), or `None` if the
+   * Returns the credential kind that the Worker's Gateway injects, or `None` if the
    * Worker has no Gateway or the harness uses its own login.
    */
   gatewayCredential: Schema.declare(
@@ -63,7 +63,7 @@ export class AttemptReport extends Schema.Class<
 
 /**
  * Returns the attempt's completion. Fails with `AgentFailure` if `answeredOperator` is true and
- * both the harvested facts and `outputs` are empty (ADR 0018).
+ * both the harvested facts and `outputs` are empty.
  */
 export const harvestedResult = (
   report: AttemptReport,

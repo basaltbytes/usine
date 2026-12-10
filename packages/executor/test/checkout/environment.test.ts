@@ -26,7 +26,7 @@ describe("checkout lifecycle", () => {
               const allowed = new Set([
                 "PATH",
                 "HOME",
-                ...Object.keys(credentialEnvironment("")),
+                ...Object.keys(credentialEnvironment("", "x-access-token")),
                 ...Object.keys(commitIdentity(COMMIT_AUTHOR)),
               ]);
               for (const { command, args, inheritsEnvironment, environment } of stand.spawned) {

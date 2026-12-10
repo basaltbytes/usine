@@ -50,6 +50,7 @@ import {
   baseBranches,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
+import { appIdentityKind } from "./support/github-app.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const updatedAt = DateTime.makeUnsafe("2026-10-17T10:00:00Z");
@@ -193,6 +194,7 @@ const processLayer = (github: GitHubPolling["Service"], cursors: CursorStore["Se
     Layer.provide(idleCiMonitor),
     Layer.provide(
       Layer.mergeAll(
+        appIdentityKind,
         noCycleBudgets,
         Layer.succeed(CursorStore)(cursors),
         itemProjectionWriterLayer,

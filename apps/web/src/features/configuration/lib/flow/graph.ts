@@ -1,6 +1,6 @@
 import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { ConfigurationView } from "@usine/api/configuration";
 import { Option } from "effect";
 import type { FlowLane } from "./lanes";
 import type { LayoutLoop } from "./layout";

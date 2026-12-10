@@ -162,7 +162,7 @@ export interface WorkerWatches {
    * Adds the Attempt to its Worker's watch until the caller's scope closes. Every minute, the
    * watch runs `true` on the machine over a new SSH connection; when the machine stops or resumes
    * responding, it calls `report` for each Attempt and logs a line. Never stops or fails an
-   * Attempt for an unanswered probe (ADR 0013). Confirmed provider loss calls `lost`.
+   * Attempt for an unanswered probe. Confirmed provider loss calls `lost`.
    */
   readonly watch: (watch: WorkerWatch) => Effect.Effect<void, never, Scope.Scope>;
 }

@@ -3,7 +3,8 @@ import { runHistoryLoading, runHistoryFailed } from "~/features/projects/strings
 import { taskHistoryQuery } from "~/lib/tasks/queries";
 import { ArrowSquareOutIcon, DotsThreeIcon } from "@phosphor-icons/react";
 import type { RunId } from "@usine/core/run";
-import type { BoardLaneView, BoardTaskView, RunSummaryView } from "@usine/orchestrator/operator";
+import type { BoardLaneView, BoardTaskView } from "@usine/api/board";
+import type { RunSummaryView } from "@usine/api/run";
 import { Fragment, type ReactNode, useState } from "react";
 import { ItemMark, itemName } from "~/components/item/mark";
 import { StateMark } from "~/components/status-badge";

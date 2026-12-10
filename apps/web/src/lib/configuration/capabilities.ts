@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import type { HarnessPresentation } from "@usine/agents/harness";
+import type { HarnessPresentation } from "@usine/core/agent";
 import type { Harness } from "@usine/core/agent/brain";
 import { type BillingPool, declaredPool } from "@usine/core/agent/pool";
 import { Option } from "effect";

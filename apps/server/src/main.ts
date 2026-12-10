@@ -70,6 +70,11 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
         Effect.promise(() => import("./backup.ts")),
         ({ backup }) => backup(directory, output),
       ),
+    ReplaceGitHubAppCommand: () =>
+      Effect.flatMap(
+        Effect.promise(() => import("./replace-github-app.ts")),
+        ({ replaceGitHubApp }) => replaceGitHubApp(directory),
+      ),
     UpCommand: (command) =>
       command.detach
         ? Effect.flatMap(
@@ -115,8 +120,12 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
 
 const main = Effect.gen(function* () {
   const directory = InstanceDirectory.make(process.cwd());
-  const configProvider = yield* ConfigProvider.ConfigProvider;
-  const environment = yield* instanceEnvironment(directory, configProvider);
+  // The process environment, with its blank variables, which `instanceEnvironment` reads as unset
+  // except a blank `USINE_GITHUB_TOKEN`.
+  const environment = yield* instanceEnvironment(
+    directory,
+    ConfigProvider.fromEnv({ preserveEmptyStrings: true }),
+  );
   return yield* runCommand(directory).pipe(
     Effect.provideService(ConfigProvider.ConfigProvider, environment),
   );

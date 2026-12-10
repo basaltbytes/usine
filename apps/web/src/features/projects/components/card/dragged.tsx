@@ -1,5 +1,6 @@
 import type { ProjectId } from "@usine/core/project";
-import type { BoardLaneView, BoardTaskView, StalledItemView } from "@usine/orchestrator/operator";
+import type { BoardLaneView, BoardTaskView } from "@usine/api/board";
+import type { StalledItemView } from "@usine/api/desk";
 import { CardFace } from "~/features/projects/components/card/face";
 import { CardFrame } from "~/features/projects/components/card/frame";
 import { type LabelCatalog } from "~/lib/projects/card";

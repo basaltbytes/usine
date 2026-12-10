@@ -11,20 +11,7 @@ import { LoopName } from "@usine/core/loop";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Equal, Schema } from "effect";
-
-const RESTART_BLOCKS = ["workers", "tracing", "auth"] as const;
-
-/**
- * A `usine.yaml` block with changes that apply only when `usine up` starts, so a reload refuses
- * them.
- */
-export const RestartBlock = Schema.Literals(RESTART_BLOCKS);
-
-/**
- * A `usine.yaml` block with changes that apply only when `usine up` starts, so a reload refuses
- * them.
- */
-export type RestartBlock = typeof RestartBlock.Type;
+import { RestartBlock } from "@usine/api/configuration";
 
 /** A change to `usine.yaml` that only a restart of `usine up` applies. */
 export interface RestartChange {
@@ -159,7 +146,8 @@ export const agentsWithNewBrains = (
 
 /**
  * Returns the changes in `loaded` that only a restart applies: a changed `tracing` or `auth`
- * block, and a changed `workers` block while no Worker runs Attempts, as in setup mode.
+ * block, a changed `workers` block while no Worker runs Attempts, as in setup mode, and a changed
+ * `github` block while Workers run. Before Workers start, nothing has read the GitHub identity yet.
  */
 export const restartChanges = (
   running: LoadedInstance,
@@ -172,6 +160,9 @@ export const restartChanges = (
   ...(Equal.equals(running.config.auth, loaded.config.auth)
     ? []
     : [{ block: "auth", field: "auth", reason: "the auth block changed" } as const]),
+  ...(!workersRun || Equal.equals(running.config.github, loaded.config.github)
+    ? []
+    : [{ block: "github", field: "github", reason: "the github block changed" } as const]),
   ...(workersRun || Equal.equals(running.config.workers, loaded.config.workers)
     ? []
     : [

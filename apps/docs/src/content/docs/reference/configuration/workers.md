@@ -3,7 +3,7 @@ title: Workers
 description: Worker connections, containers, gateways, provisioners, and Cloudflare settings.
 ---
 
-Manage workers in **Instance > Workers**, or edit one with `usine config edit worker <name>`. Every worker in an instance must share the same executor `kind`. Omitting `workers` creates one local worker named `local` with one slot.
+Manage workers in **Instance > Workers**, or edit one with `usine config edit worker <name>`. Every worker in an instance must share the same executor `kind`. Omitting `workers` creates one local worker named `local` with one slot. With a [personal identity](/reference/configuration/settings/#github-identity), every worker must be `local`, because attempts get your own GitHub token.
 
 `exe.dev` workers are unsupported; saving one or starting runtime mode with one fails until you remove it or switch its `kind` (use `usine config edit worker <name>` or `usine config import`).
 
@@ -24,7 +24,7 @@ max_concurrent_attempts: 2
 
 A paused worker retains its slots and preflight results, accepting only reattaching attempts while new runs route to the next unpaused worker in `workers` order (applied live without restart or preflight; see [Pause a worker](/guides/pause-a-worker/)).
 
-Local children run under the orchestrator's Unix user with checkouts under `.usine/workers/<name>/` and share that user's pnpm store; Pi children require a local worker. Each worker maintains a cached repository clone (attempts share remote-tracking refs in that clone without moving an attempt's base commit). Preflight requires at least 1.5 GiB of memory per slot and warns below 3 GiB.
+Local children run under the orchestrator's Unix user with checkouts under `.usine/workers/<name>/` and share that user's pnpm store; Pi children require a local worker. Each attempt's GitHub credential is in its own folder under `.usine/credentials/` that only that user can read; the folder is removed when the attempt ends, and `usine up` removes the folders that a crash left. Each worker maintains a cached repository clone (attempts share remote-tracking refs in that clone without moving an attempt's base commit). Preflight requires at least 1.5 GiB of memory per slot and warns below 3 GiB.
 
 ## SSH connection
 

@@ -42,14 +42,11 @@ import {
   ConfigurationEditor,
   Operator,
 } from "@usine/orchestrator/operator";
-import {
-  decodeWriteRequest,
-  needsMoreThanRead,
-  OperatorApi,
-} from "@usine/orchestrator/operator/http";
+import { decodeWriteRequest, needsMoreThanRead } from "@usine/orchestrator/operator/http";
+import { OperatorApi } from "@usine/api/operator";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
-import { AuthApi } from "../../src/auth/api.ts";
+import { AuthApi } from "@usine/api/auth";
 import { Authentication } from "../../src/auth/authentication.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { OperationId } from "../../src/auth/model.ts";
@@ -58,8 +55,8 @@ import { catalogPools } from "../../../../packages/orchestrator/test/support/poo
 import { routedOperatorCall } from "../../src/mcp/http.ts";
 import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
 import { operatorOpenApi } from "../../src/openapi.ts";
-import { ProviderApi } from "../../src/providers/api.ts";
-import { SetupApi } from "../../src/setup/api.ts";
+import { ProviderApi } from "@usine/api/providers";
+import { SetupApi } from "@usine/api/setup";
 import { actingCallsLayer } from "../../src/supervisor/acting.ts";
 import { gatedTools } from "../../src/supervisor/toolkit.ts";
 import { turnToolkit } from "../../src/supervisor/turns.ts";

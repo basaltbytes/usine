@@ -1,8 +1,6 @@
 # usine
 
-usine runs loops against many repositories from one headless orchestrator. A loop defines a trigger and the agent run it starts, with any coding-agent harness. Configuration is stored in the instance database; files are an import and export format. `CONTEXT.md` is the glossary. The ADRs in `docs/adr/` record why decisions were taken.
-
-Before you name a concept, read the glossary in `CONTEXT.md`.
+usine runs loops against many repositories from one headless orchestrator. A loop defines a trigger and the agent run it starts, with any coding-agent harness. Configuration is stored in the instance database; files are an import and export format.
 
 ## Direction
 
@@ -19,8 +17,6 @@ usine must work with whichever model provider and login the operator has, on mac
 - **Storage behind ports.** SQLite and Postgres adapters, with a contract suite per port.
 - **Configuration in the database.** Files are an import and export format.
 
-`docs/adr/` records the reasons. ADRs never block a change.
-
 ## Layout
 
 - The `usine` CLI and the HTTP server are in `apps/server`. The web UI is in `apps/web`, and the docs site is in `apps/docs`.
@@ -36,17 +32,13 @@ usine must work with whichever model provider and login the operator has, on mac
 
 Issues are in GitHub Issues on `basaltbytes/usine`; use the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
-### Domain docs
-
-The repo has one context: `CONTEXT.md` and `docs/adr/` at the root. See `docs/agents/domain.md`.
-
-`CONTEXT.md` defines each term in one or two sentences. Put behavior rules in code and tests, not in the glossary. ADRs record why a decision was taken; they never block a change. When your change contradicts an ADR, make the change and rewrite the ADR in the same pull request so that it states the current decision and its reasons in at most 400 words. Don't append an amendment; git keeps the history. When the decision no longer exists, delete the ADR. Most changes need no ADR: put the reason in the pull request body. Write a new ADR only for a decision that is hard to reverse, surprising without context, and the result of a real trade-off.
+### Architecture docs
 
 `docs/architecture/index.mdx` maps what is built: packages, processes, storage, workers, and gaps. Each page states the commit it describes.
 
 ### Writing
 
-Write all prose in the [Google developer documentation style](https://developers.google.com/style): code comments, docs, the glossary, ADRs, changesets, and PR text. For doc comments, follow [API reference code comments](https://developers.google.com/style/api-reference-comments).
+Write all prose in the [Google developer documentation style](https://developers.google.com/style): code comments, docs, changesets, and PR text. For doc comments, follow [API reference code comments](https://developers.google.com/style/api-reference-comments).
 
 A pull request that changes behavior visible to users (CLI, configuration, web UI, operator API, or workers) updates the matching guide or reference page under `apps/docs/src/content/docs/` in the same pull request. Describe the resulting behavior in the present tense.
 
@@ -63,10 +55,10 @@ Rules:
 - Keep package modules platform-free, put Node adapters behind their own subpath exports, and keep platform services in layer requirements. See `@usine/engine/local-sqlite`.
 - If files share a name prefix, put them in a folder named after the prefix and drop it from the file names (`store/{store,codec,queries}.ts`).
 - Keep identities with their domain records and operations (`RunId` with `Run`). Split models by responsibility.
-- Name public subpaths by capability (`@usine/github/polling`). Export same-package symbols explicitly and keep implementation details private. See [ADR 0012](docs/adr/0012-published-blocks-monorepo-layout.md).
+- Name public subpaths by capability (`@usine/github/polling`). Export same-package symbols explicitly and keep implementation details private.
 - Import definitions from their owning package. Use named imports, except for tagged-union namespaces (`RunState.Failed`).
 - Give a core branded schema, its brand, and its exported type the same name (`RepositoryName`).
-- Comment only what the name and signature don't say, such as a unit, an error case, or a side effect. Put design rationale in the commit, the PR body, or an ADR.
+- Comment only what the name and signature don't say, such as a unit, an error case, or a side effect. Put design rationale in the commit or the PR body.
 - Build the web UI from the shadcn registry on Tailwind tokens. Before you change `apps/web`, read "How to add UI" in `apps/web/README.md` and load the `react-app-structure` skill for file placement. The components in `apps/web/src/components/ui/` are our code. Some come from shadcn, but they are meant to be tweaked, changed, and improved (that's the shadcn philosophy) and are never updated from the registry, so the usual code quality, constraints, and conventions apply to them.
 - Use snake_case keys in exported and imported YAML (`usine.yaml`, loop and agent frontmatter) and camelCase in domain fields. Rename keys once, at the parse boundary, with `Schema.encodeKeys`; see `Settings` in `packages/config/src/factory.ts`.
 

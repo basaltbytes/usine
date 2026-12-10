@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { ProjectScope } from "@usine/core/access";
 import type { StandingGrantId } from "@usine/core/permission-request";
-import type { StandingGrantsView } from "@usine/orchestrator/operator/http";
+import type { StandingGrantsView } from "@usine/api/conversation";
 import { EmptyList } from "~/components/empty-list";
 import { ErrorAlert } from "~/components/error-alert";
 import { StateMark } from "~/components/status-badge";
