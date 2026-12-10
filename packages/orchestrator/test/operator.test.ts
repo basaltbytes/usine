@@ -186,7 +186,6 @@ import {
   LabelChangeFailureView,
   type NeedView,
   OutcomePickView,
-  PoolLimitNeed,
 } from "@usine/api/needs";
 import {
   type AccessProblem,
@@ -196,7 +195,10 @@ import {
   AppOwnedByOtherAccount,
 } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
-import { accessProblemView } from "../src/operator/github-access/projection.ts";
+import {
+  accessProblemEntry,
+  accessProblemView,
+} from "../src/operator/github-access/projection.ts";
 import {
   accessReport,
   fixedGitHubAccess,
@@ -1154,9 +1156,10 @@ describe("Operator", () => {
           }
           yield* operator.undoDismissNeed(attentionKey(need));
           const nextAttentionNeeds = yield* needs;
-          assert.deepStrictEqual(nextAttentionNeeds, [
-            PoolLimitNeed.make({ ...need, usedPercent: 89 }),
-          ]);
+          assert.deepStrictEqual(
+            nextAttentionNeeds.map(({ id, usedPercent, notice }) => [id, usedPercent, notice.title]),
+            [[need.id, 89, "ChatGPT plan: rate window at 89%"]],
+          );
 
           yield* operator.dismissNeed(attentionKey(need));
           append(90);
@@ -2286,9 +2289,10 @@ describe("Operator", () => {
             assert.deepStrictEqual(outcome.failure, failureNeed.failure);
             assert.include(failureNeed.failure.message, "single-repository installation token");
             if (dismissedFailure !== undefined)
-              assert.deepStrictEqual(partitionNeeds([failureNeed], [dismissedFailure]).needsYou, [
-                failureNeed,
-              ]);
+              assert.deepStrictEqual(
+                partitionNeeds([failureNeed], [dismissedFailure], overview.projects).needsYou,
+                [failureNeed],
+              );
 
             yield* operator.dismissNeed(attentionKey(failureNeed));
             dismissedFailure = attentionKey(failureNeed);
@@ -4936,7 +4940,7 @@ describe("GitHub access in Needs attention", () => {
           checked,
           GitHubAccessView.make({
             checkedAt: "1970-01-01T00:00:00.000Z",
-            problems: [accessProblemView(incident)],
+            problems: [accessProblemEntry(incident)],
           }),
         );
         // A check of this monitor dies, so the read doesn't check.
@@ -4968,7 +4972,7 @@ describe("GitHub access in Needs attention", () => {
         checked,
         GitHubAccessView.make({
           checkedAt: "1970-01-01T00:00:00.000Z",
-          problems: [accessProblemView(incident)],
+          problems: [accessProblemEntry(incident)],
         }),
       );
       const refused = yield* Effect.flatMap(
