@@ -301,9 +301,6 @@ importers:
       '@usine/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@usine/gateway':
-        specifier: workspace:*
-        version: link:../../packages/gateway
       '@usine/github':
         specifier: workspace:*
         version: link:../../packages/github
@@ -404,9 +401,6 @@ importers:
       '@usine/agents':
         specifier: workspace:*
         version: link:../../packages/agents
-      '@usine/engine':
-        specifier: workspace:*
-        version: link:../../packages/engine
       '@usine/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig

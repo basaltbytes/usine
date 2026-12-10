@@ -143,6 +143,76 @@
       }
     },
     {
+      "files": ["apps/web/src/**", "apps/desktop/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@usine/*",
+                  "@usine/*/**",
+                  "!@usine/core",
+                  "!@usine/core/**",
+                  "!@usine/api",
+                  "!@usine/api/**"
+                ],
+                "message": "A client imports only @usine/api and @usine/core. Read the value from the API, or move a shared schema into @usine/core."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/web/src/components/command-palette/palette.browser.test.tsx",
+        "apps/web/src/components/needs-you/dismiss.tsx",
+        "apps/web/src/components/needs-you/worker-quota-ask.browser.test.tsx",
+        "apps/web/src/components/references/reference.browser.test.tsx",
+        "apps/web/src/features/configuration/components/editor/browser-fixture.ts",
+        "apps/web/src/features/configuration/components/editor/entity.browser.test.tsx",
+        "apps/web/src/features/configuration/components/editor/history/browser-fixture.ts",
+        "apps/web/src/features/configuration/components/forms/binding/browser-fixture.ts",
+        "apps/web/src/features/configuration/components/forms/loop/completion.ts",
+        "apps/web/src/features/configuration/components/forms/worker.tsx",
+        "apps/web/src/features/configuration/components/loops/list.test.tsx",
+        "apps/web/src/features/configuration/lib/entities.ts",
+        "apps/web/src/features/configuration/lib/flow/model.ts",
+        "apps/web/src/features/configuration/lib/forms.ts",
+        "apps/web/src/features/configuration/lib/providers.test.ts",
+        "apps/web/src/features/configuration/lib/providers.ts",
+        "apps/web/src/features/configuration/queries.ts",
+        "apps/web/src/features/overview/components/dismissed-needs.browser.test.tsx",
+        "apps/web/src/features/projects/board.page.browser.test.tsx",
+        "apps/web/src/features/projects/components/card/card.browser.test.tsx",
+        "apps/web/src/features/projects/components/card/card.test.tsx",
+        "apps/web/src/features/projects/components/card/face.tsx",
+        "apps/web/src/features/projects/components/flow.tsx",
+        "apps/web/src/features/projects/multi-repository.browser.test.tsx",
+        "apps/web/src/features/setup/utils/organization.ts",
+        "apps/web/src/features/tasks/components/list/status.test.tsx",
+        "apps/web/src/features/tasks/components/list/status.tsx",
+        "apps/web/src/features/tasks/list.page.browser.test.tsx",
+        "apps/web/src/hooks/projects/moves.browser.test.tsx",
+        "apps/web/src/lib/configuration/fixture.ts",
+        "apps/web/src/lib/conversations/request-fixture.ts",
+        "apps/web/src/lib/github-access.ts",
+        "apps/web/src/lib/needs-you/strings.test.ts",
+        "apps/web/src/lib/projects/failure.ts",
+        "apps/web/src/lib/projects/fixture.ts",
+        "apps/web/src/lib/references/resolve.ts",
+        "apps/web/src/lib/runs/item.test.tsx",
+        "apps/web/src/lib/tasks/fixture.ts",
+        "apps/web/src/lib/tasks/model.test.ts",
+        "apps/web/src/lib/tasks/model.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
       "files": ["packages/durable/**"],
       "rules": {
         "no-restricted-imports": [
