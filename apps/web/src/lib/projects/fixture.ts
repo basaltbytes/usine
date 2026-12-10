@@ -1,7 +1,6 @@
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
-import { catalog } from "@usine/agents/harness";
-import { BillingPool, declaredPool } from "@usine/core/agent/pool";
+import { BillingPool } from "@usine/core/agent/pool";
 import {
   isSettledItemState,
   LabelLaneSource,
@@ -146,28 +145,34 @@ const run = (
     }),
   });
 
+/** The labels of the billing pools that the fixture's runs use, as the harness catalog gives them. */
+const poolLabels: Readonly<Record<string, string>> = {
+  apiKeys: "API keys",
+  chatgptPlan: "ChatGPT plan",
+  claudePlan: "Claude plan",
+};
+
 /** Returns one billing pool's tokens, priced dollars, and whether some usage has no price. */
 const pool = (
   name: string,
   tokens: number,
   usd: number | null = null,
   unpriced = false,
-): TaskPoolUsageView => {
-  const declared = declaredPool(catalog.pools, BillingPool.make(name));
-  return TaskPoolUsageView.make({
-    pool: declared.id,
-    label: declared.label,
+): TaskPoolUsageView =>
+  TaskPoolUsageView.make({
+    pool: BillingPool.make(name),
+    label: poolLabels[name] ?? name,
     tokens: TokenCount.make(tokens),
     cost:
       usd === null
         ? null
         : UsageCostView.make({
             usd: UsdAmount.make(usd),
-            estimate: declared.billing !== "metered",
+            // Only the metered API keys have an exact price; a plan's share is an estimate.
+            estimate: name !== "apiKeys",
           }),
     unpriced,
   });
-};
 
 /** Returns a Task's usage as the server computes it: its Runs' Attempt time and billing pools. */
 export const taskUsageOf = (

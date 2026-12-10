@@ -180,9 +180,7 @@
         "apps/web/src/features/configuration/lib/providers.test.ts",
         "apps/web/src/features/configuration/lib/providers.ts",
         "apps/web/src/features/configuration/queries.ts",
-        "apps/web/src/lib/configuration/fixture.ts",
-        "apps/web/src/lib/conversations/request-fixture.ts",
-        "apps/web/src/lib/projects/fixture.ts"
+        "apps/web/src/lib/configuration/fixture.ts"
       ],
       "rules": {
         "no-restricted-imports": "off"
