@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
@@ -89,7 +90,7 @@ import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { CiMonitor } from "../src/ci.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { noApprovalNotes } from "../src/approval.ts";
 import {
   CI_INSTRUCTIONS,
@@ -748,6 +749,7 @@ it.live("reports CI observation failures after a repository is removed from conf
       }).pipe(
         Effect.provide(
           PollingTriggers.layer.pipe(
+            Layer.provide(gitHubHostOverStore),
             Layer.provide(intakeLayer),
             Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
           ),
@@ -2913,6 +2915,7 @@ type CiScenario = Effect.Success<ReturnType<typeof scenario>>;
 
 const withPolling = (setup: CiScenario) =>
   PollingTriggers.layer.pipe(
+    Layer.provide(gitHubHostOverStore),
     Layer.provide(intakeLayer),
     Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
   );
@@ -3210,6 +3213,7 @@ it.live.each([
         }).pipe(
           Effect.provide(
             PollingTriggers.layer.pipe(
+              Layer.provide(gitHubHostOverStore),
               Layer.provide(intakeLayer),
               Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
             ),
@@ -3578,6 +3582,7 @@ it.live("polling revokes an approval-waiting CI fix after green checks", () =>
       }).pipe(
         Effect.provide(
           PollingTriggers.layer.pipe(
+            Layer.provide(gitHubHostOverStore),
             Layer.provide(intakeLayer),
             Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
           ),

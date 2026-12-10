@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { catalog } from "@usine/agents/harness";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -39,7 +40,7 @@ import {
 import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { projectBoard } from "../src/board/projection.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import {
   alwaysHoldsLayer,
   inertLabelReconcilerLayer,
@@ -148,6 +149,7 @@ const processLayer = (directory: InstanceDirectory, github: GitHubPolling["Servi
   return Layer.merge(
     dependencies,
     PollingTriggers.layer.pipe(
+      Layer.provide(gitHubHostOverStore),
       Layer.provide(intakeLayer),
       Layer.provide(idleCiMonitor),
       Layer.provide(dependencies),

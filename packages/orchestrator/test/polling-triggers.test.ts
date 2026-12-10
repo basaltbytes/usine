@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
@@ -87,7 +88,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { type PollCycle, PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { type PollCycle } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { SourceFailures } from "../src/plugins/source-failures.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import {
@@ -254,6 +256,7 @@ const runtimeLayer = (
   return Layer.merge(
     dependencies,
     PollingTriggers.layer.pipe(
+      Layer.provide(gitHubHostOverStore),
       Layer.provide(intakeLayer),
       Layer.provide(idleCiMonitor),
       Layer.provide(dependencies),
@@ -383,7 +386,7 @@ describe("PollingTriggers", () => {
 
         assert.deepStrictEqual((yield* fetchedDuring(polling.poll(instance))).fetched, []);
         const cursors = yield* CursorStore;
-        const key = CursorKey.make(`github-poll:${watchedRepository}`);
+        const key = CursorKey.make(`plugin:github:poll:${watchedRepository}`);
         const stored = yield* cursors.read(key, Schema.Record(Schema.String, Schema.Json));
         assert(Option.isSome(stored));
         const entries = yield* Schema.decodeUnknownEffect(
@@ -1314,7 +1317,7 @@ describe("PollingTriggers", () => {
         const firstLabels = Context.get(firstContext, RepositoryLabelProjectionReader);
 
         yield* firstCursors.write(
-          CursorKey.make(`github-poll:${watchedRepository}`),
+          CursorKey.make(`plugin:github:poll:${watchedRepository}`),
           Schema.Struct({ obsolete: Schema.Boolean }),
           { obsolete: true },
         );
@@ -1525,6 +1528,7 @@ describe("PollingTriggers", () => {
       });
       const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const layer = PollingTriggers.layer.pipe(
+        Layer.provide(gitHubHostOverStore),
         Layer.provide(intakeLayer),
         Layer.provide(idleCiMonitor),
         Layer.provide(
@@ -1681,6 +1685,7 @@ describe("PollingTriggers", () => {
       });
       const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const layer = PollingTriggers.layer.pipe(
+        Layer.provide(gitHubHostOverStore),
         Layer.provide(intakeLayer),
         Layer.provide(idleCiMonitor),
         Layer.provide(
@@ -1711,7 +1716,7 @@ describe("PollingTriggers", () => {
       const savedCursor = () =>
         Effect.gen(function* () {
           return (yield* Schema.decodeUnknownEffect(Schema.Struct({ cursor: PollCursor }))(
-            cursors.stored.get(`github-poll:${watchedRepository}`),
+            cursors.stored.get(`plugin:github:poll:${watchedRepository}`),
           )).cursor;
         });
 
@@ -1847,6 +1852,7 @@ describe("PollingTriggers", () => {
           ),
       };
       const layer = PollingTriggers.layer.pipe(
+        Layer.provide(gitHubHostOverStore),
         Layer.provideMerge(intakeLayer),
         Layer.provide(idleCiMonitor),
         Layer.provide(

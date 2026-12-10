@@ -62,13 +62,14 @@ import { settledItemState } from "../../board/items.ts";
 import { projectBoard } from "../../board/projection.ts";
 import type { LabelPreflightFinding } from "../../label-reconciler.ts";
 import { LoopMatches } from "../../loop-matches.ts";
-import {
-  PollingTriggers,
-  RepositoryPollFailure,
-} from "../../plugins/bundled/github/polling-triggers.ts";
+import { RepositoryPollFailure } from "../../plugins/bundled/github/polling-triggers.ts";
+import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
+import { gitHubPluginName } from "../../plugins/bundled/github/source.ts";
+import { schedulePluginName } from "../../plugins/bundled/schedule/source.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source-failures.ts";
 import type { TokenUnavailability } from "../../plugins/bundled/github/polling/cycle.ts";
-import { ScheduleTriggers, type ScheduleFailure } from "../../plugins/bundled/schedule/triggers.ts";
+import { ScheduleReports } from "../../plugins/bundled/schedule/reports.ts";
+import type { ScheduleFailure } from "../../plugins/bundled/schedule/triggers.ts";
 import {
   ApprovalNeed,
   ConfigFileNeed,
@@ -180,6 +181,14 @@ const decodeErrorTag = Schema.decodeUnknownOption(
 );
 
 /**
+ * Whether the overview shows `failure` from the cycle that reported it: the GitHub poll and the
+ * schedule ticks report their own failures, which the overview still reads from their last cycle.
+ */
+const shownFromCycle = ({ plugin, failure }: PluginSourceFailure): boolean =>
+  (plugin === gitHubPluginName || plugin === schedulePluginName) &&
+  failure.code.startsWith(`${plugin}.`);
+
+/**
  * Returns the Needs you entries of the sources' failures that name a repository, one per failure,
  * shown as poll failures until a need of their own replaces them. An entry's ID is
  * `source-failure:<plugin>:<key>`, and its error tag is the one in the failure's data, or its code.
@@ -187,24 +196,26 @@ const decodeErrorTag = Schema.decodeUnknownOption(
 export const sourceFailureNeeds = (
   failures: ReadonlyArray<PluginSourceFailure>,
 ): ReadonlyArray<PollFailureNeed> =>
-  failures.flatMap(({ plugin, failure }) =>
-    Option.match(failure.repository, {
-      onNone: () => [],
-      onSome: (repository) => [
-        PollFailureNeed.make({
-          id: `source-failure:${plugin}:${failure.key}`,
-          failure: RepositoryPollFailure.make({
-            repository,
-            errorTag: Option.match(decodeErrorTag(failure.data), {
-              onNone: () => failure.code,
-              onSome: ({ errorTag }) => errorTag,
+  failures
+    .filter((reported) => !shownFromCycle(reported))
+    .flatMap(({ plugin, failure }) =>
+      Option.match(failure.repository, {
+        onNone: () => [],
+        onSome: (repository) => [
+          PollFailureNeed.make({
+            id: `source-failure:${plugin}:${failure.key}`,
+            failure: RepositoryPollFailure.make({
+              repository,
+              errorTag: Option.match(decodeErrorTag(failure.data), {
+                onNone: () => failure.code,
+                onSome: ({ errorTag }) => errorTag,
+              }),
+              message: failure.message,
             }),
-            message: failure.message,
           }),
-        }),
-      ],
-    }),
-  );
+        ],
+      }),
+    );
 
 const makeOverviewReader = Effect.gen(function* () {
   const acknowledgements = yield* AttentionAcknowledgements;
@@ -214,8 +225,8 @@ const makeOverviewReader = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
-  const polling = yield* PollingTriggers;
-  const schedules = yield* ScheduleTriggers;
+  const polling = yield* GitHubPollReports;
+  const schedules = yield* ScheduleReports;
   // Without sources, as in setup mode, no source has failures.
   const sourceFailures = yield* Effect.serviceOption(SourceFailures);
   const readSourceFailures = Option.match(sourceFailures, {

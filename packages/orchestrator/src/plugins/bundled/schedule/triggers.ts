@@ -1,5 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus } from "@usine/core/changes";
+import { PluginFailures } from "@usine/plugin/host";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
@@ -36,8 +37,10 @@ import {
 } from "../../../trigger-submission.ts";
 import type { Observation } from "@usine/plugin/source";
 import { type IntakeError, type SourceIntake, TriggerIntakes } from "../../intake/intake.ts";
-import { scheduleHandlers, schedulePlugin, scheduleSourceStreams } from "./source.ts";
+import { scheduleHandlers, schedulePluginName, scheduleSourceStreams } from "./source.ts";
 import { ScheduleSettings, scheduleStreams } from "./streams.ts";
+import { scheduleCycleReports } from "./failures.ts";
+import { ScheduleReports } from "./reports.ts";
 
 /** The maximum concurrent submissions, kept small to avoid piling up SQLite write transactions. */
 const FANOUT_CONCURRENCY = 4;
@@ -283,7 +286,10 @@ export class ScheduleTriggers extends Context.Service<
       const bus = yield* ChangeBus;
       const intakes = yield* TriggerIntakes;
       const loops = yield* LoopControl;
-      const latestCycle = yield* Ref.make(Option.none<ScheduleCycle>());
+      const failures = yield* PluginFailures;
+      const reports = yield* ScheduleReports;
+      // Starts from the reports' cycle, so that a restarted source compares with the last failures.
+      const latestCycle = yield* Effect.flatMap(reports.latest, Ref.make);
       // Remembers fired Ticks to skip repeat work. After a restart or reload, the empty map fires
       // the latest missed Tick; the dedup ledger guarantees correctness.
       const lastFired = yield* Ref.make({
@@ -350,11 +356,11 @@ export class ScheduleTriggers extends Context.Service<
         const schedules = (yield* watchedSchedules(instance)).filter(
           ({ loop }) => !paused.has(loop.name),
         );
-        const subscriptions = yield* intakes.reconcile(schedulePlugin, scheduleSourceStreams, {
+        const subscriptions = yield* intakes.reconcile(schedulePluginName, scheduleSourceStreams, {
           instance,
           paused,
         });
-        const intake = intakes.make(schedulePlugin, scheduleHandlers, subscriptions);
+        const intake = intakes.make(schedulePluginName, scheduleHandlers, subscriptions);
         const fired = yield* Ref.modify(lastFired, (memory) => {
           const current = Option.contains(memory.instance, instance)
             ? memory
@@ -528,7 +534,15 @@ export class ScheduleTriggers extends Context.Service<
           failures: [...agentFailures, ...cronFailures, ...tickFailures],
           nextTickAt: earliest(nexts),
         });
+        yield* failures.replace(scheduleCycleReports(cycle)).pipe(
+          Effect.catch((error) =>
+            Effect.logError("Could not report the schedule cycle's failures", {
+              message: error.message,
+            }),
+          ),
+        );
         const previous = yield* Ref.getAndSet(latestCycle, Option.some(cycle));
+        yield* reports.completed(cycle);
         const failuresChanged =
           Option.isNone(previous) || jsonKey(previous.value.failures) !== jsonKey(cycle.failures);
         if (failuresChanged) {

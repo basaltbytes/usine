@@ -1,3 +1,4 @@
+import { gitHubCursorsOverStore } from "./support/polling.ts";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
@@ -32,7 +33,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { WebhookDeliveries } from "../src/plugins/bundled/github/polling/deliveries.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import {
   GitHubPolling,
@@ -118,7 +119,7 @@ describe("Webhook delivery polling", () => {
               hints.push(name);
             }),
         });
-        const key = CursorKey.make(`github-deliveries:${installation.id}`);
+        const key = CursorKey.make(`plugin:github:deliveries:${installation.id}`);
         if (initialCursor === "legacy number") {
           yield* Effect.gen(function* () {
             yield* (yield* CursorStore).write(key, Schema.Int, 9);
@@ -135,6 +136,7 @@ describe("Webhook delivery polling", () => {
         }).pipe(
           Effect.provide(
             WebhookDeliveries.layer.pipe(
+              Layer.provide(gitHubCursorsOverStore),
               Layer.provide(sourceStateLayer),
               Layer.provideMerge(app),
               Layer.provideMerge(polling),
@@ -173,6 +175,7 @@ describe("Webhook delivery polling", () => {
       };
       const polling = pollingTestLayer(github, [], undefined, undefined, cursors.store);
       const source = WebhookDeliveries.layer.pipe(
+        Layer.provide(gitHubCursorsOverStore),
         Layer.provide(sourceStateLayer),
         Layer.provideMerge(polling),
         Layer.provide(
@@ -238,6 +241,7 @@ describe("Webhook delivery polling", () => {
     }).pipe(
       Effect.provide(
         WebhookDeliveries.layer.pipe(
+          Layer.provide(gitHubCursorsOverStore),
           Layer.provide(sourceStateLayer),
           Layer.provideMerge(app),
           Layer.provideMerge(Layer.mock(PollingTriggers)({})),
@@ -289,7 +293,7 @@ it.effect(
         yield* TestClock.adjust("1 millis");
         assert.strictEqual(requests, 2);
         const snapshot = yield* cursors.store.read(
-          CursorKey.make(`github-deliveries:${installation.id}`),
+          CursorKey.make(`plugin:github:deliveries:${installation.id}`),
           WebhookDeliveryId,
         );
         assert.deepStrictEqual(snapshot, Option.some(WebhookDeliveryId.make("42")));
@@ -297,6 +301,7 @@ it.effect(
       }).pipe(
         Effect.provide(
           WebhookDeliveries.layer.pipe(
+            Layer.provide(gitHubCursorsOverStore),
             Layer.provide(sourceStateLayer),
             Layer.provideMerge(app),
             Layer.provideMerge(

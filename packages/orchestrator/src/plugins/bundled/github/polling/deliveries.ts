@@ -1,17 +1,18 @@
 import type { LoadedInstance } from "@usine/config/instance";
-import { CursorKey, CursorStore } from "@usine/engine/cursor";
+import { CursorKey } from "@usine/core/cursor";
+import { PluginCursors } from "@usine/plugin/host";
 import { GitHubApp, WebhookDeliveryId } from "@usine/github/github-app";
 import { Clock, Context, DateTime, Duration, Effect, Equal, Layer, Option, Stream } from "effect";
 import type { WatchedInstance } from "../../../../reloads.ts";
 import { PollingTriggers } from "./polling.ts";
-import { gitHubPlugin } from "../source.ts";
+import { gitHubPluginName } from "../source.ts";
 import { SourceStatus } from "../../../source-status.ts";
 
 const INTERVAL_MS = 10_000;
 
 const make = Effect.gen(function* () {
   const app = yield* Effect.serviceOption(GitHubApp);
-  const cursors = yield* CursorStore;
+  const cursors = yield* PluginCursors;
   const polling = yield* PollingTriggers;
   const status = yield* SourceStatus;
 
@@ -22,7 +23,8 @@ const make = Effect.gen(function* () {
     }
     const installation = yield* app.value.installation;
     yield* Effect.annotateCurrentSpan({ installationId: installation.id });
-    const key = CursorKey.make(`github-deliveries:${installation.id}`);
+    // `plugin:github:deliveries:<installation>` in the cursor store.
+    const key = CursorKey.make(`deliveries:${installation.id}`);
     const after = yield* cursors.read(key, WebhookDeliveryId);
     const deliveries = yield* app.value.deliveries(after);
     if (deliveries.length === 0) {
@@ -51,7 +53,7 @@ const make = Effect.gen(function* () {
       ),
     );
     for (const repository of repositories) {
-      yield* status.signal(gitHubPlugin, repository);
+      yield* status.signal(gitHubPluginName, repository);
       yield* polling.hint(repository);
     }
     let newest = after;

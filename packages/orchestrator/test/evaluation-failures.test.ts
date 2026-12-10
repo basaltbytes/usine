@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -35,7 +36,7 @@ import {
 } from "@usine/github/polling";
 import { GitHubApiError } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Logger, Option, Schema } from "effect";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { sourceFailureNeeds } from "../src/operator/overview/overview.ts";
 import { SourceFailures } from "../src/plugins/source-failures.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
@@ -196,6 +197,7 @@ const claimingRuns = Layer.succeed(RunEngine)({
 /** A new PollingTriggers, as one `usine up` process builds it, over a shared cursor store. */
 const processLayer = (github: GitHubPolling["Service"], cursors: CursorStore["Service"]) =>
   PollingTriggers.layer.pipe(
+    Layer.provide(gitHubHostOverStore),
     Layer.provideMerge(intakeLayer),
     Layer.provide(idleCiMonitor),
     Layer.provide(
@@ -244,14 +246,18 @@ const storedUnfetchedItems = (cursors: ReturnType<typeof memoryCursorStore>) =>
   Effect.gen(function* () {
     return (yield* Schema.decodeUnknownEffect(
       Schema.Struct({ unfetchedItems: Schema.Array(Schema.Struct({ number: Schema.Finite })) }),
-    )(cursors.stored.get(`github-poll:${repository}`))).unfetchedItems.map(({ number }) => number);
+    )(cursors.stored.get(`plugin:github:poll:${repository}`))).unfetchedItems.map(
+      ({ number }) => number,
+    );
   });
 
 const storedFailingItems = (cursors: ReturnType<typeof memoryCursorStore>) =>
   Effect.gen(function* () {
     return (yield* Schema.decodeUnknownEffect(
       Schema.Struct({ failingItems: Schema.Array(Schema.Struct({ number: Schema.Finite })) }),
-    )(cursors.stored.get(`github-poll:${repository}`))).failingItems.map(({ number }) => number);
+    )(cursors.stored.get(`plugin:github:poll:${repository}`))).failingItems.map(
+      ({ number }) => number,
+    );
   });
 
 describe("Loop evaluation failures", () => {
@@ -305,7 +311,7 @@ describe("Loop evaluation failures", () => {
             /^Loop "milestone": if: failed on issue \\#28: No such key: title/u,
           );
           const saved = yield* Schema.decodeUnknownEffect(Schema.Struct({ cursor: PollCursor }))(
-            cursors.stored.get(`github-poll:${repository}`),
+            cursors.stored.get(`plugin:github:poll:${repository}`),
           );
           assert.deepStrictEqual(saved.cursor, advanced);
           const decodedValue12 = yield* storedFailingItems(cursors);
@@ -546,7 +552,7 @@ describe("Loop evaluation failures", () => {
         assert.deepStrictEqual(first.failures, []);
         assert.strictEqual(first.submissions.length, 7);
         const saved = yield* Schema.decodeUnknownEffect(Schema.Struct({ cursor: PollCursor }))(
-          cursors.stored.get(`github-poll:${repository}`),
+          cursors.stored.get(`plugin:github:poll:${repository}`),
         );
         assert.deepStrictEqual(saved.cursor, advanced);
         const decodedValue3 = yield* storedUnfetchedItems(cursors);

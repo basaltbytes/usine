@@ -69,13 +69,9 @@ import { Source } from "@usine/expression/expression-engine";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { UnconfirmedStopView } from "../src/operator/run.ts";
-import {
-  PollCycle,
-  PollingTriggers,
-  RepositoryPoll,
-} from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollCycle, RepositoryPoll } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../src/plugins/bundled/schedule/triggers.ts";
+import { sourceReportsLayer } from "./support/sources.ts";
 import { type QueuedRun, WorkerStatus } from "../src/worker-status.ts";
 import {
   emptyCycleBudgets,
@@ -562,12 +558,8 @@ const deskLayer = (
     attemptsByWorker: Effect.die("unused"),
     sightings: (keys) => Effect.succeed(sightings.filter(({ itemKey }) => keys.includes(itemKey))),
   });
-  const polling = Layer.succeed(PollingTriggers)({
-    lastHint: Effect.succeedNone,
-    hint: () => Effect.void,
-    poll: () => Effect.die("unused"),
-    run: () => Effect.never,
-    latest: Effect.succeed(
+  const reports = sourceReportsLayer({
+    poll: Effect.succeed(
       polls.length === 0
         ? Option.none()
         : Option.some(
@@ -583,11 +575,6 @@ const deskLayer = (
             }),
           ),
     ),
-  });
-  const schedules = Layer.succeed(ScheduleTriggers)({
-    tick: () => Effect.die("unused"),
-    run: () => Effect.never,
-    latest: Effect.succeedNone,
   });
   const passed = (clock: string) => ({ _tag: "Passed" as const, checkedAt: time(clock) });
   const queued = (runId: string, number: number, ahead: number): QueuedRun => ({
@@ -660,8 +647,7 @@ const deskLayer = (
     Layer.provide(
       Layer.mergeAll(
         reader,
-        polling,
-        schedules,
+        reports,
         slots,
         Layer.succeed(CycleBudgets)({ ...emptyCycleBudgets, asks: Effect.succeed([ask]) }),
         noLoopLabelRecords,

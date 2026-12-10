@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "../support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { webRequest } from "../../../../tooling/test/http.mts";
@@ -43,7 +44,7 @@ import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 import { gitHubCredentialLayer } from "../../src/credentials.ts";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
-import { PollingTriggers } from "../../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { layer as localWorkerLayer } from "../../src/local.ts";
@@ -261,6 +262,7 @@ const runtimeLayer = (
   return Layer.merge(
     dependencies,
     PollingTriggers.layer.pipe(
+      Layer.provide(gitHubHostOverStore),
       Layer.provide(intakeLayer),
       Layer.provide(idleCiMonitor),
       Layer.provide(dependencies),

@@ -18,10 +18,19 @@ import { CommitSha } from "@usine/core/repository";
 import { BaseRefHead, type BaseRefName, EntityTag, GitHubPolling } from "@usine/github/polling";
 import { Effect, Layer, Option, Schema } from "effect";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
-import { PollingTriggers } from "../../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
 import { appIdentityKind } from "./github-app.ts";
 import { bundledStreamCatalog } from "../../src/plugins/bundled/bundled.ts";
-import { intakeLayer } from "./intake.ts";
+import { intakeLayer, sourceStateLayer } from "./intake.ts";
+import { PluginCursors, PluginFailures } from "@usine/plugin/host";
+import { pluginCursors, pluginFailures } from "../../src/plugins/host.ts";
+import { SourceFailures } from "../../src/plugins/source-failures.ts";
+import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
+import { GitHubRequestBackoff } from "../../src/plugins/bundled/github/backoff.ts";
+import { GitHubPollReports } from "../../src/plugins/bundled/github/reports.ts";
+import { gitHubPluginName } from "../../src/plugins/bundled/github/source.ts";
+import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
+import { ScheduleReports } from "../../src/plugins/bundled/schedule/reports.ts";
 
 const baseRefHeadAt = (baseRefName: BaseRefName, revision: number) =>
   BaseRefHead.make({
@@ -147,6 +156,42 @@ export const loopControlLayer = (states: ReadonlyArray<LoopRuntimeState> = []) =
     unpause: () => Effect.die("unused"),
   });
 
+/** The GitHub plugin's cursors over the `CursorStore` of the test. */
+export const gitHubCursorsOverStore = Layer.effect(
+  PluginCursors,
+  Effect.map(CursorStore, (store) => pluginCursors(gitHubPluginName, store)),
+);
+
+/**
+ * The host services of the GitHub plugin over the `CursorStore` of the test, whose failures go to
+ * the sources' failures, and the reports of its cycles.
+ */
+export const gitHubHostOverStore = Layer.mergeAll(
+  gitHubCursorsOverStore,
+  Layer.effect(
+    PluginFailures,
+    Effect.map(SourceFailures, (store) => pluginFailures(gitHubPlugin, store)),
+  ).pipe(Layer.provide(sourceStateLayer)),
+  GitHubPollReports.layer,
+  GitHubRequestBackoff.layer,
+);
+
+/**
+ * The host services of the GitHub plugin over `cursorStore`, whose failures go to the sources'
+ * failures, and the reports of its cycles.
+ */
+export const gitHubHostLayer = (cursorStore: CursorStore["Service"] = forgetfulCursorStore) =>
+  gitHubHostOverStore.pipe(Layer.provide(Layer.succeed(CursorStore)(cursorStore)));
+
+/** The host services of the schedule plugin, whose failures go to the sources' failures, and its reports. */
+export const scheduleHostLayer = Layer.mergeAll(
+  Layer.effect(
+    PluginFailures,
+    Effect.map(SourceFailures, (store) => pluginFailures(schedulePlugin, store)),
+  ).pipe(Layer.provide(sourceStateLayer)),
+  ScheduleReports.layer,
+);
+
 export const pollingTestLayer = (
   github: GitHubPolling["Service"],
   states: ReadonlyArray<LoopRuntimeState> = [],
@@ -215,6 +260,7 @@ export const pollingTestLayer = (
   );
   return PollingTriggers.layer.pipe(
     Layer.provide(intakeLayer),
+    Layer.provide(gitHubHostLayer(cursorStore)),
     Layer.provide(ciMonitor),
     Layer.provide(dependencies),
   );

@@ -228,17 +228,19 @@ import {
 } from "../src/operator/run.ts";
 import {
   PollCycle,
-  PollingTriggers,
   RepositoryPollFailure,
 } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { TokenUnavailability } from "../src/plugins/bundled/github/polling/cycle.ts";
 import {
   ScheduleAgentFailure,
   ScheduleCronFailure,
   ScheduleCycle,
   ScheduleTickFailure,
-  ScheduleTriggers,
 } from "../src/plugins/bundled/schedule/triggers.ts";
+import { GitHubPollReports } from "../src/plugins/bundled/github/reports.ts";
+import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
+import { refreshingSourcesLayer, sourceReportsLayer } from "./support/sources.ts";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { noCycleBudgets } from "./support/polling.ts";
@@ -568,8 +570,8 @@ const testLayer = (
   recordedMoves: Array<BoardMoveRecord> = [],
   unconfirmedStops: Effect.Effect<ReadonlyArray<UnconfirmedStop>> = Effect.succeed([]),
   triggerCycles: {
-    readonly poll?: PollingTriggers["Service"]["latest"];
-    readonly schedule?: ScheduleTriggers["Service"]["latest"];
+    readonly poll?: GitHubPollReports["Service"]["latest"];
+    readonly schedule?: ScheduleReports["Service"]["latest"];
   } = {},
   workerStatus: Layer.Layer<WorkerStatus> = WorkerStatus.idle,
   upgradeDrain: Effect.Effect<Option.Option<UpgradeDrain>> = Effect.succeedNone,
@@ -743,19 +745,17 @@ const testLayer = (
     updateLabels: (_repository, _item, mutation) =>
       Ref.set(movedLabels, mutation).pipe(Effect.as(mutation.add)),
   });
-  const polling = Layer.succeed(PollingTriggers)({
-    lastHint: Effect.succeedNone,
-    hint: () =>
-      Ref.get(movedLabels).pipe(
-        Effect.flatMap((mutation) =>
-          mutation === null
-            ? Effect.die("A rejected Board destination must not fetch GitHub")
-            : Effect.void,
-        ),
+  const sources = refreshingSourcesLayer(() =>
+    Ref.get(movedLabels).pipe(
+      Effect.flatMap((mutation) =>
+        mutation === null
+          ? Effect.die("A rejected Board destination must not fetch GitHub")
+          : Effect.void,
       ),
-    poll: () => Effect.die("unused"),
-    run: () => Effect.never,
-    latest:
+    ),
+  );
+  const reports = sourceReportsLayer({
+    poll:
       triggerCycles.poll ??
       Effect.succeedSome(
         PollCycle.make({
@@ -781,11 +781,7 @@ const testLayer = (
           nextPollAt: Option.none(),
         }),
       ),
-  });
-  const schedules = Layer.succeed(ScheduleTriggers)({
-    tick: () => Effect.die("unused"),
-    run: () => Effect.never,
-    latest:
+    schedule:
       triggerCycles.schedule ??
       Effect.succeedSome(
         ScheduleCycle.make({
@@ -859,8 +855,8 @@ const testLayer = (
     boardMoves,
     itemReader,
     repositoryLabelReader,
-    polling,
-    schedules,
+    sources,
+    reports,
     celWithStreams,
     workerStatus,
     Layer.succeed(UnconfirmedStops)({ list: unconfirmedStops }),

@@ -6,6 +6,7 @@ import { Sources } from "@usine/plugin/source";
 import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
 import { HostServices, hostService } from "../../src/plugins/host-services.ts";
 import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
+import { bundledPluginRegistry } from "../../src/runtime.ts";
 import { pingStream, testPlugin } from "./support.ts";
 
 class Echo extends Context.Service<Echo, { readonly echo: string }>()(
@@ -171,5 +172,17 @@ describe("PluginRegistry", () => {
       assert.strictEqual(refused.plugin, "alpha");
       assert.match(refused.message, /describe/u);
     }),
+  );
+});
+
+describe("The bundled plugins", () => {
+  it.effect("pass every check of the registry", () =>
+    Effect.gen(function* () {
+      const catalog = yield* StreamCatalog;
+      assert.deepStrictEqual(
+        catalog.streams.map(({ name }) => name),
+        ["github.issue", "github.pr", "schedule"],
+      );
+    }).pipe(Effect.provide(bundledPluginRegistry)),
   );
 });

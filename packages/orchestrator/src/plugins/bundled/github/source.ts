@@ -7,7 +7,7 @@ import { gitHubLabels } from "./labels.ts";
 import { githubStreams } from "./streams.ts";
 
 /** The name of the bundled GitHub plugin. */
-export const gitHubPlugin = PluginName.make("github");
+export const gitHubPluginName = PluginName.make("github");
 
 /** The streams that the GitHub source serves. */
 export const gitHubSourceStreams: ReadonlyArray<StreamName> = githubStreams.map(({ name }) => name);

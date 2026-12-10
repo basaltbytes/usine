@@ -4,7 +4,7 @@ import type { SourceHandlers } from "../../intake/intake.ts";
 import { scheduleStreams } from "./streams.ts";
 
 /** The name of the bundled schedule plugin. */
-export const schedulePlugin = PluginName.make("schedule");
+export const schedulePluginName = PluginName.make("schedule");
 
 /** The streams that the schedule source serves. */
 export const scheduleSourceStreams: ReadonlyArray<StreamName> = scheduleStreams.map(

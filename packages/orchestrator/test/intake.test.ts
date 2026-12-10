@@ -22,11 +22,11 @@ import { sourceFailureNeeds } from "../src/operator/overview/overview.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
 import {
   gitHubHandlers,
-  gitHubPlugin,
+  gitHubPluginName,
   gitHubSourceStreams,
 } from "../src/plugins/bundled/github/source.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
-import { schedulePlugin, scheduleHandlers } from "../src/plugins/bundled/schedule/source.ts";
+import { schedulePluginName, scheduleHandlers } from "../src/plugins/bundled/schedule/source.ts";
 import {
   evaluationFailureKey,
   type IntakeInstance,
@@ -130,8 +130,8 @@ const gitHubIntake = (loops: ReadonlyArray<LoopFile>, paused: ReadonlyArray<Loop
   Effect.gen(function* () {
     const intakes = yield* TriggerIntakes;
     const current = yield* subscriptions(loops, paused);
-    const subscribed = yield* intakes.reconcile(gitHubPlugin, gitHubSourceStreams, current);
-    return intakes.make(gitHubPlugin, gitHubHandlers("app"), subscribed);
+    const subscribed = yield* intakes.reconcile(gitHubPluginName, gitHubSourceStreams, current);
+    return intakes.make(gitHubPluginName, gitHubHandlers("app"), subscribed);
   });
 
 /** Hands issue `number` in its state with `milestone` to `intake`. */
@@ -147,7 +147,7 @@ const reconcileWith = (loops: ReadonlyArray<LoopFile>, paused: ReadonlyArray<Loo
   Effect.gen(function* () {
     const intakes = yield* TriggerIntakes;
     const current = yield* subscriptions(loops, paused);
-    yield* intakes.reconcile(gitHubPlugin, gitHubSourceStreams, current);
+    yield* intakes.reconcile(gitHubPluginName, gitHubSourceStreams, current);
   });
 
 describe("TriggerIntake", () => {
@@ -296,14 +296,14 @@ describe("TriggerIntake", () => {
       const intakes = yield* TriggerIntakes;
       const status = yield* SourceStatus;
       const current = { ...(yield* subscriptions([])), loops: [] };
-      const github = intakes.make(gitHubPlugin, gitHubHandlers("app"), current);
-      const schedule = intakes.make(schedulePlugin, scheduleHandlers, current);
+      const github = intakes.make(gitHubPluginName, gitHubHandlers("app"), current);
+      const schedule = intakes.make(schedulePluginName, scheduleHandlers, current);
       const other = PluginName.make("sentry");
 
       yield* github.completed(repository);
       yield* github.contract.signal(repository);
-      yield* status.refreshed(gitHubPlugin);
-      const report = yield* status.report(gitHubPlugin);
+      yield* status.refreshed(gitHubPluginName);
+      const report = yield* status.report(gitHubPluginName);
       const read = report.repositories.get("basaltbytes/usine");
       assert(read !== undefined && Option.isSome(read.completedAt) && Option.isSome(read.signalAt));
       assert(Option.isSome(report.refreshedAt));

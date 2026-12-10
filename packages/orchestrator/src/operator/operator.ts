@@ -97,14 +97,15 @@ import type {
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
-import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
 import { readBoardItems } from "../board/selection.ts";
 import { projectedItem } from "../board/items.ts";
 import { type ItemEntryCursor, itemPage, type ItemView } from "./item.ts";
 import { labelMutationForBoardMove, projectBoard } from "../board/projection.ts";
 import { LoopMatches } from "../loop-matches.ts";
-import { PollingTriggers } from "../plugins/bundled/github/polling-triggers.ts";
+import { TriggerSources } from "../plugins/supervisor.ts";
+import { GitHubRequestBackoff } from "../plugins/bundled/github/backoff.ts";
+import { RefreshHint } from "@usine/plugin/source";
 import { cycleLimitOf } from "../trigger-submission.ts";
 import { bundledApprovalNotes } from "../plugins/bundled/bundled.ts";
 import { CycleBudgetResetView } from "./need.ts";
@@ -558,7 +559,8 @@ const makeOperator = Effect.gen(function* () {
   const merger = yield* PullRequestMerger;
   const reader = yield* RunReader;
   const boardMoves = yield* BoardMoves;
-  const polling = yield* PollingTriggers;
+  const sources = yield* TriggerSources;
+  const backoff = yield* GitHubRequestBackoff;
   const githubChanges = yield* RunGitHubChanges;
   const ci = yield* CiMonitor;
   const pools = yield* BillingPools;
@@ -949,22 +951,35 @@ const makeOperator = Effect.gen(function* () {
           removed: mutation.remove,
         }),
       );
-      const changed = { number: move.item, updatedAt: movedAt };
-      const item =
-        movedItem.source === pullRequestSource
-          ? ChangedPullRequest.make(changed)
-          : ChangedIssue.make(changed);
+      const stream =
+        movedItem.source === pullRequestSource ? pullRequestStream.name : issueStream.name;
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.
+        // A rate limit on the write also defers the source's next request to GitHub.
         Effect.onExit((exit) =>
-          polling.hint(
-            move.repository,
-            item,
-            Option.flatMap(Exit.findErrorOption(exit), (error) =>
-              error._tag === "GitHubRateLimitError" ? Option.some(error.retryAt) : Option.none(),
+          backoff
+            .defer(
+              Option.flatMap(Exit.findErrorOption(exit), (error) =>
+                error._tag === "GitHubRateLimitError" ? Option.some(error.retryAt) : Option.none(),
+              ),
+            )
+            .pipe(
+              Effect.andThen(
+                sources.refreshStream(
+                  stream,
+                  RefreshHint.Item({ repository: move.repository, item: movedItem.itemKey }),
+                ),
+              ),
+              Effect.catchTag("SourceHandlerError", (error) =>
+                Effect.logWarning("Could not ask for the moved card's refresh; polling reads it", {
+                  repository: move.repository,
+                  item: move.item,
+                  reason: error.reason,
+                  message: error.message,
+                }),
+              ),
             ),
-          ),
         ),
       );
       yield* Effect.logInfo("Operator moved a Board card and queued its authoritative refresh", {
@@ -1705,7 +1720,11 @@ export {
   SetupState,
 } from "./setup.ts";
 import { StreamCatalog } from "@usine/config/stream";
-import { pullRequestSource } from "../plugins/bundled/github/streams.ts";
+import {
+  issueStream,
+  pullRequestSource,
+  pullRequestStream,
+} from "../plugins/bundled/github/streams.ts";
 
 export { TaskIdentityView } from "./overview/view.ts";
 

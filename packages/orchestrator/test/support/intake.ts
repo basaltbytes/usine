@@ -12,7 +12,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopName } from "@usine/core/loop";
 import {
   gitHubHandlers,
-  gitHubPlugin,
+  gitHubPluginName,
   gitHubSourceStreams,
 } from "../../src/plugins/bundled/github/source.ts";
 import { TriggerIntakes } from "../../src/plugins/intake/intake.ts";
@@ -128,9 +128,9 @@ export const intakeTestLayer = ({ budgets, runs, items, projections }: IntakeSer
 export const openGitHubIntake = (instance: LoadedInstance, paused: ReadonlyArray<LoopName> = []) =>
   Effect.gen(function* () {
     const intakes = yield* TriggerIntakes;
-    const subscriptions = yield* intakes.reconcile(gitHubPlugin, gitHubSourceStreams, {
+    const subscriptions = yield* intakes.reconcile(gitHubPluginName, gitHubSourceStreams, {
       instance,
       paused: new Set(paused),
     });
-    return intakes.make(gitHubPlugin, gitHubHandlers("app"), subscriptions);
+    return intakes.make(gitHubPluginName, gitHubHandlers("app"), subscriptions);
   });

@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { jsonKey } from "@usine/core/json-key";
@@ -59,9 +60,10 @@ import {
 import { DateTime, Effect, FileSystem, Layer, Option, Schedule, Schema } from "effect";
 import { Operator } from "../src/operator/operator.ts";
 import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../src/plugins/bundled/schedule/triggers.ts";
+import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
+import { pollingSourcesLayer } from "./support/sources.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import {
   alwaysHoldsLayer,
@@ -298,13 +300,10 @@ const withFactory = <A, E>(
         writerChanges: () => Effect.die("these tests read no Item history"),
       }),
       noGitHubMerges,
-      Layer.succeed(ScheduleTriggers)({
-        latest: Effect.succeedNone,
-        run: () => Effect.never,
-        tick: () => Effect.die("unused"),
-      }),
+      ScheduleReports.layer,
     );
     const polling = PollingTriggers.layer.pipe(
+      Layer.provideMerge(gitHubHostOverStore),
       Layer.provide(intakeLayer),
       Layer.provideMerge(idleCiMonitor),
       Layer.provideMerge(dependencies),
@@ -315,6 +314,7 @@ const withFactory = <A, E>(
           Layer.provide(memoryWalkthroughReviewStoreLayer),
           Layer.provide(fixedInstanceLayer(instance)),
           Layer.provide(configurationLayer),
+          Layer.provide(pollingSourcesLayer),
           Layer.provideMerge(polling),
           Layer.provide(catalogPools),
         ),

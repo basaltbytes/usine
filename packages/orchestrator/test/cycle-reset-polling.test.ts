@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { Harness } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
@@ -43,7 +44,7 @@ import {
 } from "@usine/github/polling";
 
 import { CiMonitor } from "../src/ci.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import { CycleBudgetNeed } from "../src/operator/need.ts";
 import {
@@ -665,6 +666,7 @@ it.live(
       const runtime = Layer.merge(
         dependencies,
         PollingTriggers.layer.pipe(
+          Layer.provide(gitHubHostOverStore),
           Layer.provide(intakeLayer),
           Layer.provide(idleCiMonitor),
           Layer.provide(dependencies),

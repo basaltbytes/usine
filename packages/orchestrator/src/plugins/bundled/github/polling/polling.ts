@@ -9,7 +9,8 @@ import { ConfigParser } from "@usine/config/parser";
 import { labelsForRepository, matchesLoop } from "@usine/config/project";
 import { STREAM_ALIASES, StreamCatalog } from "@usine/config/stream";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
-import { CursorKey, CursorStore } from "@usine/engine/cursor";
+import { CursorKey } from "@usine/core/cursor";
+import { PluginCursors, PluginFailures } from "@usine/plugin/host";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { RunEngine, type EnginePersistenceError } from "@usine/engine/engine";
 import { ItemProjectionReader, ItemProjectionWriter } from "@usine/engine/item-projection";
@@ -71,8 +72,10 @@ import { OpenPullRequest, openPullRequest, openPullRequestRefresh } from "./open
 import { GitHubIdentity } from "@usine/github/identity";
 import type { LoopFile } from "@usine/config/loop";
 import type { LoopName } from "@usine/core/loop";
-import { gitHubHandlers, gitHubPlugin, gitHubSourceStreams } from "../source.ts";
+import { gitHubHandlers, gitHubPluginName, gitHubSourceStreams } from "../source.ts";
 import { githubStreams } from "../streams.ts";
+import { pollCycleReports } from "../failures.ts";
+import { GitHubPollReports } from "../reports.ts";
 import { type SourceIntake, TriggerIntakes } from "../../../intake/intake.ts";
 import type { PendingReset } from "@usine/plugin/source";
 
@@ -118,8 +121,9 @@ interface FailingItemRetries {
   readonly repositories: ReadonlySet<CursorKey>;
 }
 
+/** The key of a repository's cursor among the plugin's cursors, `plugin:github:poll:<repository>`. */
 const cursorKey = (repository: ManagedRepo): CursorKey =>
-  CursorKey.make(`github-poll:${canonicalRepositoryName(repository.name)}`);
+  CursorKey.make(`poll:${canonicalRepositoryName(repository.name)}`);
 
 /** The names that earlier versions gave the GitHub streams, by their current name. */
 const earlierStreamNames = new Map([...STREAM_ALIASES].map(([earlier, name]) => [name, earlier]));
@@ -213,7 +217,9 @@ export class PollingTriggers extends Context.Service<
     Effect.gen(function* () {
       const bus = yield* ChangeBus;
       const ci = yield* CiMonitor;
-      const cursors = yield* CursorStore;
+      const cursors = yield* PluginCursors;
+      const failures = yield* PluginFailures;
+      const reports = yield* GitHubPollReports;
       const github = yield* GitHubPolling;
       const loops = yield* LoopControl;
       const identity = yield* GitHubIdentity;
@@ -224,7 +230,8 @@ export class PollingTriggers extends Context.Service<
         onNone: () => Effect.void,
         onSome: ({ hint }) => hint,
       });
-      const latest = yield* Ref.make(Option.none<PollCycle>());
+      // Starts from the reports' cycle, so that a restarted source keeps the token failure's start.
+      const latest = yield* Effect.flatMap(reports.latest, Ref.make);
       // Kept across cycles, so a repository whose poll fails keeps its last completion time.
       const completedPolls = yield* Ref.make<ReadonlyMap<string, RepositoryPoll>>(new Map());
       const failureStreaks = yield* Ref.make<ReadonlyMap<string, PollFailureStreak>>(new Map());
@@ -247,11 +254,11 @@ export class PollingTriggers extends Context.Service<
         instance: LoadedInstance,
         paused: ReadonlySet<LoopName>,
       ) {
-        const subscriptions = yield* intakes.reconcile(gitHubPlugin, gitHubSourceStreams, {
+        const subscriptions = yield* intakes.reconcile(gitHubPluginName, gitHubSourceStreams, {
           instance,
           paused,
         });
-        return intakes.make(gitHubPlugin, gitHubHandlers(identity.kind), subscriptions);
+        return intakes.make(gitHubPluginName, gitHubHandlers(identity.kind), subscriptions);
       });
 
       /** Reads the pending resets once for a cycle; a failure fails each repository's cycle. */
@@ -586,12 +593,21 @@ export class PollingTriggers extends Context.Service<
           // it starts. The read also acknowledges the resets of unregistered repositories.
           const resets = yield* readResets(intake);
           const watched = watchedRepositories(instance, resolved, intake, resets);
-          return yield* pollAll(
+          const cycle = yield* pollAll(
             watched,
             ciCycle,
             { latest, completedPolls, failureStreaks },
             { pollRepository, defer: hints.defer, publish: bus.publish, refused },
           );
+          yield* reports.completed(cycle);
+          yield* failures.replace(pollCycleReports(cycle)).pipe(
+            Effect.catch((error) =>
+              Effect.logError("Could not report the poll cycle's failures", {
+                message: error.message,
+              }),
+            ),
+          );
+          return cycle;
         },
         Effect.provideContext(repositoryServices),
         ownership.withPermits(1),
@@ -774,7 +790,13 @@ export class PollingTriggers extends Context.Service<
           yield* waitForNextPoll(instances, instance, intervalAt, requestedAt);
         }).pipe(Effect.forever);
 
-      return { latest: Ref.get(latest), poll, run, hint: hints.offer, lastHint: hints.lastHint };
+      return {
+        latest: Ref.get(latest),
+        poll,
+        run,
+        hint: hints.offer,
+        lastHint: reports.lastHint,
+      };
     }),
   ).pipe(Layer.provide(ItemHints.layer));
 }

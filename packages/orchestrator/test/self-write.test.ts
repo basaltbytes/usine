@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -51,9 +52,10 @@ import {
 } from "effect";
 import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
 import { Operator } from "../src/operator/operator.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../src/plugins/bundled/schedule/triggers.ts";
+import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
+import { pollingSourcesLayer } from "./support/sources.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import { fixedInstance, fixedInstanceLayer } from "./support/current-instance.ts";
 import {
@@ -236,13 +238,10 @@ describe("Board self-writes", () => {
               writerChanges: () => Effect.die("Board moves read no Item history"),
             }),
             noGitHubMerges,
-            Layer.succeed(ScheduleTriggers)({
-              latest: Effect.succeedNone,
-              run: () => Effect.never,
-              tick: () => Effect.die("unused"),
-            }),
+            ScheduleReports.layer,
           );
           const pollingLayer = PollingTriggers.layer.pipe(
+            Layer.provideMerge(gitHubHostOverStore),
             Layer.provide(intakeLayer),
             Layer.provideMerge(idleCiMonitor),
             Layer.provideMerge(dependencies),
@@ -251,6 +250,7 @@ describe("Board self-writes", () => {
             Layer.provide(memoryWalkthroughReviewStoreLayer),
             Layer.provide(fixedInstanceLayer(fixtureInstance)),
             Layer.provide(configurationLayer),
+            Layer.provide(pollingSourcesLayer),
             Layer.provideMerge(pollingLayer),
             Layer.provide(catalogPools),
           );

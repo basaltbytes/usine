@@ -46,6 +46,7 @@ import {
   noCycleBudgets,
   repositoryLabelProjectionReaderLayer,
   repositoryLabelProjectionWriterLayer,
+  scheduleHostLayer,
 } from "./support/polling.ts";
 import {
   ScheduleCronFailure,
@@ -198,7 +199,11 @@ const fakeLayer = (
     repositoryLabelProjectionReaderLayer,
     repositoryLabelProjectionWriterLayer,
   );
-  return ScheduleTriggers.layer.pipe(Layer.provideMerge(intakeLayer), Layer.provide(dependencies));
+  return ScheduleTriggers.layer.pipe(
+    Layer.provideMerge(intakeLayer),
+    Layer.provide(scheduleHostLayer),
+    Layer.provide(dependencies),
+  );
 };
 
 const waitForWaiting = Effect.fn("test.waitForWaiting")(function* (
@@ -247,7 +252,11 @@ const runtimeLayer = (directory: InstanceDirectory) => {
   );
   return Layer.merge(
     dependencies,
-    ScheduleTriggers.layer.pipe(Layer.provide(intakeLayer), Layer.provide(dependencies)),
+    ScheduleTriggers.layer.pipe(
+      Layer.provide(intakeLayer),
+      Layer.provide(scheduleHostLayer),
+      Layer.provide(dependencies),
+    ),
   );
 };
 

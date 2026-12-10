@@ -25,7 +25,7 @@ import {
 import { Context, DateTime, Effect, Layer, Match, Option, Order, Result } from "effect";
 import { projectedItem } from "../../board/items.ts";
 import { LoopMatches } from "../../loop-matches.ts";
-import { PollingTriggers } from "../../plugins/bundled/github/polling-triggers.ts";
+import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
 import {
   type PreflightCheck,
   type WorkerPreflight,
@@ -313,7 +313,7 @@ const makeDesk = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const budgets = yield* CycleBudgets;
   const itemReader = yield* ItemProjectionReader;
-  const polling = yield* PollingTriggers;
+  const polling = yield* GitHubPollReports;
   const loopMatches = yield* LoopMatches;
   const workerStatus = yield* WorkerStatus;
   const stops = yield* UnconfirmedStops;

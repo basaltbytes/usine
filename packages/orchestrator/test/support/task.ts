@@ -46,9 +46,8 @@ import { RunEvent, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/ru
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { OperatorObservation } from "../../src/operator/operator.ts";
 import type { TaskReadDepth } from "../../src/operator/task/view.ts";
-import { PollingTriggers } from "../../src/plugins/bundled/github/polling-triggers.ts";
 import { gitHubItemKey } from "../../src/plugins/bundled/github/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../../src/plugins/bundled/schedule/triggers.ts";
+import { sourceReportsLayer } from "./sources.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
 import { noCycleBudgets } from "./polling.ts";
 import { catalogPools } from "./pools.ts";
@@ -504,18 +503,6 @@ export const taskReads = (
   const labels = Layer.succeed(RepositoryLabelProjectionReader)({
     get: () => Effect.succeedNone,
   });
-  const polling = Layer.succeed(PollingTriggers)({
-    lastHint: Effect.succeedNone,
-    hint: () => Effect.die("unused"),
-    poll: () => Effect.die("unused"),
-    run: () => Effect.never,
-    latest: Effect.succeedNone,
-  });
-  const schedules = Layer.succeed(ScheduleTriggers)({
-    tick: () => Effect.die("unused"),
-    run: () => Effect.never,
-    latest: Effect.succeedNone,
-  });
   return Layer.mergeAll(
     noCycleBudgets,
     noLoopLabelRecords,
@@ -523,8 +510,7 @@ export const taskReads = (
     controls,
     itemReader,
     labels,
-    polling,
-    schedules,
+    sourceReportsLayer(),
     celWithStreams,
     WorkerStatus.idle,
     UnconfirmedStops.empty,

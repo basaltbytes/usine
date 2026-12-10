@@ -43,7 +43,7 @@ import { bundledStreams } from "../src/plugins/bundled/bundled.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
 import {
   gitHubHandlers,
-  gitHubPlugin,
+  gitHubPluginName,
   gitHubSourceStreams,
 } from "../src/plugins/bundled/github/source.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
@@ -296,7 +296,7 @@ describe("Backfill", () => {
       Effect.gen(function* () {
         yield* setTime("2026-12-10T10:00:00Z");
         const intake = yield* openIntake(
-          gitHubPlugin,
+          gitHubPluginName,
           gitHubSourceStreams,
           gitHubHandlers("app"),
           loopOn(issueStream.name),

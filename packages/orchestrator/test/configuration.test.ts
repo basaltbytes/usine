@@ -44,7 +44,8 @@ import { idleTriggersLayer } from "../src/idle-triggers.ts";
 import { LabelPreflightFinding } from "../src/label-reconciler.ts";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
 import { ConfigurationView } from "../src/operator/configuration/view.ts";
-import { PollCycle, PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollCycle } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { sourceReportsLayer } from "./support/sources.ts";
 import { supervisorPlacementBeforeStartLayer } from "../src/supervisor-placement.ts";
 import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";
 import { recordPreflight, unchecked, WorkerStatus } from "../src/worker-status.ts";
@@ -239,12 +240,9 @@ const finding = LabelPreflightFinding.make({
   message: "GitHub returned HTTP status 403",
 });
 
-const polling = Layer.succeed(PollingTriggers)({
+const polling = sourceReportsLayer({
   lastHint: Effect.succeedSome(DateTime.makeUnsafe("2026-10-29T12:00:00Z")),
-  hint: () => Effect.void,
-  poll: () => Effect.die("unused"),
-  run: () => Effect.never,
-  latest: Effect.succeedSome(
+  poll: Effect.succeedSome(
     PollCycle.make({
       repositories: 2,
       changedItems: 0,

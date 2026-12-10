@@ -15,9 +15,11 @@ import {
   GitHubMerges,
   type MergeCandidate,
 } from "@usine/github/merge";
-import { ChangedPullRequest } from "@usine/github/polling";
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
-import { PollingTriggers } from "../../plugins/bundled/github/polling-triggers.ts";
+import { gitHubItemKey } from "../../plugins/bundled/github/polling/repository-sync.ts";
+import { pullRequestStream } from "../../plugins/bundled/github/streams.ts";
+import { TriggerSources } from "../../plugins/supervisor.ts";
+import { RefreshHint } from "@usine/plugin/source";
 import { BoardItemNotFoundError } from "../board.ts";
 import { TaskReader } from "../task/task.ts";
 import type { TaskReadError } from "../task/view.ts";
@@ -40,7 +42,7 @@ const makeMerger = Effect.gen(function* () {
   const tasks = yield* TaskReader;
   const github = yield* GitHubMerges;
   const records = yield* PullRequestMerges;
-  const polling = yield* PollingTriggers;
+  const sources = yield* TriggerSources;
 
   /**
    * Reads the pull request `number` on GitHub with its Task, and returns what usine would do: the
@@ -174,7 +176,7 @@ const makeMerger = Effect.gen(function* () {
       mergedBy,
     });
     // Once GitHub merges, the record has to follow, even when the request is interrupted.
-    const { commit, mergedAt } = yield* Effect.uninterruptible(
+    const { commit } = yield* Effect.uninterruptible(
       Effect.gen(function* () {
         const commit = yield* github.merge(repository, pullRequest, head, method);
         const mergedAt = yield* DateTime.now;
@@ -205,11 +207,24 @@ const makeMerger = Effect.gen(function* () {
       }),
     );
     const branchDeleted = yield* deleteMergedBranch(repository, pullRequest, candidate, head);
-    yield* polling.hint(
-      repository,
-      ChangedPullRequest.make({ number: pullRequest, updatedAt: mergedAt }),
-      Option.none(),
-    );
+    yield* sources
+      .refreshStream(
+        pullRequestStream.name,
+        RefreshHint.Item({ repository, item: gitHubItemKey(repository, pullRequest) }),
+      )
+      .pipe(
+        Effect.catchTag("SourceHandlerError", (error) =>
+          Effect.logWarning(
+            "Could not ask for the merged pull request's refresh; polling reads it",
+            {
+              repository,
+              pullRequest,
+              reason: error.reason,
+              message: error.message,
+            },
+          ),
+        ),
+      );
     yield* Effect.logInfo("Member merged a pull request", {
       repository,
       pullRequest,

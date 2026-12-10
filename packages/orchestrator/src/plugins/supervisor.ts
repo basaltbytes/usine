@@ -268,6 +268,16 @@ const makeSupervisor = Effect.gen(function* () {
     yield* supervised(plugin, "refresh", source.refresh(hint));
   });
 
+  const refreshStream = Effect.fn("TriggerSources.refreshStream")(function* (
+    stream: StreamName,
+    hint: RefreshHint,
+  ) {
+    const plugin = yield* Effect.fromOption(registry.owner(stream)).pipe(
+      Effect.mapError(() => unavailable(stream, "refresh", `No plugin declares ${stream}`)),
+    );
+    yield* refresh(plugin.name, hint);
+  });
+
   const signal = Effect.fn("TriggerSources.signal")(function* (
     plugin: PluginName,
     repository: RepositoryName,
@@ -540,7 +550,15 @@ const makeSupervisor = Effect.gen(function* () {
 
   return {
     supervisor: PluginSupervisor.of({ run }),
-    sources: TriggerSources.of({ owner, refresh, signal, current, labels, handlers }),
+    sources: TriggerSources.of({
+      owner,
+      refresh,
+      refreshStream,
+      signal,
+      current,
+      labels,
+      handlers,
+    }),
   };
 });
 
@@ -563,6 +581,11 @@ export class TriggerSources extends Context.Service<
       plugin: PluginName,
       hint: RefreshHint,
     ) => Effect.Effect<void, SourceHandlerError>;
+    /** Asks the source of the plugin that declares `stream` to re-read `hint`, as `refresh` does. */
+    readonly refreshStream: (
+      stream: StreamName,
+      hint: RefreshHint,
+    ) => Effect.Effect<void, SourceHandlerError>;
     /** Records that a delivery to `plugin` named `repository`. */
     readonly signal: (plugin: PluginName, repository: RepositoryName) => Effect.Effect<void>;
     /** Reads an item's current state from the source of its stream, within five seconds. */
@@ -583,6 +606,15 @@ export class TriggerSources extends Context.Service<
       Effect.fail(
         SourceHandlerError.make({
           plugin,
+          handler: "refresh",
+          reason: "unavailable",
+          message: "No plugin runs",
+        }),
+      ),
+    refreshStream: (stream) =>
+      Effect.fail(
+        SourceHandlerError.make({
+          plugin: stream,
           handler: "refresh",
           reason: "unavailable",
           message: "No plugin runs",

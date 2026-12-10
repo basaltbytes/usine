@@ -14,7 +14,7 @@ import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
 import { LabelPreflightFinding } from "../../label-reconciler.ts";
-import { PollingTriggers } from "../../plugins/bundled/github/polling-triggers.ts";
+import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { machineView, provisioningPauseView, provisionerView } from "../machines.ts";
 import {
@@ -88,7 +88,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const placement = yield* SupervisorPlacement;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
-  const polling = yield* PollingTriggers;
+  const polling = yield* GitHubPollReports;
   const workerStatus = yield* WorkerStatus;
 
   const repositoryView = Effect.fn("OperatorConfiguration.repository")(function* (
