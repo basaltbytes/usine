@@ -1,6 +1,6 @@
 import { type RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import type { GitHubAccount } from "@usine/api/github";
-import { FIX_GITHUB_ACCESS_GUIDE } from "@usine/github/diagnosis";
+import { FIX_GITHUB_ACCESS_GUIDE } from "@usine/core/github-identity";
 import { Option } from "effect";
 import {
   changeRegistry,

@@ -20,7 +20,7 @@ const CLIENT_PACKAGES = new Set(["@usine/core", "@usine/api"]);
  * the server. Each entry must be a dependency that the client has; empty this list as #1632 lands.
  */
 export const CLIENT_EXCEPTIONS = {
-  "apps/web": ["@usine/agents", "@usine/config", "@usine/github", "@usine/orchestrator"],
+  "apps/web": ["@usine/agents", "@usine/config", "@usine/orchestrator"],
 };
 
 /** The plugin packages and the `@usine/*` packages that a plugin may name. */

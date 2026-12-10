@@ -167,7 +167,6 @@
     },
     {
       "files": [
-        "apps/web/src/components/needs-you/dismiss.tsx",
         "apps/web/src/features/configuration/components/editor/browser-fixture.ts",
         "apps/web/src/features/configuration/components/editor/entity.browser.test.tsx",
         "apps/web/src/features/configuration/components/editor/history/browser-fixture.ts",
@@ -181,12 +180,8 @@
         "apps/web/src/features/configuration/lib/providers.test.ts",
         "apps/web/src/features/configuration/lib/providers.ts",
         "apps/web/src/features/configuration/queries.ts",
-        "apps/web/src/features/overview/components/dismissed-needs.browser.test.tsx",
-        "apps/web/src/features/setup/utils/organization.ts",
         "apps/web/src/lib/configuration/fixture.ts",
         "apps/web/src/lib/conversations/request-fixture.ts",
-        "apps/web/src/lib/github-access.ts",
-        "apps/web/src/lib/needs-you/strings.test.ts",
         "apps/web/src/lib/projects/fixture.ts"
       ],
       "rules": {

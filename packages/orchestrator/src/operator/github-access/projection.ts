@@ -18,11 +18,14 @@ import {
 } from "@usine/api/github";
 import type { GitHubAccount as GitHubAccountRecord } from "@usine/github/account";
 import {
-  type AccessProblem as AccessProblemRecord,
+  AccessProblem as AccessProblemRecord,
   type AccessReport,
   type AppIdentity as AppIdentityRecord,
+  accessProblemCopy,
   accessProblemKey,
 } from "@usine/github/diagnosis";
+import { Notice, OpenAction } from "@usine/core/display";
+import { MessageCode } from "@usine/core/message";
 import { DateTime, Match, Option, Schema } from "effect";
 import {
   type AccessCheckFailure,
@@ -32,9 +35,9 @@ import {
 import type { LabelPreflightFinding } from "@usine/api/needs";
 import type { RepositoryPollFailure } from "@usine/api/needs";
 import { isTokenUnavailable } from "../../polling/token.ts";
-import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "@usine/api/needs";
 import { ReadyOverview } from "@usine/api/overview";
-import { GitHubAccessView } from "@usine/api/github";
+import { AccessProblemEntry, GitHubAccessView } from "@usine/api/github";
+import { GitHubAccessCheckFailedFact, GitHubAccessFact, type NeedFact } from "../needs/fact.ts";
 
 /** The failed checks in a row after which Needs attention says that checks fail. */
 const FAILING_AFTER = 3;
@@ -140,20 +143,61 @@ export const problemRepositories = (problem: AccessProblem): ReadonlyArray<Repos
     RepositoryNotFound: ({ repository }) => [repository],
   });
 
+// The contract's problem is already valid, and both schemas have the same JSON form.
+// @effect-diagnostics-next-line schemaSync:off
+const encodeProblem = Schema.encodeSync(Schema.toCodecJson(AccessProblem));
+// @effect-diagnostics-next-line schemaSync:off
+const decodeRecord = Schema.decodeUnknownSync(Schema.toCodecJson(AccessProblemRecord));
+// The JSON of a problem is an object.
+// @effect-diagnostics-next-line schemaSync:off
+const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject);
+
+/** Returns `AppNotInstalled` as `app_not_installed`. */
+const snakeCase = (tag: string): string =>
+  tag.replaceAll(/[A-Z]/gu, (letter, index: number) =>
+    index === 0 ? letter.toLowerCase() : `_${letter.toLowerCase()}`,
+  );
+
+/**
+ * Returns the notice that explains `problem`: its title, its cause and fix, and the button that
+ * opens the GitHub page or guide section of the fix. The code is `code_host.` and the problem's
+ * kind in snake case, such as `code_host.app_not_installed`, and the data is the problem's JSON.
+ */
+export const accessProblemNotice = (problem: AccessProblem): Notice => {
+  const data = encodeProblem(problem);
+  const { title, detail, link } = accessProblemCopy(decodeRecord(data));
+  return Notice.make({
+    code: MessageCode.make(`code_host.${snakeCase(problem._tag)}`),
+    data: jsonObject(data),
+    severity: "error",
+    title,
+    message: detail,
+    actions: Option.toArray(
+      Option.map(link, ({ label, url }) => OpenAction.make({ label, url: new URL(url) })),
+    ),
+  });
+};
+
+/** Returns `problem` with the notice that explains it. */
+export const accessProblemEntry = (problem: AccessProblemRecord): AccessProblemEntry => {
+  const view = accessProblemView(problem);
+  return AccessProblemEntry.make({ problem: view, notice: accessProblemNotice(view) });
+};
+
 /** Returns the view of `report`. */
 export const gitHubAccessView = (report: AccessReport): GitHubAccessView =>
   GitHubAccessView.make({
     checkedAt: DateTime.formatIso(report.checkedAt),
-    problems: report.problems.map(accessProblemView),
+    problems: report.problems.map(accessProblemEntry),
   });
 
 /** Returns one need for each problem of `report`, in the report's order. */
-export const accessNeeds = (report: Option.Option<AccessReport>): ReadonlyArray<GitHubAccessNeed> =>
+export const accessNeeds = (report: Option.Option<AccessReport>): ReadonlyArray<GitHubAccessFact> =>
   Option.match(report, {
     onNone: () => [],
     onSome: ({ problems }) =>
       problems.map((problem) =>
-        GitHubAccessNeed.make({
+        GitHubAccessFact.make({
           id: `github-access:${accessProblemKey(problem)}`,
           problem: accessProblemView(problem),
         }),
@@ -178,7 +222,7 @@ const sorted = <A extends string>(values: ReadonlyArray<A>): ReadonlyArray<A> =>
  * are left out, so a dismissal holds while later checks find the same problem and ends when it
  * names another account, repository, or permission.
  */
-export const accessNeedRevision = ({ id, problem }: GitHubAccessNeed) => {
+export const accessNeedRevision = ({ id, problem }: GitHubAccessFact) => {
   const common: typeof AccessNeedRevision.Type = {
     _tag: "GitHubAccessNeed",
     id,
@@ -240,13 +284,13 @@ export const accessRevisionRepositories = (
 /** Returns the need that says that checks fail, once 3 or more failed in a row. */
 export const accessCheckNeeds = (
   failure: Option.Option<AccessCheckFailure>,
-): ReadonlyArray<GitHubAccessCheckFailedNeed> =>
+): ReadonlyArray<GitHubAccessCheckFailedFact> =>
   Option.match(
     Option.filter(failure, ({ failures }) => failures >= FAILING_AFTER),
     {
       onNone: () => [],
       onSome: ({ errorTag, message, since, failures }) => [
-        GitHubAccessCheckFailedNeed.make({
+        GitHubAccessCheckFailedFact.make({
           id: "github-access-check",
           errorTag,
           message,
@@ -301,8 +345,8 @@ const explainsRefusal = (
  * of the token. `None` when no entry explains anything.
  */
 const explainedBy = (
-  needs: ReadonlyArray<NeedView>,
-): Option.Option<(need: NeedView) => boolean> => {
+  needs: ReadonlyArray<NeedFact>,
+): Option.Option<(need: NeedFact) => boolean> => {
   const problems = needs.flatMap((need) =>
     need._tag === "GitHubAccessNeed" ? [need.problem] : [],
   );
@@ -335,7 +379,7 @@ export const withoutExplainedRefusals = (view: ReadyOverview): ReadyOverview =>
   });
 
 /** Counts the needs among `needs` that the GitHub access and token entries among them explain. */
-export const explainedRefusals = (needs: ReadonlyArray<NeedView>): number =>
+export const explainedRefusals = (needs: ReadonlyArray<NeedFact>): number =>
   Option.match(explainedBy(needs), {
     onNone: () => 0,
     onSome: (explained) => needs.filter(explained).length,

@@ -4,14 +4,13 @@ import { DismissNeed } from "~/components/needs-you/dismiss";
 import { NeedItem } from "~/components/needs-you/need-item";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
-import { dismissedAttentionTitle, needCopy } from "~/lib/needs-you/strings";
+import { dismissedAttentionTitle } from "~/lib/needs-you/strings";
+import { needContext } from "~/lib/needs-you/context";
 import { useOpenRun } from "~/hooks/use-open-run";
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type DismissedNeedsProps = { readonly needs: ReadonlyArray<NeedView> };
 
 export const DismissedNeeds = ({ needs }: DismissedNeedsProps) => {
-  const harnessLabel = useHarnessLabel();
   const openRun = useOpenRun();
   if (needs.length === 0) return null;
   return (
@@ -35,12 +34,11 @@ export const DismissedNeeds = ({ needs }: DismissedNeedsProps) => {
       <CollapsibleContent>
         <ul className="mt-2.5 divide-y divide-border">
           {needs.map((need) => {
-            const copy = needCopy(need, harnessLabel);
-            const runId = copy.runId;
+            const { runId } = needContext(need);
             return (
               <NeedItem
                 key={need.id}
-                copy={copy}
+                need={need}
                 open={runId === null ? undefined : () => openRun(runId)}
                 actions={<DismissNeed need={need} action="undoDismissNeed" />}
               />

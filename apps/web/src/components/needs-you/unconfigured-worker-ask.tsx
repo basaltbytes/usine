@@ -12,10 +12,9 @@ import {
 } from "~/components/ui/dialog";
 import { CommandButton } from "~/components/command-palette/button";
 import { api } from "~/lib/api";
-import { needCopy, needDetailsLabel } from "~/lib/needs-you/strings";
+import { needDetailsLabel } from "~/lib/needs-you/strings";
 import { overviewQuery } from "~/lib/overview";
 import { NeedItem } from "~/components/needs-you/need-item";
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type UnconfiguredWorkerAskProps = {
   readonly need: UnconfiguredWorkerNeed;
@@ -23,10 +22,9 @@ type UnconfiguredWorkerAskProps = {
 };
 
 export const UnconfiguredWorkerAsk = ({ need, dismiss }: UnconfiguredWorkerAskProps) => {
-  const harnessLabel = useHarnessLabel();
   const queries = useQueryClient();
   const [showDetails, setShowDetails] = useState(false);
-  const copy = needCopy(need, harnessLabel);
+  const { notice } = need;
   const [confirming, setConfirming] = useState(false);
   const discard = useMutation({
     mutationFn: () => api((client) => client.discardLeftovers({ params: { worker: need.worker } })),
@@ -35,7 +33,7 @@ export const UnconfiguredWorkerAsk = ({ need, dismiss }: UnconfiguredWorkerAskPr
   return (
     <>
       <NeedItem
-        copy={copy}
+        need={need}
         heading={need.worker}
         dismiss={dismiss}
         error={discard.isError ? discard.error.message : null}
@@ -71,8 +69,8 @@ export const UnconfiguredWorkerAsk = ({ need, dismiss }: UnconfiguredWorkerAskPr
       <Dialog open={showDetails} onOpenChange={setShowDetails}>
         <DialogContent className="max-h-[70dvh] overflow-y-auto wrap-anywhere">
           <DialogHeader>
-            <DialogTitle>{copy.title}</DialogTitle>
-            <DialogDescription>{copy.detail}</DialogDescription>
+            <DialogTitle>{notice.title}</DialogTitle>
+            <DialogDescription>{notice.message}</DialogDescription>
           </DialogHeader>
         </DialogContent>
       </Dialog>

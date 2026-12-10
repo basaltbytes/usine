@@ -1,5 +1,6 @@
 import { runCan } from "~/lib/testing/run-can";
 import { projectQuery } from "~/features/projects/queries";
+import { completion } from "~/lib/needs-you/fixture";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
@@ -167,6 +168,11 @@ const unrelated = ApprovalNeed.make({
     url: "https://github.com/another/project/issues/7",
     state: "issue-open",
   }),
+  ...completion("other-approval", {
+    severity: "information",
+    title: `${loop}: approval needed`,
+    message: "Write the release notes",
+  }),
 });
 
 it("resolves a failure from Needs attention while retaining unrelated attention, failed history, and retry, and shows why a retry is refused", async () => {
@@ -188,7 +194,20 @@ it("resolves a failure from Needs attention while retaining unrelated attention,
       }),
     ],
     loops: [],
-    needsYou: [RunFailureNeed.make({ id: "failure", repository, runId, loop, failure }), unrelated],
+    needsYou: [
+      RunFailureNeed.make({
+        id: "failure",
+        repository,
+        runId,
+        loop,
+        failure,
+        ...completion("failure", {
+          title: `${loop}: agent failure`,
+          message: "Work was completed separately.",
+        }),
+      }),
+      unrelated,
+    ],
   });
   const resolvedRun = RunView.make({
     ...run,
@@ -1133,7 +1152,14 @@ it("shows the push refusal on the run page and in Needs attention alongside reta
     ],
     loops: [],
     needsYou: [
-      RunFailureNeed.make({ id: "push-refused", repository, runId, loop, failure: pushFailure }),
+      RunFailureNeed.make({
+        id: "push-refused",
+        repository,
+        runId,
+        loop,
+        failure: pushFailure,
+        ...completion("push-refused", { title: `${loop}: github refused push`, message }),
+      }),
     ],
   });
   const detail = RunDetailView.make({

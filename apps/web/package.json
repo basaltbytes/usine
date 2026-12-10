@@ -2,7 +2,7 @@
   "name": "@usine/web",
   "version": "0.0.0",
   "private": true,
-  "description": "The usine web UI, served by @usine/server. Internal — never published.",
+  "description": "The usine web UI, served by @usine/server. Internal \u2014 never published.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
@@ -28,7 +28,6 @@
     "@usine/api": "workspace:*",
     "@usine/config": "workspace:*",
     "@usine/core": "workspace:*",
-    "@usine/github": "workspace:*",
     "@usine/orchestrator": "workspace:*",
     "@xyflow/react": "^13.0.3",
     "ansi-to-react": "6.2.6",

@@ -1,4 +1,5 @@
 import type { LoopName } from "@usine/core/loop";
+import type { NeedView } from "@usine/api/needs";
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { Option } from "effect";
@@ -13,16 +14,13 @@ import {
 import { cardIdentity, taskCard, type TitledItem, useOverview } from "~/components/item/identity";
 import { useNow } from "~/hooks/use-now";
 import { agoLabel } from "~/lib/strings";
-import {
-  type NeedCopy,
-  needDetailsLabel,
-  needOpenRunLabel,
-  needActionsLabel,
-} from "~/lib/needs-you/strings";
+import { needDetailsLabel, needOpenRunLabel, needActionsLabel } from "~/lib/needs-you/strings";
+import { needContext } from "~/lib/needs-you/context";
 import { TextTooltip } from "~/components/text-tooltip";
 
 type NeedItemProps = {
-  readonly copy: NeedCopy;
+  /** The need, whose notice gives the row's title and detail. */
+  readonly need: NeedView;
   readonly item?: TitledItem | undefined;
   readonly open?: (() => void) | undefined;
   readonly actions?: ReactNode;
@@ -36,7 +34,7 @@ type NeedItemProps = {
 };
 
 export const NeedItem = ({
-  copy,
+  need,
   item,
   open,
   actions,
@@ -50,9 +48,9 @@ export const NeedItem = ({
 }: NeedItemProps) => {
   const overview = useOverview();
   const now = useNow(15_000);
-  const run = overview?.projects
-    .flatMap(({ runs }) => runs ?? [])
-    .find(({ id }) => id === copy.runId);
+  const { repository, runId } = needContext(need);
+  const copy = { title: need.notice.title, detail: need.notice.message };
+  const run = overview?.projects.flatMap(({ runs }) => runs ?? []).find(({ id }) => id === runId);
   const subject =
     item ??
     Option.getOrUndefined(
@@ -63,7 +61,7 @@ export const NeedItem = ({
     );
   const at = since ?? run?.closedAt ?? run?.openedAt;
   const title = subject?.title ?? heading ?? copy.detail;
-  const context = [loop ?? run?.loop, copy.repository].filter((part) => part != null).join(" · ");
+  const context = [loop ?? run?.loop, repository].filter((part) => part != null).join(" · ");
   const lead = context || (title === copy.detail ? null : copy.detail);
   return (
     <li className="min-w-0 px-3 py-1.5 text-sm hover:bg-muted/40">

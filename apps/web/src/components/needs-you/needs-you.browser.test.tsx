@@ -1,5 +1,6 @@
 import { runCan } from "~/lib/testing/run-can";
 import { projectQuery } from "~/features/projects/queries";
+import { completion } from "~/lib/needs-you/fixture";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
@@ -130,6 +131,11 @@ const approvalOf = (id: RunId, number: number, title: string) =>
       title,
       url: `https://github.com/approval/project/issues/${number}`,
       state: "issue-open",
+    }),
+    ...completion(`approval-${id}`, {
+      severity: "information",
+      title: `${loop}: approval needed`,
+      message: approvalReason,
     }),
   });
 const approval = approvalOf(runId, 367, "Keep Needs attention current");
@@ -297,6 +303,10 @@ it("shows a silent worker's last answer and opens an affected run", async () => 
       repository,
       loop,
     })),
+    ...completion("worker:remote", {
+      title: "remote: worker not responding",
+      message: "2 attempts are still running. Check the worker or open an affected run.",
+    }),
   });
   await commands.approvalResponses(
     overview([need]),
@@ -306,7 +316,10 @@ it("shows a silent worker's last answer and opens an affected run", async () => 
   );
   await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
   const held = entry("remote");
-  await expect.element(held.getByText(/Last answered 2026-10-28T14:35:00.000Z/)).toBeVisible();
+  await expect.element(held.getByText(/2 attempts are still running/)).toBeVisible();
+  await expect
+    .element(held.getByText(/ago$/))
+    .toHaveAttribute("datetime", "2026-10-28T14:35:00.000Z");
   await held.getByRole("button", { name: /^Actions for/ }).click();
   await expect
     .element(page.getByRole("menuitem", { name: "approval/project · start-dev · attempt 2" }))
@@ -334,6 +347,10 @@ it("names the CI fix run that continues a failed run's work and opens it", async
     loop,
     failure: AgentFailureView.make({ message: "CI failed. Fix loop fix: CycleBlocked." }),
     fixRun: CiFixRun.make({ runId: RunId.make("fix-run-1047"), state: "Running" }),
+    ...completion("run-failure:approval-run:attempt-1", {
+      title: `${loop}: agent failure`,
+      message: "Fix run fix-run- continues the work. CI failed. Fix loop fix: CycleBlocked.",
+    }),
   });
   await commands.approvalResponses(
     overview([need]),
@@ -342,7 +359,7 @@ it("names the CI fix run that continues a failed run's work and opens it", async
     detail(running),
   );
   await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
-  const held = entry("fix run fix-run- continues the work");
+  const held = entry("Fix run fix-run- continues the work");
   await expect.element(held).toBeVisible();
   await held.getByRole("button", { name: /^Actions for/ }).click();
   await page.getByRole("menuitem", { name: "Open fix run", exact: true }).click();
@@ -360,6 +377,11 @@ it("applies the CI labels of a stalled CI wait and shows why CI hasn't passed ye
         "CI did not settle within 1800 seconds because GitHub Actions didn't finish these workflow runs.",
     }),
     unfinishedCiAttemptId: AttemptId.make("attempt-1"),
+    ...completion("run-failure:approval-run:attempt-1", {
+      title: `${loop}: infrastructure failure`,
+      message:
+        "CI did not settle within 1800 seconds because GitHub Actions didn't finish these workflow runs.",
+    }),
   });
   await commands.approvalResponses(
     overview([need]),
@@ -394,6 +416,10 @@ it("offers the loop's outcomes for a report that named none", async () => {
       attemptId: AttemptId.make("attempt-1"),
       outcomes: [OutcomeName.make("passed"), OutcomeName.make("findings")],
     }),
+    ...completion("run-failure:approval-run:attempt-1", {
+      title: `${loop}: agent failure`,
+      message: "The final report has no outcome marker, so usine applied no outcome.",
+    }),
   });
   await commands.approvalResponses(
     overview([need]),
@@ -418,6 +444,10 @@ it("offers no CI labels or fix run for a failure that didn't end a stalled CI wa
     runId,
     loop,
     failure: AgentFailureView.make({ message: "CI failed. Fix loop fix: CycleBlocked." }),
+    ...completion("run-failure:approval-run:attempt-1", {
+      title: `${loop}: agent failure`,
+      message: "CI failed. Fix loop fix: CycleBlocked.",
+    }),
   });
   await commands.approvalResponses(
     overview([need]),
@@ -479,6 +509,12 @@ it("opens cycle-budget loop counts from Overview and the tray with the keyboard"
         }),
       ],
     }).recordBlock(LoopName.make("review-pr"), EventId.make("blocked-review")),
+    ...completion("cycle-budget:exhausted", {
+      severity: "information",
+      title: "Cycle budget exhausted on approval/project#367",
+      message: "2 completed rounds. start-dev: 3 runs; review-pr: 1 run",
+      actions: [["Open item", "https://github.com/approval/project/issues/367"]],
+    }),
   });
   await replaceNeeds([need]);
   for (const surface of [needs, tray()]) {
@@ -496,14 +532,16 @@ it("opens cycle-budget loop counts from Overview and the tray with the keyboard"
       .element(page.getByRole("menuitem", { name: "Details", exact: true }))
       .toHaveFocus();
     await userEvent.keyboard("{Enter}");
-    const details = page.getByRole("dialog", { name: "Cycle budget exhausted", exact: true });
+    const details = page.getByRole("dialog", {
+      name: "Cycle budget exhausted on approval/project#367",
+      exact: true,
+    });
     await expect.element(details).toBeVisible();
     await expect
       .element(
-        details.getByText(
-          "approval/project#367: 2 completed rounds. start-dev: 3 runs; review-pr: 1 run",
-          { exact: true },
-        ),
+        details.getByText("2 completed rounds. start-dev: 3 runs; review-pr: 1 run", {
+          exact: true,
+        }),
       )
       .toBeVisible();
     expect(details.element().scrollWidth).toBeLessThanOrEqual(details.element().clientWidth);
@@ -532,6 +570,11 @@ const replayNeed = CycleBudgetNeed.make({
       LoopCycleCount.make({ loop, admitted: CycleCount.make(3), completed: CycleCount.make(3) }),
     ],
   }).recordBlock(loop, EventId.make("blocked-ci-fix")),
+  ...completion("cycle-budget:replayed", {
+    severity: "information",
+    title: "Cycle budget exhausted on approval/project#367",
+    message: "3 completed rounds. start-dev: 3 runs",
+  }),
 });
 
 it("reports the CI fixes that a cycle budget reset replayed in a toast", async () => {
@@ -550,18 +593,22 @@ it.each([
   async ({ width, running }) => {
     await page.viewport(width, 844);
     const worker = WorkerName.make("usine-worker-2");
+    const diagnostic =
+      running > 0
+        ? "usine-worker-2 is not in Instance > Workers. 2 attempts still running on it. Discard the leftovers after they end."
+        : "usine-worker-2 is not in Instance > Workers. Startup does not reconcile the 3 recorded attempts on it. Add the worker back and restart usine up, or discard the leftovers.";
     await replaceNeeds([
       UnconfiguredWorkerNeed.make({
         id: "unconfigured-worker:usine-worker-2",
         worker,
         attempts: 3,
         running,
+        ...completion("unconfigured-worker:usine-worker-2", {
+          title: "Worker not configured",
+          message: diagnostic,
+        }),
       }),
     ]);
-    const diagnostic =
-      running > 0
-        ? "usine-worker-2 is not in Instance > Workers. 2 attempts still running on it. Discard the leftovers after they end"
-        : "usine-worker-2 is not in Instance > Workers. Startup does not reconcile the 3 recorded attempts on it. Add the worker back and restart usine up, or discard the leftovers";
     for (const surface of [needs, tray()]) {
       if (surface !== needs) await bell(1).click();
       const row = surface.getByRole("listitem").filter({ hasText: worker });
@@ -714,6 +761,11 @@ const eightNeeds = [
     id: "preflight-remote",
     worker: WorkerName.make("remote"),
     message: "SSH connection refused",
+    ...completion("preflight-remote", {
+      title: "remote: preflight failed",
+      message:
+        "SSH connection refused This worker takes no new attempts while preflight retries automatically.",
+    }),
   }),
 ];
 

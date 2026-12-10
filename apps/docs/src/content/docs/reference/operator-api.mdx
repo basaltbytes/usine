@@ -107,6 +107,16 @@ Once every request in a turn has an answer, usine posts the outcomes as a `usine
 
 <OperatorApiReference />
 
+## Needs
+
+Each entry of `needsYou` and `dismissedNeeds` on `/api/overview` is a typed need, with its `_tag` and the fields of its kind, and three fields that every need has:
+
+- `attention`: the `id` and `revision` that `POST /api/attention/dismiss` and `POST /api/attention/undo` take.
+- `projects`: the IDs of the projects that the need affects, among those that the caller can read. A GitHub token entry, a GitHub access entry whose problem names no repository, and failing access checks affect every project; another need that names no repository affects none. A project's `status` is `needs-you` when a need that the caller receives lists it.
+- `notice`: what to show for the need: a `code`, the `data` that its text is built from, a `severity` (`error`, `warning`, or `information`), a `title`, a `message`, and `actions`, each a button with a `label` and the `url` that it opens. A client that doesn't know a need's kind draws it from its notice.
+
+`GET /api/github/access`, `POST /api/github/access/check`, and setup's access problems answer each problem as `{ problem, notice }`.
+
 ## Change notices and conditional reads
 
 `GET /api/changes` streams `text/event-stream` notices (`{revision, reset, changes}` containing entity kinds and IDs) with a 15-second heartbeat and 256-notice replay buffer via `Last-Event-ID`; stale cursors or restarts emit `reset: true`.

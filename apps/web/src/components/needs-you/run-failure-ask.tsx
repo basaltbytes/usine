@@ -8,14 +8,11 @@ import { useOpenRun } from "~/hooks/use-open-run";
 import { useCanOperateRepository } from "~/lib/permissions";
 import {
   applyCiLabelsDescription,
-  needCopy,
   needOpenFixRunLabel,
   pickOutcomeDescription,
   pickOutcomeLabel,
-  runFailureDescription,
 } from "~/lib/needs-you/strings";
 import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type RunFailureAskProps = {
   readonly need: RunFailureNeed;
@@ -23,14 +20,13 @@ type RunFailureAskProps = {
 };
 
 /**
- * Renders a failed Run; once a CI fix Run takes its work, names that Run, its progress, and opens
- * it. Names the loop's label change that GitHub refused, if any. A Run whose CI wait ended because
+ * Renders a failed Run with its notice, which names the CI fix Run that took its work and the
+ * loop's label change that GitHub refused, if any, and opens the fix Run. A Run whose CI wait ended because
  * CI didn't finish offers to apply its CI labels; the server refuses while CI on the same head
  * hasn't passed, and the entry shows why. A Run whose report named no outcome that usine could
  * apply offers the loop's outcomes to pick.
  */
 export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
-  const harnessLabel = useHarnessLabel();
   const openRun = useOpenRun();
   const permitted = useCanOperateRepository(need.repository);
   const action = useRunAction();
@@ -62,11 +58,13 @@ export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
     ) : undefined;
   return (
     <NeedItem
-      copy={needCopy(need, harnessLabel)}
+      need={need}
       loop={need.loop}
       dismiss={dismiss}
       open={() => openRun(need.runId)}
-      description={runFailureDescription(need)}
+      description={
+        fixRun !== null || need.labelChangeFailure !== undefined ? need.notice.message : null
+      }
       error={
         action.error === null || isRunOperationRejected(action.error) ? null : action.error.message
       }
