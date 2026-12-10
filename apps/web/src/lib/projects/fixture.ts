@@ -534,7 +534,7 @@ const documentedPackages = new Map([
 
 /**
  * Returns the Board with each Task that ran titled like `Document the public API of
- * @usine/orchestrator in TSDoc`, so titles differ only in the package name near the end. The
+ * a package in TSDoc`, so titles differ only in the package name near the end. The
  * merged Task (#5) has wide figures: its Run finished 28 minutes ago after 1 h 21 min of Attempts,
  * and $12.62 on the Claude plan with a session not priced yet.
  */
