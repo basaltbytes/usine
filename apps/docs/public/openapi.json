@@ -42130,7 +42130,7 @@
             }
           }
         },
-        "description": "Reads the pull request on GitHub and returns whether usine would merge it now, with the merge method, or the reason that it refuses: the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, or a run of its task is queued or running. usine's own check runs, such as a walkthrough, don't count.",
+        "description": "Returns whether you may merge the pull request now, in `can.merge`. Without maintain on the project, refuses with `access.denied` before it reads GitHub. Otherwise it reads the pull request on GitHub and returns the head and the merge method, or the reason that usine refuses: one `merge.*` code each when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, a run of its task is queued or running, or the repository setting names a method it doesn't allow, and `merge.no_method` when the repository allows no method that usine can use. usine's own check runs, such as a walkthrough, don't count.",
         "summary": "Check a pull request merge",
         "x-usine-permission": "read",
         "x-usine-stale-on": {
@@ -42532,88 +42532,95 @@
             }
           },
           "409": {
-            "description": "Error",
+            "description": "MergeRefusedRefusal",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "AccessDenied",
-                        "WorkerPreflightRejectedError",
-                        "UpgradeError",
-                        "ConfigurationNotFound",
-                        "ConfigurationStoreError",
-                        "SchemaError",
-                        "InvalidRequestError",
-                        "CrossSiteRequestError",
-                        "RunNotFoundError",
-                        "TranscriptAttemptNotFoundError",
-                        "StepOutputNotFoundError",
-                        "StepOutputPrunedError",
-                        "BoardProjectNotFoundError",
-                        "BoardItemNotFoundError",
-                        "BoardLaneNotFoundError",
-                        "GitHubItemNotFoundError",
-                        "FileChangesNotFoundError",
-                        "PullRequestFilesChangedError",
-                        "BlobNotFoundError",
-                        "BlobTooLargeError",
-                        "BlobNotTextError",
-                        "RunOperationRejectedError",
-                        "OutcomeLabelsRefusedError",
-                        "CiNotPassedError",
-                        "MergeRefusedError",
-                        "GitHubMergeRefusedError",
-                        "RunRetryBlockedError",
-                        "RunInterventionRejectedError",
-                        "LeftoversDiscardRejectedError",
-                        "RosterAgentNotFoundError",
-                        "LoopNotFoundError",
-                        "CycleBudgetResetRejectedError",
-                        "BoardLaneReadOnlyError",
-                        "RestartRequiredError",
-                        "ReloadPreflightError",
-                        "FactoryConfigError",
-                        "EnginePersistenceError",
-                        "AttemptCancellationError",
-                        "HttpBodyError",
-                        "GitHubApiError",
-                        "InvalidGitHubResponseError",
-                        "BackendUnavailableError",
-                        "InstallationDiscoveryError",
-                        "AppPermissionError",
-                        "GitHubTokenUnavailableError",
-                        "ProjectNotInstalledError",
-                        "GitHubRateLimitError",
-                        "ConversationNotFound",
-                        "TurnNotFound",
-                        "UnknownProject",
-                        "TurnConflict",
-                        "SupervisorNotReady",
-                        "ConversationStoreError",
-                        "PermissionRequestNotFound",
-                        "RequestAnswered",
-                        "NotGrantable",
-                        "GrantNotFound",
-                        "PermissionStoreError",
-                        "WalkthroughStampMismatchError",
-                        "WalkthroughReviewStoreError"
-                      ],
-                      "description": "Domain failure tag that selects the HTTP status."
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MergeRefusedRefusalEncoded"
                     },
-                    "message": {
-                      "type": "string",
-                      "description": "Diagnostic text safe to show to the operator."
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "AccessDenied",
+                            "WorkerPreflightRejectedError",
+                            "UpgradeError",
+                            "ConfigurationNotFound",
+                            "ConfigurationStoreError",
+                            "SchemaError",
+                            "InvalidRequestError",
+                            "CrossSiteRequestError",
+                            "RunNotFoundError",
+                            "TranscriptAttemptNotFoundError",
+                            "StepOutputNotFoundError",
+                            "StepOutputPrunedError",
+                            "BoardProjectNotFoundError",
+                            "BoardItemNotFoundError",
+                            "BoardLaneNotFoundError",
+                            "GitHubItemNotFoundError",
+                            "FileChangesNotFoundError",
+                            "PullRequestFilesChangedError",
+                            "BlobNotFoundError",
+                            "BlobTooLargeError",
+                            "BlobNotTextError",
+                            "RunOperationRejectedError",
+                            "OutcomeLabelsRefusedError",
+                            "CiNotPassedError",
+                            "MergeRefusedError",
+                            "GitHubMergeRefusedError",
+                            "RunRetryBlockedError",
+                            "RunInterventionRejectedError",
+                            "LeftoversDiscardRejectedError",
+                            "RosterAgentNotFoundError",
+                            "LoopNotFoundError",
+                            "CycleBudgetResetRejectedError",
+                            "BoardLaneReadOnlyError",
+                            "RestartRequiredError",
+                            "ReloadPreflightError",
+                            "FactoryConfigError",
+                            "EnginePersistenceError",
+                            "AttemptCancellationError",
+                            "HttpBodyError",
+                            "GitHubApiError",
+                            "InvalidGitHubResponseError",
+                            "BackendUnavailableError",
+                            "InstallationDiscoveryError",
+                            "AppPermissionError",
+                            "GitHubTokenUnavailableError",
+                            "ProjectNotInstalledError",
+                            "GitHubRateLimitError",
+                            "ConversationNotFound",
+                            "TurnNotFound",
+                            "UnknownProject",
+                            "TurnConflict",
+                            "SupervisorNotReady",
+                            "ConversationStoreError",
+                            "PermissionRequestNotFound",
+                            "RequestAnswered",
+                            "NotGrantable",
+                            "GrantNotFound",
+                            "PermissionStoreError",
+                            "WalkthroughStampMismatchError",
+                            "WalkthroughReviewStoreError"
+                          ],
+                          "description": "Domain failure tag that selects the HTTP status."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Diagnostic text safe to show to the operator."
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -43228,7 +43235,7 @@
             }
           }
         },
-        "description": "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head other than usine's own hasn't passed, or a run of its task is queued or running; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, the base of an open pull request, or moved past the merged head. Needs maintain on the project.",
+        "description": "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 `MergeRefused`, whose `reason` has the `merge.*` code that mergeCheck gives, when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head other than usine's own hasn't passed, or a run of its task is queued or running; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, the base of an open pull request, or moved past the merged head. Needs maintain on the project.",
         "summary": "Merge a pull request",
         "requestBody": {
           "content": {
@@ -87126,6 +87133,965 @@
                       },
                       "description": "Operation IDs from this document, such as operator.approve, that the token may call. Requests also need the token's scopes."
                     },
+                    "can": {
+                      "type": "object",
+                      "properties": {
+                        "members": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "addMember": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "removeMember": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "tokens": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "createToken": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "setScopes": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "revokeToken": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "upgradeStatus": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "requestUpgrade": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "cancelUpgrade": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "checkGitHubAccess": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "githubAccess": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "workers": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "configurationRepositories": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "setup": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "createEntity": {
+                          "type": "object",
+                          "properties": {
+                            "settings": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        false
+                                      ]
+                                    },
+                                    "reason": {
+                                      "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed",
+                                    "reason"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "worker": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        false
+                                      ]
+                                    },
+                                    "reason": {
+                                      "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed",
+                                    "reason"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "repository": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        false
+                                      ]
+                                    },
+                                    "reason": {
+                                      "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed",
+                                    "reason"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "project": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        false
+                                      ]
+                                    },
+                                    "reason": {
+                                      "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed",
+                                    "reason"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "label": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        false
+                                      ]
+                                    },
+                                    "reason": {
+                                      "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed",
+                                    "reason"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "loop": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        false
+                                      ]
+                                    },
+                                    "reason": {
+                                      "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed",
+                                    "reason"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "agent": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        false
+                                      ]
+                                    },
+                                    "reason": {
+                                      "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed",
+                                    "reason"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "binding": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        false
+                                      ]
+                                    },
+                                    "reason": {
+                                      "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed",
+                                    "reason"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "settings",
+                            "worker",
+                            "repository",
+                            "project",
+                            "label",
+                            "loop",
+                            "agent",
+                            "binding"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "converse": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "allowed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    false
+                                  ]
+                                },
+                                "reason": {
+                                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "members",
+                        "addMember",
+                        "removeMember",
+                        "tokens",
+                        "createToken",
+                        "setScopes",
+                        "revokeToken",
+                        "upgradeStatus",
+                        "requestUpgrade",
+                        "cancelUpgrade",
+                        "checkGitHubAccess",
+                        "githubAccess",
+                        "workers",
+                        "configurationRepositories",
+                        "setup",
+                        "createEntity",
+                        "converse"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "grantable": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PermissionGrantEncoded"
+                      }
+                    },
                     "csrf": {
                       "type": "string"
                     },
@@ -87136,6 +88102,8 @@
                   "required": [
                     "member",
                     "permissions",
+                    "can",
+                    "grantable",
                     "csrf"
                   ],
                   "additionalProperties": false
@@ -87382,7 +88350,7 @@
             }
           }
         },
-        "description": "Returns the signed-in member, effective permissions, the device token's operation ceiling, and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
+        "description": "Returns the signed-in member, effective permissions, the device token's operation ceiling, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
         "summary": "Read the current session",
         "x-usine-permission": "session",
         "x-usine-stale-on": {
@@ -98236,6 +99204,27 @@
         ],
         "additionalProperties": false
       },
+      "_usine_core_MessageEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
+          },
+          "data": {
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
       "RequestState_InterruptedEncoded": {
         "type": "object",
         "properties": {
@@ -101878,17 +102867,406 @@
               }
             ]
           },
-          "canApprove": {
+          "failureUnresolved": {
             "type": "boolean"
           },
-          "canRetry": {
-            "type": "boolean"
-          },
-          "canResolveFailure": {
-            "type": "boolean"
-          },
-          "canApplyCiLabels": {
-            "type": "boolean"
+          "can": {
+            "type": "object",
+            "properties": {
+              "approve": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "retry": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "retryWithCurrentAgent": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "editAndRetry": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "resolveFailure": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "applyCiLabels": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "pickOutcome": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "cancel": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "runAgain": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "intervene": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "approve",
+              "retry",
+              "retryWithCurrentAgent",
+              "editAndRetry",
+              "resolveFailure",
+              "applyCiLabels",
+              "pickOutcome",
+              "cancel",
+              "runAgain",
+              "intervene"
+            ],
+            "additionalProperties": false
           },
           "pickableOutcomes": {
             "type": "array",
@@ -101903,12 +103281,6 @@
               "type": "string",
               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
             }
-          },
-          "canCancel": {
-            "type": "boolean"
-          },
-          "canRunAgain": {
-            "type": "boolean"
           },
           "attempts": {
             "type": "array",
@@ -101931,11 +103303,7 @@
           "approval",
           "runAgain",
           "pullRequestUrl",
-          "canApprove",
-          "canRetry",
-          "canResolveFailure",
-          "canCancel",
-          "canRunAgain",
+          "can",
           "attempts"
         ],
         "additionalProperties": false
@@ -103205,10 +104573,58 @@
             "enum": [
               "LoopPaused"
             ]
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "unpause": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "unpause"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
-          "_tag"
+          "_tag",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -103265,11 +104681,59 @@
           },
           "ask": {
             "$ref": "#/components/schemas/CycleBudgetAskEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "resetCycleBudget": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "resetCycleBudget"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "_tag",
-          "ask"
+          "ask",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -108024,6 +109488,29 @@
         ],
         "additionalProperties": false
       },
+      "MergeRefusedRefusalEncoded": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "MergeRefused"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
       "_usine_orchestrator_PullRequestMergedViewEncoded": {
         "type": "object",
         "properties": {
@@ -108070,8 +109557,15 @@
             "maximum": 9007199254740991
           },
           "head": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "method": {
             "anyOf": [
@@ -108088,277 +109582,59 @@
               }
             ]
           },
-          "refusal": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MergeRefusal_HeadMovedEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_PullRequestNotOpenEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_DraftPullRequestEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_ReleasePullRequestEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_MergeConflictEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_MergeabilityUnknownEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_ChecksMissingEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_ChecksPendingEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_ChecksFailedEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_AttemptRunningEncoded"
-              },
-              {
-                "$ref": "#/components/schemas/MergeRefusal_MergeMethodNotAllowedEncoded"
-              },
-              {
-                "type": "null"
+          "can": {
+            "type": "object",
+            "properties": {
+              "merge": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
               }
-            ]
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            },
+            "required": [
+              "merge"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "pullRequest",
           "head",
           "method",
-          "refusal",
-          "reason"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_MergeMethodNotAllowedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "MergeMethodNotAllowed"
-            ]
-          },
-          "method": {
-            "type": "string",
-            "enum": [
-              "merge",
-              "squash",
-              "rebase"
-            ]
-          }
-        },
-        "required": [
-          "_tag",
-          "method"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_AttemptRunningEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AttemptRunning"
-            ]
-          },
-          "runId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "Queued",
-              "Running"
-            ]
-          }
-        },
-        "required": [
-          "_tag",
-          "runId",
-          "state"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_ChecksFailedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ChecksFailed"
-            ]
-          }
-        },
-        "required": [
-          "_tag"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_ChecksPendingEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ChecksPending"
-            ]
-          }
-        },
-        "required": [
-          "_tag"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_ChecksMissingEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ChecksMissing"
-            ]
-          }
-        },
-        "required": [
-          "_tag"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_MergeabilityUnknownEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "MergeabilityUnknown"
-            ]
-          }
-        },
-        "required": [
-          "_tag"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_MergeConflictEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "MergeConflict"
-            ]
-          }
-        },
-        "required": [
-          "_tag"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_ReleasePullRequestEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ReleasePullRequest"
-            ]
-          },
-          "branch": {
-            "type": "string"
-          },
-          "pattern": {
-            "type": "string",
-            "pattern": "^\\S+$"
-          }
-        },
-        "required": [
-          "_tag",
-          "branch",
-          "pattern"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_DraftPullRequestEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "DraftPullRequest"
-            ]
-          }
-        },
-        "required": [
-          "_tag"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_PullRequestNotOpenEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "PullRequestNotOpen"
-            ]
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "closed",
-              "merged"
-            ]
-          }
-        },
-        "required": [
-          "_tag",
-          "state"
-        ],
-        "additionalProperties": false
-      },
-      "MergeRefusal_HeadMovedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "HeadMoved"
-            ]
-          },
-          "expected": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
-          },
-          "actual": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
-          }
-        },
-        "required": [
-          "_tag",
-          "expected",
-          "actual"
+          "can"
         ],
         "additionalProperties": false
       },
@@ -108643,6 +109919,53 @@
           },
           "usage": {
             "$ref": "#/components/schemas/_usine_orchestrator_TaskUsageViewEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "move": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "move"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -108664,7 +109987,8 @@
           "run",
           "needsYou",
           "loops",
-          "usage"
+          "usage",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -108851,13 +110175,148 @@
             "items": {
               "$ref": "#/components/schemas/_usine_orchestrator_LabelPreflightFindingEncoded"
             }
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "createEntity": {
+                "type": "object",
+                "properties": {
+                  "loop": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          }
+                        },
+                        "required": [
+                          "allowed"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          },
+                          "reason": {
+                            "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "label": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          }
+                        },
+                        "required": [
+                          "allowed"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          },
+                          "reason": {
+                            "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "loop",
+                  "label"
+                ],
+                "additionalProperties": false
+              },
+              "converse": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "createEntity",
+              "converse"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "repository",
           "status",
           "board",
-          "preflightFindings"
+          "preflightFindings",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -111193,17 +112652,406 @@
               }
             ]
           },
-          "canApprove": {
+          "failureUnresolved": {
             "type": "boolean"
           },
-          "canRetry": {
-            "type": "boolean"
-          },
-          "canResolveFailure": {
-            "type": "boolean"
-          },
-          "canApplyCiLabels": {
-            "type": "boolean"
+          "can": {
+            "type": "object",
+            "properties": {
+              "approve": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "retry": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "retryWithCurrentAgent": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "editAndRetry": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "resolveFailure": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "applyCiLabels": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "pickOutcome": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "cancel": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "runAgain": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "intervene": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "approve",
+              "retry",
+              "retryWithCurrentAgent",
+              "editAndRetry",
+              "resolveFailure",
+              "applyCiLabels",
+              "pickOutcome",
+              "cancel",
+              "runAgain",
+              "intervene"
+            ],
+            "additionalProperties": false
           },
           "pickableOutcomes": {
             "type": "array",
@@ -111218,12 +113066,6 @@
               "type": "string",
               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
             }
-          },
-          "canCancel": {
-            "type": "boolean"
-          },
-          "canRunAgain": {
-            "type": "boolean"
           }
         },
         "required": [
@@ -111243,11 +113085,7 @@
           "runAgain",
           "resultMessage",
           "pullRequestUrl",
-          "canApprove",
-          "canRetry",
-          "canResolveFailure",
-          "canCancel",
-          "canRunAgain"
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112144,6 +113982,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112157,7 +114081,8 @@
           "resetsAt",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112189,6 +114114,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112197,7 +114208,8 @@
           "worker",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112232,6 +114244,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112241,7 +114339,8 @@
           "message",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112276,6 +114375,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112285,7 +114470,8 @@
           "message",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112320,6 +114506,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112329,7 +114601,8 @@
           "message",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112402,6 +114675,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112412,7 +114771,8 @@
           "attempts",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112461,6 +114821,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112473,7 +114919,8 @@
           "worker",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112515,6 +114962,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112525,7 +115058,8 @@
           "running",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112563,6 +115097,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112572,7 +115192,8 @@
           "error",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112613,6 +115234,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112621,7 +115328,8 @@
           "failure",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112751,6 +115459,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112759,7 +115553,8 @@
           "finding",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112790,6 +115585,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112798,7 +115679,8 @@
           "failure",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -112922,6 +115804,248 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "retry": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "resolveFailure": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "applyCiLabels": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "pickOutcome": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed",
+              "retry",
+              "resolveFailure",
+              "applyCiLabels",
+              "pickOutcome"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -112934,7 +116058,8 @@
           "fixRun",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113061,6 +116186,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113069,7 +116280,8 @@
           "failure",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113130,6 +116342,170 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "approve": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "cancel": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed",
+              "approve",
+              "cancel"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113141,7 +116517,8 @@
           "item",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113185,6 +116562,131 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "resetCycleBudget": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed",
+              "resetCycleBudget"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113195,7 +116697,8 @@
           "itemUrl",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113251,6 +116754,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113262,7 +116851,8 @@
           "login",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113296,6 +116886,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113305,7 +116981,8 @@
           "publicUrl",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113351,6 +117028,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113363,7 +117126,8 @@
           "waitingRuns",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113468,6 +117232,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113477,7 +117327,8 @@
           "deferredRuns",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113511,6 +117362,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113520,7 +117457,8 @@
           "since",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113563,6 +117501,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113574,7 +117598,8 @@
           "failures",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113639,6 +117664,92 @@
           },
           "notice": {
             "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -113647,7 +117758,8 @@
           "problem",
           "attention",
           "projects",
-          "notice"
+          "notice",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -113667,13 +117779,100 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "pause": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "unpause": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "pause",
+              "unpause"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "name",
           "trigger",
           "agent",
-          "paused"
+          "paused",
+          "can"
         ],
         "additionalProperties": false
       },
