@@ -77,7 +77,10 @@ export class CycleBudgets extends Context.Service<
      * CI reconcile has seen it.
      */
     readonly pendingResets: Effect.Effect<ReadonlyArray<CycleBudgetReset>, EnginePersistenceError>;
-    /** Acknowledges the reset for its generation only, after fresh polling progress is recorded. */
+    /**
+     * Acknowledges the reset for its generation only, after fresh polling progress is recorded.
+     * Leaves a reset that no CI reconcile has marked seen pending.
+     */
     readonly acknowledgeReset: (
       reset: CycleBudgetReset,
     ) => Effect.Effect<void, EnginePersistenceError>;
@@ -330,21 +333,29 @@ export class CycleBudgets extends Context.Service<
         reset: CycleBudgetReset,
       ) {
         yield* Effect.annotateCurrentSpan({ itemKey: reset.itemKey, generation: reset.generation });
-        yield* database
+        const acknowledged = yield* database
           .update(itemCycleBudgets)
           .set({ resetPending: false })
           .where(
             and(
               eq(itemCycleBudgets.itemKey, reset.itemKey),
               eq(itemCycleBudgets.generation, reset.generation),
+              eq(itemCycleBudgets.resetCiSeen, true),
             ),
           )
+          .returning({ itemKey: itemCycleBudgets.itemKey })
           .execute()
           .pipe(
             Effect.mapError((cause) =>
               EnginePersistenceError.make({ operation: "acknowledge cycle reset", cause }),
             ),
           );
+        if (acknowledged.length === 0) {
+          return yield* Effect.logInfo(
+            "Cycle reset not acknowledged: it is no longer pending, a later reset replaced it, or no CI reconcile has seen it",
+            { itemKey: reset.itemKey, generation: reset.generation },
+          );
+        }
         yield* Effect.logInfo("Cycle reset trigger refresh recorded", {
           itemKey: reset.itemKey,
           generation: reset.generation,
@@ -377,7 +388,7 @@ export class CycleBudgets extends Context.Service<
               EnginePersistenceError.make({ operation: "mark cycle resets seen", cause }),
             ),
           );
-        yield* Effect.logDebug("A CI reconcile has seen the pending cycle resets", {
+        yield* Effect.logInfo("A CI reconcile has seen the pending cycle resets", {
           itemKeys: resets.map(({ itemKey }) => itemKey).join(", "),
         });
       });

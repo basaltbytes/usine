@@ -44,7 +44,6 @@ import { idleTriggersLayer } from "../src/idle-triggers.ts";
 import { LabelPreflightFinding } from "@usine/api/needs";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
 import { ConfigurationView } from "@usine/api/configuration";
-import { LabelFinding } from "@usine/plugin-github/polling/cycle";
 import { cycleFailuresLayer, sourceReportsLayer } from "./support/sources.ts";
 import { supervisorPlacementBeforeStartLayer } from "../src/supervisor-placement.ts";
 import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";
@@ -244,15 +243,7 @@ const finding = LabelPreflightFinding.make({
 const polling = Layer.merge(
   sourceReportsLayer(),
   cycleFailuresLayer({
-    poll: Effect.succeedSome({
-      repositories: 2,
-      changedItems: 0,
-      submissions: [],
-      revokedRuns: 0,
-      failures: [],
-      preflightFindings: [LabelFinding.make(finding)],
-      nextPollAt: Option.none(),
-    }),
+    poll: Effect.succeedSome({ failures: [], preflightFindings: [finding] }),
   }),
 );
 

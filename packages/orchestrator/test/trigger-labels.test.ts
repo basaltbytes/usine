@@ -21,7 +21,7 @@ import { Effect, Layer, Option, Result, Schema } from "effect";
 import type { LoopEvaluationFailure } from "@usine/plugin/source";
 import { evaluateTrigger, evaluateTriggerOnEach } from "../src/plugins/intake/evaluation.ts";
 import { payloadLabels as gitHubLabels } from "@usine/github/items";
-import { gitHubObservation } from "@usine/plugin-github/observation";
+import { observedGitHubItem } from "./support/observations.ts";
 import { issueStream } from "@usine/plugin-github";
 import { TestPolling } from "./support/polling.ts";
 import { gitHubItemKey } from "@usine/github/items";
@@ -131,7 +131,7 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
     for (const item of items) {
       const cycle = yield* Effect.gen(function* () {
         const intake = yield* openGitHubIntake(instance);
-        const observation = yield* gitHubObservation(
+        const observation = yield* observedGitHubItem(
           repository.name,
           {
             stream: issueStream.name,

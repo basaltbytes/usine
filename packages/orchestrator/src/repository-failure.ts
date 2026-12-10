@@ -5,7 +5,6 @@ import { failureLogFields } from "@usine/github/failure";
 import type { GitHubError } from "@usine/github/identity";
 import type { GitHubItemNotFoundError } from "@usine/github/polling";
 import type { PluginError } from "@usine/plugin";
-import { DateTime, Option } from "effect";
 import { configFileErrorLogFields } from "./trigger-submission.ts";
 
 /** Recoverable failures that leave a repository eligible for another observation. */
@@ -26,17 +25,4 @@ export const repositoryFailureLogFields = (error: RepositoryPollError) => {
     return { errorTag: error._tag, message: error.message, expression: error.source };
   }
   return failureLogFields(error);
-};
-
-/** Returns the latest requested backoff time, or `None` to use the configured interval. */
-export const latestPollAt = (
-  values: ReadonlyArray<Option.Option<DateTime.Utc>>,
-): Option.Option<DateTime.Utc> => {
-  const epochs = values.flatMap((value) =>
-    Option.match(value, {
-      onNone: () => [],
-      onSome: (dateTime) => [DateTime.toEpochMillis(dateTime)],
-    }),
-  );
-  return epochs.length === 0 ? Option.none() : DateTime.make(Math.max(...epochs));
 };

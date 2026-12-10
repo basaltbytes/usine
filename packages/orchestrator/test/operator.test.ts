@@ -226,14 +226,23 @@ import {
   SessionIntervention,
   UnconfirmedStopView,
 } from "@usine/api/run";
-import { LabelFinding, type PollCycle, PollFailure } from "@usine/plugin-github/polling/cycle";
+import {
+  type GitHubCycle,
+  type GitHubLabelFinding,
+  type GitHubPollFailure,
+} from "./support/github-failures.ts";
 
-/** Returns `cycle`, a poll cycle of the GitHub plugin. */
-const pollCycle = (cycle: PollCycle): PollCycle => cycle;
+/** Returns `cycle`, the failures of a poll cycle of the GitHub plugin. */
+const pollCycle = (cycle: GitHubCycle): GitHubCycle => cycle;
+/** Returns `failure`, a repository's poll failure that the GitHub plugin reports. */
+const pollFailed = (failure: GitHubPollFailure): GitHubPollFailure => failure;
+/** Returns `finding`, a label that the GitHub plugin reports it couldn't create. */
+const labelNotCreated = (finding: GitHubLabelFinding): GitHubLabelFinding => finding;
 import { TestPolling } from "./support/polling.ts";
 import { type GitHubTokenRecord, TokenUnavailability } from "../src/github-client/token.ts";
-import { schedulePlugin } from "@usine/plugin-schedule";
-import { gitHubPluginName } from "@usine/github/items";
+import { CiReconciler } from "../src/ci/reconciler.ts";
+import { PluginRegistry } from "../src/plugins/registry.ts";
+import { shippedPlugins } from "../src/shipped-plugins.ts";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { SourceFailureReport } from "@usine/plugin/host";
 import { pluginFailures } from "../src/plugins/host/host.ts";
@@ -596,13 +605,15 @@ const testLayer = (
   recordedMoves: Array<BoardMoveRecord> = [],
   unconfirmedStops: Effect.Effect<ReadonlyArray<UnconfirmedStop>> = Effect.succeed([]),
   triggerCycles: {
-    readonly poll?: Effect.Effect<Option.Option<PollCycle>>;
+    readonly poll?: Effect.Effect<Option.Option<GitHubCycle>>;
     /** The failure reports of the schedule plugin's last cycle. */
     readonly schedule?: Effect.Effect<Option.Option<ReadonlyArray<SourceFailureReport>>>;
     /** The record of the personal identity's GitHub token. */
     readonly token?: GitHubTokenRecord["Service"]["current"];
     /** The failures of other plugins than the bundled ones. */
     readonly failures?: SourceFailures["Service"]["current"];
+    /** Whether the core's CI reconcile has reported its failures; by default it has. */
+    readonly ci?: Effect.Effect<boolean>;
   } = {},
   workerStatus: Layer.Layer<WorkerStatus> = WorkerStatus.idle,
   upgradeDrain: Effect.Effect<Option.Option<UpgradeDrain>> = Effect.succeedNone,
@@ -778,16 +789,14 @@ const testLayer = (
     updateLabels: (_repository, _item, mutation) =>
       Ref.set(movedLabels, mutation).pipe(Effect.as(mutation.add)),
   });
-  const refreshing = refreshingSourcesLayer(
-    () =>
-      Ref.get(movedLabels).pipe(
-        Effect.flatMap((mutation) =>
-          mutation === null
-            ? Effect.die("A rejected Board destination must not fetch GitHub")
-            : Effect.void,
-        ),
+  const refreshing = refreshingSourcesLayer(() =>
+    Ref.get(movedLabels).pipe(
+      Effect.flatMap((mutation) =>
+        mutation === null
+          ? Effect.die("A rejected Board destination must not fetch GitHub")
+          : Effect.void,
       ),
-    new Set([gitHubPluginName, schedulePlugin.name]),
+    ),
   );
   const sources =
     approval === undefined
@@ -803,31 +812,38 @@ const testLayer = (
       triggerCycles.poll ??
       Effect.succeedSome(
         pollCycle({
-          repositories: 1,
-          changedItems: 0,
-          submissions: [],
-          revokedRuns: 0,
           failures: [
-            PollFailure.make({
+            pollFailed({
               repository,
               errorTag: "GitHubApiError",
               message: "GitHub was unavailable",
             }),
           ],
           preflightFindings: [
-            LabelFinding.make({
+            labelNotCreated({
               repository,
               label: GitHubLabelName.make("ready-for-review"),
               errorTag: "GitHubApiError",
               message: "GitHub returned HTTP status 500",
             }),
           ],
-          nextPollAt: Option.none(),
         }),
       ),
     schedule: triggerCycles.schedule ?? Effect.succeedSome([]),
+    ci: triggerCycles.ci,
   };
   const reports = Layer.merge(sourceReportsLayer(cycles), cycleFailuresLayer(cycles));
+  // The shipped source plugins, none of them attached, and the core's CI reconcile, which the
+  // overview waits for before it prunes dismissals.
+  const registry = Layer.succeed(PluginRegistry)({
+    plugins: shippedPlugins,
+    owner: () => Option.none(),
+    get: () => Option.none(),
+  });
+  const ciReconciler = Layer.succeed(CiReconciler)({
+    reconcile: () => Effect.void,
+    run: Effect.never,
+  });
   const history = Layer.succeed(GitHubItemHistory)({
     writerChanges: () => Effect.die("unused"),
   });
@@ -890,6 +906,8 @@ const testLayer = (
     repositoryLabelReader,
     sources,
     reports,
+    registry,
+    ciReconciler,
     celWithStreams,
     workerStatus,
     Layer.succeed(UnconfirmedStops)({ list: unconfirmedStops }),
@@ -1641,12 +1659,12 @@ describe("Operator", () => {
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
       const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
-      const pollA = PollFailure.make({
+      const pollA = pollFailed({
         repository,
         errorTag: "ExpressionEvaluationError",
         message: "Loop review-issue failed on issue #31",
       });
-      const pollB = PollFailure.make({
+      const pollB = pollFailed({
         ...pollA,
         message: "Loop review-issue failed on issue #32",
       });
@@ -1669,24 +1687,20 @@ describe("Operator", () => {
         cause: Option.none(),
       });
       const poll = pollCycle({
-        repositories: 1,
-        changedItems: 0,
-        submissions: [],
-        revokedRuns: 0,
         failures: [pollA, pollB],
         preflightFindings: [
-          LabelFinding.make({
+          labelNotCreated({
             repository,
             label: GitHubLabelName.make("ready-for-review"),
             errorTag: "GitHubApiError",
             message: "GitHub returned HTTP status 500",
           }),
         ],
-        nextPollAt: Option.none(),
       });
       const schedule: ReadonlyArray<SourceFailureReport> = [scheduleA, scheduleB, cronFailure];
       const latestPoll = yield* Ref.make(Option.some(poll));
       const latestSchedule = yield* Ref.make(Option.some(schedule));
+      const ciReported = yield* Ref.make(false);
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
 
@@ -1704,9 +1718,9 @@ describe("Operator", () => {
           yield* operator.dismissNeed(attentionKey(need));
         }
         for (const [pollReport, scheduleReport] of [
-          [Option.none<PollCycle>(), Option.none<ReadonlyArray<SourceFailureReport>>()],
+          [Option.none<GitHubCycle>(), Option.none<ReadonlyArray<SourceFailureReport>>()],
           [Option.some(poll), Option.none<ReadonlyArray<SourceFailureReport>>()],
-          [Option.none<PollCycle>(), Option.some(schedule)],
+          [Option.none<GitHubCycle>(), Option.some(schedule)],
           [Option.some(poll), Option.some(schedule)],
         ] as const) {
           yield* Ref.set(latestPoll, pollReport);
@@ -1720,6 +1734,19 @@ describe("Operator", () => {
             assert(!starting.needsYou.some((need) => dismissed.some(({ id }) => id === need.id)));
           }
         }
+        // Both plugins reported, but the CI reconcile hasn't yet: the dismissal of a need that the
+        // plugins no longer report stays.
+        yield* Ref.set(latestPoll, Option.some(pollCycle({ ...poll, failures: [pollA] })));
+        const beforeCi = yield* operator.overview;
+        const pollBNeed = dismissed.find(
+          ({ failure }) => failure.data["message"] === pollB.message,
+        );
+        assert(pollBNeed !== undefined);
+        assert(!beforeCi.dismissedNeeds.some(({ id }) => id === pollBNeed.id));
+        yield* Ref.set(latestPoll, Option.some(poll));
+        const keptBeforeCi = yield* operator.overview;
+        assert.deepStrictEqual(new Set(keptBeforeCi.dismissedNeeds), new Set(dismissed));
+        yield* Ref.set(ciReported, true);
         for (const [pollFailures, scheduleFailures] of [
           [
             [pollB, pollA],
@@ -1739,7 +1766,7 @@ describe("Operator", () => {
           Option.some(
             pollCycle({
               ...poll,
-              failures: [PollFailure.make({ ...pollB, message: "Expression changed" })],
+              failures: [pollFailed({ ...pollB, message: "Expression changed" })],
               preflightFindings: [],
             }),
           ),
@@ -1805,7 +1832,11 @@ describe("Operator", () => {
             undefined,
             undefined,
             undefined,
-            { poll: Ref.get(latestPoll), schedule: Ref.get(latestSchedule) },
+            {
+              poll: Ref.get(latestPoll),
+              schedule: Ref.get(latestSchedule),
+              ci: Ref.get(ciReported),
+            },
           ).pipe(Layer.provide(fixtureCurrentInstance)),
         ),
       );
@@ -4482,12 +4513,12 @@ describe("GitHub access in Needs attention", () => {
   const sibling = RepositoryName.make("basaltbytes/sibling");
   const pollFailure = (on: RepositoryName, errorTag: string, status?: number) => {
     if (status === undefined)
-      return PollFailure.make({
+      return pollFailed({
         repository: on,
         errorTag,
         message: "Loop review-issue failed on issue #31",
       });
-    return PollFailure.make({
+    return pollFailed({
       repository: on,
       errorTag,
       message: `list-repository-labels: GitHub returned HTTP status ${status}`,
@@ -4495,7 +4526,7 @@ describe("GitHub access in Needs attention", () => {
     });
   };
   const finding = (status: number) =>
-    LabelFinding.make({
+    labelNotCreated({
       repository,
       label: GitHubLabelName.make(status === 404 ? "ready-for-review" : "bug"),
       errorTag: "GitHubApiError",
@@ -4503,17 +4534,12 @@ describe("GitHub access in Needs attention", () => {
       status,
     });
   const cycle = (
-    failures: ReadonlyArray<PollFailure>,
-    findings: ReadonlyArray<LabelFinding> = [finding(404)],
+    failures: ReadonlyArray<GitHubPollFailure>,
+    findings: ReadonlyArray<GitHubLabelFinding> = [finding(404)],
   ) =>
     pollCycle({
-      repositories: 2,
-      changedItems: 0,
-      submissions: [],
-      revokedRuns: 0,
       failures,
       preflightFindings: findings,
-      nextPollAt: Option.none(),
     });
   /** `repository` in project alpha and `sibling` in project beta. */
   const twoProjects = Effect.gen(function* () {
@@ -4534,7 +4560,7 @@ describe("GitHub access in Needs attention", () => {
    */
   const overviewWith = (
     access: Layer.Layer<GitHubAccess>,
-    poll: PollCycle,
+    poll: GitHubCycle,
     grants?: ReadonlyArray<PermissionGrant>,
     token: Option.Option<TokenUnavailability> = Option.none(),
   ) =>
@@ -4741,13 +4767,13 @@ describe("GitHub access in Needs attention", () => {
     const signedOut =
       "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.";
     const tokenFailure = (on: RepositoryName, message = signedOut) =>
-      PollFailure.make({
+      pollFailed({
         repository: on,
         errorTag: "GitHubTokenUnavailableError",
         message,
       });
     /** A cycle where every repository's poll failed for the token. */
-    const tokenCycle = (message: string, others: ReadonlyArray<PollFailure> = []) =>
+    const tokenCycle = (message: string, others: ReadonlyArray<GitHubPollFailure> = []) =>
       cycle([tokenFailure(repository, message), tokenFailure(sibling, message), ...others], []);
     /** The token's record: it can't be used since `since`, in epoch ms. */
     const tokenRecord = (message: string, since: number) =>

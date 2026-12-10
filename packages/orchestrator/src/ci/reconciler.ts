@@ -7,9 +7,9 @@ import {
   type FailureStreak,
   type RepositoryOutcome,
 } from "@usine/github/failure-streaks";
-import type { GitHubTokenUnavailableError } from "@usine/github/identity";
 import {
   Array as Arr,
+  Cause,
   Clock,
   Context,
   DateTime,
@@ -23,20 +23,23 @@ import {
   Semaphore,
 } from "effect";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
-import { isAccessRefusal } from "@usine/github/failure";
+import { failureGotToken, isAccessRefusal, isTokenUnavailable } from "@usine/github/failure";
 import { GitHubAccess } from "../github-access/github-access.ts";
 import { GitHubBackoff } from "../github-client/backoff.ts";
 import { GitHubTokenRecord } from "../github-client/token.ts";
-import { ciReconcileFailed, coreFailure } from "../plugins/core-messages.ts";
+import { reasonOf } from "../plugins/bound.ts";
+import { ciReconcileDied, ciReconcileFailed, coreFailure } from "../plugins/core-messages.ts";
 import { SourceFailures } from "../plugins/source/failures.ts";
 import { SourceStatus } from "../plugins/source/status.ts";
 import { CiMonitor } from "./ci.ts";
 
 /** The name under which the core reports its own failures, beside the plugins'. */
-const CORE_SOURCE = PluginName.make("usine");
+export const CORE_SOURCE = PluginName.make("usine");
 
 const RATE_LIMITED: string = "GitHubRateLimitError";
-const TOKEN_UNAVAILABLE: GitHubTokenUnavailableError["_tag"] = "GitHubTokenUnavailableError";
+
+/** The key of the failure of a CI reconcile that died on a defect. */
+const CI_DIED_KEY = "ci";
 
 /** Returns the key of the failure of `repository`'s CI waits: `ci:<repository>`. */
 const ciFailureKey = (repository: RepositoryName): string =>
@@ -136,22 +139,25 @@ const make = Effect.gen(function* () {
     yield* sourceFailures.replace(CORE_SOURCE, failures);
   });
 
-  /** Updates the record of the token from the requests that the reconcile sent. */
+  /**
+   * Updates the record of the token from the requests that the reconcile sent: the last failure of
+   * the token, else whether a request got one, as the plugins' requests decide it.
+   */
   const recordToken = Effect.fn("CiReconciler.recordToken")(function* (
     outcomes: ReadonlyArray<RepositoryOutcome<RepositoryPollFailure>>,
   ) {
-    if (outcomes.length === 0) return;
     const unavailable = Arr.findLast(
       outcomes.flatMap(({ failures }) => failures),
-      ({ errorTag }) => errorTag === TOKEN_UNAVAILABLE,
+      isTokenUnavailable,
     );
-    yield* Option.match(unavailable, {
-      onNone: () => tokens.available,
-      onSome: ({ message }) => tokens.unavailable(message),
-    });
+    if (Option.isSome(unavailable)) return yield* tokens.unavailable(unavailable.value.message);
+    const answered = outcomes.some(
+      ({ failures }) => failures.length === 0 || failures.some(failureGotToken),
+    );
+    if (answered) yield* tokens.available;
   });
 
-  const reconcile = Effect.fn("CiReconciler.reconcile")(function* (
+  const reconcileOnce = Effect.fn("CiReconciler.reconcileOnce")(function* (
     repository: Option.Option<RepositoryName>,
   ) {
     yield* Effect.annotateCurrentSpan({ repository: Option.getOrUndefined(repository) });
@@ -170,7 +176,7 @@ const make = Effect.gen(function* () {
     yield* backoff.defer(nextPollAt);
     const refusal = outcomes.flatMap(({ failures }) => failures).find(isAccessRefusal);
     if (refusal !== undefined) {
-      yield* Effect.logDebug(
+      yield* Effect.logInfo(
         "GitHub refused a request of the CI reconcile; requesting an access check",
         {
           repository: refusal.repository,
@@ -188,7 +194,29 @@ const make = Effect.gen(function* () {
       repositories: outcomes.length,
       rateLimitedUntil: Option.getOrUndefined(Option.map(nextPollAt, DateTime.formatIso)),
     });
+    // A reconcile of every repository that completes clears the failure of an earlier defect.
+    if (Option.isNone(repository)) yield* sourceFailures.clear(CORE_SOURCE, [CI_DIED_KEY]);
   }, ownership.withPermits(1));
+
+  /**
+   * Reconciles like `reconcileOnce`, and keeps the CI fiber alive when the reconcile dies: it logs
+   * the defect and reports it as the core's failure with the key `ci`, until a reconcile of every
+   * repository completes.
+   */
+  const reconcile = (repository: Option.Option<RepositoryName>) =>
+    reconcileOnce(repository).pipe(
+      Effect.catchDefect((defect) =>
+        Effect.gen(function* () {
+          const reason = reasonOf(Cause.die(defect));
+          yield* Effect.logError("The CI reconcile died; the next reconcile runs as planned", {
+            repository: Option.getOrUndefined(repository),
+            reason,
+          });
+          const failure = yield* coreFailure(ciReconcileDied, { reason }, { key: CI_DIED_KEY });
+          yield* sourceFailures.report(CORE_SOURCE, failure);
+        }),
+      ),
+    );
 
   /**
    * Waits until `due`, in epoch milliseconds, and reconciles each repository that a hint names
@@ -236,7 +264,8 @@ const make = Effect.gen(function* () {
  * any plugin: every `settings.poll_interval` seconds for every repository, and at once for a
  * repository that a source's signal or a refresh names. It waits for the instance's GitHub
  * backoff before each reconcile, and reports a repository whose CI waits it couldn't read as a
- * failure of `usine` with the key `ci:<repository>`, after the streak rule.
+ * failure of `usine` with the key `ci:<repository>`, after the streak rule. A reconcile that dies
+ * is logged and reported under the key `ci`, and the next one runs as planned.
  */
 export class CiReconciler extends Context.Service<
   CiReconciler,

@@ -93,16 +93,3 @@ export interface InterruptedRepositoryCycle {
   readonly preflightFindings: ReadonlyArray<LabelFinding>;
   readonly nextPollAt: Option.Option<DateTime.Utc>;
 }
-
-/** Returns the latest requested backoff time, or `None` to use the configured interval. */
-export const latestPollAt = (
-  values: ReadonlyArray<Option.Option<DateTime.Utc>>,
-): Option.Option<DateTime.Utc> => {
-  const epochs = values.flatMap((value) =>
-    Option.match(value, {
-      onNone: () => [],
-      onSome: (dateTime) => [DateTime.toEpochMillis(dateTime)],
-    }),
-  );
-  return epochs.length === 0 ? Option.none() : DateTime.make(Math.max(...epochs));
-};

@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { GitHubApiError, type GitHubTokenUnavailableError } from "./error.ts";
 
 /** The HTTP statuses of a GitHub refusal that an access problem can explain. */
@@ -27,6 +27,27 @@ export const isAccessRefusal = ({ errorTag, status }: RefusalFacts): boolean =>
  */
 export const isTokenUnavailable = ({ errorTag }: Pick<RefusalFacts, "errorTag">): boolean =>
   errorTag === TOKEN_UNAVAILABLE;
+
+/**
+ * Whether a request that failed with `facts` got a token: GitHub answered it. A failure of the
+ * token itself, and a `GitHubApiError` without a status, which GitHub didn't answer, show that it
+ * didn't.
+ */
+export const failureGotToken = ({ errorTag, status }: RefusalFacts): boolean =>
+  !isTokenUnavailable({ errorTag }) && (errorTag !== "GitHubApiError" || status !== undefined);
+
+/** Returns the latest requested backoff time, or `None` to use the configured interval. */
+export const latestPollAt = (
+  values: ReadonlyArray<Option.Option<DateTime.Utc>>,
+): Option.Option<DateTime.Utc> => {
+  const epochs = values.flatMap((value) =>
+    Option.match(value, {
+      onNone: () => [],
+      onSome: (dateTime) => [DateTime.toEpochMillis(dateTime)],
+    }),
+  );
+  return epochs.length === 0 ? Option.none() : DateTime.make(Math.max(...epochs));
+};
 
 const isGitHubApiError = Schema.is(GitHubApiError);
 

@@ -2,9 +2,12 @@ import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { PluginName } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
-import { DateTime, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
+import { DateTime, Effect, Exit, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { RepositoryPollFailure } from "@usine/api/needs";
+import type { RepositoryOutcome } from "@usine/github/failure-streaks";
 import { CiMonitor } from "../src/ci/ci.ts";
+import { GitHubAccess } from "../src/github-access/github-access.ts";
 import { CiReconciler } from "../src/ci/reconciler.ts";
 import { GitHubBackoff } from "../src/github-client/backoff.ts";
 import { GitHubTokenRecord } from "../src/github-client/token.ts";
@@ -20,6 +23,10 @@ const github = PluginName.make("github");
 /** What the CI reconcile answers next, by default no wait and no backoff. */
 interface Answer {
   readonly nextPollAt: Option.Option<DateTime.Utc>;
+  /** Whether the reconcile dies instead. */
+  readonly dies?: boolean;
+  /** The outcomes of the repositories, by default none. */
+  readonly outcomes?: ReadonlyArray<RepositoryOutcome<RepositoryPollFailure>>;
 }
 
 /**
@@ -44,12 +51,20 @@ const reconcilerLayer = Effect.gen(function* () {
           ...recorded,
           [scope, DateTime.toEpochMillis(now)] as const,
         ]);
-        const { nextPollAt } = yield* Ref.getAndSet(answer, { nextPollAt: Option.none() });
-        return { outcomes: [], failures: [], nextPollAt };
+        const {
+          nextPollAt,
+          dies,
+          outcomes = [],
+        } = yield* Ref.getAndSet(answer, { nextPollAt: Option.none() });
+        if (dies === true) return yield* Effect.die(new Error("A CI wait has no ended attempt"));
+        return { outcomes, failures: [], nextPollAt };
       }),
     applyLabelsAfterGreen: () => Effect.die("unused CI labels"),
   });
+  const hints = yield* Ref.make(0);
+  const access = Layer.mock(GitHubAccess)({ hint: Ref.update(hints, (count) => count + 1) });
   const layer = CiReconciler.layer.pipe(
+    Layer.provide(access),
     Layer.provideMerge(
       Layer.mergeAll(
         monitor,
@@ -61,7 +76,7 @@ const reconcilerLayer = Effect.gen(function* () {
       ),
     ),
   );
-  return { calls, answer, layer };
+  return { calls, answer, hints, layer };
 });
 
 describe("CiReconciler", () => {
@@ -152,5 +167,142 @@ describe("CiReconciler", () => {
           Effect.provide(Orchestrator.layer.pipe(Layer.provide(Layer.merge(layer, stopped)))),
         );
       }),
+  );
+
+  it.effect(
+    "keeps reconciling after a reconcile dies, and reports the defect until one completes",
+    () =>
+      Effect.gen(function* () {
+        const { calls, answer, layer } = yield* reconcilerLayer;
+        const stopped = Layer.succeed(PluginSupervisor)({ run: Effect.never });
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator;
+          const failures = yield* SourceFailures;
+          yield* Ref.set(answer, { nextPollAt: Option.none(), dies: true });
+          const fiber = yield* Effect.forkChild(orchestrator.run);
+          yield* TestClock.adjust("1 millis");
+          const reported = yield* failures.current;
+          assert.deepStrictEqual(
+            reported.map(({ plugin, failure }) => [plugin, failure.key, failure.code]),
+            [[PluginName.make("usine"), "ci", "usine.ci_reconcile_died"]],
+          );
+
+          yield* TestClock.adjust("600 seconds");
+          const recorded = yield* Ref.get(calls);
+          assert.deepStrictEqual(
+            recorded.map(([, at]) => at),
+            Array.from({ length: 11 }, (_, index) => index * 60_000),
+          );
+          const cleared = yield* failures.current;
+          assert.deepStrictEqual(cleared, []);
+          yield* Fiber.interrupt(fiber);
+        }).pipe(
+          Effect.provide(Orchestrator.layer.pipe(Layer.provideMerge(Layer.merge(layer, stopped)))),
+        );
+      }),
+  );
+
+  it.effect("dies when the plugin supervisor dies, instead of running the CI reconcile alone", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* reconcilerLayer;
+      const died = Layer.succeed(PluginSupervisor)({
+        run: Effect.die(new Error("The supervisor died")),
+      });
+      const exit = yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator;
+        return yield* Effect.exit(orchestrator.run);
+      }).pipe(Effect.provide(Orchestrator.layer.pipe(Layer.provide(Layer.merge(layer, died)))));
+      assert.isTrue(Exit.hasDies(exit));
+    }),
+  );
+
+  it.effect("asks for an access check when GitHub refuses a CI read with 401, 403 or 404", () =>
+    Effect.gen(function* () {
+      const { answer, hints, layer } = yield* reconcilerLayer;
+      yield* Effect.gen(function* () {
+        const ci = yield* CiReconciler;
+        const failed = (errorTag: string, status?: number) => {
+          const message = "GitHub refused the request";
+          if (status === undefined)
+            return RepositoryPollFailure.make({ repository, errorTag, message });
+          return RepositoryPollFailure.make({ repository, errorTag, message, status });
+        };
+
+        for (const failure of [failed("GitHubApiError", 500), failed("GitHubApiError")]) {
+          yield* Ref.set(answer, {
+            nextPollAt: Option.none(),
+            outcomes: [{ _tag: "Failed", repository, failure, failures: [failure] }],
+          });
+          yield* ci.reconcile(Option.none());
+        }
+        const unexplained = yield* Ref.get(hints);
+        assert.strictEqual(unexplained, 0);
+
+        const refusal = failed("GitHubApiError", 404);
+        yield* Ref.set(answer, {
+          nextPollAt: Option.none(),
+          outcomes: [{ _tag: "Failed", repository, failure: refusal, failures: [refusal] }],
+        });
+        yield* ci.reconcile(Option.none());
+        const refused = yield* Ref.get(hints);
+        assert.strictEqual(refused, 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("records whether the CI reads got the personal identity's token", () =>
+    Effect.gen(function* () {
+      const { answer, layer } = yield* reconcilerLayer;
+      yield* Effect.gen(function* () {
+        const ci = yield* CiReconciler;
+        const tokens = yield* GitHubTokenRecord;
+        const reconcileWith = (failures: ReadonlyArray<RepositoryPollFailure>) =>
+          Effect.gen(function* () {
+            const [failure] = failures;
+            yield* Ref.set(answer, {
+              nextPollAt: Option.none(),
+              outcomes: [
+                failure === undefined
+                  ? { _tag: "Polled", repository, failures }
+                  : { _tag: "Failed", repository, failure, failures },
+              ],
+            });
+            yield* ci.reconcile(Option.none());
+            return yield* tokens.current;
+          });
+
+        const unavailable = yield* reconcileWith([
+          RepositoryPollFailure.make({
+            repository,
+            errorTag: "GitHubTokenUnavailableError",
+            message: "The GitHub token expired",
+          }),
+        ]);
+        assert.deepStrictEqual(
+          Option.map(unavailable, ({ message }) => message),
+          Option.some("The GitHub token expired"),
+        );
+
+        // A request that GitHub didn't answer says nothing about the token.
+        const unanswered = yield* reconcileWith([
+          RepositoryPollFailure.make({
+            repository,
+            errorTag: "GitHubApiError",
+            message: "GitHub was unreachable",
+          }),
+        ]);
+        assert.isTrue(Option.isSome(unanswered));
+
+        const answered = yield* reconcileWith([
+          RepositoryPollFailure.make({
+            repository,
+            errorTag: "GitHubApiError",
+            message: "GitHub returned HTTP status 500",
+            status: 500,
+          }),
+        ]);
+        assert.isTrue(Option.isNone(answered));
+      }).pipe(Effect.provide(layer));
+    }),
   );
 });

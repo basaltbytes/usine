@@ -12,10 +12,10 @@ import {
 } from "@usine/github/polling";
 import type { TriggerIntake } from "@usine/plugin/source";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { latestPollAt } from "@usine/github/failure";
 import { gitHubObservation } from "../observation.ts";
 import {
   type InterruptedRepositoryCycle,
-  latestPollAt,
   type PollFailure,
   pollFailure,
   repositoryFailureLogFields,

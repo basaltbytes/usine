@@ -62,7 +62,9 @@ import { LoopMatches } from "../../loop-matches.ts";
 import { labelPreflightFindings } from "../label-findings.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source/failures.ts";
 import { GitHubTokenRecord, type TokenUnavailability } from "../../github-client/token.ts";
-import { TriggerSources } from "../../plugins/supervisor.ts";
+import type { PluginName } from "@usine/core/plugin";
+import { CORE_SOURCE, CiReconciler } from "../../ci/reconciler.ts";
+import { PluginRegistry } from "../../plugins/registry.ts";
 import {
   ApprovalNeed,
   ConfigFileNeed,
@@ -182,14 +184,24 @@ const makeOverviewReader = Effect.gen(function* () {
     onNone: () => Effect.succeed<ReadonlyArray<PluginSourceFailure>>([]),
     onSome: ({ current }) => current,
   });
-  // Whether every running source has reported its failures once, so that pruning the
-  // acknowledgements keeps those of the failures it reports again.
-  const sources = yield* Effect.serviceOption(TriggerSources);
-  const readSourcesReported = Option.match(Option.all([sourceFailures, sources]), {
+  // Whether every registered source plugin, and the core's CI reconcile when it runs, has reported
+  // its failures once, so that pruning the acknowledgements keeps those of the failures they report
+  // again. A plugin that isn't attached yet, or is restarting, still counts.
+  const registry = yield* Effect.serviceOption(PluginRegistry);
+  const ciReconciler = yield* Effect.serviceOption(CiReconciler);
+  const reporters: ReadonlyArray<PluginName> = [
+    ...Option.match(registry, {
+      onNone: () => [],
+      onSome: ({ plugins }) =>
+        plugins.filter(({ streams }) => streams.length > 0).map(({ name }) => name),
+    }),
+    ...(Option.isSome(ciReconciler) ? [CORE_SOURCE] : []),
+  ];
+  const readSourcesReported = Option.match(sourceFailures, {
     onNone: () => Effect.succeed(true),
-    onSome: ([failures, running]) =>
-      Effect.map(Effect.all([failures.reported, running.attached]), ([reported, attached]) =>
-        [...attached].every((plugin) => reported.has(plugin)),
+    onSome: (failures) =>
+      Effect.map(failures.reported, (reported) =>
+        reporters.every((plugin) => reported.has(plugin)),
       ),
   });
   const loopMatches = yield* LoopMatches;

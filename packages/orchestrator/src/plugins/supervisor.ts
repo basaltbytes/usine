@@ -655,6 +655,8 @@ const makeSupervisor = Effect.gen(function* () {
       plugin: plugin.name,
       message: failure.message,
     });
+    // The plugin reports no failure of its own until the server restarts, so its list is empty.
+    yield* failures.replace(plugin.name, []);
     yield* failures.report(plugin.name, failure);
   });
 

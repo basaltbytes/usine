@@ -2804,6 +2804,12 @@ it.live("a failed admission of replayed CI fixes does not fail the CI poll", () 
         const cycle = yield* monitor.reconcile(limited, Option.none());
 
         assert.deepStrictEqual(cycle.failures, []);
+        // The reset is marked seen though the admission failed, so polling isn't held by it.
+        const seen = yield* budgets.pendingResets;
+        assert.deepStrictEqual(
+          seen.map(({ ciSeen }) => ciSeen),
+          [true],
+        );
       }).pipe(Effect.provide(runtime));
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
@@ -2819,17 +2825,26 @@ it.live("a pending cycle reset admits only the queued CI fixes, without a full r
       });
       const setup = yield* scenario(3600, limited);
       const admissions = yield* Ref.make(0);
+      // Whether each pending reset was marked seen when an admission started.
+      const seenAtAdmission = yield* Ref.make<ReadonlyArray<ReadonlyArray<boolean>>>([]);
       const narrowAdmission = Layer.effect(
         RunEngine,
-        Effect.map(RunEngine, (engine) =>
-          RunEngine.of({
+        Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const budgets = yield* CycleBudgets;
+          return RunEngine.of({
             ...engine,
             reconcile: Effect.die("CiMonitor ran a full reconcile"),
             admitCiFixes: Ref.update(admissions, (count) => count + 1).pipe(
+              Effect.andThen(budgets.pendingResets),
+              Effect.flatMap((pending) =>
+                Ref.update(seenAtAdmission, (all) => [...all, pending.map(({ ciSeen }) => ciSeen)]),
+              ),
+              Effect.orDie,
               Effect.andThen(engine.admitCiFixes),
             ),
-          }),
-        ),
+          });
+        }),
       ).pipe(Layer.provide(setup.dependencies));
       const runtime = CiMonitor.layer.pipe(
         Layer.provide(narrowAdmission),
@@ -2862,6 +2877,15 @@ it.live("a pending cycle reset admits only the queued CI fixes, without a full r
         assert.deepStrictEqual(cycle.failures, []);
         const afterReset = yield* Ref.get(admissions);
         assert.strictEqual(afterReset, 1);
+        // The reset is marked seen only after its replayed fixes are admitted, so polling can't
+        // acknowledge it first.
+        const atAdmission = yield* Ref.get(seenAtAdmission);
+        assert.deepStrictEqual(atAdmission, [[false]]);
+        const seen = yield* budgets.pendingResets;
+        assert.deepStrictEqual(
+          seen.map(({ ciSeen }) => ciSeen),
+          [true],
+        );
       }).pipe(Effect.provide(runtime));
     }),
   ).pipe(Effect.provide(NodeServices.layer)),

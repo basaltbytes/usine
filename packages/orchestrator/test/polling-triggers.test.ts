@@ -88,9 +88,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import type { PollCycle } from "@usine/plugin-github/polling/cycle";
 import type { PluginError } from "@usine/plugin";
-import { TestPolling, testPollingLayer } from "./support/polling.ts";
+import { type PolledCycle, TestPolling, testPollingLayer } from "./support/polling.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
 import { SourceStatus } from "../src/plugins/source/status.ts";
@@ -295,7 +294,7 @@ describe("TestPolling", () => {
       let detections = 0;
       const fetched: Array<number> = [];
       const fetchedDuring = Effect.fn("test.fetchedDuring")(function* (
-        poll: Effect.Effect<PollCycle, PluginError>,
+        poll: Effect.Effect<PolledCycle, PluginError>,
       ) {
         fetched.length = 0;
         const cycle = yield* poll;

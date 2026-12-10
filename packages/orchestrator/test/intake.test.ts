@@ -20,7 +20,7 @@ import type { ItemProjection } from "@usine/engine/item-projection";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
-import { gitHubObservation } from "@usine/plugin-github/observation";
+import { observedGitHubItem } from "./support/observations.ts";
 import { gitHubPluginName } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
 import { issueStream } from "@usine/plugin-github";
@@ -95,7 +95,7 @@ const issuePayload = (number: number, milestone: string | null): Schema.JsonObje
 
 /** Returns the GitHub observation of issue `number` in its state with `milestone`. */
 const observedIssue = (number: number, milestone: string | null, generation = 0) =>
-  gitHubObservation(
+  observedGitHubItem(
     repository,
     {
       stream: issueStream.name,
@@ -335,6 +335,7 @@ describe("TriggerIntake", () => {
                 itemKey: gitHubItemKey(repository, 29),
                 repository,
                 generation: CycleGeneration.make(1),
+                ciSeen: false,
               }),
             ]),
           },

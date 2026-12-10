@@ -772,7 +772,7 @@ const makeIntakes = Effect.gen(function* () {
       const pending = yield* budgets.pendingResets;
       const unseen = pending.filter(({ ciSeen }) => !ciSeen);
       if (unseen.length > 0) {
-        yield* Effect.logDebug("Cycle budget resets wait for the CI reconcile", {
+        yield* Effect.logInfo("Cycle budget resets wait for the CI reconcile", {
           plugin,
           itemKeys: unseen.map(({ itemKey }) => itemKey).join(", "),
         });
@@ -823,7 +823,8 @@ const makeIntakes = Effect.gen(function* () {
       yield* Effect.forEach(
         acknowledged,
         ({ item, repository, generation }) =>
-          // The intake hands out only resets that the CI reconcile has seen.
+          // The intake hands out only resets that the CI reconcile has seen; the store leaves an
+          // unseen one pending.
           budgets.acknowledgeReset(
             CycleBudgetReset.make({ itemKey: item, repository, generation, ciSeen: true }),
           ),

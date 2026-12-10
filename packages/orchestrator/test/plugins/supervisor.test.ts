@@ -305,6 +305,9 @@ describe("PluginSupervisor", () => {
         const [failure] = yield* failuresOf("partial");
         assert.strictEqual(failure?.code, "usine.plugin_refused");
         assert.match(failure?.message ?? "", /no current handler/u);
+        // The refused plugin counts as reported, so the overview's pruning doesn't wait for it.
+        const reported = yield* (yield* SourceFailures).reported;
+        assert.isTrue(reported.has(partial.name));
         yield* TestClock.adjust("10 minutes");
         yield* settle;
         const builds = yield* Ref.get(built);

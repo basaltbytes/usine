@@ -36,11 +36,11 @@ import {
   Semaphore,
 } from "effect";
 import type { DeclaredLabel } from "@usine/core/label";
+import { latestPollAt } from "@usine/github/failure";
 import { pollCycleReports } from "../failures.ts";
 import type { GitHubSettings } from "../settings.ts";
 import {
   type InterruptedRepositoryCycle,
-  latestPollAt,
   type PollCycle,
   type PollFailure,
   type RepositoryCycle,

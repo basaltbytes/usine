@@ -5,12 +5,12 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Claimed } from "@usine/core/run/submission";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
+import { latestPollAt } from "@usine/github/failure";
 import type { FailureStreak } from "@usine/github/failure-streaks";
 import { DateTime, Effect, Option, Ref } from "effect";
 import {
   type InterruptedRepositoryCycle,
   LabelFinding,
-  latestPollAt,
   PollFailure,
   type RepositoryCycle,
 } from "../src/polling/cycle.ts";

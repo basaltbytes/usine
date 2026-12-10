@@ -56,6 +56,14 @@ export const ciReconcileFailed = entry(
   "usine couldn't read CI of the pull requests that wait for it in {repository}: {message}",
 );
 
+/** A CI reconcile that died on a defect; the next reconcile runs as planned. */
+export const ciReconcileDied = entry(
+  "usine.ci_reconcile_died",
+  Schema.Struct({ reason: Schema.String }),
+  "CI reconcile failed",
+  "usine's CI reconcile failed unexpectedly: {reason}. The next reconcile tries again.",
+);
+
 /** A plugin whose layer failed to build, or whose source stopped; the supervisor starts it again. */
 export const pluginFailed = entry(
   "usine.plugin_failed",

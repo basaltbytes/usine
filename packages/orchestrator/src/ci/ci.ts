@@ -77,13 +77,9 @@ import {
   resolveTriggerLoops,
   triggerSubmission,
 } from "../trigger-submission.ts";
-import {
-  type RepositoryPollError,
-  latestPollAt,
-  repositoryFailureLogFields,
-} from "../repository-failure.ts";
+import { type RepositoryPollError, repositoryFailureLogFields } from "../repository-failure.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
-import { failureStatus } from "@usine/github/failure";
+import { failureStatus, latestPollAt } from "@usine/github/failure";
 import type { RepositoryOutcome } from "@usine/github/failure-streaks";
 import { gitHubItemKey, issueStreamName, pullRequestStreamName } from "@usine/github/items";
 import { itemApprovalNotes, payloadLabels } from "../item-labels.ts";
@@ -856,7 +852,7 @@ export class CiMonitor extends Context.Service<
         const itemKeys = unseen.map(({ itemKey }) => itemKey).join(", ");
         yield* engine.admitCiFixes.pipe(
           Effect.tap((opened) =>
-            Effect.logDebug("Admitted the queued CI fixes of the cycle resets that are pending", {
+            Effect.logInfo("Admitted the queued CI fixes of the cycle resets that are pending", {
               itemKeys,
               openedRunIds: opened.join(", "),
             }),

@@ -40,7 +40,7 @@ import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { shippedStreams } from "../src/shipped-plugins.ts";
-import { gitHubObservation } from "@usine/plugin-github/observation";
+import { observedGitHubItem } from "./support/observations.ts";
 import { gitHubPluginName } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
 import { issueStream } from "@usine/plugin-github";
@@ -298,7 +298,7 @@ describe("Backfill", () => {
           gitHubHandlers("app"),
           loopOn(issueStream.name),
         );
-        const observation = yield* gitHubObservation(
+        const observation = yield* observedGitHubItem(
           repository,
           {
             stream: issueStream.name,

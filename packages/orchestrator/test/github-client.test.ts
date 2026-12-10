@@ -1,4 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
+import { UsineConfig } from "@usine/config/factory";
+import { LoadedInstance } from "@usine/config/instance";
 import { ItemNumber } from "@usine/core/item";
 import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/core/label";
 import { HostServiceName } from "@usine/core/plugin";
@@ -23,6 +25,7 @@ import {
   Redacted,
   Ref,
   Result,
+  Schema,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -41,6 +44,15 @@ import { instanceWith, repository, supervisedRuntime, testPlugin } from "./plugi
 
 const TOKEN = "ghs_lent-token-never-shown";
 const unregistered = RepositoryName.make("other/secret");
+/** Registered beside `repository`, which has the same owner. */
+const sibling = RepositoryName.make("acme/web");
+/** Unregistered repositories that share an owner, a name or a prefix with registered ones. */
+const nearRegistered = [
+  RepositoryName.make("acme/secret"),
+  RepositoryName.make("acme/demo-private"),
+  RepositoryName.make("other/demo"),
+  RepositoryName.make("acme/we"),
+];
 const item = ItemNumber.make(7);
 const mutation = ItemLabelMutation.make({ add: [], remove: [] });
 const newLabel = NewRepositoryLabel.make({
@@ -118,15 +130,22 @@ const accessHints = (hints: Ref.Ref<number>) =>
  * check that counts its hints in `hints`, for an instance that registers `repository`.
  */
 const clientLayer = (github: ReturnType<typeof fakeGitHub>, hints: Ref.Ref<number>) =>
-  Effect.map(instanceWith([]), (instance) =>
-    pluginGitHubLayer.pipe(
+  Effect.gen(function* () {
+    // A second repository with the same owner, so that a guard that reads only the first entry,
+    // or only the owner, doesn't pass.
+    const config = yield* Schema.decodeEffect(UsineConfig)({
+      version: 1,
+      repos: [{ name: repository }, { name: sibling }],
+    });
+    const instance = LoadedInstance.make({ ...(yield* instanceWith([])), config });
+    return pluginGitHubLayer.pipe(
       Layer.provideMerge(GitHubBackoff.layer),
       Layer.provideMerge(GitHubTokenRecord.layer),
       Layer.provide(github.services.pipe(Layer.provideMerge(identity))),
       Layer.provide(fixedInstanceLayer(instance)),
       Layer.provide(accessHints(hints)),
-    ),
-  );
+    );
+  });
 
 /** Runs `test` with the client over a fake GitHub, which it receives with the hint count. */
 const withClient = <A, E>(
@@ -173,9 +192,20 @@ describe("PluginGitHub", () => {
         );
         assert.deepStrictEqual(github.requests, []);
 
-        // A registered repository matches without case.
+        // A repository beside a registered one, with the same owner or a similar name, is refused.
+        for (const near of nearRegistered) {
+          const refused = yield* Effect.flip(client.polling.itemLabels(near, item));
+          assert.strictEqual(refused._tag, "RepositoryNotRegisteredError", near);
+        }
+        assert.deepStrictEqual(github.requests, []);
+
+        // Every registered repository matches, without case.
         yield* client.polling.itemLabels(RepositoryName.make("ACME/Demo"), item);
-        assert.deepStrictEqual(github.requests, ["itemLabels ACME/Demo#7"]);
+        yield* client.polling.itemLabels(sibling, item);
+        assert.deepStrictEqual(github.requests, [
+          "itemLabels ACME/Demo#7",
+          "itemLabels acme/web#7",
+        ]);
       }),
     ),
   );

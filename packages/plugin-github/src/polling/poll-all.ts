@@ -6,10 +6,10 @@ import {
   type RepositoryOutcome,
 } from "@usine/github/failure-streaks";
 import { DateTime, Effect, Option, Ref, Result } from "effect";
+import { latestPollAt } from "@usine/github/failure";
 import {
   type InterruptedRepositoryCycle,
   type LabelFinding,
-  latestPollAt,
   type PollCycle,
   type PollFailure,
   pollFailure,

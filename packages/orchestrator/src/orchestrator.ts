@@ -9,7 +9,8 @@ export class Orchestrator extends Context.Service<
     /**
      * Runs every registered plugin and the core's CI reconcile until interrupted. A plugin that
      * fails is reported and started again after a delay; the other plugins, the CI reconcile and
-     * the server keep running.
+     * the server keep running. Dies when the supervisor or the CI reconcile dies, so that neither
+     * stops while the other runs on.
      */
     readonly run: Effect.Effect<never>;
   }
@@ -21,7 +22,7 @@ export class Orchestrator extends Context.Service<
       const supervisor = yield* PluginSupervisor;
       const ci = yield* CiReconciler;
       return {
-        run: Effect.raceAll([supervisor.run, ci.run]),
+        run: Effect.raceAllFirst([supervisor.run, ci.run]),
       };
     }),
   );

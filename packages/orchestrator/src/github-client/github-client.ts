@@ -20,7 +20,7 @@ import { Effect, Exit, Layer, Option, Result, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 import type { UsineConfig } from "@usine/config/factory";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
-import { isAccessRefusal } from "@usine/github/failure";
+import { failureGotToken, failureStatus, isAccessRefusal } from "@usine/github/failure";
 import { GitHubAccess } from "../github-access/github-access.ts";
 import {
   type HostServiceEntry,
@@ -68,14 +68,12 @@ export const repositoryRestUrl = (
 };
 
 /** Whether `exit` shows that a request got a token: it succeeded, or GitHub answered it. */
-const gotToken = <A, E>(exit: Exit.Exit<A, E>): boolean =>
+const gotToken = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>): boolean =>
   Exit.isSuccess(exit) ||
   Option.exists(
     Exit.findErrorOption(exit),
     (error) =>
-      !isTokenUnavailable(error) &&
-      !isNotRegistered(error) &&
-      (!isApiError(error) || Option.isSome(error.status)),
+      !isNotRegistered(error) && failureGotToken({ errorTag: error._tag, ...failureStatus(error) }),
   );
 
 /**
@@ -125,7 +123,9 @@ export const pluginGitHubLayer: Layer.Layer<
     });
 
     /** Observes the outcome of a request: the backoff, the access check and the token record. */
-    const observe = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    const observe = <A, E extends { readonly _tag: string }>(
+      effect: Effect.Effect<A, E>,
+    ): Effect.Effect<A, E> =>
       backoff.observe(effect).pipe(
         Effect.onExit((exit) =>
           Effect.gen(function* () {
@@ -145,7 +145,7 @@ export const pluginGitHubLayer: Layer.Layer<
                 }),
               })
             ) {
-              yield* Effect.logDebug(
+              yield* Effect.logInfo(
                 "GitHub refused a plugin's request; requesting an access check",
                 {
                   operation: error.value.operation,
@@ -159,7 +159,7 @@ export const pluginGitHubLayer: Layer.Layer<
 
     /** Lends `method`, which takes a repository first, for registered repositories only. */
     const lend =
-      <Args extends ReadonlyArray<unknown>, A, E>(
+      <Args extends ReadonlyArray<unknown>, A, E extends { readonly _tag: string }>(
         method: (repository: RepositoryName, ...args: Args) => Effect.Effect<A, E>,
       ) =>
       (repository: RepositoryName, ...args: Args) =>
@@ -226,7 +226,7 @@ export const pluginGitHubLayer: Layer.Layer<
       }
       const response = yield* observe(rest.send(HttpClientRequest.setUrl(request, url.success)));
       if (isAccessRefusal({ errorTag: "GitHubApiError", status: response.status })) {
-        yield* Effect.logDebug(
+        yield* Effect.logInfo(
           "GitHub refused a plugin's REST request; requesting an access check",
           {
             repository,
