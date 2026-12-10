@@ -13,7 +13,7 @@ export const issue = (number: number, pullRequests: ReadonlyArray<number>) =>
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
     repository,
-    source: ItemProjectionSource.make("issue"),
+    source: ItemProjectionSource.make("github.issue"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}`),
     payload: {
@@ -47,7 +47,7 @@ export const mergedPullRequest = (number: number, mergedAt: string) =>
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
     repository,
-    source: ItemProjectionSource.make("pr"),
+    source: ItemProjectionSource.make("github.pr"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make(`pr-${number}`),
     payload: {

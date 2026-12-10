@@ -23,7 +23,6 @@ import { LoopName } from "@usine/core/loop";
 import { WriterAccount, BotLogin, WriterAccountId } from "@usine/core/worker";
 import { LoopControl, LoopRuntimeState } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Executor, fullPreflight, WorkerCapabilityError } from "@usine/executor";
 import { AppSlug } from "@usine/github/github-app";
 import { AppWriter, GitHubIdentity } from "@usine/github/identity";
@@ -39,12 +38,13 @@ import { SqlClient } from "effect/sql";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { configurationLoopControlLayer } from "../../src/configuration/store.ts";
+import { celWithStreams } from "../streams.ts";
 
-const parserLayer = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+const parserLayer = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
 export const unused = Effect.die("unused test service operation");
 export const agentText = "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement.\n";
 export const loopText =
-  "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\n---\nImplement.\n";
+  "---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n---\nImplement.\n";
 
 /**
  * Builds the configuration API over a configuration store: `memory`, or `sqlite` in the runtime
@@ -162,7 +162,7 @@ export const harness = (
           },
         },
       ).pipe(
-        Layer.provide(MarcbachmannCelLayer),
+        Layer.provide(celWithStreams),
         Layer.provide(currentLayer),
         Layer.provide(
           Layer.succeed(Executor, {
@@ -210,7 +210,7 @@ export const harness = (
     );
     const editorContext = yield* Layer.build(
       ConfigurationEditor.layer.pipe(
-        Layer.provide(MarcbachmannCelLayer),
+        Layer.provide(celWithStreams),
         Layer.provide(
           Layer.succeed(ItemProjectionReader, {
             get: () => unused,

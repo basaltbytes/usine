@@ -4,7 +4,7 @@ import { AgentName, AgentPersona } from "@usine/core/agent";
 import { RepositoryName } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import { AgentFile } from "@usine/config/agent";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { LoopName } from "@usine/core/loop";
@@ -31,6 +31,7 @@ import {
 import { DateTime, Effect, Option, Schema } from "effect";
 import { PollingTriggers } from "../src/polling-triggers.ts";
 import { memoryCursorStore, pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
+import { issueStream } from "./support/streams.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const agent = AgentFile.make({
@@ -42,7 +43,7 @@ const agent = AgentFile.make({
 });
 const loop = LoopFile.make({
   name: LoopName.make("usine/start-dev"),
-  trigger: IssueTrigger.make({ on: "issue", if: Source.make("true") }),
+  trigger: Trigger.make({ on: issueStream.name, if: Source.make("true") }),
   selector: Option.some(Selector.make({ repos: Option.some([repository]), tags: Option.none() })),
   approval: "required",
   step: StepName.make("run"),

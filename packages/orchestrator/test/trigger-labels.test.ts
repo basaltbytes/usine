@@ -11,7 +11,6 @@ import { RunId } from "@usine/core/run";
 import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
 import { ItemProjection } from "@usine/engine/item-projection";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import {
   EntityTag,
   GitHubPolling,
@@ -35,6 +34,7 @@ import {
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
 
 interface Item {
   readonly number: number;
@@ -77,7 +77,7 @@ const instanceWith = (trigger: string) =>
     const parser = yield* ConfigParser;
     const loop = yield* parser.parseLoopFile(
       InstancePath.make("loops/develop.md"),
-      `---\ntrigger:\n  on: issue\n${trigger}agent: developer\n---\nImplement issue {{ item.number }}.`,
+      `---\ntrigger:\n  on: github.issue\n${trigger}agent: developer\n---\nImplement issue {{ item.number }}.`,
     );
     const agent = yield* Schema.decodeEffect(AgentFile)({
       name: "developer",
@@ -94,7 +94,7 @@ const instanceWith = (trigger: string) =>
       quarantinedLoops: [],
       warnings: [],
     });
-  }).pipe(Effect.provide(ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer))));
+  }).pipe(Effect.provide(ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams))));
 
 const ConditionContext = Schema.Struct({ item: Schema.Struct({ number: Schema.Int }) });
 
@@ -146,7 +146,7 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
     for (const item of items) {
       const projection = yield* Schema.decodeEffect(ItemProjection)({
         repository: repository.name,
-        source: "issue",
+        source: "github.issue",
         number: item.number,
         itemKey: `acme/demo/${item.number}`,
         contentHash: String(item.number).padStart(64, "0"),
@@ -188,7 +188,7 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
   }).pipe(
     Effect.provide(
       Layer.merge(
-        ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer)),
+        ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams)),
         repositoryLabelProjectionReaderLayer,
       ),
     ),

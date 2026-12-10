@@ -1,7 +1,6 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Settings, UsineConfig } from "@usine/config/factory";
@@ -91,6 +90,7 @@ import {
   workerCredential,
 } from "./support.ts";
 import { catalogPools } from "../support/pools.ts";
+import { celWithStreams } from "../support/streams.ts";
 
 const GITHUB_GH = fileURLToPath(new URL("../fixtures/github.mjs", import.meta.url));
 const REVIEW_URL = "https://github.com/acme/demo/pull/71#pullrequestreview-81";
@@ -240,7 +240,7 @@ const withGitHubEngine = <A, E, R>(
       Layer.provide(catalogPools),
       Layer.provide(
         stepExecutorLayer(decodedValue2, []).pipe(
-          Layer.provide(MarcbachmannCelLayer),
+          Layer.provide(celWithStreams),
           Layer.provide(executor),
           Layer.provide(fixedConfigLayer(decodedValue3)),
           Layer.provide(testAppLayer),
@@ -467,7 +467,7 @@ describe("local worker", () => {
           }),
         });
         const runtime = stepExecutorLayer(budgetConfig, []).pipe(
-          Layer.provide(MarcbachmannCelLayer),
+          Layer.provide(celWithStreams),
           Layer.provide(executor),
           Layer.provide(fixedConfigLayer(budgetConfig)),
           Layer.provide(testAppLayer),
@@ -812,7 +812,7 @@ describe("local worker", () => {
         }).pipe(
           Layer.provide(catalogPools),
           Layer.provide(harnessesLive),
-          Layer.provide(MarcbachmannCelLayer),
+          Layer.provide(celWithStreams),
           Layer.provide(credentialLayer),
           Layer.provide(stubAttemptRuntime(new StubStorage())),
           Layer.provide(hostLoginLockLayer),
@@ -1108,7 +1108,7 @@ describe("local worker", () => {
           }).pipe(
             Effect.provide(
               stepExecutorLayer(single, []).pipe(
-                Layer.provide(MarcbachmannCelLayer),
+                Layer.provide(celWithStreams),
                 Layer.provide(executor),
                 Layer.provide(fixedConfigLayer(single)),
                 Layer.provide(app),

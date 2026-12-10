@@ -19,7 +19,6 @@ import { layer, observationLayer } from "@usine/engine/local-sqlite";
 import { RunReader } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { DateTime, Effect, FileSystem, Layer, Logger, Option, Schema, Schedule } from "effect";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
@@ -27,6 +26,7 @@ import { triggerSubmission } from "../src/trigger-submission.ts";
 import { declaredWorkers, runView } from "../src/operator/projection.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
+import { celWithStreams } from "./support/streams.ts";
 
 const condition = 'item.labelEvents["ready-for-agent"].actor.type != "User"';
 const label = (actor: Schema.Json) => ({
@@ -47,7 +47,7 @@ const executor = Layer.succeed(StepExecutor)({
   execute: () =>
     Effect.succeed(StepCompletion.fromResult(StepResult.make({ message: "Completed", facts: [] }))),
 });
-const parser = ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer));
+const parser = ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams));
 
 for (const scenario of [
   {
@@ -148,7 +148,7 @@ for (const scenario of [
       const expressions = yield* ExpressionEngine;
       const loop = yield* config.parseLoopFile(
         InstancePath.make("loops/start-dev.md"),
-        `---\ntrigger: { on: issue, if: 'true' }\nagent: developer\napproval: '${scenario.approval}'\n---\nImplement.`,
+        `---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\napproval: '${scenario.approval}'\n---\nImplement.`,
       );
       const agent = yield* config.parseAgentFile(
         InstancePath.make("agents/developer.md"),

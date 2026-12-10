@@ -9,6 +9,9 @@ import { Effect, Option } from "effect";
 import { payloadLabels } from "../item-labels.ts";
 import type { CurrentInstance } from "../current-instance/current-instance.ts";
 import { pipelinePosition, type PipelinePosition } from "../lease-order.ts";
+import { StreamCatalog } from "@usine/config/stream";
+import { scheduleStream } from "../plugins/bundled/schedule/streams.ts";
+import { streamEnvironment } from "../stream-environment.ts";
 
 export const positionFields = (position: PipelinePosition) => ({
   priority: position.priority,
@@ -21,6 +24,7 @@ export const positionFields = (position: PipelinePosition) => ({
 export const positionFor = (
   instances: CurrentInstance["Service"],
   expressions: ExpressionEngine["Service"],
+  streams: StreamCatalog["Service"],
 ) =>
   Effect.fn("WorkerScheduler.position")(function* (runId: RunId, submission: Submission) {
     yield* Effect.annotateCurrentSpan({ runId, loop: submission.loop });
@@ -33,10 +37,14 @@ export const positionFor = (
     const priority =
       loop === undefined
         ? PriorityValue.make(0)
-        : yield* evaluateLoopPriority(expressions, loop, {
-            repo: repositoryContext({ name: submission.repository }),
-            item: submission.event.payload,
-          }).pipe(
+        : yield* streamEnvironment(loop.trigger.on).pipe(
+            Effect.flatMap((environment) =>
+              evaluateLoopPriority(expressions, loop, environment, {
+                repo: repositoryContext({ name: submission.repository }),
+                item: submission.event.payload,
+              }),
+            ),
+            Effect.provideService(StreamCatalog, streams),
             Effect.catch((error) =>
               Effect.logWarning("Priority evaluation failed; using zero", {
                 runId,
@@ -50,7 +58,7 @@ export const positionFor = (
           );
     const lanes = repository?.lanes ?? [];
     const stream = loop?.trigger.on;
-    if (lanes.length === 0 || stream === undefined || stream === "schedule")
+    if (lanes.length === 0 || stream === undefined || stream === scheduleStream.name)
       return pipelinePosition(priority, lanes, []);
     const labels = yield* payloadLabels(stream, submission.event.payload).pipe(
       Effect.catch((error) =>

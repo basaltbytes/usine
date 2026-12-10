@@ -104788,11 +104788,7 @@
           },
           "stream": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
           "condition": {
             "anyOf": [
@@ -105364,11 +105360,7 @@
           },
           "stream": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
           "cron": {
             "anyOf": [
@@ -106738,11 +106730,7 @@
         "properties": {
           "stream": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
           "items": {
             "type": "array",

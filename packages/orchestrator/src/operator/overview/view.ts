@@ -72,7 +72,7 @@ export class LoopView extends Schema.Class<
 >("@usine/orchestrator/LoopView")({
   /** The project-qualified loop name. */
   name: LoopName,
-  /** The trigger stream: `issue`, `pr`, or `schedule`. */
+  /** The trigger stream, such as `github.issue`, `github.pr`, or `schedule`. */
   trigger: Schema.String,
   /** The referenced agent name. */
   agent: AgentName,

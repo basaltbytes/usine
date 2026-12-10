@@ -19,7 +19,7 @@ const stored = (payload: ItemProjection["payload"]) =>
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, 7),
     repository,
-    source: ItemProjectionSource.make("pr"),
+    source: ItemProjectionSource.make("github.pr"),
     number: ItemNumber.make(7),
     contentHash: ItemContentHash.make("hash"),
     payload,

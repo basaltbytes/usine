@@ -15,7 +15,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
@@ -41,7 +41,6 @@ import { LoopControl } from "@usine/engine/loop-control";
 import { EnginePersistenceError, RunEngine, Submission } from "@usine/engine/engine";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { type StepExecution, StepExecutor } from "@usine/engine/step-executor";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { ExpressionEngine, Source } from "@usine/expression/expression-engine";
 import {
   ActionsJobRef,
@@ -100,6 +99,8 @@ import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { inertLabelReconcilerLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, pullRequestStream } from "./support/streams.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const head = CommitSha.make("a".repeat(40));
@@ -120,7 +121,7 @@ const agent = AgentFile.make({
 const loop = LoopFile.make({
   name: LoopName.make("fix"),
   maxCycles: CycleLimit.make(2),
-  trigger: PullRequestTrigger.make({ on: "pr", if: Source.make("false") }),
+  trigger: Trigger.make({ on: pullRequestStream.name, if: Source.make("false") }),
   selector: Option.none(),
   approval: "none",
   step: StepName.make("run"),
@@ -406,7 +407,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     Layer.provide(
       triggerConditionLayer.pipe(
         Layer.provide(polling),
-        Layer.provide(MarcbachmannCelLayer),
+        Layer.provide(celWithStreams),
         Layer.provide(
           Layer.succeed(CurrentInstance)({
             ...fixedInstance(selectedInstance),
@@ -416,15 +417,10 @@ const scenario = Effect.fn("test.ciScenario")(function* (
       ),
     ),
   );
-  const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
-  const dependencies = Layer.mergeAll(
-    engine,
-    checks,
-    writer,
-    polling,
-    parser,
-    MarcbachmannCelLayer,
-  ).pipe(Layer.provideMerge(appIdentityKind));
+  const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
+  const dependencies = Layer.mergeAll(engine, checks, writer, polling, parser, celWithStreams).pipe(
+    Layer.provideMerge(appIdentityKind),
+  );
   const runtime = CiMonitor.layer.pipe(Layer.provideMerge(dependencies));
   return {
     dependencies,
@@ -532,7 +528,7 @@ const issueLoop = (green: LoopGreenLabels) =>
   LoopFile.make({
     ...loop,
     name: LoopName.make("development"),
-    trigger: IssueTrigger.make({ on: "issue", if: Source.make("false") }),
+    trigger: Trigger.make({ on: issueStream.name, if: Source.make("false") }),
     ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
     labels: greenLabels(green),
   });
@@ -2892,8 +2888,8 @@ const blockedFixInstance = (approval: "none" | "required") =>
         LoopFile.make({
           ...loop,
           maxCycles: CycleLimit.make(1),
-          trigger: PullRequestTrigger.make({
-            on: "pr",
+          trigger: Trigger.make({
+            on: pullRequestStream.name,
             if: Source.make(
               'item.state == "OPEN" && !item.merged && item.labels.nodes.exists(label, label.name == "agent-review-findings")',
             ),

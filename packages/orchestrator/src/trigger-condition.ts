@@ -31,6 +31,9 @@ import {
 } from "./trigger-submission.ts";
 import { GitHubItemKey } from "@usine/core/item";
 import { GitHubIdentity } from "@usine/github/identity";
+import { pullRequestStream } from "./plugins/bundled/github/streams.ts";
+import { scheduleStream } from "./plugins/bundled/schedule/streams.ts";
+import { StreamCatalog } from "@usine/config/stream";
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 
@@ -53,12 +56,13 @@ const logFields = (submission: Submission) => ({
 export const triggerConditionLayer: Layer.Layer<
   TriggerCondition,
   never,
-  CurrentInstance | ExpressionEngine | GitHubIdentity | GitHubPolling
+  CurrentInstance | ExpressionEngine | GitHubIdentity | GitHubPolling | StreamCatalog
 > = Layer.effect(
   TriggerCondition,
   Effect.gen(function* () {
     const github = yield* GitHubPolling;
     const expressions = yield* ExpressionEngine;
+    const streams = yield* StreamCatalog;
     const identity = yield* GitHubIdentity;
     const instances = yield* CurrentInstance;
 
@@ -147,7 +151,7 @@ export const triggerConditionLayer: Layer.Layer<
     ) {
       const fields = logFields(submission);
       const matches = TriggerRecheck.Matches({ settings });
-      if (loop.trigger.on === "schedule") return matches;
+      if (loop.trigger.on === scheduleStream.name) return matches;
       const item = decodeItemKey(submission.itemKey);
       if (Option.isNone(item)) {
         yield* Effect.logWarning(
@@ -158,7 +162,7 @@ export const triggerConditionLayer: Layer.Layer<
       }
       const [, , number] = item.value;
       const changed =
-        loop.trigger.on === "pr"
+        loop.trigger.on === pullRequestStream.name
           ? ChangedPullRequest.make({ number, updatedAt: submission.event.receivedAt })
           : ChangedIssue.make({ number, updatedAt: submission.event.receivedAt });
       const snapshot = yield* github.snapshot(repository.name, changed);
@@ -184,6 +188,7 @@ export const triggerConditionLayer: Layer.Layer<
       }
       const verdict = yield* evaluateTrigger(loop, repository, snapshot.payload).pipe(
         Effect.provideService(ExpressionEngine, expressions),
+        Effect.provideService(StreamCatalog, streams),
       );
       yield* Effect.logInfo("Queued Event re-evaluated against the Item's current state", {
         ...fields,
@@ -249,6 +254,9 @@ export const triggerConditionLayer: Layer.Layer<
       );
     });
 
-    return { recheck };
+    return {
+      recheck: (submission: Submission) =>
+        recheck(submission).pipe(Effect.provideService(StreamCatalog, streams)),
+    };
   }),
 );

@@ -82,6 +82,7 @@ import { withGracefulShutdown } from "./shutdown.ts";
 import { warnIfSystemSleeps } from "./system-sleep.ts";
 import { tracingLayer } from "./tracing.ts";
 import { monitorEventLoop } from "./event-loop.ts";
+import { bundledStreamCatalog } from "@usine/orchestrator/plugins/bundled";
 
 // Untraced: a span around a server that never returns would parent every request span.
 const serve = Effect.fnUntraced(function* (options: {
@@ -432,6 +433,7 @@ export const up = (command: UpCommand) =>
           ConfigurationEditor.layer.pipe(
             Layer.provide(ItemProjectionReader.layer.pipe(Layer.provide(database))),
             Layer.provide(MarcbachmannCelLayer),
+            Layer.provide(bundledStreamCatalog),
             Layer.provide(Layer.succeed(CurrentInstance, instances)),
             Layer.provide(Layer.succeedContext(configurationContext)),
           ),

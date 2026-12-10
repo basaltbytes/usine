@@ -5,6 +5,7 @@ import { type ChangedItem, ChangedIssue, ChangedPullRequest } from "@usine/githu
 import { Effect, Option, Schema } from "effect";
 import { gitHubItemKey } from "./repository-sync.ts";
 import type { UnfetchedItem } from "./unfetched-items.ts";
+import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
 
 /** The part of a stored Item payload needed to fetch the Item again. */
 const decodeStoredItem = Schema.decodeUnknownOption(
@@ -30,9 +31,9 @@ const resetItem = Effect.fn("PollingTriggers.resetItem")(function* (reset: Cycle
   const projection = yield* projections.get(reset.itemKey);
   return Option.flatMap(projection, ({ source, number, payload }) =>
     Option.flatMap(decodeStoredItem(payload), ({ updatedAt }) =>
-      source === "issue"
+      source === issueSource
         ? Option.some<ChangedItem>(ChangedIssue.make({ number, updatedAt }))
-        : source === "pr"
+        : source === pullRequestSource
           ? Option.some<ChangedItem>(ChangedPullRequest.make({ number, updatedAt }))
           : Option.none(),
     ),

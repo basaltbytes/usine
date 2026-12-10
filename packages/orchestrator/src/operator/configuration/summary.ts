@@ -1,7 +1,8 @@
 import { RegistryTag } from "@usine/config/factory";
 import { InstancePath } from "@usine/config/file";
 import { LoopApproval } from "@usine/config/loop";
-import { Cron, Stream } from "@usine/config/trigger";
+import { StreamName } from "@usine/core/plugin";
+import { Cron } from "../../plugins/bundled/schedule/streams.ts";
 import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { ConfigurationEntityId, labelIdentifier } from "@usine/config/configuration";
@@ -24,8 +25,8 @@ export class LoopSummaryView extends Schema.Class<
 >("@usine/orchestrator/LoopSummaryView")({
   /** The project-qualified Loop name, which is its configuration identifier. */
   name: LoopName,
-  /** The trigger stream: `issue`, `pr`, or `schedule`. */
-  stream: Stream,
+  /** The trigger stream, such as `github.issue`, `github.pr`, or `schedule`. */
+  stream: StreamName,
   /** The cron expression of a schedule trigger, or null for the other streams. */
   cron: Schema.NullOr(Cron),
   /** The Agent that the Loop runs. */

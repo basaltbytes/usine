@@ -78,6 +78,8 @@ import {
 import { failureStatus } from "./github-access/github-access.ts";
 import type { RepositoryOutcome } from "./polling/failure-streaks.ts";
 import { observeItem } from "./polling/repository-sync.ts";
+import { pullRequestStream } from "./plugins/bundled/github/streams.ts";
+import { StreamCatalog } from "@usine/config/stream";
 
 const durationMinutes = (milliseconds: number) => `${Math.ceil(milliseconds / 60000)} min`;
 
@@ -318,6 +320,7 @@ export class CiMonitor extends Context.Service<
     CiMonitor,
     Effect.gen(function* () {
       const engine = yield* RunEngine;
+      const streams = yield* StreamCatalog;
       const budgets = yield* CycleBudgets;
       const reader = yield* RunReader;
       const checks = yield* GitHubChecks;
@@ -707,7 +710,7 @@ export class CiMonitor extends Context.Service<
         const fix = (yield* resolveTriggerLoops(instance)).find(
           ({ loop }) =>
             loop.name === handoff.fixLoop &&
-            loop.trigger.on === "pr" &&
+            loop.trigger.on === pullRequestStream.name &&
             !paused.has(loop.name) &&
             repository !== undefined &&
             matchesLoop(instance.config, loop, repository),
@@ -943,70 +946,70 @@ export class CiMonitor extends Context.Service<
 
       return {
         applyLabelsAfterGreen,
-        reconcile: Effect.fn("CiMonitor.reconcile")(function* (
-          instance: LoadedInstance,
-          repository: Option.Option<RepositoryName>,
-        ) {
-          yield* admitReplayedCiFixes;
-          const waits = (yield* engine.awaitingCi).filter((wait) =>
-            Option.match(repository, {
-              onNone: () => true,
-              onSome: (name) =>
-                canonicalRepositoryName(name) === canonicalRepositoryName(wait.repository),
-            }),
-          );
-          const failures: Array<RepositoryPollFailure> = [];
-          const backoffs: Array<Option.Option<DateTime.Utc>> = [];
-          const polled = new Map<string, RepositoryName>();
-          const remaining = new Map<string, number>();
-          for (const wait of waits) {
-            const key = canonicalRepositoryName(wait.repository);
-            remaining.set(key, (remaining.get(key) ?? 0) + 1);
-          }
-          for (const wait of waits) {
-            const result = yield* reconcileOne(instance, wait).pipe(Effect.result);
-            const key = canonicalRepositoryName(wait.repository);
-            const pending = (remaining.get(key) ?? 0) - 1;
-            remaining.set(key, pending);
-            if (pending === 0) polled.set(key, wait.repository);
-            if (Result.isSuccess(result)) continue;
-            const error: RepositoryPollError = result.failure;
-            yield* Effect.logError("CI observation failed; this wait will be retried", {
-              runId: wait.run.id,
-              repository: wait.repository,
-              ...repositoryFailureLogFields(error),
-            });
-            failures.push(
-              RepositoryPollFailure.make({
-                repository: wait.repository,
-                errorTag: error._tag,
-                message: repositoryFailureLogFields(error).message,
-                ...failureStatus(error),
+        reconcile: Effect.fn("CiMonitor.reconcile")(
+          function* (instance: LoadedInstance, repository: Option.Option<RepositoryName>) {
+            yield* admitReplayedCiFixes;
+            const waits = (yield* engine.awaitingCi).filter((wait) =>
+              Option.match(repository, {
+                onNone: () => true,
+                onSome: (name) =>
+                  canonicalRepositoryName(name) === canonicalRepositoryName(wait.repository),
               }),
             );
-            if (error._tag === "GitHubRateLimitError") {
-              polled.delete(key);
-              backoffs.push(Option.some(error.retryAt));
-              break;
+            const failures: Array<RepositoryPollFailure> = [];
+            const backoffs: Array<Option.Option<DateTime.Utc>> = [];
+            const polled = new Map<string, RepositoryName>();
+            const remaining = new Map<string, number>();
+            for (const wait of waits) {
+              const key = canonicalRepositoryName(wait.repository);
+              remaining.set(key, (remaining.get(key) ?? 0) + 1);
             }
-          }
-          return {
-            outcomes: [
-              ...new Map(
-                waits.map((wait) => [canonicalRepositoryName(wait.repository), wait.repository]),
-              ).entries(),
-            ].map(([key, repository]): RepositoryOutcome => ({
-              _tag: polled.has(key) ? "Polled" : "RateLimited",
-              source: "Ci",
-              repository,
-              failures: failures.filter(
-                (failure) => canonicalRepositoryName(failure.repository) === key,
-              ),
-            })),
-            failures,
-            nextPollAt: latestPollAt(backoffs),
-          };
-        }),
+            for (const wait of waits) {
+              const result = yield* reconcileOne(instance, wait).pipe(Effect.result);
+              const key = canonicalRepositoryName(wait.repository);
+              const pending = (remaining.get(key) ?? 0) - 1;
+              remaining.set(key, pending);
+              if (pending === 0) polled.set(key, wait.repository);
+              if (Result.isSuccess(result)) continue;
+              const error: RepositoryPollError = result.failure;
+              yield* Effect.logError("CI observation failed; this wait will be retried", {
+                runId: wait.run.id,
+                repository: wait.repository,
+                ...repositoryFailureLogFields(error),
+              });
+              failures.push(
+                RepositoryPollFailure.make({
+                  repository: wait.repository,
+                  errorTag: error._tag,
+                  message: repositoryFailureLogFields(error).message,
+                  ...failureStatus(error),
+                }),
+              );
+              if (error._tag === "GitHubRateLimitError") {
+                polled.delete(key);
+                backoffs.push(Option.some(error.retryAt));
+                break;
+              }
+            }
+            return {
+              outcomes: [
+                ...new Map(
+                  waits.map((wait) => [canonicalRepositoryName(wait.repository), wait.repository]),
+                ).entries(),
+              ].map(([key, repository]): RepositoryOutcome => ({
+                _tag: polled.has(key) ? "Polled" : "RateLimited",
+                source: "Ci",
+                repository,
+                failures: failures.filter(
+                  (failure) => canonicalRepositoryName(failure.repository) === key,
+                ),
+              })),
+              failures,
+              nextPollAt: latestPollAt(backoffs),
+            };
+          },
+          Effect.provideService(StreamCatalog, streams),
+        ),
       };
     }),
   );

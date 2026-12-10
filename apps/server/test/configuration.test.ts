@@ -10,7 +10,6 @@ import { InstanceFolder } from "@usine/config/instance-folder";
 import { ConfigParser } from "@usine/config/parser";
 import { sqliteConfigurationLayer } from "@usine/config/sqlite";
 import { localSqliteLayer } from "@usine/engine/local-sqlite";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 // Startup probes need fresh connections and a socket idle limit, which the fetch client lacks.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { get } from "node:http";
@@ -34,6 +33,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "@effect/vitest";
 import { parse, stringify } from "yaml";
+import { celWithStreams } from "./streams.ts";
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 const directoryFixture = Effect.gen(function* () {
@@ -70,7 +70,7 @@ const directoryFixture = Effect.gen(function* () {
   yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
     fileSystem.writeFileString(
       join(directory, "loops/implement.md"),
-      "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\n---\nImplement #{{ item.number }}.\n",
+      "---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n---\nImplement #{{ item.number }}.\n",
     ),
   );
   return directory;
@@ -749,11 +749,11 @@ it.live(
         yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
           fileSystem.writeFileString(
             join(directory, `loops/${name}.md`),
-            "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\n---\nImplement #{{ item.number }}.\n",
+            "---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n---\nImplement #{{ item.number }}.\n",
           ),
         );
       const root = InstanceDirectory.make(directory);
-      const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+      const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const legacyStore = Layer.mergeAll(sqliteConfigurationLayer, InstanceFolder.layer).pipe(
         Layer.provide(parser),
         Layer.provide(localSqliteLayer(root)),
@@ -864,11 +864,11 @@ it.live("preserves authored loops and revisions when migration has an unmatched 
       yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
         fileSystem.writeFileString(
           join(directory, `loops/${name}.md`),
-          `---\ntrigger: { on: issue, if: 'true' }\nagent: developer\n${selector}---\nImplement.\n`,
+          `---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n${selector}---\nImplement.\n`,
         ),
       );
     const root = InstanceDirectory.make(directory);
-    const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+    const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
     const legacyStore = Layer.mergeAll(sqliteConfigurationLayer, InstanceFolder.layer).pipe(
       Layer.provide(parser),
       Layer.provide(localSqliteLayer(root)),

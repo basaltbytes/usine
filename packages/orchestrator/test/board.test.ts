@@ -53,7 +53,7 @@ const itemWithLabels = (labels: ReadonlyArray<GitHubLabelName>) =>
   ItemProjection.make({
     itemKey,
     repository,
-    source: ItemProjectionSource.make("issue"),
+    source: ItemProjectionSource.make("github.issue"),
     number: ItemNumber.make(33),
     contentHash: ItemContentHash.make(`issue-33:${labels.join(",")}`),
     payload: {
@@ -95,7 +95,7 @@ const passed = GitHubLabelName.make("review-passed");
 const mergedPullRequest = ItemProjection.make({
   itemKey: ItemKey.make("github:basaltbytes/usine:98"),
   repository,
-  source: ItemProjectionSource.make("pr"),
+  source: ItemProjectionSource.make("github.pr"),
   number: ItemNumber.make(98),
   contentHash: ItemContentHash.make("pr-98:merged"),
   payload: {
@@ -237,7 +237,7 @@ describe("Board projection", () => {
       const malformed = ItemProjection.make({
         itemKey: ItemKey.make("github:basaltbytes/usine:34"),
         repository,
-        source: ItemProjectionSource.make("issue"),
+        source: ItemProjectionSource.make("github.issue"),
         number: ItemNumber.make(34),
         contentHash: ItemContentHash.make("malformed-34"),
         payload: { number: 34 },

@@ -6,7 +6,6 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { completes, StubStorage, type StubParent } from "@usine/durable/testing";
 import type { SshWorkerAddress } from "@usine/executor/ssh";
 import { CheckoutRequest, Executor } from "@usine/executor";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Context, Deferred, Effect, Fiber, FileSystem, Layer } from "effect";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { sshStepExecutorLayer, sshWorkerAddressesOf } from "../src/ssh.ts";
@@ -22,6 +21,7 @@ import {
   request,
   WORKER,
 } from "../../executor/test/ssh/support.ts";
+import { celWithStreams } from "./support/streams.ts";
 
 const yaml = (destination: string) => `version: 1
 repos: [{ name: acme/project }]
@@ -84,7 +84,7 @@ for (const restart of [false, true]) {
               sshStepExecutorLayer(config, [], { resolveAddress: connections.resolve }).pipe(
                 Layer.provideMerge(executor),
                 Layer.provide(testAppLayer),
-                Layer.provide(MarcbachmannCelLayer),
+                Layer.provide(celWithStreams),
               ),
             );
             return Context.get(context, Executor);

@@ -9,14 +9,14 @@ import { LoadedInstance } from "@usine/config/instance";
 import { RunId } from "@usine/core/run";
 import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
 import { ItemProjection } from "@usine/engine/item-projection";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Effect, Layer, Option, Schema } from "effect";
 import { evaluateItem } from "../src/polling/loop-evaluation.ts";
 import { resolveTriggerLoop } from "../src/trigger-submission.ts";
 import { repositoryLabelProjectionReaderLayer } from "./support/polling.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
 
-it.effect.each(["issue", "pr"] as const)(
+it.effect.each(["github.issue", "github.pr"] as const)(
   "pins each %s Event to its worker revision, including a later push",
   (source) =>
     Effect.gen(function* () {
@@ -85,17 +85,17 @@ it.effect.each(["issue", "pr"] as const)(
           number: 63,
           itemKey: "acme/demo/63",
           contentHash: digit.repeat(64),
-          payload: source === "pr" ? { number: 63, headRefOid: sha } : { number: 63 },
+          payload: source === "github.pr" ? { number: 63, headRefOid: sha } : { number: 63 },
         });
         yield* evaluateItem(repository, Option.none(), [resolved], {
           projection,
           cycleGeneration: CycleGeneration.make(0),
         }).pipe(Effect.provide(engine));
-        assert.strictEqual(submissions.at(-1)?.revision, source === "pr" ? sha : "HEAD");
+        assert.strictEqual(submissions.at(-1)?.revision, source === "github.pr" ? sha : "HEAD");
       }
       assert.strictEqual(submissions.length, 2);
       assert.notStrictEqual(submissions[0]?.event.id, submissions[1]?.event.id);
-      if (source === "pr") {
+      if (source === "github.pr") {
         const invalid = yield* Schema.decodeEffect(ItemProjection)({
           repository: repository.name,
           source,
@@ -113,7 +113,7 @@ it.effect.each(["issue", "pr"] as const)(
       }
     }).pipe(
       Effect.provide([
-        ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer)),
+        ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams)),
         repositoryLabelProjectionReaderLayer,
         appIdentityKind,
       ]),

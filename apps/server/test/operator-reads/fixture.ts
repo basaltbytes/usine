@@ -7,7 +7,8 @@ import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
+import { StreamName } from "@usine/core/plugin";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
@@ -40,7 +41,6 @@ import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "@usine/engine/trigger-condition";
 import { Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import {
@@ -84,6 +84,7 @@ import { loadOperatorTools, MAX_RESULT_BYTES, PublishedApi } from "../../src/mcp
 import { memoryWalkthroughReviewStoreLayer } from "@usine/orchestrator/walkthrough-review/memory";
 import { operatorOpenApi } from "../../src/openapi.ts";
 import { operatorToolkit } from "../../src/supervisor/toolkit.ts";
+import { celWithStreams } from "../streams.ts";
 
 // The dogfood instance has five Loops and about 500 Items on its Board; the overview and the desk
 // each evaluate every Loop's trigger on every Item, and the web UI polls both at once.
@@ -143,8 +144,8 @@ const firstLoop = LoopName.make("usine/loop-0");
 const loops = LABELS.map((label, index) =>
   LoopFile.make({
     name: LoopName.make(`usine/loop-${index}`),
-    trigger: IssueTrigger.make({
-      on: "issue",
+    trigger: Trigger.make({
+      on: StreamName.make("github.issue"),
       if: Source.make(
         `item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "${label}") && !item.labels.nodes.exists(label, label.name == "blocked")`,
       ),
@@ -211,7 +212,7 @@ const issue = (number: number) =>
   ItemProjection.make({
     itemKey: itemKey(number),
     repository,
-    source: ItemProjectionSource.make("issue"),
+    source: ItemProjectionSource.make("github.issue"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}`),
     payload: {
@@ -728,7 +729,7 @@ export const checkReads = ({
       Layer.provide(memoryWalkthroughReviewStoreLayer),
       Layer.provide(Layer.mock(ConfigurationStore)({ list: () => Effect.succeed([]) })),
       Layer.provide(Layer.mock(CurrentInstance)({ get: Effect.succeed(fixtureInstance) })),
-      Layer.provide(Layer.mergeAll(idleTriggersLayer, MarcbachmannCelLayer, WorkerStatus.idle)),
+      Layer.provide(Layer.mergeAll(idleTriggersLayer, celWithStreams, WorkerStatus.idle)),
       Layer.provideMerge(engine),
       Layer.provide(catalogPools),
     );

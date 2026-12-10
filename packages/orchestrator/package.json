@@ -103,6 +103,10 @@
       "types": "./dist/orchestrator.d.ts",
       "default": "./dist/orchestrator.js"
     },
+    "./plugins/bundled": {
+      "types": "./dist/plugins/bundled/bundled.d.ts",
+      "default": "./dist/plugins/bundled/bundled.js"
+    },
     "./polling-triggers": {
       "types": "./dist/polling-triggers.d.ts",
       "default": "./dist/polling-triggers.js"
@@ -170,7 +174,8 @@
     "@usine/engine": "workspace:*",
     "@usine/executor": "workspace:*",
     "@usine/expression": "workspace:*",
-    "@usine/github": "workspace:*"
+    "@usine/github": "workspace:*",
+    "@usine/plugin": "workspace:*"
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",

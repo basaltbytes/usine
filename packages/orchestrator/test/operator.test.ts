@@ -87,7 +87,7 @@ import {
 } from "@usine/core/worker";
 import { AgentFile } from "@usine/config/agent";
 import { GitHubLabelName } from "@usine/core/label";
-import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { LoopName, OutcomeName } from "@usine/core/loop";
@@ -237,8 +237,9 @@ import {
 } from "../src/schedule-triggers.ts";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { noCycleBudgets } from "./support/polling.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, pullRequestStream } from "./support/streams.ts";
 
 const now = DateTime.makeUnsafe("2026-08-31T12:00:00.000Z");
 const runId = RunId.make("run-operator-test");
@@ -276,7 +277,7 @@ const agentFile = AgentFile.make({
 });
 const loop = LoopFile.make({
   name: loopName,
-  trigger: IssueTrigger.make({ on: "issue", if: Source.make("true") }),
+  trigger: Trigger.make({ on: issueStream.name, if: Source.make("true") }),
   selector: Option.none(),
   approval: "required",
   step: StepName.make("run"),
@@ -683,7 +684,7 @@ const testLayer = (
         ItemProjection.make({
           itemKey,
           repository,
-          source: ItemProjectionSource.make("issue"),
+          source: ItemProjectionSource.make("github.issue"),
           number: ItemNumber.make(31),
           contentHash: ItemContentHash.make("issue-31"),
           payload: {
@@ -711,7 +712,7 @@ const testLayer = (
         ItemProjection.make({
           itemKey: ItemKey.make("github:basaltbytes/usine:32"),
           repository,
-          source: ItemProjectionSource.make("issue"),
+          source: ItemProjectionSource.make("github.issue"),
           number: ItemNumber.make(32),
           contentHash: ItemContentHash.make("malformed-issue-32"),
           payload: { number: 32 },
@@ -856,7 +857,7 @@ const testLayer = (
     repositoryLabelReader,
     polling,
     schedules,
-    MarcbachmannCelLayer,
+    celWithStreams,
     workerStatus,
     Layer.succeed(UnconfirmedStops)({ list: unconfirmedStops }),
     idleCiMonitor,
@@ -935,7 +936,7 @@ describe("Operator", () => {
         const walkthrough = LoopFile.make({
           ...loop,
           name: LoopName.make("walkthrough"),
-          trigger: PullRequestTrigger.make({ on: "pr", if: Source.make("true") }),
+          trigger: Trigger.make({ on: pullRequestStream.name, if: Source.make("true") }),
           check: Option.some(CheckRunName.make("usine/walkthrough")),
         });
         const loaded = LoadedInstance.make({ ...fixtureInstance, loops: [loop, walkthrough] });

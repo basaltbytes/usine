@@ -7,6 +7,7 @@ import { type FailingItem, failingItem, logItemEvaluation } from "./evaluation-f
 import { evaluateItem, revokeMissingItem } from "./loop-evaluation.ts";
 import { markItemGone, observeItem } from "./repository-sync.ts";
 import { deferItem } from "./unfetched-items.ts";
+import { issueStream, pullRequestStream } from "../plugins/bundled/github/streams.ts";
 
 /** What the poll cursor knows about a changed Item before this cycle fetches it. */
 export interface KeptItem {
@@ -33,7 +34,7 @@ const dropMissingItem = Effect.fn("PollingTriggers.dropMissingItem")(function* (
   const revokedRuns = yield* revokeMissingItem(
     repository,
     loops,
-    item._tag === "ChangedIssue" ? "issue" : "pr",
+    item._tag === "ChangedIssue" ? issueStream.name : pullRequestStream.name,
     item.number,
   );
   const projectionMarkedGone = yield* markItemGone(repository.name, item.number);

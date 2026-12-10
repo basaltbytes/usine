@@ -259,7 +259,9 @@ const overview = ReadyOverview.make({
       preflightFindings: [],
     }),
   ],
-  loops: [LoopView.make({ name: loopName, trigger: "issue", agent: agentName, paused: true })],
+  loops: [
+    LoopView.make({ name: loopName, trigger: "github.issue", agent: agentName, paused: true }),
+  ],
   needsYou: [
     ApprovalNeed.make({
       id: `approval:${runId}`,

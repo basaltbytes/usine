@@ -21,6 +21,7 @@ import {
 import { Submission, type SubmissionResult } from "@usine/engine/engine";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { type Brand, type DateTime, Effect, Match, Option, Result, Schema } from "effect";
+import { scheduleStream } from "./plugins/bundled/schedule/streams.ts";
 
 /**
  * The revision for issue and schedule Attempts, which resolve the remote's default branch at
@@ -141,7 +142,7 @@ interface TriggerSubmissionOptions extends ResolvedLoop {
 
 /** Returns the Loop's `max_cycles`, or `None` for a schedule Loop, whose Runs no budget counts. */
 export const cycleLimitOf = (loop: LoopFile): Option.Option<CycleLimit> =>
-  loop.trigger.on === "schedule" ? Option.none() : Option.some(loop.maxCycles);
+  loop.trigger.on === scheduleStream.name ? Option.none() : Option.some(loop.maxCycles);
 
 /**
  * Returns the Submission settings that come from the Loop and its Agent: approval, evaluated
@@ -303,7 +304,7 @@ const eventLane = Effect.fn("TriggerRouting.eventLane")(function* (
     itemKey: options.itemKey,
   };
   const trigger = options.loop.trigger.on;
-  if (trigger === "schedule") {
+  if (trigger === scheduleStream.name) {
     yield* Effect.logDebug("Event stored without a lane; a schedule tick has none", fields);
     return Option.none();
   }

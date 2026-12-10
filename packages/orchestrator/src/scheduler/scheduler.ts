@@ -59,6 +59,7 @@ import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-
 
 import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { provisioningPausesFor, type WorkerPause } from "./provisioning.ts";
+import { StreamCatalog } from "@usine/config/stream";
 
 /** A worker kind for which the scheduler has no configured executor. */
 export class UnsupportedWorkerError extends Schema.TaggedError<
@@ -297,14 +298,15 @@ export const stepExecutorLayer = (
 ): Layer.Layer<
   StepExecutor | WorkerStatus,
   ExecutorError | UnsupportedWorkerError,
-  CurrentInstance | Executor | GitHubIdentity | ExpressionEngine
+  CurrentInstance | Executor | GitHubIdentity | ExpressionEngine | StreamCatalog
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
       const executor = yield* Executor;
       const instances = yield* CurrentInstance;
       const expressions = yield* ExpressionEngine;
-      const positionOf = positionFor(instances, expressions);
+      const streams = yield* StreamCatalog;
+      const positionOf = positionFor(instances, expressions, streams);
       const identity = yield* GitHubIdentity;
       const workers = yield* validateWorkers(executor.kind, config.workers);
       const bus = yield* ChangeBus;

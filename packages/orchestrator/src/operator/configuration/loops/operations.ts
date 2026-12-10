@@ -24,12 +24,17 @@ import { projectedItem } from "../../../board/items.ts";
 import { evaluateTriggerOnEach } from "../../../polling/loop-evaluation.ts";
 import { ConfigurationNotFound } from "../model.ts";
 import { LoopCheck, LoopDraft, LoopPreview, LoopPreviewItem, LoopPreviewRequest } from "./model.ts";
+import { StreamCatalog } from "@usine/config/stream";
+import { projectionSource } from "../../../plugins/bundled/github/streams.ts";
+import { scheduleStream } from "../../../plugins/bundled/schedule/streams.ts";
+import { streamEnvironment } from "../../../stream-environment.ts";
 
 export const configurationLoopOperations = Effect.gen(function* () {
   const store = yield* ConfigurationStore;
   const parser = yield* ConfigParser;
   const items = yield* ItemProjectionReader;
   const expressions = yield* ExpressionEngine;
+  const streams = yield* StreamCatalog;
 
   const candidate = (input: LoopPreviewRequest) =>
     Effect.gen(function* () {
@@ -110,13 +115,15 @@ export const configurationLoopOperations = Effect.gen(function* () {
       const repositoriesWithoutItems: Array<LoopPreview["repositoriesWithoutItems"][number]> = [];
       let selected: LoopPreview["prompt"] = null;
       let total = 0;
-      if (loop.trigger.on !== "schedule") {
+      if (loop.trigger.on !== scheduleStream.name) {
+        const environment = yield* streamEnvironment(loop.trigger.on);
         for (const repository of instance.config.repos.filter((repo) =>
           matchesLoop(instance.config, loop, repo),
         )) {
           const stored = yield* items.list(repository.name, { limit: Number.MAX_SAFE_INTEGER });
           const candidates = stored.filter(
-            (item) => item.source === loop.trigger.on && Option.isNone(item.goneAt),
+            (item) =>
+              item.source === projectionSource(loop.trigger.on) && Option.isNone(item.goneAt),
           );
           if (candidates.length === 0) repositoriesWithoutItems.push(repository.name);
           const evaluated = yield* evaluateTriggerOnEach(
@@ -144,7 +151,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
             }
             if (!result.success) continue;
             total += 1;
-            const priority = yield* evaluateLoopPriority(expressions, loop, {
+            const priority = yield* evaluateLoopPriority(expressions, loop, environment, {
               repo: repositoryContext(repository),
               item: item.payload,
             }).pipe(
@@ -207,6 +214,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
       });
     },
     Effect.provideService(ExpressionEngine, expressions),
+    Effect.provideService(StreamCatalog, streams),
     Effect.catchTag("EnginePersistenceError", (cause) =>
       Effect.fail(ConfigurationStoreError.make({ operation: "preview loop", cause })),
     ),

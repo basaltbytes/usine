@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Settings, UsineConfig } from "@usine/config/factory";
@@ -36,6 +35,7 @@ import {
 } from "./support.ts";
 import { hostLoginLockLayer } from "@usine/executor";
 import { catalogPools } from "../support/pools.ts";
+import { celWithStreams } from "../support/streams.ts";
 
 /** Returns a new Attempt of a Run, as the engine passes it to the StepExecutor. */
 const freshExecution = (runId: RunId, attemptId: AttemptId) => {
@@ -110,7 +110,7 @@ describe("local worker runaway guard", () => {
           }).pipe(
             Layer.provide(catalogPools),
             Layer.provide(harnessesLive),
-            Layer.provide(MarcbachmannCelLayer),
+            Layer.provide(celWithStreams),
             Layer.provide(credentialLayer),
             Layer.provide(stubAttemptRuntime(storage, spender)),
             Layer.provide(hostLoginLockLayer),
@@ -193,7 +193,7 @@ describe("local worker runaway guard", () => {
         }).pipe(
           Effect.provide(
             stepExecutorLayer(ceiling, []).pipe(
-              Layer.provide(MarcbachmannCelLayer),
+              Layer.provide(celWithStreams),
               Layer.provide(executor),
               Layer.provide(fixedConfigLayer(ceiling)),
               Layer.provide(testAppLayer),

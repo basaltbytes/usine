@@ -7,6 +7,7 @@ import { RepositoryPollFailure, repositoryFailureLogFields } from "./cycle.ts";
 import { failureStatus } from "../github-access/github-access.ts";
 import { revokeMissingItem } from "./loop-evaluation.ts";
 import { markItemGone } from "./repository-sync.ts";
+import { issueStream } from "../plugins/bundled/github/streams.ts";
 
 /** The cooldown after a successful open issue check of a repository. */
 export const OPEN_ISSUE_CHECK_INTERVAL = Duration.minutes(10);
@@ -74,7 +75,7 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
   }
   let revokedRuns = 0;
   for (const number of result.success) {
-    const revoked = yield* revokeMissingItem(repository, loops, "issue", number);
+    const revoked = yield* revokeMissingItem(repository, loops, issueStream.name, number);
     const projectionMarkedGone = yield* markItemGone(repository.name, number);
     revokedRuns += revoked;
     yield* Effect.logInfo("GitHub no longer has an open issue; it leaves the open lanes", {

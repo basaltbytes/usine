@@ -944,7 +944,7 @@ it.each(["text"])("collects independent mixed diagnostics from a %s loop draft",
     const { request, store } = yield* harness();
     const value = {
       name: "different-name",
-      trigger: { on: "issue", if: "item.unknown == 1" },
+      trigger: { on: "github.issue", if: "item.unknown == 1" },
       agent: "missing",
       body: "{{ }} {{ item.nope }}",
       maxCycles: 0,
@@ -955,7 +955,7 @@ it.each(["text"])("collects independent mixed diagnostics from a %s loop draft",
       priority: { _tag: "Some", value: "true" },
     };
     const text =
-      '---\nname: different-name\ntrigger: { on: issue, if: "item.unknown == 1" }\nagent: missing\napproval: item.number\npriority: "true"\nmax_cycles: 0\npermissions: invalid\nselector: { repos: [acme/missing] }\n---\n{{ }} {{ item.nope }}';
+      '---\nname: different-name\ntrigger: { on: github.issue, if: "item.unknown == 1" }\nagent: missing\napproval: item.number\npriority: "true"\nmax_cycles: 0\npermissions: invalid\nselector: { repos: [acme/missing] }\n---\n{{ }} {{ item.nope }}';
     const draft = format === "text" ? { text } : { value };
     const checked = yield* request("POST", "/loops/check", {
       name: "acme-project/draft",
@@ -986,7 +986,7 @@ it.each(["text"])("collects independent mixed diagnostics from a %s loop draft",
       name: "acme-project/draft",
       ...(format === "text"
         ? { text: text.replace('"item.unknown == 1"', "42") }
-        : { value: { ...value, trigger: { on: "issue", if: 42 } } }),
+        : { value: { ...value, trigger: { on: "github.issue", if: 42 } } }),
     });
     expect(malformedCondition.body).toMatchObject({
       problems: expect.arrayContaining([

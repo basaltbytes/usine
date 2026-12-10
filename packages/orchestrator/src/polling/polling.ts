@@ -7,7 +7,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import type { ManagedRepo } from "@usine/config/factory";
 import { ConfigParser } from "@usine/config/parser";
 import { labelsForRepository, matchesLoop } from "@usine/config/project";
-import { triggerLabels } from "@usine/config/trigger";
+import { STREAM_ALIASES, StreamCatalog } from "@usine/config/stream";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { CursorKey, CursorStore } from "@usine/engine/cursor";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
@@ -70,6 +70,7 @@ import { ItemHints, type ItemHint } from "./hints.ts";
 import { checkOpenIssues, NO_OPEN_ISSUE_CHECK, OPEN_ISSUE_CHECK_INTERVAL } from "./open-issues.ts";
 import { OpenPullRequest, openPullRequest, openPullRequestRefresh } from "./open-pull-requests.ts";
 import { GitHubIdentity } from "@usine/github/identity";
+import { scheduleStream } from "../plugins/bundled/schedule/streams.ts";
 
 const ITEM_CONCURRENCY = 4;
 
@@ -112,11 +113,16 @@ interface FailingItemRetries {
 const cursorKey = (repository: ManagedRepo): CursorKey =>
   CursorKey.make(`github-poll:${canonicalRepositoryName(repository.name)}`);
 
-// A trigger without labels keeps the key of a trigger written before `label` and `without`.
+/** The names that earlier versions gave the GitHub streams, by their current name. */
+const earlierStreamNames = new Map([...STREAM_ALIASES].map(([earlier, name]) => [name, earlier]));
+
+// A trigger without labels keeps the key of a trigger written before `label` and `without`, and a
+// stream keeps its earlier name, so that renaming the streams re-polls no repository.
 const watchKey = ({ loop: { name, trigger } }: ResolvedLoop): WatchKey => {
-  const { label, without } = triggerLabels(trigger);
+  const { label, without } = trigger;
   const labels = label.length === 0 && without.length === 0 ? [] : [label, without];
-  return WatchKey.make(jsonKey([name, trigger.on, trigger.if ?? null, ...labels]));
+  const stream = earlierStreamNames.get(trigger.on) ?? trigger.on;
+  return WatchKey.make(jsonKey([name, stream, trigger.if ?? null, ...labels]));
 };
 
 const watchedRepositories = (
@@ -126,7 +132,7 @@ const watchedRepositories = (
   instance.config.repos.map((repository) => {
     const loops = resolved.filter(
       ({ loop }) =>
-        loop.trigger.on !== "schedule" && matchesLoop(instance.config, loop, repository),
+        loop.trigger.on !== scheduleStream.name && matchesLoop(instance.config, loop, repository),
     );
     return {
       repository,
@@ -496,6 +502,7 @@ export class PollingTriggers extends Context.Service<
           ConfigParser,
           CycleBudgets,
           ExpressionEngine,
+          StreamCatalog,
           GitHubIdentity,
           GitHubPolling,
           ItemProjectionReader,
@@ -520,7 +527,7 @@ export class PollingTriggers extends Context.Service<
             (yield* loops.states).filter((state) => state.paused).map((state) => state.loop),
           );
           for (const loop of instance.loops) {
-            if (loop.trigger.on !== "schedule" && paused.has(loop.name)) {
+            if (loop.trigger.on !== scheduleStream.name && paused.has(loop.name)) {
               yield* Effect.logDebug("Paused Loop skipped during repository polling", {
                 loop: loop.name,
               });

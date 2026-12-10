@@ -45,6 +45,7 @@ import {
   type TaskReadError,
   TaskView,
 } from "./view.ts";
+import { kindStream } from "../../plugins/bundled/github/streams.ts";
 
 const isoOrNull = Option.match({ onNone: () => null, onSome: DateTime.formatIso });
 
@@ -327,7 +328,7 @@ const makeTaskReader = Effect.gen(function* () {
           payloadLane(
             managed,
             labelNames,
-            details.get(snapshot.itemKey)?.kind ?? "issue",
+            kindStream(details.get(snapshot.itemKey)?.kind ?? "issue"),
             snapshot.event.payload,
           ).pipe(Effect.map((lane) => ({ lane, stored: false }))),
       }).pipe(

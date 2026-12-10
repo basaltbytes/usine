@@ -56,6 +56,7 @@ import {
 } from "./supervisor-placement.ts";
 import { supervisorSourcesLayer } from "./supervisor-sandbox.ts";
 import { idleTriggersLayer } from "./idle-triggers.ts";
+import { bundledStreamCatalog } from "./plugins/bundled/bundled.ts";
 import { LabelReconciler } from "./label-reconciler.ts";
 import { OperatorConfiguration } from "./operator/configuration/configuration.ts";
 import { Operator, OperatorObservation } from "./operator/operator.ts";
@@ -91,6 +92,7 @@ export const operatorObservationLayer = (
         sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
         idleTriggersLayer,
         MarcbachmannCelLayer,
+        bundledStreamCatalog,
         WorkerStatus.idle,
         supervisorPlacementBeforeStartLayer,
       ),
@@ -106,7 +108,10 @@ export const engineItemChecksLayer = <E, R>(
 ): Layer.Layer<LoopLabelWriter | TriggerCondition, E, CurrentInstance | R> =>
   Layer.mergeAll(
     loopLabelWriterLayer,
-    triggerConditionLayer.pipe(Layer.provide(MarcbachmannCelLayer)),
+    triggerConditionLayer.pipe(
+      Layer.provide(MarcbachmannCelLayer),
+      Layer.provide(bundledStreamCatalog),
+    ),
   ).pipe(Layer.provide(github));
 
 /**
@@ -233,6 +238,7 @@ export const runtimeLayer = (
     Layer.provide(itemChecks),
     Layer.provide(attemptRuntime),
     Layer.provide(MarcbachmannCelLayer),
+    Layer.provide(bundledStreamCatalog),
   );
   const files = GitHubFiles.layer.pipe(
     Layer.provide(github),
@@ -249,12 +255,16 @@ export const runtimeLayer = (
     Layer.provide(externalHttpClientLayer),
   );
   const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
-  const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+  const parser = ConfigParser.layer.pipe(
+    Layer.provide(MarcbachmannCelLayer),
+    Layer.provide(bundledStreamCatalog),
+  );
   const dependencies = Layer.mergeAll(
     engine,
     itemWriter,
     labelReconciler,
     MarcbachmannCelLayer,
+    bundledStreamCatalog,
     parser,
     polling,
   );

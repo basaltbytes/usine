@@ -16,7 +16,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LaneName } from "@usine/config/board";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
@@ -66,7 +66,6 @@ import { LoopRuntimeState } from "@usine/engine/loop-control";
 import { LoopSighting, RunReader, RunSnapshot, RunSummary } from "@usine/engine/run-reader";
 import { TranscriptEntry, TranscriptSequence } from "@usine/engine/transcript";
 import { Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { UnconfirmedStopView } from "../src/operator/run.ts";
@@ -81,6 +80,8 @@ import {
 } from "./support/polling.ts";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { catalogPools } from "./support/pools.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream } from "./support/streams.ts";
 
 const time = (clock: string) => DateTime.makeUnsafe(`2026-10-20T${clock}.000Z`);
 const repository = RepositoryName.make("basaltbytes/usine");
@@ -99,8 +100,8 @@ const developer = AgentFile.make({
 const labelled = (name: string, label: string) =>
   LoopFile.make({
     name: LoopName.make(name),
-    trigger: IssueTrigger.make({
-      on: "issue",
+    trigger: Trigger.make({
+      on: issueStream.name,
       if: Source.make(`item.labels.nodes.exists(label, label.name == "${label}")`),
     }),
     selector: Option.none(),
@@ -136,7 +137,7 @@ const issue = (number: number, labels: ReadonlyArray<string>, gone = false) =>
   ItemProjection.make({
     itemKey: itemKey(number),
     repository,
-    source: ItemProjectionSource.make("issue"),
+    source: ItemProjectionSource.make("github.issue"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}`),
     payload: {
@@ -669,7 +670,7 @@ const deskLayer = (
         }),
         loopControlLayer([LoopRuntimeState.make({ loop: review.name, paused: true })]),
         repositoryLabelProjectionReaderLayer,
-        MarcbachmannCelLayer,
+        celWithStreams,
         Layer.succeed(UnconfirmedStops)({ list: Effect.succeed(stopped.unconfirmed) }),
       ),
     ),

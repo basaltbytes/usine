@@ -995,7 +995,7 @@ describe("OperatorStatistics", () => {
                 ItemProjection.make({
                   itemKey: gitHubItemKey(repository, 12),
                   repository,
-                  source: ItemProjectionSource.make("pr"),
+                  source: ItemProjectionSource.make("github.pr"),
                   number: ItemNumber.make(12),
                   contentHash: ItemContentHash.make("malformed-12"),
                   payload: { number: 12 },

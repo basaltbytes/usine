@@ -6,6 +6,7 @@ import { IssuePayload, PullRequestPayload } from "@usine/github/polling";
 import { Effect, Option, Result, Schema } from "effect";
 import { BoardProjectionError } from "../operator/board.ts";
 import type { RunSummaryView } from "../operator/run.ts";
+import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
 
 export interface ProjectedItem {
   readonly itemKey: ItemKey;
@@ -35,7 +36,7 @@ export const projectedItem = (
 ): Effect.Effect<ProjectedItem, BoardProjectionError> =>
   Effect.gen(function* () {
     const gone = Option.isSome(item.goneAt);
-    if (item.source === "issue") {
+    if (item.source === issueSource) {
       const payload = yield* Schema.decodeUnknownEffect(IssuePayload)(item.payload).pipe(
         Effect.mapError((error) => projectionError(item, error.message)),
       );
@@ -53,7 +54,7 @@ export const projectedItem = (
         conflicting: false,
       };
     }
-    if (item.source === "pr") {
+    if (item.source === pullRequestSource) {
       const payload = yield* Schema.decodeUnknownEffect(PullRequestPayload)(item.payload).pipe(
         Effect.mapError((error) => projectionError(item, error.message)),
       );

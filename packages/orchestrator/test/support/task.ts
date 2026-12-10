@@ -50,9 +50,9 @@ import { PollingTriggers } from "../../src/polling-triggers.ts";
 import { gitHubItemKey } from "../../src/polling/repository-sync.ts";
 import { ScheduleTriggers } from "../../src/schedule-triggers.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { noCycleBudgets } from "./polling.ts";
 import { catalogPools } from "./pools.ts";
+import { celWithStreams } from "./streams.ts";
 
 export const repository = RepositoryName.make("basaltbytes/usine");
 export const brain = BrainSpec.make({
@@ -102,7 +102,7 @@ export const issue = (
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
     repository,
-    source: ItemProjectionSource.make("issue"),
+    source: ItemProjectionSource.make("github.issue"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}`),
     payload: {
@@ -141,7 +141,7 @@ export const pullRequest = (
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
     repository,
-    source: ItemProjectionSource.make("pr"),
+    source: ItemProjectionSource.make("github.pr"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make(`pr-${number}`),
     payload: {
@@ -525,7 +525,7 @@ export const taskReads = (
     labels,
     polling,
     schedules,
-    MarcbachmannCelLayer,
+    celWithStreams,
     WorkerStatus.idle,
     UnconfirmedStops.empty,
     mergeRecords,

@@ -9,7 +9,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -24,7 +24,6 @@ import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import {
   ChangedIssue,
@@ -49,6 +48,8 @@ import {
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream } from "./support/streams.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const config = Schema.decodeEffect(UsineConfig)({
@@ -72,7 +73,7 @@ const agent = AgentFile.make({
 });
 const loop = LoopFile.make({
   name: LoopName.make("start-dev"),
-  trigger: IssueTrigger.make({ on: "issue", if: Source.make('item.state == "OPEN"') }),
+  trigger: Trigger.make({ on: issueStream.name, if: Source.make('item.state == "OPEN"') }),
   selector: Option.none(),
   approval: "required",
   step: StepName.make("run"),
@@ -138,8 +139,8 @@ const processLayer = (directory: InstanceDirectory, github: GitHubPolling["Servi
       Layer.provide(alwaysHoldsLayer),
       Layer.provide(LoopLabelWriter.none),
     ),
-    MarcbachmannCelLayer,
-    ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer)),
+    celWithStreams,
+    ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
     inertLabelReconcilerLayer,
     Layer.succeed(GitHubPolling, github),
   );

@@ -2,8 +2,13 @@ import { jsonKey } from "@usine/core/json-key";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { triggerLabelMatch, triggerLabels, type TriggerLabelMatch } from "@usine/config/trigger";
-import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
+import {
+  type StreamCatalog,
+  triggerLabelMatch,
+  type TriggerLabelMatch,
+} from "@usine/config/stream";
+import { repositoryContext } from "@usine/config/payload-slices";
+import type { StreamName } from "@usine/core/plugin";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey } from "@usine/core/event";
 import { CommitSha, RepositoryRevision, canonicalRepositoryName } from "@usine/core/repository";
@@ -29,6 +34,9 @@ import { CiFixState, needsCiFix } from "./ci-fix-state.ts";
 import { InvalidItemLabelsError } from "@usine/core/label";
 import { payloadLabels } from "../item-labels.ts";
 import { GitHubIdentity } from "@usine/github/identity";
+import { projectionSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
+import { scheduleStream } from "../plugins/bundled/schedule/streams.ts";
+import { streamEnvironment } from "../stream-environment.ts";
 
 const decodeCiFixState = Schema.decodeUnknownOption(CiFixState);
 
@@ -67,8 +75,8 @@ const labelMatch = (
   loop: LoopFile,
   payload: Schema.JsonObject,
 ): Effect.Effect<TriggerLabelMatch, InvalidItemLabelsError> => {
-  const { label, without } = triggerLabels(loop.trigger);
-  if (loop.trigger.on === "schedule" || (label.length === 0 && without.length === 0))
+  const { label, without } = loop.trigger;
+  if (loop.trigger.on === scheduleStream.name || (label.length === 0 && without.length === 0))
     return Effect.succeed("matched");
   return payloadLabels(loop.trigger.on, payload).pipe(
     Effect.mapBoth({
@@ -87,17 +95,21 @@ export const evaluateTrigger = (
   loop: LoopFile,
   repository: ManagedRepo,
   payload: Schema.JsonObject,
-): Effect.Effect<TriggerVerdict, ExpressionError | InvalidItemLabelsError, ExpressionEngine> =>
+): Effect.Effect<
+  TriggerVerdict,
+  ExpressionError | InvalidItemLabelsError,
+  ExpressionEngine | StreamCatalog
+> =>
   Effect.gen(function* () {
     const labels = yield* labelMatch(loop, payload);
     if (labels !== "matched") return labels;
     if (loop.trigger.if === undefined) return "matched";
     const expressions = yield* ExpressionEngine;
-    const holds = yield* expressions.evaluateBoolean(
-      loop.trigger.if,
-      environmentFor(loop.trigger.on),
-      { repo: repositoryContext(repository), item: payload },
-    );
+    const environment = yield* streamEnvironment(loop.trigger.on);
+    const holds = yield* expressions.evaluateBoolean(loop.trigger.if, environment, {
+      repo: repositoryContext(repository),
+      item: payload,
+    });
     return holds ? "matched" : "condition-false";
   });
 
@@ -113,7 +125,7 @@ export const evaluateTriggerOnEach = (
 ): Effect.Effect<
   ReadonlyArray<Result.Result<boolean, ExpressionEvaluationError | InvalidItemLabelsError>>,
   ExpressionCheckError,
-  ExpressionEngine
+  ExpressionEngine | StreamCatalog
 > =>
   Effect.gen(function* () {
     const labels = yield* Effect.forEach(payloads, (payload) =>
@@ -128,9 +140,10 @@ export const evaluateTriggerOnEach = (
     );
     const expressions = yield* ExpressionEngine;
     const repo = repositoryContext(repository);
+    const environment = yield* streamEnvironment(loop.trigger.on);
     const evaluated = yield* expressions.evaluateBooleanEach(
       condition,
-      environmentFor(loop.trigger.on),
+      environment,
       labelled.map(({ item }) => ({ repo, item })),
     );
     if (evaluated.length !== labelled.length)
@@ -169,7 +182,7 @@ export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* 
   const identity = yield* GitHubIdentity;
   const config = yield* ConfigParser;
   const runs = yield* RunEngine;
-  const loops = resolved.filter(({ loop }) => loop.trigger.on === item.source);
+  const loops = resolved.filter(({ loop }) => projectionSource(loop.trigger.on) === item.source);
   const payload = item.payload;
   const context = { repo: repositoryContext(repository), item: payload };
   if (loops.length === 0) {
@@ -184,7 +197,7 @@ export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* 
   // Projections store generic JSON; decode the GitHub PR revision at this boundary.
   let revision = DEFAULT_BRANCH_REVISION;
   let revokeScope: RevokeScope = "all";
-  if (item.source === "pr") {
+  if (item.source === pullRequestSource) {
     const headCommit = yield* Schema.decodeUnknownEffect(CommitSha)(payload.headRefOid).pipe(
       Effect.mapError(() =>
         InvalidGitHubResponseError.make({
@@ -294,7 +307,7 @@ export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* 
 export const revokeMissingItem = Effect.fn("PollingTriggers.revokeMissingItem")(function* (
   repository: ManagedRepo,
   resolved: ReadonlyArray<ResolvedLoop>,
-  stream: "issue" | "pr",
+  stream: StreamName,
   number: number,
 ) {
   yield* Effect.annotateCurrentSpan({ repository: repository.name, item: number });

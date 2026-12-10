@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
+import { StreamName } from "@usine/core/plugin";
 import { Source } from "@usine/expression/expression-engine";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
@@ -56,7 +57,7 @@ const config = (fields: Record<string, Schema.Json>) =>
 const loopOf = (name: string, permissions: "read" | "write", condition: string) => ({
   name: LoopName.make(name),
   permissions,
-  trigger: IssueTrigger.make({ on: "issue", if: Source.make(condition) }),
+  trigger: Trigger.make({ on: StreamName.make("github.issue"), if: Source.make(condition) }),
 });
 
 /** Collects the message of each warning. */

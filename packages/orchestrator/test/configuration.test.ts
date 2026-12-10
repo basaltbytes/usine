@@ -144,7 +144,7 @@ Label the issue.
     "projects/factory/loops/start-dev.md",
     `---
 trigger:
-  on: issue
+  on: github.issue
   if: item.labels.nodes.exists(label, label.name == "ready" || label.name == "urgent")
 agent: developer
 step: implement
@@ -158,7 +158,7 @@ Implement issue #{{ item.number }} in {{ repo.name }}.
     "projects/factory/loops/review.md",
     `---
 trigger:
-  on: pr
+  on: github.pr
   label: ready
   without: [review-pased]
 selector:
@@ -201,7 +201,7 @@ Sweep the repository.
     "projects/factory/loops/ghost.md",
     `---
 trigger:
-  on: issue
+  on: github.issue
   if: "true"
 agent: ghost
 step: run
@@ -419,7 +419,7 @@ describe("Configuration view", () => {
       const startDev = byName.get(LoopName.make("factory/start-dev"));
       assert(startDev !== undefined, "start-dev is loaded");
       assert.strictEqual(startDev.file, "projects/factory/loops/start-dev.md");
-      assert.strictEqual(startDev.stream, "issue");
+      assert.strictEqual(startDev.stream, "github.issue");
       assert.strictEqual(
         startDev.condition,
         'item.labels.nodes.exists(label, label.name == "ready" || label.name == "urgent")',

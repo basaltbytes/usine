@@ -6,6 +6,8 @@ Connects stored loop definitions to GitHub polling, the durable run engine, and 
 
 The platform-free entry points are `PollingTriggers` (`/polling-triggers`), `ScheduleTriggers` (`/schedule-triggers`), `Orchestrator` (`/orchestrator`), and `Operator` with its request and response types (`/operator`). `Orchestrator.run` runs both trigger streams over the factory's `CurrentInstance`.
 
+`/plugins/bundled` describes the streams of the bundled `github` and `schedule` plugins as data: `github.issue`, `github.pr`, and `schedule`, with their settings schemas, CEL environments, and flags. `bundledStreamCatalog` provides them as the `StreamCatalog` that `ConfigParser`, polling, schedules, the trigger recheck, and the configuration editor read. Item projections record the name of their item's stream as their source.
+
 0.x APIs can change between minor releases. Supply `effect` at the workspace's pinned version.
 
 Operator usage reads use each session's recorded billing pool. Older sessions without a pool use the compatibility rule in `@usine/core/agent/session`. Usage, statistics, and pool warnings read the pools that the harness catalog declares from `BillingPools` (`@usine/core/agent/pool`), which the server provides: views list pools in catalog order with their labels, and price usage in a pool that isn't metered as an estimate. A pool that the catalog doesn't declare, such as one of a removed harness, follows the declared pools under its ID, and its price is an estimate because usine can't tell how it was billed.
@@ -205,7 +207,7 @@ Call `poll` if another scheduler owns timing; `run` is the built-in endless loop
 
 The event key covers the loop, canonical repo, and scheduled time. An in-memory record of fired ticks makes repeated `tick` calls free; after downtime, a restart, or a reload, only the latest missed tick fires. A cron whose boundaries can't be computed at an instant (Effect's Cron can fail inside a DST spring-forward gap) fails only that schedule for that cycle, reported on the returned `ScheduleCycle`. The repo is the schedule stream's item, so a later tick follows the supersede rules of issue and PR state. Schedule runs use the same engine, approval gate, scheduler, executor, and agent layer; with no issue or PR to comment on, they block only in the UI.
 
-`ScheduleTriggers.run(instances)` evaluates once at startup to catch up, then sleeps until the next tick, at most a minute, reading `instances.get` before each tick. A reload on `instances.changes` ends the sleep, so added or changed schedule loops are evaluated at once. Its layer needs `RunEngine`, `ConfigParser`, and `ExpressionEngine`.
+`ScheduleTriggers.run(instances)` evaluates once at startup to catch up, then sleeps until the next tick, at most a minute, reading `instances.get` before each tick. A reload on `instances.changes` ends the sleep, so added or changed schedule loops are evaluated at once. Its layer needs `RunEngine`, `ConfigParser`, `ExpressionEngine`, and `StreamCatalog`.
 
 ## Instance reload
 

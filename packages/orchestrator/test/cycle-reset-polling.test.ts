@@ -17,7 +17,6 @@ import { WorkerName } from "@usine/core/worker";
 import { EnginePersistenceError, RunEngine } from "@usine/engine/engine";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { ChangedIssue, ContentHash, IssueSnapshot, type IssuePayload } from "@usine/github/polling";
 import { Effect, Deferred, Fiber, FileSystem, Layer, Schema, DateTime, Option } from "effect";
 import { alwaysHoldsLayer, inertLabelReconcilerLayer } from "./support/polling.ts";
@@ -56,6 +55,7 @@ import {
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const instance = Effect.gen(function* () {
@@ -104,7 +104,7 @@ const storedIssue = (number: number) =>
   ItemProjection.make({
     itemKey: ItemKey.make(jsonKey(["github", repository, number])),
     repository,
-    source: ItemProjectionSource.make("issue"),
+    source: ItemProjectionSource.make("github.issue"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make("a".repeat(64)),
     payload: issuePayload(number),
@@ -528,7 +528,7 @@ it.live(
       const makeLoop = (body: string, approval: "none" | "required") =>
         parser.parseLoopFile(
           InstancePath.make("loops/review.md"),
-          `---\ntrigger:\n  on: issue\n  if: 'item.labels.nodes.exists(l, l.name == "ready")'\nmax_cycles: 1\napproval: ${approval}\nagent: reviewer\n---\n${body}`,
+          `---\ntrigger:\n  on: github.issue\n  if: 'item.labels.nodes.exists(l, l.name == "ready")'\nmax_cycles: 1\napproval: ${approval}\nagent: reviewer\n---\n${body}`,
         );
       const loop = yield* makeLoop("Original task {{ item.number }}.", "none");
       const agent = yield* Schema.decodeEffect(AgentFile)({
@@ -633,7 +633,7 @@ it.live(
         appIdentityKind,
         engineLayer,
         controlledParser,
-        MarcbachmannCelLayer,
+        celWithStreams,
         inertLabelReconcilerLayer,
         Layer.succeed(GitHubPolling)(github),
       );
@@ -758,7 +758,7 @@ it.live(
     }).pipe(
       Effect.provide(
         ConfigParser.layer.pipe(
-          Layer.provide(MarcbachmannCelLayer),
+          Layer.provide(celWithStreams),
           Layer.provideMerge(NodeServices.layer),
         ),
       ),

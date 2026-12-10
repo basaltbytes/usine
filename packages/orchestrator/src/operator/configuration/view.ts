@@ -37,7 +37,8 @@ import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopApproval, LoopPriority, PromptTemplate } from "@usine/config/loop";
 import { Project } from "@usine/config/project";
-import { Cron, TimeZone, Stream } from "@usine/config/trigger";
+import { StreamName } from "@usine/core/plugin";
+import { Cron, TimeZone } from "../../plugins/bundled/schedule/streams.ts";
 import { WorkerCapability } from "@usine/executor";
 import { Source } from "@usine/expression/expression-engine";
 import { type Brand, DateTime, Effect, Match, Option, Schema } from "effect";
@@ -93,7 +94,7 @@ export class LoopFileView extends Schema.Class<
   /** The loop file path relative to the instance folder. */
   file: InstancePath,
   /** The trigger's `on:` stream. */
-  stream: Stream,
+  stream: StreamName,
   /** The trigger's `if:` expression as written, or null for a trigger that only declares labels. */
   condition: Schema.NullOr(Source),
   /** Labels of which an item must have at least one; empty when the trigger declares none. */

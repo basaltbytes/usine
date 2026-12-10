@@ -544,6 +544,7 @@ const makeDismissals = <E extends TargetErrors>(
 
 const makeOperator = Effect.gen(function* () {
   const expressions = yield* ExpressionEngine;
+  const streams = yield* StreamCatalog;
   const identity = yield* GitHubIdentity;
   const workerStatus = yield* WorkerStatus;
   const budgets = yield* CycleBudgets;
@@ -765,52 +766,55 @@ const makeOperator = Effect.gen(function* () {
     });
   });
 
-  const runAgain = Effect.fn("Operator.runAgain")(function* (runId: RunId, edit: EditAndRetry) {
-    const instance = yield* instances.get;
-    yield* authorize(instance, "runAgain", runId);
-    yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
-    const current = yield* runs.inspect(runId);
-    const loop = instance.loops.find(({ name }) => name === current.run.loop);
-    if (loop === undefined) {
-      yield* Effect.logInfo("Run again rejected; the Run's Loop is not loaded", {
-        runId,
-        loop: current.run.loop,
-      });
-      return yield* LoopNotFoundError.make({
-        loop: current.run.loop,
-        message: `Run ${runId} cannot run again: loop "${current.run.loop}" is not loaded.`,
-      });
-    }
-    const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
+  const runAgain = Effect.fn("Operator.runAgain")(
+    function* (runId: RunId, edit: EditAndRetry) {
+      const instance = yield* instances.get;
+      yield* authorize(instance, "runAgain", runId);
+      yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
+      const current = yield* runs.inspect(runId);
+      const loop = instance.loops.find(({ name }) => name === current.run.loop);
+      if (loop === undefined) {
+        yield* Effect.logInfo("Run again rejected; the Run's Loop is not loaded", {
+          runId,
+          loop: current.run.loop,
+        });
+        return yield* LoopNotFoundError.make({
+          loop: current.run.loop,
+          message: `Run ${runId} cannot run again: loop "${current.run.loop}" is not loaded.`,
+        });
+      }
+      const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
 
-    const result = yield* runs.runAgain(
-      runId,
-      RunAgainRequest.make({
-        step: loop.step,
-        ...(yield* approvalFor(
-          expressions,
-          identity.kind,
-          loop,
-          { name: current.repository },
-          current.event.payload,
-        )),
-        cycleLimit: cycleLimitOf(loop),
-        permissions: loop.permissions,
-        ciPolicy: loop.ci,
-        check: loop.check,
-        context: AttemptContext.make({ task: edit.task, agent }),
-        requestedBy: yield* requestActor(instance.config.operator),
-      }),
-    );
-    yield* Effect.logInfo(
-      "Operator ran a Run again",
-      Match.valueTags(result, {
-        Claimed: ({ runId: openedRunId }) => ({ runId, agent: agent.name, openedRunId }),
-        CycleBlocked: ({ ask }) => ({ runId, agent: agent.name, askId: ask.id }),
-      }),
-    );
-    return result;
-  });
+      const result = yield* runs.runAgain(
+        runId,
+        RunAgainRequest.make({
+          step: loop.step,
+          ...(yield* approvalFor(
+            expressions,
+            identity.kind,
+            loop,
+            { name: current.repository },
+            current.event.payload,
+          )),
+          cycleLimit: cycleLimitOf(loop),
+          permissions: loop.permissions,
+          ciPolicy: loop.ci,
+          check: loop.check,
+          context: AttemptContext.make({ task: edit.task, agent }),
+          requestedBy: yield* requestActor(instance.config.operator),
+        }),
+      );
+      yield* Effect.logInfo(
+        "Operator ran a Run again",
+        Match.valueTags(result, {
+          Claimed: ({ runId: openedRunId }) => ({ runId, agent: agent.name, openedRunId }),
+          CycleBlocked: ({ ask }) => ({ runId, agent: agent.name, askId: ask.id }),
+        }),
+      );
+      return result;
+    },
+    Effect.provideService(StreamCatalog, streams),
+  );
 
   const intervene = Effect.fn("Operator.intervene")(function* (
     runId: RunId,
@@ -942,7 +946,9 @@ const makeOperator = Effect.gen(function* () {
       );
       const changed = { number: move.item, updatedAt: movedAt };
       const item =
-        movedItem.source === "pr" ? ChangedPullRequest.make(changed) : ChangedIssue.make(changed);
+        movedItem.source === pullRequestSource
+          ? ChangedPullRequest.make(changed)
+          : ChangedIssue.make(changed);
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.
@@ -1691,6 +1697,8 @@ export {
   SetupIdentityOutcome,
   SetupState,
 } from "./setup.ts";
+import { StreamCatalog } from "@usine/config/stream";
+import { pullRequestSource } from "../plugins/bundled/github/streams.ts";
 
 export { TaskIdentityView } from "./overview/view.ts";
 

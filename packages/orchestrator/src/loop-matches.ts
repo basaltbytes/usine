@@ -6,6 +6,9 @@ import type { ItemProjection } from "@usine/engine/item-projection";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Array as Arr, Context, Effect, Layer, Option, Result } from "effect";
 import { evaluateTriggerOnEach } from "./polling/loop-evaluation.ts";
+import { StreamCatalog } from "@usine/config/stream";
+import { projectionSource } from "./plugins/bundled/github/streams.ts";
+import { scheduleStream } from "./plugins/bundled/schedule/streams.ts";
 
 /** A Loop whose trigger currently matches one stored Item. */
 export interface LoopItemMatch {
@@ -36,6 +39,7 @@ export class LoopMatches extends Context.Service<
     LoopMatches,
     Effect.gen(function* () {
       const expressions = yield* ExpressionEngine;
+      const streams = yield* StreamCatalog;
 
       const matching = Effect.fn("LoopMatches.matching")(
         function* (
@@ -46,7 +50,8 @@ export class LoopMatches extends Context.Service<
           yield* Effect.annotateCurrentSpan({ repository: repository.name, items: items.length });
           const loops = instance.loops.filter(
             (loop) =>
-              loop.trigger.on !== "schedule" && matchesLoop(instance.config, loop, repository),
+              loop.trigger.on !== scheduleStream.name &&
+              matchesLoop(instance.config, loop, repository),
           );
           const present = items.filter(({ goneAt }) => Option.isNone(goneAt));
           // Each Loop's trigger is checked once and evaluated on all of its stream's Items in one
@@ -55,7 +60,9 @@ export class LoopMatches extends Context.Service<
           const matched = new Map<LoopFile, ReadonlySet<ItemProjection>>();
           let failures = 0;
           for (const loop of loops) {
-            const candidates = present.filter(({ source }) => source === loop.trigger.on);
+            const candidates = present.filter(
+              ({ source }) => source === projectionSource(loop.trigger.on),
+            );
             if (candidates.length === 0) continue;
             const evaluated = yield* Effect.result(
               evaluateTriggerOnEach(
@@ -111,6 +118,7 @@ export class LoopMatches extends Context.Service<
           return matches;
         },
         Effect.provideService(ExpressionEngine, expressions),
+        Effect.provideService(StreamCatalog, streams),
       );
 
       return { matching };

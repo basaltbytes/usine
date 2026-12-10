@@ -7,7 +7,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { LoopName } from "@usine/core/loop";
@@ -17,7 +17,6 @@ import { StepName } from "@usine/core/step";
 import { CursorStore } from "@usine/engine/cursor";
 import { Claimed, RunEngine } from "@usine/engine/engine";
 import { Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import {
   ChangedIssue,
   ChangedPullRequest,
@@ -51,6 +50,8 @@ import {
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, pullRequestStream } from "./support/streams.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const updatedAt = DateTime.makeUnsafe("2026-10-17T10:00:00Z");
@@ -70,10 +71,10 @@ const agent = AgentFile.make({
 const loop = (name: string, condition: string, body: string, on: "issue" | "pr" = "issue") =>
   LoopFile.make({
     name: LoopName.make(name),
-    trigger:
-      on === "issue"
-        ? IssueTrigger.make({ on, if: Source.make(condition) })
-        : PullRequestTrigger.make({ on, if: Source.make(condition) }),
+    trigger: Trigger.make({
+      on: on === "issue" ? issueStream.name : pullRequestStream.name,
+      if: Source.make(condition),
+    }),
     selector: Option.none(),
     approval: "none",
     step: StepName.make("run"),
@@ -204,8 +205,8 @@ const processLayer = (github: GitHubPolling["Service"], cursors: CursorStore["Se
         inertGitHubLabelWriterLayer,
         inertLabelReconcilerLayer,
         claimingRuns,
-        MarcbachmannCelLayer,
-        ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer)),
+        celWithStreams,
+        ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
         Layer.succeed(GitHubPolling, github),
         loopControlLayer(),
       ),

@@ -24,7 +24,7 @@ import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import { AgentFile } from "@usine/config/agent";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
-import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { LoopGreenLabels, LoopLabelChange, LoopName } from "@usine/core/loop";
@@ -47,7 +47,6 @@ import { RunReader } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
 import type { TriggerCondition } from "@usine/engine/trigger-condition";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import {
@@ -106,6 +105,8 @@ import {
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, pullRequestStream } from "./support/streams.ts";
 
 const watchedRepository = RepositoryName.make("basaltbytes/usine");
 const emptyLabelCatalog = RepositoryLabelCatalog.make({
@@ -134,8 +135,8 @@ const issueLoop = (name: string) =>
   Effect.gen(function* () {
     return LoopFile.make({
       name: LoopName.make(name),
-      trigger: IssueTrigger.make({
-        on: "issue",
+      trigger: Trigger.make({
+        on: issueStream.name,
         if: Source.make(
           'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready")',
         ),
@@ -238,11 +239,11 @@ const runtimeLayer = (
     Layer.provide(condition),
     Layer.provide(labels),
   );
-  const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+  const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
   const dependencies = Layer.mergeAll(
     appIdentityKind,
     engine,
-    MarcbachmannCelLayer,
+    celWithStreams,
     parser,
     inertGitHubLabelWriterLayer,
     inertLabelReconcilerLayer,
@@ -265,8 +266,8 @@ describe("PollingTriggers", () => {
       const directory = InstanceDirectory.make(currentDirectory);
       const loop = LoopFile.make({
         ...(yield* issueLoop("rebase-pr")),
-        trigger: PullRequestTrigger.make({
-          on: "pr",
+        trigger: Trigger.make({
+          on: pullRequestStream.name,
           if: Source.make('item.state == "OPEN" && item.mergeable == "CONFLICTING"'),
         }),
       });
@@ -473,7 +474,10 @@ describe("PollingTriggers", () => {
       const instance = yield* instanceWith([
         LoopFile.make({
           ...(yield* issueLoop("review-pr")),
-          trigger: PullRequestTrigger.make({ on: "pr", if: Source.make('item.state == "OPEN"') }),
+          trigger: Trigger.make({
+            on: pullRequestStream.name,
+            if: Source.make('item.state == "OPEN"'),
+          }),
         }),
       ]);
       let gone = false;
@@ -592,8 +596,8 @@ describe("PollingTriggers", () => {
       const directory = InstanceDirectory.make(currentDirectory);
       const loop = LoopFile.make({
         ...(yield* issueLoop("finish-pr")),
-        trigger: PullRequestTrigger.make({
-          on: "pr",
+        trigger: Trigger.make({
+          on: pullRequestStream.name,
           if: Source.make(
             'item.state == "OPEN" && !item.labels.nodes.exists(label, label.name == "ready-to-merge") && item.labels.nodes.exists(label, label.name == "review-passed")',
           ),
@@ -691,7 +695,7 @@ describe("PollingTriggers", () => {
       const condition = triggerConditionLayer.pipe(
         Layer.provide(appIdentityKind),
         Layer.provide(Layer.succeed(GitHubPolling, github)),
-        Layer.provide(MarcbachmannCelLayer),
+        Layer.provide(celWithStreams),
         Layer.provide(fixedInstanceLayer(instance)),
       );
 
@@ -749,8 +753,8 @@ describe("PollingTriggers", () => {
         const check = CheckRunName.make("usine/walkthrough");
         const loop = LoopFile.make({
           ...(yield* issueLoop("walkthrough")),
-          trigger: PullRequestTrigger.make({
-            on: "pr",
+          trigger: Trigger.make({
+            on: pullRequestStream.name,
             if: Source.make(
               '!item.isDraft && item.changedFiles > 0 && item.labels.nodes.exists(label, label.name == "needs-walkthrough")',
             ),
@@ -1430,7 +1434,7 @@ describe("PollingTriggers", () => {
       });
       const loop = LoopFile.make({
         name: LoopName.make("watch-open"),
-        trigger: IssueTrigger.make({ on: "issue", if: Source.make('item.state == "OPEN"') }),
+        trigger: Trigger.make({ on: issueStream.name, if: Source.make('item.state == "OPEN"') }),
         selector: Option.none(),
         approval: "required",
         step: StepName.make("run"),
@@ -1513,7 +1517,7 @@ describe("PollingTriggers", () => {
           ),
         transcript: () => Effect.die("unused"),
       });
-      const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+      const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const layer = PollingTriggers.layer.pipe(
         Layer.provide(idleCiMonitor),
         Layer.provide(
@@ -1528,7 +1532,7 @@ describe("PollingTriggers", () => {
             inertGitHubLabelWriterLayer,
             inertLabelReconcilerLayer,
             runs,
-            MarcbachmannCelLayer,
+            celWithStreams,
             parser,
             Layer.succeed(GitHubPolling, github),
             loopControlLayer(),
@@ -1668,7 +1672,7 @@ describe("PollingTriggers", () => {
             return [RunId.make("revoked")];
           }),
       });
-      const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+      const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const layer = PollingTriggers.layer.pipe(
         Layer.provide(idleCiMonitor),
         Layer.provide(
@@ -1689,7 +1693,7 @@ describe("PollingTriggers", () => {
             repositoryLabelProjectionWriterLayer,
             inertLabelReconcilerLayer,
             runs,
-            MarcbachmannCelLayer,
+            celWithStreams,
             parser,
             Layer.succeed(GitHubPolling, github),
             loopControlLayer(),
@@ -1794,6 +1798,7 @@ describe("PollingTriggers", () => {
         parseAgentFile: () => Effect.die("unused"),
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
+        unknownStream: () => Option.none(),
         renderPrompt: (loop) =>
           loop.name === broken.name
             ? Effect.fail(
@@ -1847,7 +1852,7 @@ describe("PollingTriggers", () => {
             inertGitHubLabelWriterLayer,
             inertLabelReconcilerLayer,
             runs,
-            MarcbachmannCelLayer,
+            celWithStreams,
             parser,
             Layer.succeed(GitHubPolling, github),
             loopControlLayer(),
@@ -1891,7 +1896,7 @@ describe("PollingTriggers", () => {
       });
       const loop = LoopFile.make({
         name: LoopName.make("workspace/watch-open"),
-        trigger: IssueTrigger.make({ on: "issue", if: Source.make('item.state == "OPEN"') }),
+        trigger: Trigger.make({ on: issueStream.name, if: Source.make('item.state == "OPEN"') }),
         selector: Option.none(),
         approval: "required",
         step: StepName.make("run"),
@@ -1969,7 +1974,7 @@ describe("PollingTriggers", () => {
         const agentFile = (model: string) =>
           `---\nharness: codex\nmodel: ${model}\neffort: high\n---\nImplement the issue.\n`;
         const loopFile = (permissions: string) =>
-          `---\ntrigger:\n  on: issue\n  if: item.labels.nodes.exists(label, label.name == "ready")\napproval: required\nstep: implement\nagent: developer\n${permissions}---\nImplement issue {{ item.number }}.\n`;
+          `---\ntrigger:\n  on: github.issue\n  if: item.labels.nodes.exists(label, label.name == "ready")\napproval: required\nstep: implement\nagent: developer\n${permissions}---\nImplement issue {{ item.number }}.\n`;
         yield* writeInstanceFiles(directory, [
           ["usine.yaml", `version: 1\nrepos:\n  - name: ${watchedRepository}\n`],
           ["agents/developer.md", agentFile("gpt-5.6-sol")],

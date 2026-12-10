@@ -6,7 +6,6 @@ import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository"
 import {
   ItemContentHash,
   ItemProjection,
-  ItemProjectionSource,
   ItemProjectionWriter,
 } from "@usine/engine/item-projection";
 import {
@@ -33,6 +32,7 @@ import {
   repositoryFailureLogFields,
 } from "./cycle.ts";
 import { failureStatus } from "../github-access/github-access.ts";
+import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
 
 // The repository and item number are already validated before encoding.
 // @effect-diagnostics-next-line schemaSync:off
@@ -221,7 +221,7 @@ export const observeItem = Effect.fn("PollingTriggers.observeItem")(function* (
   const projection = ItemProjection.make({
     itemKey,
     repository,
-    source: ItemProjectionSource.make(changed._tag === "ChangedIssue" ? "issue" : "pr"),
+    source: changed._tag === "ChangedIssue" ? issueSource : pullRequestSource,
     number: ItemNumber.make(changed.number),
     contentHash: ItemContentHash.make(snapshot.contentHash),
     payload: snapshot.payload,

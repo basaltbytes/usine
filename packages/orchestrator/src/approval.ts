@@ -1,12 +1,13 @@
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
-import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
+import { repositoryContext } from "@usine/config/payload-slices";
 import { ApprovalRequirement } from "@usine/core/loop";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { readsActors } from "@usine/github/identity";
 import { IssuePayload } from "@usine/github/polling";
 import { Effect, Option, Result, Schema } from "effect";
+import { streamEnvironment } from "./stream-environment.ts";
 
 const LabelHistory = Schema.Struct({ labelEvents: IssuePayload.fields.labelEvents });
 
@@ -52,8 +53,9 @@ export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
       ),
     };
   }
+  const environment = yield* streamEnvironment(loop.trigger.on);
   const evaluated = yield* expressions
-    .evaluateBoolean(policy, environmentFor(loop.trigger.on), {
+    .evaluateBoolean(policy, environment, {
       repo: repositoryContext(repository),
       item: payload,
     })

@@ -1,5 +1,4 @@
 import { ChangeBus, changeBusLayer, type CommittedChanges } from "@usine/core/changes";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { MachineQuotaWait, quotaWaits } from "../src/operator/machines.ts";
 import { workerAttentionFor } from "../src/operator/worker-attention.ts";
 import { ReadyOverview } from "../src/operator/overview/view.ts";
@@ -52,6 +51,7 @@ import { WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer, fixedInstance } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { submission, testAgent } from "./local-worker/support.ts";
+import { celWithStreams } from "./support/streams.ts";
 
 const POOL = WorkerName.make("pool");
 const unused = () => Effect.die("unused");
@@ -187,7 +187,7 @@ const scheduler = (
         discard: (worker, attempts) =>
           Effect.sync(() => void discarded.push(`${worker} ${attempts.join(",")}`)),
       }).pipe(
-        Layer.provide(MarcbachmannCelLayer),
+        Layer.provide(celWithStreams),
         Layer.provide(executor),
         Layer.provide(instances ?? fixedConfigLayer(fixtureConfig)),
         Layer.provide(testAppLayer),

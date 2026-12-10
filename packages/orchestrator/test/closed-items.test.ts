@@ -16,7 +16,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { QuestionFailure } from "@usine/core/attempt/failure";
@@ -40,7 +40,6 @@ import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { RunReader, type RunSummary } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { noGitHubMerges } from "./support/merges.ts";
@@ -70,6 +69,8 @@ import {
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, pullRequestStream } from "./support/streams.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const developer = AgentFile.make({
@@ -82,8 +83,8 @@ const developer = AgentFile.make({
 const startDev = (approval: "none" | "required") =>
   LoopFile.make({
     name: LoopName.make("start-dev"),
-    trigger: IssueTrigger.make({
-      on: "issue",
+    trigger: Trigger.make({
+      on: issueStream.name,
       if: Source.make(
         'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-agent")',
       ),
@@ -96,8 +97,8 @@ const startDev = (approval: "none" | "required") =>
   });
 const reviewPr = LoopFile.make({
   name: LoopName.make("review-pr"),
-  trigger: PullRequestTrigger.make({
-    on: "pr",
+  trigger: Trigger.make({
+    on: pullRequestStream.name,
     if: Source.make(
       'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-review")',
     ),
@@ -278,9 +279,9 @@ const withFactory = <A, E>(
     const dependencies = Layer.mergeAll(
       testAppLayer,
       engine,
-      MarcbachmannCelLayer,
+      celWithStreams,
       WorkerStatus.idle,
-      ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer)),
+      ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
       inertLabelReconcilerLayer,
       Layer.succeed(GitHubPolling, fakeGitHub(items)),
       Layer.succeed(GitHubItemWriter)({
@@ -486,7 +487,7 @@ describe("Items no Loop acts on", () => {
             ItemProjection.make({
               itemKey: gitHubItemKey(repository, 702),
               repository,
-              source: ItemProjectionSource.make("pr"),
+              source: ItemProjectionSource.make("github.pr"),
               number: ItemNumber.make(702),
               contentHash: ItemContentHash.make("linked-pr"),
               payload: pullRequestPayload({

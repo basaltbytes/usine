@@ -30,6 +30,8 @@ import type { RunUsageView } from "../operator/usage/view.ts";
 import { payloadLabels } from "../item-labels.ts";
 import { projectedItem, type ProjectedItem } from "./items.ts";
 import { taskCards } from "./tasks.ts";
+import type { StreamName } from "@usine/core/plugin";
+import { kindStream } from "../plugins/bundled/github/streams.ts";
 
 interface LaneDefinition {
   readonly lane: Lane;
@@ -127,7 +129,7 @@ const runningLaneFor = Effect.fn("Board.runningLane")(function* (
     );
     return undefined;
   }
-  const labels = yield* payloadLabels(view.kind, event.payload).pipe(
+  const labels = yield* payloadLabels(kindStream(view.kind), event.payload).pipe(
     Effect.asSome,
     Effect.catch((error) =>
       Effect.logWarning(
@@ -156,10 +158,10 @@ const runningLaneFor = Effect.fn("Board.runningLane")(function* (
 export const payloadLane = Effect.fn("Board.payloadLane")(function* (
   repository: ManagedRepo,
   repositoryLabels: ReadonlyArray<string>,
-  kind: "issue" | "pr",
+  stream: StreamName,
   payload: Event["payload"],
 ) {
-  const labels = yield* payloadLabels(kind, payload).pipe(Effect.option);
+  const labels = yield* payloadLabels(stream, payload).pipe(Effect.option);
   return Option.flatMap(labels, (labels) =>
     Option.fromNullishOr(
       labelLaneFor({ labels }, effectiveLanes(repository, repositoryLabels))?.lane.name,

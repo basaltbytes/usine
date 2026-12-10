@@ -3,7 +3,7 @@ import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
-import { Cron, IssueTrigger, ScheduleTrigger, TimeZone } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { GitHubLabelName } from "@usine/core/label";
 import { Harness, ModelId } from "@usine/core/agent/brain";
@@ -16,7 +16,6 @@ import { StepName } from "@usine/core/step";
 import { Submission } from "@usine/engine/engine";
 import { savedSettings, TriggerCondition } from "@usine/engine/trigger-condition";
 import { Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubApiError } from "@usine/github/github-app";
 import {
   ContentHash,
@@ -31,6 +30,9 @@ import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { unmovedBaseRefHead } from "./support/polling.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, scheduleStream } from "./support/streams.ts";
+import { Cron, TimeZone } from "../src/plugins/bundled/schedule/streams.ts";
 
 const config = Schema.decodeEffect(UsineConfig)({
   version: 1,
@@ -47,7 +49,7 @@ const agent = AgentFile.make({
 
 const issueLoop = LoopFile.make({
   name: LoopName.make("start-dev"),
-  trigger: IssueTrigger.make({ on: "issue", if: Source.make('item.state == "OPEN"') }),
+  trigger: Trigger.make({ on: issueStream.name, if: Source.make('item.state == "OPEN"') }),
   selector: Option.none(),
   approval: "none",
   step: StepName.make("run"),
@@ -61,11 +63,10 @@ const scheduleLoop = Effect.gen(function* () {
   return LoopFile.make({
     ...issueLoop,
     name: LoopName.make("nightly"),
-    trigger: ScheduleTrigger.make({
-      on: "schedule",
+    trigger: Trigger.make({
+      on: scheduleStream.name,
       if: Source.make("true"),
-      cron: decodedValue1,
-      tz: decodedValue2,
+      settings: { cron: decodedValue1, tz: decodedValue2 },
     }),
   });
 });
@@ -110,7 +111,7 @@ const layerWith = (
   triggerConditionLayer.pipe(
     Layer.provide(Layer.succeed(GitHubPolling, github)),
     Layer.provide(appIdentityKind),
-    Layer.provide(MarcbachmannCelLayer),
+    Layer.provide(celWithStreams),
     Layer.provide(current),
   );
 
@@ -293,7 +294,7 @@ describe("TriggerCondition", () => {
           loops: [
             LoopFile.make({
               ...issueLoop,
-              trigger: IssueTrigger.make({ on: "issue", label: [GitHubLabelName.make(label)] }),
+              trigger: Trigger.make({ on: issueStream.name, label: [GitHubLabelName.make(label)] }),
             }),
           ],
         });
@@ -318,7 +319,10 @@ describe("TriggerCondition", () => {
           loops: [
             LoopFile.make({
               ...issueLoop,
-              trigger: IssueTrigger.make({ on: "issue", label: [GitHubLabelName.make("ready")] }),
+              trigger: Trigger.make({
+                on: issueStream.name,
+                label: [GitHubLabelName.make("ready")],
+              }),
             }),
           ],
         });

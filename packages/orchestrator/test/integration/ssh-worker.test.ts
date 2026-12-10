@@ -1,7 +1,6 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { childPidFile, type RemoteShell, sshArguments } from "@usine/agents/child-host";
@@ -51,6 +50,7 @@ import { layer as sshLayer, sshWorkerAddressesOf } from "../../src/ssh.ts";
 import { fixedConfigLayer } from "../support/current-instance.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
+import { celWithStreams } from "../support/streams.ts";
 
 const INSTANCE_ID = InstanceId.make("0b4e7f3c-5a2d-4c1e-9f6b-8d7a2e1c3b4f");
 
@@ -294,7 +294,7 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
         }).pipe(
           Layer.provide(catalogPools),
           Layer.provide(harnessesLive),
-          Layer.provide(MarcbachmannCelLayer),
+          Layer.provide(celWithStreams),
           Layer.provide(gitHubCredentialLayer.pipe(Layer.provide(app))),
           Layer.provide(alwaysHoldsLayer),
           Layer.provide(LoopLabelWriter.none),
@@ -686,7 +686,7 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
         }).pipe(
           Layer.provide(catalogPools),
           Layer.provide(harnessesLive),
-          Layer.provide(MarcbachmannCelLayer),
+          Layer.provide(celWithStreams),
           Layer.provide(gitHubCredentialLayer.pipe(Layer.provide(app))),
           Layer.provide(alwaysHoldsLayer),
           Layer.provide(LoopLabelWriter.none),

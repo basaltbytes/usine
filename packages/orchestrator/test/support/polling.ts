@@ -20,6 +20,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
 import { PollingTriggers } from "../../src/polling-triggers.ts";
 import { appIdentityKind } from "./github-app.ts";
+import { bundledStreamCatalog } from "../../src/plugins/bundled/bundled.ts";
 
 const baseRefHeadAt = (baseRefName: BaseRefName, revision: number) =>
   BaseRefHead.make({
@@ -189,13 +190,17 @@ export const pollingTestLayer = (
     submit: () => Effect.die("unused"),
     transcript: () => Effect.die("unused"),
   });
-  const parser = ConfigParser.layer.pipe(Layer.provide(expressions));
+  const parser = ConfigParser.layer.pipe(
+    Layer.provide(expressions),
+    Layer.provide(bundledStreamCatalog),
+  );
   const writer = Layer.succeed(GitHubLabelWriter)(labelWriter);
   const reconciler = LabelReconciler.layer.pipe(Layer.provide(writer));
   const dependencies = Layer.mergeAll(
     Layer.succeed(CycleBudgets)(cycleBudgets),
     cursors,
     expressions,
+    bundledStreamCatalog,
     itemProjectionWriterLayer,
     Layer.succeed(ItemProjectionReader)(itemProjections),
     repositoryLabelProjectionWriterLayer,
