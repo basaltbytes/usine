@@ -1,4 +1,5 @@
 import { runCan } from "./support/can.ts";
+import { allowed } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
 import { fileURLToPath } from "node:url";
 import { webRequest } from "../../../tooling/test/http.mts";
@@ -266,6 +267,7 @@ const overview = ReadyOverview.make({
         id: `approval:${runId}`,
         revision: AttentionRevision.make("approval"),
       }),
+      can: { dismissNeed: allowed, undoDismissNeed: allowed },
       projects: [ProjectId.make("workspace")],
       notice: Notice.make({
         code: MessageCode.make("run.approval_needed"),

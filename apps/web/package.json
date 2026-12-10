@@ -2,7 +2,7 @@
   "name": "@usine/web",
   "version": "0.0.0",
   "private": true,
-  "description": "The usine web UI, served by @usine/server. Internal \u2014 never published.",
+  "description": "The usine web UI, served by @usine/server. Internal — never published.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {

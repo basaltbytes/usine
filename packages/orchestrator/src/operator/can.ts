@@ -1,5 +1,6 @@
 import {
   type AccessScope,
+  InstanceScope,
   type Permission,
   type PermissionGrant,
   permits,
@@ -12,6 +13,7 @@ import { type RunCan, RunSummaryView, RunView } from "@usine/api/run";
 import { PullRequestMergeCheckView } from "@usine/api/task";
 import { BoardTaskView } from "@usine/api/board";
 import { StalledItemView, type StallReasonView } from "@usine/api/desk";
+import { NeedView } from "@usine/api/needs";
 import type { LoadedInstance } from "@usine/config/instance";
 import { Option, Predicate, Record, Schema } from "effect";
 import { loopScope, repositoryScope } from "./access.ts";
@@ -76,6 +78,16 @@ export interface RunFacts {
 }
 
 const stateData = (state: RunState.RunState) => ({ state: state._tag });
+
+/** Returns what a need's dismissal state allows: dismissing it, or undoing its dismissal. */
+export const dismissalCan = (dismissed: boolean) => ({
+  dismissNeed: dismissed
+    ? refused(message("attention.dismissed", {}, "This need is already dismissed."))
+    : allowed,
+  undoDismissNeed: dismissed
+    ? allowed
+    : refused(message("attention.not_dismissed", {}, "This need isn't dismissed.")),
+});
 
 /**
  * Returns what a run's state allows, by operation ID, before any member's permission. Every
@@ -205,7 +217,8 @@ type PersonalView =
   | RunSummaryView
   | PullRequestMergeCheckView
   | BoardTaskView
-  | StalledItemView;
+  | StalledItemView
+  | NeedView;
 
 /** A part of an operator response: a view, or an object inside one. */
 interface ResponsePart {
@@ -232,12 +245,16 @@ const isRun = Schema.is(RunView);
 const isMergeCheck = Schema.is(PullRequestMergeCheckView);
 const isCard = Schema.is(BoardTaskView);
 const isStall = Schema.is(StalledItemView);
+const isNeed = Schema.is(NeedView);
 
 const personalRun = (viewer: Viewer, run: RunSummaryView) =>
   RunSummaryView.make({ ...run, can: runCanFor(viewer, run) });
 
 /** Returns `part`, an instance of a class of `Schema`, with `fields` replaced. */
-const replaced = <A extends ResponsePart | StallReasonView>(part: A, fields: Partial<A>): A => {
+const replaced = <A extends ResponsePart | StallReasonView | NeedView>(
+  part: A,
+  fields: Partial<A>,
+): A => {
   // SAFETY: the copy gets `part`'s prototype and every own field of `part`, as `part` has.
   const copy = Object.create(Object.getPrototypeOf(part) as A | null) as A;
   return Object.assign(copy, part, fields);
@@ -300,6 +317,18 @@ const personalPart = (viewer: Viewer, part: ResponsePart): Option.Option<Persona
   if (isRunSummary(part)) return Option.some(personalRun(viewer, part));
   if (isCard(part)) return Option.some(personalCard(viewer, part));
   if (isStall(part)) return Option.some(personalStall(viewer, part));
+  if (isNeed(part))
+    return Option.some(
+      replaced<NeedView>(part, {
+        can: personalCan(
+          viewer,
+          part.can,
+          InstanceScope.make(),
+          (operation) => writeDeclarations[operation].permission,
+          (operation) => `operator.${operation}`,
+        ),
+      }),
+    );
   // The merge check already answers for the member's permission, before it reads GitHub.
   if (isMergeCheck(part) && !viewer.admits(mergeOperation))
     return Option.some(

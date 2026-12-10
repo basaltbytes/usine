@@ -1,4 +1,3 @@
-import { useCan } from "~/lib/permissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FactoryOverview, ReadyOverview, NeedsSetupOverview } from "@usine/api/overview";
 import { type NeedView } from "@usine/api/needs";
@@ -18,7 +17,6 @@ type DismissNeedProps = {
  * entry moves at once; the project badges follow the overview read that the change triggers.
  */
 export const DismissNeed = ({ need, action }: DismissNeedProps) => {
-  const admin = useCan("admin");
   const queries = useQueryClient();
   const key = need.attention;
   const mutation = useMutation({
@@ -47,7 +45,7 @@ export const DismissNeed = ({ need, action }: DismissNeedProps) => {
       await queries.invalidateQueries({ queryKey: overviewQuery().queryKey });
     },
   });
-  if (!admin) return null;
+  if (!need.can[action].allowed) return null;
   return (
     <span className="flex flex-col items-end gap-1">
       {action === "dismissNeed" ? (

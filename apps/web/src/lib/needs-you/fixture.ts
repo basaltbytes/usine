@@ -2,6 +2,7 @@ import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import { type Action, Notice, type NoticeSeverity, OpenAction } from "@usine/core/display";
 import { MessageCode } from "@usine/core/message";
 import { ProjectId } from "@usine/core/project";
+import { allowed } from "@usine/core/can";
 
 /** The text of a need's notice in a fixture: what the server would write for it. */
 export interface NoticeText {
@@ -30,4 +31,5 @@ export const completion = (id: string, text: NoticeText, projects: ReadonlyArray
       OpenAction.make({ label, url: new URL(url) }),
     ),
   }),
+  can: { dismissNeed: allowed, undoDismissNeed: allowed },
 });

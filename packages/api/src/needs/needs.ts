@@ -20,6 +20,7 @@ import { LabelPreflightFinding } from "./label-preflight.ts";
 import { RepositoryPollFailure } from "./polling.ts";
 import { ScheduleFailure } from "./schedule.ts";
 import { RunView } from "../run/view.ts";
+import { Can } from "@usine/core/can";
 import { FailureView } from "../run/attempt.ts";
 import { BoardItemLink, BoardProjectionError } from "../board.ts";
 
@@ -38,10 +39,12 @@ const completion = {
   projects: Schema.Array(ProjectId),
   /** The need's title, sentence, severity, and the buttons that open its fix. */
   notice: Notice,
+  /** Whether this member may dismiss the need, or undo its dismissal, now. */
+  can: Schema.Struct({ dismissNeed: Can, undoDismissNeed: Can }),
 };
 
 /** The names of the fields that the server adds to every need. */
-export const needCompletionKeys = ["attention", "projects", "notice"] as const;
+export const needCompletionKeys = ["attention", "projects", "notice", "can"] as const;
 
 /**
  * A reason that the GitHub App can't work, or can't reach registry repositories, from the latest

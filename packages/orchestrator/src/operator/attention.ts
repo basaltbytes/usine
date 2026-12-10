@@ -27,6 +27,7 @@ import { canonicalRepositoryName } from "@usine/core/repository";
 import { ProjectId, repositoryProjectSlug } from "@usine/core/project";
 import { completeNeed, NeedFact, PoolLimitFact, RunFailureFact } from "./needs/fact.ts";
 import { needNotice } from "./needs/notice.ts";
+import { dismissalCan } from "./can.ts";
 
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off
@@ -195,14 +196,14 @@ export const partitionNeeds = (
   const dismissedNeeds: Array<NeedView> = [];
   for (const fact of needs) {
     const attention = attentionKey(fact);
+    const isDismissed = dismissed.has(jsonKey([attention.id, attention.revision]));
     const need = completeNeed(fact, {
       attention,
       projects: needProjects(fact, projects),
       notice: needNotice(fact),
+      can: dismissalCan(isDismissed),
     });
-    (dismissed.has(jsonKey([attention.id, attention.revision])) ? dismissedNeeds : needsYou).push(
-      need,
-    );
+    (isDismissed ? dismissedNeeds : needsYou).push(need);
   }
   return { needsYou, dismissedNeeds };
 };
