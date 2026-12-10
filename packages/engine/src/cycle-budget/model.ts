@@ -1,7 +1,7 @@
 import { CycleBudgetAsk, CycleBudgetAskId, CycleGeneration } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
-import { type Brand, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 
 /** A reset whose Item still needs fresh trigger evaluation; acknowledgment is per generation. */
 export class CycleBudgetReset extends Schema.Class<
@@ -14,6 +14,11 @@ export class CycleBudgetReset extends Schema.Class<
   repository: RepositoryName,
   /** The generation created by this reset; acknowledging it must not clear a later reset. */
   generation: CycleGeneration,
+  /**
+   * Whether a CI reconcile admitted the CI fixes that the reset replayed; polling acknowledges the
+   * reset only after one has. Only the reads of pending resets set it.
+   */
+  ciSeen: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }) {}
 
 /** An error for an Ask that is absent, answered differently, or no longer current. */

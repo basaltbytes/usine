@@ -5,7 +5,7 @@ import { ItemKey } from "@usine/core/item";
 import type { RepositoryName } from "@usine/core/repository";
 import { Event, type EventId } from "@usine/core/event";
 import * as RunState from "@usine/core/run/state";
-import { and, eq, inArray, isNotNull, notExists } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, notExists, or } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { jsonExtract } from "../database/dialect.ts";
 import { RunDatabase } from "../database/database.ts";
@@ -72,11 +72,21 @@ export class CycleBudgets extends Context.Service<
       askId: CycleBudgetAskId,
       reason: CycleBudgetAskCloseReason,
     ) => Effect.Effect<boolean, EnginePersistenceError>;
-    /** Returns the resets that still wait for a durable polling-cursor restart. */
+    /**
+     * Returns the resets that still wait for a durable polling-cursor restart, each with whether a
+     * CI reconcile has seen it.
+     */
     readonly pendingResets: Effect.Effect<ReadonlyArray<CycleBudgetReset>, EnginePersistenceError>;
     /** Acknowledges the reset for its generation only, after fresh polling progress is recorded. */
     readonly acknowledgeReset: (
       reset: CycleBudgetReset,
+    ) => Effect.Effect<void, EnginePersistenceError>;
+    /**
+     * Records that a CI reconcile has seen the pending `resets`, each for its item and generation
+     * only: a later reset of the same item stays unseen.
+     */
+    readonly markResetsSeen: (
+      resets: ReadonlyArray<CycleBudgetReset>,
     ) => Effect.Effect<void, EnginePersistenceError>;
   }
 >()("@usine/engine/cycle-budget/cycle-budget/CycleBudgets") {
@@ -167,7 +177,7 @@ export class CycleBudgets extends Context.Service<
               .execute();
             yield* transaction
               .update(itemCycleBudgets)
-              .set({ generation, askJson: null, resetPending: true })
+              .set({ generation, askJson: null, resetPending: true, resetCiSeen: false })
               .where(eq(itemCycleBudgets.itemKey, ask.itemKey))
               .execute();
             const replayed = yield* transaction
@@ -340,6 +350,37 @@ export class CycleBudgets extends Context.Service<
           generation: reset.generation,
         });
       });
+      const markResetsSeen = Effect.fn("CycleBudgets.markResetsSeen")(function* (
+        resets: ReadonlyArray<CycleBudgetReset>,
+      ) {
+        yield* Effect.annotateCurrentSpan({ resets: resets.length });
+        if (resets.length === 0) return;
+        yield* database
+          .update(itemCycleBudgets)
+          .set({ resetCiSeen: true })
+          .where(
+            and(
+              eq(itemCycleBudgets.resetPending, true),
+              or(
+                ...resets.map((reset) =>
+                  and(
+                    eq(itemCycleBudgets.itemKey, reset.itemKey),
+                    eq(itemCycleBudgets.generation, reset.generation),
+                  ),
+                ),
+              ),
+            ),
+          )
+          .execute()
+          .pipe(
+            Effect.mapError((cause) =>
+              EnginePersistenceError.make({ operation: "mark cycle resets seen", cause }),
+            ),
+          );
+        yield* Effect.logDebug("A CI reconcile has seen the pending cycle resets", {
+          itemKeys: resets.map(({ itemKey }) => itemKey).join(", "),
+        });
+      });
       return {
         generation,
         asks,
@@ -348,6 +389,7 @@ export class CycleBudgets extends Context.Service<
         close,
         pendingResets,
         acknowledgeReset,
+        markResetsSeen,
       };
     }),
   );

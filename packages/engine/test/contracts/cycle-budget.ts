@@ -89,8 +89,19 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
             CycleBudgetAskId.make(EventId.make("budget-unknown")),
           );
           assert.deepStrictEqual(unknownRepository, Option.none());
+          const [unseen] = yield* budgets.pendingResets;
+          assert(unseen !== undefined);
+          assert.strictEqual(unseen.ciSeen, false);
+          // Marking another generation of the item leaves the reset unseen.
+          yield* budgets.markResetsSeen([
+            CycleBudgetReset.make({ ...unseen, generation: CycleGeneration.make(0) }),
+          ]);
+          const stillUnseen = yield* budgets.pendingResets;
+          assert.deepStrictEqual(stillUnseen, [unseen]);
+          yield* budgets.markResetsSeen([unseen]);
           const [reset] = yield* budgets.pendingResets;
           assert(reset !== undefined);
+          assert.strictEqual(reset.ciSeen, true);
           yield* budgets.acknowledgeReset(
             CycleBudgetReset.make({ ...reset, generation: CycleGeneration.make(0) }),
           );
