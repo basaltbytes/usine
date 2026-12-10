@@ -36,7 +36,11 @@ import {
 } from "./trigger-submission.ts";
 import type { Observation } from "@usine/plugin/source";
 import { type IntakeError, type SourceIntake, TriggerIntakes } from "./plugins/intake/intake.ts";
-import { scheduleHandlers, schedulePlugin } from "./plugins/bundled/schedule/source.ts";
+import {
+  scheduleHandlers,
+  schedulePlugin,
+  scheduleSourceStreams,
+} from "./plugins/bundled/schedule/source.ts";
 import { ScheduleSettings, scheduleStreams } from "./plugins/bundled/schedule/streams.ts";
 
 /** The maximum concurrent submissions, kept small to avoid piling up SQLite write transactions. */
@@ -350,8 +354,11 @@ export class ScheduleTriggers extends Context.Service<
         const schedules = (yield* watchedSchedules(instance)).filter(
           ({ loop }) => !paused.has(loop.name),
         );
-        yield* intakes.reconcile(schedulePlugin, { instance, paused });
-        const intake = intakes.make(schedulePlugin, scheduleHandlers, { instance, paused });
+        const subscriptions = yield* intakes.reconcile(schedulePlugin, scheduleSourceStreams, {
+          instance,
+          paused,
+        });
+        const intake = intakes.make(schedulePlugin, scheduleHandlers, subscriptions);
         const fired = yield* Ref.modify(lastFired, (memory) => {
           const current = Option.contains(memory.instance, instance)
             ? memory

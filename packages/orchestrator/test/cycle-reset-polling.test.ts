@@ -44,8 +44,6 @@ import {
 
 import { CiMonitor } from "../src/ci.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
-import { gitHubHandlers, gitHubPlugin } from "../src/plugins/bundled/github/source.ts";
-import { TriggerIntakes } from "../src/plugins/intake/intake.ts";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import { CycleBudgetNeed } from "../src/operator/need.ts";
 import {
@@ -57,7 +55,12 @@ import {
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
-import { intakeLayer, intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
+import {
+  intakeLayer,
+  intakeTestLayer,
+  openGitHubIntake,
+  unusedRunEngine,
+} from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const instance = Effect.gen(function* () {
@@ -81,7 +84,6 @@ const instance = Effect.gen(function* () {
  */
 const readResetsRegistering = (registered: RepositoryName, budgets: CycleBudgets["Service"]) =>
   Effect.gen(function* () {
-    const intakes = yield* TriggerIntakes;
     const config = yield* Schema.decodeEffect(UsineConfig)({
       version: 1,
       repos: [{ name: registered }],
@@ -94,9 +96,8 @@ const readResetsRegistering = (registered: RepositoryName, budgets: CycleBudgets
       quarantinedLoops: [],
       warnings: [],
     });
-    yield* intakes
-      .make(gitHubPlugin, gitHubHandlers("app"), { instance: loaded, paused: new Set() })
-      .resets.pipe(Effect.ignore);
+    const intake = yield* openGitHubIntake(loaded);
+    yield* intake.resets.pipe(Effect.ignore);
   }).pipe(Effect.provide(intakeTestLayer({ budgets, runs: unusedRunEngine() })));
 
 const cycleBudgetReset = (name: string, number: number) =>

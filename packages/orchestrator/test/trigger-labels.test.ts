@@ -20,14 +20,12 @@ import {
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import type { LoopEvaluationFailure } from "@usine/plugin/source";
 import { evaluateTrigger, evaluateTriggerOnEach } from "../src/plugins/intake/evaluation.ts";
-import { TriggerIntakes } from "../src/plugins/intake/intake.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import { gitHubHandlers, gitHubPlugin } from "../src/plugins/bundled/github/source.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
-import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
+import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";
 import {
   memoryCursorStore,
   pollingTestLayer,
@@ -131,10 +129,7 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
     const verdicts: Array<string> = [];
     for (const item of items) {
       const cycle = yield* Effect.gen(function* () {
-        const intake = (yield* TriggerIntakes).make(gitHubPlugin, gitHubHandlers("app"), {
-          instance,
-          paused: new Set(),
-        });
+        const intake = yield* openGitHubIntake(instance);
         const observation = yield* gitHubObservation(
           repository.name,
           {
@@ -381,7 +376,7 @@ describe("trigger labels", () => {
 
 describe("poll watch key", () => {
   it.effect(
-    "re-polls from scratch when trigger labels change, and not for a trigger without them",
+    "re-polls from scratch when trigger labels or backfill change, and not for a trigger without them",
     () =>
       Effect.gen(function* () {
         const condition = 'item.state == "OPEN"';
@@ -389,6 +384,9 @@ describe("poll watch key", () => {
         const labelled = yield* instanceWith(`  label: a\n  if: '${condition}'\n`);
         const excluding = yield* instanceWith(
           `  label: a\n  without: [blocked]\n  if: '${condition}'\n`,
+        );
+        const backfilling = yield* instanceWith(
+          `  label: a\n  without: [blocked]\n  if: '${condition}'\n  backfill: true\n`,
         );
         const cursors = memoryCursorStore();
         const seen: Array<Option.Option<EntityTag>> = [];
@@ -424,6 +422,8 @@ describe("poll watch key", () => {
           yield* polling.poll(labelled);
           yield* polling.poll(excluding);
           yield* polling.poll(excluding);
+          yield* polling.poll(backfilling);
+          yield* polling.poll(backfilling);
         }).pipe(Effect.provide(pollingTestLayer(github, [], undefined, undefined, cursors.store)));
         assert.deepStrictEqual(seen, [
           Option.none(),
@@ -434,6 +434,9 @@ describe("poll watch key", () => {
           // Changing only `without` resets it too, so open items it no longer excludes are evaluated.
           Option.none(),
           Option.some(EntityTag.make('W/"5"')),
+          // Setting `backfill` resets it too, so a loop that turns backfill on reads every item.
+          Option.none(),
+          Option.some(EntityTag.make('W/"7"')),
         ]);
       }),
   );

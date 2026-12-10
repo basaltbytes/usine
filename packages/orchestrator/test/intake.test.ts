@@ -20,12 +20,16 @@ import type { ItemProjection } from "@usine/engine/item-projection";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { sourceFailureNeeds } from "../src/operator/overview/overview.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import { gitHubHandlers, gitHubPlugin } from "../src/plugins/bundled/github/source.ts";
+import {
+  gitHubHandlers,
+  gitHubPlugin,
+  gitHubSourceStreams,
+} from "../src/plugins/bundled/github/source.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
 import { schedulePlugin, scheduleHandlers } from "../src/plugins/bundled/schedule/source.ts";
 import {
   evaluationFailureKey,
-  type IntakeSubscriptions,
+  type IntakeInstance,
   observationDedupKey,
   type SourceIntake,
   TriggerIntakes,
@@ -59,7 +63,7 @@ const issueLoop = (name: string, condition: string) =>
 const subscriptions = (
   loops: ReadonlyArray<LoopFile>,
   paused: ReadonlyArray<LoopName> = [],
-): Effect.Effect<IntakeSubscriptions, Schema.SchemaError> =>
+): Effect.Effect<IntakeInstance, Schema.SchemaError> =>
   Effect.gen(function* () {
     const config = yield* Schema.decodeEffect(UsineConfig)({
       version: 1,
@@ -126,7 +130,8 @@ const gitHubIntake = (loops: ReadonlyArray<LoopFile>, paused: ReadonlyArray<Loop
   Effect.gen(function* () {
     const intakes = yield* TriggerIntakes;
     const current = yield* subscriptions(loops, paused);
-    return intakes.make(gitHubPlugin, gitHubHandlers("app"), current);
+    const subscribed = yield* intakes.reconcile(gitHubPlugin, gitHubSourceStreams, current);
+    return intakes.make(gitHubPlugin, gitHubHandlers("app"), subscribed);
   });
 
 /** Hands issue `number` in its state with `milestone` to `intake`. */
@@ -142,7 +147,7 @@ const reconcileWith = (loops: ReadonlyArray<LoopFile>, paused: ReadonlyArray<Loo
   Effect.gen(function* () {
     const intakes = yield* TriggerIntakes;
     const current = yield* subscriptions(loops, paused);
-    yield* intakes.reconcile(gitHubPlugin, current);
+    yield* intakes.reconcile(gitHubPlugin, gitHubSourceStreams, current);
   });
 
 describe("TriggerIntake", () => {
@@ -290,7 +295,7 @@ describe("TriggerIntake", () => {
     Effect.gen(function* () {
       const intakes = yield* TriggerIntakes;
       const status = yield* SourceStatus;
-      const current = yield* subscriptions([]);
+      const current = { ...(yield* subscriptions([])), loops: [] };
       const github = intakes.make(gitHubPlugin, gitHubHandlers("app"), current);
       const schedule = intakes.make(schedulePlugin, scheduleHandlers, current);
       const other = PluginName.make("sentry");
@@ -331,7 +336,7 @@ describe("TriggerIntake", () => {
   it.effect("refuses an observation on an unregistered stream", () =>
     Effect.gen(function* () {
       const intakes = yield* TriggerIntakes;
-      const current = yield* subscriptions([]);
+      const current = { ...(yield* subscriptions([])), loops: [] };
       const intake = intakes.make(PluginName.make("sentry"), scheduleHandlers, current);
       const error = yield* intake
         .observe({

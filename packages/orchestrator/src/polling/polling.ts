@@ -67,7 +67,11 @@ import { OpenPullRequest, openPullRequest, openPullRequestRefresh } from "./open
 import { GitHubIdentity } from "@usine/github/identity";
 import type { LoopFile } from "@usine/config/loop";
 import type { LoopName } from "@usine/core/loop";
-import { gitHubHandlers, gitHubPlugin } from "../plugins/bundled/github/source.ts";
+import {
+  gitHubHandlers,
+  gitHubPlugin,
+  gitHubSourceStreams,
+} from "../plugins/bundled/github/source.ts";
 import { githubStreams } from "../plugins/bundled/github/streams.ts";
 import { type SourceIntake, TriggerIntakes } from "../plugins/intake/intake.ts";
 import type { PendingReset } from "@usine/plugin/source";
@@ -120,13 +124,16 @@ const cursorKey = (repository: ManagedRepo): CursorKey =>
 /** The names that earlier versions gave the GitHub streams, by their current name. */
 const earlierStreamNames = new Map([...STREAM_ALIASES].map(([earlier, name]) => [name, earlier]));
 
-// A trigger without labels keeps the key of a trigger written before `label` and `without`, and a
-// stream keeps its earlier name, so that renaming the streams re-polls no repository.
+// A trigger without labels keeps the key of a trigger written before `label` and `without`, one
+// without `backfill` the key of a trigger written before it, and a stream keeps its earlier name,
+// so that none of these changes re-polls a repository. Setting or changing `backfill` re-polls
+// it, so a loop that turns backfill on reads the items that already exist.
 const watchKey = ({ loop: { name, trigger } }: ResolvedLoop): WatchKey => {
-  const { label, without } = trigger;
+  const { label, without, backfill } = trigger;
   const labels = label.length === 0 && without.length === 0 ? [] : [label, without];
+  const backfills = backfill === undefined ? [] : [{ backfill }];
   const stream = earlierStreamNames.get(trigger.on) ?? trigger.on;
-  return WatchKey.make(jsonKey([name, stream, trigger.if ?? null, ...labels]));
+  return WatchKey.make(jsonKey([name, stream, trigger.if ?? null, ...labels, ...backfills]));
 };
 
 /** Whether `loop` is on a stream of the GitHub source. */
@@ -240,8 +247,11 @@ export class PollingTriggers extends Context.Service<
         instance: LoadedInstance,
         paused: ReadonlySet<LoopName>,
       ) {
-        yield* intakes.reconcile(gitHubPlugin, { instance, paused });
-        return intakes.make(gitHubPlugin, gitHubHandlers(identity.kind), { instance, paused });
+        const subscriptions = yield* intakes.reconcile(gitHubPlugin, gitHubSourceStreams, {
+          instance,
+          paused,
+        });
+        return intakes.make(gitHubPlugin, gitHubHandlers(identity.kind), subscriptions);
       });
 
       /** Reads the pending resets once for a cycle; a failure fails each repository's cycle. */

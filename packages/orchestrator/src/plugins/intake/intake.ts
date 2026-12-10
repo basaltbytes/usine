@@ -28,6 +28,7 @@ import {
   ItemProjectionSource,
   ItemProjectionWriter,
 } from "@usine/engine/item-projection";
+import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import {
   RepositoryLabel as ProjectedLabel,
   RepositoryLabelProjection,
@@ -46,7 +47,17 @@ import {
   type TriggerSource,
 } from "@usine/plugin/source";
 import type { StreamDescriptor } from "@usine/plugin/stream";
-import { Context, DateTime, Effect, Layer, Option, Ref, Result, Schema } from "effect";
+import {
+  Array as Arr,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Ref,
+  Result,
+  Schema,
+} from "effect";
 import { type ApprovalNotesFor, noApprovalNotes } from "../../approval.ts";
 import {
   boardRepository,
@@ -67,10 +78,19 @@ export interface SourceHandlers {
   readonly approval: TriggerSource["approval"];
 }
 
-/** What an intake routes observations to: the loaded instance and its paused loops. */
-export interface IntakeSubscriptions {
+/** The loaded instance and its paused loops, from which `reconcile` reads a source's loops. */
+export interface IntakeInstance {
   readonly instance: LoadedInstance;
   readonly paused: ReadonlySet<LoopName>;
+}
+
+/**
+ * What an intake routes observations to: the loaded instance, its paused loops, and the loops
+ * that `reconcile` subscribed on the source's streams.
+ */
+export interface IntakeSubscriptions extends IntakeInstance {
+  /** Each unpaused loop on the source's streams, with its `key`, `backfill` and `since`. */
+  readonly loops: ReadonlyArray<SubscribedLoop>;
 }
 
 /** The failures of an intake's reads and writes. */
@@ -210,10 +230,6 @@ const evaluationSourceFailure = (
 const toPluginError = (error: IntakeError): PluginError =>
   error._tag === "PluginError" ? error : PluginError.make({ message: error.message, cause: error });
 
-// Until the core stores when each loop became subscribed, every loop counts as subscribed since
-// the epoch.
-const SUBSCRIBED_SINCE = DateTime.makeUnsafe(0);
-
 /** The plugin whose items every cycle-budget row holds, which is the only one with resets. */
 const RESET_PLUGIN = "github";
 
@@ -229,6 +245,7 @@ const makeIntakes = Effect.gen(function* () {
   const repositoryLabelWriter = yield* RepositoryLabelProjectionWriter;
   const runs = yield* RunEngine;
   const status = yield* SourceStatus;
+  const subscriptionStore = yield* LoopSubscriptions;
   // The evaluation failures the intake reported, by plugin and failure key.
   const reported = yield* Ref.make<ReadonlyMap<PluginName, ReadonlyMap<string, ReportedFailure>>>(
     new Map(),
@@ -319,9 +336,33 @@ const makeIntakes = Effect.gen(function* () {
     yield* failures.report(plugin, sourceFailure);
   });
 
+  /** Returns `loop` as its source sees it, subscribed since `since`. */
+  const subscribedLoop = (
+    instance: LoadedInstance,
+    loop: LoopFile,
+    stream: StreamDescriptor,
+    since: DateTime.Utc,
+  ): SubscribedLoop => ({
+    name: loop.name,
+    stream: loop.trigger.on,
+    settings: Option.getOrElse(
+      Schema.decodeOption(stream.settings)(loop.trigger.settings),
+      () => loop.trigger.settings,
+    ),
+    label: loop.trigger.label,
+    without: loop.trigger.without,
+    repositories: instance.config.repos
+      .filter((repository) => matchesLoop(instance.config, loop, repository))
+      .map(({ name }) => name),
+    key: triggerKey(loop),
+    backfill: loop.trigger.backfill ?? stream.backfill,
+    since,
+  });
+
   const reconcile = Effect.fn("TriggerIntakes.reconcile")(function* (
     plugin: PluginName,
-    { instance, paused }: IntakeSubscriptions,
+    streams: ReadonlyArray<StreamName>,
+    { instance, paused }: IntakeInstance,
   ) {
     yield* Effect.annotateCurrentSpan({ plugin });
     const loops = new Map(instance.loops.map((loop) => [loop.name, loop]));
@@ -335,6 +376,33 @@ const makeIntakes = Effect.gen(function* () {
     yield* forget(plugin, removed, "the loop was removed");
     yield* forget(plugin, pausedLoops, "the loop is paused");
     yield* forget(plugin, changed, "the loop's trigger changed");
+
+    // A paused loop is recorded too, so that a trigger changed while it is paused doesn't move
+    // `since` past its unpause.
+    const onStreams = Arr.filterMap(instance.loops, (loop) =>
+      streams.includes(loop.trigger.on)
+        ? Option.match(catalog.get(loop.trigger.on), {
+            onNone: () => Result.failVoid,
+            onSome: (stream) => Result.succeed({ loop, stream }),
+          })
+        : Result.failVoid,
+    );
+    const recorded = yield* subscriptionStore.subscribe(
+      onStreams.map(({ loop }) => ({ loop: loop.name, key: triggerKey(loop) })),
+    );
+    const since = new Map(recorded.map((subscription) => [subscription.loop, subscription.since]));
+    const subscribed = Arr.filterMap(onStreams, ({ loop, stream }) => {
+      const subscribedSince = since.get(loop.name);
+      return paused.has(loop.name) || subscribedSince === undefined
+        ? Result.failVoid
+        : Result.succeed(subscribedLoop(instance, loop, stream, subscribedSince));
+    });
+    yield* Effect.logDebug("Read the subscribed loops of the source", {
+      plugin,
+      loops: subscribed.length,
+      paused: onStreams.length - subscribed.length,
+    });
+    return { instance, paused, loops: subscribed } satisfies IntakeSubscriptions;
   });
 
   const descriptorOf = (stream: StreamName) =>
@@ -349,20 +417,27 @@ const makeIntakes = Effect.gen(function* () {
       ),
     );
 
-  /** The unpaused loops on `stream` that select `repository`, restricted to `named` if given. */
+  /**
+   * The subscribed loops on `stream` that select `repository`, restricted to `named` if given,
+   * each with its subscription.
+   */
   const routedLoops = (
-    { instance, paused }: IntakeSubscriptions,
+    { instance, loops }: IntakeSubscriptions,
     stream: StreamName,
     repository: ManagedRepo,
     named: Option.Option<ReadonlyArray<LoopName>>,
-  ) =>
-    instance.loops.filter(
-      (loop) =>
+  ) => {
+    const subscribed = new Map(loops.map((loop) => [loop.name, loop]));
+    return Arr.filterMap(instance.loops, (loop) => {
+      const subscription = subscribed.get(loop.name);
+      return subscription !== undefined &&
         loop.trigger.on === stream &&
-        !paused.has(loop.name) &&
         matchesLoop(instance.config, loop, repository) &&
-        Option.match(named, { onNone: () => true, onSome: (names) => names.includes(loop.name) }),
-    );
+        Option.match(named, { onNone: () => true, onSome: (names) => names.includes(loop.name) })
+        ? Result.succeed({ loop, subscription })
+        : Result.failVoid;
+    });
+  };
 
   const make = (
     plugin: PluginName,
@@ -380,46 +455,10 @@ const makeIntakes = Effect.gen(function* () {
         onSome: (labels) => labels(stream, payload),
       });
 
-    const subscribedLoop = (
-      loop: LoopFile,
-      stream: StreamDescriptor,
-      repositories: ReadonlyArray<RepositoryName>,
-    ): SubscribedLoop => ({
-      name: loop.name,
-      stream: loop.trigger.on,
-      settings: Option.getOrElse(
-        Schema.decodeOption(stream.settings)(loop.trigger.settings),
-        () => loop.trigger.settings,
-      ),
-      label: loop.trigger.label,
-      without: loop.trigger.without,
-      repositories,
-      key: triggerKey(loop),
-      backfill: loop.trigger.backfill ?? stream.backfill,
-      since: SUBSCRIBED_SINCE,
-    });
-
-    const approvalNotes = (
-      loop: LoopFile,
-      stream: StreamDescriptor,
-      payload: Schema.Json,
-    ): ApprovalNotesFor =>
+    const approvalNotes = (loop: SubscribedLoop, payload: Schema.Json): ApprovalNotesFor =>
       Option.match(handlers.approval, {
         onNone: () => noApprovalNotes,
-        onSome: (approval) => (policy) =>
-          approval(
-            subscribedLoop(
-              loop,
-              stream,
-              subscriptions.instance.config.repos
-                .filter((repository) =>
-                  matchesLoop(subscriptions.instance.config, loop, repository),
-                )
-                .map(({ name }) => name),
-            ),
-            policy,
-            payload,
-          ),
+        onSome: (approval) => (policy) => approval(loop, policy, payload),
       });
 
     const upsertProjection = Effect.fn("TriggerIntake.upsertProjection")(function* (
@@ -455,6 +494,7 @@ const makeIntakes = Effect.gen(function* () {
       stream: StreamDescriptor,
       repository: ManagedRepo,
       { agent, loop }: ResolvedLoop,
+      subscription: SubscribedLoop,
     ) {
       yield* Effect.annotateCurrentSpan({ loop: loop.name, agent: agent.name });
       const { payload } = observation;
@@ -535,7 +575,7 @@ const makeIntakes = Effect.gen(function* () {
           ? yield* Effect.option(labelsReader(stream.name, payload))
           : Option.none(),
         stream,
-        approvalNotes: approvalNotes(loop, stream, payload),
+        approvalNotes: approvalNotes(subscription, payload),
         payload,
         receivedAt: yield* DateTime.now,
         repository,
@@ -599,7 +639,24 @@ const makeIntakes = Effect.gen(function* () {
       const recovered: Array<ReportedFailure> = [];
       const previous = yield* reportedOf(plugin);
       let revokedRuns = 0;
-      for (const loop of loops) {
+      for (const { loop, subscription } of loops) {
+        if (
+          !subscription.backfill &&
+          Option.isSome(observation.changedAt) &&
+          DateTime.isLessThan(observation.changedAt.value, subscription.since)
+        ) {
+          // The item hasn't changed since the loop became subscribed, and the loop doesn't
+          // backfill: it evaluates the item when the item next changes.
+          yield* Effect.logDebug("Item last changed before its loop was subscribed; skipped", {
+            plugin,
+            repository: observation.repository,
+            loop: loop.name,
+            item: observation.item,
+            changedAt: DateTime.formatIso(observation.changedAt.value),
+            since: DateTime.formatIso(subscription.since),
+          });
+          continue;
+        }
         const resolved = yield* Effect.result(resolveTriggerLoop(subscriptions.instance, loop));
         if (Result.isFailure(resolved)) {
           yield* Effect.logWarning("Loaded loop lost its rostered Agent; it skips the item", {
@@ -615,6 +672,7 @@ const makeIntakes = Effect.gen(function* () {
           stream,
           repository.value,
           resolved.success,
+          subscription,
         );
         if (outcome._tag === "Failed") {
           evaluationFailures.push(outcome.failure);
@@ -645,7 +703,7 @@ const makeIntakes = Effect.gen(function* () {
       const repository = registeredRepository(subscriptions.instance, repositoryName);
       let revokedRuns = 0;
       if (Option.isSome(repository) && stream.subject === "item") {
-        for (const loop of routedLoops(
+        for (const { loop } of routedLoops(
           subscriptions,
           streamName,
           repository.value,
@@ -800,7 +858,8 @@ export class TriggerIntakes extends Context.Service<
   {
     /**
      * Returns the intake of `plugin`'s source, which calls `handlers` and routes each observation
-     * to the unpaused loops of `subscriptions` on its stream that select its repository.
+     * to the loops of `subscriptions` on its stream that select its repository. A loop whose
+     * `backfill` is false skips an observation whose `changedAt` is before its `since`.
      */
     readonly make: (
       plugin: PluginName,
@@ -808,13 +867,15 @@ export class TriggerIntakes extends Context.Service<
       subscriptions: IntakeSubscriptions,
     ) => SourceIntake;
     /**
-     * Clears the evaluation failures of `plugin` whose loop `subscriptions` no longer has, has
-     * paused, or has with another trigger.
+     * Clears the evaluation failures of `plugin` whose loop `loaded` no longer has, has paused, or
+     * has with another trigger, records the subscription of each loop on `streams`, the streams of
+     * `plugin`'s source, and returns the subscriptions that its intake routes to.
      */
     readonly reconcile: (
       plugin: PluginName,
-      subscriptions: IntakeSubscriptions,
-    ) => Effect.Effect<void>;
+      streams: ReadonlyArray<StreamName>,
+      loaded: IntakeInstance,
+    ) => Effect.Effect<IntakeSubscriptions, EnginePersistenceError>;
   }
 >()("@usine/orchestrator/plugins/intake/intake/TriggerIntakes") {
   static readonly layer = Layer.effect(TriggerIntakes, makeIntakes);

@@ -11,11 +11,9 @@ import { StreamName } from "@usine/core/plugin";
 import { Claimed, type Submission } from "@usine/engine/engine";
 import { Effect, Layer, Schema } from "effect";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import { gitHubHandlers, gitHubPlugin } from "../src/plugins/bundled/github/source.ts";
-import { TriggerIntakes } from "../src/plugins/intake/intake.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
-import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
+import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";
 import { celWithStreams } from "./support/streams.ts";
 
 it.effect.each(["github.issue", "github.pr"] as const)(
@@ -61,10 +59,7 @@ it.effect.each(["github.issue", "github.pr"] as const)(
       // Hands one state of item 63 to the GitHub source's intake.
       const observe = (contentHash: string, payload: Schema.JsonObject) =>
         Effect.gen(function* () {
-          const intake = (yield* TriggerIntakes).make(gitHubPlugin, gitHubHandlers("app"), {
-            instance,
-            paused: new Set(),
-          });
+          const intake = yield* openGitHubIntake(instance);
           const observation = yield* gitHubObservation(
             repository.name,
             {
