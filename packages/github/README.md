@@ -144,6 +144,8 @@ Enable the App webhook to record deliveries. A delivery with a failed HTTP statu
 
 ## Report a repository's failed reads
 
+`@usine/github/items` holds the formats that the core and the `github` plugin share for the items they store: the stream names `github.issue` and `github.pr`, `gitHubItemKey`, `needsCiFix`, `payloadLabels` and `gitHubApprovalNotes` of an item's payload, and the code and data of `github.label_not_created`. `@usine/github/failure` classifies a failed request: `isAccessRefusal`, `isTokenUnavailable`, `failureStatus` and `failureLogFields`.
+
 `@usine/github/failure-streaks` holds the rule that decides when a repository's failed reads are reported. `advance(streaks, watched, outcomes)` takes one outcome per watched repository: `Polled`, `Failed`, `RateLimited` or `Skipped`. A GitHub failure (`GitHubApiError` or `InvalidGitHubResponseError`) is reported from the third observation in a row with one, and any other failure at once. A rate-limited or skipped observation keeps the streak, and a repository that is no longer watched loses it. It returns the next streaks, the failures to report, and a decision per repository for the logs (`decisionLogFields`). Each caller keeps its own streaks: the GitHub plugin for its polls, and the core for its CI reconciles.
 
 ## Setup credentials
