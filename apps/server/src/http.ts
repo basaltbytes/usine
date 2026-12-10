@@ -4,7 +4,13 @@ import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file
 import type { ProviderLogins } from "./providers/control.ts";
 import { catalog, harnessPresentations } from "@usine/agents/harness";
 import { supervisorHarnesses } from "@usine/config/instance";
-import { configurationSummary, pageOf } from "@usine/orchestrator/operator";
+import {
+  configurationSummary,
+  formKinds,
+  pageOf,
+  streamViews,
+  workerKinds,
+} from "@usine/orchestrator/operator";
 import { ItemEntryCursor } from "@usine/api/task";
 import type { ItemNumber } from "@usine/core/item";
 import {
@@ -60,7 +66,11 @@ import {
   repositoryItemMove,
   repositoryOf,
 } from "@usine/orchestrator/operator/http";
-import { ConfigurationEntityRequest, ConfigurationRevisionQuery } from "@usine/api/configuration";
+import {
+  ConfigurationCapabilitiesView,
+  ConfigurationEntityRequest,
+  ConfigurationRevisionQuery,
+} from "@usine/api/configuration";
 import { OperatorApi, OperatorHttpError, OperatorHttpPolicy } from "@usine/api/operator";
 import { MergeRefusedRefusal } from "@usine/api/task";
 import { mergeRefusalMessage, mergeRefusalReason } from "@usine/core/merge";
@@ -715,13 +725,24 @@ const handlers = HttpApiBuilder.group(
       )
       .handle("configurationWrites", () => fromConfiguration((editor) => editor.writes))
       .handle("configurationCapabilities", () =>
-        Effect.succeed({
-          harnesses: catalog.ids,
-          harnessDetails: harnessPresentations,
-          supervisorHarnesses: supervisorHarnesses(catalog),
-          efforts: EFFORTS,
-          pools,
-        }),
+        Effect.succeed(
+          ConfigurationCapabilitiesView.make({
+            harnesses: catalog.ids,
+            harnessDetails: harnessPresentations,
+            supervisorHarnesses: supervisorHarnesses(catalog),
+            efforts: EFFORTS,
+            pools,
+            formKinds,
+            streams: streamViews,
+            workerKinds,
+            keyedProviders: catalog.providers.providers
+              .filter((provider) => provider.accepts("api-key"))
+              .map(({ id, label }) => ({ id, label })),
+          }),
+        ),
+      )
+      .handle("configurationTemplate", ({ params }) =>
+        fromConfiguration((editor) => editor.template(ConfigurationEntityRequest.make(params))),
       )
       .handle("configurationRepositories", () => configurationRepositories())
       .handle("configurationLabels", ({ params }) =>
@@ -747,11 +768,18 @@ const handlers = HttpApiBuilder.group(
           Effect.map(revisionPage),
         ),
       )
-      .handle("configurationRevision", ({ params }) =>
-        fromConfigurationRevision((editor) => editor.revision(params.number)),
+      .handle("configurationRevision", ({ params, query }) =>
+        fromConfiguration((editor) =>
+          editor.revisionDetail(params.number, Option.fromUndefinedOr(query.project)),
+        ),
       )
       .handle("configurationEntity", ({ params }) =>
         fromConfiguration((editor) => editor.entity(ConfigurationEntityRequest.make(params))),
+      )
+      .handle("draftConfigurationEntity", ({ params, payload }) =>
+        fromConfiguration((editor) =>
+          editor.draft(ConfigurationEntityRequest.make(params), payload),
+        ),
       )
       .handle("replaceConfigurationEntity", ({ params, payload }) =>
         fromConfigurationRevision((editor) =>

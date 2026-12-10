@@ -1,6 +1,5 @@
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { harnessPresentations } from "@usine/agents/harness";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { administratorPermissions, InstanceScope, PermissionGrant } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
@@ -626,7 +625,7 @@ describe("Configuration forms", () => {
     assert.include(text(markup), "The harness must serve usine tool sets.");
     assert.notInclude(text(markup), "own tools stay on", "Claude Code lists only its read tools");
 
-    const kept = harnessPresentations.find(({ id }) => id === "codex")?.ownTools;
+    const kept = capabilitiesFixture().harnessDetails.find(({ id }) => id === "codex")?.ownTools;
     assert(kept !== undefined && kept !== null, "the descriptor says why Codex keeps its tools");
     const codex = text(
       await render(() => (

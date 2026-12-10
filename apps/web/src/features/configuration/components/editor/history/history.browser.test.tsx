@@ -1,3 +1,5 @@
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import {
@@ -17,7 +19,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { configurationFixture } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, attentionQuery } from "~/lib/overview";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
@@ -54,6 +55,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(configurationQuery().queryKey, configuration);
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
   client.setQueryData(overviewQuery().queryKey, overview);
@@ -231,6 +233,9 @@ const projectRevision = (entities: "project" | "project-and-worker") =>
           key: { kind: "project", identifier: "usine" },
           before: { id: "usine", name: "Usine", repositories: [], lanes: [] },
           after: { id: "usine", name: "Factory", repositories: [], lanes: [] },
+          beforeText: "id: usine\nname: Usine\nrepositories: []\nlanes: []\n",
+          afterText: "id: usine\nname: Factory\nrepositories: []\nlanes: []\n",
+          projects: ["usine"],
         },
         ...(entities === "project-and-worker"
           ? [
@@ -238,6 +243,8 @@ const projectRevision = (entities: "project" | "project-and-worker") =>
                 key: { kind: "worker", identifier: "local" },
                 before: { name: "local", kind: "local", max_concurrent_attempts: 1 },
                 after: { name: "local", kind: "local", max_concurrent_attempts: 2 },
+                beforeText: "name: local\nkind: local\nmax_concurrent_attempts: 1\n",
+                afterText: "name: local\nkind: local\nmax_concurrent_attempts: 2\n",
               },
             ]
           : []),
@@ -323,9 +330,14 @@ it("shows and reverts a revision whose stored loop the current rules reject", as
         changes: [
           {
             key: { kind: "loop", identifier: "start-dev" },
-            // An earlier version stored the loop with outcome labels, which the rules reject.
+            // An earlier version stored the loop with outcome labels, which the rules reject, so
+            // the server writes its stored JSON as YAML.
             before: { ...storedLoop, outcomeLabels: ["Ready"] },
             after: storedLoop,
+            beforeText:
+              'name: start-dev\ntrigger:\n  on: issue\n  if: "true"\noutcomeLabels:\n  - Ready\nbody: |\n  Start the work.\n',
+            afterText:
+              '---\ntrigger:\n  on: issue\n  if: "true"\nagent: developer\nmax_cycles: 3\n---\nStart the work.\n',
           },
         ],
       },
@@ -349,11 +361,17 @@ const projectLog = (count: number) =>
                 key: { kind: "binding", identifier: "reader" },
                 before: { ...reader, scope: { _tag: "Project", project: "usine" } },
                 after: null,
+                beforeText: "name: reader\nmember: 7\nrole: viewer\n",
+                afterText: "",
+                // A binding is to the project that its scope names before or after the change.
+                projects: ["usine"],
               },
               {
                 key: { kind: "worker", identifier: "local" },
                 before: { name: "local", kind: "local", max_concurrent_attempts: 1 },
                 after: { name: "local", kind: "local", max_concurrent_attempts: 2 },
+                beforeText: "name: local\nkind: local\nmax_concurrent_attempts: 1\n",
+                afterText: "name: local\nkind: local\nmax_concurrent_attempts: 2\n",
               },
             ]
           : [
@@ -361,6 +379,9 @@ const projectLog = (count: number) =>
                 key: { kind: "loop", identifier: loop },
                 before: { ...storedLoop, name: loop, maxCycles: number },
                 after: { ...storedLoop, name: loop, maxCycles: number + 1 },
+                beforeText: `max_cycles: ${number}\n`,
+                afterText: `max_cycles: ${number + 1}\n`,
+                projects: [loop.split("/")[0]],
               },
             ];
       return {

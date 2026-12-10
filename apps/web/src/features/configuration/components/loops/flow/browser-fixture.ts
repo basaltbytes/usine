@@ -214,6 +214,13 @@ export const loopFlowResponses = async (
   );
   await entityRoutes("label", labels);
   await entityRoutes("project", projects);
+  // A label draft is a dry run: the label form's values pass, and nothing is saved.
+  await page.route("**/api/configuration/entities/label/*/draft", (route) => {
+    const identifier = decodeURIComponent(route.request().url().split("/").at(-2) ?? "");
+    return route.fulfill({
+      json: { key: { kind: "label", identifier }, value: null, text: "", problems: [] },
+    });
+  });
   // The loop check is a dry run: it answers with the test's problems for the loop and saves nothing.
   await page.route("**/api/configuration/loops/check", (route) => {
     const { name } = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }))(

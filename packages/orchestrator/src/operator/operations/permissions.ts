@@ -65,6 +65,7 @@ const readDeclarations: ReadDeclarations = {
   agents: read,
   previewLoop: read,
   configurationCapabilities: read,
+  configurationTemplate: read,
   configurationHead: read,
   configurationWrites: read,
   configurationLabels: read,

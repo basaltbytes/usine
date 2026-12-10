@@ -54,8 +54,11 @@ import {
 import {
   formatConfigurationEntity,
   formatQuarantinedLoop,
+  formatRevisionEntity,
   parseConfigurationEntity,
 } from "@usine/config/folder-codec";
+import type { ProjectId } from "@usine/core/project";
+import { configurationDraft, entityTemplate } from "./drafts.ts";
 import { ConfigParser } from "@usine/config/parser";
 import { Context, Effect, Equal, Layer, Option, Schema } from "effect";
 import {
@@ -64,8 +67,11 @@ import {
 } from "../../current-instance/current-instance.ts";
 import type { ConfigurationWriteProgress } from "@usine/api/configuration";
 import {
+  type ConfigurationDraft,
+  type ConfigurationDraftView,
   ConfigurationEntityRequest,
   ConfigurationEntityView,
+  ConfigurationRevisionDetailView,
   ConfigurationReplacement,
   ConfigurationRevisionPage,
   ConfigurationRevisionQuery,
@@ -219,6 +225,31 @@ export class ConfigurationEditor extends Context.Service<
     readonly entity: (
       request: ConfigurationEntityRequest,
     ) => Effect.Effect<ConfigurationEntityView, ConfigurationEditorError>;
+    /**
+     * Reads a draft of the entity identified by `request`, as text or form JSON, without storing
+     * it: the draft in both forms and the problems of its schema. Needs the permission that a
+     * write of the entity needs.
+     */
+    readonly draft: (
+      request: ConfigurationEntityRequest,
+      input: ConfigurationDraft,
+    ) => Effect.Effect<ConfigurationDraftView, ConfigurationEditorError>;
+    /**
+     * Returns the draft that a new entity identified by `request` starts from. A loop runs the
+     * first agent of the configuration.
+     */
+    readonly template: (
+      request: ConfigurationEntityRequest,
+    ) => Effect.Effect<ConfigurationDraftView, ConfigurationEditorError>;
+    /**
+     * Reads the stored revision `number` with the text of each changed value. With `project`, it
+     * keeps the changes to that project, as the project's history selects them, or every change
+     * when none is to it.
+     */
+    readonly revisionDetail: (
+      number: ConfigurationRevisionNumber,
+      project: Option.Option<ProjectId>,
+    ) => Effect.Effect<ConfigurationRevisionDetailView, ConfigurationEditorError>;
     /**
      * Creates or replaces the entity identified by `request` with `input`, validates the resulting
      * configuration, and commits against `input.expected`. Worker preparation failures leave the
@@ -446,6 +477,73 @@ export class ConfigurationEditor extends Context.Service<
             number: snapshot.number,
           });
         }),
+        draft: Effect.fn("ConfigurationEditor.draft")(function* (request, input) {
+          const snapshot = yield* store.read;
+          const requestedKey = yield* entityKey(request);
+          const key = yield* resolveKey(snapshot, requestedKey);
+          yield* Effect.annotateCurrentSpan({ entity: key.key });
+          yield* authorizeEntityWrite(key);
+          return yield* configurationDraft(key, input);
+        }),
+        template: Effect.fn("ConfigurationEditor.template")(function* (request) {
+          const key = yield* entityKey(request);
+          yield* Effect.annotateCurrentSpan({ entity: key.key });
+          const snapshot = yield* store.read;
+          const agent =
+            entitiesOf(snapshot)
+              .filter((entity) => entity.key.kind === "agent")
+              .map((entity) => String(entity.key.identifier))
+              .sort()[0] ?? "developer";
+          return yield* configurationDraft(key, entityTemplate(key.kind, key.identifier, agent));
+        }),
+        revisionDetail: Effect.fn("ConfigurationEditor.revisionDetail")(
+          function* (number, project) {
+            const found = yield* revision(number);
+            const ofProject = yield* Option.match(project, {
+              onNone: () => Effect.succeed(found.changes),
+              onSome: (id) =>
+                Effect.map(store.list(Option.none()), (history) => {
+                  const changes =
+                    projectHistory(history, id).find((entry) => entry.number === number)?.changes ??
+                    [];
+                  return changes.length === 0 ? found.changes : changes;
+                }),
+            });
+            const text = (value: Option.Option<Schema.Json>, key: ConfigurationEntityKey) =>
+              Option.match(value, {
+                onNone: () => Effect.succeed(""),
+                onSome: (stored) =>
+                  formatRevisionEntity(ConfigurationEntity.make({ key, value: stored })),
+              });
+            const changes = yield* Effect.forEach(ofProject, (change) =>
+              Effect.all({
+                beforeText: text(change.before, change.key),
+                afterText: text(change.after, change.key),
+              }).pipe(
+                Effect.map(({ beforeText, afterText }) => {
+                  const shown = {
+                    key: change.key,
+                    before: Option.getOrNull(change.before),
+                    after: Option.getOrNull(change.after),
+                    beforeText,
+                    afterText,
+                  };
+                  return change.position === undefined
+                    ? shown
+                    : { ...shown, position: change.position };
+                }),
+              ),
+            );
+            return ConfigurationRevisionDetailView.make({
+              number: found.number,
+              actor: Option.getOrNull(found.actor),
+              time: found.time,
+              message: Option.getOrNull(found.message),
+              entities: found.changes.map(({ key }) => key),
+              changes,
+            });
+          },
+        ),
         replace: Effect.fn("ConfigurationEditor.replace")(function* (request, input) {
           const snapshot = yield* snapshotFor(input.expected);
           const requestedKey = yield* entityKey(request);

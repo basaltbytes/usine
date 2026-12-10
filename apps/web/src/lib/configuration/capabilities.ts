@@ -1,6 +1,8 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { HarnessPresentation } from "@usine/core/agent";
 import type { Harness } from "@usine/core/agent/brain";
+import type { Stream } from "@usine/core/trigger";
+import type { StreamView } from "@usine/api/configuration";
 import { type BillingPool, declaredPool } from "@usine/core/agent/pool";
 import { Option } from "effect";
 import { api } from "~/lib/api";
@@ -29,6 +31,19 @@ export const useHarnessShown = () => {
 export const useHarnessLabel = () => {
   const shown = useHarnessShown();
   return (id: Harness): string => shown(id).label;
+};
+
+/**
+ * Returns the streams that a loop can listen to, empty until the capabilities load, and finds one
+ * by name.
+ */
+export const useStreams = () => {
+  const { data } = useQuery(capabilitiesQuery());
+  const streams: ReadonlyArray<StreamView> = data?.streams ?? [];
+  return {
+    streams,
+    stream: (name: Stream): StreamView | undefined => streams.find((view) => view.name === name),
+  };
 };
 
 /**

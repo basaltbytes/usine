@@ -7,10 +7,8 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { dogfoodProjectJson } from "~/features/configuration/lib/flow/fixture";
 import type { LabelFields } from "~/features/configuration/lib/flow/graph";
 import {
-  colorProblem,
   draftRename,
   declaredAfter,
-  descriptionProblem,
   editLabel,
   editLanes,
   nameProblem,
@@ -48,16 +46,13 @@ const project = ConfigurationEntityView.make({
 
 const projectLanes = Option.getOrThrow(readLanes(dogfoodProjectJson));
 
-it("checks a label's name, color, and description as GitHub and usine do", () => {
+it("checks a label's name as GitHub and usine do", () => {
   const names = read.map(({ name }) => name);
   expect(nameProblem(names, null, "  ")).toBe("blank");
   expect(nameProblem(names, null, "x".repeat(51))).toBe("long");
   expect(nameProblem(names, null, "Needs-Design")).toBe("taken");
   expect(nameProblem(names, "needs-design", "Needs-Design")).toBeNull();
   expect(nameProblem(names, null, " needs-review ")).toBeNull();
-  expect(colorProblem("0e8a16")).toBe(false);
-  expect(colorProblem("#0e8a16")).toBe(true);
-  expect(descriptionProblem("x".repeat(101))).toBe(true);
 });
 
 it("edits, renames, adds, declares, and deletes labels as drafts over the read", () => {

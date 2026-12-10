@@ -19,6 +19,8 @@ type ConflictProps = {
   readonly reload: (current: {
     readonly text: string;
     readonly number: ConfigurationRevisionNumber;
+    /** The stored value; null once the entity is deleted. */
+    readonly value: Schema.Json | null;
   }) => void;
   /** What the conflict means and what reloading keeps, when it isn't the text editor's draft. */
   readonly message?: string;
@@ -61,7 +63,7 @@ export const Conflict = ({
               variant="outline"
               disabled={disabled}
               onClick={() => {
-                reload({ text, number: loadedNumber });
+                reload({ text, number: loadedNumber, value: current.data?.value ?? null });
               }}
             >
               {reloadLabel}

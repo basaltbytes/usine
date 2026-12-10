@@ -1,11 +1,6 @@
-import {
-  DeclaredLabel,
-  GitHubLabelColor,
-  canonicalLabelName,
-  GitHubLabelName,
-} from "@usine/core/label";
+import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 import { objectValue } from "~/lib/configuration/json";
 import { sameLabel, type LabelFields } from "~/features/configuration/lib/flow/graph";
 import { lanesJson, renameLaneLabel, type FlowLane } from "~/features/configuration/lib/flow/lanes";
@@ -84,13 +79,6 @@ export const nameProblem = (
     ? "taken"
     : null;
 };
-
-/** Whether `color` isn't six hex digits, as GitHub stores a label color. */
-export const colorProblem = (color: string): boolean => !Schema.is(GitHubLabelColor)(color);
-
-/** Whether `description` is longer than a declared label's description can be. */
-export const descriptionProblem = (description: string): boolean =>
-  Option.isNone(Schema.decodeOption(DeclaredLabel)({ name: "label", description }));
 
 /**
  * Returns the declared labels after `drafts`: those that the page read, as edited and without the

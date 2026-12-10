@@ -21,8 +21,8 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 | `@usine/api/run` | The run views: summaries, details, attempts, failures, pages, GitHub changes, and usage |
 | `@usine/api/transcript` | The transcript page of a run and the requests that read it |
 | `@usine/api/desk` | `DeskView`: what each worker and loop is doing or waiting for |
-| `@usine/api/needs` | `NeedView` and each need, with the failures that they report. Every need has `attention`, the `AttentionKey` that a dismissal records; `projects`, the IDs of the projects that it affects among those the reader can read; and `notice`, the `Notice` with its code, data, severity, title, sentence, and buttons (`needCompletionKeys` names the three) |
-| `@usine/api/configuration` | The configuration views: settings, loops, workers, the summary, entities, revisions, and save progress |
+| `@usine/api/needs` | `NeedView` and each need, with the failures that they report. Every need has `attention`, the `AttentionKey` that a dismissal records; `projects`, the IDs of the projects that it affects among those the reader can read; and `notice`, the `Notice` with its code, data, severity, title, sentence, and buttons and `can`, the entries of its dismissal and of its buttons (`needCompletionKeys` names the four) |
+| `@usine/api/configuration` | The configuration views: settings, loops, workers, the summary, entities, revisions (`ConfigurationRevisionDetailView` with each change's text), and save progress; `ConfigurationDraft` and `ConfigurationDraftView`, a draft that the server reads without storing it; `ConfigurationCapabilitiesView` with its `StreamView`s and `CelEnvironmentView`; and `FlowLoopJson`, the fields of a loop's form JSON that draw its label flow |
 | `@usine/api/statistics` | The statistics views and their window |
 | `@usine/api/conversation` | The supervisor conversation views and payloads |
 | `@usine/api/workers` | The machine and provisioner views |

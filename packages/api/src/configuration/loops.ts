@@ -1,4 +1,5 @@
-import { LoopFileName, PriorityValue } from "@usine/core/loop";
+import { LoopFileName, LoopName, OutcomeName, PriorityValue } from "@usine/core/loop";
+import { GitHubLabelName } from "@usine/core/label";
 import { ConfigProblem } from "@usine/core/configuration";
 import { LaneItemState } from "@usine/core/project";
 import { Stream } from "@usine/core/trigger";
@@ -21,6 +22,50 @@ export const LoopDraft = Schema.Union([
 ]);
 /** A loop draft identified by name, supplied as either form JSON or Markdown text. */
 export type LoopDraft = typeof LoopDraft.Type;
+/** The labels that a loop adds to and removes from an item at one moment. */
+const LabelChangeJson = Schema.Struct({
+  add: Schema.Array(GitHubLabelName),
+  remove: Schema.Array(GitHubLabelName),
+});
+
+/**
+ * The fields of a loop's form JSON that draw its label flow: its name, its trigger's stream,
+ * condition, and labels, and the label changes that it declares. Decoding ignores the other
+ * fields, which a client that writes the flow back keeps from the stored value.
+ */
+export const FlowLoopJson = Schema.Struct({
+  name: LoopName,
+  trigger: Schema.Struct({
+    on: Stream,
+    if: Schema.optionalKey(Schema.String),
+    label: GitHubLabelName.pipe(Schema.Array, Schema.optionalKey),
+    without: GitHubLabelName.pipe(Schema.Array, Schema.optionalKey),
+  }),
+  labels: Schema.Union([
+    Schema.TaggedStruct("None", {}),
+    Schema.TaggedStruct("Some", {
+      value: Schema.Struct({
+        onStart: Schema.optionalKey(LabelChangeJson),
+        onQuestion: Schema.optionalKey(LabelChangeJson),
+        onBlocked: Schema.optionalKey(LabelChangeJson),
+        onGreen: Schema.optionalKey(
+          Schema.Struct({
+            ...LabelChangeJson.fields,
+            pullRequest: Schema.optionalKey(LabelChangeJson),
+          }),
+        ),
+        outcomes: Schema.optionalKey(
+          Schema.Record(
+            OutcomeName,
+            Schema.Struct({ when: Schema.String, ...LabelChangeJson.fields }),
+          ),
+        ),
+      }),
+    }),
+  ]),
+});
+export type FlowLoopJson = typeof FlowLoopJson.Type;
+
 /** Validation problems in a loop draft. An empty list means validation passed. */
 export class LoopCheck extends Schema.Class<
   LoopCheck,

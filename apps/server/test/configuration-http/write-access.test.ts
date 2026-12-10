@@ -105,6 +105,23 @@ const samples: Samples = {
       elsewhere: maintainerOf(other),
     },
   ],
+  draftConfigurationEntity: [
+    {
+      raw: { params: { kind: "loop", identifier: "implement" }, body: { text: loopText } },
+      stated: {
+        target: "loop acme-project/implement",
+        scope: project,
+        permission: "maintain",
+        parameters: { identifier: "acme-project/implement" },
+      },
+      call: Option.some((editor) => editor.draft(entity("loop", "implement"), { text: loopText })),
+      elsewhere: callCeiling({
+        operation: OperationName.make("draftConfigurationEntity"),
+        permission: "maintain",
+        scope: other,
+      }),
+    },
+  ],
   replaceConfigurationEntity: [
     loopWrite("implement"),
     loopWrite("acme-project/implement"),

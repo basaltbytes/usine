@@ -7,10 +7,16 @@ export const bindingEditorResponses = async (
 ) => {
   const { RoleBinding } = await import("@usine/core/access");
   const { ConfigurationView } = await import("@usine/api/configuration");
-  const { writeYaml } = await import("@usine/config/yaml/writer");
   const initial = Schema.decodeUnknownSync(ConfigurationView)(JSON.parse(configuration));
   const bindings = new Map(initial.bindings.map((binding) => [binding.name, binding]));
-  const revisions: Schema.JsonObject[] = [];
+  const revisions: Array<{
+    readonly number: number;
+    readonly changes: ReadonlyArray<{
+      readonly key: { readonly kind: string; readonly identifier: string };
+      readonly before: Schema.Json;
+      readonly after: Schema.Json;
+    }>;
+  }> = [];
   let number = 1;
   let refuse = true;
   await page.route("**/api/configuration", (route) =>
@@ -20,17 +26,63 @@ export const bindingEditorResponses = async (
       ),
     }),
   );
+  /** The text of a binding's file, as far as these tests read it. */
+  const text = (name: string) => `name: ${name}\n`;
+  /** Writes a binding's value as block YAML, for these tests to read. */
+  const yamlText = (value: Schema.JsonObject, indent = ""): string =>
+    Object.entries(value)
+      .map(([key, field]) =>
+        Schema.is(Schema.JsonObject)(field)
+          ? `${indent}${key}:\n${yamlText(field, `${indent}  `)}`
+          : `${indent}${key}: ${String(field)}\n`,
+      )
+      .join("");
+  /** The texts that the mocked draft endpoint wrote, with the value that each stands for. */
+  const written = new Map<string, Schema.JsonObject>();
   await page.route("**/api/configuration/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const identifier = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
+    if (url.pathname.endsWith("/draft")) {
+      const draft = Schema.decodeUnknownSync(Schema.JsonObject)(request.postDataJSON());
+      const name = decodeURIComponent(url.pathname.split("/").at(-2) ?? "");
+      const value = Schema.is(Schema.JsonObject)(draft.value)
+        ? draft.value
+        : (written.get(String(draft.text)) ?? null);
+      const draftText = Schema.is(Schema.String)(draft.text) ? draft.text : yamlText(value ?? {});
+      if (value !== null) written.set(draftText, value);
+      return route.fulfill({
+        json: { key: { kind: "binding", identifier: name }, value, text: draftText, problems: [] },
+      });
+    }
+    if (url.pathname.startsWith("/api/configuration/templates/"))
+      return route.fulfill({
+        json: {
+          key: { kind: "binding", identifier },
+          value: { name: identifier, role: "viewer" },
+          text: `${text(identifier)}role: viewer\n`,
+          problems: [],
+        },
+      });
     if (identifier === "head") return route.fulfill({ json: { number } });
     if (identifier === "revisions")
       return route.fulfill({ json: { revisions: [...revisions].reverse(), nextBefore: null } });
-    if (url.pathname.includes("/revisions/"))
+    if (url.pathname.includes("/revisions/")) {
+      const revision = revisions.find((entry) => entry.number === Number(identifier));
       return route.fulfill({
-        json: revisions.find((revision) => revision.number === Number(identifier)),
+        json:
+          revision === undefined
+            ? null
+            : {
+                ...revision,
+                changes: revision.changes.map((change) => ({
+                  ...change,
+                  beforeText: change.before === null ? "" : text(change.key.identifier),
+                  afterText: change.after === null ? "" : text(change.key.identifier),
+                })),
+              },
       });
+    }
     const key = { kind: "binding", identifier };
     const previous = bindings.get(identifier);
     if (request.method() === "GET")
@@ -44,7 +96,7 @@ export const bindingEditorResponses = async (
               key,
               number,
               value: Schema.encodeSync(RoleBinding)(previous),
-              text: writeYaml(Schema.encodeSync(RoleBinding)(previous)),
+              text: text(identifier),
             },
           });
     const payload = Schema.decodeUnknownSync(Schema.JsonObject)(request.postDataJSON());

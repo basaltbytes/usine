@@ -1,3 +1,5 @@
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import {
@@ -25,7 +27,6 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { configurationFixture } from "~/lib/configuration/fixture";
 import { taskOverview, fullTask } from "~/lib/tasks/fixture";
 import { sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
@@ -110,6 +111,7 @@ it.each([390])(
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
+    client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
     const router = createRouter({
       routeTree,
       context: { queryClient: client },

@@ -1455,6 +1455,7 @@ export { jsonBytes, PAGE_BYTES, type Page, pageOf, textPrefix } from "./page.ts"
 export type { TaskReadError } from "./errors.ts";
 export { OperatorConfiguration } from "./configuration/configuration.ts";
 export { configurationRevisionView, configurationSummary } from "./configuration/projection.ts";
+export { formKinds, streamViews, workerKinds } from "./configuration/capabilities.ts";
 export {
   accessProblemEntry,
   accessProblemNotice,
