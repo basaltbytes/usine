@@ -82,6 +82,14 @@
     "./blobs": {
       "types": "./dist/blobs/blobs.d.ts",
       "default": "./dist/blobs/blobs.js"
+    },
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
+    },
+    "./rest": {
+      "types": "./dist/rest.d.ts",
+      "default": "./dist/rest.js"
     }
   },
   "publishConfig": {
