@@ -33,7 +33,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@marcbachmann/cel-js": "8.0.0"
+    "@marcbachmann/cel-js": "8.0.0",
+    "@usine/core": "workspace:*"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

@@ -756,6 +756,9 @@ importers:
       '@marcbachmann/cel-js':
         specifier: 8.0.0
         version: 8.0.0
+      '@usine/core':
+        specifier: workspace:*
+        version: link:../core
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'

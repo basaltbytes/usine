@@ -183,6 +183,10 @@
       "types": "./dist/step/output.d.ts",
       "default": "./dist/step/output.js"
     },
+    "./expression": {
+      "types": "./dist/expression.d.ts",
+      "default": "./dist/expression.js"
+    },
     "./plugin": {
       "types": "./dist/plugin.d.ts",
       "default": "./dist/plugin.js"

@@ -8,7 +8,7 @@ import {
   ObjectType,
   TypeReference,
   Variable,
-} from "../src/environment.ts";
+} from "@usine/core/expression";
 
 const typeReference = TypeReference.make;
 const source = Source.make;

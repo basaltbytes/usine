@@ -36,6 +36,7 @@ Domain model for [usine](https://github.com/basaltbytes/usine): event, run, step
 | `@usine/core/retry` | `retryTransient`: at most two retries, about 1 and 3 seconds apart with jitter, of the failures that a predicate accepts. Given a refinement, `onRetry` receives the failure narrowed to the refined type. GitHub polling reads and harvest reads share it. |
 | `@usine/core/plugin` | `PluginName`, `StreamName` (`github.issue`, or the bare `schedule`), `HostServiceName`; `SourceFailure`, a plugin's current failure as a need shows it, with its `RepairAction` buttons (`Open`) and its `SourceFailureCause` (`Failure`, another failure of the same plugin, or `Refusal`, a refused request). `@usine/plugin` re-exports them. |
 | `@usine/core/factory-event` | `FactoryEventKind`, the kind of a factory event that a plugin receives. No kind exists yet, so it decodes nothing. |
+| `@usine/core/expression` | `Source`, the text of a CEL expression, and `Environment` with its parts (`ObjectType`, `ObjectField`, `Variable`, `TypeReference`): the types and root variables an expression is checked against. `@usine/expression` checks and evaluates expressions and re-exports them. |
 
 Branded schemas are exported under their brand name, as a value and a type. `PullRequest` and `Comment` facts use `URL` values in memory and strings in JSON, so step results round-trip through the channel and durable storage.
 
