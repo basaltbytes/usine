@@ -37,12 +37,8 @@ import {
   RunOperationRejectedError,
 } from "./error.ts";
 import type { RunSnapshot } from "../run-reader/model.ts";
-import {
-  runIdFor,
-  type RevokeScope,
-  type Submission,
-  type SubmissionResult,
-} from "./submission.ts";
+import { runIdFor, type Submission } from "./submission.ts";
+import type { RevokeScope, SubmissionResult } from "@usine/core/run/submission";
 import type { RunAgainRequest, RunAgainResult } from "./run-again.ts";
 import { plainRetry, type RetryRequest } from "./retry.ts";
 import type { TranscriptEntry, TranscriptQuery } from "../transcript.ts";
@@ -610,9 +606,8 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   );
 };
 
+export { Submission, ciFixDedupKey } from "./submission.ts";
 export {
-  Submission,
-  ciFixDedupKey,
   type RevokeScope,
   Claimed,
   Queued,
@@ -621,7 +616,7 @@ export {
   CycleBlocked,
   IgnoreReason,
   SubmissionResult,
-} from "./submission.ts";
+} from "@usine/core/run/submission";
 export { RunAgainRequest, RunAgainResult } from "./run-again.ts";
 export { RetryRequest } from "./retry.ts";
 export {

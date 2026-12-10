@@ -194,6 +194,10 @@
     "./factory-event": {
       "types": "./dist/factory-event.d.ts",
       "default": "./dist/factory-event.js"
+    },
+    "./run/submission": {
+      "types": "./dist/run/submission.d.ts",
+      "default": "./dist/run/submission.js"
     }
   },
   "publishConfig": {

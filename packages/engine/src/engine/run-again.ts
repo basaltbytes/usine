@@ -7,7 +7,8 @@ import { OperatorActor } from "@usine/core/operator";
 import { StepName } from "@usine/core/step";
 import { type Brand, type DateTime, Schema } from "effect";
 import type { RunSnapshot } from "../run-reader/model.ts";
-import { Claimed, CycleBlocked, Submission } from "./submission.ts";
+import { Submission } from "./submission.ts";
+import { Claimed, CycleBlocked } from "@usine/core/run/submission";
 
 /**
  * An operator request to run a succeeded or canceled Run again with the Loop's current settings

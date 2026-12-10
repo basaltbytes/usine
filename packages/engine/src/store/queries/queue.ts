@@ -15,7 +15,8 @@ import {
   runs,
   triggerEvents,
 } from "../../database/schema.ts";
-import type { RevokeScope, Submission } from "../../engine/submission.ts";
+import type { Submission } from "../../engine/submission.ts";
+import type { RevokeScope } from "@usine/core/run/submission";
 import { cycleQueries } from "../../cycle-budget/queries.ts";
 import { decodeEventRoutes, decodeRunIds, submissionFromRow } from "../codec.ts";
 import { eventQueries, eventRouteSelection } from "./events.ts";

@@ -47,7 +47,7 @@ import {
   CYCLE_BUDGET_ASK_CLOSE_REASONS,
   type CycleBudgetAskCloseReason,
 } from "../cycle-budget/model.ts";
-import { IGNORED_REASONS, type IgnoreReason } from "../engine/submission.ts";
+import { IGNORED_REASONS, type IgnoreReason } from "@usine/core/run/submission";
 
 export const events = snakeCase.table(
   "usine_events",
