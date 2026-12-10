@@ -10,5 +10,18 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 
 | Subpath | Exports |
 | --- | --- |
-| `@usine/api/github` | The GitHub records that views show: `AccessProblem` with its eleven variants, `AppIdentity` and `InstallationSummary`; `GitHubAccount` with `AccountType`; `AppSlug`, `AppId`, `TokenSource`, and `WorkflowAccess`. They have the JSON form and the identifiers of the `@usine/github` records; the server converts its records to them |
+| `@usine/api/operator` | `OperatorApi` with its `operator`, `conversation`, and `walkthrough` groups; `OperatorHttpPolicy`, the middleware that a server provides and a client ignores; `OperatorHttpError` and the refusals of reloads and configuration writes; the request parameters and payloads |
+| `@usine/api/overview` | `FactoryOverview` and `ProjectView` |
+| `@usine/api/board` | The board of a project: `BoardView`, its lanes, tasks, and item links |
+| `@usine/api/task` | `TaskView`, `ItemView`, and the pull request merge views |
+| `@usine/api/run` | The run views: summaries, details, attempts, failures, pages, GitHub changes, and usage |
+| `@usine/api/transcript` | The transcript page of a run and the requests that read it |
+| `@usine/api/desk` | `DeskView`: what each worker and loop is doing or waiting for |
+| `@usine/api/needs` | `NeedView` and each need, with the failures that they report |
+| `@usine/api/configuration` | The configuration views: settings, loops, workers, the summary, entities, revisions, and save progress |
+| `@usine/api/statistics` | The statistics views and their window |
+| `@usine/api/conversation` | The supervisor conversation views and payloads |
+| `@usine/api/workers` | The machine and provisioner views |
+| `@usine/api/upgrade` | `UpgradeView` and `UpgradeRequest` |
+| `@usine/api/github` | `GitHubAccessView` and `GitHubIdentityView`, and the GitHub records that views show: `AccessProblem` with its eleven variants, `AppIdentity` and `InstallationSummary`; `GitHubAccount` with `AccountType`; `AppSlug`, `AppId`, `TokenSource`, and `WorkflowAccess`. They have the JSON form and the identifiers of the `@usine/github` records; the server converts its records to them |
 | `@usine/api/changes` | `ChangeNotice`: one notice of the change stream, with its `revision`, whether it is a `reset`, and the `changes` (`ChangeTarget` from `@usine/core/changes`) that it invalidates |

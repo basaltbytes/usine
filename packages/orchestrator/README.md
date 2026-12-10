@@ -141,9 +141,9 @@ The overview and run detail show a waiting-for-stop reason when an unconfirmed p
 
 ## Operator HTTP
 
-Import `FactoryOverview`, `RunView`, `RunDetailView`, board views, operator needs, and transcript request types from `/operator`. The `Operator` service and its HTTP contract share these schemas.
+The HTTP contract is in `@usine/api`: `OperatorApi`, `OperatorHttpPolicy`, the wire errors, and the view schemas that the `Operator` service returns. A client calls it with Effect's `HttpApiClient.make` and an `HttpClient` layer; `apps/server` implements its groups with `HttpApiBuilder.group` and provides `OperatorHttpPolicy` for origin checks and failure translation.
 
-`/operator/http` exports `OperatorApi`, the HTTP contract for observation and interventions. Call it with Effect's `HttpApiClient.make` and an `HttpClient` layer, or implement its `operator` group with `HttpApiBuilder.group`. Servers provide `OperatorHttpPolicy` for origin checks and failure translation; `apps/server` is the local server.
+`/operator/http` exports the server's helpers for that contract: `reloadRefusal`, the permission of each operation (`operatorPermissions`, `conversationPermissions`, and `walkthroughPermissions`), the decoding of write and call requests for the supervisor and MCP, and the conversation projections.
 
 The generated client takes `Operator.detail`'s `ColdTranscriptRequest`, `TailTranscriptRequest`, and `EarlierTranscriptRequest`, encodes their exclusive query parameters, and decodes with the shared schemas. `OperatorHttpError` keeps the failure's `error` discriminator, readable `message`, and `status`; the wire response is `{ error, message }`. Successful actions return `{ ok: true }`; clients follow progress through the read endpoints.
 
