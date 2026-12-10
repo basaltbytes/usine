@@ -1,7 +1,7 @@
-import { Stream } from "@usine/config/trigger";
-import { LaneItemState } from "@usine/config/board";
-import { ConfigProblem } from "@usine/config/file";
-import { LoopFile, PriorityValue } from "@usine/config/loop";
+import { LoopFileName, PriorityValue } from "@usine/core/loop";
+import { ConfigProblem } from "@usine/core/configuration";
+import { LaneItemState } from "@usine/core/project";
+import { Stream } from "@usine/core/trigger";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
@@ -9,12 +9,12 @@ import { type Brand, Schema } from "effect";
 /** A loop draft identified by name, supplied as either form JSON or Markdown text. */
 export const LoopDraft = Schema.Union([
   Schema.Struct({
-    name: LoopFile.fields.name,
+    name: LoopFileName,
     value: Schema.Json,
     text: Schema.optionalKey(Schema.Never),
   }),
   Schema.Struct({
-    name: LoopFile.fields.name,
+    name: LoopFileName,
     text: Schema.String,
     value: Schema.optionalKey(Schema.Never),
   }),
@@ -38,7 +38,7 @@ export class LoopPreviewRequest extends Schema.Class<
   Brand.Brand<"@usine/orchestrator/operator/configuration/loops/model/LoopPreviewRequest">
 >("LoopPreviewRequest")({
   /** The project-qualified loop identity used to validate the draft. */
-  name: LoopFile.fields.name,
+  name: LoopFileName,
   /** The loop form JSON to validate and evaluate. */
   value: Schema.Json,
   /** The stored item for prompt rendering; omitted to render the first matching item. */

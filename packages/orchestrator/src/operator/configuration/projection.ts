@@ -10,7 +10,8 @@ import {
 import type { WorkerPreflight } from "../../worker-status.ts";
 import { HarnessPreflightView } from "./view.ts";
 import { WorkerPreflightView } from "./view.ts";
-import { labelIdentifier } from "@usine/config/configuration";
+import { type ConfigurationRevision, labelIdentifier } from "@usine/config/configuration";
+import { ConfigurationRevisionView } from "./model.ts";
 import type { ConfigurationView } from "./view.ts";
 import {
   LoopSummaryView,
@@ -73,4 +74,23 @@ export const configurationSummary = (view: ConfigurationView): ConfigurationSumm
     ),
     bindings: view.bindings.length,
     settings: view.settings,
+  });
+
+/**
+ * Converts `revision` to an operator response, replacing absent optional values with null and
+ * listing affected entities.
+ */
+export const configurationRevisionView = (
+  revision: ConfigurationRevision,
+): ConfigurationRevisionView =>
+  ConfigurationRevisionView.make({
+    ...revision,
+    actor: Option.getOrNull(revision.actor),
+    message: Option.getOrNull(revision.message),
+    entities: revision.changes.map(({ key }) => key),
+    changes: revision.changes.map((change) => ({
+      ...change,
+      before: Option.getOrNull(change.before),
+      after: Option.getOrNull(change.after),
+    })),
   });

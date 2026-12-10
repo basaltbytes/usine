@@ -1,6 +1,6 @@
+import { SettledItemState } from "@usine/core/project";
 import { UpgradeWait } from "@usine/core/upgrade";
 import { CiHandoff } from "@usine/core/ci";
-import { SettledItemState } from "@usine/config/board";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { TokenCount } from "@usine/core/agent/session";

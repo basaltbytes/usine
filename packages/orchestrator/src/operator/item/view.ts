@@ -1,4 +1,4 @@
-import { LaneItemState } from "@usine/config/board";
+import { LaneItemState } from "@usine/core/project";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
 import { RepositoryName } from "@usine/core/repository";

@@ -1,13 +1,10 @@
-import { RegistryTag } from "@usine/config/factory";
-import { InstancePath } from "@usine/config/file";
-import { LoopApproval } from "@usine/config/loop";
-import { Cron, Stream } from "@usine/config/trigger";
+import { Cron, Stream } from "@usine/core/trigger";
+import { InstancePath, ConfigurationEntityId } from "@usine/core/configuration";
 import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
-import { ConfigurationEntityId } from "@usine/config/configuration";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, LoopApproval } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
-import { RepositoryName } from "@usine/core/repository";
+import { RepositoryName, RegistryTag } from "@usine/core/repository";
 import { WorkerKind, WorkerName } from "@usine/core/worker";
 import { type Brand, Schema } from "effect";
 import { RemovedWorkerView, SettingsView, WorkerSlotsView } from "./view.ts";

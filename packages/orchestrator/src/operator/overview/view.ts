@@ -1,4 +1,4 @@
-import { WebPages } from "@usine/config/factory";
+import { WebPages } from "@usine/core/configuration";
 import { ProjectId } from "@usine/core/project";
 import { AgentName } from "@usine/core/agent";
 import { LoopName } from "@usine/core/loop";

@@ -1,14 +1,8 @@
 import { type Brand, Context, type Effect, type Result, Schema } from "effect";
 import type { Environment } from "./environment.ts";
+import { Source } from "@usine/core/expression";
 
-/**
- * The text of a CEL expression, such as a Loop's `if:` condition or a `{{ }}` interpolation.
- * Decoding rejects blank text; {@link ExpressionEngine} checks syntax and types.
- */
-export const Source = Schema.String.check(
-  Schema.isPattern(/\S/u, { message: "Expected a non-blank CEL expression" }),
-).pipe(Schema.brand("ExpressionSource"));
-export type Source = typeof Source.Type;
+export { Source } from "@usine/core/expression";
 
 const Position = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 

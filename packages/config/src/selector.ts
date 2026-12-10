@@ -1,7 +1,11 @@
-import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
+import {
+  canonicalRepositoryName,
+  RegistryTag,
+  RepositoryName,
+  uniqueRepositoryNames,
+} from "@usine/core/repository";
 import { type Brand, Option, Schema } from "effect";
-import { uniqueRepositoryNames } from "./checks.ts";
-import { RegistryTag, type ManagedRepo } from "./factory.ts";
+import type { ManagedRepo } from "./factory.ts";
 
 /**
  * Repository names or tags that narrow a loop's project membership. When both are set, both must

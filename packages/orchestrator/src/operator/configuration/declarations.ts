@@ -1,3 +1,4 @@
+import { ConfigurationEntityId, ConfigurationEntityKey } from "@usine/core/configuration";
 import {
   AccessDenied,
   type AccessScope,
@@ -7,8 +8,6 @@ import {
 } from "@usine/core/access";
 import {
   type ConfigurationEntity,
-  ConfigurationEntityId,
-  ConfigurationEntityKey,
   loopKeyCandidates,
   resolveConfigurationEntityKey,
 } from "@usine/config/configuration";

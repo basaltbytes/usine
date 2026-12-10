@@ -105,7 +105,7 @@ For a global server installation managed by systemd, `settings.upgrade_channel` 
 
 `settings.output_retention_days` is the number of days after an item closes or merges before the orchestrator deletes the content of its step outputs. Without it, `outputRetentionDays` is `None` and nothing is deleted.
 
-`settings.web_pages` selects the pages of the web UI: `all` (default) or `essential`, exported as `WebPages` from `/factory`. It changes presentation only; see the [settings reference](https://docs.usine.dev/reference/configuration/settings/#web-pages).
+`settings.web_pages` selects the pages of the web UI: `all` (default) or `essential`, exported as `WebPages` from `/factory`, which re-exports it from `@usine/core/configuration`. It changes presentation only; see the [settings reference](https://docs.usine.dev/reference/configuration/settings/#web-pages).
 
 ## Configuration revisions
 
@@ -136,6 +136,10 @@ Both SSH provisioners accept `timings` with `ssh_wait`, `creation_backoff_min`, 
 `parseConfigurationForm(key, text)` and `validateConfigurationForm(key, value)` from `/folder-codec` support role binding, agent, worker, project, repository, and settings forms. Binding drafts preserve the numeric GitHub member identity and tagged scope, and validation enforces the role and scope combination. Project drafts preserve repository order and lane sources; saving validates nonempty membership and lane constraints. Repository form drafts omit project lanes. They use the entity schemas and return `ConfigFileError` with field paths. Agent drafts use the JSON codec of `AgentFile`; other drafts use the export-format keys. `WorkerFromYaml` from `/factory` exposes the worker schema with snake_case keys and cross-field checks. `ManagedRepoFromYaml` from `/factory` and `ProjectFromYaml` from `/project` do the same for a registry entry, whose `merge_method` names the method that usine merges its pull requests with, and for a project, whose `release_branches` lists the head branch patterns of release pull requests, which usine never merges.
 
 Loop form drafts use `parseConfigurationForm` and `validateConfigurationForm` from `/folder-codec`. They preserve the loop's JSON representation while expressions are incomplete. Saving checks the schema, CEL expressions, prompt interpolations, and references. Expression diagnostics include the field path, expression, and a zero-based position when the CEL checker provides one.
+
+## Schemas owned by `@usine/core`
+
+The schemas that clients read are declared in `@usine/core`, and this package re-exports them from their former subpaths: the lane vocabulary (`LaneName`, `LaneItemState`, `LaneSource`, `SettledItemState`) and `Project` with `Lanes` from `/board` and `/project`; `ConfigurationEntityKey`, `ConfigurationEntityId`, `ConfigurationEntityKind`, and `ConfigurationRevisionNumber` from `/configuration`; `ConfigFileError`, `ConfigProblem`, `FileStage`, and `InstancePath` from `/file`; `LoopFileName`, `PriorityValue`, `LoopApproval`, `LoopPriority`, and `PromptTemplate` from `/loop`; `Stream`, `Cron`, and `TimeZone` from `/trigger`; `RegistryTag` and `WebPages` from `/factory`; and `DeclaredLabel`, `DeclaredLabels`, and `GitHubLabelColor` from `/label`.
 
 ## Project migration
 

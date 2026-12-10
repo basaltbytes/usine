@@ -1,4 +1,4 @@
-import { LaneName } from "@usine/config/board";
+import { LaneName } from "@usine/core/project";
 import { AttemptId } from "@usine/core/attempt";
 import { LoopLabelMoment } from "@usine/core/loop";
 import { ReviewState } from "@usine/github/item-history";

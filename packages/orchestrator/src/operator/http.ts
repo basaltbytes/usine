@@ -1,3 +1,11 @@
+import {
+  ConfigProblem,
+  ConfigurationRevisionNumber,
+  ConfigurationEntityId,
+  ConfigurationEntityKey,
+  FileStage,
+  InstancePath,
+} from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
 import { AttentionKey } from "@usine/core/attention";
 import { projectBlobRead, pullRequestFilesRead } from "./files-http.ts";
@@ -66,15 +74,9 @@ export {
   LoopPreviewRequest,
   LoopPreview,
 } from "./configuration/loops/model.ts";
-import { ConfigProblem } from "@usine/config/file";
 import { Harness, Effort } from "@usine/core/agent/brain";
 import { PoolDescriptor } from "@usine/core/agent/pool";
 import { RepositoryLabel } from "@usine/github/polling";
-import {
-  ConfigurationRevisionNumber,
-  ConfigurationEntityId,
-  ConfigurationEntityKey,
-} from "@usine/config/configuration";
 import {
   ConfigurationEntityView,
   ConfigurationReplacement,
@@ -102,7 +104,6 @@ import {
   PullRequestMergedView,
   PullRequestMergePayload,
 } from "./merge/view.ts";
-import { FileStage, InstancePath } from "@usine/config/file";
 import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
 import { ItemNumber } from "@usine/core/item";

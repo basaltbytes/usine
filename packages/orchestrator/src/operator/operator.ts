@@ -1608,7 +1608,7 @@ export {
   LoopSummaryView,
   WorkerSummaryView,
 } from "./configuration/summary.ts";
-export { configurationSummary } from "./configuration/projection.ts";
+export { configurationRevisionView, configurationSummary } from "./configuration/projection.ts";
 export {
   WorkerSilentView,
   ProviderRetryingView,

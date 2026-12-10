@@ -1,5 +1,5 @@
+import { ConfigFileError } from "@usine/core/configuration";
 import { UpgradeWait } from "@usine/core/upgrade";
-import { ConfigFileError } from "@usine/config/file";
 import { BillingPool } from "@usine/core/agent/pool";
 import { PoolLogin } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";

@@ -1,3 +1,4 @@
+import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { AttentionKey } from "@usine/core/attention";
 import { AttemptId } from "@usine/core/attempt";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
@@ -7,7 +8,6 @@ import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { ConfigurationRevisionNumber } from "@usine/config/configuration";
 import { Effect, Schema } from "effect";
 import { BoardLaneId, BoardMove } from "../board/view.ts";
 import type { ConfigurationInputs } from "../configuration/declarations.ts";

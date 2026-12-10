@@ -1,4 +1,4 @@
-import { SettledItemState } from "@usine/config/board";
+import { SettledItemState } from "@usine/core/project";
 import { AgentSessionId, TokenCount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, TranscriptSequence } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";

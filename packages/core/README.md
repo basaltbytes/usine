@@ -17,6 +17,9 @@ Domain model for [usine](https://github.com/basaltbytes/usine): event, run, step
 | `@usine/core/event` | `Event`, `EventId`, `DedupKey` |
 | `@usine/core/run`, `@usine/core/run/state` | `Run`, `RunId`, `CiFixRun` (the newest CI fix run of a source run, with its state); the run state machine as a tagged union with typestate transitions (`RunState.start`, `RunState.supersede`, and others) |
 | `@usine/core/run/submission`, `@usine/core/run/again` | `SubmissionResult` and its members `Claimed`, `Queued`, `Suppressed`, `Ignored` (with `IgnoreReason`), and `CycleBlocked`; `RunAgain` and `RunAgainResult` |
+| `@usine/core/project` | `ProjectId`; the board lane vocabulary (`LaneName`, `LaneItemState`, `LaneSource` with `LabelLaneSource` and `StateLaneSource`, `Lane`, `Lanes`, `SettledItemState`, `isSettledItemState`); and `Project`, a named group of repositories with its lanes, declared labels, and release branches |
+| `@usine/core/configuration` | `ConfigurationEntityKind`, `ConfigurationEntityId`, `ConfigurationEntityKey`, `ConfigurationRevisionNumber`; `InstancePath`, `FileStage`, `ConfigProblem`, and `ConfigFileError`, a configuration diagnostic for one file or entity; `WebPages` |
+| `@usine/core/expression`, `@usine/core/trigger` | `Source`, the text of a CEL expression; `Stream`, `Cron`, and `TimeZone` |
 | `@usine/core/attention` | `AttentionKey` and `AttentionRevision`: the exact content of an attention entry that an operator dismisses |
 | `@usine/core/step`, `@usine/core/step/result` | `Step`, `StepName`; `StepResult` and its facts (`Commit`, `PullRequest`, `Comment`) |
 | `@usine/core/step/harvest` | `harvestFacts`, `harvestPostedComments`, `Harvest`, `HarvestError`, `HarvestSpec`, `AttemptWindowsRead`: the commits and pull requests in an attempt's finished checkout, and the comments and reviews it posted on its item, read with the caller's `git`/`gh` runner |
@@ -31,8 +34,9 @@ Domain model for [usine](https://github.com/basaltbytes/usine): event, run, step
 | `@usine/core/agent/mark` | `BrandMark` (a vendor's mark: a drawing for light backgrounds, and the vendor's drawing for dark backgrounds, `"light"`, or `"light-on-tile"`), `MarkDrawing`, `MarkPath`, `MarkPathData` (SVG path data that can't carry markup), `MarkLinearGradient`, `MarkGradientStop`, and `MarkColor` |
 | `@usine/core/agent/pool` | `BillingPool`, `PoolDescriptor`, `PoolBilling`, `PlanWindows`, the `BillingPools` service, and `declaredPool` |
 | `@usine/core/agent/provider` | `ModelProvider`, `ModelProviderCatalog`, and their parts, and `modelProviders`, the catalog of the `anthropic`, `openai`, and `opencode-go` providers |
-| `@usine/core/repository` | `RepositoryName`, `RepositoryRevision`, `CommitSha`, `safeSegment`, `splitRepositoryName`, `canonicalRepositoryName` |
-| `@usine/core/worker`, `/item`, `/loop`, `/instance` | `WorkerName`, `WorkerKind`, `GatewayCredentialKind`, `ContainerId`; `ItemKey`, `ItemNumber`; `LoopName`, `ApprovalRequirement`; `InstanceDirectory`, `InstanceId` |
+| `@usine/core/repository` | `RepositoryName`, `RepositoryRevision`, `CommitSha`, `RegistryTag`, `safeSegment`, `splitRepositoryName`, `canonicalRepositoryName`, `uniqueRepositoryNames` |
+| `@usine/core/label` | `GitHubLabelName`, `GitHubLabelColor`, `DeclaredLabel` and `DeclaredLabels` (the labels a project creates), `canonicalLabelName`, `uniqueLabelNames` |
+| `@usine/core/worker`, `/item`, `/loop`, `/instance` | `WorkerName`, `WorkerKind`, `GatewayCredentialKind`, `ContainerId`; `ItemKey`, `ItemNumber`; `LoopName`, `ApprovalRequirement`, `LoopFileName`, `PromptTemplate`, `PriorityValue`, `LoopPriority`, `LoopApproval`; `InstanceDirectory`, `InstanceId` |
 | `@usine/core/cycle-budget` | `CycleLimit`, `CycleGeneration`, `CycleCount`, `LoopCycleCount`, `CycleBudgetBlock`, `CycleBudgetAsk` |
 | `@usine/core/merge` | `MergeMethod`, `BranchPattern` and `matchesBranchPattern` (`*` matches any characters except `/`, `**` any characters), the `MergeRefusal` union of the reasons usine refuses a pull request merge, and `mergeRefusalMessage` |
 | `@usine/core/retry` | `retryTransient`: at most two retries, about 1 and 3 seconds apart with jitter, of the failures that a predicate accepts. Given a refinement, `onRetry` receives the failure narrowed to the refined type. GitHub polling reads and harvest reads share it. |

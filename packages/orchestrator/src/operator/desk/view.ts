@@ -1,9 +1,8 @@
 import { UpgradeWait } from "@usine/core/upgrade";
-import { PriorityValue } from "@usine/config/loop";
 import { AgentName } from "@usine/core/agent";
 import { ProviderRetries } from "@usine/core/agent/session";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, PriorityValue } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Schema } from "effect";

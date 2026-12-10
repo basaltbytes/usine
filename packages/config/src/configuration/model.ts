@@ -1,8 +1,10 @@
+import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { OperatorActor } from "@usine/core/operator";
 import { type Brand, Option, Schema } from "effect";
 import { ConfigFileError } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
 import { ConfigurationEntityKey } from "./entity.ts";
+export { ConfigurationRevisionNumber } from "@usine/core/configuration";
 
 export {
   ConfigurationEntity,
@@ -12,12 +14,6 @@ export {
   isInstanceLabel,
   isInstanceLabelChange,
 } from "./entity.ts";
-
-/** A nonnegative revision number; zero identifies an uninitialized configuration. */
-export const ConfigurationRevisionNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
-  Schema.brand("ConfigurationRevisionNumber"),
-);
-export type ConfigurationRevisionNumber = typeof ConfigurationRevisionNumber.Type;
 
 /** An entity addition, edit, removal, or worker reorder in a configuration revision. */
 export class ConfigurationChange extends Schema.Class<

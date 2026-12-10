@@ -1,5 +1,5 @@
+import { LaneName } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
-import { LaneName } from "@usine/config/board";
 import { GitHubLabelName } from "@usine/core/label";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { AttemptId } from "@usine/core/attempt";

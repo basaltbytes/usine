@@ -1,3 +1,7 @@
+import { Source } from "@usine/core/expression";
+import { Cron, TimeZone, Stream } from "@usine/core/trigger";
+import { WebPages, ConfigFileError, InstancePath } from "@usine/core/configuration";
+import { LaneItemState, LaneName, Project } from "@usine/core/project";
 import { CheckRunName } from "@usine/core/check-run";
 import { SupervisorPlacementKind } from "@usine/agents/harness";
 import { RoleBinding } from "@usine/core/access";
@@ -11,9 +15,12 @@ import {
   LoopOutcome,
   LoopPermissions,
   OutcomeName,
+  LoopApproval,
+  LoopPriority,
+  PromptTemplate,
 } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
-import { RepositoryName } from "@usine/core/repository";
+import { RepositoryName, RegistryTag } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import {
   ContainerCpus,
@@ -32,14 +39,7 @@ import {
   WorkerRoot,
   WorkerCapability,
 } from "@usine/core/worker";
-import { LaneItemState, LaneName } from "@usine/config/board";
-import { RegistryTag, WebPages } from "@usine/config/factory";
-import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopApproval, LoopPriority, PromptTemplate } from "@usine/config/loop";
-import { Project } from "@usine/config/project";
-import { Cron, TimeZone, Stream } from "@usine/config/trigger";
-import { Source } from "@usine/expression/expression-engine";
 import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "../../label-preflight.ts";
 import { MachineView, ProvisionerView, ProvisioningPauseView } from "../machines/view.ts";

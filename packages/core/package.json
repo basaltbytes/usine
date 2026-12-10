@@ -190,6 +190,18 @@
     "./run/submission": {
       "types": "./dist/run/submission.d.ts",
       "default": "./dist/run/submission.js"
+    },
+    "./configuration": {
+      "types": "./dist/configuration.d.ts",
+      "default": "./dist/configuration.js"
+    },
+    "./expression": {
+      "types": "./dist/expression.d.ts",
+      "default": "./dist/expression.js"
+    },
+    "./trigger": {
+      "types": "./dist/trigger.d.ts",
+      "default": "./dist/trigger.js"
     }
   },
   "publishConfig": {

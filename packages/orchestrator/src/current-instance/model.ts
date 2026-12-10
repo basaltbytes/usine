@@ -1,4 +1,4 @@
-import { ConfigurationRevisionNumber } from "@usine/config/configuration";
+import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { type Brand, Schema } from "effect";
 
 /**

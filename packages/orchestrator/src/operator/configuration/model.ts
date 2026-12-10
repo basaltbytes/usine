@@ -2,12 +2,11 @@ import {
   ConfigurationEntityId,
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
-  type ConfigurationRevision,
-} from "@usine/config/configuration";
-import { ConfigFileError } from "@usine/config/file";
+  ConfigFileError,
+} from "@usine/core/configuration";
 import { OperatorActor } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
-import { type Brand, Option, Schema } from "effect";
+import { type Brand, Schema } from "effect";
 import { ConfigurationSaveId } from "../../current-instance/model.ts";
 
 export class ConfigurationEntityRequest extends Schema.Class<
@@ -129,22 +128,4 @@ export class ConfigurationRevisionView extends Schema.Class<
       position: Schema.optionalKey(Schema.Int),
     }),
   ),
-}) {
-  /**
-   * Converts `revision` to an operator response, replacing absent optional values with null and
-   * listing affected entities.
-   */
-  static fromRevision(revision: ConfigurationRevision): ConfigurationRevisionView {
-    return ConfigurationRevisionView.make({
-      ...revision,
-      actor: Option.getOrNull(revision.actor),
-      message: Option.getOrNull(revision.message),
-      entities: revision.changes.map(({ key }) => key),
-      changes: revision.changes.map((change) => ({
-        ...change,
-        before: Option.getOrNull(change.before),
-        after: Option.getOrNull(change.after),
-      })),
-    });
-  }
-}
+}) {}
