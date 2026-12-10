@@ -202,6 +202,10 @@
     "./cursor": {
       "types": "./dist/cursor.d.ts",
       "default": "./dist/cursor.js"
+    },
+    "./message": {
+      "types": "./dist/message.d.ts",
+      "default": "./dist/message.js"
     }
   },
   "publishConfig": {
@@ -211,6 +215,10 @@
     "build": "tsc -b",
     "check": "effect-tsgo tsc -p tsconfig.check.json",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@formatjs/icu-messageformat-parser": "catalog:",
+    "intl-messageformat": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
