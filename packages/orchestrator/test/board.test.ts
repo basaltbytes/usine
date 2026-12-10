@@ -32,16 +32,16 @@ import {
   BoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-} from "../src/operator/board.ts";
+} from "../src/operator/board/view.ts";
 import { SucceededAttemptView } from "../src/operator/attempt.ts";
 import { RunSummaryView } from "../src/operator/run.ts";
 import {
   PoolUsageView,
   RunUsageView,
   SessionUsageView,
-  taskUsage,
   UsageCostView,
 } from "../src/operator/usage/view.ts";
+import { taskUsage } from "../src/operator/usage/projection.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const itemKey = ItemKey.make("github:basaltbytes/usine:33");

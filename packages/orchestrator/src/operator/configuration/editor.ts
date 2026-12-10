@@ -61,13 +61,13 @@ import type { ConfigurationWriteProgress } from "../../current-instance/model.ts
 import {
   ConfigurationEntityRequest,
   ConfigurationEntityView,
-  ConfigurationNotFound,
   ConfigurationReplacement,
   ConfigurationRevisionPage,
   ConfigurationRevisionQuery,
   ConfigurationRevisionSummary,
   ConfigurationWrite,
 } from "./model.ts";
+import { ConfigurationNotFound } from "../errors.ts";
 
 /**
  * The member who must keep an instance admin binding, and the reason, such as the account of a

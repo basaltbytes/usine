@@ -1,6 +1,5 @@
 import { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { RunId } from "@usine/core/run";
 import { TranscriptSequence } from "@usine/engine/transcript";
 import { type Brand, Schema } from "effect";
 import { FailureView } from "./attempt.ts";
@@ -100,14 +99,3 @@ export const TranscriptRequest = Schema.Union([
 ]);
 /** A request for the initial window, live tail, or an earlier page of a run transcript. */
 export type TranscriptRequest = typeof TranscriptRequest.Type;
-
-/** The requested Attempt isn't in the Run whose transcript is being read. */
-export class TranscriptAttemptNotFoundError extends Schema.TaggedError<
-  TranscriptAttemptNotFoundError,
-  Brand.Brand<"@usine/orchestrator/operator/transcript/TranscriptAttemptNotFoundError">
->("@usine/orchestrator/TranscriptAttemptNotFoundError")("TranscriptAttemptNotFoundError", {
-  /** The run associated with this entry. */
-  runId: RunId,
-  /** The attempt associated with this entry. */
-  attemptId: AttemptId,
-}) {}

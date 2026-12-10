@@ -1,4 +1,3 @@
-import type { SshWorker } from "@usine/config/factory";
 import { AttemptId } from "@usine/core/attempt";
 import { RunId } from "@usine/core/run";
 import {
@@ -17,14 +16,13 @@ import {
   SshUser,
   WorkerName,
 } from "@usine/core/worker";
-import { MachineState, type MachineStatus, MachineUnavailableReason } from "@usine/executor";
-import { type Brand, DateTime, Effect, Option, Schema } from "effect";
-import type { ProvisioningPause } from "../worker-status.ts";
+import { MachineState, MachineUnavailableReason } from "@usine/executor";
+import { type Brand, Effect, Schema } from "effect";
 
 /** A quota refusal that prevents a run's leased worker from creating its machine. */
 export class MachineQuotaWait extends Schema.Class<
   MachineQuotaWait,
-  Brand.Brand<"@usine/orchestrator/operator/machines/MachineQuotaWait">
+  Brand.Brand<"@usine/orchestrator/operator/machines/view/MachineQuotaWait">
 >("@usine/orchestrator/MachineQuotaWait")({
   /** The worker assigned to the run. */
   worker: WorkerName,
@@ -32,25 +30,10 @@ export class MachineQuotaWait extends Schema.Class<
   message: Schema.String,
 }) {}
 
-export const quotaWaits = (
-  pauses: ReadonlyArray<ProvisioningPause>,
-): ReadonlyMap<RunId, MachineQuotaWait> =>
-  new Map(
-    pauses.flatMap((pause) =>
-      Option.match(pause.quota, {
-        onNone: () => [],
-        onSome: (message) =>
-          pause.waitingRuns.map(
-            (runId) => [runId, MachineQuotaWait.make({ worker: pause.worker, message })] as const,
-          ),
-      }),
-    ),
-  );
-
 /** A machine that a provisioned Worker created for one Attempt and hasn't deleted yet. */
 export class MachineView extends Schema.Class<
   MachineView,
-  Brand.Brand<"@usine/orchestrator/operator/machines/MachineView">
+  Brand.Brand<"@usine/orchestrator/operator/machines/view/MachineView">
 >("@usine/orchestrator/MachineView")({
   /** The configured worker name. */
   worker: WorkerName,
@@ -75,7 +58,7 @@ export class MachineView extends Schema.Class<
 /** A provisioned Worker whose last machine creation failed, and when it tries again. */
 export class ProvisioningPauseView extends Schema.Class<
   ProvisioningPauseView,
-  Brand.Brand<"@usine/orchestrator/operator/machines/ProvisioningPauseView">
+  Brand.Brand<"@usine/orchestrator/operator/machines/view/ProvisioningPauseView">
 >("@usine/orchestrator/ProvisioningPauseView")({
   /** Why the creation failed, or `check` if the first machine of the day failed its preflight. */
   reason: Schema.Union([MachineUnavailableReason, Schema.Literal("check")]),
@@ -94,7 +77,7 @@ export class ProvisioningPauseView extends Schema.Class<
 /** A Hetzner Cloud provisioner from `usine.yaml`, with the names of its variables only. */
 export class HetznerProvisionerView extends Schema.TaggedClass<
   HetznerProvisionerView,
-  Brand.Brand<"@usine/orchestrator/operator/machines/HetznerProvisionerView">
+  Brand.Brand<"@usine/orchestrator/operator/machines/view/HetznerProvisionerView">
 >("@usine/orchestrator/HetznerProvisionerView")("hetzner", {
   /** The environment-variable name for the Hetzner API token, never its value. */
   tokenEnv: Schema.String,
@@ -123,7 +106,7 @@ export class HetznerProvisionerView extends Schema.TaggedClass<
 /** A Boat provisioner from `usine.yaml`, with the names of its variables only. */
 export class BoatProvisionerView extends Schema.TaggedClass<
   BoatProvisionerView,
-  Brand.Brand<"@usine/orchestrator/operator/machines/BoatProvisionerView">
+  Brand.Brand<"@usine/orchestrator/operator/machines/view/BoatProvisionerView">
 >("@usine/orchestrator/BoatProvisionerView")("boat", {
   /** The environment-variable name for the Boat API token, never its value. */
   tokenEnv: Schema.String,
@@ -136,7 +119,7 @@ export class BoatProvisionerView extends Schema.TaggedClass<
 /** A boxd provisioner with credential variable names only. */
 export class BoxdProvisionerView extends Schema.TaggedClass<
   BoxdProvisionerView,
-  Brand.Brand<"@usine/orchestrator/operator/machines/BoxdProvisionerView">
+  Brand.Brand<"@usine/orchestrator/operator/machines/view/BoxdProvisionerView">
 >("@usine/orchestrator/BoxdProvisionerView")("boxd", {
   tokenEnv: Schema.String,
   /** The account endpoint of the boxd cluster, or null for the hosted service. */
@@ -158,66 +141,9 @@ export const ProvisionerView = Schema.Union([
   BoatProvisionerView,
   BoxdProvisionerView,
 ]);
+
 /**
  * Provisioner settings safe to return to operator clients; credentials appear only as
  * environment-variable names.
  */
 export type ProvisionerView = typeof ProvisionerView.Type;
-
-export const machineView = (machine: MachineStatus): MachineView =>
-  MachineView.make({
-    worker: machine.worker,
-    provider: machine.provider,
-    state: machine.state,
-    id: Option.getOrNull(machine.id),
-    runId: Option.getOrNull(machine.runId),
-    attemptId: Option.getOrNull(machine.attemptId),
-    since: DateTime.formatIso(machine.since),
-    attempts: machine.attempts,
-  });
-
-export const provisioningPauseView = (pause: ProvisioningPause): ProvisioningPauseView =>
-  ProvisioningPauseView.make({
-    reason: pause.reason,
-    message: pause.message,
-    failures: pause.failures,
-    failedAt: DateTime.formatIso(pause.failedAt),
-    retryAt: DateTime.formatIso(pause.retryAt),
-    blocked: pause.blocked,
-  });
-
-/** Returns the operator view of an SSH Worker's provisioner, or null for a long-lived machine. */
-export const provisionerView = (worker: SshWorker): ProvisionerView | null =>
-  Option.match(worker.provisioner, {
-    onNone: () => null,
-    onSome: (settings): ProvisionerView =>
-      settings.provider === "hetzner"
-        ? HetznerProvisionerView.make({
-            tokenEnv: settings.tokenEnv,
-            serverType: settings.serverType,
-            location: settings.location,
-            image: settings.image,
-            network: Option.getOrNull(settings.network),
-            firewall: Option.getOrNull(settings.firewall),
-            sshKey: settings.sshKey,
-            sshUser: settings.sshUser,
-            labels: settings.labels,
-            apiKeys: settings.apiKeys,
-          })
-        : settings.provider === "boxd"
-          ? BoxdProvisionerView.make({
-              tokenEnv: settings.tokenEnv,
-              endpoint: Option.getOrNull(settings.endpoint),
-              region: Option.getOrNull(settings.region),
-              size: Option.getOrNull(settings.size),
-              snapshot: settings.snapshot,
-              isolated: settings.isolated,
-              egress: Option.getOrNull(settings.egress),
-              apiKeys: settings.apiKeys,
-            })
-          : BoatProvisionerView.make({
-              tokenEnv: settings.tokenEnv,
-              size: settings.size,
-              apiKeys: settings.apiKeys,
-            }),
-  });

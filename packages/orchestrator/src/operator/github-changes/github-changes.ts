@@ -24,7 +24,7 @@ import {
 import type { RepositoryLabel } from "@usine/github/polling";
 import { Clock, Context, DateTime, Effect, Layer, Match, Option, Ref, Schema } from "effect";
 import { GitHubItemKey } from "@usine/core/item";
-import { LabelView } from "../board.ts";
+import { LabelView } from "../board/view.ts";
 import {
   AttemptGitHubChangesView,
   BoardMovedView,

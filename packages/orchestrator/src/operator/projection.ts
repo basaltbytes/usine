@@ -49,12 +49,12 @@ import {
 import {
   FailedTranscriptView,
   type TranscriptRequest,
-  TranscriptAttemptNotFoundError,
   TranscriptPageCursor,
   TranscriptEventView,
 } from "./transcript.ts";
+import { TranscriptAttemptNotFoundError } from "./errors.ts";
 import { credentialHolderOf } from "../credential-holders.ts";
-import type { MachineQuotaWait } from "./machines.ts";
+import type { MachineQuotaWait } from "./machines/view.ts";
 import { ApprovalView, RunDurationView, RunSummaryView, RunView } from "./run.ts";
 
 /** The number of newest rows loaded per Attempt when a drawer opens. */

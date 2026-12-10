@@ -7,9 +7,9 @@ import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { UpgradeWait } from "@usine/engine/engine";
 import { type Brand, Effect, Schema } from "effect";
-import { MachineView, ProvisioningPauseView } from "../machines.ts";
+import { MachineView, ProvisioningPauseView } from "../machines/view.ts";
 import { AttemptSummaryView } from "../attempt.ts";
-import { BoardItemLink } from "../board.ts";
+import { BoardItemLink } from "../board/view.ts";
 import { PreflightCheckView, WorkerSlotsView } from "../configuration/view.ts";
 import { RunSummaryView, UnconfirmedStopView } from "../run.ts";
 

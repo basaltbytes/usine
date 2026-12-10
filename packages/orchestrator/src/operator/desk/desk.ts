@@ -32,10 +32,12 @@ import {
   type QueuedRun,
   WorkerStatus,
 } from "../../worker-status.ts";
-import { MachineView, machineView, quotaWaits, provisioningPauseView } from "../machines.ts";
+import { MachineView } from "../machines/view.ts";
+import { machineView, quotaWaits, provisioningPauseView } from "../machines/projection.ts";
 import { AttemptSummaryView } from "../attempt.ts";
-import { BoardItemLink } from "../board.ts";
-import { checkView, WorkerSlotsView } from "../configuration/view.ts";
+import { BoardItemLink } from "../board/view.ts";
+import { WorkerSlotsView } from "../configuration/view.ts";
+import { checkView } from "../configuration/projection.ts";
 import { declaredWorkers, readEngineWaits, runSummaryView } from "../projection.ts";
 import { RunSummaryView, UnconfirmedStopView } from "../run.ts";
 

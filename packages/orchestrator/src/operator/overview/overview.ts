@@ -1,6 +1,6 @@
 import { LoopLabelRecords } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
-import { upgradeAttentionFor } from "../upgrade.ts";
+import { upgradeAttentionFor } from "../upgrade/projection.ts";
 import { capacityAttentionFor } from "../capacity.ts";
 import { WebhookHealth } from "../../webhooks.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
@@ -12,12 +12,8 @@ import {
   GitHubAccess,
   problemsKey,
 } from "../../github-access/github-access.ts";
-import {
-  accessCheckNeeds,
-  accessNeeds,
-  currentReport,
-  explainedRefusals,
-} from "../github-access.ts";
+import { currentReport } from "../../github-access/github-access.ts";
+import { accessCheckNeeds, accessNeeds, explainedRefusals } from "../github-access/projection.ts";
 import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
@@ -88,7 +84,7 @@ import {
   LabelView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-} from "../board.ts";
+} from "../board/view.ts";
 import { LoopView, ProjectView, ReadyOverview } from "./view.ts";
 import type { RunSummaryView } from "../run.ts";
 import {
@@ -100,8 +96,9 @@ import {
   workerAccesses,
 } from "../projection.ts";
 import { RunUsageReader } from "../usage/usage.ts";
-import { type RunUsageView, taskHistoryUsage } from "../usage/view.ts";
-import { quotaWaits } from "../machines.ts";
+import type { RunUsageView } from "../usage/view.ts";
+import { taskHistoryUsage } from "../usage/projection.ts";
+import { quotaWaits } from "../machines/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../../worker-status.ts";
 import { workerAttentionFor } from "../worker-attention.ts";
 

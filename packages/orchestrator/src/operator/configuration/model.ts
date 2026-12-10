@@ -106,11 +106,6 @@ export class ConfigurationRevisionPage extends Schema.Class<
   nextBefore: Schema.NullOr(ConfigurationRevisionNumber),
 }) {}
 
-export class ConfigurationNotFound extends Schema.TaggedError<
-  ConfigurationNotFound,
-  Brand.Brand<"@usine/orchestrator/operator/configuration/model/ConfigurationNotFound">
->()("ConfigurationNotFound", { message: Schema.String }) {}
-
 /**
  * A configuration revision with JSON-compatible changes for operator clients.
  *

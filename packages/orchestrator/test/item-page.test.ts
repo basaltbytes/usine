@@ -8,7 +8,8 @@ import {
   ItemProjectionSource,
 } from "@usine/engine/item-projection";
 import type { ProjectedItem } from "../src/board/items.ts";
-import { ItemEntryCursor, itemPage, type ItemView } from "../src/operator/item.ts";
+import { ItemEntryCursor, type ItemView } from "../src/operator/item/view.ts";
+import { itemPage } from "../src/operator/item/projection.ts";
 import { jsonBytes, PAGE_BYTES, pageOf } from "../src/operator/page.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 

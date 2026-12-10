@@ -15,11 +15,11 @@ import { WorkerName, WriterLogin } from "@usine/core/worker";
 import { AccessProblem } from "@usine/github/diagnosis";
 import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "../label-preflight.ts";
-import { RepositoryPollFailure } from "../polling-triggers.ts";
+import { RepositoryPollFailure } from "../polling/model.ts";
 import { ScheduleFailure } from "../schedule-failure.ts";
 import { RunView } from "./run.ts";
 import { FailureView } from "./attempt.ts";
-import { BoardItemLink, BoardProjectionError } from "./board.ts";
+import { BoardItemLink, BoardProjectionError } from "./board/view.ts";
 
 /**
  * A reason that the GitHub App can't work, or can't reach registry repositories, from the latest

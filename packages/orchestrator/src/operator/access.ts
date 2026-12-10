@@ -20,7 +20,7 @@ import {
   isInstanceLabelChange,
 } from "@usine/config/configuration";
 import { needRepositories } from "./attention.ts";
-import { withoutExplainedRefusals } from "./github-access.ts";
+import { withoutExplainedRefusals } from "./github-access/projection.ts";
 import { ReadyOverview } from "./overview/view.ts";
 import type { NeedView } from "./need.ts";
 

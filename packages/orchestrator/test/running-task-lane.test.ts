@@ -15,7 +15,7 @@ import {
 } from "@usine/engine/item-projection";
 import { DateTime, Effect, Schema } from "effect";
 import { projectBoard } from "../src/board/projection.ts";
-import type { BoardView } from "../src/operator/board.ts";
+import type { BoardView } from "../src/operator/board/view.ts";
 import { RunSummaryView, type RunStateTag } from "../src/operator/run.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");

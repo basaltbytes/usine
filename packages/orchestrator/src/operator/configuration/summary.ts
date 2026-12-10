@@ -4,18 +4,13 @@ import { LoopApproval } from "@usine/config/loop";
 import { Cron, Stream } from "@usine/config/trigger";
 import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
-import { ConfigurationEntityId, labelIdentifier } from "@usine/config/configuration";
+import { ConfigurationEntityId } from "@usine/config/configuration";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerKind, WorkerName } from "@usine/core/worker";
 import { type Brand, Schema } from "effect";
-import {
-  type ConfigurationView,
-  RemovedWorkerView,
-  SettingsView,
-  WorkerSlotsView,
-} from "./view.ts";
+import { RemovedWorkerView, SettingsView, WorkerSlotsView } from "./view.ts";
 
 /** A Loop with the fields that identify it; its trigger condition and prompt are left out. */
 export class LoopSummaryView extends Schema.Class<
@@ -121,31 +116,3 @@ export class ConfigurationSummaryView extends Schema.TaggedClass<
   /** Instance settings with defaults applied and secrets omitted. */
   settings: SettingsView,
 }) {}
-
-/** Returns the summary of `view`. */
-export const configurationSummary = (view: ConfigurationView): ConfigurationSummaryView =>
-  ConfigurationSummaryView.make({
-    projects: view.projects.map(({ id, name, repositories }) => ({ id, name, repositories })),
-    repositories: view.repositories.map(({ name, tags }) => ({ name, tags })),
-    loops: view.loops.map(({ name, stream, cron, agent, approval, paused }) =>
-      LoopSummaryView.make({ name, stream, cron, agent, approval, paused }),
-    ),
-    quarantinedLoops: view.quarantinedLoops.map(({ name, file, error }) =>
-      FileFailureView.make({ name, file, message: error.message }),
-    ),
-    agents: view.agents.map(({ name, harness, model, effort }) =>
-      AgentSummaryView.make({ name, harness, model, effort }),
-    ),
-    invalidAgents: view.invalidAgents.map(({ name, file, error }) =>
-      FileFailureView.make({ name, file, message: error.message }),
-    ),
-    workers: view.workers.map(({ name, kind, maxConcurrentAttempts, paused, slots }) =>
-      WorkerSummaryView.make({ name, kind, maxConcurrentAttempts, paused, slots }),
-    ),
-    removedWorkers: view.removedWorkers,
-    labels: view.projects.flatMap(({ id, labels }) =>
-      labels.map(({ name }) => labelIdentifier(id, name)),
-    ),
-    bindings: view.bindings.length,
-    settings: view.settings,
-  });

@@ -17,7 +17,7 @@ import * as RunState from "@usine/core/run/state";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Schema, Struct } from "effect";
 import { AttemptSummaryView, AttemptView } from "./attempt.ts";
-import { MachineView, MachineQuotaWait } from "./machines.ts";
+import { MachineView, MachineQuotaWait } from "./machines/view.ts";
 import { TranscriptEventView, TranscriptPageCursor } from "./transcript.ts";
 import { RunUsageView } from "./usage/view.ts";
 
@@ -53,28 +53,6 @@ export class SessionIntervention extends Schema.Class<
   target: SessionTarget.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: "Parent" }))),
   /** The message or session control requested by the operator. */
   action: OperatorAction,
-}) {}
-
-/** The requested Agent isn't in the loaded roster. */
-export class RosterAgentNotFoundError extends Schema.TaggedError<
-  RosterAgentNotFoundError,
-  Brand.Brand<"@usine/orchestrator/operator/run/RosterAgentNotFoundError">
->("@usine/orchestrator/RosterAgentNotFoundError")("RosterAgentNotFoundError", {
-  /** The referenced agent name. */
-  agent: AgentName,
-  /** The diagnostic text to show to the operator. */
-  message: Schema.String,
-}) {}
-
-/** The Run's Loop isn't in the loaded instance, so a new Run of it can't be opened. */
-export class LoopNotFoundError extends Schema.TaggedError<
-  LoopNotFoundError,
-  Brand.Brand<"@usine/orchestrator/operator/run/LoopNotFoundError">
->("@usine/orchestrator/LoopNotFoundError")("LoopNotFoundError", {
-  /** The project-qualified loop name. */
-  loop: LoopName,
-  /** The diagnostic text to show to the operator. */
-  message: Schema.String,
 }) {}
 
 /** A Run's approval: when it was given and, if recorded, who gave it and through which channel. */

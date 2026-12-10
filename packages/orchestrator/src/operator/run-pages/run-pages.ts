@@ -41,7 +41,7 @@ import {
 import { settledItemState } from "../../board/items.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { repositoryScope } from "../access.ts";
-import { machineView, quotaWaits } from "../machines.ts";
+import { machineView, quotaWaits } from "../machines/projection.ts";
 import { fillText } from "../page.ts";
 import {
   declaredWorkers,
@@ -54,14 +54,10 @@ import {
   transcriptEvent,
 } from "../projection.ts";
 import { PersonalTokenView, RunDetailView, UnconfirmedStopView } from "../run.ts";
-import {
-  ColdTranscriptRequest,
-  TranscriptAttemptNotFoundError,
-  TranscriptPayload,
-  type TranscriptRequest,
-} from "../transcript.ts";
+import { ColdTranscriptRequest, TranscriptPayload, type TranscriptRequest } from "../transcript.ts";
+import { TranscriptAttemptNotFoundError } from "../errors.ts";
 import { RunUsageReader } from "../usage/usage.ts";
-import { runUsageSource } from "../usage/view.ts";
+import { runUsageSource } from "../usage/projection.ts";
 import {
   AttemptReportView,
   RunBriefView,
@@ -69,13 +65,10 @@ import {
   RunTextPageView,
   RunTranscriptCursor,
   RunTranscriptPageView,
-  StepOutputNotFoundError,
   type TranscriptTextView,
-  runTextPage,
-  textExcerpt,
-  transcriptEntries,
-  transcriptPageBytes,
 } from "./view.ts";
+import { runTextPage, textExcerpt, transcriptEntries, transcriptPageBytes } from "./projection.ts";
+import { StepOutputNotFoundError } from "../errors.ts";
 
 /** Whether `writer` acts as a user's login rather than a bot's. */
 const isPersonalLogin = (writer: GitHubWriter) => Schema.is(OperatorLogin)(writer.account.login);

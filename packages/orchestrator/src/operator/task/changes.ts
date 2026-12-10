@@ -1,38 +1,8 @@
-import { AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { ItemNumber } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
 import { CommitSha } from "@usine/core/repository";
-import { RunId } from "@usine/core/run";
 import type { RunSnapshot } from "@usine/engine/run-reader";
-import { type Brand, Option, Schema } from "effect";
-
-/** The latest polled PR head, CI aggregate, and review decision. */
-export class TaskPullRequestState extends Schema.Class<
-  TaskPullRequestState,
-  Brand.Brand<"@usine/orchestrator/operator/TaskPullRequestState">
->("TaskPullRequestState")({
-  base: CommitSha,
-  head: CommitSha,
-  checks: Schema.NullOr(Schema.String),
-  review: Schema.NullOr(Schema.String),
-}) {}
-
-/**
- * An attempt's recorded commits associated with one pull request. `base` equals `head` when the
- * attempt pushed no new commits.
- */
-export class TaskAttemptChangesView extends Schema.Class<
-  TaskAttemptChangesView,
-  Brand.Brand<"@usine/orchestrator/operator/TaskAttemptChangesView">
->("TaskAttemptChangesView")({
-  runId: RunId,
-  attemptId: AttemptId,
-  number: AttemptNumber,
-  loop: LoopName,
-  pullRequest: ItemNumber,
-  base: CommitSha,
-  head: CommitSha,
-}) {}
+import { Option, Schema } from "effect";
+import { TaskPullRequestState, TaskAttemptChangesView } from "./view.ts";
 
 export const harvestedAttemptChanges = (
   snapshot: RunSnapshot,
@@ -65,6 +35,7 @@ const ProjectedPullRequest = Schema.Struct({
   reviewDecision: Schema.NullOr(Schema.String),
   statusCheckRollup: Schema.NullOr(Schema.Struct({ state: Schema.String })),
 });
+
 const decodeProjectedPullRequest = Schema.decodeUnknownOption(ProjectedPullRequest);
 
 export const taskPullRequestState = (payload: Schema.Json): Option.Option<TaskPullRequestState> =>

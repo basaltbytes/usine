@@ -17,7 +17,7 @@ import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/superv
 import { LabelPreflightFinding } from "../../label-preflight.ts";
 import { PollingTriggers } from "../../polling-triggers.ts";
 import { WorkerStatus } from "../../worker-status.ts";
-import { machineView, provisioningPauseView, provisionerView } from "../machines.ts";
+import { machineView, provisioningPauseView, provisionerView } from "../machines/projection.ts";
 import {
   AgentFileView,
   ConfigurationView,
@@ -39,8 +39,8 @@ import {
   StateLaneSourceView,
   WorkerConfigurationView,
   WorkerSlotsView,
-  checkView,
 } from "./view.ts";
+import { checkView } from "./projection.ts";
 
 const fileStem = (file: InstancePath): string => {
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.md$/u, "");

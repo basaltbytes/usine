@@ -2,7 +2,7 @@ import { ItemNumber } from "@usine/core/item";
 import { ProjectId } from "@usine/core/project";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api";
-import { BoardLaneId, BoardTaskView } from "./board.ts";
+import { BoardLaneId, BoardTaskView } from "./board/view.ts";
 import { ConfigurationView } from "./configuration/view.ts";
 import { RunSummaryView } from "./run.ts";
 

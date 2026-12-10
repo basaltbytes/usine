@@ -1,4 +1,3 @@
-import { TaskAttemptChangesView, TaskPullRequestState } from "../task-changes.ts";
 import { LoopName } from "@usine/core/loop";
 import { LaneName } from "@usine/config/board";
 import { GitHubLabelName } from "@usine/core/label";
@@ -8,16 +7,39 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
 import { RunId } from "@usine/core/run";
 import { CommentKind } from "@usine/core/step/result";
-import type { EnginePersistenceError, RunStoreError } from "@usine/engine/engine";
 import { type Brand, Effect, Schema } from "effect";
-import {
-  BoardItemLink,
-  BoardItemNotFoundError,
-  BoardLaneId,
-  BoardProjectNotFoundError,
-} from "../board.ts";
+import { BoardItemLink, BoardLaneId } from "../board/view.ts";
 import { RunSummaryView } from "../run.ts";
-import { TaskMergeView } from "../merge/merge.ts";
+import { TaskMergeView } from "../merge/view.ts";
+import { AttemptNumber } from "@usine/core/attempt";
+
+/** The latest polled PR head, CI aggregate, and review decision. */
+export class TaskPullRequestState extends Schema.Class<
+  TaskPullRequestState,
+  Brand.Brand<"@usine/orchestrator/operator/task/view/TaskPullRequestState">
+>("TaskPullRequestState")({
+  base: CommitSha,
+  head: CommitSha,
+  checks: Schema.NullOr(Schema.String),
+  review: Schema.NullOr(Schema.String),
+}) {}
+
+/**
+ * An attempt's recorded commits associated with one pull request. `base` equals `head` when the
+ * attempt pushed no new commits.
+ */
+export class TaskAttemptChangesView extends Schema.Class<
+  TaskAttemptChangesView,
+  Brand.Brand<"@usine/orchestrator/operator/task/view/TaskAttemptChangesView">
+>("TaskAttemptChangesView")({
+  runId: RunId,
+  attemptId: AttemptId,
+  number: AttemptNumber,
+  loop: LoopName,
+  pullRequest: ItemNumber,
+  base: CommitSha,
+  head: CommitSha,
+}) {}
 
 /**
  * One issue or pull request of a Task, with its GitHub state as the Board card shows it.
@@ -31,7 +53,7 @@ import { TaskMergeView } from "../merge/merge.ts";
  */
 export class TaskItemView extends Schema.Class<
   TaskItemView,
-  Brand.Brand<"@usine/orchestrator/operator/task/TaskItemView">
+  Brand.Brand<"@usine/orchestrator/operator/task/view/TaskItemView">
 >("@usine/orchestrator/TaskItemView")({
   ...BoardItemLink.fields,
   /** The last polled GitHub labels for this item. */
@@ -51,7 +73,7 @@ export class TaskItemView extends Schema.Class<
  */
 export class TaskLaneView extends Schema.Class<
   TaskLaneView,
-  Brand.Brand<"@usine/orchestrator/operator/task/TaskLaneView">
+  Brand.Brand<"@usine/orchestrator/operator/task/view/TaskLaneView">
 >("@usine/orchestrator/TaskLaneView")({
   /** The lane ID used by board move requests. */
   id: BoardLaneId,
@@ -65,7 +87,7 @@ export class TaskLaneView extends Schema.Class<
  */
 export class TaskCommentView extends Schema.Class<
   TaskCommentView,
-  Brand.Brand<"@usine/orchestrator/operator/task/TaskCommentView">
+  Brand.Brand<"@usine/orchestrator/operator/task/view/TaskCommentView">
 >("@usine/orchestrator/TaskCommentView")({
   /** The run associated with this entry. */
   runId: RunId,
@@ -89,7 +111,7 @@ export class TaskCommentView extends Schema.Class<
  */
 export class TaskRunLaneView extends Schema.Class<
   TaskRunLaneView,
-  Brand.Brand<"@usine/orchestrator/operator/task/TaskRunLaneView">
+  Brand.Brand<"@usine/orchestrator/operator/task/view/TaskRunLaneView">
 >("@usine/orchestrator/TaskRunLaneView")({
   /** The run associated with this entry. */
   runId: RunId,
@@ -107,7 +129,7 @@ export class TaskRunLaneView extends Schema.Class<
  */
 export class TaskOutputView extends Schema.Class<
   TaskOutputView,
-  Brand.Brand<"@usine/orchestrator/operator/task/TaskOutputView">
+  Brand.Brand<"@usine/orchestrator/operator/task/view/TaskOutputView">
 >("@usine/orchestrator/TaskOutputView")({
   /** The Run whose Attempt wrote the output. */
   runId: RunId,
@@ -149,7 +171,7 @@ export class TaskOutputView extends Schema.Class<
  */
 export class TaskView extends Schema.Class<
   TaskView,
-  Brand.Brand<"@usine/orchestrator/operator/task/TaskView">
+  Brand.Brand<"@usine/orchestrator/operator/task/view/TaskView">
 >("@usine/orchestrator/TaskView")({
   /** The managed repo, in `owner/name` form. */
   repository: RepositoryName,
@@ -221,13 +243,3 @@ export class TaskView extends Schema.Class<
  * outputs.
  */
 export type TaskReadDepth = "summary" | "results";
-
-/**
- * A task lookup failure caused by storage, an unknown repository, or an item outside the projected
- * board.
- */
-export type TaskReadError =
-  | RunStoreError
-  | EnginePersistenceError
-  | BoardProjectNotFoundError
-  | BoardItemNotFoundError;

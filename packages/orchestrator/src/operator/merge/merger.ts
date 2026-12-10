@@ -18,18 +18,13 @@ import {
 import { ChangedPullRequest } from "@usine/github/polling";
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { PollingTriggers } from "../../polling-triggers.ts";
-import { BoardItemNotFoundError } from "../board.ts";
+import { BoardItemNotFoundError } from "../errors.ts";
 import { TaskReader } from "../task/task.ts";
-import type { TaskReadError } from "../task/view.ts";
+import type { TaskReadError } from "../errors.ts";
 import { repositoryScope } from "../access.ts";
-import {
-  mergeDecision,
-  mergeMethod,
-  MergeRefusedError,
-  type PullRequestMerge,
-  PullRequestMergeCheckView,
-  PullRequestMergedView,
-} from "./merge.ts";
+import { type PullRequestMerge, PullRequestMergeCheckView, PullRequestMergedView } from "./view.ts";
+import { mergeDecision, mergeMethod } from "./decision.ts";
+import { MergeRefusedError } from "../errors.ts";
 
 /** A failure to read a pull request's merge state on GitHub or its Task. */
 export type MergeCheckError = AccessDenied | TaskReadError | GitHubError;

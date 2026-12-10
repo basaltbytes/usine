@@ -1,8 +1,3 @@
-import type { UpgradeDrain } from "@usine/engine/engine";
-import type { AttentionAcknowledgements } from "@usine/engine/attention";
-import { partitionNeeds } from "./attention.ts";
-import { UpgradeDrainNeed } from "./need.ts";
-import { ReadyOverview } from "./overview/view.ts";
 import {
   ReleaseVersion,
   UpgradeChannel,
@@ -10,12 +5,12 @@ import {
   UpgradeRecord,
   UpgradeTiming,
 } from "@usine/core/upgrade";
-import { type Brand, DateTime, Effect, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 
 /** An operator request to install a release immediately or after attempts finish. */
 export class UpgradeRequest extends Schema.Class<
   UpgradeRequest,
-  Brand.Brand<"@usine/orchestrator/operator/upgrade/UpgradeRequest">
+  Brand.Brand<"@usine/orchestrator/operator/upgrade/view/UpgradeRequest">
 >("@usine/orchestrator/UpgradeRequest")({
   /** Whether to install immediately or wait until attempts finish. */
   timing: UpgradeTiming,
@@ -26,7 +21,7 @@ export class UpgradeRequest extends Schema.Class<
 /** The running release and the availability, progress, and last result of an upgrade. */
 export class UpgradeView extends Schema.Class<
   UpgradeView,
-  Brand.Brand<"@usine/orchestrator/operator/upgrade/UpgradeView">
+  Brand.Brand<"@usine/orchestrator/operator/upgrade/view/UpgradeView">
 >("@usine/orchestrator/UpgradeView")({
   /** The version string of the running server. */
   running: Schema.String,
@@ -50,31 +45,3 @@ export class UpgradeView extends Schema.Class<
   /** The last recorded upgrade result, or null before any result. */
   outcome: Schema.NullOr(UpgradeRecord),
 }) {}
-
-export const upgradeAttentionFor = (
-  read: Effect.Effect<UpgradeDrain | null>,
-  acknowledgements: Pick<AttentionAcknowledgements["Service"], "list">,
-) =>
-  Effect.fn("Operator.upgradeAttention")(function* (overview: ReadyOverview) {
-    const drain = yield* read;
-    if (drain === null || drain.runIds.length === 0) return overview;
-    const now = yield* DateTime.now;
-    if (DateTime.toEpochMillis(now) - DateTime.toEpochMillis(drain.wait.since) < 10 * 60_000)
-      return overview;
-    yield* Effect.annotateCurrentSpan({
-      target: drain.wait.target,
-      deferredRuns: drain.runIds.length,
-    });
-    const need = UpgradeDrainNeed.make({
-      id: "upgrade-drain",
-      wait: drain.wait,
-      deferredRuns: drain.runIds.length,
-    });
-    const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds([need], storedAcknowledgements);
-    return ReadyOverview.make({
-      ...overview,
-      needsYou: [...overview.needsYou, ...needsYou],
-      dismissedNeeds: [...overview.dismissedNeeds, ...dismissedNeeds],
-    });
-  });

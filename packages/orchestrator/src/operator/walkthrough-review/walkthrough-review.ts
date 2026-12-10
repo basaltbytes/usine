@@ -13,7 +13,7 @@ import {
 } from "../../walkthrough-review/store.ts";
 import type { WalkthroughReviewState } from "../../walkthrough-review/model.ts";
 import { RunPages } from "../run-pages/run-pages.ts";
-import type { StepOutputNotFoundError } from "../run-pages/view.ts";
+import type { StepOutputNotFoundError } from "../errors.ts";
 
 /** The review marks name another commit than the one the walkthrough was pinned to. */
 export class WalkthroughStampMismatchError extends Schema.TaggedError<

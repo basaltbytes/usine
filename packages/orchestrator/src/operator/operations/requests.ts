@@ -9,7 +9,7 @@ import { WorkerName } from "@usine/core/worker";
 import { ConfigurationRevisionNumber } from "@usine/config/configuration";
 import { AttentionKey } from "@usine/engine/attention";
 import { Effect, Schema } from "effect";
-import { BoardLaneId, BoardMove } from "../board.ts";
+import { BoardLaneId, BoardMove } from "../board/view.ts";
 import type { ConfigurationInputs } from "../configuration/declarations.ts";
 import { LoopDraft } from "../configuration/loops/model.ts";
 import {
@@ -19,8 +19,8 @@ import {
 } from "../configuration/model.ts";
 import { repositoryPart } from "../reads.ts";
 import { EditAndRetry, SessionIntervention } from "../run.ts";
-import { PullRequestMerge, PullRequestMergePayload } from "../merge/merge.ts";
-import { UpgradeRequest } from "../upgrade.ts";
+import { PullRequestMerge, PullRequestMergePayload } from "../merge/view.ts";
+import { UpgradeRequest } from "../upgrade/view.ts";
 import {
   isWriteOperation,
   type WriteInputs,

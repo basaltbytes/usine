@@ -47,8 +47,8 @@ export {
   operatorPermissions,
   permitsSomewhere,
 } from "./operations/permissions.ts";
-import { WorkerPreflightView } from "./preflight.ts";
-import { GitHubAccessView } from "./github-access.ts";
+import { WorkerPreflightView } from "./configuration/view.ts";
+import { GitHubAccessView } from "./github-access/view.ts";
 import { ProjectId } from "@usine/core/project";
 import { ProjectView } from "./overview/view.ts";
 import {
@@ -89,15 +89,16 @@ export {
   ConfigurationRevisionQuery,
   ConfigurationEntityRequest,
 } from "./configuration/model.ts";
-import { UpgradeRequest, UpgradeView } from "./upgrade.ts";
-export { UpgradeRequest, UpgradeView } from "./upgrade.ts";
-import { GitHubIdentityView } from "./github-identity.ts";
-export { GitHubIdentityView, gitHubIdentityView } from "./github-identity.ts";
+import { UpgradeRequest, UpgradeView } from "./upgrade/view.ts";
+export { UpgradeRequest, UpgradeView } from "./upgrade/view.ts";
+import { GitHubIdentityView } from "./github-identity/view.ts";
+export { GitHubIdentityView } from "./github-identity/view.ts";
+export { gitHubIdentityView } from "./github-identity/projection.ts";
 import {
   PullRequestMergeCheckView,
   PullRequestMergedView,
   PullRequestMergePayload,
-} from "./merge/merge.ts";
+} from "./merge/view.ts";
 import { AttentionKey } from "@usine/engine/attention";
 import { FileStage, InstancePath } from "@usine/config/file";
 import { AttemptId } from "@usine/core/attempt";
@@ -144,7 +145,7 @@ import {
 } from "./run-pages/view.ts";
 import { RunGitHubChangesView } from "./github-changes/view.ts";
 import { TaskView } from "./task/view.ts";
-import { ItemView } from "./item.ts";
+import { ItemView } from "./item/view.ts";
 import { ConfigurationView } from "./configuration/view.ts";
 import { ConfigurationSummaryView } from "./configuration/summary.ts";
 import { DeskView } from "./desk/view.ts";
@@ -177,23 +178,25 @@ export {
   ConversationsView,
   ConversationView,
   EVENTS_PAGE,
-  grantView,
   MarkReadPayload,
   MessagePayload,
   PermissionRequestView,
   PostedView,
   PREVIEW_LENGTH,
-  readMarkerView,
   ReadMarkerView,
-  requestView,
   StandingGrantsView,
   StandingGrantView,
   StartConversationPayload,
-  summaryView,
   SupervisorActionsView,
-  turnView,
   TurnView,
 } from "../conversation/view.ts";
+export {
+  grantView,
+  readMarkerView,
+  requestView,
+  summaryView,
+  turnView,
+} from "../conversation/projection.ts";
 
 const errorStatuses = {
   AccessDenied: 403,

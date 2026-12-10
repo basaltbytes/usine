@@ -174,7 +174,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { LabelPreflightFinding } from "../src/label-preflight.ts";
-import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
+import { BoardLaneId, BoardMove } from "../src/operator/board/view.ts";
 import {
   ColdTranscriptRequest,
   EarlierTranscriptRequest,

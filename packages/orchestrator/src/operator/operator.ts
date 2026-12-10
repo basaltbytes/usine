@@ -36,12 +36,14 @@ export {
 } from "./configuration/declarations.ts";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { approvalFor } from "../approval.ts";
-import { WorkerPreflightView, workerPreflightView } from "./preflight.ts";
-export { WorkerPreflightView } from "./preflight.ts";
+import { workerPreflightView } from "./configuration/projection.ts";
+import { WorkerPreflightView } from "./configuration/view.ts";
+export { WorkerPreflightView } from "./configuration/view.ts";
 import type { AccessInspectionError } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../github-access/github-access.ts";
-import { GitHubAccessView, gitHubAccessView } from "./github-access.ts";
-export { GitHubAccessView } from "./github-access.ts";
+import { gitHubAccessView } from "./github-access/projection.ts";
+import { GitHubAccessView } from "./github-access/view.ts";
+export { GitHubAccessView } from "./github-access/view.ts";
 import { WebhookHealth } from "../webhooks.ts";
 import { CiMonitor, type CiNotPassedError } from "../ci.ts";
 import type { ConfigurationStoreError } from "@usine/config/configuration";
@@ -93,7 +95,7 @@ import type {
   PullRequestMerge,
   PullRequestMergeCheckView,
   PullRequestMergedView,
-} from "./merge/merge.ts";
+} from "./merge/view.ts";
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
@@ -101,12 +103,14 @@ import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
 import { readBoardItems } from "../board/selection.ts";
 import { projectedItem } from "../board/items.ts";
-import { type ItemEntryCursor, itemPage, type ItemView } from "./item.ts";
+import type { ItemEntryCursor, ItemView } from "./item/view.ts";
+import { itemPage } from "./item/projection.ts";
 import { labelMutationForBoardMove, projectBoard } from "../board/projection.ts";
 import { LoopMatches } from "../loop-matches.ts";
 import { PollingTriggers } from "../polling-triggers.ts";
 import { cycleLimitOf } from "../trigger-submission.ts";
 import { CycleBudgetResetView } from "./need.ts";
+import type { BoardMove } from "./board/view.ts";
 import {
   type BoardItemNotFoundError,
   BoardItemNotFoundError as BoardItemNotFound,
@@ -114,35 +118,31 @@ import {
   BoardLaneNotFoundError as BoardLaneNotFound,
   type BoardLaneReadOnlyError,
   BoardLaneReadOnlyError as BoardLaneReadOnly,
-  type BoardMove,
   type BoardProjectNotFoundError,
   BoardProjectNotFoundError as BoardProjectNotFound,
-} from "./board.ts";
-import { TranscriptAttemptNotFoundError, type TranscriptRequest } from "./transcript.ts";
+} from "./errors.ts";
+import type { TranscriptRequest } from "./transcript.ts";
+import { TranscriptAttemptNotFoundError } from "./errors.ts";
 import {
   RunBriefView,
   type RunTextPart,
   RunTextPageView,
   RunTranscriptPageView,
-  type StepOutputNotFoundError,
 } from "./run-pages/view.ts";
+import type { StepOutputNotFoundError } from "./errors.ts";
 import type { CompressedStepOutput, StepOutputPrunedError } from "@usine/engine/step-outputs";
 import type { StepOutputName } from "@usine/core/step/output";
 import { type FactoryOverview, NeedsSetupOverview, ReadyOverview } from "./overview/view.ts";
 import { BackendUnavailableError } from "./setup.ts";
-import {
-  RunDetailView,
-  EditAndRetry,
-  LoopNotFoundError,
-  SessionIntervention,
-  RosterAgentNotFoundError,
-} from "./run.ts";
+import { RunDetailView, EditAndRetry, SessionIntervention } from "./run.ts";
+import { LoopNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
 import { readRunningEvents, runSummaryView, declaredWorkers } from "./projection.ts";
 import { RunUsageReader } from "./usage/usage.ts";
 import { RunGitHubChanges, type RunGitHubChangesError } from "./github-changes/github-changes.ts";
 import type { RunGitHubChangesView } from "./github-changes/view.ts";
 import { TaskReader } from "./task/task.ts";
-import { type TaskReadDepth, type TaskReadError, TaskView } from "./task/view.ts";
+import { type TaskReadDepth, TaskView } from "./task/view.ts";
+import type { TaskReadError } from "./errors.ts";
 import { OperatorDesk } from "./desk/desk.ts";
 import type { DeskView } from "./desk/view.ts";
 import { OperatorStatistics } from "./statistics/statistics.ts";
@@ -1416,13 +1416,13 @@ export class Operator extends Context.Service<
 
 export { CiNotPassedError } from "../ci.ts";
 export {
-  MergeRefusedError,
   PullRequestMerge,
   PullRequestMergeCheckView,
   PullRequestMergedView,
   PullRequestMergePayload,
   TaskMergeView,
-} from "./merge/merge.ts";
+} from "./merge/view.ts";
+export { MergeRefusedError } from "./errors.ts";
 export {
   ProjectStatus,
   ProjectView,
@@ -1452,10 +1452,9 @@ export {
   PersonalTokenView,
   UnconfirmedStopView,
   EditAndRetry,
-  LoopNotFoundError,
   SessionIntervention,
-  RosterAgentNotFoundError,
 } from "./run.ts";
+export { LoopNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
 export {
   UsageCostView,
   SessionUsageView,
@@ -1499,10 +1498,8 @@ export {
   BoatProvisionerView,
   BoxdProvisionerView,
   ProvisionerView,
-} from "./machines.ts";
+} from "./machines/view.ts";
 export {
-  boardRunSummary,
-  boardTaskRuns,
   BoardLaneId,
   BoardLaneOrigin,
   BoardItemLink,
@@ -1515,12 +1512,15 @@ export {
   BoardView,
   LabelView,
   BoardMove,
+} from "./board/view.ts";
+export { boardRunSummary, boardTaskRuns } from "./board/projection.ts";
+export {
   BoardProjectNotFoundError,
   BoardItemNotFoundError,
   BoardLaneNotFoundError,
   BoardLaneReadOnlyError,
-} from "./board.ts";
-export { ItemEntryCursor, ItemEntryKind, ItemEntryView, ItemView } from "./item.ts";
+} from "./errors.ts";
+export { ItemEntryCursor, ItemEntryKind, ItemEntryView, ItemView } from "./item/view.ts";
 export {
   AttemptReportView,
   RunBriefView,
@@ -1528,10 +1528,10 @@ export {
   RunTextPart,
   RunTranscriptCursor,
   RunTranscriptPageView,
-  StepOutputNotFoundError,
   TextExcerptView,
   TranscriptTextView,
 } from "./run-pages/view.ts";
+export { StepOutputNotFoundError } from "./errors.ts";
 export { jsonBytes, PAGE_BYTES, type Page, pageOf, textPrefix } from "./page.ts";
 export {
   TaskItemView,
@@ -1541,8 +1541,8 @@ export {
   TaskOutputView,
   TaskView,
   type TaskReadDepth,
-  type TaskReadError,
 } from "./task/view.ts";
+export type { TaskReadError } from "./errors.ts";
 export {
   GitHubAccessNeed,
   GitHubAccessCheckFailedNeed,
@@ -1604,11 +1604,11 @@ export { OperatorConfiguration } from "./configuration/configuration.ts";
 export {
   AgentSummaryView,
   ConfigurationSummaryView,
-  configurationSummary,
   FileFailureView,
   LoopSummaryView,
   WorkerSummaryView,
 } from "./configuration/summary.ts";
+export { configurationSummary } from "./configuration/projection.ts";
 export {
   WorkerSilentView,
   ProviderRetryingView,
@@ -1671,8 +1671,8 @@ export {
   TailTranscriptRequest,
   EarlierTranscriptRequest,
   TranscriptRequest,
-  TranscriptAttemptNotFoundError,
 } from "./transcript.ts";
+export { TranscriptAttemptNotFoundError } from "./errors.ts";
 
 export { attentionKey, attentionAudiences, projectAttention } from "./attention.ts";
 
@@ -1692,4 +1692,4 @@ export {
 
 export { TaskIdentityView } from "./overview/view.ts";
 
-export { TaskPullRequestState, TaskAttemptChangesView } from "./task-changes.ts";
+export { TaskPullRequestState, TaskAttemptChangesView } from "./task/view.ts";

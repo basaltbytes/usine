@@ -40,10 +40,9 @@ import { Project } from "@usine/config/project";
 import { Cron, TimeZone, Stream } from "@usine/config/trigger";
 import { WorkerCapability } from "@usine/executor";
 import { Source } from "@usine/expression/expression-engine";
-import { type Brand, DateTime, Effect, Match, Option, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "../../label-preflight.ts";
-import { type PreflightCheck } from "../../worker-status.ts";
-import { MachineView, ProvisionerView, ProvisioningPauseView } from "../machines.ts";
+import { MachineView, ProvisionerView, ProvisioningPauseView } from "../machines/view.ts";
 
 /** A Loop's selector as written: the repositories and registry tags. */
 export class LoopSelectorView extends Schema.Class<
@@ -554,18 +553,15 @@ export class ConfigurationView extends Schema.Class<
   settings: SettingsView,
 }) {}
 
-/** Returns the operator API view of a preflight check. */
-export const checkView = (check: PreflightCheck): PreflightCheckView =>
-  Match.valueTags(check, {
-    Passed: ({ checkedAt }) => PassedCheckView.make({ checkedAt: DateTime.formatIso(checkedAt) }),
-    Degraded: ({ checkedAt, message }) =>
-      DegradedCheckView.make({ checkedAt: DateTime.formatIso(checkedAt), message }),
-    Deferred: ({ checkedAt, message }) =>
-      DeferredCheckView.make({ checkedAt: DateTime.formatIso(checkedAt), message }),
-    Failed: ({ checkedAt, capability, message }) =>
-      FailedCheckView.make({
-        checkedAt: DateTime.formatIso(checkedAt),
-        capability: Option.getOrNull(capability),
-        message,
-      }),
-  });
+/** The stored checks returned by an on-demand worker preflight. */
+export class WorkerPreflightView extends Schema.Class<
+  WorkerPreflightView,
+  Brand.Brand<"@usine/orchestrator/operator/configuration/view/WorkerPreflightView">
+>("@usine/orchestrator/WorkerPreflightView")({
+  worker: WorkerName,
+  prerequisites: Schema.NullOr(PreflightCheckView),
+  harnesses: Schema.Array(HarnessPreflightView),
+  containerLimits: Schema.NullOr(ContainerLimits),
+  /** What the preflight found missing that Attempts run without, as in the Worker's view. */
+  findings: Schema.Array(Schema.String),
+}) {}

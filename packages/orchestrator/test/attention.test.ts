@@ -26,7 +26,7 @@ import {
   partitionNeeds,
   poolLimitNeeds,
 } from "../src/operator/attention.ts";
-import { accessNeeds } from "../src/operator/github-access.ts";
+import { accessNeeds } from "../src/operator/github-access/projection.ts";
 import { InstanceScope } from "@usine/core/access";
 import { GitHubAccount } from "@usine/github/account";
 import {

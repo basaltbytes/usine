@@ -1,5 +1,5 @@
 import type { UsineConfig } from "@usine/config/factory";
-import { BoardView, ReadOnlyBoardLaneView, WritableBoardLaneView } from "./board.ts";
+import { BoardView, ReadOnlyBoardLaneView, WritableBoardLaneView } from "./board/view.ts";
 import { ProjectView } from "./overview/view.ts";
 
 export const groupProjectViews = (

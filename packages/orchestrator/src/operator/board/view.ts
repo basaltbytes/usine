@@ -2,25 +2,27 @@ import { ItemKey, ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubLabelName } from "@usine/core/label";
-import { isSettledItemState, LaneItemState, LaneName, LaneSource } from "@usine/config/board";
+import { LaneItemState, LaneName, LaneSource } from "@usine/config/board";
 import { type Brand, Effect, Schema } from "effect";
-import { RunStateTag, RunSummaryView } from "./run.ts";
-import { TaskUsageView } from "./usage/view.ts";
+import { RunStateTag, RunSummaryView } from "../run.ts";
+import { TaskUsageView } from "../usage/view.ts";
 
 /** The ID of a lane on a Project's Board. */
 export const BoardLaneId = Schema.NonEmptyString.pipe(Schema.brand("BoardLaneId"));
+
 /** The ID of a lane on a project's board. */
 export type BoardLaneId = typeof BoardLaneId.Type;
 
 /** The source of a lane: authored settings, a proposal, or default grouping. */
 export const BoardLaneOrigin = Schema.Literals(["authored", "proposed", "fallback"]);
+
 /** The source of a lane: authored settings, a proposal, or default grouping. */
 export type BoardLaneOrigin = typeof BoardLaneOrigin.Type;
 
 /** An Item of a Task, with its own title, GitHub URL, and GitHub state. */
 export class BoardItemLink extends Schema.Class<
   BoardItemLink,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardItemLink">
+  Brand.Brand<"@usine/orchestrator/operator/board/view/BoardItemLink">
 >("@usine/orchestrator/BoardItemLink")({
   /** The stored item identity, including its stream and repository. */
   itemKey: ItemKey,
@@ -43,7 +45,7 @@ export class BoardItemLink extends Schema.Class<
 /** An open or merged pull request of a Task. Closed, unmerged pull requests are excluded. */
 export class BoardPullRequestView extends Schema.Class<
   BoardPullRequestView,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardPullRequestView">
+  Brand.Brand<"@usine/orchestrator/operator/board/view/BoardPullRequestView">
 >("@usine/orchestrator/BoardPullRequestView")({
   /** The pull request number within its repository. */
   number: ItemNumber,
@@ -67,7 +69,7 @@ export class BoardPullRequestView extends Schema.Class<
  */
 export class BoardTaskView extends Schema.Class<
   BoardTaskView,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardTaskView">
+  Brand.Brand<"@usine/orchestrator/operator/board/view/BoardTaskView">
 >("@usine/orchestrator/BoardTaskView")({
   ...BoardItemLink.fields,
   /** The managed repo, in `owner/name` form. */
@@ -107,54 +109,6 @@ export class BoardTaskView extends Schema.Class<
   usage: TaskUsageView,
 }) {}
 
-/** Returns the retained card summaries in run-opening order. Full history is on task detail. */
-export const boardTaskRuns = (
-  task: Pick<BoardTaskView, "run" | "runContext">,
-): ReadonlyArray<RunSummaryView> =>
-  [...task.runContext, ...(task.run === null ? [] : [task.run])].sort(
-    (a, b) => a.openedAt.localeCompare(b.openedAt) || a.id.localeCompare(b.id),
-  );
-
-/** Summarizes task history while retaining runs that affect current actions and status. */
-export const boardRunSummary = (
-  runs: ReadonlyArray<RunSummaryView>,
-  preferred: RunSummaryView | null,
-  items: ReadonlyArray<BoardItemLink>,
-  attentionRuns: ReadonlySet<RunSummaryView["id"]> = new Set(),
-) => {
-  const settled = new Set(
-    items.filter(({ state }) => isSettledItemState(state)).map(({ itemKey }) => itemKey),
-  );
-  const latest = runs.at(-1);
-  const retained = new Map(
-    runs
-      .filter(
-        (run) =>
-          attentionRuns.has(run.id) ||
-          run.id === latest?.id ||
-          run.canCancel ||
-          (run.canResolveFailure && !settled.has(run.itemKey)),
-      )
-      .map((run) => [run.id, run]),
-  );
-  if (preferred !== null) retained.set(preferred.id, preferred);
-  const newestFirst = [...runs].reverse();
-  const contextualRuns = [...retained.values()];
-  for (const run of contextualRuns) {
-    const source = newestFirst.find(({ handoff }) => handoff?.fixRunId === run.id);
-    if (source !== undefined) retained.set(source.id, source);
-  }
-  const states = new Map<LoopName, RunStateTag>();
-  for (const { loop, state } of runs) states.set(loop, state);
-  return {
-    run: runs.find(({ id }) => id === preferred?.id) ?? preferred,
-    runCount: runs.length,
-    attemptCount: runs.reduce((count, run) => count + run.attempts.length, 0),
-    runContext: [...retained.values()].filter(({ id }) => id !== preferred?.id),
-    loopStates: [...states].map(([loop, state]) => ({ loop, state })),
-  };
-};
-
 const BoardLaneViewFields = {
   id: BoardLaneId,
   name: LaneName,
@@ -175,7 +129,7 @@ const BoardLaneViewFields = {
  */
 export class WritableBoardLaneView extends Schema.TaggedClass<
   WritableBoardLaneView,
-  Brand.Brand<"@usine/orchestrator/operator/board/WritableBoardLaneView">
+  Brand.Brand<"@usine/orchestrator/operator/board/view/WritableBoardLaneView">
 >("@usine/orchestrator/WritableBoardLaneView")("WritableBoardLane", {
   ...BoardLaneViewFields,
   /** Always `authored`; only configured label lanes accept moves. */
@@ -196,18 +150,19 @@ export class WritableBoardLaneView extends Schema.TaggedClass<
  */
 export class ReadOnlyBoardLaneView extends Schema.TaggedClass<
   ReadOnlyBoardLaneView,
-  Brand.Brand<"@usine/orchestrator/operator/board/ReadOnlyBoardLaneView">
+  Brand.Brand<"@usine/orchestrator/operator/board/view/ReadOnlyBoardLaneView">
 >("@usine/orchestrator/ReadOnlyBoardLaneView")("ReadOnlyBoardLane", BoardLaneViewFields) {}
 
 /** A Board lane; only `WritableBoardLaneView` accepts operator moves. */
 export const BoardLaneView = Schema.Union([WritableBoardLaneView, ReadOnlyBoardLaneView]);
+
 /** A board lane; only `WritableBoardLaneView` accepts operator moves. */
 export type BoardLaneView = typeof BoardLaneView.Type;
 
 /** An Item that couldn't be projected as a Board card. Other Items are unaffected. */
 export class BoardProjectionError extends Schema.TaggedError<
   BoardProjectionError,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardProjectionError">
+  Brand.Brand<"@usine/orchestrator/operator/board/view/BoardProjectionError">
 >("@usine/orchestrator/BoardProjectionError")("BoardProjectionError", {
   /** The managed repo, in `owner/name` form. */
   repository: RepositoryName,
@@ -220,7 +175,7 @@ export class BoardProjectionError extends Schema.TaggedError<
 /** The Project's lanes and the Item failures from building their cards. */
 export class BoardView extends Schema.Class<
   BoardView,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardView">
+  Brand.Brand<"@usine/orchestrator/operator/board/view/BoardView">
 >("@usine/orchestrator/BoardView")({
   /** The configured or proposed lanes, including the unmapped lane when needed. */
   lanes: Schema.Array(BoardLaneView),
@@ -233,7 +188,7 @@ export class BoardView extends Schema.Class<
 /** A repository label. `color` is null for catalogs stored before colors were kept. */
 export class LabelView extends Schema.Class<
   LabelView,
-  Brand.Brand<"@usine/orchestrator/operator/board/LabelView">
+  Brand.Brand<"@usine/orchestrator/operator/board/view/LabelView">
 >("@usine/orchestrator/LabelView")({
   /** The GitHub label name. */
   name: GitHubLabelName,
@@ -246,7 +201,7 @@ export class LabelView extends Schema.Class<
 /** An operator request to move one Project Item into a lane. */
 export class BoardMove extends Schema.Class<
   BoardMove,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardMove">
+  Brand.Brand<"@usine/orchestrator/operator/board/view/BoardMove">
 >("@usine/orchestrator/BoardMove")({
   /** The managed repo, in `owner/name` form. */
   repository: RepositoryName,
@@ -255,61 +210,3 @@ export class BoardMove extends Schema.Class<
   /** The destination lane ID; it must identify a writable authored lane. */
   toLane: BoardLaneId,
 }) {}
-
-/** The requested Project isn't in the operator overview. */
-export class BoardProjectNotFoundError extends Schema.TaggedError<
-  BoardProjectNotFoundError,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardProjectNotFoundError">
->("@usine/orchestrator/BoardProjectNotFoundError")("BoardProjectNotFoundError", {
-  /** The managed repo, in `owner/name` form. */
-  repository: RepositoryName,
-}) {
-  override get message() {
-    return `Project "${this.repository}" was not found.`;
-  }
-}
-
-/** The requested Item isn't on the Project's Board. */
-export class BoardItemNotFoundError extends Schema.TaggedError<
-  BoardItemNotFoundError,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardItemNotFoundError">
->("@usine/orchestrator/BoardItemNotFoundError")("BoardItemNotFoundError", {
-  /** The managed repo, in `owner/name` form. */
-  repository: RepositoryName,
-  /** The requested GitHub item number absent from the board. */
-  item: ItemNumber,
-}) {
-  override get message() {
-    return `Item ${this.repository}#${this.item} was not found on the board.`;
-  }
-}
-
-/** The requested destination lane isn't on the Project's Board. */
-export class BoardLaneNotFoundError extends Schema.TaggedError<
-  BoardLaneNotFoundError,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardLaneNotFoundError">
->("@usine/orchestrator/BoardLaneNotFoundError")("BoardLaneNotFoundError", {
-  /** The managed repo, in `owner/name` form. */
-  repository: RepositoryName,
-  /** The requested destination lane ID. */
-  lane: BoardLaneId,
-}) {
-  override get message() {
-    return `Lane "${this.lane}" was not found on the board.`;
-  }
-}
-
-/** The requested destination lane doesn't accept label-based moves. */
-export class BoardLaneReadOnlyError extends Schema.TaggedError<
-  BoardLaneReadOnlyError,
-  Brand.Brand<"@usine/orchestrator/operator/board/BoardLaneReadOnlyError">
->("@usine/orchestrator/BoardLaneReadOnlyError")("BoardLaneReadOnlyError", {
-  /** The managed repo, in `owner/name` form. */
-  repository: RepositoryName,
-  /** The requested destination lane ID. */
-  lane: BoardLaneId,
-}) {
-  override get message() {
-    return `Lane "${this.lane}" is read-only. To move items, configure label-backed lanes in usine.yaml.`;
-  }
-}

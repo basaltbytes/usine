@@ -3,7 +3,7 @@ import { AttemptId } from "@usine/core/attempt";
 import { LoopLabelMoment } from "@usine/core/loop";
 import { ReviewState } from "@usine/github/item-history";
 import { type Brand, Schema } from "effect";
-import { LabelView } from "../board.ts";
+import { LabelView } from "../board/view.ts";
 
 /**
  * A label that an Attempt's Agent added to the Run's Item, with GitHub's current label definition.

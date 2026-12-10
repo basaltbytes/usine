@@ -2,7 +2,7 @@ import type { ItemKey } from "@usine/core/item";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { Array as EffectArray, Effect, Option } from "effect";
 import { projectedItem } from "../board/items.ts";
-import { BoardItemLink } from "./board.ts";
+import { BoardItemLink } from "./board/view.ts";
 import type { RunSummaryView } from "./run.ts";
 
 /** Reads the stored items of waiting runs that have no board card. */

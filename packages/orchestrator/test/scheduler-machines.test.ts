@@ -1,6 +1,7 @@
 import { ChangeBus, changeBusLayer, type CommittedChanges } from "@usine/core/changes";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { MachineQuotaWait, quotaWaits } from "../src/operator/machines.ts";
+import { MachineQuotaWait } from "../src/operator/machines/view.ts";
+import { quotaWaits } from "../src/operator/machines/projection.ts";
 import { workerAttentionFor } from "../src/operator/worker-attention.ts";
 import { ReadyOverview } from "../src/operator/overview/view.ts";
 import { assert, describe, it } from "@effect/vitest";

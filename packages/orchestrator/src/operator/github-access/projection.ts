@@ -5,31 +5,20 @@ import {
   accessProblemKey,
   problemRepositories,
 } from "@usine/github/diagnosis";
-import { type Brand, DateTime, Match, Option, Schema } from "effect";
+import { DateTime, Match, Option, Schema } from "effect";
 import {
   type AccessCheckFailure,
   isAccessRefusal,
   type RefusalFacts,
-} from "../github-access/github-access.ts";
-export { currentReport } from "../github-access/github-access.ts";
-import type { LabelPreflightFinding } from "../label-preflight.ts";
-import { isTokenUnavailable, type RepositoryPollFailure } from "../polling/model.ts";
-import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "./need.ts";
-import { ReadyOverview } from "./overview/view.ts";
+} from "../../github-access/github-access.ts";
+import type { LabelPreflightFinding } from "../../label-preflight.ts";
+import { isTokenUnavailable, type RepositoryPollFailure } from "../../polling/model.ts";
+import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "../need.ts";
+import { ReadyOverview } from "../overview/view.ts";
+import { GitHubAccessView } from "./view.ts";
 
 /** The failed checks in a row after which Needs attention says that checks fail. */
 const FAILING_AFTER = 3;
-
-/** A GitHub access check: when it ended, and the problems it found. */
-export class GitHubAccessView extends Schema.Class<
-  GitHubAccessView,
-  Brand.Brand<"@usine/orchestrator/operator/github-access/GitHubAccessView">
->("@usine/orchestrator/GitHubAccessView")({
-  /** When the check ended, as an ISO 8601 timestamp; null before the first check ends. */
-  checkedAt: Schema.NullOr(Schema.String),
-  /** Problems that affect every repository first, then per account, then per repository. */
-  problems: Schema.Array(AccessProblem),
-}) {}
 
 /** Returns the view of `report`. */
 export const gitHubAccessView = (report: AccessReport): GitHubAccessView =>
@@ -57,6 +46,7 @@ const AccessNeedRevision = Schema.TaggedStruct("GitHubAccessNeed", {
 });
 
 const lower = (login: string) => login.toLowerCase();
+
 const sorted = <A extends string>(values: ReadonlyArray<A>): ReadonlyArray<A> => [...values].sort();
 
 /**
