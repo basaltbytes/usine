@@ -1,5 +1,5 @@
 import { ProjectId } from "@usine/core/project";
-import { BoardLaneId } from "@usine/orchestrator/operator";
+import { BoardLaneId } from "@usine/api/board";
 import { Schema } from "effect";
 import { browserArchive } from "~/lib/browser-archive";
 

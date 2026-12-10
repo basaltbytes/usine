@@ -1,4 +1,4 @@
-import type { LabelStateView, RepositoryConfigurationView } from "@usine/orchestrator/operator";
+import type { LabelStateView, RepositoryConfigurationView } from "@usine/api/configuration";
 
 export const laneLabels = (
   repository: RepositoryConfigurationView,

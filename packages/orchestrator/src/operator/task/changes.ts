@@ -2,7 +2,7 @@ import { ItemNumber } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
 import type { RunSnapshot } from "@usine/engine/run-reader";
 import { Option, Schema } from "effect";
-import { TaskPullRequestState, TaskAttemptChangesView } from "./view.ts";
+import { TaskPullRequestState, TaskAttemptChangesView } from "@usine/api/task";
 
 export const harvestedAttemptChanges = (
   snapshot: RunSnapshot,

@@ -1,4 +1,4 @@
-import type { TranscriptPageCursor } from "@usine/orchestrator/operator";
+import type { TranscriptPageCursor } from "@usine/api/transcript";
 import { ChapterView } from "~/components/runs/transcript/chapter-view";
 import { ReaderLine } from "~/components/runs/transcript/reader-line";
 import { MessageScrollerItem } from "~/components/ui/message-scroller";

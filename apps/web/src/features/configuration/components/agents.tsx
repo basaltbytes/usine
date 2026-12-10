@@ -3,11 +3,7 @@ import { HarnessName } from "~/components/harness-name";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type {
-  AgentFileView,
-  ConfigurationView,
-  InvalidAgentView,
-} from "@usine/orchestrator/operator";
+import type { AgentFileView, ConfigurationView, InvalidAgentView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import { Markdown } from "~/components/markdown";
 import {

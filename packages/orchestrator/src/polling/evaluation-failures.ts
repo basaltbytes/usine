@@ -5,7 +5,7 @@ import { ItemContentHash } from "@usine/engine/item-projection";
 import { Source } from "@usine/expression/expression-engine";
 import { ChangedIssue, type ChangedItem, ChangedPullRequest } from "@usine/github/polling";
 import { type Brand, Effect, Option, Schema } from "effect";
-import { RepositoryPollFailure } from "./model.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 
 /**
  * A Loop that couldn't evaluate an Item: the Item's labels didn't decode for the trigger's `label`

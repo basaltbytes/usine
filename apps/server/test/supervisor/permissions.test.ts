@@ -42,11 +42,8 @@ import {
   ConfigurationEditor,
   Operator,
 } from "@usine/orchestrator/operator";
-import {
-  decodeWriteRequest,
-  needsMoreThanRead,
-  OperatorApi,
-} from "@usine/orchestrator/operator/http";
+import { decodeWriteRequest, needsMoreThanRead } from "@usine/orchestrator/operator/http";
+import { OperatorApi } from "@usine/api/operator";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
 import { AuthApi } from "../../src/auth/api.ts";

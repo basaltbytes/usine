@@ -10,7 +10,7 @@ import {
 } from "@phosphor-icons/react";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
 import { RepositoryName } from "@usine/core/repository";
-import type { ProjectView } from "@usine/orchestrator/operator";
+import type { ProjectView } from "@usine/api/overview";
 import { Schema } from "effect";
 import type { ReactElement } from "react";
 import { RepositoryMark } from "~/components/repository-mark";

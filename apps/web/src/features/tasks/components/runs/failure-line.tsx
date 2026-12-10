@@ -1,4 +1,4 @@
-import type { RunSummaryView } from "@usine/orchestrator/operator";
+import type { RunSummaryView } from "@usine/api/run";
 import { Option } from "effect";
 import { failureMessage, failureReason } from "~/lib/runs/strings";
 import { runFailure } from "~/lib/tasks/model";

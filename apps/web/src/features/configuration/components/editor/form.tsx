@@ -3,10 +3,7 @@ import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
 } from "@usine/config/configuration";
-import {
-  ConfigurationInvalidRefusal,
-  StaleRevisionRefusal,
-} from "@usine/orchestrator/operator/http";
+import { ConfigurationInvalidRefusal, StaleRevisionRefusal } from "@usine/api/operator";
 import { Result, Schema } from "effect";
 import { CommandButton } from "~/components/command-palette/button";
 import { Input } from "~/components/ui/input";

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { WarningIcon } from "@phosphor-icons/react";
-import type { ConfigurationView, LoopFileView } from "@usine/orchestrator/operator";
+import type { ConfigurationView, LoopFileView } from "@usine/api/configuration";
 import { RepositoryLink } from "~/features/configuration/components/loops/repository-link";
 import { Fact, Facts, Unset } from "~/features/configuration/components/section";
 import { approvalLabel, permissionsLabel } from "~/features/configuration/strings";

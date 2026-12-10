@@ -1,5 +1,5 @@
 import type { Project } from "@usine/config/project";
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { ConfigurationView } from "@usine/api/configuration";
 import { RepositoriesTable } from "~/features/configuration/components/repositories/list";
 import {
   ConfigurationPage,

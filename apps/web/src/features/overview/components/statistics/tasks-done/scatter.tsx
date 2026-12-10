@@ -1,7 +1,7 @@
 import { spanLabel } from "~/lib/strings";
 import { useProjectLinks } from "~/hooks/use-project-links";
 import { useNavigate } from "@tanstack/react-router";
-import type { StatisticsView, TaskDoneView } from "@usine/orchestrator/operator";
+import type { StatisticsView, TaskDoneView } from "@usine/api/statistics";
 import { CartesianGrid, ReferenceLine, Scatter, ScatterChart, XAxis, YAxis, ZAxis } from "recharts";
 import { ChartContainer, ChartTooltip } from "~/components/ui/chart";
 import {

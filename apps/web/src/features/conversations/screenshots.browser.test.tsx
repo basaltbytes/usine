@@ -14,7 +14,8 @@ import {
 import { OperationName, StandingGrantId } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
-import { DeskView, FactoryOverview, ProjectView } from "@usine/orchestrator/operator";
+import { DeskView } from "@usine/api/desk";
+import { FactoryOverview, ProjectView } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";

@@ -11,7 +11,7 @@ import { LoopName } from "@usine/core/loop";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Equal, Schema } from "effect";
-import { RestartBlock } from "./model.ts";
+import { RestartBlock } from "@usine/api/configuration";
 
 /** A change to `usine.yaml` that only a restart of `usine up` applies. */
 export interface RestartChange {

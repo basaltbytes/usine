@@ -45,7 +45,7 @@ import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-
 import { RunEvent, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { OperatorObservation } from "../../src/operator/operator.ts";
-import type { TaskReadDepth } from "../../src/operator/task/view.ts";
+import type { TaskReadDepth } from "@usine/api/task";
 import { PollingTriggers } from "../../src/polling-triggers.ts";
 import { gitHubItemKey } from "../../src/polling/repository-sync.ts";
 import { ScheduleTriggers } from "../../src/schedule-triggers.ts";

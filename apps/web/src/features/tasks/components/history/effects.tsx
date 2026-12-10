@@ -1,6 +1,6 @@
 import { ArrowSquareOutIcon, ChatCircleIcon, GitCommitIcon } from "@phosphor-icons/react";
 import type { RepositoryName } from "@usine/core/repository";
-import type { TaskAttemptChangesView, TaskCommentView } from "@usine/orchestrator/operator";
+import type { TaskAttemptChangesView, TaskCommentView } from "@usine/api/task";
 import { commentKindLabel } from "~/lib/tasks/model";
 import { commitsPushed } from "~/features/tasks/strings";
 import { ItemMark, type ItemRef } from "~/components/item/mark";

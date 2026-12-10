@@ -1,11 +1,7 @@
 import type { Harness } from "@usine/core/agent/brain";
 import { OPEN_STATE_TAGS } from "@usine/core/run/state";
-import type {
-  BoardLaneView,
-  BoardTaskView,
-  LabelView,
-  RunSummaryView,
-} from "@usine/orchestrator/operator";
+import type { BoardLaneView, BoardTaskView, LabelView } from "@usine/api/board";
+import type { RunSummaryView } from "@usine/api/run";
 import { failedRun, failureNeedsYou } from "~/lib/projects/failure";
 
 export type LabelCatalog = ReadonlyMap<string, LabelView>;

@@ -35,12 +35,8 @@ import {
 } from "@usine/core/attempt/channel";
 import { TranscriptSequence } from "@usine/engine/transcript";
 import { WorkerName } from "@usine/core/worker";
-import {
-  AttemptView,
-  LocalWorkerAccess,
-  RunView,
-  TranscriptEventView,
-} from "@usine/orchestrator/operator";
+import { AttemptView, LocalWorkerAccess, RunView } from "@usine/api/run";
+import { TranscriptEventView } from "@usine/api/transcript";
 import { Option, type Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, it } from "vitest";

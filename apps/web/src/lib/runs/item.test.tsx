@@ -43,14 +43,10 @@ import { RunAgain } from "@usine/core/run/again";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { WorkerName } from "@usine/core/worker";
 import { TranscriptSequence } from "@usine/engine/transcript";
+import { boardRunSummary } from "@usine/orchestrator/operator";
 import {
-  boardRunSummary,
   AgentFailureView,
   ApprovalView,
-  BoardItemLink,
-  BoardLaneId,
-  BoardTaskView,
-  BoardView,
   AttemptView,
   CanceledAttemptView,
   FailedAttemptView,
@@ -61,13 +57,18 @@ import {
   RunView,
   SessionUsageView,
   SucceededAttemptView,
-  ProjectView,
-  ReadOnlyBoardLaneView,
-  ReadyOverview,
-  TranscriptEventView,
   UsageCostView,
   LocalWorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import {
+  BoardItemLink,
+  BoardLaneId,
+  BoardTaskView,
+  BoardView,
+  ReadOnlyBoardLaneView,
+} from "@usine/api/board";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
+import { TranscriptEventView } from "@usine/api/transcript";
 import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
 import { DateTime, Option, Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";

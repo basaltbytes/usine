@@ -7,7 +7,7 @@ import {
   type SetupIdentityOutcome,
   type SetupState,
 } from "@usine/orchestrator/operator";
-import { ConfigurationEntityRequest } from "@usine/orchestrator/operator/http";
+import { ConfigurationEntityRequest } from "@usine/api/configuration";
 import { ConfigurationEntityId } from "@usine/config/configuration";
 import { type Webhooks, personalIdentityRefusal } from "@usine/config/factory";
 import { administratorPermissions, RequestPermissions } from "@usine/core/access";

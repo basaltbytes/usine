@@ -13,11 +13,11 @@ import {
   WorkerPausedNeed,
   WorkerPreflightNeed,
   WorkerQuotaNeed,
-} from "./need.ts";
-import { ReadyOverview } from "./overview/view.ts";
+} from "@usine/api/needs";
+import { ReadyOverview } from "@usine/api/overview";
 import type { WorkerStatus } from "../worker-status.ts";
-import type { AttemptSummaryView } from "./attempt.ts";
-import type { RunSummaryView } from "./run.ts";
+import type { AttemptSummaryView } from "@usine/api/run";
+import type { RunSummaryView } from "@usine/api/run";
 
 export const workerAttentionFor = (
   reader: Pick<RunReader["Service"], "transcript">,

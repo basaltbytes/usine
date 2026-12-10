@@ -45,17 +45,17 @@ import {
   SshWorkerAccess,
   SucceededAttemptView,
   type WorkerAccess,
-} from "./attempt.ts";
+} from "@usine/api/run";
 import {
   FailedTranscriptView,
   type TranscriptRequest,
   TranscriptPageCursor,
   TranscriptEventView,
-} from "./transcript.ts";
+} from "@usine/api/transcript";
 import { TranscriptAttemptNotFoundError } from "./errors.ts";
 import { credentialHolderOf } from "../credential-holders.ts";
-import type { MachineQuotaWait } from "./machines/view.ts";
-import { ApprovalView, RunDurationView, RunSummaryView, RunView } from "./run.ts";
+import type { MachineQuotaWait } from "@usine/api/workers";
+import { ApprovalView, RunDurationView, RunSummaryView, RunView } from "@usine/api/run";
 
 /** The number of newest rows loaded per Attempt when a drawer opens. */
 const COLD_TRANSCRIPT_LIMIT = 500;

@@ -6,8 +6,8 @@ import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
 import { Effect } from "effect";
-import type { BoardMove } from "../board/view.ts";
-import type { PullRequestMerge } from "../merge/view.ts";
+import type { BoardMove } from "@usine/api/board";
+import type { PullRequestMerge } from "@usine/api/task";
 
 /**
  * The input that decides the target of each write operation: the operations of the operator group

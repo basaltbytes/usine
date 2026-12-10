@@ -17,9 +17,9 @@ import { RunId } from "@usine/core/run";
 import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
-import { LabelPreflightFinding } from "../src/label-preflight.ts";
+import { LabelPreflightFinding } from "@usine/api/needs";
 import { capacityNeeds } from "../src/operator/capacity.ts";
-import { GitHubAccessNeed, PoolLimitNeed, PreflightFindingNeed } from "../src/operator/need.ts";
+import { GitHubAccessNeed, PoolLimitNeed, PreflightFindingNeed } from "@usine/api/needs";
 import {
   attentionAudiences,
   attentionKey,

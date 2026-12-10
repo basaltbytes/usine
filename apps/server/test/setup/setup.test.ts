@@ -32,7 +32,7 @@ import { InstanceScope, permits, RequestPermissions } from "@usine/core/access";
 import { ActingMember, localActor, OperatorLogin, type OperatorActor } from "@usine/core/operator";
 import { WorkerName } from "@usine/core/worker";
 import { ConfigurationEditor } from "@usine/orchestrator/operator";
-import { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
+import { ConfigurationEntityView } from "@usine/api/configuration";
 import {
   ConfigProvider,
   Context,

@@ -1,8 +1,9 @@
 import { ConfigurationRevisionNumber } from "@usine/config/configuration";
 import { GitHubLabelName } from "@usine/core/label";
 import { ProjectId } from "@usine/core/project";
-import { ConfigurationView } from "@usine/orchestrator/operator";
-import { ConfigurationEntityView, StaleRevisionRefusal } from "@usine/orchestrator/operator/http";
+import { ConfigurationView } from "@usine/api/configuration";
+import { ConfigurationEntityView } from "@usine/api/configuration";
+import { StaleRevisionRefusal } from "@usine/api/operator";
 import { Option, Schema } from "effect";
 import { expect, it } from "vitest";
 import { entityKey } from "~/features/configuration/lib/entities";

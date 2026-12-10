@@ -173,21 +173,21 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { LabelPreflightFinding } from "../src/label-preflight.ts";
-import { BoardLaneId, BoardMove } from "../src/operator/board/view.ts";
+import { LabelPreflightFinding } from "@usine/api/needs";
+import { BoardLaneId, BoardMove } from "@usine/api/board";
 import {
   ColdTranscriptRequest,
   EarlierTranscriptRequest,
   TailTranscriptRequest,
-} from "../src/operator/transcript.ts";
-import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "../src/operator/attempt.ts";
+} from "@usine/api/transcript";
+import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "@usine/api/run";
 import {
   GitHubAccessCheckFailedNeed,
   LabelChangeFailureView,
   type NeedView,
   OutcomePickView,
   PoolLimitNeed,
-} from "../src/operator/need.ts";
+} from "@usine/api/needs";
 import {
   type AccessProblem,
   AccessReport,
@@ -206,7 +206,6 @@ import {
 } from "./support/github-access.ts";
 import {
   BackendUnavailableError,
-  GitHubAccessView,
   boardTaskRuns,
   isWriteOperation,
   Operator,
@@ -214,27 +213,25 @@ import {
   type WriteInputs,
   type WriteOperation,
   type CallResolution,
-  PullRequestMerge,
 } from "../src/operator/operator.ts";
+import { GitHubAccessView } from "@usine/api/github";
+import { PullRequestMerge } from "@usine/api/task";
 import { writeDeclarations } from "../src/operator/operations/declarations.ts";
 import { decodeWriteRequest, type RawWriteRequest } from "../src/operator/operations/requests.ts";
 import { jsonBytes, PAGE_BYTES } from "../src/operator/page.ts";
-import type { RunTextPageView, RunTranscriptPageView } from "../src/operator/run-pages/view.ts";
-import { type FactoryOverview, ReadyOverview } from "../src/operator/overview/view.ts";
+import type { RunTextPageView, RunTranscriptPageView } from "@usine/api/run";
+import { type FactoryOverview, ReadyOverview } from "@usine/api/overview";
 import {
   ApprovalView,
   EditAndRetry,
   SessionIntervention,
   UnconfirmedStopView,
-} from "../src/operator/run.ts";
-import { PollCycle, PollingTriggers, RepositoryPollFailure } from "../src/polling-triggers.ts";
+} from "@usine/api/run";
+import { PollCycle, PollingTriggers } from "../src/polling-triggers.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import { TokenUnavailability } from "../src/polling/cycle.ts";
 import { ScheduleCycle, ScheduleTriggers } from "../src/schedule-triggers.ts";
-import {
-  ScheduleAgentFailure,
-  ScheduleCronFailure,
-  ScheduleTickFailure,
-} from "../src/schedule-failure.ts";
+import { ScheduleAgentFailure, ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";

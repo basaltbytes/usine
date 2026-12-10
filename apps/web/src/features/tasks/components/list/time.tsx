@@ -1,4 +1,4 @@
-import type { BoardTaskView } from "@usine/orchestrator/operator";
+import type { BoardTaskView } from "@usine/api/board";
 import { LowerBoundMark } from "~/features/tasks/components/list/lower-bound-mark";
 import { durationLabel } from "~/lib/strings";
 import { taskDuration, untimedNote } from "~/lib/tasks/model";

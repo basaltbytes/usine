@@ -10,7 +10,7 @@ import {
   ReadMarkerView,
   PermissionRequestView,
   StandingGrantView,
-} from "./view.ts";
+} from "@usine/api/conversation";
 
 /** Returns the API view of `turn`. */
 export const turnView = (turn: Turn): typeof TurnView.Type => ({

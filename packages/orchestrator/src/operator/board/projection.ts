@@ -1,7 +1,7 @@
 import { LoopName } from "@usine/core/loop";
 import { isSettledItemState } from "@usine/config/board";
-import { RunStateTag, RunSummaryView } from "../run.ts";
-import { BoardItemLink, BoardTaskView } from "./view.ts";
+import { RunStateTag, RunSummaryView } from "@usine/api/run";
+import { BoardItemLink, BoardTaskView } from "@usine/api/board";
 
 /** Returns the retained card summaries in run-opening order. Full history is on task detail. */
 export const boardTaskRuns = (

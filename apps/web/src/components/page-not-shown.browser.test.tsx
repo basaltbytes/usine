@@ -3,8 +3,9 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { administratorPermissions, InstanceScope, PermissionGrant } from "@usine/core/access";
 import type { WebPages } from "@usine/config/factory";
 import { ReleaseVersion } from "@usine/core/upgrade";
-import { FactoryOverview, ReadyOverview } from "@usine/orchestrator/operator";
-import { type ConversationStatusView, UpgradeView } from "@usine/orchestrator/operator/http";
+import { FactoryOverview, ReadyOverview } from "@usine/api/overview";
+import { type ConversationStatusView } from "@usine/api/conversation";
+import { UpgradeView } from "@usine/api/upgrade";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";

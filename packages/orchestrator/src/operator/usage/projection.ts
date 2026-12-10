@@ -8,8 +8,8 @@ import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import type { RunId } from "@usine/core/run";
 import { type ItemRunHistory, type RunSummary, RunUsageSource } from "@usine/engine/run-reader";
 import { Array as Arr, Option, Order } from "effect";
-import type { AttemptView } from "../attempt.ts";
-import { UsageCostView, RunUsageView, TaskPoolUsageView, TaskUsageView } from "./view.ts";
+import type { AttemptView } from "@usine/api/run";
+import { UsageCostView, RunUsageView, TaskPoolUsageView, TaskUsageView } from "@usine/api/run";
 
 /** The members of one billing pool, with the pool as `declaredPool` resolves it. */
 interface PoolGroup<A> {

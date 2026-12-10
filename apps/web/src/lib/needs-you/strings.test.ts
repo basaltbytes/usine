@@ -1,5 +1,5 @@
 import { BillingPool } from "@usine/core/agent/pool";
-import { ProjectView } from "@usine/orchestrator/operator";
+import { ProjectView } from "@usine/api/overview";
 import { ProjectId } from "@usine/core/project";
 import { boardOverview } from "~/lib/projects/fixture";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
@@ -23,20 +23,22 @@ import {
 } from "@usine/api/github";
 import {
   CheckRunsWithheldNeed,
-  ConfigurationFailureView,
   GitHubAccessCheckFailedNeed,
   GitHubAccessNeed,
   GitHubTokenNeed,
   LabelChangeFailureView,
-  MissingLabelsFailureView,
   PoolLimitNeed,
   ProviderCapacityNeed,
-  QuestionFailureView,
   RunFailureNeed,
   UnconfiguredWorkerNeed,
   UnresponsiveWorkerNeed,
   UnconfirmedStopNeed,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/needs";
+import {
+  ConfigurationFailureView,
+  MissingLabelsFailureView,
+  QuestionFailureView,
+} from "@usine/api/run";
 import { DateTime, Option, Schema } from "effect";
 import { CheckRunName } from "@usine/core/check-run";
 import { assert, describe, it } from "vitest";

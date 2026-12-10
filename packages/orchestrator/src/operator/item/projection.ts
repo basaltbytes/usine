@@ -2,7 +2,7 @@ import type { ItemProjection } from "@usine/engine/item-projection";
 import { Option, Schema } from "effect";
 import type { ProjectedItem } from "../../board/items.ts";
 import { fillText, jsonBytes } from "../page.ts";
-import { Count, ItemEntryKind, ItemEntryCursor, ItemEntryView, ItemView } from "./view.ts";
+import { Count, ItemEntryKind, ItemEntryCursor, ItemEntryView, ItemView } from "@usine/api/task";
 
 const Author = Schema.NullOr(Schema.Struct({ login: Schema.String }));
 

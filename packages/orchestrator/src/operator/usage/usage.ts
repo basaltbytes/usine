@@ -11,7 +11,7 @@ import type { RunStoreError } from "@usine/engine/engine";
 import { RunReader, type RunUsageSource } from "@usine/engine/run-reader";
 import { type TranscriptEntry, TranscriptUsageQuery } from "@usine/engine/transcript";
 import { Context, Effect, Layer, Option } from "effect";
-import { PoolUsageView, RunUsageView, SessionUsageView } from "./view.ts";
+import { PoolUsageView, RunUsageView, SessionUsageView } from "@usine/api/run";
 import { poolGroups, priced } from "./projection.ts";
 
 /** Returns the harness's price, or for a Codex session, the OpenAI table's price of its breakdown. */

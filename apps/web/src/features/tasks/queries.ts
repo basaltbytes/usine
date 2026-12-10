@@ -7,7 +7,7 @@ import type { ProjectId } from "@usine/core/project";
 import type { RunId } from "@usine/core/run";
 import type { StepOutputName } from "@usine/core/step/output";
 import { splitRepositoryName } from "@usine/core/repository";
-import type { TaskView } from "@usine/orchestrator/operator";
+import type { TaskView } from "@usine/api/task";
 import { api } from "~/lib/api";
 
 export const taskRunsQuery = (task: TaskView) => {

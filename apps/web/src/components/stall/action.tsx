@@ -1,11 +1,8 @@
 import { useCanOperateLoop, useCanOperateRepository } from "~/lib/permissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
-import type {
-  CycleBudgetUsedUpView,
-  RunSummaryView,
-  StalledItemView,
-} from "@usine/orchestrator/operator";
+import type { CycleBudgetUsedUpView, StalledItemView } from "@usine/api/desk";
+import type { RunSummaryView } from "@usine/api/run";
 import { overviewQuery } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { Button } from "~/components/ui/button";

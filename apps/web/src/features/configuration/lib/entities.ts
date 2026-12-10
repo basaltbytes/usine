@@ -5,7 +5,7 @@ import {
   projectChanges,
 } from "@usine/config/configuration";
 import { type ProjectId, qualifyingProject } from "@usine/core/project";
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { ConfigurationView } from "@usine/api/configuration";
 import { Option, type Schema } from "effect";
 import { loopParams } from "~/lib/configuration/loops";
 

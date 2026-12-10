@@ -11,7 +11,7 @@ import {
   BoatProvisionerView,
   BoxdProvisionerView,
   ProvisionerView,
-} from "./view.ts";
+} from "@usine/api/workers";
 
 export const quotaWaits = (
   pauses: ReadonlyArray<ProvisioningPause>,

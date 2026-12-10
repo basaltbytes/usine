@@ -4,7 +4,7 @@ import {
   queryOptions,
   skipToken,
 } from "@tanstack/react-query";
-import { ChangeNotice } from "@usine/orchestrator/operator/http";
+import { ChangeNotice } from "@usine/api/changes";
 import { Schema } from "effect";
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";

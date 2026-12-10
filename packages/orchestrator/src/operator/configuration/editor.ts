@@ -25,7 +25,12 @@ import {
 import { repositoryEditorEntity, repositoryEditorChanges } from "./repositories.ts";
 import { requestActor } from "@usine/core/operator";
 import { configurationLoopOperations } from "./loops/operations.ts";
-import type { LoopDraft, LoopCheck, LoopPreviewRequest, LoopPreview } from "./loops/model.ts";
+import type {
+  LoopDraft,
+  LoopCheck,
+  LoopPreviewRequest,
+  LoopPreview,
+} from "@usine/api/configuration";
 import {
   Configuration,
   ConfigurationChange,
@@ -57,7 +62,7 @@ import {
   CurrentInstance,
   type InstanceReloadError,
 } from "../../current-instance/current-instance.ts";
-import type { ConfigurationWriteProgress } from "../../current-instance/model.ts";
+import type { ConfigurationWriteProgress } from "@usine/api/configuration";
 import {
   ConfigurationEntityRequest,
   ConfigurationEntityView,
@@ -66,7 +71,7 @@ import {
   ConfigurationRevisionQuery,
   ConfigurationRevisionSummary,
   ConfigurationWrite,
-} from "./model.ts";
+} from "@usine/api/configuration";
 import { ConfigurationNotFound } from "../errors.ts";
 
 /**

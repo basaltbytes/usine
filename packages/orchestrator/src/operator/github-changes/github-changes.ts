@@ -24,7 +24,7 @@ import {
 import type { RepositoryLabel } from "@usine/github/polling";
 import { Clock, Context, DateTime, Effect, Layer, Match, Option, Ref, Schema } from "effect";
 import { GitHubItemKey } from "@usine/core/item";
-import { LabelView } from "../board/view.ts";
+import { LabelView } from "@usine/api/board";
 import {
   AttemptGitHubChangesView,
   BoardMovedView,
@@ -35,7 +35,7 @@ import {
   LoopLabelsChangedView,
   ReviewedView,
   RunGitHubChangesView,
-} from "./view.ts";
+} from "@usine/api/run";
 
 export type RunGitHubChangesError = RunStoreError | GitHubError | GitHubItemNotFoundError;
 

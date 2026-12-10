@@ -1,14 +1,8 @@
 import { LaneName } from "@usine/config/board";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
-import {
-  ProjectView,
-  ReadyOverview,
-  TaskItemView,
-  TaskPullRequestState,
-  TaskRunLaneView,
-  TaskView,
-} from "@usine/orchestrator/operator";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
+import { TaskItemView, TaskPullRequestState, TaskRunLaneView, TaskView } from "@usine/api/task";
 import { Array as EffectArray, Option } from "effect";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";

@@ -1,4 +1,5 @@
-import type { ClosedRunView, FactoryOverview } from "@usine/orchestrator/operator";
+import type { ClosedRunView } from "@usine/api/desk";
+import type { FactoryOverview } from "@usine/api/overview";
 import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
 import { ItemHeading } from "~/components/item/heading";

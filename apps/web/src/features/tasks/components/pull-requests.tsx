@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import type { ProjectId } from "@usine/core/project";
 import { PullRequestChanges } from "~/features/tasks/components/pull-request/changes";
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
-import type { TaskView } from "@usine/orchestrator/operator";
+import type { TaskView } from "@usine/api/task";
 import { FillCell } from "~/components/fill-cell";
 import { Table, TableBody, TableCell, TableRow } from "~/components/ui/table";
 import { ItemMark } from "~/components/item/mark";

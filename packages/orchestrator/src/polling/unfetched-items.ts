@@ -5,7 +5,7 @@ import type { ChangedItem } from "@usine/github/polling";
 import { type Brand, Effect, Schema } from "effect";
 import { changedItem, FailingItem } from "./evaluation-failures.ts";
 import { repositoryFailureLogFields } from "./cycle.ts";
-import { RepositoryPollFailure } from "./model.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import { failureStatus } from "../github-access/github-access.ts";
 
 /**

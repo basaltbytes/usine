@@ -1,5 +1,5 @@
 import { csrfToken } from "./auth";
-import { OperatorApi } from "@usine/orchestrator/operator/http";
+import { OperatorApi } from "@usine/api/operator";
 import { Effect } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";

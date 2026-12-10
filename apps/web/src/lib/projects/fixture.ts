@@ -16,37 +16,38 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
+import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import {
-  boardTaskRuns,
-  boardRunSummary,
   AgentFailureView,
   AttemptView,
+  CanceledAttemptView,
+  FailedAttemptView,
+  RunSummaryView,
+  AttemptSummaryView,
+  RunView,
+  SucceededAttemptView,
+  TaskPoolUsageView,
+  TaskUsageView,
+  UsageCostView,
+  LocalWorkerAccess,
+} from "@usine/api/run";
+import {
   AwaitingApprovalView,
+  ClosedUnchangedView,
+  RunFailedView,
+  StalledItemView,
+} from "@usine/api/desk";
+import {
   BoardItemLink,
   BoardLaneId,
   BoardPullRequestView,
   BoardTaskView,
   BoardView,
-  CanceledAttemptView,
-  ClosedUnchangedView,
-  FailedAttemptView,
   LabelView,
-  LoopView,
-  ProjectView,
   ReadOnlyBoardLaneView,
-  ReadyOverview,
-  RunFailedView,
-  RunSummaryView,
-  AttemptSummaryView,
-  RunView,
-  StalledItemView,
-  SucceededAttemptView,
-  TaskPoolUsageView,
-  TaskUsageView,
-  UsageCostView,
   WritableBoardLaneView,
-  LocalWorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/board";
+import { LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
 
 // The browser test server handles lane writes only for this repository.
 const boardRepository = RepositoryName.make("board-test/repo");

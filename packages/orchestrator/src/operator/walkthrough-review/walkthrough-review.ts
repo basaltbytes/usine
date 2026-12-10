@@ -11,7 +11,7 @@ import {
   WalkthroughReviewStore,
   type WalkthroughReviewStoreError,
 } from "../../walkthrough-review/store.ts";
-import type { WalkthroughReviewState } from "../../walkthrough-review/model.ts";
+import type { WalkthroughReviewState } from "@usine/api/operator";
 import { RunPages } from "../run-pages/run-pages.ts";
 import type { StepOutputNotFoundError } from "../errors.ts";
 

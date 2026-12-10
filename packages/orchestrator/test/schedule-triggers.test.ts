@@ -42,7 +42,7 @@ import { TestClock } from "effect/testing";
 import { fixedInstance } from "./support/current-instance.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";
 import { ScheduleTriggers } from "../src/schedule-triggers.ts";
-import { ScheduleCronFailure, ScheduleTickFailure } from "../src/schedule-failure.ts";
+import { ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 

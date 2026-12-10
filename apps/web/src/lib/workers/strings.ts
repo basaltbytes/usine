@@ -1,5 +1,5 @@
 import type { MachineProvider } from "@usine/core/worker";
-import type { MachineView, ProvisioningPauseView } from "@usine/orchestrator/operator";
+import type { MachineView, ProvisioningPauseView } from "@usine/api/workers";
 import { agoLabel, dayTimeLabel, timestampLabel } from "~/lib/strings";
 
 export const preparingAttemptImage = "Preparing the attempt image";

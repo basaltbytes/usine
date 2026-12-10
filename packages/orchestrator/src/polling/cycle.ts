@@ -5,9 +5,9 @@ import type { ExpressionError } from "@usine/expression/expression-engine";
 import type { GitHubError } from "@usine/github/identity";
 import type { GitHubItemNotFoundError } from "@usine/github/polling";
 import { type Brand, DateTime, Effect, Option, Schema } from "effect";
-import { LabelPreflightFinding } from "../label-preflight.ts";
+import { LabelPreflightFinding } from "@usine/api/needs";
 import { configFileErrorLogFields } from "../trigger-submission.ts";
-import { RepositoryPollFailure } from "./model.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 
 /** Polls that failed because the personal identity's GitHub token can't be used. */
 export class TokenUnavailability extends Schema.Class<

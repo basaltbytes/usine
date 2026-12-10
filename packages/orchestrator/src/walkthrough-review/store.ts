@@ -2,7 +2,7 @@ import { OperatorActor } from "@usine/core/operator";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { type Brand, Context, type Effect, type Option, Schema } from "effect";
-import { WalkthroughReviewState } from "./model.ts";
+import { WalkthroughReviewState } from "@usine/api/operator";
 
 /** The member and the step output whose review marks are stored together. */
 export class WalkthroughReviewKey extends Schema.Class<

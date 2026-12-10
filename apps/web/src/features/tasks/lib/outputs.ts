@@ -1,6 +1,6 @@
 import type { CommitSha } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
-import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
+import type { TaskOutputView, TaskView } from "@usine/api/task";
 import { Option, Schema } from "effect";
 
 /** The output type of a compiled balade walkthrough. */

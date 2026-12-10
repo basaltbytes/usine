@@ -1,6 +1,6 @@
 import { loopParams } from "~/lib/configuration/loops";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { QuarantinedLoopView } from "@usine/orchestrator/operator";
+import type { QuarantinedLoopView } from "@usine/api/configuration";
 import { TableCell } from "~/components/ui/table";
 import { NotLoaded } from "~/features/configuration/components/section";
 import { OpeningRow, rowLinkClass } from "~/components/opening-row";

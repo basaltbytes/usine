@@ -10,7 +10,7 @@ import {
   TranscriptTextView,
   RunTranscriptCursor,
   RunTranscriptPageView,
-} from "./view.ts";
+} from "@usine/api/run";
 
 /** The most UTF-16 code units of a text that a run brief shows. */
 const EXCERPT_LENGTH = 1_500;

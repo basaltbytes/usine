@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import type { TranscriptPageCursor } from "@usine/orchestrator/operator";
+import type { TranscriptPageCursor } from "@usine/api/transcript";
 import { useMessageScroller } from "~/components/ui/message-scroller";
 import {
   isGroupOpen,

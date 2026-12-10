@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { administratorPermissions, InstanceScope, PermissionGrant } from "@usine/core/access";
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
-import { UpgradeView } from "@usine/orchestrator/operator/http";
+import { UpgradeView } from "@usine/api/upgrade";
 import { Clock, Context, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { authenticatedRoutes } from "../../src/auth/http.ts";

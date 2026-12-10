@@ -1,6 +1,7 @@
 import { CaretRightIcon } from "@phosphor-icons/react";
 import type { AttemptId } from "@usine/core/attempt";
-import type { MachineView, RunView } from "@usine/orchestrator/operator";
+import type { MachineView } from "@usine/api/workers";
+import type { RunView } from "@usine/api/run";
 import { Option } from "effect";
 import { useEffect, useRef, type ReactNode } from "react";
 import { ApprovalLine } from "~/components/runs/approval";

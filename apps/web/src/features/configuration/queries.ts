@@ -13,8 +13,8 @@ import {
   type LoopDraft,
   LoopPreviewRequest,
   ConfigurationWrite,
-  OperatorHttpError,
-} from "@usine/orchestrator/operator/http";
+} from "@usine/api/configuration";
+import { OperatorHttpError } from "@usine/api/operator";
 import { Effect, Schema } from "effect";
 import { agentsQuery } from "~/lib/configuration/queries";
 import { deskQuery } from "~/lib/desk/queries";

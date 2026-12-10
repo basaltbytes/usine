@@ -4,7 +4,7 @@ import { GitHubPolling } from "@usine/github/polling";
 import { DateTime, Duration, Effect, Option, Result } from "effect";
 import type { ResolvedLoop } from "../trigger-submission.ts";
 import { repositoryFailureLogFields } from "./cycle.ts";
-import { RepositoryPollFailure } from "./model.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import { failureStatus } from "../github-access/github-access.ts";
 import { revokeMissingItem } from "./loop-evaluation.ts";
 import { markItemGone } from "./repository-sync.ts";

@@ -7,7 +7,7 @@ import {
   WalkthroughReviewKey,
   WalkthroughReviewStore,
 } from "../../src/walkthrough-review/store.ts";
-import type { WalkthroughReviewState } from "../../src/walkthrough-review/model.ts";
+import type { WalkthroughReviewState } from "@usine/api/operator";
 
 export interface StoreFixture {
   /** Opens the same store in a fresh scope, preserving committed records. */

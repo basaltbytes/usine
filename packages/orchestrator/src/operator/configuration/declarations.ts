@@ -24,7 +24,7 @@ import {
   findable,
   readable,
 } from "../operations/resolution.ts";
-import { ConfigurationEntityRequest } from "./model.ts";
+import { ConfigurationEntityRequest } from "@usine/api/configuration";
 
 /**
  * The input that decides the target of each configuration write: the operations of the operator

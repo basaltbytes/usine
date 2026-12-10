@@ -7,7 +7,7 @@ import { RepositoryPicker } from "~/features/configuration/components/forms/repo
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfigurationEntityId, type ConfigurationEntityKind } from "@usine/config/configuration";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+import { OperatorHttpError } from "@usine/api/operator";
 import { Option, Schema } from "effect";
 import { createContext, useContext, useId, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";

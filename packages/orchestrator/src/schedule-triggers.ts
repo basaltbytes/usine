@@ -52,7 +52,7 @@ import {
   ScheduleTickFailure,
   ScheduleCronFailure,
   ScheduleFailure,
-} from "./schedule-failure.ts";
+} from "@usine/api/needs";
 
 /** The maximum concurrent submissions, kept small to avoid piling up SQLite write transactions. */
 const FANOUT_CONCURRENCY = 4;

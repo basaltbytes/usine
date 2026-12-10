@@ -1,4 +1,4 @@
-import type { ContainerView, WorkerConfigurationView } from "@usine/orchestrator/operator";
+import type { ContainerView, WorkerConfigurationView } from "@usine/api/configuration";
 import { Unset } from "~/features/configuration/components/section";
 import { containerLimitsLabel, containerLimitSources } from "~/features/configuration/strings";
 

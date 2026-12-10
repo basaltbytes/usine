@@ -1,5 +1,5 @@
 import { invalidateChanges } from "~/lib/changes";
-import { ChangeNotice } from "@usine/orchestrator/operator/http";
+import { ChangeNotice } from "@usine/api/changes";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
@@ -7,18 +7,16 @@ import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/config/board"
 import { GitHubLabelName } from "@usine/core/label";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
+import { boardRunSummary } from "@usine/orchestrator/operator";
 import {
-  boardRunSummary,
   BoardItemLink,
   BoardLaneId,
   BoardTaskView,
   BoardView,
-  FactoryOverview,
-  ProjectView,
   ReadOnlyBoardLaneView,
-  ReadyOverview,
   WritableBoardLaneView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/board";
+import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";

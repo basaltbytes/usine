@@ -1,6 +1,6 @@
 import { useProjectLinks } from "~/hooks/use-project-links";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { RunView } from "@usine/orchestrator/operator";
+import type { RunView } from "@usine/api/run";
 import type { ReactNode } from "react";
 import { TableRow } from "~/components/ui/table";
 import { cn } from "~/lib/utils";

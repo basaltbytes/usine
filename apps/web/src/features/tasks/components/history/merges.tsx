@@ -1,5 +1,5 @@
 import { GitCommitIcon, GitMergeIcon } from "@phosphor-icons/react";
-import type { TaskView } from "@usine/orchestrator/operator";
+import type { TaskView } from "@usine/api/task";
 import { ItemMark } from "~/components/item/mark";
 import { TextTooltip } from "~/components/text-tooltip";
 import { mergedBy, mergedHead, mergedTitle, mergedWith } from "~/features/tasks/strings";

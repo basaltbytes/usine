@@ -2,11 +2,11 @@ import { ProviderApi } from "./providers/api.ts";
 import { SetupApi, setupPermissions } from "./setup/api.ts";
 import { CrossSiteRequestError } from "./security.ts";
 import {
-  OperatorApi,
   conversationPermissions,
   operatorPermissions,
   walkthroughPermissions,
 } from "@usine/orchestrator/operator/http";
+import { OperatorApi } from "@usine/api/operator";
 import { Option, Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import { AuthApi, AuthenticationError, authPermissions, publicAuthPaths } from "./auth/api.ts";

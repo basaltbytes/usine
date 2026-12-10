@@ -17,23 +17,23 @@ import { CapacityGroup } from "@usine/core/attempt";
 import { WorkerCredentialHolder } from "@usine/core/worker";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
+import { ConfigurationFailureView } from "@usine/api/run";
 import {
-  ConfigurationFailureView,
   ConfigurationHeldView,
-  DegradedCheckView,
+  QueuedForWorkerView,
+  StalledItemView,
+  WorkerView,
+} from "@usine/api/desk";
+import { DegradedCheckView, PassedCheckView, WorkerSlotsView } from "@usine/api/configuration";
+import {
   ProviderCapacityNeed,
   RunFailureNeed,
   UnconfiguredWorkerNeed,
   UpgradeDrainNeed,
   WorkerPreflightNeed,
   WorkerQuotaNeed,
-  PassedCheckView,
-  QueuedForWorkerView,
-  ReadyOverview,
-  StalledItemView,
-  WorkerSlotsView,
-  WorkerView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/needs";
+import { ReadyOverview } from "@usine/api/overview";
 import { assert, describe, it } from "vitest";
 import { Desk, DeskNeedsYou } from "~/features/overview/overview.page";
 import { LastOutcomes } from "~/features/overview/components/last-outcomes";

@@ -12,16 +12,21 @@ import {
   BoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-} from "./board/view.ts";
+} from "@usine/api/board";
 import { boardTaskRuns } from "./board/projection.ts";
 import {
   accessNeedRevision,
   accessRevisionRepositories,
   problemRepositories,
 } from "./github-access/projection.ts";
-import { NeedView, PoolLimitNeed, POOL_LIMIT_WARNING_PERCENT, RunFailureNeed } from "./need.ts";
-import type { RunSummaryView } from "./run.ts";
-import { ProjectView, ReadyOverview } from "./overview/view.ts";
+import {
+  NeedView,
+  PoolLimitNeed,
+  POOL_LIMIT_WARNING_PERCENT,
+  RunFailureNeed,
+} from "@usine/api/needs";
+import type { RunSummaryView } from "@usine/api/run";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
 
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off

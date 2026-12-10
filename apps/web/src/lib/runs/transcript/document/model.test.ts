@@ -29,13 +29,12 @@ import {
   LabelAddedView,
   LabelRemovedView,
   LoopLabelsChangedView,
-  LabelView,
   FailedAttemptView,
-  FailedTranscriptView,
   InfraFailureView,
-  TranscriptEventView,
   SshWorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import { LabelView } from "@usine/api/board";
+import { FailedTranscriptView, TranscriptEventView } from "@usine/api/transcript";
 import { DateTime, Option } from "effect";
 import { assert, describe, it } from "vitest";
 import { clockLabel } from "~/lib/strings";

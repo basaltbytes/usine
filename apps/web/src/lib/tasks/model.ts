@@ -3,13 +3,12 @@ import { isSettledItemState } from "@usine/config/board";
 import type { CommentKind } from "@usine/core/step/result";
 import type {
   AttemptSummaryView,
-  BoardLaneView,
-  BoardTaskView,
   FailureView,
   RunSummaryView,
-  StalledItemView,
   TaskUsageView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import type { BoardLaneView, BoardTaskView } from "@usine/api/board";
+import type { StalledItemView } from "@usine/api/desk";
 import { Match, Option } from "effect";
 import { cardIdentity } from "~/components/item/identity";
 import { durationLabel, tokensLabel, usdLabel } from "~/lib/strings";

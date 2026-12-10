@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
-import { ReadyOverview } from "@usine/orchestrator/operator";
+import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";

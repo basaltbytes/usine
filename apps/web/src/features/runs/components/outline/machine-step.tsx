@@ -1,4 +1,4 @@
-import type { MachineView } from "@usine/orchestrator/operator";
+import type { MachineView } from "@usine/api/workers";
 import { Elapsed } from "~/components/runs/transcript/activity";
 import { StateMark } from "~/components/status-badge";
 import { dayTimeLabel, timestampLabel } from "~/lib/strings";

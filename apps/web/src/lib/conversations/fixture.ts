@@ -43,7 +43,7 @@ import {
   ConversationView,
   EVENTS_PAGE,
   TurnView,
-} from "@usine/orchestrator/operator/http";
+} from "@usine/api/conversation";
 import { AgentSessionId, HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { DateTime, Option, Schema } from "effect";
 

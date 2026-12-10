@@ -3,8 +3,8 @@ import type { AttentionAcknowledgements } from "@usine/engine/attention";
 import type { GitHubIdentity } from "@usine/github/identity";
 import { Effect, Option } from "effect";
 import { partitionNeeds } from "./attention.ts";
-import { CheckRunsWithheldNeed } from "./need.ts";
-import { ReadyOverview } from "./overview/view.ts";
+import { CheckRunsWithheldNeed } from "@usine/api/needs";
+import { ReadyOverview } from "@usine/api/overview";
 
 /**
  * Returns the overview with an entry for each Loop that names a check run that usine can't post:

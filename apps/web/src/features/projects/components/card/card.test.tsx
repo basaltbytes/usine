@@ -24,27 +24,30 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   AgentFailureView,
   AttemptSummaryView,
+  ConfigurationFailureView,
+  QuestionFailureView,
+  FailedAttemptView,
+  RunSummaryView,
+  SucceededAttemptView,
+  LocalWorkerAccess,
+} from "@usine/api/run";
+import {
   BoardTaskView,
   BoardItemLink,
   BoardLaneId,
   BoardView,
+  ReadOnlyBoardLaneView,
+  WritableBoardLaneView,
+} from "@usine/api/board";
+import {
   ClosedUnchangedView,
-  ConfigurationFailureView,
   ConfigurationHeldView,
   SuppressedForOperatorView,
   LoopPausedView,
-  LoopView,
-  QuestionFailureView,
   StalledItemView,
-  FailedAttemptView,
-  ProjectView,
-  ReadOnlyBoardLaneView,
   RunFailedView,
-  RunSummaryView,
-  SucceededAttemptView,
-  WritableBoardLaneView,
-  LocalWorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/desk";
+import { LoopView, ProjectView } from "@usine/api/overview";
 import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
 import { Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";

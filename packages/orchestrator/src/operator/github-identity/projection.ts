@@ -1,6 +1,6 @@
 import type { GitHubIdentity } from "@usine/github/identity";
 import { Effect } from "effect";
-import { GitHubIdentityView } from "./view.ts";
+import { GitHubIdentityView } from "@usine/api/github";
 
 /** Reads how `identity` acts on GitHub: the account that usine's writes appear under. */
 export const gitHubIdentityView = Effect.fn("Operator.gitHubIdentity")(function* (

@@ -32,6 +32,10 @@ import {
   AttemptSummaryView,
   AgentFailureView,
   InfraFailureView,
+  RunDetailView,
+  RunView,
+} from "@usine/api/run";
+import {
   ApprovalNeed,
   OutcomePickView,
   RunFailureNeed,
@@ -39,15 +43,10 @@ import {
   UnresponsiveWorkerNeed,
   UnconfiguredWorkerNeed,
   WorkerPreflightNeed,
-  BoardItemLink,
-  BoardView,
-  FactoryOverview,
   type NeedView,
-  ProjectView,
-  ReadyOverview,
-  RunDetailView,
-  RunView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/needs";
+import { BoardItemLink, BoardView } from "@usine/api/board";
+import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";

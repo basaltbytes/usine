@@ -74,7 +74,7 @@ import {
   latestPollAt,
   repositoryFailureLogFields,
 } from "./polling/cycle.ts";
-import { RepositoryPollFailure } from "./polling/model.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import { failureStatus } from "./github-access/github-access.ts";
 import type { RepositoryOutcome } from "./polling/failure-streaks.ts";
 import { observeItem } from "./polling/repository-sync.ts";

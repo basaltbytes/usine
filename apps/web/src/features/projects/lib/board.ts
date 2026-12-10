@@ -7,7 +7,9 @@ import {
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { isSettledItemState } from "@usine/config/board";
-import type { BoardLaneView, ProjectView, RunSummaryView } from "@usine/orchestrator/operator";
+import type { BoardLaneView } from "@usine/api/board";
+import type { ProjectView } from "@usine/api/overview";
+import type { RunSummaryView } from "@usine/api/run";
 import { type BoardMoveProgress } from "~/hooks/projects/moves";
 
 /** Returns writable lanes first, then read-only lanes, each in configured order, with the fallback

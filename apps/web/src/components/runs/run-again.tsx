@@ -1,6 +1,6 @@
 import { useProjectLinks } from "~/hooks/use-project-links";
 import { Link } from "@tanstack/react-router";
-import type { RunView } from "@usine/orchestrator/operator";
+import type { RunView } from "@usine/api/run";
 import { Option } from "effect";
 import { cn } from "~/lib/utils";
 import { dayTimeLabel, timestampLabel } from "~/lib/strings";

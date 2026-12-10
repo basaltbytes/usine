@@ -19,9 +19,61 @@
       "types": "./dist/changes.d.ts",
       "default": "./dist/changes.js"
     },
+    "./operator": {
+      "types": "./dist/operator/operator.d.ts",
+      "default": "./dist/operator/operator.js"
+    },
+    "./overview": {
+      "types": "./dist/overview.d.ts",
+      "default": "./dist/overview.js"
+    },
+    "./board": {
+      "types": "./dist/board.d.ts",
+      "default": "./dist/board.js"
+    },
+    "./task": {
+      "types": "./dist/task/task.d.ts",
+      "default": "./dist/task/task.js"
+    },
+    "./run": {
+      "types": "./dist/run/run.d.ts",
+      "default": "./dist/run/run.js"
+    },
+    "./transcript": {
+      "types": "./dist/transcript.d.ts",
+      "default": "./dist/transcript.js"
+    },
+    "./desk": {
+      "types": "./dist/desk.d.ts",
+      "default": "./dist/desk.js"
+    },
+    "./needs": {
+      "types": "./dist/needs/needs.d.ts",
+      "default": "./dist/needs/needs.js"
+    },
+    "./configuration": {
+      "types": "./dist/configuration/configuration.d.ts",
+      "default": "./dist/configuration/configuration.js"
+    },
+    "./statistics": {
+      "types": "./dist/statistics.d.ts",
+      "default": "./dist/statistics.js"
+    },
+    "./conversation": {
+      "types": "./dist/conversation.d.ts",
+      "default": "./dist/conversation.js"
+    },
+    "./workers": {
+      "types": "./dist/workers.d.ts",
+      "default": "./dist/workers.js"
+    },
+    "./upgrade": {
+      "types": "./dist/upgrade.d.ts",
+      "default": "./dist/upgrade.js"
+    },
     "./github": {
-      "types": "./dist/github.d.ts",
-      "default": "./dist/github.js"
+      "types": "./dist/github/github.d.ts",
+      "default": "./dist/github/github.js"
     }
   },
   "publishConfig": {

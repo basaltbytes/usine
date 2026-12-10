@@ -29,7 +29,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { ConfigurationSaveId } from "../src/current-instance/model.ts";
+import { ConfigurationSaveId } from "@usine/api/configuration";
 import { writeInstanceFiles } from "./support/instance-folder.ts";
 
 const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));

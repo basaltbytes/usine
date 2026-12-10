@@ -1,4 +1,4 @@
-import type { WorkerConfigurationView } from "@usine/orchestrator/operator";
+import type { WorkerConfigurationView } from "@usine/api/configuration";
 import { ContainerLimits } from "~/features/configuration/components/workers/container-limits";
 import { ProvisionerFacts } from "~/features/configuration/components/workers/provisioner";
 import { Fact, Facts, Unset } from "~/features/configuration/components/section";

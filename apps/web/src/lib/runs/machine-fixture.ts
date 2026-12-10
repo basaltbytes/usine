@@ -1,4 +1,5 @@
-import { RunDetailView, WorkerView } from "@usine/orchestrator/operator";
+import { RunDetailView } from "@usine/api/run";
+import { WorkerView } from "@usine/api/desk";
 import { Schema } from "effect";
 
 const machineSchema = RunDetailView.fields.machine;

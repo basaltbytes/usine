@@ -1,11 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
 import { fileURLToPath } from "node:url";
 import { webRequest } from "../../../tooling/test/http.mts";
-import {
-  RunSummaryView,
-  AttemptSummaryView,
-  StepOutputNotFoundError,
-} from "@usine/orchestrator/operator";
+import { StepOutputNotFoundError } from "@usine/orchestrator/operator";
+import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import {
   administratorPermissions,
@@ -28,7 +25,7 @@ import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";
 import { RequestCredentialKind } from "../src/auth/request.ts";
 import { authFixture, localSecret } from "./auth/fixture.ts";
-import { UpgradeView } from "@usine/orchestrator/operator/http";
+import { UpgradeView } from "@usine/api/upgrade";
 import { ServerUpgrades } from "../src/upgrade/control.ts";
 import {
   AttentionKey,
@@ -81,67 +78,64 @@ import { CycleBudgetResetRejectedError } from "@usine/engine/cycle-budget";
 import { TranscriptSequence } from "@usine/engine/transcript";
 import { GitHubItemNotFoundError } from "@usine/github/item-history";
 import {
-  ApprovalNeed,
-  ApprovalView,
-  AttemptGitHubChangesView,
-  CommentedView,
-  LabelRemovedView,
-  LabelView,
-  RunGitHubChangesView,
-  EditAndRetry,
   LoopNotFoundError,
-  SessionIntervention,
-  BoardLaneId,
   BoardLaneReadOnlyError,
   BoardLaneNotFoundError,
-  type BoardMove,
-  BoardView,
-  ColdTranscriptRequest,
-  DeskView,
-  EarlierTranscriptRequest,
-  FactoryOverview,
-  FailedTranscriptView,
-  InfraFailureView,
-  LoopView,
-  ProjectView,
-  ReadyOverview,
-  RepositoryPollView,
-  RunDetailView,
-  RunView,
   TranscriptAttemptNotFoundError,
-  TranscriptEventView,
-  TranscriptPageCursor,
-  TailTranscriptRequest,
-  type TranscriptRequest,
   Operator,
   OperatorObservation,
   BackendUnavailableError,
   BoardItemNotFoundError,
-  TaskCommentView,
-  TaskItemView,
-  TaskLaneView,
-  TaskView,
+  boardRunSummary,
+  CiNotPassedError,
+  configurationSummary,
+  jsonBytes,
+  PAGE_BYTES,
+} from "@usine/orchestrator/operator";
+import { ApprovalNeed, CycleBudgetResetView } from "@usine/api/needs";
+import {
+  ApprovalView,
+  AttemptGitHubChangesView,
+  CommentedView,
+  LabelRemovedView,
+  RunGitHubChangesView,
+  EditAndRetry,
+  SessionIntervention,
+  InfraFailureView,
+  RunDetailView,
+  RunView,
+  TaskUsageView,
+} from "@usine/api/run";
+import {
+  LabelView,
+  BoardLaneId,
+  type BoardMove,
+  BoardView,
   BoardItemLink,
   BoardTaskView,
   ReadOnlyBoardLaneView,
-  boardRunSummary,
-  TaskUsageView,
-  ConfigurationView,
-  SettingsView,
+} from "@usine/api/board";
+import {
+  ColdTranscriptRequest,
+  EarlierTranscriptRequest,
+  FailedTranscriptView,
+  TranscriptEventView,
+  TranscriptPageCursor,
+  TailTranscriptRequest,
+  type TranscriptRequest,
+} from "@usine/api/transcript";
+import { DeskView, RepositoryPollView, ClosedRunView } from "@usine/api/desk";
+import { FactoryOverview, LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
+import { TaskCommentView, TaskItemView, TaskLaneView, TaskView } from "@usine/api/task";
+import { ConfigurationView, SettingsView, WorkerConfigurationView } from "@usine/api/configuration";
+import {
   NeedsAttentionView,
   OutcomeCountsView,
   RunStatisticsView,
   StatisticsView,
   type StatisticsWindow,
-  WorkerConfigurationView,
-  CycleBudgetResetView,
-  CiNotPassedError,
-  ClosedRunView,
-  configurationSummary,
-  jsonBytes,
-  PAGE_BYTES,
-} from "@usine/orchestrator/operator";
-import { OperatorApi, OperatorHttpError } from "@usine/orchestrator/operator/http";
+} from "@usine/api/statistics";
+import { OperatorApi, OperatorHttpError } from "@usine/api/operator";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Schema, FileSystem } from "effect";
 import { HttpClient, HttpClientRequest, HttpRouter, FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";

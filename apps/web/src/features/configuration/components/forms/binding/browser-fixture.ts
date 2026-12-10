@@ -6,7 +6,7 @@ export const bindingEditorResponses = async (
   configuration: string,
 ) => {
   const { RoleBinding } = await import("@usine/core/access");
-  const { ConfigurationView } = await import("@usine/orchestrator/operator");
+  const { ConfigurationView } = await import("@usine/api/configuration");
   const { writeYaml } = await import("@usine/config/yaml/writer");
   const initial = Schema.decodeUnknownSync(ConfigurationView)(JSON.parse(configuration));
   const bindings = new Map(initial.bindings.map((binding) => [binding.name, binding]));

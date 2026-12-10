@@ -19,7 +19,7 @@ import type { PullRequestMergeRecord } from "@usine/engine/pull-request-merges";
 import { GitHubMergeRefusedError, GitHubMerges, MergeCandidate } from "@usine/github/merge";
 import type { ChangedItem } from "@usine/github/polling";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Result, Schema } from "effect";
-import { PullRequestMerge } from "../src/operator/merge/view.ts";
+import { PullRequestMerge } from "@usine/api/task";
 import { mergeDecision, mergeMethod } from "../src/operator/merge/decision.ts";
 import { PullRequestMerger } from "../src/operator/merge/merger.ts";
 import { TaskReader } from "../src/operator/task/task.ts";

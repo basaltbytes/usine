@@ -2,7 +2,7 @@ import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReleaseVersion, UpgradeRecord, type UpgradeTiming } from "@usine/core/upgrade";
-import { UpgradeView } from "@usine/orchestrator/operator/http";
+import { UpgradeView } from "@usine/api/upgrade";
 import { Schema } from "effect";
 import { Suspense } from "react";
 import { flushSync } from "react-dom";

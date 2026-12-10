@@ -9,11 +9,11 @@ import type {
   ContainerView,
   LoopFileView,
   PreflightCheckView,
-  StatisticsWindow,
   WorkerConfigurationView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/configuration";
+import type { StatisticsWindow } from "@usine/api/statistics";
 import type { ConfigurationEntityKind } from "@usine/config/configuration";
-import type { RevisionStep } from "@usine/orchestrator/operator/http";
+import type { RevisionStep } from "@usine/api/configuration";
 import { windowPhrase } from "~/lib/strings";
 
 export const plural = (count: number, noun: string): string =>

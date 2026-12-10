@@ -6,7 +6,7 @@ import { GitHubLabelWriter, NewRepositoryLabel } from "@usine/github/label-write
 import { RepositoryLabelColor, RepositoryLabelName } from "@usine/github/polling";
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { failureStatus } from "./github-access/github-access.ts";
-import { LabelPreflightFinding } from "./label-preflight.ts";
+import { LabelPreflightFinding } from "@usine/api/needs";
 
 /**
  * The repository label catalog after creation attempts, with failures and any requested polling

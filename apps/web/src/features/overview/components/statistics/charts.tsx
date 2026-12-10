@@ -5,7 +5,7 @@ import type {
   StatisticsBucket,
   ThroughputPeriodView,
   WorkerUtilizationView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/statistics";
 import type { ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis } from "recharts";
 import {

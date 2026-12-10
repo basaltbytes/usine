@@ -56,12 +56,13 @@ import {
 import { readBoardItems } from "../../board/selection.ts";
 import { settledItemState } from "../../board/items.ts";
 import { projectBoard } from "../../board/projection.ts";
-import type { LabelPreflightFinding } from "../../label-preflight.ts";
+import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
-import { PollingTriggers, type RepositoryPollFailure } from "../../polling-triggers.ts";
+import { PollingTriggers } from "../../polling-triggers.ts";
+import { type RepositoryPollFailure } from "@usine/api/needs";
 import type { TokenUnavailability } from "../../polling/cycle.ts";
 import { ScheduleTriggers } from "../../schedule-triggers.ts";
-import type { ScheduleFailure } from "../../schedule-failure.ts";
+import type { ScheduleFailure } from "@usine/api/needs";
 import {
   ApprovalNeed,
   ConfigFileNeed,
@@ -77,16 +78,16 @@ import {
   UnconfiguredWorkerNeed,
   UnconfirmedStopNeed,
   type NeedView,
-} from "../need.ts";
+} from "@usine/api/needs";
 import {
   BoardTaskView,
   BoardView,
   LabelView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-} from "../board/view.ts";
-import { LoopView, ProjectView, ReadyOverview } from "./view.ts";
-import type { RunSummaryView } from "../run.ts";
+} from "@usine/api/board";
+import { LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
+import type { RunSummaryView } from "@usine/api/run";
 import {
   type EngineWaits,
   readEngineWaits,
@@ -96,7 +97,7 @@ import {
   workerAccesses,
 } from "../projection.ts";
 import { RunUsageReader } from "../usage/usage.ts";
-import type { RunUsageView } from "../usage/view.ts";
+import type { RunUsageView } from "@usine/api/run";
 import { taskHistoryUsage } from "../usage/projection.ts";
 import { quotaWaits } from "../machines/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../../worker-status.ts";

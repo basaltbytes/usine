@@ -9,15 +9,13 @@ import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import {
   AttemptSummaryView,
-  BoardItemLink,
   ConfigurationFailureView,
-  ConfigurationHeldView,
   FailedAttemptView,
   LocalWorkerAccess,
-  RunFailedView,
   RunSummaryView,
-  StalledItemView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import { BoardItemLink } from "@usine/api/board";
+import { ConfigurationHeldView, RunFailedView, StalledItemView } from "@usine/api/desk";
 import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";

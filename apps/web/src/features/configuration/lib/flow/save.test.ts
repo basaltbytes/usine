@@ -1,5 +1,5 @@
 import { ConfigurationRevisionNumber } from "@usine/config/configuration";
-import { StaleRevisionRefusal } from "@usine/orchestrator/operator/http";
+import { StaleRevisionRefusal } from "@usine/api/operator";
 import type { Schema } from "effect";
 import { expect, it } from "vitest";
 import { entityKey } from "~/features/configuration/lib/entities";

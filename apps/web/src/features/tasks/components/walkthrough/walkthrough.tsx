@@ -2,7 +2,7 @@ import { ArchiveIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
 import type { RepositoryName } from "@usine/core/repository";
-import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
+import type { TaskOutputView, TaskView } from "@usine/api/task";
 import { type ComponentProps, lazy, Suspense, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";

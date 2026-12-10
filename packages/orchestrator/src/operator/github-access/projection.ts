@@ -29,12 +29,12 @@ import {
   isAccessRefusal,
   type RefusalFacts,
 } from "../../github-access/github-access.ts";
-import type { LabelPreflightFinding } from "../../label-preflight.ts";
-import type { RepositoryPollFailure } from "../../polling/model.ts";
+import type { LabelPreflightFinding } from "@usine/api/needs";
+import type { RepositoryPollFailure } from "@usine/api/needs";
 import { isTokenUnavailable } from "../../polling/token.ts";
-import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "../need.ts";
-import { ReadyOverview } from "../overview/view.ts";
-import { GitHubAccessView } from "./view.ts";
+import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "@usine/api/needs";
+import { ReadyOverview } from "@usine/api/overview";
+import { GitHubAccessView } from "@usine/api/github";
 
 /** The failed checks in a row after which Needs attention says that checks fail. */
 const FAILING_AFTER = 3;

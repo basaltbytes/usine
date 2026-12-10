@@ -1,4 +1,4 @@
-import type { StalledItemView } from "@usine/orchestrator/operator";
+import type { StalledItemView } from "@usine/api/desk";
 import type { ReactNode } from "react";
 import { useNow } from "~/hooks/use-now";
 import { stallSentence } from "~/lib/stall/strings";

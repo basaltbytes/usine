@@ -1,4 +1,4 @@
-import type { AttemptSummaryView, RunSummaryView } from "@usine/orchestrator/operator";
+import type { AttemptSummaryView, RunSummaryView } from "@usine/api/run";
 import { Option, Schema } from "effect";
 
 /** What a Run asked usine to do once CI passed on the head it pushed. */

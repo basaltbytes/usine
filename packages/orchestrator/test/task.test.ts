@@ -33,7 +33,7 @@ import { RunSnapshot } from "@usine/engine/run-reader";
 import { Effect, FileSystem, Layer, Option, Path, Ref } from "effect";
 import { harvestedAttemptChanges } from "../src/operator/task/changes.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
-import { ItemEntryCursor } from "../src/operator/item/view.ts";
+import { ItemEntryCursor } from "@usine/api/task";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 
 describe("Task summary", () => {

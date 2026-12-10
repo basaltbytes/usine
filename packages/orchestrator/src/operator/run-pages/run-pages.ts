@@ -53,8 +53,12 @@ import {
   runView,
   transcriptEvent,
 } from "../projection.ts";
-import { PersonalTokenView, RunDetailView, UnconfirmedStopView } from "../run.ts";
-import { ColdTranscriptRequest, TranscriptPayload, type TranscriptRequest } from "../transcript.ts";
+import { PersonalTokenView, RunDetailView, UnconfirmedStopView } from "@usine/api/run";
+import {
+  ColdTranscriptRequest,
+  TranscriptPayload,
+  type TranscriptRequest,
+} from "@usine/api/transcript";
 import { TranscriptAttemptNotFoundError } from "../errors.ts";
 import { RunUsageReader } from "../usage/usage.ts";
 import { runUsageSource } from "../usage/projection.ts";
@@ -66,7 +70,7 @@ import {
   RunTranscriptCursor,
   RunTranscriptPageView,
   type TranscriptTextView,
-} from "./view.ts";
+} from "@usine/api/run";
 import { runTextPage, textExcerpt, transcriptEntries, transcriptPageBytes } from "./projection.ts";
 import { StepOutputNotFoundError } from "../errors.ts";
 

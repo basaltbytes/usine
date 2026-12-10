@@ -22,7 +22,11 @@ import { BoardItemNotFoundError } from "../errors.ts";
 import { TaskReader } from "../task/task.ts";
 import type { TaskReadError } from "../errors.ts";
 import { repositoryScope } from "../access.ts";
-import { type PullRequestMerge, PullRequestMergeCheckView, PullRequestMergedView } from "./view.ts";
+import {
+  type PullRequestMerge,
+  PullRequestMergeCheckView,
+  PullRequestMergedView,
+} from "@usine/api/task";
 import { mergeDecision, mergeMethod } from "./decision.ts";
 import { MergeRefusedError } from "../errors.ts";
 

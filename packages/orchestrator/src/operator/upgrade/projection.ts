@@ -1,8 +1,8 @@
 import type { UpgradeDrain } from "@usine/engine/engine";
 import type { AttentionAcknowledgements } from "@usine/engine/attention";
 import { partitionNeeds } from "../attention.ts";
-import { UpgradeDrainNeed } from "../need.ts";
-import { ReadyOverview } from "../overview/view.ts";
+import { UpgradeDrainNeed } from "@usine/api/needs";
+import { ReadyOverview } from "@usine/api/overview";
 import { DateTime, Effect } from "effect";
 
 export const upgradeAttentionFor = (

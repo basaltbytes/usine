@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { searchQuery } from "~/lib/overview";
 import { defaultFilter } from "cmdk";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
-import type { FactoryOverview } from "@usine/orchestrator/operator";
+import type { FactoryOverview } from "@usine/api/overview";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import {

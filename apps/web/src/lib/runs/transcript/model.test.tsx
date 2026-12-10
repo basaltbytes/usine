@@ -43,20 +43,22 @@ import {
   AttemptView,
   BoardMovedView,
   CanceledAttemptView,
-  ColdTranscriptRequest,
   CommentedView,
   LabelAddedView,
   LabelRemovedView,
-  LabelView,
-  FailedTranscriptView,
   RunDetailView,
   RunView,
   SucceededAttemptView,
+  LocalWorkerAccess,
+} from "@usine/api/run";
+import {
+  ColdTranscriptRequest,
+  FailedTranscriptView,
   TailTranscriptRequest,
   TranscriptEventView,
   TranscriptPageCursor,
-  LocalWorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/transcript";
+import { LabelView } from "@usine/api/board";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";

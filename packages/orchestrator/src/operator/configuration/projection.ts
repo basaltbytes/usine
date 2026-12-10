@@ -6,20 +6,20 @@ import {
   DeferredCheckView,
   FailedCheckView,
   PreflightCheckView,
-} from "./view.ts";
+} from "@usine/api/configuration";
 import type { WorkerPreflight } from "../../worker-status.ts";
-import { HarnessPreflightView } from "./view.ts";
-import { WorkerPreflightView } from "./view.ts";
+import { HarnessPreflightView } from "@usine/api/configuration";
+import { WorkerPreflightView } from "@usine/api/configuration";
 import { type ConfigurationRevision, labelIdentifier } from "@usine/config/configuration";
-import { ConfigurationRevisionView } from "./model.ts";
-import type { ConfigurationView } from "./view.ts";
+import { ConfigurationRevisionView } from "@usine/api/configuration";
+import type { ConfigurationView } from "@usine/api/configuration";
 import {
   LoopSummaryView,
   AgentSummaryView,
   WorkerSummaryView,
   FileFailureView,
   ConfigurationSummaryView,
-} from "./summary.ts";
+} from "@usine/api/configuration";
 
 /** Returns the operator API view of a preflight check. */
 export const checkView = (check: PreflightCheck): PreflightCheckView =>

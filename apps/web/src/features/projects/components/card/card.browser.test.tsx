@@ -14,19 +14,11 @@ import { LaneName } from "@usine/config/board";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { Claimed, CycleBlocked, RunAgainResult } from "@usine/engine/engine";
-import {
-  boardTaskRuns,
-  AttemptView,
-  TaskView,
-  TaskItemView,
-  TaskLaneView,
-  BoardLaneId,
-  RunView,
-  RunDetailView,
-  FactoryOverview,
-  type ReadyOverview,
-  RunSummaryView,
-} from "@usine/orchestrator/operator";
+import { boardTaskRuns } from "@usine/orchestrator/operator";
+import { AttemptView, RunView, RunDetailView, RunSummaryView } from "@usine/api/run";
+import { TaskView, TaskItemView, TaskLaneView } from "@usine/api/task";
+import { BoardLaneId } from "@usine/api/board";
+import { FactoryOverview, type ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";

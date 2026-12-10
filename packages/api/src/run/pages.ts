@@ -1,0 +1,156 @@
+import { SettledItemState } from "@usine/core/project";
+import { AgentSessionId, TokenCount } from "@usine/core/agent/session";
+import { AttemptId, AttemptNumber, TranscriptSequence } from "@usine/core/attempt";
+import * as AttemptChannel from "@usine/core/attempt/channel";
+import { RunId } from "@usine/core/run";
+import { WorkerName } from "@usine/core/worker";
+import { type Brand, Schema } from "effect";
+import { MachineView } from "../workers.ts";
+import { RunDurationView, RunSummaryView, UnconfirmedStopView } from "./view.ts";
+import { PoolUsageView } from "./usage.ts";
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/** The beginning of a text and the length of the whole text, in UTF-16 code units. */
+export class TextExcerptView extends Schema.Class<
+  TextExcerptView,
+  Brand.Brand<"@usine/api/run/pages/TextExcerptView">
+>("@usine/orchestrator/TextExcerptView")({
+  /** The first 1,500 code units of the text, or the whole text if it is shorter. */
+  text: Schema.String,
+  /** The length of the whole text. */
+  length: Count,
+}) {}
+
+/** The final report that a failed Attempt kept, as an excerpt. */
+export class AttemptReportView extends Schema.Class<
+  AttemptReportView,
+  Brand.Brand<"@usine/api/run/pages/AttemptReportView">
+>("@usine/orchestrator/AttemptReportView")({
+  /** The Attempt that kept the report. */
+  attemptId: AttemptId,
+  /** The one-based Attempt number within the Run. */
+  number: AttemptNumber,
+  /** The beginning of the report. */
+  report: TextExcerptView,
+}) {}
+
+/**
+ * A Run without its event payload and transcript, and with the beginnings of its texts: what an
+ * agent reads to see why a Run stopped and what to read next.
+ */
+export class RunBriefView extends Schema.TaggedClass<
+  RunBriefView,
+  Brand.Brand<"@usine/api/run/pages/RunBriefView">
+>("@usine/orchestrator/RunBriefView")("RunBrief", {
+  /** The Run with its state, waits, actions, and Attempts with their outcomes and failures. */
+  run: RunSummaryView,
+  /** The beginning of the Run's effective task prompt. */
+  task: TextExcerptView,
+  /** The beginning of the successful result message, or null without one. */
+  resultMessage: Schema.NullOr(TextExcerptView),
+  /** The final report of the newest Attempt that kept one, or null if none did. */
+  report: Schema.NullOr(AttemptReportView),
+  /** The deduplication key of the event that opened the Run. */
+  eventDedupKey: Schema.String,
+  /** Whether the loaded Agent differs from the saved definition; false if no longer loaded. */
+  agentDefinitionChanged: Schema.Boolean,
+  /** The Worker of the newest Attempt, or null before the first Attempt. */
+  worker: Schema.NullOr(WorkerName),
+  /** The state of the Run's Item if it is closed, merged, or gone, else null. */
+  settledItemState: Schema.NullOr(SettledItemState),
+  /** Summed Attempt wall time and the start of the Attempt still running. */
+  duration: RunDurationView,
+  /** The tokens the Run's sessions reported, and their total per billing pool. */
+  usage: Schema.Struct({ tokens: TokenCount, pools: Schema.Array(PoolUsageView) }),
+  /** The unconfirmed stop that keeps the open Run from starting an Attempt, or null. */
+  unconfirmedStop: Schema.NullOr(UnconfirmedStopView),
+  /** The machine of the Run's next or running Attempt, or null. */
+  machine: Schema.NullOr(MachineView),
+}) {}
+
+/**
+ * A text of a Run: its effective task prompt, its result message, an Attempt's final report, or the
+ * JSON text of the event that opened it.
+ */
+export const RunTextPart = Schema.Literals(["task", "result", "report", "event"]);
+/** A text of a run: its task prompt, result message, an attempt's report, or its event JSON. */
+export type RunTextPart = typeof RunTextPart.Type;
+
+/** A page of one text of a Run. */
+export class RunTextPageView extends Schema.Class<
+  RunTextPageView,
+  Brand.Brand<"@usine/api/run/pages/RunTextPageView">
+>("@usine/orchestrator/RunTextPageView")({
+  /** The Run that the text belongs to. */
+  runId: RunId,
+  /** Which text of the Run this is. */
+  part: RunTextPart,
+  /** The Attempt whose report this is; null for the other texts. */
+  attemptId: Schema.NullOr(AttemptId),
+  /** The text from `offset`, as much as fits the page. */
+  text: Schema.String,
+  /** The position of `text` in the whole text, in UTF-16 code units. */
+  offset: Count,
+  /** The length of the whole text; 0 if the Run has no such text. */
+  length: Count,
+  /** The position where the next page starts, or null after the end of the text. */
+  nextOffset: Schema.NullOr(Count),
+}) {}
+
+/**
+ * One transcript entry of an Attempt, with its payload as JSON text. `kind` is the session
+ * event's kind, such as `ToolFinished` or `TextOutput`, for a session event, and the message kind,
+ * such as `Started`, `Final`, or `Failed`, for the other entries.
+ */
+export class TranscriptTextView extends Schema.Class<
+  TranscriptTextView,
+  Brand.Brand<"@usine/api/run/pages/TranscriptTextView">
+>("@usine/orchestrator/TranscriptTextView")({
+  /** The durable transcript sequence. */
+  sequence: TranscriptSequence,
+  /** The time the orchestrator stored the entry, as an ISO 8601 timestamp. */
+  receivedAt: Schema.String,
+  /** Whether the message came from the Attempt or the operator. */
+  direction: AttemptChannel.Direction,
+  /** The kind of session event or message. */
+  kind: Schema.String,
+  /** The session that produced a session event; null for the other entries. */
+  session: Schema.NullOr(AgentSessionId),
+  /** The entry's JSON text from `offset`, without its kind and session. */
+  text: Schema.String,
+  /** The position of `text` in the entry's JSON text, in UTF-16 code units. */
+  offset: Count,
+  /** The length of the entry's JSON text. */
+  length: Count,
+}) {}
+
+/** Where a transcript page starts: before a sequence of an Attempt, and into an entry's text. */
+export class RunTranscriptCursor extends Schema.Class<
+  RunTranscriptCursor,
+  Brand.Brand<"@usine/api/run/pages/RunTranscriptCursor">
+>("@usine/orchestrator/RunTranscriptCursor")({
+  /** The Attempt whose transcript to read. */
+  attempt: AttemptId,
+  /** The page starts at the newest entry with a smaller sequence. */
+  before: TranscriptSequence,
+  /** The position in that entry's text to start from. */
+  offset: Count,
+}) {}
+
+/** A page of an Attempt's transcript, newest entry first. */
+export class RunTranscriptPageView extends Schema.Class<
+  RunTranscriptPageView,
+  Brand.Brand<"@usine/api/run/pages/RunTranscriptPageView">
+>("@usine/orchestrator/RunTranscriptPageView")({
+  /** The Run that the transcript belongs to. */
+  runId: RunId,
+  /** The Attempt whose transcript this is, or null for a Run without Attempts. */
+  attemptId: Schema.NullOr(AttemptId),
+  /** The one-based number of that Attempt, or null for a Run without Attempts. */
+  attemptNumber: Schema.NullOr(AttemptNumber),
+  /** The entries of this page, newest first. An entry too long for the page is cut. */
+  entries: Schema.Array(TranscriptTextView),
+  /** Where the page of older entries starts, or null after the Attempt's first entry. */
+  next: Schema.NullOr(RunTranscriptCursor),
+}) {}

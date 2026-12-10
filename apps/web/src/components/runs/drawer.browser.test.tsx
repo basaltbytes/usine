@@ -5,13 +5,9 @@ import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { AgentSessionId, ParentSession, TextOutput } from "@usine/core/agent/session";
 import { SessionEvent } from "@usine/core/attempt/channel";
 import { TranscriptSequence } from "@usine/engine/transcript";
-import {
-  RunSummaryView,
-  AttemptSummaryView,
-  DeskView,
-  TranscriptEventView,
-  TranscriptPageCursor,
-} from "@usine/orchestrator/operator";
+import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
+import { DeskView } from "@usine/api/desk";
+import { TranscriptEventView, TranscriptPageCursor } from "@usine/api/transcript";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { AgentName } from "@usine/core/agent";
@@ -23,25 +19,20 @@ import { SalvageRetained } from "@usine/core/attempt/salvage";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
+import { MachineView, MachineQuotaWait } from "@usine/api/workers";
 import {
-  MachineView,
-  MachineQuotaWait,
   AgentFailureView,
   GitHubPushFailureView,
-  ApprovalNeed,
   AttemptView,
-  BoardItemLink,
-  BoardView,
-  FactoryOverview,
   FailedAttemptView,
   SucceededAttemptView,
-  ProjectView,
-  ReadyOverview,
   RunDetailView,
-  RunFailureNeed,
   RunView,
   LocalWorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import { ApprovalNeed, RunFailureNeed } from "@usine/api/needs";
+import { BoardItemLink, BoardView } from "@usine/api/board";
+import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -53,7 +44,8 @@ import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { invalidateChanges } from "~/lib/changes";
-import { ChangeNotice, ConversationView } from "@usine/orchestrator/operator/http";
+import { ChangeNotice } from "@usine/api/changes";
+import { ConversationView } from "@usine/api/conversation";
 import { defaultFormat } from "@usine/core/conversation";
 import {
   ada,

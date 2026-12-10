@@ -1,5 +1,5 @@
 import { Button } from "~/components/ui/button";
-import type { TaskUsageView } from "@usine/orchestrator/operator";
+import type { TaskUsageView } from "@usine/api/run";
 import { type ReactNode } from "react";
 import { PoolBreakdown } from "~/components/runs/usage";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "~/components/ui/hover-card";

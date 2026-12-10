@@ -1,4 +1,4 @@
-import type { PreflightCheckView } from "@usine/orchestrator/operator";
+import type { PreflightCheckView } from "@usine/api/configuration";
 import { StatusBadge } from "~/components/status-badge";
 import { failedCheckLabel } from "~/features/configuration/strings";
 

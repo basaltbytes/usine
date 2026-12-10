@@ -1,7 +1,7 @@
 import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { ConfigurationView } from "@usine/api/configuration";
 import { type ReactNode, useRef, useState } from "react";
 import { BrandMarkIcon } from "~/components/brand-mark";
 import type { SupervisorDraft } from "~/components/configuration/supervisor-fields";

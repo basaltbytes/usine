@@ -3,12 +3,7 @@ import { ItemNumber } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
-import {
-  TaskItemView,
-  TaskOutputView,
-  TaskPullRequestState,
-  TaskView,
-} from "@usine/orchestrator/operator";
+import { TaskItemView, TaskOutputView, TaskPullRequestState, TaskView } from "@usine/api/task";
 import { Array as EffectArray, type Schema } from "effect";
 import { fullTask, taskRepository } from "~/lib/tasks/fixture";
 

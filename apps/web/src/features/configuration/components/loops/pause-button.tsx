@@ -2,7 +2,7 @@ import { useCanOperateLoop } from "~/lib/permissions";
 import { useState } from "react";
 import { ResumeLoop } from "./resume";
 import { PauseIcon, PlayIcon } from "@phosphor-icons/react";
-import type { LoopFileView } from "@usine/orchestrator/operator";
+import type { LoopFileView } from "@usine/api/configuration";
 import { CommandButton } from "~/components/command-palette/button";
 import { TextTooltip } from "~/components/text-tooltip";
 import { loopFormCopy } from "~/features/configuration/strings";

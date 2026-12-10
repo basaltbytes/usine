@@ -1,5 +1,5 @@
 import { spanLabel } from "~/lib/strings";
-import type { StatisticsView } from "@usine/orchestrator/operator";
+import type { StatisticsView } from "@usine/api/statistics";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip } from "~/components/ui/chart";
 import {

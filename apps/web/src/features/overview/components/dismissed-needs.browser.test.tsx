@@ -3,13 +3,9 @@ import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
-import {
-  ApprovalNeed,
-  PoolLimitNeed,
-  FactoryOverview,
-  ReadyOverview,
-  projectAttention,
-} from "@usine/orchestrator/operator";
+import { projectAttention } from "@usine/orchestrator/operator";
+import { ApprovalNeed, PoolLimitNeed } from "@usine/api/needs";
+import { FactoryOverview, ReadyOverview } from "@usine/api/overview";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";

@@ -1,7 +1,7 @@
 import { Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import { WalkthroughReviewStore, WalkthroughReviewStoreError } from "./store.ts";
-import { WalkthroughReviewState } from "./model.ts";
+import { WalkthroughReviewState } from "@usine/api/operator";
 
 const StateJson = WalkthroughReviewState.pipe(Schema.fromJsonString);
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ value: StateJson })));

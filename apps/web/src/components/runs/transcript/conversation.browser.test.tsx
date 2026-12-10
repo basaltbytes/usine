@@ -36,16 +36,18 @@ import {
   AgentFailureView,
   AttemptView,
   FailedAttemptView,
-  FailedTranscriptView,
   LocalWorkerAccess,
   RunDetailView,
   RunGitHubChangesView,
   RunView,
   SshWorkerAccess,
+  WorkerAccess,
+} from "@usine/api/run";
+import {
+  FailedTranscriptView,
   TranscriptEventView,
   TranscriptPageCursor,
-  WorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/transcript";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";

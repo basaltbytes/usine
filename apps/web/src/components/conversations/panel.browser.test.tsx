@@ -8,8 +8,9 @@ import {
   TurnSource,
 } from "@usine/core/conversation";
 import { CommitSha } from "@usine/core/repository";
-import { FactoryOverview } from "@usine/orchestrator/operator";
-import { ChangeNotice, PostedView } from "@usine/orchestrator/operator/http";
+import { FactoryOverview } from "@usine/api/overview";
+import { ChangeNotice } from "@usine/api/changes";
+import { PostedView } from "@usine/api/conversation";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";

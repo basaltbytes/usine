@@ -9,13 +9,13 @@ import {
   type ConfigurationEditorError,
   configurationRevisionView,
 } from "@usine/orchestrator/operator";
+import { reloadRefusal } from "@usine/orchestrator/operator/http";
 import {
   ConfigurationInvalidRefusal,
   ConfigurationRevertRefusal,
   OperatorHttpError,
   StaleRevisionRefusal,
-  reloadRefusal,
-} from "@usine/orchestrator/operator/http";
+} from "@usine/api/operator";
 import { Array as Arr, Effect, Option, Schema } from "effect";
 
 const problemEntity = (file: string) => {

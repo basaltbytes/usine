@@ -8,10 +8,10 @@ import type {
   LoopLabelsChangedView,
   CommentedView,
   FailureView,
-  LabelView,
   ReviewedView,
-  TranscriptEventView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import type { LabelView } from "@usine/api/board";
+import type { TranscriptEventView } from "@usine/api/transcript";
 import { Match, Option } from "effect";
 import { conflictingSalvageMessage, failureMessage } from "~/lib/runs/strings";
 import { poolMeters, type PoolMeter } from "~/lib/runs/transcript/cache";

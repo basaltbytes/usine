@@ -1,5 +1,5 @@
 import type { RunId } from "@usine/core/run";
-import type { RunSummaryView } from "@usine/orchestrator/operator";
+import type { RunSummaryView } from "@usine/api/run";
 import { loopShortName } from "~/lib/strings";
 
 /** The consecutive Runs of a Task that were triggered from one Board lane, newest first. */

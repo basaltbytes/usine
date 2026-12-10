@@ -4,7 +4,8 @@ import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file
 import type { ProviderLogins } from "./providers/control.ts";
 import { catalog, harnessPresentations } from "@usine/agents/harness";
 import { supervisorHarnesses } from "@usine/config/instance";
-import { configurationSummary, ItemEntryCursor, pageOf } from "@usine/orchestrator/operator";
+import { configurationSummary, pageOf } from "@usine/orchestrator/operator";
+import { ItemEntryCursor } from "@usine/api/task";
 import type { ItemNumber } from "@usine/core/item";
 import {
   attentionOverview,
@@ -48,12 +49,7 @@ import {
   type OperatorError,
 } from "@usine/orchestrator/operator";
 import {
-  ConfigurationEntityRequest,
-  ConfigurationRevisionQuery,
   gitHubIdentityView,
-  OperatorApi,
-  OperatorHttpError,
-  OperatorHttpPolicy,
   MinimumPermission,
   needsMoreThanRead,
   permitsSomewhere,
@@ -63,6 +59,8 @@ import {
   repositoryItemMove,
   repositoryOf,
 } from "@usine/orchestrator/operator/http";
+import { ConfigurationEntityRequest, ConfigurationRevisionQuery } from "@usine/api/configuration";
+import { OperatorApi, OperatorHttpError, OperatorHttpPolicy } from "@usine/api/operator";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
 import { conversationHandlers } from "./supervisor/conversations-http.ts";

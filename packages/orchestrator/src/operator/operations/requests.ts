@@ -6,18 +6,18 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, Schema } from "effect";
-import { BoardMove } from "../board/view.ts";
+import { BoardMove } from "@usine/api/board";
 import type { ConfigurationInputs } from "../configuration/declarations.ts";
-import { LoopDraft } from "../configuration/loops/model.ts";
+import { LoopDraft } from "@usine/api/configuration";
 import {
   ConfigurationEntityRequest,
   ConfigurationReplacement,
   ConfigurationWrite,
-} from "../configuration/model.ts";
+} from "@usine/api/configuration";
 
-import { EditAndRetry, SessionIntervention } from "../run.ts";
-import { PullRequestMerge, PullRequestMergePayload } from "../merge/view.ts";
-import { UpgradeRequest } from "../upgrade/view.ts";
+import { EditAndRetry, SessionIntervention } from "@usine/api/run";
+import { PullRequestMerge, PullRequestMergePayload } from "@usine/api/task";
+import { UpgradeRequest } from "@usine/api/upgrade";
 import {
   isWriteOperation,
   type WriteInputs,
@@ -38,7 +38,7 @@ import {
   laneMovePayload,
   cycleBudgetResetPayload,
   entityParams,
-} from "../contract/requests.ts";
+} from "@usine/api/operator";
 
 type ProjectItemRequest = {
   readonly params: Schema.Struct<typeof projectItemParams>["Type"];

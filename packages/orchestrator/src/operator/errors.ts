@@ -1,7 +1,7 @@
 import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
-import { BoardLaneId } from "./board/view.ts";
+import { BoardLaneId } from "@usine/api/board";
 import { MergeRefusal, mergeRefusalMessage } from "@usine/core/merge";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";

@@ -1,5 +1,5 @@
 import { Clock, Effect, Exit, type Semaphore } from "effect";
-import { RevisionStep } from "./model.ts";
+import { RevisionStep } from "@usine/api/configuration";
 
 const outcome = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isSuccess(exit) ? "passed" : Exit.hasInterrupts(exit) ? "interrupted" : "failed";

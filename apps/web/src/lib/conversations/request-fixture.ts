@@ -27,13 +27,13 @@ import {
   type WritePermission,
 } from "@usine/core/permission-request";
 import type { ProjectId } from "@usine/core/project";
+import { isGrantable } from "@usine/orchestrator/operator/http";
 import {
-  isGrantable,
   PermissionRequestView,
   StandingGrantsView,
   StandingGrantView,
   SupervisorActionsView,
-} from "@usine/orchestrator/operator/http";
+} from "@usine/api/conversation";
 import { DateTime, Option, Schema } from "effect";
 import {
   ada,

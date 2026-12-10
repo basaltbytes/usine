@@ -1,5 +1,5 @@
 import { BillingPools } from "@usine/core/agent/pool";
-import type { TaskAttemptChangesView } from "./view.ts";
+import type { TaskAttemptChangesView } from "@usine/api/task";
 import { harvestedAttemptChanges, taskPullRequestState } from "./changes.ts";
 import { LaneName } from "@usine/config/board";
 import { boardRepositories } from "@usine/config/project";
@@ -12,7 +12,7 @@ import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
 import { StepOutputStore, type StoredStepOutput } from "@usine/engine/step-outputs";
 import { PullRequestMerges } from "@usine/engine/pull-request-merges";
-import { TaskMergeView } from "../merge/view.ts";
+import { TaskMergeView } from "@usine/api/task";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { type RunSnapshot, RunReader } from "@usine/engine/run-reader";
 import {
@@ -40,7 +40,7 @@ import {
   TaskRunLaneView,
   type TaskReadDepth,
   TaskView,
-} from "./view.ts";
+} from "@usine/api/task";
 import type { TaskReadError } from "../errors.ts";
 
 const isoOrNull = Option.match({ onNone: () => null, onSome: DateTime.formatIso });

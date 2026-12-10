@@ -6,7 +6,7 @@ import {
 } from "@usine/core/permission-request";
 import { Option, Record, Schema } from "effect";
 import { configurationDeclarations } from "../configuration/declarations.ts";
-import type { OperatorApi } from "../http.ts";
+import type { OperatorApi } from "@usine/api/operator";
 import { writeDeclarations } from "./declarations.ts";
 
 /** The permission that an operation of the operator group needs at least, or `public` for none. */
