@@ -1,6 +1,6 @@
 import { configurationQuery } from "~/lib/configuration/queries";
 import { configurationFixture } from "~/lib/configuration/fixture";
-import { administratorPermissions, GitHubUserId } from "@usine/core/access";
+import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReadyOverview } from "@usine/api/overview";
@@ -14,21 +14,26 @@ import { WithRouter } from "~/lib/testing/memory-router";
 import { MembersPage } from "./members.page";
 import { membersQuery } from "~/lib/members/queries";
 import { GitHubIdentityView } from "@usine/api/github";
+import { Member } from "@usine/api/auth";
 import { Schema } from "effect";
 import { gitHubIdentityQuery } from "./queries";
 import "~/index.css";
 
 const decodeIdentity = Schema.decodeUnknownSync(GitHubIdentityView);
+const decodeMembers = Schema.decodeUnknownSync(Schema.Array(Member));
 
 it("explains why a personal identity adds no member, and keeps the members and bindings", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
-  client.setQueryData(membersQuery().queryKey, [
-    { id: GitHubUserId.make(583231), login: "octocat", addedAt: 0, addedBy: "local admin" },
-    { id: GitHubUserId.make(2), login: "developer", addedAt: 0, addedBy: "octocat" },
-  ]);
+  client.setQueryData(
+    membersQuery().queryKey,
+    decodeMembers([
+      { id: 583231, login: "octocat", addedAt: 0, addedBy: "local admin" },
+      { id: 2, login: "developer", addedAt: 0, addedBy: "octocat" },
+    ]),
+  );
   client.setQueryData(
     gitHubIdentityQuery().queryKey,
     decodeIdentity({ kind: "personal", login: "octocat", source: "gh" }),
@@ -86,10 +91,10 @@ it("offers enabled member actions, preserves pending states, and confirms remova
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
-  let members = [
-    { id: GitHubUserId.make(1), login: "operator", addedAt: 0, addedBy: "operator" },
-    { id: GitHubUserId.make(2), login: "developer", addedAt: 0, addedBy: "operator" },
-  ];
+  let members = decodeMembers([
+    { id: 1, login: "operator", addedAt: 0, addedBy: "operator" },
+    { id: 2, login: "developer", addedAt: 0, addedBy: "operator" },
+  ]);
   client.setQueryData(membersQuery().queryKey, members);
   client.setQueryData(
     gitHubIdentityQuery().queryKey,
@@ -100,14 +105,14 @@ it("offers enabled member actions, preserves pending states, and confirms remova
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     if (init?.method === "GET") return Response.json(members);
-    requests.push(`${init?.method} ${input}`);
+    requests.push(`${init?.method} ${new URL(String(input)).pathname}`);
     if (init?.method === "POST") {
       await new Promise<void>((resolve) => {
         finish = resolve;
       });
       members = [
         ...members,
-        { id: GitHubUserId.make(3), login: "reviewer", addedAt: 0, addedBy: "operator" },
+        ...decodeMembers([{ id: 3, login: "reviewer", addedAt: 0, addedBy: "operator" }]),
       ];
     } else members = members.filter(({ id }) => id !== 2);
     return Response.json({ ok: true });

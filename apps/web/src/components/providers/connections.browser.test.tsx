@@ -307,7 +307,7 @@ it("connects the API key of a provider without a subscription login, with no sig
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     if (String(input).endsWith("/api/providers/key")) {
-      const body = Schema.decodeUnknownSync(KeyRequest)(JSON.parse(String(init?.body)));
+      const body = Schema.decodeUnknownSync(KeyRequest)(await new Response(init?.body).json());
       sent.push({ method: init?.method, body });
       keyed.add(body.provider);
       return Response.json({ ok: true });

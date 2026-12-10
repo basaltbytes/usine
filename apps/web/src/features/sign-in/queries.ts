@@ -1,8 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
-import { Schema } from "effect";
-import { authRequest } from "~/lib/auth";
+import { authApi } from "~/lib/api";
 export const signInQuery = () =>
   queryOptions({
     queryKey: ["sign-in"],
-    queryFn: () => authRequest("/api/auth/info", Schema.Struct({ github: Schema.Boolean })),
+    queryFn: () => authApi((client) => client.info()),
   });

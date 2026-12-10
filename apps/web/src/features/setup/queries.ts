@@ -1,18 +1,17 @@
 import { activationFailed, supervisorCopy } from "./strings";
-import { SetupIdentityOutcome, SetupState } from "@usine/api/setup";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { queryOptions } from "@tanstack/react-query";
 import { ConfigurationEntityId } from "@usine/config/configuration";
-import { Schema } from "effect";
+import { ManifestRequest } from "@usine/api/setup";
+import { Effect, Schema } from "effect";
 import type { SupervisorDraft } from "~/components/configuration/supervisor-fields";
-import { api } from "~/lib/api";
+import { api, setupApi } from "~/lib/api";
 import { objectValue } from "~/lib/configuration/json";
-import { authRequest, Acknowledged } from "~/lib/auth";
 
 export const setupQuery = () =>
   queryOptions({
     queryKey: ["setup"],
-    queryFn: () => authRequest("/api/setup", SetupState),
+    queryFn: () => setupApi((client) => client.status()),
     retry: 3,
     retryDelay: 1000,
   });
@@ -24,27 +23,21 @@ export const manifestMutationKey = ["setup", "manifest"];
  * account; one that can't use a registry repository saves nothing and lists the repositories.
  */
 export const chooseIdentity = (identity: GitHubIdentityKind) =>
-  authRequest("/api/setup/identity", SetupIdentityOutcome, {
-    method: "POST",
-    body: { identity },
-  });
+  setupApi((client) => client.identity({ payload: { identity } }));
 /** Moves the saved App credentials to a backup file, so that setup offers a new App. */
-export const replaceApp = () =>
-  authRequest("/api/setup/replace-app", Acknowledged, { method: "POST" });
+export const replaceApp = () => setupApi((client) => client.replaceApp());
 export const prepareManifest = (name: string, organization: string) =>
-  authRequest(
-    "/api/setup/manifest",
-    Schema.Struct({ action: Schema.String, manifest: Schema.String }),
-    { method: "POST", body: organization === "" ? { name } : { name, organization } },
+  setupApi((client) =>
+    Schema.decodeEffect(ManifestRequest)(
+      organization === "" ? { name } : { name, organization },
+    ).pipe(Effect.flatMap((payload) => client.manifest({ payload }))),
   );
-
-const RuntimeState = Schema.Struct({ ready: Schema.Boolean });
 
 /** Whether the server serves the active runtime, as it does after Open usine. */
 export const runtimeQuery = () =>
   queryOptions({
     queryKey: ["setup-runtime"],
-    queryFn: () => authRequest("/api/setup/runtime", RuntimeState).then(({ ready }) => ready),
+    queryFn: () => setupApi((client) => client.runtime()).then(({ ready }) => ready),
   });
 
 const settingsKey = { kind: "settings", identifier: ConfigurationEntityId.make("instance") };
@@ -69,9 +62,9 @@ export const saveSupervisor = async (supervisor: SupervisorDraft) => {
 };
 
 export const activateInstance = async () => {
-  await authRequest("/api/setup/activate", Acknowledged, { method: "POST" });
+  await setupApi((client) => client.activate());
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    const ready = await authRequest("/api/setup/runtime", RuntimeState).then(
+    const ready = await setupApi((client) => client.runtime()).then(
       (result) => result.ready,
       () => false,
     );

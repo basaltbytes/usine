@@ -194,7 +194,7 @@ export const loopFlowResponses = async (
   await page.route("**/api/auth/session", (route) =>
     route.fulfill({
       contentType: "application/json",
-      body: `{"permissions":${store.permissions}}`,
+      body: `{"member":null,"csrf":"","permissions":${store.permissions}}`,
     }),
   );
   await page.route("**/api/overview", (route) =>

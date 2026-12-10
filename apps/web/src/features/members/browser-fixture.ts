@@ -8,7 +8,7 @@ export const accessResponses = async (
   await page.route("**/api/auth/session", (route) =>
     route.fulfill({
       contentType: "application/json",
-      body: `{"permissions":${permissions}}`,
+      body: `{"member":null,"csrf":"","permissions":${permissions}}`,
     }),
   );
   await page.route("**/api/members", (route) =>
@@ -29,8 +29,9 @@ export const accessResponses = async (
           name: "Browser session",
           createdAt: 1793520000000,
           lastUsedAt: 1793523600000,
-          kind: "browser",
+          kind: "session",
           scopes: [{ permission: "admin", scope: { _tag: "Instance" } }],
+          expiresAt: null,
         },
       ],
     }),

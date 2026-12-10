@@ -935,7 +935,10 @@ describe("the Supervisor section", () => {
     respond = (request) =>
       request.url.endsWith("/api/setup/activate")
         ? Promise.resolve(
-            Response.json({ message: "Activation refused by the test." }, { status: 503 }),
+            Response.json(
+              { error: "AuthenticationError", message: "Activation refused by the test." },
+              { status: 503 },
+            ),
           )
         : instanceServer(request);
     await page.getByRole("button", { name: "Open usine" }).click();

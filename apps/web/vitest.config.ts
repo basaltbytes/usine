@@ -160,7 +160,9 @@ export default mergeConfig(
                 sessionPermissions: async ({ page }) => {
                   const { administratorPermissions } = await import("@usine/core/access");
                   await page.route("**/api/auth/session", (route) =>
-                    route.fulfill({ json: { permissions: administratorPermissions } }),
+                    route.fulfill({
+                      json: { member: null, csrf: "", permissions: administratorPermissions },
+                    }),
                   );
                 },
                 workerPreflightResponses,

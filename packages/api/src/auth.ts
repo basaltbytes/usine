@@ -135,6 +135,19 @@ const operations = Schema.Array(OperationId).annotate({
   description:
     "Operation IDs from this document, such as operator.approve, that the token may call. Requests also need the token's scopes.",
 });
+/** A device token or browser session of the member, without its secret. */
+export const TokenView = Schema.Struct({
+  ...Struct.pick(tokenFields, ["id", "name", "createdAt", "lastUsedAt", "kind", "scopes"]),
+  operations: Schema.optionalKey(operations),
+  unknownOperations: Schema.optionalKey(operations).annotate({
+    description:
+      "The operation IDs of the ceiling that match no operation, such as an ID that a release renamed. The token cannot call them.",
+  }),
+  expiresAt: Schema.NullOr(Schema.Finite).annotate({
+    description: "Epoch milliseconds of expiry, or null for a device token without one.",
+  }),
+});
+export type TokenView = typeof TokenView.Type;
 /** The body of `setScopes`. */
 export const TokenScopes = Schema.Struct({
   scopes: Schema.Array(PermissionGrant),
@@ -288,19 +301,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
         "Revokes the member credentials and removes membership. The last member cannot be removed.",
       ),
     HttpApiEndpoint.get("tokens", "/api/tokens", {
-      success: Schema.Array(
-        Schema.Struct({
-          ...Struct.pick(tokenFields, ["id", "name", "createdAt", "lastUsedAt", "kind", "scopes"]),
-          operations: Schema.optionalKey(operations),
-          unknownOperations: Schema.optionalKey(operations).annotate({
-            description:
-              "The operation IDs of the ceiling that match no operation, such as an ID that a release renamed. The token cannot call them.",
-          }),
-          expiresAt: Schema.NullOr(Schema.Finite).annotate({
-            description: "Epoch milliseconds of expiry, or null for a device token without one.",
-          }),
-        }),
-      ),
+      success: Schema.Array(TokenView),
       error,
     })
       .annotate(OpenApi.Summary, "List member tokens")

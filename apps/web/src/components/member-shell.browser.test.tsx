@@ -23,9 +23,14 @@ it("opens access granted while the No project access page stays focused", async 
   let reads = 0;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
-    if (String(input) !== "/api/auth/session") return originalFetch(input, init);
+    if (new URL(String(input), location.href).pathname !== "/api/auth/session")
+      return originalFetch(input, init);
     reads += 1;
-    return Response.json({ permissions: granted ? administratorPermissions : [] });
+    return Response.json({
+      member: null,
+      csrf: "",
+      permissions: granted ? administratorPermissions : [],
+    });
   };
   const router = memoryRouter(() => (
     <MemberShell>
@@ -71,13 +76,21 @@ it("shows why a personal identity refuses the member, with sign-out and no token
   const requests: string[] = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
-    const path = String(input);
+    const path = new URL(String(input), location.href).pathname;
     requests.push(`${init?.method ?? "GET"} ${path}`);
     if (path === "/api/auth/session")
-      return Response.json({ member: { id: 2, login: "bob" }, permissions: [], refusal });
+      return Response.json({
+        member: { id: 2, login: "bob", addedAt: 0, addedBy: "octocat" },
+        csrf: "",
+        permissions: [],
+        refusal,
+      });
     if (path === "/api/auth/sign-out")
-      return Response.json({ message: "Sign-out test response" }, { status: 503 });
-    return Response.json({ message: refusal }, { status: 403 });
+      return Response.json(
+        { error: "AuthenticationError", message: "Sign-out test response" },
+        { status: 503 },
+      );
+    return Response.json({ error: "AuthenticationError", message: refusal }, { status: 403 });
   };
   const router = createRouter({
     routeTree,
@@ -141,21 +154,36 @@ for (const [permission, initial] of [
     }
     const requests: string[] = [];
     let tokens = [
-      { id: "device", name: "Laptop", createdAt: 0, lastUsedAt: 0, kind: "device", scopes: [] },
+      {
+        id: "device",
+        name: "Laptop",
+        createdAt: 0,
+        lastUsedAt: 0,
+        kind: "device",
+        scopes: [],
+        expiresAt: null,
+      },
     ];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
-      const path = String(input);
+      const path = new URL(String(input), location.href).pathname;
       requests.push(`${init?.method ?? "GET"} ${path}`);
-      if (path === "/api/auth/session") return Response.json({ permissions });
+      if (path === "/api/auth/session")
+        return Response.json({ member: null, csrf: "", permissions });
       if (path === "/api/tokens") return Response.json(tokens);
       if (path === "/api/tokens/device" && init?.method === "DELETE") {
         tokens = [];
         return Response.json({ ok: true });
       }
       if (path === "/api/auth/sign-out")
-        return Response.json({ message: "Sign-out test response" }, { status: 503 });
-      return Response.json({ message: "Access denied" }, { status: 403 });
+        return Response.json(
+          { error: "AuthenticationError", message: "Sign-out test response" },
+          { status: 503 },
+        );
+      return Response.json(
+        { error: "AuthenticationError", message: "Access denied" },
+        { status: 403 },
+      );
     };
     const router = createRouter({
       routeTree,

@@ -16,8 +16,7 @@ import {
   saving,
 } from "~/features/setup/strings";
 import { suggestedOrganization } from "~/features/setup/utils/organization";
-import { Acknowledged, authRequest } from "~/lib/auth";
-import { rejectionMessage } from "~/lib/api";
+import { rejectionMessage, setupApi } from "~/lib/api";
 
 type AppSetupProps = {
   /** The accounts that own the registry repositories, in registry order. */
@@ -34,8 +33,7 @@ export const AppSetup = ({ owners, repositories, recovering, onRestored }: AppSe
   const [credentials, setCredentials] = useState("");
   const creating = useIsMutating({ mutationKey: manifestMutationKey }) > 0;
   const save = useMutation({
-    mutationFn: () =>
-      authRequest("/api/setup/restore", Acknowledged, { method: "POST", body: { credentials } }),
+    mutationFn: () => setupApi((client) => client.restore({ payload: { credentials } })),
     onSuccess: async () => {
       setCredentials("");
       await onRestored();

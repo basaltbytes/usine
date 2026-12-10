@@ -1,8 +1,9 @@
 import { ArrowsClockwiseIcon, KeyIcon, LinkBreakIcon } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Redacted } from "effect";
 import { useState } from "react";
-import { ProviderLoginView } from "@usine/api/providers";
-import type { ProviderConnection } from "@usine/core/agent/provider";
+import type { ProviderLoginView } from "@usine/api/providers";
+import type { ProviderConnection, SubscriptionLogin } from "@usine/core/agent/provider";
 import type { BrandMark } from "@usine/core/agent/mark";
 import { BrandMarkIcon } from "~/components/brand-mark";
 import { CommandButton } from "~/components/command-palette/button";
@@ -18,8 +19,7 @@ import {
   ItemTitle,
 } from "~/components/ui/item";
 import { Label } from "~/components/ui/label";
-import { Acknowledged, authRequest } from "~/lib/auth";
-import { rejectionMessage } from "~/lib/api";
+import { providersApi, rejectionMessage } from "~/lib/api";
 import { providersQuery } from "~/lib/providers/queries";
 import { ProviderPanel, providerPanelShown } from "./panel";
 import { ProviderStatus } from "./status";
@@ -86,18 +86,7 @@ export const ProviderConnectionRow = ({
   const signIn = connection.accepts.login;
   const action = useMutation({
     gcTime: 0,
-    mutationFn: ({
-      path,
-      method,
-      body,
-    }: {
-      path: string;
-      method: string;
-      body?: Record<string, string>;
-    }) =>
-      body === undefined
-        ? authRequest(path, Acknowledged, { method })
-        : authRequest(path, Acknowledged, { method, body }),
+    mutationFn: (request: () => Promise<unknown>) => request(),
     onMutate: () => setActionError(null),
     onError: (error) => setActionError(rejectionMessage(error)),
     onSuccess: () => queries.invalidateQueries(providersQuery()),
@@ -108,11 +97,8 @@ export const ProviderConnectionRow = ({
     },
   });
   const begin = useMutation({
-    mutationFn: (login: string) =>
-      authRequest("/api/providers/login", ProviderLoginView, {
-        method: "POST",
-        body: { target, provider: login },
-      }),
+    mutationFn: (login: SubscriptionLogin) =>
+      providersApi((client) => client.begin({ payload: { target, provider: login } })),
     onSuccess: () => queries.invalidateQueries(providersQuery()),
   });
   const state = login?.state;
@@ -125,11 +111,11 @@ export const ProviderConnectionRow = ({
       className="space-y-2"
       onSubmit={(event) => {
         event.preventDefault();
-        action.mutate({
-          path: "/api/providers/key",
-          method: "PUT",
-          body: { target, provider, key },
-        });
+        action.mutate(() =>
+          providersApi((client) =>
+            client.key({ payload: { target, provider, key: Redacted.make(key) } }),
+          ),
+        );
         setKeyOpen(false);
       }}
     >
@@ -214,11 +200,9 @@ export const ProviderConnectionRow = ({
             label={disconnect(name)}
             disabled={busy}
             onClick={() =>
-              action.mutate({
-                path: "/api/providers/disconnect",
-                method: "POST",
-                body: { target, provider },
-              })
+              action.mutate(() =>
+                providersApi((client) => client.disconnect({ payload: { target, provider } })),
+              )
             }
           >
             <LinkBreakIcon aria-hidden="true" />
@@ -235,15 +219,17 @@ export const ProviderConnectionRow = ({
             onCode={setCode}
             submitCode={() => {
               if (login !== undefined)
-                action.mutate({
-                  path: "/api/providers/code",
-                  method: "POST",
-                  body: { id: login.id, code },
-                });
+                action.mutate(() =>
+                  providersApi((client) =>
+                    client.code({ payload: { id: login.id, code: Redacted.make(code) } }),
+                  ),
+                );
             }}
             cancel={() => {
               if (login !== undefined)
-                action.mutate({ path: `/api/providers/login/${login.id}`, method: "DELETE" });
+                action.mutate(() =>
+                  providersApi((client) => client.cancel({ params: { id: login.id } })),
+                );
             }}
             busy={busy}
           />
