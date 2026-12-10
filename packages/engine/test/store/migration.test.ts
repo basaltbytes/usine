@@ -42,6 +42,7 @@ import { InstanceDirectory } from "@usine/core/instance";
 
 import { RunStore } from "../../src/store/store.ts";
 import { ItemProjectionReader } from "../../src/item-projection/item-projection.ts";
+import { ItemProjectionSource } from "../../src/item-projection/model.ts";
 
 import { testAgent, lifecycleSubmission, withRunStore } from "./support.ts";
 import { undeclaredPools } from "../support.ts";
@@ -1048,8 +1049,14 @@ describe("Stream name migration", () => {
       assert.deepStrictEqual(openBefore, [12, 28]);
       yield* Effect.gen(function* () {
         const reader = yield* ItemProjectionReader;
-        const openAfter = yield* reader.openIssues(repository);
-        assert.deepStrictEqual(Array.from(openAfter, Number), openBefore);
+        const openAfter = yield* reader.unsettled(
+          repository,
+          ItemProjectionSource.make("github.issue"),
+        );
+        assert.deepStrictEqual(
+          openAfter.map(String),
+          openBefore.map((number) => `github:${repository}:${number}`),
+        );
         const sources = (yield* reader.list(repository, { limit: 10 })).map(
           ({ number, source }) => [number, source],
         );

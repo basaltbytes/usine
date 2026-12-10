@@ -139,8 +139,14 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
             ItemKey.make(`github:${repository}:31`),
             DateTime.makeUnsafe("2026-10-20T12:00:00Z"),
           );
-          const currentOpenIssues = yield* reader.openIssues(repository);
-          assert.deepStrictEqual(currentOpenIssues, [ItemNumber.make(12), ItemNumber.make(28)]);
+          const unsettledIssues = yield* reader.unsettled(
+            repository,
+            ItemProjectionSource.make("github.issue"),
+          );
+          assert.deepStrictEqual(unsettledIssues, [
+            ItemKey.make(`github:${repository}:12`),
+            ItemKey.make(`github:${repository}:28`),
+          ]);
         }).pipe(Effect.provide(fixture.open));
       }).pipe(Effect.scoped),
     );

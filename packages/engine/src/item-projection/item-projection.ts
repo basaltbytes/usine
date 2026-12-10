@@ -20,7 +20,7 @@ const ItemProjectionRow = Schema.Struct({
 });
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(ItemProjectionRow));
-const decodeNumbers = Schema.decodeUnknownEffect(Schema.Array(ItemNumber));
+const decodeItemKeys = Schema.decodeUnknownEffect(Schema.Array(ItemProjection.fields.itemKey));
 const encodePayload = Schema.encodeEffect(Schema.JsonObject);
 const encodeGoneAt = Schema.encodeEffect(ItemProjectionRow.fields.goneAt);
 
@@ -75,25 +75,26 @@ const makeReader = Effect.gen(function* () {
         ItemProjection.make(row),
       );
     }, persistence("list item projections")),
-    openIssues: Effect.fn("ItemProjectionReader.openIssues")(function* (
+    unsettled: Effect.fn("ItemProjectionReader.unsettled")(function* (
       repository: RepositoryName,
+      source: ItemProjectionSource,
     ) {
-      yield* Effect.annotateCurrentSpan({ repository });
+      yield* Effect.annotateCurrentSpan({ repository, source });
       const rows = yield* database
-        .select({ number: itemProjections.itemNumber })
+        .select({ itemKey: itemProjections.itemKey })
         .from(itemProjections)
         .where(
           and(
             eq(itemProjections.repository, repository),
-            eq(itemProjections.source, "github.issue"),
+            eq(itemProjections.source, source),
             isNull(itemProjections.goneAt),
             sql`${jsonExtract(itemProjections.payloadJson, "$.state")} = 'OPEN'`,
           ),
         )
         .orderBy(asc(itemProjections.itemNumber))
         .execute();
-      return yield* decodeNumbers(rows.map(({ number }) => number));
-    }, persistence("list open issue projections")),
+      return yield* decodeItemKeys(rows.map(({ itemKey }) => itemKey));
+    }, persistence("list unsettled item projections")),
   } as const;
 });
 
@@ -203,10 +204,14 @@ export class ItemProjectionReader extends Context.Service<
       repository: RepositoryName,
       options: ItemProjectionListOptions,
     ) => Effect.Effect<ReadonlyArray<ItemProjection>, EnginePersistenceError>;
-    /** Returns the numbers of `repository`'s open issues that aren't marked gone, lowest first, without a limit. */
-    readonly openIssues: (
+    /**
+     * Returns the keys of the items of `source` in `repository` that are still open: not marked
+     * gone, with the state `OPEN` in their payload. Lowest number first, without a limit.
+     */
+    readonly unsettled: (
       repository: RepositoryName,
-    ) => Effect.Effect<ReadonlyArray<ItemNumber>, EnginePersistenceError>;
+      source: ItemProjectionSource,
+    ) => Effect.Effect<ReadonlyArray<ItemKey>, EnginePersistenceError>;
   }
 >()("@usine/engine/item-projection/item-projection/ItemProjectionReader") {
   /** Reads item snapshots from the supplied runtime database. */
