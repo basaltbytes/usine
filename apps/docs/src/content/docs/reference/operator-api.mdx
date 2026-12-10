@@ -107,6 +107,19 @@ Once every request in a turn has an answer, usine posts the outcomes as a `usine
 
 <OperatorApiReference />
 
+## What you can do: `can`
+
+Each object that has actions carries `can`, a record with one entry per operation that acts on it, named by the operation's ID. An entry is `{ "allowed": true }`, or `{ "allowed": false, "reason": { "code", "data", "message" } }`, where `message` is the sentence to show and `code` and `data` let a client rephrase it. An entry answers for the caller: a missing permission refuses it with `access.denied` (its data names the permission it `needs`, and the `project` when the scope is a project), a device token whose operation ceiling leaves the operation out refuses it with `access.denied` and the `operation`, and otherwise the object's state decides, such as `run.not_waiting` for an approval of a run that isn't waiting. The server stays the authority: an allowed action can still be refused when the state changed in between, with the same code.
+
+- A run has `approve`, `retry`, `retryWithCurrentAgent`, `editAndRetry`, `resolveFailure`, `applyCiLabels`, `pickOutcome`, `cancel`, `runAgain`, and `intervene`, and `failureUnresolved` says whether its latest failure still needs a person.
+- A board card has `move`; a stalled item whose loop is paused has `unpause`, and one whose cycle budget is used up has `resetCycleBudget`.
+- A need has `dismissNeed` and `undoDismissNeed`; an approval need also `approve` and `cancel`, a run failure need `retry`, `resolveFailure`, `applyCiLabels`, and `pickOutcome`, and a cycle budget need `resetCycleBudget`.
+- A loop of the overview has `pause` and `unpause`, and a project has `createEntity.loop`, `createEntity.label`, and `converse`.
+- `GET /api/auth/session` has the instance's `can`, with one entry per instance operation that needs more than `read`, `createEntity` per kind of configuration entity, and `converse`, and `grantable`, the grants that you may give a device token.
+- `mergeCheck` answers `can.merge`: refused with `access.denied` before usine reads GitHub when you lack `maintain`, with one `merge.*` code per reason that usine refuses the merge (`merge.head_moved`, `merge.checks_failed`, and so on), or with `merge.no_method`. `mergePullRequest` refuses with `MergeRefused`, whose `reason` has the same code.
+
+When your role bindings or a token's grants change, your change stream sends a notice with `reset: true` and ends, so your next reads carry the new entries.
+
 ## Needs
 
 Each entry of `needsYou` and `dismissedNeeds` on `/api/overview` is a typed need, with its `_tag` and the fields of its kind, and three fields that every need has:
