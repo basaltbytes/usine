@@ -1,0 +1,226 @@
+import { AgentFile } from "@usine/config/agent";
+import { UsineConfig } from "@usine/config/factory";
+import { LoadedInstance } from "@usine/config/instance";
+import { LoopFile, PromptTemplate } from "@usine/config/loop";
+import { ConfigParser } from "@usine/config/parser";
+import { Trigger } from "@usine/config/stream";
+import { AgentName, AgentPersona } from "@usine/core/agent";
+import { Harness, ModelId } from "@usine/core/agent/brain";
+import {
+  Environment,
+  ObjectField,
+  ObjectType,
+  Source,
+  TypeReference,
+  Variable,
+} from "@usine/core/expression";
+import { LoopName } from "@usine/core/loop";
+import { MessageCode, MessageTemplate } from "@usine/core/message";
+import { PluginName, StreamName } from "@usine/core/plugin";
+import { RepositoryName } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
+import { StepName } from "@usine/core/step";
+import { CycleBudgets } from "@usine/engine/cycle-budget";
+import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
+import { CursorStore } from "@usine/engine/cursor";
+import { ItemProjectionReader, ItemProjectionWriter } from "@usine/engine/item-projection";
+import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { definePlugin, type Plugin } from "@usine/plugin";
+import type { MessageDeclaration } from "@usine/plugin/message";
+import { Sources, type TriggerSource } from "@usine/plugin/source";
+import type { StreamDescriptor } from "@usine/plugin/stream";
+import { Effect, Layer, Option, Schema } from "effect";
+import { HttpClient, HttpClientError } from "effect/http";
+import type { HostServiceEntry } from "../../src/plugins/host-services.ts";
+import { HostServices } from "../../src/plugins/host-services.ts";
+import { PluginSettingsSource } from "../../src/plugins/host.ts";
+import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
+import { PluginSupervisor } from "../../src/plugins/supervisor.ts";
+import { fixedInstanceLayer } from "../support/current-instance.ts";
+import { intakeLayer, unusedRunEngine } from "../support/intake.ts";
+import {
+  emptyCycleBudgets,
+  loopControlLayer,
+  memoryCursorStore,
+  repositoryLabelProjectionReaderLayer,
+  repositoryLabelProjectionWriterLayer,
+} from "../support/polling.ts";
+
+export const repository = RepositoryName.make("acme/demo");
+
+/** A stream named `name` of a test plugin, whose pings have a `message`. */
+export const pingStream = (name = "test.ping"): StreamDescriptor => ({
+  name: StreamName.make(name),
+  label: "ping",
+  settings: Schema.Struct({}),
+  settingFields: [],
+  environment: Environment.make({
+    types: [
+      ObjectType.make({
+        name: "Ping",
+        fields: [ObjectField.make({ name: "message", type: TypeReference.make("string") })],
+      }),
+    ],
+    variables: [Variable.make({ name: "item", type: TypeReference.make("Ping") })],
+  }),
+  condition: "required",
+  subject: "none",
+  labels: false,
+  pullRequest: false,
+  backfill: false,
+  loopKeys: [],
+});
+
+/** A catalog entry of a test plugin for a failure that names a host. */
+export const unreachableMessage = (code = "test.unreachable"): MessageDeclaration => ({
+  code: MessageCode.make(code),
+  data: Schema.Struct({ host: Schema.String, attempts: Schema.Int }),
+  title: Option.some(MessageTemplate.make("{host} is unreachable")),
+  template: MessageTemplate.make(
+    "usine couldn't reach {host} after {attempts, plural, one {# attempt} other {# attempts}}.",
+  ),
+});
+
+/** A source of `streams` that does `run` and answers every handler. */
+export const testSource = (
+  streams: ReadonlyArray<StreamName>,
+  run: TriggerSource["run"] = () => Effect.never,
+  overrides: Partial<TriggerSource> = {},
+): TriggerSource => ({
+  streams,
+  run,
+  current: Option.none(),
+  labels: Option.none(),
+  approval: Option.none(),
+  refresh: () => Effect.void,
+  ...overrides,
+});
+
+/** A test plugin named `name` with the `test.ping` stream, whose layer provides `source`. */
+export const testPlugin = <Uses = never>(
+  name: string,
+  overrides: Partial<Plugin<unknown, Uses>> = {},
+): Plugin<unknown, Uses> =>
+  definePlugin<unknown, Uses>({
+    name: PluginName.make(name),
+    settings: Schema.Struct({}),
+    secrets: [],
+    egress: [],
+    uses: [],
+    streams: [pingStream(`${name}.ping`)],
+    factoryEvents: [],
+    messages: [unreachableMessage(`${name}.unreachable`)],
+    layer: Layer.succeed(Sources, {
+      source: Option.some(testSource([StreamName.make(`${name}.ping`)])),
+    }),
+    ...overrides,
+  });
+
+const agent = AgentFile.make({
+  name: AgentName.make("responder"),
+  harness: Harness.make("codex"),
+  model: ModelId.make("gpt-5.6-sol"),
+  effort: "high",
+  persona: AgentPersona.make("Answer the ping."),
+});
+
+/** A loop named `pong` on `stream` for every ping. */
+export const pongLoop = (stream: StreamName) =>
+  LoopFile.make({
+    name: LoopName.make("pong"),
+    trigger: Trigger.make({ on: stream, if: Source.make("true") }),
+    selector: Option.none(),
+    approval: "none",
+    step: StepName.make("run"),
+    agent: agent.name,
+    body: PromptTemplate.make("Answer {{ item.message }}."),
+  });
+
+/** An instance that registers `repository` and runs `loops`. */
+export const instanceWith = (loops: ReadonlyArray<LoopFile>) =>
+  Effect.map(
+    Schema.decodeEffect(UsineConfig)({ version: 1, repos: [{ name: repository }] }),
+    (config) =>
+      LoadedInstance.make({
+        config,
+        agents: [agent],
+        invalidAgents: [],
+        loops,
+        quarantinedLoops: [],
+        warnings: [],
+      }),
+  );
+
+const unreachable = HttpClient.make((request) =>
+  Effect.fail(
+    new HttpClientError.HttpClientError({
+      reason: new HttpClientError.TransportError({ request, description: "No network in tests" }),
+    }),
+  ),
+);
+
+/** What a supervised test runtime records. */
+export interface Recorded {
+  readonly submitted: ReadonlyArray<Submission>;
+}
+
+/**
+ * Provides the registry of `plugins`, the supervisor and the sources' handlers, over an engine that
+ * records each submission, in-memory cursors, the CEL engine and the parser, `instance`, and the
+ * optional host services `services`.
+ */
+export const supervisedRuntime = (
+  plugins: ReadonlyArray<AnyPlugin>,
+  instance: LoadedInstance,
+  services: ReadonlyArray<HostServiceEntry> = [],
+) => {
+  const submitted: Array<Submission> = [];
+  const runs = unusedRunEngine({
+    submit: (submission) =>
+      Effect.sync(() => {
+        submitted.push(submission);
+        return Claimed.make({
+          eventId: submission.event.id,
+          runId: RunId.make(`run-${submitted.length}`),
+        });
+      }),
+  });
+  const registry = PluginRegistry.layer(plugins).pipe(
+    Layer.provideMerge(HostServices.layer(services)),
+  );
+  const parser = ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer));
+  const intakes = intakeLayer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(CycleBudgets)(emptyCycleBudgets),
+        Layer.succeed(RunEngine)(runs),
+        Layer.succeed(ItemProjectionWriter)({
+          upsert: () => Effect.succeed(true),
+          markGone: () => Effect.succeed(true),
+        }),
+        Layer.succeed(ItemProjectionReader)({
+          get: () => Effect.succeedNone,
+          list: () => Effect.succeed([]),
+          unsettled: () => Effect.succeed([]),
+        }),
+        repositoryLabelProjectionReaderLayer,
+        repositoryLabelProjectionWriterLayer,
+        parser,
+      ),
+    ),
+  );
+  const layer = PluginSupervisor.layer.pipe(
+    Layer.provideMerge(intakes),
+    Layer.provideMerge(registry),
+    Layer.provide(
+      Layer.mergeAll(
+        PluginSettingsSource.empty,
+        Layer.succeed(CursorStore)(memoryCursorStore().store),
+        Layer.succeed(HttpClient.HttpClient, unreachable),
+        fixedInstanceLayer(instance),
+        loopControlLayer(),
+      ),
+    ),
+  );
+  return { layer, recorded: { submitted } satisfies Recorded };
+};

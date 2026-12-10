@@ -214,7 +214,7 @@ describe("TriggerIntake", () => {
         assert.strictEqual(needs[0]?.failure.errorTag, "ExpressionEvaluationError");
         assert.match(
           needs[0]?.failure.message ?? "",
-          /^Loop "plan": if: failed on issue #28: No such key: title/u,
+          /^Loop "plan": if: failed on issue \\#28: No such key: title/u,
         );
 
         // The same state again keeps one entry.

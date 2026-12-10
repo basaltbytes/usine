@@ -12,7 +12,7 @@ import { GitHubItemKey, type ItemKey } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidItemLabelsError, type RepositoryLabel } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
-import { type PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
+import { type PluginName, StreamName } from "@usine/core/plugin";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { CycleBudgetReset, CycleBudgets } from "@usine/engine/cycle-budget";
 import {
@@ -68,6 +68,7 @@ import {
   submissionLogFields,
   triggerSubmission,
 } from "../../trigger-submission.ts";
+import { coreFailure, loopEvaluationFailed } from "../core-messages.ts";
 import { SourceFailures } from "../source-failures.ts";
 import { SourceStatus } from "../source-status.ts";
 import { evaluateTrigger, type LabelsReader } from "./evaluation.ts";
@@ -132,9 +133,6 @@ export interface SourceIntake {
   /** This intake as a plugin's source sees it, where every failure is a `PluginError`. */
   readonly contract: TriggerIntake;
 }
-
-/** The code of the source failure that the intake reports for a loop that can't evaluate an item. */
-const LOOP_EVALUATION_FAILED = "usine.loop_evaluation_failed";
 
 /** Returns the key of the source failure of `loop` on `item`. */
 export const evaluationFailureKey = (loop: LoopName, item: ItemKey): string =>
@@ -204,28 +202,28 @@ const evaluationSourceFailure = (
   repository: RepositoryName,
   item: ItemKey,
   failure: LoopEvaluationFailure,
-): SourceFailure =>
-  SourceFailure.make({
-    key: evaluationFailureKey(failure.loop, item),
-    code: LOOP_EVALUATION_FAILED,
-    data: {
+) =>
+  coreFailure(
+    loopEvaluationFailed,
+    {
       loop: failure.loop,
       repository,
       item,
       stream: stream.name,
+      streamLabel: stream.label,
       stage: failure.stage,
+      part: failedPart(failure),
+      reference: itemReference(item, repository),
       expression: Option.getOrNull(failure.expression),
       errorTag: failure.errorTag,
       error: failure.message,
     },
-    severity: "error",
-    title: "Loop evaluation failed",
-    message: `Loop "${failure.loop}": ${failedPart(failure)} failed on ${stream.label} ${itemReference(item, repository)}: ${failure.message}`,
-    repository: Option.some(repository),
-    loop: Option.some(failure.loop),
-    repairs: [],
-    cause: Option.none(),
-  });
+    {
+      key: evaluationFailureKey(failure.loop, item),
+      repository,
+      loop: failure.loop,
+    },
+  );
 
 const toPluginError = (error: IntakeError): PluginError =>
   error._tag === "PluginError" ? error : PluginError.make({ message: error.message, cause: error });
@@ -291,7 +289,7 @@ const makeIntakes = Effect.gen(function* () {
     failure: LoopEvaluationFailure,
   ) {
     const fingerprint = jsonKey(observation.fingerprint);
-    const sourceFailure = evaluationSourceFailure(
+    const sourceFailure = yield* evaluationSourceFailure(
       stream,
       observation.repository,
       observation.item,

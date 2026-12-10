@@ -302,7 +302,7 @@ describe("Loop evaluation failures", () => {
           assert.strictEqual(needs[0]?.failure.errorTag, "ExpressionEvaluationError");
           assert.match(
             needs[0]?.failure.message ?? "",
-            /^Loop "milestone": if: failed on issue #28: No such key: title/u,
+            /^Loop "milestone": if: failed on issue \\#28: No such key: title/u,
           );
           const saved = yield* Schema.decodeUnknownEffect(Schema.Struct({ cursor: PollCursor }))(
             cursors.stored.get(`github-poll:${repository}`),
@@ -371,7 +371,7 @@ describe("Loop evaluation failures", () => {
         assert.strictEqual(needs.length, 1);
         assert.match(
           needs[0]?.failure.message ?? "",
-          /^Loop "review": prompt \{\{ item\.statusCheckRollup\.state \}\} failed on pull request #12: No such key: state/u,
+          /^Loop "review": prompt \{\{ item\.statusCheckRollup\.state \}\} failed on pull request \\#12: No such key: state/u,
         );
         // The poll that first records the base branch head fetches the pull request again; the
         // failure stays reported without being logged again.
