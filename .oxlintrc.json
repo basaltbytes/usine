@@ -103,6 +103,46 @@
       }
     },
     {
+      "files": ["packages/core/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@usine/*", "@usine/*/**"],
+                "message": "@usine/core is the shared vocabulary of every package; it imports no other @usine package."
+              },
+              {
+                "group": ["node:*", "@effect/platform-*", "@effect/platform-*/**"],
+                "message": "@usine/core runs in browsers too; put a platform adapter in the package that needs it."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/api/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@usine/*", "@usine/*/**", "!@usine/core", "!@usine/core/**"],
+                "message": "@usine/api is the HTTP contract that clients install; it imports only @usine/core. Move a shared schema into @usine/core, or declare the contract's own schema here."
+              },
+              {
+                "group": ["node:*", "@effect/platform-*", "@effect/platform-*/**"],
+                "message": "@usine/api runs in browsers; it imports no Node or platform module."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["packages/durable/**"],
       "rules": {
         "no-restricted-imports": [
