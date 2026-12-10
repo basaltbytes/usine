@@ -45,7 +45,9 @@ import { FetchHttpClient } from "effect/http";
 import { gitHubCredentialLayer } from "../../src/credentials.ts";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
 import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
+import { CiFixRecheck } from "../../src/ci.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
+import { gitHubSourcesLayer } from "../support/sources.ts";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { layer as localWorkerLayer } from "../../src/local.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
@@ -214,6 +216,8 @@ const runtimeLayer = (
     Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const triggerCondition = triggerConditionLayer.pipe(
+    Layer.provide(CiFixRecheck.layer),
+    Layer.provide(gitHubSourcesLayer),
     Layer.provide(polling),
     Layer.provide(app),
     Layer.provide(celWithStreams),

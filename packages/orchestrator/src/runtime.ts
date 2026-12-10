@@ -9,7 +9,7 @@ import { GitHubCheckWriter } from "@usine/github/check-writer";
 import { RunCheckRuns } from "@usine/engine/run-checks";
 import { RunChecks } from "./run-checks.ts";
 import { OutputRetention } from "./output-retention.ts";
-import { CiMonitor } from "./ci.ts";
+import { CiFixRecheck, CiMonitor } from "./ci.ts";
 import { WebhookHealth } from "./plugins/bundled/github/webhooks.ts";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
 import type { EnginePersistenceError } from "@usine/engine/engine";
@@ -119,15 +119,23 @@ export const operatorObservationLayer = (
   );
 
 /**
- * Provides the engine's reads and writes of GitHub Items: the trigger recheck of queued Events,
- * and the label changes and outcomes that Loops declare. Requires `CurrentInstance`.
+ * Provides the engine's reads and writes of Items: the trigger recheck of queued Events, which
+ * reads an Item through the source of its stream and a CI fix's pull request from GitHub, and the
+ * label changes and outcomes that Loops declare. Requires `CurrentInstance` and the sources.
  */
 export const engineItemChecksLayer = <E, R>(
   github: Layer.Layer<GitHubIdentity | GitHubItemHistory | GitHubItemWriter | GitHubPolling, E, R>,
-): Layer.Layer<LoopLabelWriter | TriggerCondition, E, CurrentInstance | StreamCatalog | R> =>
+): Layer.Layer<
+  LoopLabelWriter | TriggerCondition,
+  E,
+  CurrentInstance | StreamCatalog | TriggerSources | R
+> =>
   Layer.mergeAll(
     loopLabelWriterLayer,
-    triggerConditionLayer.pipe(Layer.provide(MarcbachmannCelLayer)),
+    triggerConditionLayer.pipe(
+      Layer.provide(CiFixRecheck.layer),
+      Layer.provide(MarcbachmannCelLayer),
+    ),
   ).pipe(Layer.provide(github));
 
 /**
@@ -230,7 +238,7 @@ export const runtimeLayer = (
   );
   const itemChecks = engineItemChecksLayer(
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
-  ).pipe(Layer.provide(registry));
+  ).pipe(Layer.provide(Layer.merge(registry, sources)));
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(

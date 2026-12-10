@@ -19,10 +19,10 @@ import { payloadLabels } from "../../item-labels.ts";
 import { streamEnvironment } from "../../stream-environment.ts";
 
 /** Reads an item's labels from its payload: the `labels` handler of the item's source. */
-export type LabelsReader = (
+export type LabelsReader<E = InvalidItemLabelsError> = (
   stream: StreamName,
   payload: Schema.Json,
-) => Effect.Effect<ReadonlyArray<GitHubLabelName>, InvalidItemLabelsError>;
+) => Effect.Effect<ReadonlyArray<GitHubLabelName>, E>;
 
 /** Whether a trigger matched an Item and, when it didn't, which of its checks rejected the Item. */
 export type TriggerVerdict = TriggerLabelMatch | "condition-false";
@@ -32,11 +32,11 @@ export type TriggerVerdict = TriggerLabelMatch | "condition-false";
  * trigger without either list matches without reading the labels, as on a stream whose items have
  * none, where the parser refuses both lists.
  */
-const labelMatch = (
+const labelMatch = <E>(
   loop: LoopFile,
   payload: Schema.JsonObject,
-  labels: LabelsReader,
-): Effect.Effect<TriggerLabelMatch, InvalidItemLabelsError> => {
+  labels: LabelsReader<E>,
+): Effect.Effect<TriggerLabelMatch, E> => {
   const { label, without } = loop.trigger;
   if (label.length === 0 && without.length === 0) return Effect.succeed("matched");
   return labels(loop.trigger.on, payload).pipe(
@@ -49,16 +49,12 @@ const labelMatch = (
  * payload slice: the Item has the trigger's labels, read with `labels`, and its `if:` holds.
  * Otherwise returns the check that rejected the Item. `if:` is evaluated only when the labels hold.
  */
-export const evaluateTrigger = (
+export const evaluateTrigger = <E>(
   loop: LoopFile,
   repository: Pick<ManagedRepo, "name">,
   payload: Schema.JsonObject,
-  labels: LabelsReader = payloadLabels,
-): Effect.Effect<
-  TriggerVerdict,
-  ExpressionError | InvalidItemLabelsError,
-  ExpressionEngine | StreamCatalog
-> =>
+  labels: LabelsReader<E>,
+): Effect.Effect<TriggerVerdict, ExpressionError | E, ExpressionEngine | StreamCatalog> =>
   Effect.gen(function* () {
     const matched = yield* labelMatch(loop, payload, labels);
     if (matched !== "matched") return matched;

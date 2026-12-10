@@ -23,10 +23,18 @@ import {
   GitHubPolling,
   IssueSnapshot,
 } from "@usine/github/polling";
+import { StreamCatalog } from "@usine/config/stream";
+import { PluginName } from "@usine/core/plugin";
+import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { DateTime, Deferred, Effect, Fiber, Layer, Option, Schema, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
+import { CiFixRecheck } from "../src/ci.ts";
+import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
+import { SourceFailures } from "../src/plugins/source-failures.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
+import { pingStream, pongLoop, testPlugin, testSource } from "./plugins/support.ts";
+import { attachedSourcesLayer, gitHubSourcesLayer } from "./support/sources.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { unmovedBaseRefHead } from "./support/polling.ts";
 import { appIdentityKind } from "./support/github-app.ts";
@@ -109,6 +117,8 @@ const layerWith = (
   ),
 ) =>
   triggerConditionLayer.pipe(
+    Layer.provide(CiFixRecheck.layer),
+    Layer.provide(gitHubSourcesLayer),
     Layer.provide(Layer.succeed(GitHubPolling, github)),
     Layer.provide(appIdentityKind),
     Layer.provide(celWithStreams),
@@ -356,6 +366,54 @@ describe("TriggerCondition", () => {
           assert(recheck._tag === "Matches" || recheck._tag === "Undetermined");
           assert.deepStrictEqual(recheck.settings, expected);
         }
+      }),
+  );
+
+  it.effect(
+    "reports the recheck undetermined and a source failure when the source's current never answers",
+    () =>
+      Effect.gen(function* () {
+        const stream = { ...pingStream("hanging.ping"), subject: "item" as const };
+        const hanging = testPlugin("hanging", { streams: [stream] });
+        const source = testSource([stream.name], () => Effect.never, {
+          current: Option.some(() => Effect.never),
+        });
+        const fixtureInstance = yield* instance;
+        const loop = LoopFile.make({ ...pongLoop(stream.name), agent: agent.name });
+        const loaded = LoadedInstance.make({ ...fixtureInstance, loops: [loop] });
+        const layer = triggerConditionLayer.pipe(
+          Layer.provideMerge(attachedSourcesLayer([hanging], [{ plugin: hanging, source }])),
+          Layer.provide(Layer.succeed(CiFixRecheck)({ recheck: () => Effect.die("unused") })),
+          Layer.provide(
+            Layer.merge(MarcbachmannCelLayer, StreamCatalog.make([stream]).pipe(Layer.orDie)),
+          ),
+          Layer.provide(fixedInstanceLayer(loaded)),
+        );
+        yield* Effect.gen(function* () {
+          const queued = submissionFor(loop.name, "hanging:1");
+          const fiber = yield* (yield* TriggerCondition).recheck(queued).pipe(Effect.forkChild);
+          // Lets the recheck reach the handler's timeout before the clock moves.
+          for (let turn = 0; turn < 50; turn++) yield* Effect.yieldNow;
+          yield* TestClock.adjust("4 seconds");
+          assert.isUndefined(fiber.pollUnsafe());
+          yield* TestClock.adjust("1 second");
+          const recheck = yield* Fiber.join(fiber);
+          assert(recheck._tag === "Undetermined");
+          assert.deepStrictEqual(recheck.settings, savedSettings(queued));
+
+          const failures = yield* (yield* SourceFailures).current;
+          const needs = sourceFailureNeeds(failures);
+          assert.deepStrictEqual(
+            needs.map(({ id, source, failure }) => ({ id, source, code: failure.code })),
+            [
+              {
+                id: "source-failure:hanging:supervisor:handler:current",
+                source: PluginName.make("hanging"),
+                code: "usine.plugin_handler_failed",
+              },
+            ],
+          );
+        }).pipe(Effect.provide(layer));
       }),
   );
 });

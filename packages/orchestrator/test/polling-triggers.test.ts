@@ -91,6 +91,8 @@ import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { type PollCycle } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { SourceFailures } from "../src/plugins/source-failures.ts";
+import { CiFixRecheck } from "../src/ci.ts";
+import { gitHubSourcesLayer } from "./support/sources.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import {
   alwaysHoldsLayer,
@@ -702,6 +704,8 @@ describe("PollingTriggers", () => {
           }),
       });
       const condition = triggerConditionLayer.pipe(
+        Layer.provide(CiFixRecheck.layer),
+        Layer.provide(gitHubSourcesLayer),
         Layer.provide(appIdentityKind),
         Layer.provide(Layer.succeed(GitHubPolling, github)),
         Layer.provide(celWithStreams),

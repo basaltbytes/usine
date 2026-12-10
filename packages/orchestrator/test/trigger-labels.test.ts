@@ -20,6 +20,7 @@ import {
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import type { LoopEvaluationFailure } from "@usine/plugin/source";
 import { evaluateTrigger, evaluateTriggerOnEach } from "../src/plugins/intake/evaluation.ts";
+import { gitHubLabels } from "../src/plugins/bundled/github/labels.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
@@ -144,7 +145,9 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
         return yield* intake.observe(observation);
       }).pipe(Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs })));
       failures.push(...cycle.failures);
-      const verdict = yield* Effect.result(evaluateTrigger(loop, repository, payload(item)));
+      const verdict = yield* Effect.result(
+        evaluateTrigger(loop, repository, payload(item), gitHubLabels),
+      );
       verdicts.push(Result.isSuccess(verdict) ? verdict.success : verdict.failure._tag);
     }
     const expressions = yield* ExpressionEngine;

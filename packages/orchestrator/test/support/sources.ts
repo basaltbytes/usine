@@ -1,6 +1,8 @@
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { GitHubItemKey } from "@usine/core/item";
 import type { PluginName, SourceFailure } from "@usine/core/plugin";
-import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
+import { ChangedIssue, ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
+import type { TriggerSource } from "@usine/plugin/source";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
 import { pullRequestStream } from "../../src/plugins/bundled/github/streams.ts";
@@ -9,7 +11,14 @@ import { GitHubRequestBackoff } from "../../src/plugins/bundled/github/backoff.t
 import { GitHubPollReports } from "../../src/plugins/bundled/github/reports.ts";
 import { ScheduleReports } from "../../src/plugins/bundled/schedule/reports.ts";
 import type { ScheduleCycle } from "../../src/plugins/bundled/schedule/triggers.ts";
-import { TriggerSources } from "../../src/plugins/supervisor.ts";
+import { RunningSources, TriggerSources } from "../../src/plugins/supervisor.ts";
+import { gitHubApproval } from "../../src/plugins/bundled/github/approval.ts";
+import { gitHubCurrent } from "../../src/plugins/bundled/github/current.ts";
+import { gitHubLabels } from "../../src/plugins/bundled/github/labels.ts";
+import { gitHubSourceStreams } from "../../src/plugins/bundled/github/source.ts";
+import { HostServices } from "../../src/plugins/host-services.ts";
+import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
+import { sourceStateLayer } from "./intake.ts";
 import { pollCycleReports } from "../../src/plugins/bundled/github/failures.ts";
 import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
 import { scheduleCycleReports } from "../../src/plugins/bundled/schedule/failures.ts";
@@ -122,5 +131,62 @@ export const pollingSourcesLayer = Layer.effect(
         );
       });
     return sourcesWith(refreshStream);
+  }),
+);
+
+/** A running plugin's source, as the supervisor attaches it. */
+export interface AttachedSource {
+  readonly plugin: AnyPlugin;
+  readonly source: TriggerSource;
+}
+
+/**
+ * Provides `TriggerSources` over the registry of `plugins`, with each of `attached` running as the
+ * supervisor would have started it, and the sources' failures and status reports in memory, which
+ * it also provides. The registry's catalog isn't provided.
+ */
+export const attachedSourcesLayer = (
+  plugins: ReadonlyArray<AnyPlugin>,
+  attached: ReadonlyArray<AttachedSource>,
+) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const { attach } = yield* RunningSources;
+      for (const { plugin, source } of attached) yield* attach(plugin, Option.some(source));
+    }),
+  ).pipe(
+    Layer.provideMerge(TriggerSources.layer),
+    Layer.provide(PluginRegistry.layer(plugins).pipe(Layer.provide(HostServices.none))),
+    Layer.provideMerge(sourceStateLayer),
+    Layer.orDie,
+  );
+
+/**
+ * The GitHub source's handlers, with `current` reading items from `github` and approval notes for
+ * `identity`; its run never ends and its refresh does nothing.
+ */
+export const gitHubTestSource = (
+  github: GitHubPolling["Service"],
+  identity: GitHubIdentityKind = "app",
+): AttachedSource => ({
+  plugin: gitHubPlugin,
+  source: {
+    streams: gitHubSourceStreams,
+    run: () => Effect.never,
+    current: Option.some(gitHubCurrent(github)),
+    labels: Option.some(gitHubLabels),
+    approval: Option.some(gitHubApproval(identity)),
+    refresh: () => Effect.void,
+  },
+});
+
+/**
+ * Provides `TriggerSources` with the bundled plugins, where the GitHub source reads items from the
+ * test's `GitHubPolling`.
+ */
+export const gitHubSourcesLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const github = yield* GitHubPolling;
+    return attachedSourcesLayer([gitHubPlugin, schedulePlugin], [gitHubTestSource(github)]);
   }),
 );
