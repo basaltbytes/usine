@@ -32,13 +32,13 @@ import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
 import { stepExecutorLayer } from "@usine/orchestrator/scheduler";
 import { WorkerStatus } from "@usine/orchestrator/worker-status";
 import type { BillingPools } from "@usine/core/agent/pool";
+import type { StreamCatalog } from "@usine/config/stream";
 import { Context, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { apiRoutes } from "../../src/http.ts";
-import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { configurationLoopControlLayer } from "../../src/configuration/store.ts";
-import { celWithStreams } from "../streams.ts";
+import { apiCatalogs, celWithStreams } from "../streams.ts";
 
 const parserLayer = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
 export const unused = Effect.die("unused test service operation");
@@ -48,11 +48,12 @@ export const loopText =
 
 /**
  * Builds the configuration API over a configuration store: `memory`, or `sqlite` in the runtime
- * database, which `sql` reaches.
+ * database, which `sql` reaches. `catalogs` holds the billing pools and the streams that the API
+ * serves; the loops themselves parse against the bundled streams.
  */
 export const harness = (
   catalog: Layer.Layer<GitHubIdentity | GitHubPolling> | Layer.Layer<never> = Layer.empty,
-  pools: Layer.Layer<BillingPools> = catalogPools,
+  catalogs: Layer.Layer<BillingPools | StreamCatalog> = apiCatalogs,
   storage: "memory" | "sqlite" = "memory",
 ) =>
   Effect.gen(function* () {
@@ -240,7 +241,7 @@ export const harness = (
     });
     const app = HttpRouter.toWebHandler(
       apiRoutes.pipe(
-        Layer.provide(pools),
+        Layer.provide(catalogs),
         HttpRouter.provideRequest(
           Layer.mergeAll(operator, Layer.succeedContext(editorContext), catalog),
         ),

@@ -51,7 +51,7 @@ import type { AuthStore } from "../../src/auth/store.ts";
 import { Operator } from "@usine/orchestrator/operator";
 import { Port } from "../../src/cli.ts";
 import { apiRoutes, serverLayer } from "../../src/http.ts";
-import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs } from "../streams.ts";
 import { operatorOpenApi } from "../../src/openapi.ts";
 import { startupListener } from "../../src/listener.ts";
 import { MCP_PATH, MCP_SESSION_IDLE, mcpRoutes } from "../../src/mcp/http.ts";
@@ -211,7 +211,7 @@ const makeFixture = () =>
     });
     const authenticated = authenticatedRoutes(services);
     const routes = Layer.mergeAll(
-      apiRoutes.pipe(Layer.provide(catalogPools), Layer.provide(authenticated.guard.layer)),
+      apiRoutes.pipe(Layer.provide(apiCatalogs), Layer.provide(authenticated.guard.layer)),
       mcpRoutes([]).pipe(
         Layer.provide(authenticated.guard.layer),
         Layer.provide(NodeHttpServer.layerHttpServices),
@@ -752,7 +752,7 @@ describe("operator MCP endpoint", () => {
       );
       yield* Layer.build(
         serverLayer(operator, webRoot, listener, services, upgrades, webhooks).pipe(
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
         ),
       );
       yield* listener.started;

@@ -53,8 +53,7 @@ import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
 import { memoryWalkthroughReviewStoreLayer } from "@usine/orchestrator/walkthrough-review/memory";
 import { apiRoutes } from "../src/http.ts";
-import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
-import { celWithStreams } from "./streams.ts";
+import { apiCatalogs, celWithStreams } from "./streams.ts";
 
 const failedWorker = WorkerName.make("failed");
 const healthyWorker = WorkerName.make("healthy");
@@ -169,7 +168,7 @@ it.live(
           Layer.provide(Layer.mergeAll(executor, current, app)),
         );
         const engine = engineLayer(directory).pipe(
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
           Layer.provideMerge(scheduler),
           Layer.provide(
             Layer.succeed(TriggerCondition)({
@@ -193,7 +192,7 @@ it.live(
           ),
           Layer.provide(Layer.merge(idleTriggersLayer, celWithStreams)),
           Layer.provideMerge(engine),
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
         );
         yield* Effect.gen(function* () {
           const runs = yield* RunEngine;
@@ -202,7 +201,7 @@ it.live(
           const status = yield* WorkerStatus;
           const server = HttpRouter.serve(
             apiRoutes.pipe(
-              Layer.provide(catalogPools),
+              Layer.provide(apiCatalogs),
               HttpRouter.provideRequest(Layer.succeed(Operator, operator)),
             ),
             { disableLogger: true },

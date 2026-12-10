@@ -145,7 +145,7 @@ import {
 import { RunGitHubChangesView } from "./github-changes/view.ts";
 import { TaskView } from "./task/view.ts";
 import { ItemView } from "./item.ts";
-import { ConfigurationView } from "./configuration/view.ts";
+import { ConfigurationView, StreamView } from "./configuration/view.ts";
 import { ConfigurationSummaryView } from "./configuration/summary.ts";
 import { DeskView } from "./desk/view.ts";
 import { RunStatisticsView, StatisticsView, StatisticsWindow } from "./statistics/view.ts";
@@ -1267,12 +1267,14 @@ export const OperatorApi = operatorApi.add(
           supervisorHarnesses: Schema.Array(Harness),
           efforts: Schema.Array(Effort),
           pools: Schema.Array(PoolDescriptor),
+          /** The streams that loops can listen to, in registration order. */
+          streams: Schema.Array(StreamView),
         }),
       })
         .annotate(OpenApi.Summary, "List configuration capabilities")
         .annotate(
           OpenApi.Description,
-          "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
+          "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, the billing pools that the harnesses declare, and the streams that loops can listen to, with each stream's label, setting fields, flags, and CEL environment.",
         ),
       HttpApiEndpoint.get("configurationRepositories", "/api/configuration/repositories", {
         success: Schema.Array(RepositoryName),

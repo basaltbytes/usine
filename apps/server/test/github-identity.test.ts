@@ -48,7 +48,7 @@ import { Authentication } from "../src/auth/authentication.ts";
 import { GitHubUser, type Member } from "../src/auth/model.ts";
 import { alice, authFixture } from "./auth/fixture.ts";
 import { apiRoutes } from "../src/http.ts";
-import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs } from "./streams.ts";
 
 const config = (fields: Record<string, Schema.Json>) =>
   Schema.decodeEffect(UsineConfig)({ version: 1, repos: [{ name: "acme/demo" }], ...fields });
@@ -391,7 +391,7 @@ describe("GET /api/github", () => {
     Effect.gen(function* () {
       const app = HttpRouter.toWebHandler(
         apiRoutes.pipe(
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
           HttpRouter.provideRequest(
             Layer.mergeAll(
               Option.getOrElse(identity, () => Layer.empty),
@@ -464,7 +464,7 @@ describe("GET /api/github/access", () => {
     Effect.gen(function* () {
       const app = HttpRouter.toWebHandler(
         apiRoutes.pipe(
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
           HttpRouter.provideRequest(
             Layer.mergeAll(
               Layer.mock(Operator)({ githubAccess: Effect.succeed(view) }),

@@ -20,8 +20,13 @@ import { WorkerName } from "@usine/core/worker";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { GitHubIdentity } from "@usine/github/identity";
 
+import { StreamCatalog } from "@usine/config/stream";
+import { Environment, TypeReference, Variable } from "@usine/core/expression";
+import { StreamName } from "@usine/core/plugin";
+import { bundledStreamCatalog } from "@usine/orchestrator/plugins/bundled";
 import { Effect, Layer, Option, Ref, Schema } from "effect";
 
+import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { harness, agentText, loopText, unused } from "./support.ts";
 
 /** The mark of the catalog harness `id`, as the operator API serves it. */
@@ -928,12 +933,69 @@ it("serves the billing pools that the server provides at GET /capabilities", () 
         billing: "plan",
         windows: "together",
       });
-      const { request } = yield* harness(Layer.empty, Layer.succeed(BillingPools)([testPlan]));
+      const { request } = yield* harness(
+        Layer.empty,
+        Layer.merge(Layer.succeed(BillingPools)([testPlan]), bundledStreamCatalog),
+      );
       const response = yield* request("GET", "/capabilities");
       expect(response).toMatchObject({
         status: 200,
         body: {
           pools: [{ id: "testPlan", label: "Test plan", billing: "plan", windows: "together" }],
+        },
+      });
+    }).pipe(Effect.scoped),
+  ));
+
+it("serves each stream of the catalog at GET /capabilities, as a plugin declares it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const streams = StreamCatalog.make([
+        {
+          name: StreamName.make("test.ping"),
+          label: "ping",
+          settings: Schema.Struct({ every: Schema.Int }),
+          settingFields: [{ key: "every", label: "Every", default: 60 }],
+          environment: Environment.make({
+            types: [],
+            variables: [Variable.make({ name: "item", type: TypeReference.make("string") })],
+          }),
+          condition: "required",
+          subject: "none",
+          labels: false,
+          pullRequest: false,
+          backfill: false,
+          loopKeys: [],
+        },
+      ]);
+      const { request } = yield* harness(
+        Layer.empty,
+        Layer.merge(catalogPools, streams.pipe(Layer.orDie)),
+      );
+      const response = yield* request("GET", "/capabilities");
+      expect(response).toMatchObject({
+        status: 200,
+        body: {
+          streams: [
+            {
+              name: "test.ping",
+              label: "ping",
+              subject: "none",
+              condition: "required",
+              labels: false,
+              pullRequest: false,
+              backfill: false,
+              loopKeys: [],
+              settingFields: [{ key: "every", label: "Every", default: 60 }],
+              environment: {
+                types: [{ name: "RepoContext" }],
+                variables: [
+                  { name: "repo", type: "RepoContext" },
+                  { name: "item", type: "string" },
+                ],
+              },
+            },
+          ],
         },
       });
     }).pipe(Effect.scoped),

@@ -7,12 +7,10 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { loopPath } from "@usine/config/loop";
 import { boardRepositories, matchesLoop, repositoryProject } from "@usine/config/project";
-import type { Trigger } from "@usine/config/stream";
-import { ScheduleSettings, scheduleStream } from "../../plugins/bundled/schedule/streams.ts";
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
-import { Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
 import { LabelPreflightFinding } from "../../label-reconciler.ts";
@@ -198,7 +196,8 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         condition: loop.trigger.if ?? null,
         label: loop.trigger.label,
         without: loop.trigger.without,
-        ...scheduleFields(loop.trigger),
+        settings: loop.trigger.settings,
+        backfill: loop.trigger.backfill ?? null,
         selector: Option.match(loop.selector, {
           onNone: () => null,
           onSome: ({ repos, tags }) =>
@@ -385,19 +384,6 @@ const makeOperatorConfiguration = Effect.gen(function* () {
  * The operator's view of the parsed instance folder and its runtime state. Reads only memory and
  * the runtime store, never the files.
  */
-
-const decodeScheduleSettings = Schema.decodeUnknownOption(ScheduleSettings);
-
-/** Returns the cron and time zone of a schedule trigger, or null for the other streams. */
-const scheduleFields = (trigger: Trigger) =>
-  Option.match(
-    trigger.on === scheduleStream.name ? decodeScheduleSettings(trigger.settings) : Option.none(),
-    {
-      onNone: () => ({ cron: null, timeZone: null }),
-      onSome: ({ cron, tz }) => ({ cron, timeZone: tz }),
-    },
-  );
-
 export class OperatorConfiguration extends Context.Service<
   OperatorConfiguration,
   {

@@ -2,7 +2,6 @@ import { RegistryTag } from "@usine/config/factory";
 import { InstancePath } from "@usine/config/file";
 import { LoopApproval } from "@usine/config/loop";
 import { StreamName } from "@usine/core/plugin";
-import { Cron } from "../../plugins/bundled/schedule/streams.ts";
 import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { ConfigurationEntityId, labelIdentifier } from "@usine/config/configuration";
@@ -27,8 +26,10 @@ export class LoopSummaryView extends Schema.Class<
   name: LoopName,
   /** The trigger stream, such as `github.issue`, `github.pr`, or `schedule`. */
   stream: StreamName,
-  /** The cron expression of a schedule trigger, or null for the other streams. */
-  cron: Schema.NullOr(Cron),
+  /** The trigger's settings as its stream encodes them, such as a schedule's `cron` and `tz`. */
+  settings: Schema.JsonObject,
+  /** The trigger's `backfill`, or null when the loop takes its stream's default. */
+  backfill: Schema.NullOr(Schema.Boolean),
   /** The Agent that the Loop runs. */
   agent: AgentName,
   /** Whether a Run waits for approval. */
@@ -128,8 +129,8 @@ export const configurationSummary = (view: ConfigurationView): ConfigurationSumm
   ConfigurationSummaryView.make({
     projects: view.projects.map(({ id, name, repositories }) => ({ id, name, repositories })),
     repositories: view.repositories.map(({ name, tags }) => ({ name, tags })),
-    loops: view.loops.map(({ name, stream, cron, agent, approval, paused }) =>
-      LoopSummaryView.make({ name, stream, cron, agent, approval, paused }),
+    loops: view.loops.map(({ name, stream, settings, backfill, agent, approval, paused }) =>
+      LoopSummaryView.make({ name, stream, settings, backfill, agent, approval, paused }),
     ),
     quarantinedLoops: view.quarantinedLoops.map(({ name, file, error }) =>
       FileFailureView.make({ name, file, message: error.message }),

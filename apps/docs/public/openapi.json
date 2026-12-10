@@ -56195,6 +56195,12 @@
                       "items": {
                         "$ref": "#/components/schemas/Agent_PoolDescriptorEncoded"
                       }
+                    },
+                    "streams": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/_usine_orchestrator_StreamViewEncoded"
+                      }
                     }
                   },
                   "required": [
@@ -56202,7 +56208,8 @@
                     "harnessDetails",
                     "supervisorHarnesses",
                     "efforts",
-                    "pools"
+                    "pools",
+                    "streams"
                   ],
                   "additionalProperties": false
                 }
@@ -57216,7 +57223,7 @@
             }
           }
         },
-        "description": "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
+        "description": "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, the billing pools that the harnesses declare, and the streams that loops can listen to, with each stream's label, setting fields, flags, and CEL environment.",
         "summary": "List configuration capabilities",
         "x-usine-permission": "read"
       }
@@ -104817,20 +104824,13 @@
               "maxLength": 50
             }
           },
-          "cron": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "settings": {
+            "type": "object"
           },
-          "timeZone": {
+          "backfill": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "boolean"
               },
               {
                 "type": "null"
@@ -104958,8 +104958,8 @@
           "condition",
           "label",
           "without",
-          "cron",
-          "timeZone",
+          "settings",
+          "backfill",
           "selector",
           "repositories",
           "approval",
@@ -105362,10 +105362,13 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
-          "cron": {
+          "settings": {
+            "type": "object"
+          },
+          "backfill": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "boolean"
               },
               {
                 "type": "null"
@@ -105398,7 +105401,8 @@
         "required": [
           "name",
           "stream",
-          "cron",
+          "settings",
+          "backfill",
           "agent",
           "approval",
           "paused"
@@ -106076,6 +106080,173 @@
           "name",
           "color",
           "description"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_orchestrator_StreamViewEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "settingFields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "default": {}
+              },
+              "required": [
+                "key",
+                "label",
+                "default"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "environment": {
+            "$ref": "#/components/schemas/_usine_expression_EnvironmentEncoded"
+          },
+          "condition": {
+            "type": "string",
+            "enum": [
+              "required",
+              "unless-labels"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "enum": [
+              "item",
+              "none"
+            ]
+          },
+          "labels": {
+            "type": "boolean"
+          },
+          "pullRequest": {
+            "type": "boolean"
+          },
+          "backfill": {
+            "type": "boolean"
+          },
+          "loopKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "labels",
+                "ci",
+                "check"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "settingFields",
+          "environment",
+          "condition",
+          "subject",
+          "labels",
+          "pullRequest",
+          "backfill",
+          "loopKeys"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_EnvironmentEncoded": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_expression_ObjectTypeEncoded"
+            }
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_expression_VariableEncoded"
+            }
+          }
+        },
+        "required": [
+          "types",
+          "variables"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_VariableEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z_][A-Za-z0-9_.]*|list<[A-Za-z_][A-Za-z0-9_.]*>|map<[A-Za-z_][A-Za-z0-9_.]*,[A-Za-z_][A-Za-z0-9_.]*>)$"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_ObjectTypeEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_expression_ObjectFieldEncoded"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_ObjectFieldEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z_][A-Za-z0-9_.]*|list<[A-Za-z_][A-Za-z0-9_.]*>|map<[A-Za-z_][A-Za-z0-9_.]*,[A-Za-z_][A-Za-z0-9_.]*>)$"
+          },
+          "nullable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "nullable"
         ],
         "additionalProperties": false
       },

@@ -78,13 +78,12 @@ import {
 import { HttpClient, HttpRouter } from "effect/http";
 import { assert } from "vitest";
 import { apiRoutes } from "../../src/http.ts";
-import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { type OperatorCall, OperatorUnavailableError } from "../../src/mcp/server.ts";
 import { loadOperatorTools, MAX_RESULT_BYTES, PublishedApi } from "../../src/mcp/tools.ts";
 import { memoryWalkthroughReviewStoreLayer } from "@usine/orchestrator/walkthrough-review/memory";
 import { operatorOpenApi } from "../../src/openapi.ts";
 import { operatorToolkit } from "../../src/supervisor/toolkit.ts";
-import { celWithStreams } from "../streams.ts";
+import { apiCatalogs, celWithStreams } from "../streams.ts";
 
 // The dogfood instance has five Loops and about 500 Items on its Board; the overview and the desk
 // each evaluate every Loop's trigger on every Item, and the web UI polls both at once.
@@ -715,7 +714,7 @@ export const checkReads = ({
         ),
     });
     const engine = engineLayer(InstanceDirectory.make(root)).pipe(
-      Layer.provide(catalogPools),
+      Layer.provide(apiCatalogs),
       Layer.provide(slowWorker),
       Layer.provide(
         Layer.succeed(TriggerCondition)({
@@ -731,7 +730,7 @@ export const checkReads = ({
       Layer.provide(Layer.mock(CurrentInstance)({ get: Effect.succeed(fixtureInstance) })),
       Layer.provide(Layer.mergeAll(idleTriggersLayer, celWithStreams, WorkerStatus.idle)),
       Layer.provideMerge(engine),
-      Layer.provide(catalogPools),
+      Layer.provide(apiCatalogs),
     );
     const measurements = yield* Effect.gen(function* () {
       const items = yield* ItemProjectionWriter;
@@ -742,7 +741,7 @@ export const checkReads = ({
       });
       const server = HttpRouter.serve(
         apiRoutes.pipe(
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
           // Serves every read from `OperatorObservation`.
           HttpRouter.provideRequest(Layer.merge(Layer.mock(Operator)(reads), githubFiles)),
         ),

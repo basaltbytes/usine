@@ -161,6 +161,7 @@ trigger:
   on: github.pr
   label: ready
   without: [review-pased]
+  backfill: false
 selector:
   tags: [engine]
 agent: reviewer
@@ -447,6 +448,8 @@ describe("Configuration view", () => {
       assert(review !== undefined, "review is loaded");
       assert.isNull(review.condition);
       assert.deepStrictEqual(review.label, ["ready"]);
+      assert.isFalse(review.backfill);
+      assert.deepStrictEqual(review.settings, {});
       assert.deepStrictEqual(review.without, ["review-pased"]);
       assert.deepStrictEqual(review.undeclaredLabels, ["review-pased"]);
       assert.deepStrictEqual(review.selector, { repos: null, tags: ["engine"] });
@@ -471,8 +474,8 @@ describe("Configuration view", () => {
       const nightly = byName.get(LoopName.make("website/nightly"));
       assert(nightly !== undefined, "nightly is loaded");
       assert.strictEqual(nightly.stream, "schedule");
-      assert.strictEqual(nightly.cron, "0 3 * * *");
-      assert.strictEqual(nightly.timeZone, "Europe/Paris");
+      assert.deepStrictEqual(nightly.settings, { cron: "0 3 * * *", tz: "Europe/Paris" });
+      assert.isNull(nightly.backfill);
       assert.deepStrictEqual(nightly.repositories, [site]);
 
       assert.deepStrictEqual(

@@ -35,7 +35,7 @@ import {
 import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse, HttpRouter } from "effect/http";
 import { apiRoutes } from "../src/http.ts";
-import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs } from "./streams.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const project = ProjectId.make("workspace");
@@ -132,7 +132,7 @@ const fixture = Effect.fn(function* (
   );
   const app = HttpRouter.toWebHandler(
     apiRoutes.pipe(
-      Layer.provide(catalogPools),
+      Layer.provide(apiCatalogs),
       HttpRouter.provideRequest(
         Layer.mergeAll(
           github,

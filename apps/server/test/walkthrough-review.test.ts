@@ -12,7 +12,7 @@ import { HttpRouter } from "effect/http";
 import { RequestCredentialKind } from "../src/auth/http.ts";
 import { apiRoutes } from "../src/http.ts";
 import { fixedInstanceLayer } from "../../../packages/orchestrator/test/support/current-instance.ts";
-import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs } from "./streams.ts";
 import { succeededStepOutputs } from "../../../packages/orchestrator/test/support/step-outputs.ts";
 import {
   instance,
@@ -35,7 +35,7 @@ const marks = (stamp: string, section: string) => ({
 const appFor = (reads: OperatorObservation["Service"], context: Layer.Layer<never>) =>
   HttpRouter.toWebHandler(
     apiRoutes.pipe(
-      Layer.provide(catalogPools),
+      Layer.provide(apiCatalogs),
       HttpRouter.provideRequest(Layer.merge(Layer.mock(Operator)(reads), context)),
     ),
     { disableLogger: true },

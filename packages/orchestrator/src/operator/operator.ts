@@ -1607,6 +1607,8 @@ export {
   RepositoryConfigurationView,
   SettingsView,
   ConfigurationView,
+  StreamView,
+  streamView,
 } from "./configuration/view.ts";
 export { OperatorConfiguration } from "./configuration/configuration.ts";
 export {
