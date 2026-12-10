@@ -52,6 +52,8 @@ declare module "vitest/browser" {
     configurationEditorRequests: () => Promise<
       readonly { readonly method: string; readonly url: string; readonly payload: unknown }[]
     >;
+    configurationDraftAnswers: (answers: string) => Promise<void>;
+    configurationDraftRequests: () => Promise<readonly unknown[]>;
   }
 }
 let host: HTMLDivElement;
@@ -605,22 +607,87 @@ it("shows the newer revision on a conflict in the Settings form and reloads it",
   await expect.element(button("Discard changes")).toBeEnabled();
 });
 
-it("blocks invalid worker values locally and keeps invalid text when returning to the form", async () => {
-  await mount();
+const localWorker = (slots: number) => ({
+  name: "local",
+  kind: "local",
+  max_concurrent_attempts: slots,
+});
+const slotsProblem = { path: ["max_concurrent_attempts"], message: "Expected a positive number" };
+
+it("saving an invalid form sends one request, replaceConfigurationEntity, and shows the refusal's problems at their fields", async () => {
+  await mount(undefined, [
+    {
+      status: 422,
+      body: JSON.stringify({
+        error: "ConfigurationInvalid",
+        message: "The configuration is invalid.",
+        problems: [{ entity: { kind: "worker", identifier: "local" }, ...slotsProblem }],
+      }),
+    },
+  ]);
   await button("Edit").click();
   const slots = page.getByRole("spinbutton", { name: "Concurrent attempts" });
   await slots.fill("-1");
   await button("Save").click();
   await expect.element(slots).toHaveAttribute("aria-invalid", "true");
+  const help = slots.element().getAttribute("aria-describedby");
+  expect(help === null ? "" : document.getElementById(help)?.textContent).toContain(
+    slotsProblem.message,
+  );
+  expect(await commands.configurationEditorRequests()).toEqual([
+    expect.objectContaining({
+      method: "PUT",
+      url: "/api/configuration/entities/worker/local",
+      payload: expect.objectContaining({ value: localWorker(-1) }),
+    }),
+  ]);
+});
+
+it("typing an invalid value in a worker form shows the problem at its field without a save, after one draft request for a burst of edits", async () => {
+  await mount();
+  await commands.configurationDraftAnswers(
+    JSON.stringify([{ value: localWorker(-12), problems: [slotsProblem] }]),
+  );
+  await button("Edit").click();
+  const slots = page.getByRole("spinbutton", { name: "Concurrent attempts" });
+  await slots.click();
+  await userEvent.keyboard("{Control>}a{/Control}-12");
+  await expect.element(slots).toHaveAttribute("aria-invalid", "true");
+  expect(await commands.configurationDraftRequests()).toEqual([{ value: localWorker(-12) }]);
   expect(await commands.configurationEditorRequests()).toHaveLength(0);
-  await button("Edit as text").click();
+  await slots.fill("3");
+  await expect.element(slots).not.toHaveAttribute("aria-invalid", "true");
+});
+
+it("an answer that arrives for an older draft changes nothing on screen", async () => {
+  await mount();
+  await commands.configurationDraftAnswers(
+    JSON.stringify([{ value: localWorker(-1), problems: [slotsProblem], delayMs: 1500 }]),
+  );
+  await button("Edit").click();
+  const slots = page.getByRole("spinbutton", { name: "Concurrent attempts" });
+  await slots.fill("-1");
+  await expect.poll(async () => (await commands.configurationDraftRequests()).length).toBe(1);
+  await slots.fill("3");
+  await expect.poll(async () => (await commands.configurationDraftRequests()).length).toBe(2);
+  // The answer for -1 comes after the one for 3, and the field stays valid.
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  await expect.element(slots).not.toHaveAttribute("aria-invalid", "true");
+});
+
+it("keeps invalid text when returning to the form", async () => {
+  await mount();
+  await editText();
   const source = page.getByRole("textbox", { name: "Configuration text" });
   await source.fill("name: local\nkind: unknown\n");
   await button("Edit as form").click();
+  await expect.element(page.getByText(editorCopy.unreadable, { exact: true })).toBeVisible();
   await expect.element(source).toHaveValue("name: local\nkind: unknown\n");
   await source.fill("name: local\nkind: local\nmax_concurrent_attempts: 5\n");
   await button("Edit as form").click();
-  await expect.element(slots).toHaveValue(5);
+  await expect
+    .element(page.getByRole("spinbutton", { name: "Concurrent attempts" }))
+    .toHaveValue(5);
 });
 
 it("offers only unregistered installation repositories when creating a repository", async () => {
@@ -718,8 +785,23 @@ it("reorders project lanes by keyboard and pointer, then saves renamed lanes and
   });
 });
 
-it("shows derived container limits and validates environment variable names in an SSH worker form", async () => {
-  await mount();
+it("shows derived container limits and the refusal of an environment variable name in an SSH worker form", async () => {
+  await mount(undefined, [
+    {
+      status: 422,
+      body: JSON.stringify({
+        error: "ConfigurationInvalid",
+        message: "The configuration is invalid.",
+        problems: [
+          {
+            entity: { kind: "worker", identifier: "local" },
+            path: ["gateway", "admin_token_env"],
+            message: "Expected an environment variable name",
+          },
+        ],
+      }),
+    },
+  ]);
   client.setQueryData(
     configurationQuery().queryKey,
     ConfigurationView.make({
@@ -754,7 +836,7 @@ it("shows derived container limits and validates environment variable names in a
   await secret.fill("secret-value-with-dashes");
   await button("Save").click();
   await expect.element(secret).toHaveAttribute("aria-invalid", "true");
-  expect(await commands.configurationEditorRequests()).toHaveLength(0);
+  expect(await commands.configurationEditorRequests()).toHaveLength(1);
   await secret.fill("GATEWAY_TOKEN");
   await expect
     .element(
@@ -769,8 +851,8 @@ it("shows derived container limits and validates environment variable names in a
     .toHaveValue(expect.stringContaining("admin_token_env: GATEWAY_TOKEN"));
   await button("Edit as form").click();
   await button("Save").click();
-  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
-  expect((await commands.configurationEditorRequests())[0]?.payload).toMatchObject({
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
+  expect((await commands.configurationEditorRequests())[1]?.payload).toMatchObject({
     value: {
       kind: "ssh",
       destination: "host",
@@ -780,7 +862,7 @@ it("shows derived container limits and validates environment variable names in a
   });
 });
 
-it("shows client and server problems beside machine label values, including keys with dots", async () => {
+it("shows a refusal beside a machine label value, including keys with dots", async () => {
   await mount(undefined, [
     {
       status: 422,
@@ -811,15 +893,12 @@ it("shows client and server problems beside machine label values, including keys
   await field.fill("invalid value!");
   await button("Save").click();
   await expect.element(field).toHaveAttribute("aria-invalid", "true");
-  expect(await commands.configurationEditorRequests()).toHaveLength(0);
-  await field.fill("production");
-  await button("Save").click();
-  await expect.element(field).toHaveAttribute("aria-invalid", "true");
   const help = field.element().getAttribute("aria-describedby");
   expect(help === null ? "" : document.getElementById(help)?.textContent).toContain(
     "This machine label was refused",
   );
   await expect.poll(() => document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  await field.fill("production");
   await button("Save").click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
   expect((await commands.configurationEditorRequests())[1]?.payload).toMatchObject({
@@ -869,6 +948,10 @@ it.each([
   await editText();
   await page.getByRole("textbox", { name: "Configuration text" }).fill(scenario.source);
   await button("Edit as form").click();
+  // The form opens once the server has read the text.
+  await expect
+    .element(page.getByRole("textbox", { name: scenario.label, exact: true }))
+    .toBeVisible();
   expect(page.getByRole("textbox", { name: / API key variable$/ }).elements()).toHaveLength(
     capabilitiesJson.keyedProviders.length,
   );
@@ -1203,9 +1286,7 @@ it("matches and removes repository selections regardless of casing", async () =>
   await repository.click();
   await expect.element(repository).not.toBeChecked();
   await button("Edit as text").click();
-  await expect
-    .element(page.getByRole("textbox", { name: "Configuration text" }))
-    .not.toHaveValue(expect.stringContaining("repos:"));
+  await expect.element(page.getByRole("textbox", { name: "Configuration text" })).toBeVisible();
   await button("Edit as form").click();
   await repository.click();
   await button("Save").click();

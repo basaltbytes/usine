@@ -12,7 +12,7 @@ import { entityReferences } from "~/features/configuration/lib/entities";
 import { entityQuery, useConfigurationWrite } from "~/features/configuration/queries";
 import { editorCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { ConfigurationEditorForm } from "./form";
+import { ConfigurationEditorForm, storedBase } from "./form";
 import { WriteFailure } from "./failure";
 import { ConfigurationHeader } from "~/features/configuration/components/header";
 import { FileError } from "~/features/configuration/components/file-error";
@@ -111,7 +111,7 @@ export const EntityEditor = ({
           <ConfigurationEditorForm
             key={generation}
             entity={entity}
-            initial={current.data}
+            initial={storedBase(current.data)}
             requireChange
             onEdit={() => setSaved(false)}
             onSaved={() => {
@@ -131,7 +131,7 @@ export const EntityEditor = ({
       {mode._tag === "edit" && (
         <ConfigurationEditorForm
           entity={entity}
-          initial={mode.initial}
+          initial={storedBase(mode.initial)}
           onSaved={() => {
             setMode({ _tag: "read" });
             setSaved(true);

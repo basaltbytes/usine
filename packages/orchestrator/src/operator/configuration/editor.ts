@@ -494,9 +494,7 @@ export class ConfigurationEditor extends Context.Service<
               .filter((entity) => entity.key.kind === "agent")
               .map((entity) => String(entity.key.identifier))
               .sort()[0] ?? "developer";
-          return yield* configurationDraft(key, {
-            text: entityTemplate(key.kind, key.identifier, agent),
-          });
+          return yield* configurationDraft(key, entityTemplate(key.kind, key.identifier, agent));
         }),
         revisionDetail: Effect.fn("ConfigurationEditor.revisionDetail")(
           function* (number, project) {
@@ -506,8 +504,8 @@ export class ConfigurationEditor extends Context.Service<
               onSome: (id) =>
                 Effect.map(store.list(Option.none()), (history) => {
                   const changes =
-                    projectHistory(history, id).find((entry) => entry.number === number)
-                      ?.changes ?? [];
+                    projectHistory(history, id).find((entry) => entry.number === number)?.changes ??
+                    [];
                   return changes.length === 0 ? found.changes : changes;
                 }),
             });

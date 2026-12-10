@@ -20,6 +20,8 @@ import {
   configurationEditorResponses,
   configurationEditorScreenshot,
   configurationEditorRequests,
+  configurationDraftAnswers,
+  configurationDraftRequests,
 } from "./src/features/configuration/components/editor/browser-fixture.ts";
 import { playwright } from "@vitest/browser-playwright";
 import { NodeServices } from "@effect/platform-node";
@@ -176,6 +178,8 @@ export default mergeConfig(
                 configurationEditorResponses,
                 configurationHistoryResponses,
                 configurationEditorRequests,
+                configurationDraftAnswers,
+                configurationDraftRequests,
                 loopFlowResponses,
                 loopFlowWrites,
                 flowEntityWrites,

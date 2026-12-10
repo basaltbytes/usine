@@ -1,7 +1,4 @@
-import {
-  ConfigurationDraftView,
-  type ConfigurationDraft,
-} from "@usine/api/configuration";
+import { ConfigurationDraftView, type ConfigurationDraft } from "@usine/api/configuration";
 import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/config/configuration";
 import type { ConfigFileError } from "@usine/config/file";
 import {
@@ -57,36 +54,42 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
 });
 
 /**
- * Returns the text that a new entity of `kind` named `identifier` starts from. A loop runs
- * `agent`, and an agent starts on Codex.
+ * Returns the draft that a new entity of `kind` named `identifier` starts from: the text of an
+ * agent's or a loop's file, and the value of every other kind, which opens in the form even when
+ * it needs fields that the person fills in, such as a role binding's member. A loop runs `agent`,
+ * and an agent starts on Codex.
  */
 export const entityTemplate = (
   kind: ConfigurationEntityKind,
   identifier: string,
   agent: string,
-): string => {
+): ConfigurationDraft => {
   switch (kind) {
     case "binding":
-      return writeYaml({ name: identifier, role: "viewer" });
+      return { value: { name: identifier, role: "viewer" } };
     case "agent":
-      return `---\n${writeYaml({ harness: "codex", model: "gpt-6-astra", effort: "medium" })}---\n\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n`;
+      return {
+        text: `---\n${writeYaml({ harness: "codex", model: "gpt-6-astra", effort: "medium" })}---\n\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n`,
+      };
     case "loop":
-      return `---\n${writeYaml({
-        trigger: {
-          on: "issue",
-          if: 'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-agent")',
-        },
-        agent,
-      })}---\n\nComplete issue #{{ item.number }}: {{ item.title }}.\n`;
+      return {
+        text: `---\n${writeYaml({
+          trigger: {
+            on: "issue",
+            if: 'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-agent")',
+          },
+          agent,
+        })}---\n\nComplete issue #{{ item.number }}: {{ item.title }}.\n`,
+      };
     case "worker":
-      return writeYaml({ name: identifier, kind: "local", max_concurrent_attempts: 1 });
+      return { value: { name: identifier, kind: "local", max_concurrent_attempts: 1 } };
     case "project":
-      return writeYaml({ id: identifier, name: identifier, repositories: [], lanes: [] });
+      return { value: { id: identifier, name: identifier, repositories: [], lanes: [] } };
     case "repository":
-      return writeYaml({ name: identifier });
+      return { value: { name: identifier } };
     case "label":
-      return writeYaml({ name: identifier.slice(identifier.indexOf("/") + 1), color: "808080" });
+      return { value: { name: identifier.slice(identifier.indexOf("/") + 1), color: "808080" } };
     case "settings":
-      return writeYaml({ settings: { poll_interval: 60 } });
+      return { value: { settings: { poll_interval: 60 } } };
   }
 };

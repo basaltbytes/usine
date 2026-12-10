@@ -298,6 +298,7 @@ export const editorCopy = {
   name: "Name",
   source: "Configuration text",
   draft: "Unsaved draft",
+  unreadable: "This text doesn't load in the form. Fix it here, or save it as text.",
   reload: "Reload text",
   deletedConflict:
     "This entity was deleted. Reload text to start a new version; your draft remains available below.",

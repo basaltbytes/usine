@@ -22,7 +22,7 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 | `@usine/api/transcript` | The transcript page of a run and the requests that read it |
 | `@usine/api/desk` | `DeskView`: what each worker and loop is doing or waiting for |
 | `@usine/api/needs` | `NeedView` and each need, with the failures that they report |
-| `@usine/api/configuration` | The configuration views: settings, loops, workers, the summary, entities, revisions, and save progress |
+| `@usine/api/configuration` | The configuration views: settings, loops, workers, the summary, entities, revisions (`ConfigurationRevisionDetailView` with each change's text), and save progress; `ConfigurationDraft` and `ConfigurationDraftView`, a draft that the server reads without storing it; `ConfigurationCapabilitiesView` with its `StreamView`s and `CelEnvironmentView`; and `FlowLoopJson`, the fields of a loop's form JSON that draw its label flow |
 | `@usine/api/statistics` | The statistics views and their window |
 | `@usine/api/conversation` | The supervisor conversation views and payloads |
 | `@usine/api/workers` | The machine and provisioner views |

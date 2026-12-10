@@ -22,8 +22,8 @@ Update stored instance or project configuration through the web UI or the local 
 
    **Instance > Settings**, `<Project> > Settings`, agent pages, repository pages, and role binding pages open directly as forms (**Save** activates once you change a field, and **Discard changes** restores stored values). Worker pages and single loop detail pages open in read view with an **Edit** button.
 
-2. Update the fields, or switch to **Edit as text** to edit the serialized format directly. Check validation messages and, for loops, **Preview**.
-3. Add an optional revision message and select **Save**. If another revision changed the entity while you were editing, inspect the diff, select **Reload text**, and reapply your edits.
+2. Update the fields, or switch to **Edit as text** to edit the serialized format directly. As you type, the server checks the draft and shows each problem beside its field, or above the text; a loop form also checks its CEL conditions and references. For loops, use **Preview**.
+3. Add an optional revision message and select **Save**. A save is one request: when the server refuses it, the form shows each problem at its field. If another revision changed the entity while you were editing, inspect the diff, select **Reload text**, and reapply your edits.
 4. To edit an existing entity from the terminal instead, run `usine config edit` from the instance folder:
 
    ```sh

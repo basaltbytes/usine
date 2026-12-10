@@ -14,8 +14,12 @@ import { ErrorAlert } from "~/components/error-alert";
 import { CommandButton } from "~/components/command-palette/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import { entityHref, entityKey, entityTemplate } from "~/features/configuration/lib/entities";
-import { entityQuery, configurationHeadQuery } from "~/features/configuration/queries";
+import { entityHref, entityKey } from "~/features/configuration/lib/entities";
+import {
+  entityQuery,
+  entityTemplateQuery,
+  configurationHeadQuery,
+} from "~/features/configuration/queries";
 import { editorCopy } from "~/features/configuration/strings";
 import { membersQuery } from "~/lib/members/queries";
 import { configurationQuery } from "~/lib/configuration/queries";
@@ -52,10 +56,16 @@ export const CreationForm = ({
   const headingId = useId();
   const current = useQuery(configurationHeadQuery());
   const configuration = useQuery(configurationQuery());
-  let bindingDraft: Schema.JsonObject = { name: editing ?? "", role: "viewer" };
-  if (selectedMember !== undefined) bindingDraft = { ...bindingDraft, member: selectedMember.id };
+  // Until a name is chosen, the query waits under a key that no request reads.
+  const template = useQuery({
+    ...entityTemplateQuery(entityKey(kind, editing ?? "new")),
+    enabled: editing !== null,
+  });
+  // A role binding starts with the member and the project that the page chose.
+  let binding: Schema.JsonObject = {};
+  if (selectedMember !== undefined) binding = { ...binding, member: selectedMember.id };
   if (initialProject !== undefined)
-    bindingDraft = { ...bindingDraft, scope: { _tag: "Project", project: initialProject } };
+    binding = { ...binding, scope: { _tag: "Project", project: initialProject } };
   return (
     <section
       aria-labelledby={titled ? headingId : undefined}
@@ -165,27 +175,29 @@ export const CreationForm = ({
           </div>
         </form>
       ) : (
-        current.data !== undefined && (
-          <ConfigurationEditorForm
-            entity={entityKey(kind, editing)}
-            initial={{
-              number: current.data.number,
-              text: entityTemplate(
-                kind,
-                editing,
-                configuration.data?.agents[0]?.name ?? "developer",
-              ),
-            }}
-            initialValue={kind === "binding" ? bindingDraft : undefined}
-            cancel={cancel}
-            onSaved={() => {
-              // The saved entity's project is in the configuration that the save changed.
-              void client
-                .fetchQuery({ ...configurationQuery(), staleTime: 0 })
-                .then((saved) => navigate({ to: entityHref(entityKey(kind, editing), saved) }));
-            }}
-          />
-        )
+        <>
+          {template.isError && <ErrorAlert message={template.error.message} />}
+          {current.data !== undefined && template.data !== undefined && (
+            <ConfigurationEditorForm
+              entity={entityKey(kind, editing)}
+              initial={{
+                number: current.data.number,
+                text: template.data.text,
+                value:
+                  template.data.value === null || kind !== "binding"
+                    ? template.data.value
+                    : { ...template.data.value, ...binding },
+              }}
+              cancel={cancel}
+              onSaved={() => {
+                // The saved entity's project is in the configuration that the save changed.
+                void client
+                  .fetchQuery({ ...configurationQuery(), staleTime: 0 })
+                  .then((saved) => navigate({ to: entityHref(entityKey(kind, editing), saved) }));
+              }}
+            />
+          )}
+        </>
       )}
     </section>
   );
