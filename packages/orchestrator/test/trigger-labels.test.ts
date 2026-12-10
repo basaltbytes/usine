@@ -22,8 +22,8 @@ import type { LoopEvaluationFailure } from "@usine/plugin/source";
 import { evaluateTrigger, evaluateTriggerOnEach } from "../src/plugins/intake/evaluation.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
 import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";
 import {

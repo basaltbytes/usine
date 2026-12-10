@@ -51,9 +51,9 @@ import {
 } from "effect";
 import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
 import { Operator } from "../src/operator/operator.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../src/schedule-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { ScheduleTriggers } from "../src/plugins/bundled/schedule/triggers.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import { fixedInstance, fixedInstanceLayer } from "./support/current-instance.ts";
 import {

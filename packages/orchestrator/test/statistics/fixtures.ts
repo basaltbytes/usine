@@ -5,7 +5,7 @@ import {
   ItemProjection,
   ItemProjectionSource,
 } from "@usine/engine/item-projection";
-import { gitHubItemKey } from "../../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../../src/plugins/bundled/github/polling/repository-sync.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 

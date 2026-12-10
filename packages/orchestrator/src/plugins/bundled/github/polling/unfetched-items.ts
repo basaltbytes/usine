@@ -5,7 +5,7 @@ import type { ChangedItem } from "@usine/github/polling";
 import { type Brand, Effect, Schema } from "effect";
 import { changedItem, FailingItem } from "./evaluation-failures.ts";
 import { RepositoryPollFailure, repositoryFailureLogFields } from "./cycle.ts";
-import { failureStatus } from "../github-access/github-access.ts";
+import { failureStatus } from "../../../../github-access/github-access.ts";
 
 /**
  * An Item that GitHub couldn't return in a cycle because of a server error. The poll cursor keeps

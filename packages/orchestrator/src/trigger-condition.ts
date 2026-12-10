@@ -20,9 +20,9 @@ import {
 } from "@usine/github/polling";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
-import { needsCiFix } from "./polling/ci-fix-state.ts";
+import { needsCiFix } from "./plugins/bundled/github/polling/ci-fix-state.ts";
 import { evaluateTrigger } from "./plugins/intake/evaluation.ts";
-import { repositoryFailureLogFields } from "./polling/cycle.ts";
+import { repositoryFailureLogFields } from "./plugins/bundled/github/polling/cycle.ts";
 import {
   loopSettings,
   recordedPrompt,

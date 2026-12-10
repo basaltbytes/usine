@@ -48,7 +48,7 @@ import {
 } from "../src/plugins/bundled/github/source.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
 import { type SourceHandlers, TriggerIntakes } from "../src/plugins/intake/intake.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
 import {
   emptyCycleBudgets,

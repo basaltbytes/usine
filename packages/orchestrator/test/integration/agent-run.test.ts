@@ -43,7 +43,7 @@ import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 import { gitHubCredentialLayer } from "../../src/credentials.ts";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
-import { PollingTriggers } from "../../src/polling-triggers.ts";
+import { PollingTriggers } from "../../src/plugins/bundled/github/polling-triggers.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { layer as localWorkerLayer } from "../../src/local.ts";

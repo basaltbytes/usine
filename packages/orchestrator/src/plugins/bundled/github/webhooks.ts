@@ -11,7 +11,7 @@ export class WebhookHealth extends Context.Service<
     readonly received: Effect.Effect<void>;
     readonly silent: Effect.Effect<boolean>;
   }
->()("@usine/orchestrator/webhooks/WebhookHealth") {
+>()("@usine/orchestrator/plugins/bundled/github/webhooks/WebhookHealth") {
   static readonly layer = Layer.effect(
     WebhookHealth,
     Effect.gen(function* () {

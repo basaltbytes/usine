@@ -1,7 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus } from "@usine/core/changes";
-import { CiMonitor } from "../ci.ts";
-import { GitHubAccess } from "../github-access/github-access.ts";
+import { CiMonitor } from "../../../../ci.ts";
+import { GitHubAccess } from "../../../../github-access/github-access.ts";
 import type { DeclaredLabel } from "@usine/config/label";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { ManagedRepo } from "@usine/config/factory";
@@ -42,9 +42,13 @@ import {
   Schema,
   Semaphore,
 } from "effect";
-import { LabelReconciler } from "../label-reconciler.ts";
-import { reloadedFrom, type WatchedInstance } from "../reloads.ts";
-import { boardRepository, type ResolvedLoop, resolveTriggerLoops } from "../trigger-submission.ts";
+import { LabelReconciler } from "../../../../label-reconciler.ts";
+import { reloadedFrom, type WatchedInstance } from "../../../../reloads.ts";
+import {
+  boardRepository,
+  type ResolvedLoop,
+  resolveTriggerLoops,
+} from "../../../../trigger-submission.ts";
 import {
   type InterruptedRepositoryCycle,
   latestPollAt,
@@ -67,13 +71,9 @@ import { OpenPullRequest, openPullRequest, openPullRequestRefresh } from "./open
 import { GitHubIdentity } from "@usine/github/identity";
 import type { LoopFile } from "@usine/config/loop";
 import type { LoopName } from "@usine/core/loop";
-import {
-  gitHubHandlers,
-  gitHubPlugin,
-  gitHubSourceStreams,
-} from "../plugins/bundled/github/source.ts";
-import { githubStreams } from "../plugins/bundled/github/streams.ts";
-import { type SourceIntake, TriggerIntakes } from "../plugins/intake/intake.ts";
+import { gitHubHandlers, gitHubPlugin, gitHubSourceStreams } from "../source.ts";
+import { githubStreams } from "../streams.ts";
+import { type SourceIntake, TriggerIntakes } from "../../../intake/intake.ts";
 import type { PendingReset } from "@usine/plugin/source";
 
 const ITEM_CONCURRENCY = 4;
@@ -203,7 +203,7 @@ export class PollingTriggers extends Context.Service<
     /** The last received hint in this process, including coalesced or dropped hints. */
     readonly lastHint: Effect.Effect<Option.Option<DateTime.Utc>>;
   }
->()("@usine/orchestrator/polling/polling/PollingTriggers") {
+>()("@usine/orchestrator/plugins/bundled/github/polling/polling/PollingTriggers") {
   /**
    * Provides polling, hint handling, and trigger submission using the supplied GitHub and engine
    * services.

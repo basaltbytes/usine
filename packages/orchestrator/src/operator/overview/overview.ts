@@ -2,7 +2,7 @@ import { LoopLabelRecords } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { upgradeAttentionFor } from "../upgrade.ts";
 import { capacityAttentionFor } from "../capacity.ts";
-import { WebhookHealth } from "../../webhooks.ts";
+import { WebhookHealth } from "../../plugins/bundled/github/webhooks.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
 import { checkRunAttentionFor } from "../check-runs.ts";
 import { GitHubIdentity } from "@usine/github/identity";
@@ -62,10 +62,13 @@ import { settledItemState } from "../../board/items.ts";
 import { projectBoard } from "../../board/projection.ts";
 import type { LabelPreflightFinding } from "../../label-reconciler.ts";
 import { LoopMatches } from "../../loop-matches.ts";
-import { PollingTriggers, RepositoryPollFailure } from "../../polling-triggers.ts";
+import {
+  PollingTriggers,
+  RepositoryPollFailure,
+} from "../../plugins/bundled/github/polling-triggers.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source-failures.ts";
-import type { TokenUnavailability } from "../../polling/cycle.ts";
-import { ScheduleTriggers, type ScheduleFailure } from "../../schedule-triggers.ts";
+import type { TokenUnavailability } from "../../plugins/bundled/github/polling/cycle.ts";
+import { ScheduleTriggers, type ScheduleFailure } from "../../plugins/bundled/schedule/triggers.ts";
 import {
   ApprovalNeed,
   ConfigFileNeed,

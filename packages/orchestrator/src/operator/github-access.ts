@@ -13,7 +13,10 @@ import {
 } from "../github-access/github-access.ts";
 export { currentReport } from "../github-access/github-access.ts";
 import type { LabelPreflightFinding } from "../label-reconciler.ts";
-import { isTokenUnavailable, type RepositoryPollFailure } from "../polling/cycle.ts";
+import {
+  isTokenUnavailable,
+  type RepositoryPollFailure,
+} from "../plugins/bundled/github/polling/cycle.ts";
 import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "./need.ts";
 import { ReadyOverview } from "./overview/view.ts";
 

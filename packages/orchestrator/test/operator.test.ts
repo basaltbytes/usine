@@ -24,7 +24,7 @@ import { callCeiling, OperationName, type WritePermission } from "@usine/core/pe
 import { ProjectId } from "@usine/core/project";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { CapacityWait, UpgradeDrain, UpgradeWait } from "@usine/engine/engine";
-import { WebhookHealth } from "../src/webhooks.ts";
+import { WebhookHealth } from "../src/plugins/bundled/github/webhooks.ts";
 import { testAppLayer, withAppIdentity } from "./support/github-app.ts";
 import { GitHubIdentity, PersonalWriter } from "@usine/github/identity";
 import { pollingTestLayer } from "./support/polling.ts";
@@ -226,15 +226,19 @@ import {
   SessionIntervention,
   UnconfirmedStopView,
 } from "../src/operator/run.ts";
-import { PollCycle, PollingTriggers, RepositoryPollFailure } from "../src/polling-triggers.ts";
-import { TokenUnavailability } from "../src/polling/cycle.ts";
+import {
+  PollCycle,
+  PollingTriggers,
+  RepositoryPollFailure,
+} from "../src/plugins/bundled/github/polling-triggers.ts";
+import { TokenUnavailability } from "../src/plugins/bundled/github/polling/cycle.ts";
 import {
   ScheduleAgentFailure,
   ScheduleCronFailure,
   ScheduleCycle,
   ScheduleTickFailure,
   ScheduleTriggers,
-} from "../src/schedule-triggers.ts";
+} from "../src/plugins/bundled/schedule/triggers.ts";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { noCycleBudgets } from "./support/polling.ts";

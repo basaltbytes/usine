@@ -29,7 +29,7 @@ import {
   GitHubPolling,
 } from "@usine/github/polling";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { memoryCursorStore, pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { issueStream } from "./support/streams.ts";
 

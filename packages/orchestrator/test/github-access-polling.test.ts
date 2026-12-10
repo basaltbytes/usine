@@ -3,7 +3,7 @@ import { GitHubApiError } from "@usine/github/github-app";
 import { type GitHubPolling, RepositoryLabelCatalog } from "@usine/github/polling";
 import { Effect, Layer, Option, Ref } from "effect";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { instance } from "./support/task.ts";
 

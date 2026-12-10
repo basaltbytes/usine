@@ -51,7 +51,7 @@ import {
   ScheduleCronFailure,
   ScheduleTickFailure,
   ScheduleTriggers,
-} from "../src/schedule-triggers.ts";
+} from "../src/plugins/bundled/schedule/triggers.ts";
 import { SourceFailures } from "../src/plugins/source-failures.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";

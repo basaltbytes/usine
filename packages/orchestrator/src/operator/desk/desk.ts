@@ -25,7 +25,7 @@ import {
 import { Context, DateTime, Effect, Layer, Match, Option, Order, Result } from "effect";
 import { projectedItem } from "../../board/items.ts";
 import { LoopMatches } from "../../loop-matches.ts";
-import { PollingTriggers } from "../../polling-triggers.ts";
+import { PollingTriggers } from "../../plugins/bundled/github/polling-triggers.ts";
 import {
   type PreflightCheck,
   type WorkerPreflight,

@@ -46,9 +46,9 @@ import { RunEvent, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/ru
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { OperatorObservation } from "../../src/operator/operator.ts";
 import type { TaskReadDepth } from "../../src/operator/task/view.ts";
-import { PollingTriggers } from "../../src/polling-triggers.ts";
-import { gitHubItemKey } from "../../src/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../../src/schedule-triggers.ts";
+import { PollingTriggers } from "../../src/plugins/bundled/github/polling-triggers.ts";
+import { gitHubItemKey } from "../../src/plugins/bundled/github/polling/repository-sync.ts";
+import { ScheduleTriggers } from "../../src/plugins/bundled/schedule/triggers.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
 import { noCycleBudgets } from "./polling.ts";
 import { catalogPools } from "./pools.ts";

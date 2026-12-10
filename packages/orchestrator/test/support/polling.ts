@@ -18,7 +18,7 @@ import { CommitSha } from "@usine/core/repository";
 import { BaseRefHead, type BaseRefName, EntityTag, GitHubPolling } from "@usine/github/polling";
 import { Effect, Layer, Option, Schema } from "effect";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
-import { PollingTriggers } from "../../src/polling-triggers.ts";
+import { PollingTriggers } from "../../src/plugins/bundled/github/polling-triggers.ts";
 import { appIdentityKind } from "./github-app.ts";
 import { bundledStreamCatalog } from "../../src/plugins/bundled/bundled.ts";
 import { intakeLayer } from "./intake.ts";

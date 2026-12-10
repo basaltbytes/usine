@@ -18,7 +18,7 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 import { DateTime, Effect, Logger, Option, Schema, Layer } from "effect";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { baseBranches, memoryCursorStore, pollingTestLayer } from "./support/polling.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");

@@ -1,7 +1,7 @@
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { Effect, Option } from "effect";
-import { settledItemState } from "../board/items.ts";
+import { settledItemState } from "../../../../board/items.ts";
 
 /**
  * Closes each open cycle-budget Ask of `repository` whose stored Item is closed, merged, or gone

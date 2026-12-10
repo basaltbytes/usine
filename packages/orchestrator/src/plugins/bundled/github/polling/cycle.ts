@@ -6,8 +6,8 @@ import type { GitHubError, GitHubTokenUnavailableError } from "@usine/github/ide
 import type { GitHubItemNotFoundError } from "@usine/github/polling";
 import type { PluginError } from "@usine/plugin";
 import { type Brand, DateTime, Effect, Option, Schema } from "effect";
-import { LabelPreflightFinding } from "../label-reconciler.ts";
-import { configFileErrorLogFields } from "../trigger-submission.ts";
+import { LabelPreflightFinding } from "../../../../label-reconciler.ts";
+import { configFileErrorLogFields } from "../../../../trigger-submission.ts";
 
 /**
  * A failure isolated to one repository, or to one Loop and Item in it. A Loop that can't evaluate

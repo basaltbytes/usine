@@ -20,7 +20,7 @@ import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import { RunEngine } from "@usine/engine/engine";
 import { ItemProjectionReader, ItemProjectionSource } from "@usine/engine/item-projection";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Source } from "@usine/expression/expression-engine";
@@ -39,7 +39,7 @@ import {
 import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { projectBoard } from "../src/board/projection.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
 import {
   alwaysHoldsLayer,
   inertLabelReconcilerLayer,

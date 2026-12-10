@@ -1,8 +1,8 @@
 import { Context, Effect, Layer } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
-import { PollingTriggers } from "./polling-triggers.ts";
-import { WebhookDeliveries } from "./polling/deliveries.ts";
-import { ScheduleTriggers } from "./schedule-triggers.ts";
+import { PollingTriggers } from "./plugins/bundled/github/polling-triggers.ts";
+import { WebhookDeliveries } from "./plugins/bundled/github/polling/deliveries.ts";
+import { ScheduleTriggers } from "./plugins/bundled/schedule/triggers.ts";
 
 const makeOrchestrator = Effect.gen(function* () {
   const polling = yield* PollingTriggers;

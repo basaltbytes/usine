@@ -89,14 +89,14 @@ import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { CiMonitor } from "../src/ci.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { noApprovalNotes } from "../src/approval.ts";
 import {
   CI_INSTRUCTIONS,
   triggerSubmission,
   withGeneratedInstructions,
 } from "../src/trigger-submission.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { inertLabelReconcilerLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";

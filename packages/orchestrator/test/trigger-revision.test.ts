@@ -11,7 +11,7 @@ import { StreamName } from "@usine/core/plugin";
 import { Claimed, type Submission } from "@usine/engine/engine";
 import { Effect, Layer, Schema } from "effect";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
 import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";
 import { celWithStreams } from "./support/streams.ts";

@@ -3,8 +3,8 @@ import { canonicalRepositoryName, type RepositoryName } from "@usine/core/reposi
 import { type ChangedItem, ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import type { PendingReset } from "@usine/plugin/source";
 import { Effect, Option, Schema } from "effect";
-import type { SourceIntake } from "../plugins/intake/intake.ts";
-import { issueStream, pullRequestStream } from "../plugins/bundled/github/streams.ts";
+import type { SourceIntake } from "../../../intake/intake.ts";
+import { issueStream, pullRequestStream } from "../streams.ts";
 import { gitHubItemKey } from "./repository-sync.ts";
 import type { UnfetchedItem } from "./unfetched-items.ts";
 

@@ -2,10 +2,10 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { CursorKey, CursorStore } from "@usine/engine/cursor";
 import { GitHubApp, WebhookDeliveryId } from "@usine/github/github-app";
 import { Clock, Context, DateTime, Duration, Effect, Equal, Layer, Option, Stream } from "effect";
-import type { WatchedInstance } from "../reloads.ts";
+import type { WatchedInstance } from "../../../../reloads.ts";
 import { PollingTriggers } from "./polling.ts";
-import { gitHubPlugin } from "../plugins/bundled/github/source.ts";
-import { SourceStatus } from "../plugins/source-status.ts";
+import { gitHubPlugin } from "../source.ts";
+import { SourceStatus } from "../../../source-status.ts";
 
 const INTERVAL_MS = 10_000;
 
@@ -141,6 +141,6 @@ const make = Effect.gen(function* () {
 export class WebhookDeliveries extends Context.Service<
   WebhookDeliveries,
   Effect.Success<typeof make>
->()("@usine/orchestrator/polling/deliveries/WebhookDeliveries") {
+>()("@usine/orchestrator/plugins/bundled/github/polling/deliveries/WebhookDeliveries") {
   static readonly layer = Layer.effect(WebhookDeliveries, make);
 }

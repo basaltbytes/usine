@@ -15,7 +15,7 @@ import {
 } from "@usine/github/polling";
 import { DateTime, Deferred, Effect, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import { pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
 

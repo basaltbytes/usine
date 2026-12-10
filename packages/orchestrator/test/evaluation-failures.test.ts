@@ -35,10 +35,10 @@ import {
 } from "@usine/github/polling";
 import { GitHubApiError } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Logger, Option, Schema } from "effect";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { sourceFailureNeeds } from "../src/operator/overview/overview.ts";
 import { SourceFailures } from "../src/plugins/source-failures.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import {
   inertGitHubLabelWriterLayer,
   inertLabelReconcilerLayer,

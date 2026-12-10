@@ -1,8 +1,8 @@
 import { RunNotFoundError } from "@usine/engine/engine";
 import { Effect, Layer, Option } from "effect";
 import { CiMonitor } from "./ci.ts";
-import { PollCycle, PollingTriggers } from "./polling-triggers.ts";
-import { ScheduleCycle, ScheduleTriggers } from "./schedule-triggers.ts";
+import { PollCycle, PollingTriggers } from "./plugins/bundled/github/polling-triggers.ts";
+import { ScheduleCycle, ScheduleTriggers } from "./plugins/bundled/schedule/triggers.ts";
 
 /**
  * Trigger services that never poll or tick, and a CI monitor without CI waits, for an instance that

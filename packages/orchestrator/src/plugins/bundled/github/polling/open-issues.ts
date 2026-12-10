@@ -2,11 +2,11 @@ import type { ManagedRepo } from "@usine/config/factory";
 import { GitHubItemKey } from "@usine/core/item";
 import { GitHubPolling } from "@usine/github/polling";
 import { Array as Arr, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
-import type { SourceIntake } from "../plugins/intake/intake.ts";
+import type { SourceIntake } from "../../../intake/intake.ts";
 import { RepositoryPollFailure, repositoryFailureLogFields } from "./cycle.ts";
-import { failureStatus } from "../github-access/github-access.ts";
+import { failureStatus } from "../../../../github-access/github-access.ts";
 import { gitHubItemKey } from "./repository-sync.ts";
-import { issueStream } from "../plugins/bundled/github/streams.ts";
+import { issueStream } from "../streams.ts";
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 

@@ -108,8 +108,8 @@
       "default": "./dist/plugins/bundled/bundled.js"
     },
     "./polling-triggers": {
-      "types": "./dist/polling-triggers.d.ts",
-      "default": "./dist/polling-triggers.js"
+      "types": "./dist/plugins/bundled/github/polling-triggers.d.ts",
+      "default": "./dist/plugins/bundled/github/polling-triggers.js"
     },
     "./run-checks": {
       "types": "./dist/run-checks.d.ts",
@@ -120,8 +120,8 @@
       "default": "./dist/runtime.js"
     },
     "./schedule-triggers": {
-      "types": "./dist/schedule-triggers.d.ts",
-      "default": "./dist/schedule-triggers.js"
+      "types": "./dist/plugins/bundled/schedule/triggers.d.ts",
+      "default": "./dist/plugins/bundled/schedule/triggers.js"
     },
     "./scheduler": {
       "types": "./dist/scheduler/scheduler.d.ts",
@@ -144,8 +144,8 @@
       "default": "./dist/walkthrough-review/sqlite.js"
     },
     "./webhooks": {
-      "types": "./dist/webhooks.d.ts",
-      "default": "./dist/webhooks.js"
+      "types": "./dist/plugins/bundled/github/webhooks.d.ts",
+      "default": "./dist/plugins/bundled/github/webhooks.js"
     },
     "./worker-status": {
       "types": "./dist/worker-status.d.ts",

@@ -18,9 +18,12 @@ import {
   type RepositoryCycle,
   RepositoryPoll,
   RepositoryPollFailure,
-} from "../src/polling/cycle.ts";
-import type { PollFailureStreak, RepositoryOutcome } from "../src/polling/failure-streaks.ts";
-import { pollAll } from "../src/polling/poll-all.ts";
+} from "../src/plugins/bundled/github/polling/cycle.ts";
+import type {
+  PollFailureStreak,
+  RepositoryOutcome,
+} from "../src/plugins/bundled/github/polling/failure-streaks.ts";
+import { pollAll } from "../src/plugins/bundled/github/polling/poll-all.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const sibling = RepositoryName.make("basaltbytes/sibling");

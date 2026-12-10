@@ -14,7 +14,7 @@ import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
 import { LabelPreflightFinding } from "../../label-reconciler.ts";
-import { PollingTriggers } from "../../polling-triggers.ts";
+import { PollingTriggers } from "../../plugins/bundled/github/polling-triggers.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { machineView, provisioningPauseView, provisionerView } from "../machines.ts";
 import {

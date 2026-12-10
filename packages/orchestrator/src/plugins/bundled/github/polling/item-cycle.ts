@@ -3,7 +3,7 @@ import { ItemContentHash } from "@usine/engine/item-projection";
 import { isServerError } from "@usine/github/github-app";
 import type { ChangedItem, GitHubItemNotFoundError } from "@usine/github/polling";
 import { Effect } from "effect";
-import type { SourceIntake } from "../plugins/intake/intake.ts";
+import type { SourceIntake } from "../../../intake/intake.ts";
 import { failingItem } from "./evaluation-failures.ts";
 import { changedItemStream, gitHubItemKey, observeChangedItem } from "./repository-sync.ts";
 import { deferItem } from "./unfetched-items.ts";

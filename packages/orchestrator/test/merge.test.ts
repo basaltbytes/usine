@@ -22,7 +22,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Result, Schema } fro
 import { mergeDecision, mergeMethod, PullRequestMerge } from "../src/operator/merge/merge.ts";
 import { PullRequestMerger } from "../src/operator/merge/merger.ts";
 import { TaskReader } from "../src/operator/task/task.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { memoryMergeRecords } from "./support/merges.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import {

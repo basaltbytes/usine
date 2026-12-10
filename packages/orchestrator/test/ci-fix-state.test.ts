@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { needsCiFix } from "../src/polling/ci-fix-state.ts";
+import { needsCiFix } from "../src/plugins/bundled/github/polling/ci-fix-state.ts";
 
 describe("needsCiFix", () => {
   it.each([

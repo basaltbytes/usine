@@ -31,8 +31,8 @@ import {
   SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { WebhookDeliveries } from "../src/polling/deliveries.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { WebhookDeliveries } from "../src/plugins/bundled/github/polling/deliveries.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import {
   GitHubPolling,

@@ -17,7 +17,7 @@ import {
 } from "@usine/github/merge";
 import { ChangedPullRequest } from "@usine/github/polling";
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
-import { PollingTriggers } from "../../polling-triggers.ts";
+import { PollingTriggers } from "../../plugins/bundled/github/polling-triggers.ts";
 import { BoardItemNotFoundError } from "../board.ts";
 import { TaskReader } from "../task/task.ts";
 import type { TaskReadError } from "../task/view.ts";

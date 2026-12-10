@@ -27,21 +27,17 @@ import {
   Result,
   Schema,
 } from "effect";
-import { reloadedFrom, type WatchedInstance } from "./reloads.ts";
+import { reloadedFrom, type WatchedInstance } from "../../../reloads.ts";
 import {
   type LoopAgentResolutionError,
   type ResolvedLoop,
   resolveTriggerLoop,
   submissionLogFields,
-} from "./trigger-submission.ts";
+} from "../../../trigger-submission.ts";
 import type { Observation } from "@usine/plugin/source";
-import { type IntakeError, type SourceIntake, TriggerIntakes } from "./plugins/intake/intake.ts";
-import {
-  scheduleHandlers,
-  schedulePlugin,
-  scheduleSourceStreams,
-} from "./plugins/bundled/schedule/source.ts";
-import { ScheduleSettings, scheduleStreams } from "./plugins/bundled/schedule/streams.ts";
+import { type IntakeError, type SourceIntake, TriggerIntakes } from "../../intake/intake.ts";
+import { scheduleHandlers, schedulePlugin, scheduleSourceStreams } from "./source.ts";
+import { ScheduleSettings, scheduleStreams } from "./streams.ts";
 
 /** The maximum concurrent submissions, kept small to avoid piling up SQLite write transactions. */
 const FANOUT_CONCURRENCY = 4;
@@ -276,7 +272,7 @@ export class ScheduleTriggers extends Context.Service<
     /** The most recent completed cycle, or `None` before the first evaluation. */
     readonly latest: Effect.Effect<Option.Option<ScheduleCycle>>;
   }
->()("@usine/orchestrator/schedule-triggers/ScheduleTriggers") {
+>()("@usine/orchestrator/plugins/bundled/schedule/triggers/ScheduleTriggers") {
   /**
    * Provides schedule evaluation and submission with in-memory fired-tick tracking and durable
    * event deduplication.

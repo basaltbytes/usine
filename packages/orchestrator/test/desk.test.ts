@@ -69,9 +69,13 @@ import { Source } from "@usine/expression/expression-engine";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { UnconfirmedStopView } from "../src/operator/run.ts";
-import { PollCycle, PollingTriggers, RepositoryPoll } from "../src/polling-triggers.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../src/schedule-triggers.ts";
+import {
+  PollCycle,
+  PollingTriggers,
+  RepositoryPoll,
+} from "../src/plugins/bundled/github/polling-triggers.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { ScheduleTriggers } from "../src/plugins/bundled/schedule/triggers.ts";
 import { type QueuedRun, WorkerStatus } from "../src/worker-status.ts";
 import {
   emptyCycleBudgets,

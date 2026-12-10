@@ -24,23 +24,18 @@ import {
   type RepositoryLabelDetection,
 } from "@usine/github/polling";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
-import { type LabelReconciliation, LabelReconciler } from "../label-reconciler.ts";
+import { type LabelReconciliation, LabelReconciler } from "../../../../label-reconciler.ts";
 import {
   type InterruptedRepositoryCycle,
   latestPollAt,
   RepositoryPollFailure,
   repositoryFailureLogFields,
 } from "./cycle.ts";
-import { failureStatus } from "../github-access/github-access.ts";
+import { failureStatus } from "../../../../github-access/github-access.ts";
 import type { StreamName } from "@usine/core/plugin";
-import type { SourceIntake } from "../plugins/intake/intake.ts";
-import { gitHubObservation } from "../plugins/bundled/github/observation.ts";
-import {
-  issueSource,
-  issueStream,
-  pullRequestSource,
-  pullRequestStream,
-} from "../plugins/bundled/github/streams.ts";
+import type { SourceIntake } from "../../../intake/intake.ts";
+import { gitHubObservation } from "../observation.ts";
+import { issueSource, issueStream, pullRequestSource, pullRequestStream } from "../streams.ts";
 
 // The repository and item number are already validated before encoding.
 // @effect-diagnostics-next-line schemaSync:off

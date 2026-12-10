@@ -74,10 +74,10 @@ import {
   type RepositoryPollError,
   latestPollAt,
   repositoryFailureLogFields,
-} from "./polling/cycle.ts";
+} from "./plugins/bundled/github/polling/cycle.ts";
 import { failureStatus } from "./github-access/github-access.ts";
-import type { RepositoryOutcome } from "./polling/failure-streaks.ts";
-import { observeItem } from "./polling/repository-sync.ts";
+import type { RepositoryOutcome } from "./plugins/bundled/github/polling/failure-streaks.ts";
+import { observeItem } from "./plugins/bundled/github/polling/repository-sync.ts";
 import { bundledApprovalNotes } from "./plugins/bundled/bundled.ts";
 import { payloadLabels } from "./item-labels.ts";
 import { StreamCatalog } from "@usine/config/stream";

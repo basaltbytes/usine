@@ -11,7 +11,7 @@ import type { RevokeScope } from "@usine/core/run/submission";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import type { Observation } from "@usine/plugin/source";
 import { Effect, Option, Schema } from "effect";
-import { CiFixState, needsCiFix } from "../../../polling/ci-fix-state.ts";
+import { CiFixState, needsCiFix } from "./polling/ci-fix-state.ts";
 import { pullRequestStream } from "./streams.ts";
 
 const decodeCiFixState = Schema.decodeUnknownOption(CiFixState);
