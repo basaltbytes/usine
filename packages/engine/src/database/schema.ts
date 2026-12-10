@@ -640,6 +640,16 @@ export const loopRuntime = snakeCase.table("usine_loop_runtime", {
   paused: integer({ mode: "boolean" }).notNull(),
 });
 
+/**
+ * When each Loop last became subscribed to its stream: created, its trigger key changed, or
+ * unpaused. `key` is null when an unpause recorded `since` before the core read the trigger.
+ */
+export const loopSubscriptions = snakeCase.table("usine_loop_subscriptions", {
+  loopName: text().$type<LoopName>().primaryKey(),
+  key: text(),
+  since: text().notNull(),
+});
+
 /** A single row whose version invalidates cached operator projections. */
 export const projectionRevision = snakeCase.table(
   "usine_projection_revision",

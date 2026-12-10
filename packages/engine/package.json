@@ -36,6 +36,10 @@
       "types": "./dist/loop-control/loop-control.d.ts",
       "default": "./dist/loop-control/loop-control.js"
     },
+    "./loop-subscriptions": {
+      "types": "./dist/loop-subscriptions/loop-subscriptions.d.ts",
+      "default": "./dist/loop-subscriptions/loop-subscriptions.js"
+    },
     "./run-reader": {
       "types": "./dist/run-reader/run-reader.d.ts",
       "default": "./dist/run-reader/run-reader.js"

@@ -1,10 +1,11 @@
 import { ChangeBus } from "@usine/core/changes";
 import { LoopName } from "@usine/core/loop";
 import { asc, eq } from "drizzle-orm";
-import { Context, Duration, Effect, Layer, TxRef } from "effect";
+import { Context, DateTime, Duration, Effect, Layer, TxRef } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { loopRuntime } from "../database/schema.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
+import { resubscribe } from "../loop-subscriptions/queries.ts";
 import { LoopRuntimeState } from "./model.ts";
 
 const persistence =
@@ -56,6 +57,11 @@ const makeLoopControl = Effect.gen(function* () {
         paused: next.paused,
       });
       return current;
+    }
+    // Before the state, so a cycle that reads the Loop as unpaused also reads its new `since`.
+    if (!next.paused) {
+      const now = yield* DateTime.now;
+      yield* resubscribe(database, next.loop, now);
     }
     yield* database
       .insert(loopRuntime)
@@ -128,7 +134,10 @@ export class LoopControl extends Context.Service<
     readonly pause: (loop: LoopName) => Effect.Effect<LoopRuntimeState, EnginePersistenceError>;
     /** Reads the recorded runtime states by Loop name, omitting Loops without stored state. */
     readonly states: Effect.Effect<ReadonlyArray<LoopRuntimeState>, EnginePersistenceError>;
-    /** Lets the Loop open new Runs and start Attempts again. */
+    /**
+     * Lets the Loop open new Runs and start Attempts again. Its subscription starts again now, so
+     * a stream without backfill skips the items that last changed while it was paused.
+     */
     readonly unpause: (loop: LoopName) => Effect.Effect<LoopRuntimeState, EnginePersistenceError>;
   }
 >()("@usine/engine/loop-control/loop-control/LoopControl") {

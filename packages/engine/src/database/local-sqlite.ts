@@ -30,6 +30,7 @@ import {
   RepositoryLabelProjectionWriter,
 } from "../repository-label-projection/repository-label-projection.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
+import type { LoopSubscriptions } from "../loop-subscriptions/loop-subscriptions.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
 import { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
@@ -180,6 +181,7 @@ export const layer = (
   | ItemProjectionWriter
   | LoopControl
   | LoopLabelRecords
+  | LoopSubscriptions
   | RepositoryLabelProjectionReader
   | RepositoryLabelProjectionWriter
   | RunEngine

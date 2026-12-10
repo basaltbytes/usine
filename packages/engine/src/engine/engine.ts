@@ -53,6 +53,7 @@ import { StepExecutor } from "../step-executor.ts";
 import { TriggerCondition } from "../trigger-condition.ts";
 import { CursorStore } from "../cursor/cursor.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
+import { LoopSubscriptions } from "../loop-subscriptions/loop-subscriptions.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
 import { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
@@ -551,6 +552,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   | ItemProjectionWriter
   | LoopControl
   | LoopLabelRecords
+  | LoopSubscriptions
   | RepositoryLabelProjectionReader
   | RepositoryLabelProjectionWriter
   | RunEngine
@@ -603,6 +605,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
     RepositoryLabelProjectionReader.layer.pipe(Layer.provide(database)),
     RepositoryLabelProjectionWriter.layer.pipe(Layer.provide(database)),
     controls,
+    LoopSubscriptions.layer.pipe(Layer.provide(database)),
   );
 };
 
