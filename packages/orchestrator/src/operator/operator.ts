@@ -35,7 +35,7 @@ export {
   isConfigurationOperation,
 } from "./configuration/declarations.ts";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
-import { approvalFor } from "../approval.ts";
+import { type ApprovalNotesFor, approvalFor, noApprovalNotes } from "../approval.ts";
 import { workerPreflightView } from "./configuration/projection.ts";
 import { WorkerPreflightView } from "@usine/api/configuration";
 import type { AccessInspectionError } from "@usine/github/diagnosis";
@@ -85,6 +85,7 @@ import {
 } from "@usine/engine/engine";
 import { type ItemProjection, ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl, type LoopRuntimeState } from "@usine/engine/loop-control";
+import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import { RunReader } from "@usine/engine/run-reader";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { GitHubItemWriter } from "@usine/github/item-writer";
@@ -96,7 +97,7 @@ import type {
 } from "@usine/api/task";
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
-import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
+import type { GitHubError } from "@usine/github/identity";
 import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
 import { readBoardItems } from "../board/selection.ts";
 import { projectedItem } from "../board/items.ts";
@@ -105,10 +106,10 @@ import { itemPage } from "./item/projection.ts";
 import { labelMutationForBoardMove, projectBoard } from "../board/projection.ts";
 import { LoopMatches } from "../loop-matches.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
+import { subscribedLoop } from "../plugins/intake/intake.ts";
 import { GitHubRequestBackoff } from "../plugins/bundled/github/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
 import { cycleLimitOf } from "../trigger-submission.ts";
-import { bundledApprovalNotes } from "../plugins/bundled/bundled.ts";
 import { CycleBudgetResetView } from "@usine/api/needs";
 import type { BoardMove } from "@usine/api/board";
 import {
@@ -543,7 +544,7 @@ const makeDismissals = <E extends TargetErrors>(
 const makeOperator = Effect.gen(function* () {
   const expressions = yield* ExpressionEngine;
   const streams = yield* StreamCatalog;
-  const identity = yield* GitHubIdentity;
+  const subscriptions = yield* LoopSubscriptions;
   const workerStatus = yield* WorkerStatus;
   const budgets = yield* CycleBudgets;
   const observation = yield* OperatorObservation;
@@ -783,9 +784,19 @@ const makeOperator = Effect.gen(function* () {
         });
       }
       const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
-      const stream = yield* Effect.fromOption(streams.get(loop.trigger.on)).pipe(
-        Effect.orElseSucceed(() => ({ subject: "item" as const })),
+      const descriptor = streams.get(loop.trigger.on);
+      const stream = Option.getOrElse(descriptor, () => ({ subject: "item" as const }));
+      const since = yield* subscriptions.since(loop.name).pipe(
+        Effect.flatMap(Option.match({ onNone: () => DateTime.now, onSome: Effect.succeed })),
       );
+      // The approval notes come from the source of the Loop's stream, as for a triggered Run.
+      const notesFor: ApprovalNotesFor = Option.match(descriptor, {
+        onNone: () => noApprovalNotes,
+        onSome: (descriptor) => {
+          const subscribed = subscribedLoop(instance, loop, descriptor, since);
+          return (policy) => sources.approval(subscribed, policy, current.event.payload);
+        },
+      });
 
       const result = yield* runs.runAgain(
         runId,
@@ -793,8 +804,7 @@ const makeOperator = Effect.gen(function* () {
           step: loop.step,
           ...(yield* approvalFor(
             expressions,
-            (policy) =>
-              bundledApprovalNotes(identity.kind, loop.trigger.on)(policy, current.event.payload),
+            notesFor,
             loop,
             { name: current.repository },
             current.event.payload,

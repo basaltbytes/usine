@@ -395,6 +395,22 @@ const makeSources = Effect.gen(function* () {
     };
   };
 
+  const approval = (loop: SubscribedLoop, policy: Source, payload: Schema.Json): ApprovalNotes =>
+    Option.match(registry.owner(loop.stream), {
+      onNone: () => ({ required: Option.none(), notes: [] }),
+      onSome: ({ name: plugin }) => {
+        if (!running.has(plugin)) {
+          return {
+            required: Option.some(
+              `The approval handler of the ${plugin} plugin can't be called: the plugin isn't running`,
+            ),
+            notes: [],
+          };
+        }
+        return approvalNotes(plugin, loop, policy, payload);
+      },
+    });
+
   const handlers = (plugin: PluginName): SourceHandlers => {
     const source = Option.flatMap(
       Option.fromUndefinedOr(running.get(plugin)),
@@ -444,7 +460,16 @@ const makeSources = Effect.gen(function* () {
 
   return Context.make(
     TriggerSources,
-    TriggerSources.of({ owner, refresh, refreshStream, signal, current, labels, handlers }),
+    TriggerSources.of({
+      owner,
+      refresh,
+      refreshStream,
+      signal,
+      current,
+      labels,
+      approval,
+      handlers,
+    }),
   ).pipe(Context.add(RunningSources, RunningSources.of({ attach })));
 });
 
@@ -695,6 +720,12 @@ export class TriggerSources extends Context.Service<
       stream: StreamName,
       payload: Schema.Json,
     ) => Effect.Effect<ReadonlyArray<GitHubLabelName>, InvalidItemLabelsError | SourceHandlerError>;
+    /**
+     * The notes that the source of `loop`'s stream adds to an approval `policy` for an item
+     * `payload`. None when no plugin declares the stream or its source has no `approval` handler;
+     * a handler that throws, or a plugin that isn't running, requires approval.
+     */
+    readonly approval: (loop: SubscribedLoop, policy: Source, payload: Schema.Json) => ApprovalNotes;
     /** The `labels` and `approval` handlers of `plugin`'s running source, for its intake. */
     readonly handlers: (plugin: PluginName) => SourceHandlers;
   }
@@ -746,6 +777,7 @@ export class TriggerSources extends Context.Service<
           "No plugin runs",
         ),
       ),
+    approval: () => ({ required: Option.none(), notes: [] }),
     handlers: () => ({ labels: Option.none(), approval: Option.none() }),
   });
 }

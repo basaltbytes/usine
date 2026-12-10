@@ -26,7 +26,7 @@ import { testAppLayer } from "./support/github-app.ts";
 import { AppId } from "@usine/github/github-app";
 import { alwaysHoldsLayer } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
-import { celWithStreams } from "./support/streams.ts";
+import { celWithSources } from "./support/sources.ts";
 
 // Nothing listens on port 1, so the SSH executor's preflight fails at once.
 const unreachable = {
@@ -67,7 +67,7 @@ const startupFailure = (
       ).pipe(
         Layer.provide(catalogPools),
         Layer.provide(harnessesLive),
-        Layer.provide(celWithStreams),
+        Layer.provide(celWithSources),
         Layer.provide(credentialLayer),
         Layer.provide(stubAttemptRuntime(new StubStorage())),
         Layer.provide(hostLoginLockLayer),
@@ -166,7 +166,7 @@ const productionObservation = (
   ).pipe(
     Layer.provide(catalogPools),
     Layer.provide(harnessesLive),
-    Layer.provide(celWithStreams),
+    Layer.provide(celWithSources),
     Layer.provide(credentialLayer),
     Layer.provide(stubAttemptRuntime(new StubStorage())),
     Layer.provide(hostLoginLockLayer),
@@ -179,7 +179,7 @@ const productionObservation = (
     Layer.provide(memoryWalkthroughReviewStoreLayer),
     Layer.provide(catalogPools),
     Layer.provide(configurationLayer),
-    Layer.provide(Layer.merge(idleTriggersLayer, celWithStreams)),
+    Layer.provide(Layer.merge(idleTriggersLayer, celWithSources)),
     Layer.provideMerge(engine),
     Layer.provideMerge(fixedConfigLayer(config)),
   );

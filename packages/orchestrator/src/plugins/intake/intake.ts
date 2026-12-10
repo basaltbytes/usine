@@ -178,6 +178,29 @@ const triggerKey = ({ trigger }: LoopFile): string =>
     trigger.settings,
   ]);
 
+/** Returns `loop` as its source sees it, subscribed since `since`. */
+export const subscribedLoop = (
+  instance: LoadedInstance,
+  loop: LoopFile,
+  stream: StreamDescriptor,
+  since: DateTime.Utc,
+): SubscribedLoop => ({
+  name: loop.name,
+  stream: loop.trigger.on,
+  settings: Option.getOrElse(
+    Schema.decodeOption(stream.settings)(loop.trigger.settings),
+    () => loop.trigger.settings,
+  ),
+  label: loop.trigger.label,
+  without: loop.trigger.without,
+  repositories: instance.config.repos
+    .filter((repository) => matchesLoop(instance.config, loop, repository))
+    .map(({ name }) => name),
+  key: triggerKey(loop),
+  backfill: loop.trigger.backfill ?? stream.backfill,
+  since,
+});
+
 /** The evaluation failure the intake reported, with what clears it. */
 interface ReportedFailure {
   readonly key: string;
@@ -345,29 +368,6 @@ const makeIntakes = Effect.gen(function* () {
       ),
     );
     yield* failures.report(plugin, sourceFailure);
-  });
-
-  /** Returns `loop` as its source sees it, subscribed since `since`. */
-  const subscribedLoop = (
-    instance: LoadedInstance,
-    loop: LoopFile,
-    stream: StreamDescriptor,
-    since: DateTime.Utc,
-  ): SubscribedLoop => ({
-    name: loop.name,
-    stream: loop.trigger.on,
-    settings: Option.getOrElse(
-      Schema.decodeOption(stream.settings)(loop.trigger.settings),
-      () => loop.trigger.settings,
-    ),
-    label: loop.trigger.label,
-    without: loop.trigger.without,
-    repositories: instance.config.repos
-      .filter((repository) => matchesLoop(instance.config, loop, repository))
-      .map(({ name }) => name),
-    key: triggerKey(loop),
-    backfill: loop.trigger.backfill ?? stream.backfill,
-    since,
   });
 
   const reconcile = Effect.fn("TriggerIntakes.reconcile")(function* (

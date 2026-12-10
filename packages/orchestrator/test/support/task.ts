@@ -47,11 +47,10 @@ import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { OperatorObservation } from "../../src/operator/operator.ts";
 import type { TaskReadDepth } from "@usine/api/task";
 import { gitHubItemKey } from "../../src/plugins/bundled/github/polling/repository-sync.ts";
-import { sourceReportsLayer } from "./sources.ts";
+import { celWithSources, sourceReportsLayer } from "./sources.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
 import { noCycleBudgets } from "./polling.ts";
 import { catalogPools } from "./pools.ts";
-import { celWithStreams } from "./streams.ts";
 
 export const repository = RepositoryName.make("basaltbytes/usine");
 export const brain = BrainSpec.make({
@@ -511,7 +510,7 @@ export const taskReads = (
     itemReader,
     labels,
     sourceReportsLayer(),
-    celWithStreams,
+    celWithSources,
     WorkerStatus.idle,
     UnconfirmedStops.empty,
     mergeRecords,

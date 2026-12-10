@@ -52,7 +52,7 @@ import { WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer, fixedInstance } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { submission, testAgent } from "./local-worker/support.ts";
-import { celWithStreams } from "./support/streams.ts";
+import { celWithSources } from "./support/sources.ts";
 
 const POOL = WorkerName.make("pool");
 const unused = () => Effect.die("unused");
@@ -188,7 +188,7 @@ const scheduler = (
         discard: (worker, attempts) =>
           Effect.sync(() => void discarded.push(`${worker} ${attempts.join(",")}`)),
       }).pipe(
-        Layer.provide(celWithStreams),
+        Layer.provide(celWithSources),
         Layer.provide(executor),
         Layer.provide(instances ?? fixedConfigLayer(fixtureConfig)),
         Layer.provide(testAppLayer),

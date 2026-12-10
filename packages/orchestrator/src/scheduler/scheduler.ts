@@ -2,6 +2,7 @@ import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { positionFor, positionFields } from "./position.ts";
+import { TriggerSources } from "../plugins/supervisor.ts";
 import type { UsineConfig, Worker as ConfigWorker } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { BrainSpec } from "@usine/core/agent/brain";
@@ -298,7 +299,7 @@ export const stepExecutorLayer = (
 ): Layer.Layer<
   StepExecutor | WorkerStatus,
   ExecutorError | UnsupportedWorkerError,
-  CurrentInstance | Executor | GitHubIdentity | ExpressionEngine | StreamCatalog
+  CurrentInstance | Executor | GitHubIdentity | ExpressionEngine | StreamCatalog | TriggerSources
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -306,7 +307,8 @@ export const stepExecutorLayer = (
       const instances = yield* CurrentInstance;
       const expressions = yield* ExpressionEngine;
       const streams = yield* StreamCatalog;
-      const positionOf = positionFor(instances, expressions, streams);
+      const sources = yield* TriggerSources;
+      const positionOf = positionFor(instances, expressions, streams, sources);
       const identity = yield* GitHubIdentity;
       const workers = yield* validateWorkers(executor.kind, config.workers);
       const bus = yield* ChangeBus;

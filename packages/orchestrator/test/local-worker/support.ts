@@ -29,7 +29,7 @@ import { fixedConfigLayer } from "../support/current-instance.ts";
 import { testAppLayer } from "../support/github-app.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
-import { celWithStreams } from "../support/streams.ts";
+import { celWithSources } from "../support/sources.ts";
 
 /**
  * Returns windows where `attemptId` is the only Attempt of its Agent on the Item, open since before
@@ -232,7 +232,7 @@ export const localRuntime = (
         Layer.provide(catalogPools),
         Layer.provide(
           stepExecutorLayer(configuration, []).pipe(
-            Layer.provide(celWithStreams),
+            Layer.provide(celWithSources),
             Layer.provide(
               localExecutorLayer({
                 instanceDirectory: instance,

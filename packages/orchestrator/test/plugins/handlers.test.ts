@@ -1,0 +1,186 @@
+import { assert, describe, it } from "@effect/vitest";
+import { UsineConfig } from "@usine/config/factory";
+import { LoadedInstance } from "@usine/config/instance";
+import { StreamCatalog } from "@usine/config/stream";
+import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { AttemptTask } from "@usine/core/attempt";
+import { DedupKey, Event, EventId } from "@usine/core/event";
+import { Source } from "@usine/core/expression";
+import { ItemKey } from "@usine/core/item";
+import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
+import { StreamName } from "@usine/core/plugin";
+import { RepositoryRevision } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
+import { StepName } from "@usine/core/step";
+import { Submission } from "@usine/engine/engine";
+import { ExpressionEngine } from "@usine/expression/expression-engine";
+import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { PluginError } from "@usine/plugin";
+import { Sources, type SubscribedLoop } from "@usine/plugin/source";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
+import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
+import { positionFor } from "../../src/scheduler/position.ts";
+import { fixedInstanceLayer } from "../support/current-instance.ts";
+import {
+  instanceWith,
+  pingStream,
+  pongLoop,
+  repository,
+  supervisedRuntime,
+  testPlugin,
+  testSource,
+} from "./support.ts";
+
+/** Lets the forked plugins run until each waits on something. */
+const settle = Effect.gen(function* () {
+  for (let turn = 0; turn < 50; turn++) yield* Effect.yieldNow;
+});
+
+const ticketStream = StreamName.make("ticket.opened");
+
+const Ticket = Schema.Struct({ tags: Schema.Array(GitHubLabelName) });
+
+/**
+ * A plugin whose `ticket.opened` tickets have labels, read from their `tags`, and whose approval
+ * handler notes the loop and policy it was asked about.
+ */
+const ticketPlugin = testPlugin("ticket", {
+  streams: [{ ...pingStream(ticketStream), labels: true }],
+  layer: Layer.succeed(Sources, {
+    source: Option.some(
+      testSource([ticketStream], () => Effect.never, {
+        labels: Option.some((_stream, payload) =>
+          Schema.decodeUnknownEffect(Ticket)(payload).pipe(
+            Effect.map(({ tags }) => tags),
+            Effect.mapError(() => InvalidItemLabelsError.make({ message: "A ticket has tags" })),
+          ),
+        ),
+        approval: Option.some((loop, policy) => ({
+          required: Option.none(),
+          notes: [`The ticket source read ${loop.name} for ${policy}`],
+        })),
+      }),
+    ),
+  }),
+});
+
+/** A plugin whose layer never builds, so it never runs. */
+const downPlugin = testPlugin("down", {
+  layer: Layer.effect(Sources, Effect.fail(PluginError.make({ message: "The tool is down" }))),
+});
+
+const subscribedOn = (stream: StreamName): SubscribedLoop => ({
+  name: pongLoop(stream).name,
+  stream,
+  settings: {},
+  label: [],
+  without: [],
+  repositories: [repository],
+  key: stream,
+  backfill: false,
+  since: DateTime.makeUnsafe(0),
+});
+
+describe("TriggerSources.approval", () => {
+  it.effect(
+    "asks the source of the loop's stream, and requires approval while its plugin isn't running",
+    () =>
+      Effect.gen(function* () {
+        const instance = yield* instanceWith([]);
+        const { layer } = supervisedRuntime([ticketPlugin, downPlugin], instance);
+        yield* Effect.gen(function* () {
+          yield* Effect.forkScoped((yield* PluginSupervisor).run);
+          yield* settle;
+          const sources = yield* TriggerSources;
+          const policy = Source.make("true");
+          assert.deepStrictEqual(sources.approval(subscribedOn(ticketStream), policy, {}), {
+            required: Option.none(),
+            notes: ["The ticket source read pong for true"],
+          });
+          assert.deepStrictEqual(
+            sources.approval(subscribedOn(StreamName.make("down.ping")), policy, {}),
+            {
+              required: Option.some(
+                "The approval handler of the down plugin can't be called: the plugin isn't running",
+              ),
+              notes: [],
+            },
+          );
+          assert.deepStrictEqual(
+            sources.approval(subscribedOn(StreamName.make("nowhere.ping")), policy, {}),
+            { required: Option.none(), notes: [] },
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+});
+
+const agent = Agent.make({
+  name: AgentName.make("responder"),
+  brain: BrainSpec.make({
+    harness: Harness.make("codex"),
+    model: ModelId.make("gpt-5.6-sol"),
+    effort: "high",
+  }),
+  persona: AgentPersona.make("Answer the ticket."),
+});
+
+const ticketSubmission = (payload: Schema.Json) =>
+  Submission.make({
+    event: Event.make({
+      id: EventId.make("ticket-1"),
+      dedupKey: DedupKey.make("ticket-1"),
+      payload,
+      receivedAt: DateTime.makeUnsafe(0),
+    }),
+    itemKey: ItemKey.make("ticket:1"),
+    loop: pongLoop(ticketStream).name,
+    step: StepName.make("run"),
+    approval: "none",
+    repository,
+    revision: RepositoryRevision.make("main"),
+    task: AttemptTask.make("Answer the ticket."),
+    agent,
+  });
+
+describe("WorkerScheduler.position", () => {
+  it.effect("places a Run in the lane that its plugin's labels handler reads", () =>
+    Effect.gen(function* () {
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 1,
+        repos: [
+          {
+            name: repository,
+            lanes: [
+              { name: "Triage", sources: [{ label: "triage" }] },
+              { name: "Ready", sources: [{ label: "ready" }] },
+            ],
+          },
+        ],
+      });
+      const loaded = yield* instanceWith([pongLoop(ticketStream)]);
+      const instance = LoadedInstance.make({ ...loaded, config });
+      const { layer } = supervisedRuntime([ticketPlugin], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const position = positionFor(
+          yield* CurrentInstance,
+          yield* ExpressionEngine,
+          yield* StreamCatalog,
+          yield* TriggerSources,
+        );
+        const ready = yield* position(RunId.make("run-1"), ticketSubmission({ tags: ["ready"] }));
+        assert.deepStrictEqual(ready.lane, Option.some({ name: "Ready", number: 2 }));
+        const unread = yield* position(RunId.make("run-2"), ticketSubmission({ tags: 3 }));
+        assert.deepStrictEqual(unread.lane, Option.none());
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(layer, fixedInstanceLayer(instance), MarcbachmannCelLayer),
+        ),
+      );
+    }).pipe(Effect.scoped),
+  );
+});

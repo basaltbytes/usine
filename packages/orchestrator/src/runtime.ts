@@ -266,6 +266,8 @@ export const runtimeLayer = (
     Layer.provide(credentials),
     Layer.provide(github),
     Layer.provide(itemChecks),
+    // The scheduler reads a queued Run's labels through the source of its stream.
+    Layer.provide(sources),
     Layer.provide(attemptRuntime),
     Layer.provide(MarcbachmannCelLayer),
     Layer.provide(registry),

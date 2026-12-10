@@ -1,6 +1,7 @@
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { GitHubItemKey } from "@usine/core/item";
-import type { PluginName, SourceFailure } from "@usine/core/plugin";
+import { InvalidItemLabelsError } from "@usine/core/label";
+import type { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { ChangedIssue, ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
 import type { TriggerSource } from "@usine/plugin/source";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
@@ -19,6 +20,7 @@ import { gitHubSourceStreams } from "../../src/plugins/bundled/github/source.ts"
 import { HostServices } from "../../src/plugins/host-services.ts";
 import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
 import { sourceStateLayer } from "./intake.ts";
+import { celWithStreams } from "./streams.ts";
 import { pollCycleReports } from "../../src/plugins/bundled/github/failures.ts";
 import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
 import { scheduleCycleReports } from "../../src/plugins/bundled/schedule/failures.ts";
@@ -92,6 +94,9 @@ export const cycleFailuresLayer = ({ poll, schedule, failures: others }: CycleFa
     }).pipe(Effect.orDie),
   });
 
+const isGitHubStream = (stream: StreamName) =>
+  gitHubSourceStreams.some((name) => name === stream);
+
 const sourcesWith = (
   refresh: TriggerSources["Service"]["refreshStream"],
 ): TriggerSources["Service"] => ({
@@ -100,14 +105,27 @@ const sourcesWith = (
   refreshStream: refresh,
   signal: () => Effect.void,
   current: () => Effect.die("unused"),
-  labels: () => Effect.die("unused"),
+  labels: (stream, payload) =>
+    isGitHubStream(stream)
+      ? gitHubLabels(stream, payload)
+      : Effect.fail(InvalidItemLabelsError.make({ message: `The items of ${stream} have no labels` })),
+  approval: (loop, policy, payload) =>
+    isGitHubStream(loop.stream)
+      ? gitHubApproval("app")(loop, policy, payload)
+      : { required: Option.none(), notes: [] },
   handlers: () => ({ labels: Option.none(), approval: Option.none() }),
 });
 
-/** Provides sources whose `refreshStream` runs `refresh`; every other call is a test bug. */
+/**
+ * Provides sources whose `refreshStream` runs `refresh`, and whose `labels` and `approval` are the
+ * GitHub source's for the GitHub streams, with an App identity; every other call is a test bug.
+ */
 export const refreshingSourcesLayer = (
   refresh: TriggerSources["Service"]["refreshStream"] = () => Effect.void,
 ) => Layer.succeed(TriggerSources)(sourcesWith(refresh));
+
+/** Provides the sources of `refreshingSourcesLayer` with a `refreshStream` that does nothing. */
+export const bundledSourcesLayer = refreshingSourcesLayer();
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 
@@ -192,3 +210,9 @@ export const gitHubSourcesLayer = Layer.unwrap(
     return attachedSourcesLayer([gitHubPlugin, schedulePlugin], [gitHubTestSource(github)]);
   }),
 );
+
+/**
+ * Provides `celWithStreams` and sources that read the GitHub streams' labels and approval notes
+ * with the GitHub source's handlers, which a Run's position and a Task's lanes read.
+ */
+export const celWithSources = Layer.merge(celWithStreams, bundledSourcesLayer);

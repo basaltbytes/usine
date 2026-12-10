@@ -235,6 +235,7 @@ const runtimeLayer = (
   ).pipe(
     Layer.provide(catalogPools),
     Layer.provide(celWithStreams),
+    Layer.provide(gitHubSourcesLayer.pipe(Layer.provide(polling))),
     Layer.provide(credentials),
     Layer.provide(app),
     Layer.provide(triggerCondition),

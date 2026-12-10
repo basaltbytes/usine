@@ -248,6 +248,9 @@ import {
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { noCycleBudgets } from "./support/polling.ts";
+import { memoryLoopSubscriptions } from "./support/intake.ts";
+import type { SubscribedLoop } from "@usine/plugin/source";
+import { TriggerSources } from "../src/plugins/supervisor.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { issueStream, pullRequestStream } from "./support/streams.ts";
 
@@ -588,6 +591,8 @@ const testLayer = (
   loopLabelRecords: Layer.Layer<LoopLabelRecords> = noLoopLabelRecords,
   app: Layer.Layer<GitHubApp | GitHubIdentity> = testAppLayer,
   merging: Layer.Layer<GitHubMerges | PullRequestMerges> = noMerging,
+  /** The sources' approval notes; by default, the GitHub source's for the GitHub streams. */
+  approval?: TriggerSources["Service"]["approval"],
 ) => {
   const acknowledged: Array<AttentionAcknowledgement> = [];
   const readTranscript = (query: TranscriptQuery) =>
@@ -751,7 +756,7 @@ const testLayer = (
     updateLabels: (_repository, _item, mutation) =>
       Ref.set(movedLabels, mutation).pipe(Effect.as(mutation.add)),
   });
-  const sources = refreshingSourcesLayer(() =>
+  const refreshing = refreshingSourcesLayer(() =>
     Ref.get(movedLabels).pipe(
       Effect.flatMap((mutation) =>
         mutation === null
@@ -760,6 +765,13 @@ const testLayer = (
       ),
     ),
   );
+  const sources =
+    approval === undefined
+      ? refreshing
+      : Layer.effect(
+          TriggerSources,
+          Effect.map(TriggerSources, (service) => ({ ...service, approval })),
+        ).pipe(Layer.provide(refreshing));
   const cycles = {
     failures: triggerCycles.failures,
     poll:
@@ -812,6 +824,7 @@ const testLayer = (
   });
   const dependencies = Layer.mergeAll(
     app,
+    memoryLoopSubscriptions,
     Layer.succeed(AttentionAcknowledgements)({
       list: Effect.sync(() => [...acknowledged]),
       prune: (current) =>
@@ -3035,6 +3048,76 @@ describe("Operator", () => {
           ),
         );
       }),
+  );
+
+  it.effect("runs a Run again with the approval notes of the source of its Loop's stream", () =>
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const requests: Array<RunAgainRequest> = [];
+      const asked: Array<[SubscribedLoop, Source]> = [];
+      const conditional = LoopFile.make({ ...loop, approval: Source.make("true") });
+      const configured = LoadedInstance.make({ ...fixtureInstance, loops: [conditional] });
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        yield* operator.runAgain(
+          runId,
+          EditAndRetry.make({ task: AttemptTask.make("Again"), agent: agentFile.name }),
+        );
+        assert.deepStrictEqual(
+          asked.map(([subscribed, policy]) => [subscribed.name, subscribed.stream, policy]),
+          [[conditional.name, issueStream.name, Source.make("true")]],
+        );
+        assert.deepStrictEqual(asked[0]?.[0].repositories, [repository]);
+        assert.strictEqual(requests[0]?.approval, "required");
+        assert.deepStrictEqual(
+          requests[0]?.approvalReason,
+          Option.some("Approval required: condition evaluated to true (true). Noted by the source"),
+        );
+      }).pipe(
+        Effect.provide(
+          testLayer(
+            approved,
+            moved,
+            reads,
+            revision,
+            snapshot,
+            noCycleBudgets,
+            {
+              retry: () => Effect.die("unused"),
+              intervene: () => Effect.die("unused"),
+              runAgain: (_id, request) =>
+                Effect.sync(() => {
+                  requests.push(request);
+                  return Claimed.make({
+                    eventId: EventId.make("run-again-event"),
+                    runId: RunId.make("run-opened-again"),
+                  });
+                }),
+            },
+            [],
+            [],
+            [],
+            Effect.succeed([]),
+            {},
+            WorkerStatus.idle,
+            Effect.succeedNone,
+            new Map(),
+            Effect.succeed([]),
+            noLoopLabelRecords,
+            testAppLayer,
+            noMerging,
+            (subscribed, policy) => {
+              asked.push([subscribed, policy]);
+              return { required: Option.none(), notes: ["Noted by the source"] };
+            },
+          ).pipe(Layer.provide(fixedInstanceLayer(configured))),
+        ),
+      );
+    }),
   );
 
   it.effect("projects Item-level exhaustion without a new Run and answers the exact Ask", () =>

@@ -43,6 +43,7 @@ import {
 } from "@usine/api/task";
 import type { TaskReadError } from "../errors.ts";
 import { kindStream } from "../../plugins/bundled/github/streams.ts";
+import { TriggerSources } from "../../plugins/supervisor.ts";
 
 const isoOrNull = Option.match({ onNone: () => null, onSome: DateTime.formatIso });
 
@@ -113,6 +114,7 @@ const outputView = (
 
 const makeTaskReader = Effect.gen(function* () {
   const reader = yield* RunReader;
+  const sources = yield* TriggerSources;
   const workerStatus = yield* WorkerStatus;
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
@@ -323,6 +325,7 @@ const makeTaskReader = Effect.gen(function* () {
         // An Event recorded before lanes were stored, or one that no lane matched.
         onNone: () =>
           payloadLane(
+            sources,
             managed,
             labelNames,
             kindStream(details.get(snapshot.itemKey)?.kind ?? "issue"),

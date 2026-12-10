@@ -32,6 +32,7 @@ import { projectedItem, type ProjectedItem } from "./items.ts";
 import { taskCards } from "./tasks.ts";
 import type { StreamName } from "@usine/core/plugin";
 import { kindStream } from "../plugins/bundled/github/streams.ts";
+import type { TriggerSources } from "../plugins/supervisor.ts";
 
 interface LaneDefinition {
   readonly lane: Lane;
@@ -165,16 +166,27 @@ export const labelsLane = (
 /**
  * Returns the name of the label lane that the labels in `payload` match, among the lanes of
  * `repository` as they are now: for the payload of a Run's Event, the lane the Run was triggered
- * from. Returns `None` if the payload has no labels, as a schedule tick, or if no lane has one of
- * them as a source.
+ * from. The labels are read by the `labels` handler of the source of `stream`. Returns `None` if
+ * they can't be read, as for a schedule tick, or if no lane has one of them as a source.
  */
 export const payloadLane = Effect.fn("Board.payloadLane")(function* (
+  sources: TriggerSources["Service"],
   repository: ManagedRepo,
   repositoryLabels: ReadonlyArray<string>,
   stream: StreamName,
   payload: Event["payload"],
 ) {
-  const labels = yield* payloadLabels(stream, payload).pipe(Effect.option);
+  const labels = yield* sources.labels(stream, payload).pipe(
+    Effect.asSome,
+    Effect.catch((error) =>
+      Effect.logDebug("The Event's labels couldn't be read; it has no lane", {
+        repository: repository.name,
+        stream,
+        errorTag: error._tag,
+        message: error.message,
+      }).pipe(Effect.as(Option.none())),
+    ),
+  );
   return Option.flatMap(labels, (labels) => labelsLane(repository, repositoryLabels, labels));
 });
 

@@ -6,11 +6,11 @@ import type { RunId } from "@usine/core/run";
 import type { Submission } from "@usine/engine/engine";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Effect, Option } from "effect";
-import { payloadLabels } from "../item-labels.ts";
 import type { CurrentInstance } from "../current-instance/current-instance.ts";
 import { pipelinePosition, type PipelinePosition } from "../lease-order.ts";
 import { StreamCatalog } from "@usine/config/stream";
 import { streamEnvironment } from "../stream-environment.ts";
+import type { TriggerSources } from "../plugins/supervisor.ts";
 
 export const positionFields = (position: PipelinePosition) => ({
   priority: position.priority,
@@ -24,6 +24,7 @@ export const positionFor = (
   instances: CurrentInstance["Service"],
   expressions: ExpressionEngine["Service"],
   streams: StreamCatalog["Service"],
+  sources: TriggerSources["Service"],
 ) =>
   Effect.fn("WorkerScheduler.position")(function* (runId: RunId, submission: Submission) {
     yield* Effect.annotateCurrentSpan({ runId, loop: submission.loop });
@@ -64,7 +65,7 @@ export const positionFor = (
       !Option.exists(streams.get(stream), ({ labels }) => labels)
     )
       return pipelinePosition(priority, lanes, []);
-    const labels = yield* payloadLabels(stream, submission.event.payload).pipe(
+    const labels = yield* sources.labels(stream, submission.event.payload).pipe(
       Effect.catch((error) =>
         Effect.logWarning(
           "The Run's Event has no labels to read; the Run waits for a worker slot without a lane position",

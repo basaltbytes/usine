@@ -74,7 +74,7 @@ import { gitHubPluginName } from "../src/plugins/bundled/github/source.ts";
 import type { DeskView } from "@usine/api/desk";
 import { SourceStatus } from "../src/plugins/source-status.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { sourceReportsLayer } from "./support/sources.ts";
+import { celWithSources, sourceReportsLayer } from "./support/sources.ts";
 import { type QueuedRun, WorkerStatus } from "../src/worker-status.ts";
 import {
   emptyCycleBudgets,
@@ -83,7 +83,6 @@ import {
 } from "./support/polling.ts";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { catalogPools } from "./support/pools.ts";
-import { celWithStreams } from "./support/streams.ts";
 import { issueStream } from "./support/streams.ts";
 
 const time = (clock: string) => DateTime.makeUnsafe(`2026-10-20T${clock}.000Z`);
@@ -646,7 +645,7 @@ const deskLayer = (
         }),
         loopControlLayer([LoopRuntimeState.make({ loop: review.name, paused: true })]),
         repositoryLabelProjectionReaderLayer,
-        celWithStreams,
+        celWithSources,
         Layer.succeed(UnconfirmedStops)({ list: Effect.succeed(stopped.unconfirmed) }),
       ),
     ),

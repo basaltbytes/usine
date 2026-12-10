@@ -50,7 +50,7 @@ import { layer as sshLayer, sshWorkerAddressesOf } from "../../src/ssh.ts";
 import { fixedConfigLayer } from "../support/current-instance.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
-import { celWithStreams } from "../support/streams.ts";
+import { celWithSources } from "../support/sources.ts";
 
 const INSTANCE_ID = InstanceId.make("0b4e7f3c-5a2d-4c1e-9f6b-8d7a2e1c3b4f");
 
@@ -294,7 +294,7 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
         }).pipe(
           Layer.provide(catalogPools),
           Layer.provide(harnessesLive),
-          Layer.provide(celWithStreams),
+          Layer.provide(celWithSources),
           Layer.provide(gitHubCredentialLayer.pipe(Layer.provide(app))),
           Layer.provide(alwaysHoldsLayer),
           Layer.provide(LoopLabelWriter.none),
@@ -686,7 +686,7 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
         }).pipe(
           Layer.provide(catalogPools),
           Layer.provide(harnessesLive),
-          Layer.provide(celWithStreams),
+          Layer.provide(celWithSources),
           Layer.provide(gitHubCredentialLayer.pipe(Layer.provide(app))),
           Layer.provide(alwaysHoldsLayer),
           Layer.provide(LoopLabelWriter.none),

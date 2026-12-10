@@ -61,7 +61,7 @@ import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
-import { celWithStreams } from "./support/streams.ts";
+import { celWithSources } from "./support/sources.ts";
 
 const unused = () => Effect.die("unused");
 
@@ -92,7 +92,7 @@ describe("Worker scheduler startup", () => {
         });
         const context = yield* Layer.build(
           stepExecutorLayer(config, []).pipe(
-            Layer.provide(celWithStreams),
+            Layer.provide(celWithSources),
             Layer.provide(executor),
             Layer.provide(fixedConfigLayer(config)),
             Layer.provide(testAppLayer),
@@ -171,7 +171,7 @@ describe("Worker scheduler startup", () => {
       });
       const failure = yield* Layer.build(
         stepExecutorLayer(config, []).pipe(
-          Layer.provide(celWithStreams),
+          Layer.provide(celWithSources),
           Layer.provide(executor),
           Layer.provide(fixedConfigLayer(config)),
           Layer.provide(testAppLayer),
@@ -465,7 +465,7 @@ const schedulerContext = (
         config,
         agents.map(({ agent }) => agent.brain),
       ).pipe(
-        Layer.provide(celWithStreams),
+        Layer.provide(celWithSources),
         Layer.provide(recordingExecutor(preflighted, options)),
         Layer.provide(testAppLayer),
       ),
@@ -1553,7 +1553,7 @@ const sshSchedulerContext = (
         config,
         agents.map(({ agent }) => agent.brain),
       ).pipe(
-        Layer.provide(celWithStreams),
+        Layer.provide(celWithSources),
         Layer.provide(
           recordingExecutor(events, { ...executorOptions, kind: "ssh", failing: failing ?? [] }),
         ),
@@ -1960,7 +1960,7 @@ describe("Worker status", () => {
                 config,
                 agents.map(({ agent }) => agent.brain),
               ).pipe(
-                Layer.provide(celWithStreams),
+                Layer.provide(celWithSources),
                 Layer.provide(executor),
                 Layer.provide(testAppLayer),
               ),
@@ -2023,7 +2023,7 @@ describe("Worker status", () => {
                 config,
                 agents.map(({ agent }) => agent.brain),
               ).pipe(
-                Layer.provide(celWithStreams),
+                Layer.provide(celWithSources),
                 Layer.provide(
                   Layer.mock(Executor)({
                     kind: "local",
@@ -2129,7 +2129,7 @@ describe("Worker status", () => {
                   config,
                   agents.map(({ agent }) => agent.brain),
                 ).pipe(
-                  Layer.provide(celWithStreams),
+                  Layer.provide(celWithSources),
                   Layer.provide(
                     Layer.mock(Executor)({
                       kind: "local",
@@ -2199,7 +2199,7 @@ const cloudflareScheduler = Effect.gen(function* () {
       config,
       agents.map(({ agent }) => agent.brain),
     ).pipe(
-      Layer.provide(celWithStreams),
+      Layer.provide(celWithSources),
       Layer.provide(
         Layer.mock(Executor)({
           kind: "cloudflare",
