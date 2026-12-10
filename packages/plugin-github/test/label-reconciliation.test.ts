@@ -5,7 +5,7 @@ import type { GitHubLabelWriter } from "@usine/github/label-writer";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/github/polling";
 import { DateTime, Effect, Logger, Option } from "effect";
-import { reconcileLabels } from "../src/plugins/bundled/github/polling/label-reconciliation.ts";
+import { reconcileLabels } from "../src/polling/label-reconciliation.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const declaration = (name: string, color?: string, description?: string) =>

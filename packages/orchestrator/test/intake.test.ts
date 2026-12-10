@@ -20,10 +20,10 @@ import type { ItemProjection } from "@usine/engine/item-projection";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
-import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
+import { gitHubObservation } from "@usine/plugin-github/observation";
 import { gitHubPluginName } from "@usine/github/items";
-import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
-import { issueStream } from "../src/plugins/bundled/github/streams.ts";
+import { gitHubSourceStreams } from "@usine/plugin-github";
+import { issueStream } from "@usine/plugin-github";
 import { schedulePlugin, scheduleStream } from "@usine/plugin-schedule";
 import {
   evaluationFailureKey,

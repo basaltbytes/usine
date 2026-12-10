@@ -94,7 +94,7 @@ export const configurationEditorResponses = async (
   const { supervisorHarnesses } = await import("@usine/config/instance");
   const { StreamView } = await import("@usine/api/configuration");
   const { streamView } = await import("@usine/orchestrator/operator");
-  const { bundledStreams } = await import("@usine/orchestrator/plugins/bundled");
+  const { shippedStreams } = await import("@usine/orchestrator/shipped-plugins");
   await page.route("**/api/overview", (route) =>
     route.fulfill({
       contentType: "application/json",
@@ -216,7 +216,7 @@ export const configurationEditorResponses = async (
           supervisorHarnesses: supervisorHarnesses(catalog),
           efforts: EFFORTS,
           pools: catalog.pools,
-          streams: Schema.encodeSync(Schema.Array(StreamView))(bundledStreams.map(streamView)),
+          streams: Schema.encodeSync(Schema.Array(StreamView))(shippedStreams.map(streamView)),
         }),
       });
       return;

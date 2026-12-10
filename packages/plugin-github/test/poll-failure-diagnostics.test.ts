@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
-import { repositoryFailureLogFields } from "../src/plugins/bundled/github/polling/cycle.ts";
+import { repositoryFailureLogFields } from "../src/polling/cycle.ts";
 
 it("bounds GitHub decode details in logs and operator messages", () => {
   const detail = `Missing field: ${"x".repeat(600)}`;

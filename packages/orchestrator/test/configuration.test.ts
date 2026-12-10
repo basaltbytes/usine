@@ -44,7 +44,7 @@ import { idleTriggersLayer } from "../src/idle-triggers.ts";
 import { LabelPreflightFinding } from "@usine/api/needs";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
 import { ConfigurationView } from "@usine/api/configuration";
-import { LabelFinding } from "../src/plugins/bundled/github/polling/cycle.ts";
+import { LabelFinding } from "@usine/plugin-github/polling/cycle";
 import { cycleFailuresLayer, sourceReportsLayer } from "./support/sources.ts";
 import { supervisorPlacementBeforeStartLayer } from "../src/supervisor-placement.ts";
 import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";

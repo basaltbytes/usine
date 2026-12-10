@@ -3,7 +3,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { EventId } from "@usine/core/event";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { Claimed } from "@usine/engine/engine";
+import { Claimed } from "@usine/core/run/submission";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import type { FailureStreak } from "@usine/github/failure-streaks";
 import { DateTime, Effect, Option, Ref } from "effect";
@@ -13,8 +13,8 @@ import {
   latestPollAt,
   PollFailure,
   type RepositoryCycle,
-} from "../src/plugins/bundled/github/polling/cycle.ts";
-import { pollAll } from "../src/plugins/bundled/github/polling/poll-all.ts";
+} from "../src/polling/cycle.ts";
+import { pollAll } from "../src/polling/poll-all.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const sibling = RepositoryName.make("basaltbytes/sibling");

@@ -45,6 +45,7 @@
     "@effect/vitest": "catalog:",
     "@hyperjump/json-schema": "1.18.1",
     "@usine/executor": "workspace:*",
+    "@usine/plugin-github": "workspace:*",
     "@usine/tsconfig": "workspace:*",
     "@usine/web": "workspace:*",
     "playwright": "1.65.2",

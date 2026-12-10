@@ -106,8 +106,8 @@ interface GoneItem {
 }
 
 /**
- * The intake of one plugin's source, with the core's own errors: the bundled sources hand their
- * observations to it, and `contract` is the same intake as the plugin contract states it.
+ * The intake of one plugin's source, with the core's own errors. `contract` is the same intake as
+ * the plugin contract states it, which the plugin's source receives.
  */
 export interface SourceIntake {
   readonly generation: (item: ItemKey) => Effect.Effect<CycleGeneration, EnginePersistenceError>;

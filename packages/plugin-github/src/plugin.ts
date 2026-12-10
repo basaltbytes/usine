@@ -161,3 +161,18 @@ export const gitHubPlugin = definePlugin<GitHubSettings, PluginGitHub, GitHubFac
   checkSettings: Option.some(checkGitHubSettings),
   layer: gitHubSource.pipe(Layer.merge(Operations.none)),
 });
+
+export default gitHubPlugin;
+
+export { gitHubApproval } from "./approval.ts";
+export { gitHubCurrent } from "./current.ts";
+export { gitHubDelivered } from "./delivered.ts";
+export { checkGitHubSettings, GitHubSettings } from "./settings.ts";
+export { gitHubSourceStreams } from "./source.ts";
+export {
+  githubStreams,
+  issueEnvironment,
+  issueStream,
+  pullRequestEnvironment,
+  pullRequestStream,
+} from "./streams.ts";

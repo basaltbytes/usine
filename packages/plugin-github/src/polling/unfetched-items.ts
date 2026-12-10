@@ -12,8 +12,8 @@ import { type PollFailure, pollFailure } from "./cycle.ts";
  */
 export class UnfetchedItem extends Schema.Class<
   UnfetchedItem,
-  Brand.Brand<"@usine/orchestrator/polling/unfetched-items/UnfetchedItem">
->("@usine/orchestrator/UnfetchedItem")({
+  Brand.Brand<"@usine/plugin-github/polling/unfetched-items/UnfetchedItem">
+>("@usine/plugin-github/UnfetchedItem")({
   stream: FailingItem.fields.stream,
   number: ItemNumber,
   updatedAt: Schema.DateTimeUtcFromString,

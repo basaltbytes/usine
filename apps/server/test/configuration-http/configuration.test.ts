@@ -23,7 +23,7 @@ import { GitHubIdentity } from "@usine/github/identity";
 import { StreamCatalog } from "@usine/config/stream";
 import { Environment, TypeReference, Variable } from "@usine/core/expression";
 import { StreamName } from "@usine/core/plugin";
-import { bundledStreamCatalog } from "@usine/orchestrator/plugins/bundled";
+import { shippedStreamCatalog } from "@usine/orchestrator/shipped-plugins";
 import { Effect, Layer, Option, Ref, Schema } from "effect";
 
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
@@ -935,7 +935,7 @@ it("serves the billing pools that the server provides at GET /capabilities", () 
       });
       const { request } = yield* harness(
         Layer.empty,
-        Layer.merge(Layer.succeed(BillingPools)([testPlan]), bundledStreamCatalog),
+        Layer.merge(Layer.succeed(BillingPools)([testPlan]), shippedStreamCatalog),
       );
       const response = yield* request("GET", "/capabilities");
       expect(response).toMatchObject({

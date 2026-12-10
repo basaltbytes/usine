@@ -11,7 +11,7 @@ import { type Brand, DateTime, Option, Schema } from "effect";
 /** A failure of one repository's poll, isolated from the other repositories. */
 export class PollFailure extends Schema.Class<
   PollFailure,
-  Brand.Brand<"@usine/orchestrator/plugins/bundled/github/polling/cycle/PollFailure">
+  Brand.Brand<"@usine/plugin-github/polling/cycle/PollFailure">
 >("@usine/plugin-github/PollFailure")({
   repository: RepositoryName,
   /** The failure tag for callers to classify the error. */
@@ -25,7 +25,7 @@ export class PollFailure extends Schema.Class<
 /** A declared label that the poll couldn't create in a repository. */
 export class LabelFinding extends Schema.Class<
   LabelFinding,
-  Brand.Brand<"@usine/orchestrator/plugins/bundled/github/polling/cycle/LabelFinding">
+  Brand.Brand<"@usine/plugin-github/polling/cycle/LabelFinding">
 >("@usine/plugin-github/LabelFinding")({
   repository: RepositoryName,
   label: GitHubLabelName,

@@ -46,7 +46,6 @@ import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubMerges } from "@usine/github/merge";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
 import { GitHubPolling } from "@usine/github/polling";
-import { schedulePlugin } from "@usine/plugin-schedule";
 import { Effect, Layer, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import { gitHubCredentialLayer } from "./credentials.ts";
@@ -59,7 +58,6 @@ import {
 } from "./supervisor-placement.ts";
 import { supervisorSourcesLayer } from "./supervisor-sandbox.ts";
 import { idleTriggersLayer } from "./idle-triggers.ts";
-import { gitHubPlugin } from "./plugins/bundled/github/plugin.ts";
 import { GitHubBackoff } from "./github-client/backoff.ts";
 import {
   gitHubHostFacts,
@@ -68,7 +66,7 @@ import {
 } from "./github-client/github-client.ts";
 import { GitHubTokenRecord } from "./github-client/token.ts";
 import { GitHubRest } from "@usine/github/rest";
-import { bundledSettingsLayer } from "./plugins/bundled/settings.ts";
+import { configuredPluginSettings, shippedPlugins } from "./shipped-plugins.ts";
 import { HostServices } from "./plugins/host/services.ts";
 import { TriggerIntakes } from "./plugins/intake/intake.ts";
 import { PluginOperations } from "./plugins/operations/operations.ts";
@@ -94,10 +92,10 @@ import { WorkerStatus } from "./worker-status.ts";
  * `PluginLoadError` when the registry refuses a plugin.
  */
 export const pluginRegistryLayer = <E, R>(hostServices: Layer.Layer<HostServices, E, R>) =>
-  PluginRegistry.layer([gitHubPlugin, schedulePlugin]).pipe(Layer.provideMerge(hostServices));
+  PluginRegistry.layer(shippedPlugins).pipe(Layer.provideMerge(hostServices));
 
 /**
- * Provides the registry of the bundled plugins without lending an optional host service, for an
+ * Provides the registry of the shipped plugins without lending an optional host service, for an
  * instance that doesn't act on GitHub yet and the configuration's stream catalog. The `github`
  * service's name and facts are known, so a configuration's settings checks read them.
  */
@@ -379,7 +377,7 @@ export const runtimeLayer = (
     Layer.provideMerge(settingsChecks),
     Layer.provide(intakes),
     Layer.provide(dependencies),
-    Layer.provide(bundledSettingsLayer),
+    Layer.provide(configuredPluginSettings),
     Layer.provide(externalHttpClientLayer),
   );
   // The attempts' harness runtimes and login locks, which supervisor turns on this host share.

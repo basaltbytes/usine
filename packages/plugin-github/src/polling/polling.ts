@@ -64,8 +64,8 @@ type WatchKey = typeof WatchKey.Type;
 
 class StoredPollCursor extends Schema.Class<
   StoredPollCursor,
-  Brand.Brand<"@usine/orchestrator/polling/polling/StoredPollCursor">
->("@usine/orchestrator/StoredPollCursor")({
+  Brand.Brand<"@usine/plugin-github/polling/polling/StoredPollCursor">
+>("@usine/plugin-github/StoredPollCursor")({
   boardVersion: Schema.Literal(5),
   openPullRequests: Schema.Array(OpenPullRequest),
   // A cursor written before polling recorded base branch heads has none, so every base branch
@@ -195,7 +195,7 @@ export class PollingTriggers extends Context.Service<
      */
     readonly run: (context: SourceContext) => Effect.Effect<never>;
   }
->()("@usine/orchestrator/plugins/bundled/github/polling/polling/PollingTriggers") {
+>()("@usine/plugin-github/polling/polling/PollingTriggers") {
   /** Provides polling and hint handling through the `github` host service. */
   static readonly layer = Layer.effect(
     PollingTriggers,

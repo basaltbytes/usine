@@ -3,7 +3,7 @@ import { supervisorHarnesses } from "@usine/config/instance";
 import { EFFORTS, Harness } from "@usine/core/agent/brain";
 import { ConfigurationView } from "@usine/api/configuration";
 import { streamView } from "@usine/orchestrator/operator";
-import { bundledStreams } from "@usine/orchestrator/plugins/bundled";
+import { shippedStreams } from "@usine/orchestrator/shipped-plugins";
 import { Schema } from "effect";
 
 const label = (
@@ -493,5 +493,5 @@ export const capabilitiesFixture = () => ({
   harnessDetails: harnessPresentations,
   supervisorHarnesses: supervisorHarnesses(catalog),
   pools: catalog.pools,
-  streams: bundledStreams.map(streamView),
+  streams: shippedStreams.map(streamView),
 });

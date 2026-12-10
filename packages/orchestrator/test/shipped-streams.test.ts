@@ -7,7 +7,7 @@ import type { Environment } from "@usine/core/expression";
 import { ExpressionEngine, Source } from "@usine/expression/expression-engine";
 import { Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { NodeFileSystem } from "@effect/platform-node";
-import { issueEnvironment, pullRequestEnvironment } from "../src/plugins/bundled/github/streams.ts";
+import { issueEnvironment, pullRequestEnvironment } from "@usine/plugin-github";
 import { celWithStreams } from "./support/streams.ts";
 
 const parserLayer = Layer.mergeAll(

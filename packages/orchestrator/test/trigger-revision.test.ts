@@ -10,7 +10,7 @@ import { RunId } from "@usine/core/run";
 import { StreamName } from "@usine/core/plugin";
 import { Claimed, type Submission } from "@usine/engine/engine";
 import { Effect, Layer, Schema } from "effect";
-import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
+import { gitHubObservation } from "@usine/plugin-github/observation";
 import { gitHubItemKey } from "@usine/github/items";
 import { emptyCycleBudgets } from "./support/polling.ts";
 import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";

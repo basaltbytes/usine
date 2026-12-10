@@ -1,0 +1,70 @@
+{
+  "name": "@usine/plugin-github",
+  "version": "0.0.0",
+  "description": "The usine GitHub plugin: the github.issue and github.pr streams, read by polling the registered repositories and from the GitHub App's webhook deliveries through the github host service.",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/basaltbytes/usine.git",
+    "directory": "packages/plugin-github"
+  },
+  "files": [
+    "dist",
+    "!dist/tsconfig.tsbuildinfo"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
+    },
+    "./failures": {
+      "types": "./dist/failures.d.ts",
+      "default": "./dist/failures.js"
+    },
+    "./observation": {
+      "types": "./dist/observation.d.ts",
+      "default": "./dist/observation.js"
+    },
+    "./polling": {
+      "types": "./dist/polling/polling.d.ts",
+      "default": "./dist/polling/polling.js"
+    },
+    "./polling/cycle": {
+      "types": "./dist/polling/cycle.d.ts",
+      "default": "./dist/polling/cycle.js"
+    },
+    "./polling/deliveries": {
+      "types": "./dist/polling/deliveries.d.ts",
+      "default": "./dist/polling/deliveries.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "check": "effect-tsgo tsc -p tsconfig.check.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@usine/core": "workspace:*",
+    "@usine/github": "workspace:*",
+    "@usine/plugin": "workspace:*"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@usine/tsconfig": "workspace:*",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "catalog:"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

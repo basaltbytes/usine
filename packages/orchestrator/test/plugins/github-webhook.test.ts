@@ -11,9 +11,9 @@ import { Clock, DateTime, Effect, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { GitHubBackoff } from "../../src/github-client/backoff.ts";
 import { gitHubHostService } from "../../src/github-client/github-client.ts";
-import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
+import { gitHubPlugin } from "@usine/plugin-github";
 import { gitHubPluginName } from "@usine/github/items";
-import { bundledSettingsLayer } from "../../src/plugins/bundled/settings.ts";
+import { configuredPluginSettings } from "../../src/shipped-plugins.ts";
 import { SourceStatus } from "../../src/plugins/source/status.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
@@ -80,7 +80,7 @@ describe("The bundled GitHub plugin's delivered handler", () => {
           instance,
           [gitHubHostService(client)],
           undefined,
-          bundledSettingsLayer.pipe(Layer.provide(instances)),
+          configuredPluginSettings.pipe(Layer.provide(instances)),
         );
         yield* Effect.gen(function* () {
           const supervisor = yield* PluginSupervisor;

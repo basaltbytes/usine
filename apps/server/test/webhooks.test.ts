@@ -10,7 +10,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { type GitHubApp, GitHubApiError } from "@usine/github/github-app";
 import type { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { gitHubPluginName } from "@usine/github/items";
-import { gitHubDelivered } from "@usine/orchestrator/plugins/bundled";
+import { gitHubDelivered } from "@usine/plugin-github";
 import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import { bundledPluginRegistry } from "@usine/orchestrator/runtime";
 import { SourceHandlerError } from "@usine/orchestrator/plugins/supervisor";

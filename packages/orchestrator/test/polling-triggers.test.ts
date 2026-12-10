@@ -88,7 +88,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import type { PollCycle } from "../src/plugins/bundled/github/polling/cycle.ts";
+import type { PollCycle } from "@usine/plugin-github/polling/cycle";
 import type { PluginError } from "@usine/plugin";
 import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";

@@ -39,11 +39,11 @@ import type { StreamDescriptor } from "@usine/plugin/stream";
 import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import { bundledStreams } from "../src/plugins/bundled/bundled.ts";
-import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
+import { shippedStreams } from "../src/shipped-plugins.ts";
+import { gitHubObservation } from "@usine/plugin-github/observation";
 import { gitHubPluginName } from "@usine/github/items";
-import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
-import { issueStream } from "../src/plugins/bundled/github/streams.ts";
+import { gitHubSourceStreams } from "@usine/plugin-github";
+import { issueStream } from "@usine/plugin-github";
 import { type SourceHandlers, TriggerIntakes } from "../src/plugins/intake/intake.ts";
 import { gitHubItemKey } from "@usine/github/items";
 import { gitHubHandlers, sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
@@ -183,7 +183,7 @@ const withIntake = <A, E, R>(
           });
         }),
     });
-    const catalog = StreamCatalog.make([...bundledStreams, alertStream]).pipe(Layer.orDie);
+    const catalog = StreamCatalog.make([...shippedStreams, alertStream]).pipe(Layer.orDie);
     const runtime = Layer.mergeAll(LoopControl.layer, LoopSubscriptions.layer).pipe(
       Layer.provide(localSqliteLayer(directory)),
       Layer.provide(NodeServices.layer),

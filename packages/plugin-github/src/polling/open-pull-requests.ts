@@ -15,8 +15,8 @@ const BASE_REF_CONCURRENCY = 4;
 /** An open pull request's last observed base branch, mergeability, and check refresh state. */
 export class OpenPullRequest extends Schema.Class<
   OpenPullRequest,
-  Brand.Brand<"@usine/orchestrator/polling/open-pull-requests/OpenPullRequest">
->("@usine/orchestrator/OpenPullRequest")({
+  Brand.Brand<"@usine/plugin-github/polling/open-pull-requests/OpenPullRequest">
+>("@usine/plugin-github/OpenPullRequest")({
   number: ChangedPullRequest.fields.number,
   updatedAt: Schema.DateTimeUtcFromString,
   /** `None` in a cursor written before polling recorded base branches. */

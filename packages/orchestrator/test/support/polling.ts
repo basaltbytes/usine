@@ -22,13 +22,13 @@ import { CommitSha } from "@usine/core/repository";
 import { BaseRefHead, type BaseRefName, EntityTag, GitHubPolling } from "@usine/github/polling";
 import type { PluginError } from "@usine/plugin";
 import { Context, Effect, Layer, Option, Schema } from "effect";
-import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
-import type { PollCycle } from "../../src/plugins/bundled/github/polling/cycle.ts";
-import type { GitHubSettings } from "../../src/plugins/bundled/github/settings.ts";
-import { gitHubApproval } from "../../src/plugins/bundled/github/approval.ts";
-import { gitHubSourceStreams } from "../../src/plugins/bundled/github/source.ts";
+import { PollingTriggers } from "@usine/plugin-github/polling";
+import type { PollCycle } from "@usine/plugin-github/polling/cycle";
+import type { GitHubSettings } from "@usine/plugin-github";
+import { gitHubApproval } from "@usine/plugin-github";
+import { gitHubSourceStreams } from "@usine/plugin-github";
 import { appIdentityKind } from "./github-app.ts";
-import { bundledStreamCatalog } from "../../src/plugins/bundled/bundled.ts";
+import { shippedStreamCatalog } from "../../src/shipped-plugins.ts";
 import { intakeLayer, sourceStateLayer } from "./intake.ts";
 import { PluginCursors, PluginFailures, PluginSettings } from "@usine/plugin/host";
 import { pluginCursors, pluginFailures } from "../../src/plugins/host/host.ts";
@@ -37,7 +37,7 @@ import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { openSourceContext } from "../../src/plugins/source/context.ts";
 import { TriggerIntakes } from "../../src/plugins/intake/intake.ts";
 import type { WatchedInstance } from "../../src/reloads.ts";
-import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
+import { gitHubPlugin } from "@usine/plugin-github";
 import { GitHubBackoff } from "../../src/github-client/backoff.ts";
 import { GitHubTokenRecord } from "../../src/github-client/token.ts";
 import { fixedInstance } from "./current-instance.ts";
@@ -360,14 +360,14 @@ export const pollingTestLayer = (
   });
   const parser = ConfigParser.layer.pipe(
     Layer.provide(expressions),
-    Layer.provide(bundledStreamCatalog),
+    Layer.provide(shippedStreamCatalog),
   );
   const writer = Layer.succeed(GitHubLabelWriter)(labelWriter);
   const dependencies = Layer.mergeAll(
     Layer.succeed(CycleBudgets)(cycleBudgets),
     cursors,
     expressions,
-    bundledStreamCatalog,
+    shippedStreamCatalog,
     itemProjectionWriterLayer,
     Layer.succeed(ItemProjectionReader)(itemProjections),
     repositoryLabelProjectionWriterLayer,

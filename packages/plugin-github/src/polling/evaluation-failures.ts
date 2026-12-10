@@ -15,8 +15,8 @@ import { type Brand, Option, Schema } from "effect";
  */
 export class FailingItem extends Schema.Class<
   FailingItem,
-  Brand.Brand<"@usine/orchestrator/polling/evaluation-failures/FailingItem">
->("@usine/orchestrator/FailingItem")({
+  Brand.Brand<"@usine/plugin-github/polling/evaluation-failures/FailingItem">
+>("@usine/plugin-github/FailingItem")({
   stream: Schema.Literals(["issue", "pr"]),
   number: ItemNumber,
   updatedAt: Schema.DateTimeUtcFromString,

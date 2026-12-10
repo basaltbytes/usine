@@ -22,9 +22,9 @@ import {
 } from "@usine/github/github-app";
 import { DateTime, Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { WebhookDeliveries } from "../src/plugins/bundled/github/polling/deliveries.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
-import type { GitHubSettings } from "../src/plugins/bundled/github/settings.ts";
+import { WebhookDeliveries } from "@usine/plugin-github/polling/deliveries";
+import { PollingTriggers } from "@usine/plugin-github/polling";
+import type { GitHubSettings } from "@usine/plugin-github";
 import { GitHubBackoff } from "../src/github-client/backoff.ts";
 import { TestPolling, testPluginGitHubLayer } from "./support/polling.ts";
 import { fixedInstance } from "./support/current-instance.ts";

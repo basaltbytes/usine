@@ -70,9 +70,9 @@ import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-
 import { attachedSourcesLayer, celWithSources } from "./support/sources.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { RunningSources } from "../src/plugins/supervisor.ts";
-import { gitHubPlugin } from "../src/plugins/bundled/github/plugin.ts";
+import { gitHubPlugin } from "@usine/plugin-github";
 import { payloadLabels as gitHubLabels } from "@usine/github/items";
-import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
+import { gitHubSourceStreams } from "@usine/plugin-github";
 import { schedulePlugin } from "@usine/plugin-schedule";
 import type { TriggerSource } from "@usine/plugin/source";
 

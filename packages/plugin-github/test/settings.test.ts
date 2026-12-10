@@ -4,8 +4,8 @@ import { GitHubFacts } from "@usine/github/plugin";
 import { MessageCode } from "@usine/core/message";
 import { testHost } from "@usine/plugin/testing";
 import { Effect, Option } from "effect";
-import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
-import type { GitHubSettings } from "../../src/plugins/bundled/github/settings.ts";
+import { gitHubPlugin } from "../src/plugin.ts";
+import type { GitHubSettings } from "../src/settings.ts";
 
 /** Runs the `github` plugin's settings check for `webhooks` with an identity of `kind`. */
 const check = (kind: GitHubIdentityKind, webhooks: GitHubSettings["webhooks"]) =>
