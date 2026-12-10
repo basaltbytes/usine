@@ -41,6 +41,7 @@ Run the repository checks and push before finishing. Do not merge.
 | `label` | label name or list | omitted | Match items that have at least one listed label (not allowed on `schedule`). |
 | `without` | list of label names | omitted | Skip items that have any listed label (not allowed on `schedule`). |
 | `if` | boolean CEL expression | required unless `label` is set | Condition evaluated against `item` and `repo`. |
+| `backfill` | boolean | the stream's default: `true` for `github.issue` and `github.pr` | Whether the loop also handles the items that last changed before it became subscribed (not allowed on `schedule`). See [Backfill](#backfill). |
 | `cron` | five-field cron string | required for `schedule` | Recurring schedule (accepted only with `on: schedule`). |
 | `tz` | IANA time zone | `UTC` | Time zone for `cron`. |
 
@@ -57,6 +58,23 @@ trigger:
 ```
 
 Labels referenced in `label`, `without`, or `if` that the loop's project does not declare still load, but log a warning and display a warning in the loop UI.
+
+### Backfill
+
+A loop becomes subscribed to its stream when it is created, when its trigger changes (`on`, `if`, `label`, `without`, `backfill`, or a setting), and when it is resumed, whichever is latest. With `backfill: false`, the loop skips an item that last changed before that time: it opens no run for it and records nothing for it, and evaluates the item the next time it changes. With `backfill: true`, the loop evaluates every item, including the ones that existed before it was enabled. Each stream declares the default for a loop that doesn't set `backfill`:
+
+- `github.issue` and `github.pr` default to `true`: a new or changed loop evaluates the open items that already match it, such as the issues that already carry its `label`. Setting or changing `backfill` on a GitHub loop makes usine read the repository again, so its existing items are evaluated under the new value.
+- A stream that a plugin adds declares its own default.
+- `schedule` has no items, and refuses `backfill`.
+
+```yaml
+trigger:
+  on: github.issue
+  label: ready-for-agent
+  backfill: false # only the issues that change after the loop is resumed
+```
+
+A resumed loop starts a new subscription, so with `backfill: false` it doesn't handle the items that changed while it was paused.
 
 Schedule triggers fire once per selected repository on each tick (after downtime, only the latest missed tick fires; skipped DST local times shift forward by the gap, while repeated DST times fire twice).
 
