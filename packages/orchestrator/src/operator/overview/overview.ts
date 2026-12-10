@@ -61,7 +61,7 @@ import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
 import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source/failures.ts";
-import type { TokenUnavailability } from "../../plugins/bundled/github/polling/cycle.ts";
+import { GitHubTokenRecord, type TokenUnavailability } from "../../github-client/token.ts";
 import { ScheduleReports } from "../../plugins/bundled/schedule/reports.ts";
 import {
   ApprovalNeed,
@@ -177,6 +177,7 @@ const makeOverviewReader = Effect.gen(function* () {
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const polling = yield* GitHubPollReports;
   const schedules = yield* ScheduleReports;
+  const tokens = yield* GitHubTokenRecord;
   // Without sources, as in setup mode, no source has failures.
   const sourceFailures = yield* Effect.serviceOption(SourceFailures);
   const readSourceFailures = Option.match(sourceFailures, {
@@ -658,6 +659,7 @@ const makeOverviewReader = Effect.gen(function* () {
           unconfirmedStops,
           provisioning,
           access,
+          tokenUnavailable,
         ] = yield* Effect.all(
           [
             reader.revision,
@@ -667,6 +669,7 @@ const makeOverviewReader = Effect.gen(function* () {
             stops.list,
             workerStatus.provisioning,
             readAccess,
+            tokens.current,
           ] as const,
           { concurrency: "unbounded" },
         );
@@ -680,10 +683,6 @@ const makeOverviewReader = Effect.gen(function* () {
           onNone: () => [],
           onSome: ({ preflightFindings }) => preflightFindings,
         });
-        const tokenUnavailable = Option.flatMap(
-          latestPoll,
-          ({ tokenUnavailable }) => tokenUnavailable,
-        );
         // Without the invalidation singleton, staleness can't be detected, so the cache is
         // bypassed.
         const token = Option.map(revision, (value) =>

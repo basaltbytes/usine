@@ -27,7 +27,8 @@ import { pluginCursors, pluginFailures } from "../../src/plugins/host/host.ts";
 import { SourceStatus } from "../../src/plugins/source/status.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
-import { GitHubRequestBackoff } from "../../src/plugins/bundled/github/backoff.ts";
+import { GitHubBackoff } from "../../src/github-client/backoff.ts";
+import { GitHubTokenRecord } from "../../src/github-client/token.ts";
 import { GitHubPollReports } from "../../src/plugins/bundled/github/reports.ts";
 import { gitHubPluginName } from "../../src/plugins/bundled/github/source.ts";
 import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
@@ -174,7 +175,8 @@ export const gitHubHostOverStore = Layer.mergeAll(
     Effect.map(SourceFailures, (store) => pluginFailures(gitHubPlugin, store)),
   ).pipe(Layer.provide(sourceStateLayer)),
   GitHubPollReports.layer,
-  GitHubRequestBackoff.layer,
+  GitHubBackoff.layer,
+  GitHubTokenRecord.layer,
   SourceStatus.layer,
 );
 

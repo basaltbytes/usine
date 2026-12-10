@@ -230,7 +230,7 @@ import {
 import { PollCycle } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
-import { TokenUnavailability } from "../src/plugins/bundled/github/polling/cycle.ts";
+import { type GitHubTokenRecord, TokenUnavailability } from "../src/github-client/token.ts";
 import { ScheduleAgentFailure, ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
 import { ScheduleCycle } from "../src/plugins/bundled/schedule/triggers.ts";
 import { GitHubPollReports } from "../src/plugins/bundled/github/reports.ts";
@@ -580,6 +580,8 @@ const testLayer = (
   triggerCycles: {
     readonly poll?: GitHubPollReports["Service"]["latest"];
     readonly schedule?: ScheduleReports["Service"]["latest"];
+    /** The record of the personal identity's GitHub token. */
+    readonly token?: GitHubTokenRecord["Service"]["current"];
     /** The failures of other plugins than the bundled ones. */
     readonly failures?: SourceFailures["Service"]["current"];
   } = {},
@@ -775,6 +777,7 @@ const testLayer = (
         ).pipe(Layer.provide(refreshing));
   const cycles = {
     failures: triggerCycles.failures,
+    token: triggerCycles.token,
     poll:
       triggerCycles.poll ??
       Effect.succeedSome(
@@ -4554,6 +4557,7 @@ describe("GitHub access in Needs attention", () => {
     access: Layer.Layer<GitHubAccess>,
     poll: PollCycle,
     grants?: ReadonlyArray<PermissionGrant>,
+    token: Option.Option<TokenUnavailability> = Option.none(),
   ) =>
     Effect.gen(function* () {
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
@@ -4578,7 +4582,7 @@ describe("GitHub access in Needs attention", () => {
             [],
             [],
             Effect.succeed([]),
-            { poll: Effect.succeedSome(poll) },
+            { poll: Effect.succeedSome(poll), token: Effect.succeed(token) },
           ).pipe(Layer.provide(fixedInstanceLayer(loaded)), Layer.provide(access)),
         ),
       );
@@ -4763,21 +4767,12 @@ describe("GitHub access in Needs attention", () => {
         errorTag: "GitHubTokenUnavailableError",
         message,
       });
-    /** A cycle where every repository's poll failed for the token since `since`, in epoch ms. */
-    const tokenCycle = (
-      message: string,
-      since: number,
-      others: ReadonlyArray<RepositoryPollFailure> = [],
-    ) =>
-      PollCycle.make({
-        ...cycle(
-          [tokenFailure(repository, message), tokenFailure(sibling, message), ...others],
-          [],
-        ),
-        tokenUnavailable: Option.some(
-          TokenUnavailability.make({ message, since: DateTime.makeUnsafe(since) }),
-        ),
-      });
+    /** A cycle where every repository's poll failed for the token. */
+    const tokenCycle = (message: string, others: ReadonlyArray<RepositoryPollFailure> = []) =>
+      cycle([tokenFailure(repository, message), tokenFailure(sibling, message), ...others], []);
+    /** The token's record: it can't be used since `since`, in epoch ms. */
+    const tokenRecord = (message: string, since: number) =>
+      Option.some(TokenUnavailability.make({ message, since: DateTime.makeUnsafe(since) }));
     // A personal identity has no access check; a clean report explains nothing either.
     const noProblem = fixedGitHubAccess(Option.some(accessReport([])));
 
@@ -4786,7 +4781,9 @@ describe("GitHub access in Needs attention", () => {
         const expression = pollFailure(repository, "ExpressionEvaluationError");
         const overview = yield* overviewWith(
           noProblem,
-          tokenCycle(signedOut, 60_000, [expression]),
+          tokenCycle(signedOut, [expression]),
+          undefined,
+          tokenRecord(signedOut, 60_000),
         );
         assert.deepStrictEqual(tags(overview.needsYou), [
           `token 1970-01-01T00:01:00.000Z ${signedOut}`,
@@ -4800,8 +4797,9 @@ describe("GitHub access in Needs attention", () => {
         // A project member doesn't see the entry, so they see their repository's failures.
         const member = yield* overviewWith(
           noProblem,
-          tokenCycle(signedOut, 60_000, [expression]),
+          tokenCycle(signedOut, [expression]),
           alphaMember,
+          tokenRecord(signedOut, 60_000),
         );
         assert.deepStrictEqual(tags(member.needsYou), [
           `poll ${repository} GitHubTokenUnavailableError -`,
@@ -4814,7 +4812,8 @@ describe("GitHub access in Needs attention", () => {
       Effect.gen(function* () {
         const expired =
           "The gh token for github.com has expired, and gh couldn't refresh it. Run gh auth login.";
-        const poll = yield* Ref.make(Option.some(tokenCycle(signedOut, 60_000)));
+        const poll = yield* Ref.make(Option.some(tokenCycle(signedOut)));
+        const token = yield* Ref.make(tokenRecord(signedOut, 60_000));
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const moved = yield* Ref.make<ItemLabelMutation | null>(null);
         const reads = yield* Ref.make(0);
@@ -4829,7 +4828,8 @@ describe("GitHub access in Needs attention", () => {
 
           // The reason changes while the polls keep failing: the entry stays dismissed, with the
           // newest reason, and the dismissed entry still leaves out the poll failures.
-          yield* Ref.set(poll, Option.some(tokenCycle(expired, 60_000)));
+          yield* Ref.set(poll, Option.some(tokenCycle(expired)));
+          yield* Ref.set(token, tokenRecord(expired, 60_000));
           const later = yield* operator.overview;
           assert.deepStrictEqual(tags(later.needsYou), []);
           assert.deepStrictEqual(tags(later.dismissedNeeds), [
@@ -4838,8 +4838,10 @@ describe("GitHub access in Needs attention", () => {
 
           // The polls succeed, then fail again: a new entry.
           yield* Ref.set(poll, Option.some(cycle([], [])));
+          yield* Ref.set(token, Option.none());
           yield* operator.overview;
-          yield* Ref.set(poll, Option.some(tokenCycle(signedOut, 180_000)));
+          yield* Ref.set(poll, Option.some(tokenCycle(signedOut)));
+          yield* Ref.set(token, tokenRecord(signedOut, 180_000));
           const again = yield* operator.overview;
           assert.deepStrictEqual(tags(again.needsYou), [
             `token 1970-01-01T00:03:00.000Z ${signedOut}`,
@@ -4858,7 +4860,7 @@ describe("GitHub access in Needs attention", () => {
               [],
               [],
               Effect.succeed([]),
-              { poll: Ref.get(poll) },
+              { poll: Ref.get(poll), token: Ref.get(token) },
             ).pipe(Layer.provide(fixedInstanceLayer(loaded)), Layer.provide(noProblem)),
           ),
         );

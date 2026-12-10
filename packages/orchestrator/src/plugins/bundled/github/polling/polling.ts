@@ -24,6 +24,7 @@ import {
   GitHubPolling,
 } from "@usine/github/polling";
 import {
+  Array as Arr,
   type Brand,
   Clock,
   Context,
@@ -64,6 +65,8 @@ import { ItemHints, type ItemHint } from "./hints.ts";
 import { checkOpenIssues, NO_OPEN_ISSUE_CHECK, OPEN_ISSUE_CHECK_INTERVAL } from "./open-issues.ts";
 import { OpenPullRequest, openPullRequest, openPullRequestRefresh } from "./open-pull-requests.ts";
 import { GitHubIdentity } from "@usine/github/identity";
+import { GitHubTokenRecord } from "../../../../github-client/token.ts";
+import { isTokenUnavailable } from "./token.ts";
 import type { LoopFile } from "@usine/config/loop";
 import type { LoopName } from "@usine/core/loop";
 import { gitHubHandlers, gitHubPluginName, gitHubSourceStreams } from "../source.ts";
@@ -216,6 +219,7 @@ export class PollingTriggers extends Context.Service<
       const loops = yield* LoopControl;
       const identity = yield* GitHubIdentity;
       const intakes = yield* TriggerIntakes;
+      const tokens = yield* GitHubTokenRecord;
       // Without a GitHub App, as with a personal identity, there is no access check to request.
       const accessMonitor = yield* Effect.serviceOption(GitHubAccess);
       const refused = Option.match(accessMonitor, {
@@ -585,6 +589,12 @@ export class PollingTriggers extends Context.Service<
             { pollRepository, defer: hints.defer, publish: bus.publish, refused },
           );
           yield* reports.completed(cycle);
+          // The poll sends its requests through the core's clients until #1644 moves it to
+          // `PluginGitHub`, which records the token's state of each request itself.
+          yield* Option.match(Arr.findLast(cycle.failures, isTokenUnavailable), {
+            onNone: () => tokens.available,
+            onSome: ({ message }) => tokens.unavailable(message),
+          });
           yield* failures.replace(pollCycleReports(cycle)).pipe(
             Effect.catch((error) =>
               Effect.logError("Could not report the poll cycle's failures", {

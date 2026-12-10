@@ -1,7 +1,7 @@
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import type { ChangedItem } from "@usine/github/polling";
-import { Clock, Context, DateTime, Duration, Effect, Layer, Option, Queue } from "effect";
-import { GitHubRequestBackoff } from "../backoff.ts";
+import { Context, type DateTime, Effect, Layer, Option, Queue } from "effect";
+import { GitHubBackoff } from "../../../../github-client/backoff.ts";
 
 /** A repository or item to fetch early. The payload still comes from GitHub. */
 export interface ItemHint {
@@ -13,7 +13,7 @@ export interface ItemHint {
 const make = Effect.gen(function* () {
   const pending = new Set<string>();
   const queue = yield* Queue.make<ItemHint>({ capacity: 128, strategy: "dropping" });
-  const backoff = yield* GitHubRequestBackoff;
+  const backoff = yield* GitHubBackoff;
   const key = ({ repository, item }: ItemHint) =>
     `${canonicalRepositoryName(repository)}:${Option.match(item, { onNone: () => "*", onSome: (value) => String(value.number) })}`;
 
@@ -52,18 +52,7 @@ const make = Effect.gen(function* () {
       Effect.tap((hint) => Effect.sync(() => pending.delete(key(hint)))),
     ),
   );
-  const awaitBackoff = Effect.gen(function* () {
-    while (true) {
-      const until = yield* backoff.until;
-      const now = yield* Clock.currentTimeMillis;
-      if (until <= now) return;
-      yield* Effect.logInfo("GitHub request backoff delays polling and self-write Hints", {
-        sleepMs: until - now,
-      });
-      yield* Effect.sleep(Duration.millis(until - now));
-      // An operator write can extend the deadline while this consumer waits.
-    }
-  });
+  const awaitBackoff = backoff.awaitBackoff;
 
   return { offer, take, defer, awaitBackoff };
 });

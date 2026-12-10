@@ -107,7 +107,7 @@ import { labelMutationForBoardMove, projectBoard } from "../board/projection.ts"
 import { LoopMatches } from "../loop-matches.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
 import { subscribedLoop } from "../plugins/intake/intake.ts";
-import { GitHubRequestBackoff } from "../plugins/bundled/github/backoff.ts";
+import { GitHubBackoff } from "../github-client/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
 import { cycleLimitOf } from "../trigger-submission.ts";
 import { CycleBudgetResetView } from "@usine/api/needs";
@@ -557,7 +557,7 @@ const makeOperator = Effect.gen(function* () {
   const reader = yield* RunReader;
   const boardMoves = yield* BoardMoves;
   const sources = yield* TriggerSources;
-  const backoff = yield* GitHubRequestBackoff;
+  const backoff = yield* GitHubBackoff;
   const githubChanges = yield* RunGitHubChanges;
   const ci = yield* CiMonitor;
   const pools = yield* BillingPools;

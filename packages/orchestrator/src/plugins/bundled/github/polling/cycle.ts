@@ -10,17 +10,6 @@ import { LabelPreflightFinding } from "@usine/api/needs";
 import { configFileErrorLogFields } from "../../../../trigger-submission.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
 
-/** Polls that failed because the personal identity's GitHub token can't be used. */
-export class TokenUnavailability extends Schema.Class<
-  TokenUnavailability,
-  Brand.Brand<"@usine/orchestrator/polling/cycle/TokenUnavailability">
->("@usine/orchestrator/TokenUnavailability")({
-  /** Why the token can't be used and how to fix it, from the cycle's last poll that failed. */
-  message: Schema.String,
-  /** When the first cycle of the cycles in a row with such a failure completed. */
-  since: Schema.DateTimeUtc,
-}) {}
-
 /** When one managed repository last completed a poll in this process. */
 export class RepositoryPoll extends Schema.Class<
   RepositoryPoll,
@@ -58,10 +47,6 @@ export class PollCycle extends Schema.Class<
   preflightFindings: Schema.Array(LabelPreflightFinding),
   /** The earliest permitted next poll after GitHub backoff, or `None` without backoff. */
   nextPollAt: Schema.Option(Schema.DateTimeUtc),
-  /** Set while `failures` has a failure of the personal identity's GitHub token. */
-  tokenUnavailable: Schema.Option(TokenUnavailability).pipe(
-    Schema.withConstructorDefault(Effect.succeedNone),
-  ),
 }) {}
 
 /** Recoverable failures that leave a repository eligible for another poll. */

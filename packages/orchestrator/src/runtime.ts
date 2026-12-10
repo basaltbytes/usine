@@ -59,7 +59,10 @@ import {
 import { supervisorSourcesLayer } from "./supervisor-sandbox.ts";
 import { idleTriggersLayer } from "./idle-triggers.ts";
 import { GitHubSourceAccess, gitHubPlugin } from "./plugins/bundled/github/plugin.ts";
-import { GitHubRequestBackoff } from "./plugins/bundled/github/backoff.ts";
+import { GitHubBackoff } from "./github-client/backoff.ts";
+import { gitHubHostServices, pluginGitHubLayer } from "./github-client/github-client.ts";
+import { GitHubTokenRecord } from "./github-client/token.ts";
+import { GitHubRest } from "@usine/github/rest";
 import { GitHubPollReports } from "./plugins/bundled/github/reports.ts";
 import { ScheduleSourceAccess, schedulePlugin } from "./plugins/bundled/schedule/plugin.ts";
 import { ScheduleReports } from "./plugins/bundled/schedule/reports.ts";
@@ -85,12 +88,17 @@ import { WorkerStatus } from "./worker-status.ts";
 
 /**
  * Provides the registry of the plugins that the server bundles, `github` and `schedule`, with the
- * catalog of their streams and the optional host services the server lends, none until #1644.
- * Fails with `PluginLoadError` when the registry refuses a plugin.
+ * catalog of their streams and the optional host services that `hostServices` lends. Fails with
+ * `PluginLoadError` when the registry refuses a plugin.
  */
-export const bundledPluginRegistry = PluginRegistry.layer([gitHubPlugin, schedulePlugin]).pipe(
-  Layer.provideMerge(HostServices.none),
-);
+export const pluginRegistryLayer = <E, R>(hostServices: Layer.Layer<HostServices, E, R>) =>
+  PluginRegistry.layer([gitHubPlugin, schedulePlugin]).pipe(Layer.provideMerge(hostServices));
+
+/**
+ * Provides the registry of the bundled plugins without optional host services, for an instance
+ * that doesn't act on GitHub yet and the configuration's stream catalog.
+ */
+export const bundledPluginRegistry = pluginRegistryLayer(HostServices.none);
 
 /**
  * Provides observation, configuration, and attention acknowledgements while trigger credentials
@@ -235,8 +243,33 @@ export const runtimeLayer = (
     Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
   );
-  // The plugins that the server bundles, checked once, and the catalog of their streams.
-  const registry = bundledPluginRegistry;
+  const labelWriter = GitHubLabelWriter.layer.pipe(
+    Layer.provide(github),
+    Layer.provide(externalHttpClientLayer),
+  );
+  // The webhook delivery hints read the App; without one, the GitHub source logs why they're idle.
+  const optionalApp = Option.match(app, {
+    onNone: () => Layer.empty,
+    onSome: ({ app: service }) => Layer.succeed(GitHubApp, service),
+  });
+  // The instance's GitHub identity as plugins borrow it: limited to the registered repositories,
+  // with the instance's one backoff and the record of its token.
+  const pluginGitHub = pluginGitHubLayer.pipe(
+    Layer.provide(polling),
+    Layer.provide(itemWriter),
+    Layer.provide(labelWriter),
+    Layer.provide(
+      GitHubRest.layer.pipe(Layer.provide(github), Layer.provide(externalHttpClientLayer)),
+    ),
+    Layer.provide(github),
+    Layer.provide(GitHubBackoff.layer),
+    Layer.provide(GitHubTokenRecord.layer),
+    Layer.provide(githubAccess),
+    Layer.provide(optionalApp),
+  );
+  // The plugins that the server bundles, checked once, the catalog of their streams, and the
+  // optional host services that the supervisor lends them.
+  const registry = pluginRegistryLayer(gitHubHostServices.pipe(Layer.provide(pluginGitHub)));
   // The handlers of the sources that the supervisor runs, which the engine's recheck reads.
   const sources = TriggerSources.layer.pipe(
     Layer.provide(Layer.mergeAll(registry, SourceFailures.layer, SourceStatus.layer)),
@@ -286,10 +319,6 @@ export const runtimeLayer = (
     Layer.provide(externalHttpClientLayer),
     Layer.provide(NodeServices.layer),
   );
-  const labelWriter = GitHubLabelWriter.layer.pipe(
-    Layer.provide(github),
-    Layer.provide(externalHttpClientLayer),
-  );
   const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
   const parser = ConfigParser.layer.pipe(
     Layer.provide(MarcbachmannCelLayer),
@@ -306,7 +335,8 @@ export const runtimeLayer = (
     SourceFailures.layer,
     SourceStatus.layer,
     GitHubPollReports.layer,
-    GitHubRequestBackoff.layer,
+    GitHubBackoff.layer,
+    GitHubTokenRecord.layer,
     ScheduleReports.layer,
   );
   // Where the GitHub and schedule triggers hand what they observe.
@@ -329,11 +359,6 @@ export const runtimeLayer = (
   );
   // Deletes the step output bodies of closed Items after `settings.output_retention_days`.
   const outputRetention = OutputRetention.layer.pipe(Layer.provide(dependencies));
-  // The webhook delivery hints read the App; without one, the GitHub source logs why they're idle.
-  const optionalApp = Option.match(app, {
-    onNone: () => Layer.empty,
-    onSome: ({ app: service }) => Layer.succeed(GitHubApp, service),
-  });
   // The orchestrator's services that the bundled sources keep reading until #1644, and the
   // supervisor that builds and runs every plugin with its host services.
   const sourceAccess = Layer.mergeAll(GitHubSourceAccess.layer, ScheduleSourceAccess.layer).pipe(

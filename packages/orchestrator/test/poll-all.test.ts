@@ -7,7 +7,6 @@ import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository"
 import { RunId } from "@usine/core/run";
 import { Claimed } from "@usine/engine/engine";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
-import { GitHubTokenUnavailableError } from "@usine/github/identity";
 import { DateTime, Effect, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { LabelPreflightFinding } from "@usine/api/needs";
@@ -349,70 +348,5 @@ it.effect("asks for a GitHub access check when a repository poll fails with a re
       refused: Ref.update(requests, (count) => count + 1),
     });
     yield* expectRequests(requests, 1);
-  }),
-);
-
-it.effect("keeps when polls started failing for the GitHub token, with the newest reason", () =>
-  Effect.gen(function* () {
-    const state = yield* makeState();
-    const token = yield* Ref.make<Option.Option<string>>(Option.none());
-    const dependencies = {
-      pollRepository: () =>
-        Effect.flatMap(Ref.get(token), (message) =>
-          Option.match(message, {
-            onNone: () => Effect.succeed(polled),
-            onSome: (reason) =>
-              Effect.fail(
-                GitHubTokenUnavailableError.make({
-                  source: "gh",
-                  reason: "gh-signed-out",
-                  message: reason,
-                }),
-              ),
-          }),
-        ),
-      defer: () => Effect.void,
-      publish: () => Effect.void,
-      refused: Effect.void,
-    };
-    const unavailable = (cycle: PollCycle) =>
-      Option.map(cycle.tokenUnavailable, ({ message, since }) => [
-        message,
-        DateTime.toEpochMillis(since),
-      ]);
-    const signedOut =
-      "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.";
-    const expired =
-      "The gh token for github.com has expired, and gh couldn't refresh it. Run gh auth login.";
-
-    const clean = yield* pollAll(watched, idleCi, state, dependencies);
-    assert.deepStrictEqual(unavailable(clean), Option.none());
-
-    yield* TestClock.adjust("1 minute");
-    yield* Ref.set(token, Option.some(signedOut));
-    const first = yield* pollAll(watched, idleCi, state, dependencies);
-    // Every repository fails at once, and the failures report without a streak.
-    assert.deepStrictEqual(
-      first.failures.map(({ repository: name, errorTag }) => [name, errorTag]),
-      [
-        [repository, "GitHubTokenUnavailableError"],
-        [sibling, "GitHubTokenUnavailableError"],
-      ],
-    );
-    assert.deepStrictEqual(unavailable(first), Option.some([signedOut, 60_000]));
-
-    yield* TestClock.adjust("1 minute");
-    yield* Ref.set(token, Option.some(expired));
-    const later = yield* pollAll(watched, idleCi, state, dependencies);
-    assert.deepStrictEqual(unavailable(later), Option.some([expired, 60_000]));
-
-    yield* Ref.set(token, Option.none());
-    const recovered = yield* pollAll(watched, idleCi, state, dependencies);
-    assert.deepStrictEqual(unavailable(recovered), Option.none());
-
-    yield* TestClock.adjust("1 minute");
-    yield* Ref.set(token, Option.some(signedOut));
-    const again = yield* pollAll(watched, idleCi, state, dependencies);
-    assert.deepStrictEqual(unavailable(again), Option.some([signedOut, 180_000]));
   }),
 );

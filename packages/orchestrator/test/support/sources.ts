@@ -8,7 +8,8 @@ import { DateTime, Effect, Layer, Option, Schema, Stream } from "effect";
 import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
 import { pullRequestStream } from "../../src/plugins/bundled/github/streams.ts";
 import type { PollCycle } from "../../src/plugins/bundled/github/polling/cycle.ts";
-import { GitHubRequestBackoff } from "../../src/plugins/bundled/github/backoff.ts";
+import { GitHubBackoff } from "../../src/github-client/backoff.ts";
+import { GitHubTokenRecord, type TokenUnavailability } from "../../src/github-client/token.ts";
 import { GitHubPollReports } from "../../src/plugins/bundled/github/reports.ts";
 import { ScheduleReports } from "../../src/plugins/bundled/schedule/reports.ts";
 import type { ScheduleCycle } from "../../src/plugins/bundled/schedule/triggers.ts";
@@ -33,15 +34,23 @@ import { SourceStatus } from "../../src/plugins/source/status.ts";
 export interface SourceReports {
   readonly poll?: Effect.Effect<Option.Option<PollCycle>>;
   readonly schedule?: Effect.Effect<Option.Option<ScheduleCycle>>;
+  /** The record of the personal identity's GitHub token. */
+  readonly token?: Effect.Effect<Option.Option<TokenUnavailability>>;
 }
 
 /**
  * Provides reports of the GitHub and schedule sources that return `reports`, `None` by default,
- * and the sources' status reports, kept in memory.
+ * the record of the GitHub token that `token` returns, and the sources' status reports, kept in
+ * memory.
  */
-export const sourceReportsLayer = ({ poll, schedule }: SourceReports = {}) =>
+export const sourceReportsLayer = ({ poll, schedule, token }: SourceReports = {}) =>
   Layer.mergeAll(
-    GitHubRequestBackoff.layer,
+    GitHubBackoff.layer,
+    Layer.succeed(GitHubTokenRecord)({
+      current: token ?? Effect.succeedNone,
+      unavailable: () => Effect.void,
+      available: Effect.void,
+    }),
     SourceStatus.layer,
     Layer.succeed(GitHubPollReports)({
       latest: poll ?? Effect.succeedNone,

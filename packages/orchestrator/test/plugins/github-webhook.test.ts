@@ -11,7 +11,8 @@ import {
 import type { WebhookDelivery } from "@usine/plugin/webhook";
 import { Clock, DateTime, Effect, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { GitHubRequestBackoff } from "../../src/plugins/bundled/github/backoff.ts";
+import { GitHubBackoff } from "../../src/github-client/backoff.ts";
+import { GitHubTokenRecord } from "../../src/github-client/token.ts";
 import { GitHubSourceAccess, gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
 import { GitHubPollReports } from "../../src/plugins/bundled/github/reports.ts";
 import { gitHubPluginName } from "../../src/plugins/bundled/github/source.ts";
@@ -96,7 +97,8 @@ describe("The bundled GitHub plugin's delivered handler", () => {
               inertLabelReconcilerLayer,
               loopControlLayer(),
               GitHubPollReports.layer,
-              GitHubRequestBackoff.layer,
+              GitHubBackoff.layer,
+              GitHubTokenRecord.layer,
               Layer.succeed(CycleBudgets)(emptyCycleBudgets),
               Layer.succeed(RunEngine)(unusedRunEngine()),
               itemProjectionReaderLayer,
