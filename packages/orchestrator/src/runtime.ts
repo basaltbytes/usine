@@ -204,6 +204,8 @@ export const runtimeLayer = (
     RunDatabase | StepOutputStore | TranscriptCodec | SqlClient.SqlClient,
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
+  /** Builds the engine and its scheduler; the default picks the executor from the Workers. */
+  workerEngine: typeof workerEngineLayer = workerEngineLayer,
 ) => {
   // Checks the App's access for Needs attention, once per runtime: polling hints it, the Operator
   // reads and runs it, and Attempt credentials and supervisor turns explain a repository that the
@@ -252,7 +254,7 @@ export const runtimeLayer = (
   const engine = Layer.unwrap(
     Effect.gen(function* () {
       const startup = yield* (yield* CurrentInstance).get;
-      return workerEngineLayer(
+      return workerEngine(
         instanceDirectory,
         instanceId,
         startup.config,
@@ -267,7 +269,6 @@ export const runtimeLayer = (
     Layer.provide(credentials),
     Layer.provide(github),
     Layer.provide(itemChecks),
-    // The scheduler reads a queued Run's labels through the source of its stream.
     Layer.provide(sources),
     Layer.provide(attemptRuntime),
     Layer.provide(MarcbachmannCelLayer),

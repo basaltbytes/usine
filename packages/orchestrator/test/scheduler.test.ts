@@ -1,6 +1,6 @@
 import { Harness } from "@usine/core/agent/brain";
 import { InstanceScope } from "@usine/core/access";
-import { ChangeBus, changeBusLayer } from "@usine/core/changes";
+import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
@@ -47,9 +47,15 @@ import {
   Path,
   Queue,
   Redacted,
+  Ref,
   Schema,
+  Scope,
+  Stream,
+  SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
+import type { PluginName } from "@usine/core/plugin";
+import { TriggerSources } from "../src/plugins/supervisor.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { reloadRefusal } from "../src/operator/http.ts";
 import { ReloadPreflightRefusal } from "@usine/api/operator";
@@ -1026,6 +1032,205 @@ describe("Worker scheduler lease order", () => {
       }).pipe(Effect.scoped),
     ),
   );
+
+  it.live(
+    "reads the lane of a Run whose plugin starts between its position's read and its queueing",
+    () =>
+      withInstance(pipelineFiles, () =>
+        Effect.gen(function* () {
+          const { scheduler, queueLanes, sources } = yield* repositionContext;
+          const agent = yield* developer;
+          const reserve = (n: number) =>
+            scheduler.reserve(
+              runOf(n),
+              submission(agent, n, "start-dev", ["ready-for-agent"]),
+              Option.none(),
+            );
+          yield* reserve(1);
+          yield* reserve(2);
+          yield* Ref.set(sources.attachOnUnavailable, true);
+          const waiting = yield* Effect.forkChild(reserve(3));
+          yield* assertWaiting(waiting, "both slots are leased");
+
+          // The watcher handled the attach before the Run was queued, so only the check after the
+          // queueing finds the Run.
+          const handled = yield* sources.handledAttach;
+          assert.isTrue(handled);
+          const lanes = yield* queueLanes.pipe(
+            Effect.repeat({ until: (queue) => queue.every(([, lane]) => lane !== null) }),
+            Effect.timeout("5 seconds"),
+          );
+          assert.deepStrictEqual(lanes, [[runOf(3), "Ready"]]);
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.live("requeues only the Runs that stay queued while their positions are read again", () =>
+    withInstance(pipelineFiles, () =>
+      Effect.gen(function* () {
+        const { scheduler, queueLanes, sources, published, lines } = yield* repositionContext;
+        const agent = yield* developer;
+        const reserve = (n: number) =>
+          scheduler.reserve(
+            runOf(n),
+            submission(agent, n, "start-dev", ["ready-for-agent"]),
+            Option.none(),
+          );
+        const first = yield* reserve(1);
+        yield* reserve(2);
+        const canceled = yield* Effect.forkChild(reserve(3));
+        const leased = yield* Effect.forkChild(reserve(4));
+        const requeued = yield* Effect.forkChild(reserve(5));
+        yield* assertWaiting(requeued, "both slots are leased");
+        const before = published.length;
+
+        yield* sources.attachGated;
+        yield* Deferred.await(sources.reading);
+        yield* Fiber.interrupt(canceled);
+        yield* first.release;
+        assert.strictEqual((yield* leaseOf(leased)).worker, local);
+        yield* Deferred.succeed(sources.gate, undefined);
+
+        const lanes = yield* queueLanes.pipe(
+          Effect.repeat({ until: (queue) => queue.every(([, lane]) => lane !== null) }),
+          Effect.timeout("5 seconds"),
+        );
+        assert.deepStrictEqual(lanes, [[runOf(5), "Ready"]]);
+        assert.deepStrictEqual(
+          logged(lines, "The Run left the queue before its position was read again"),
+          [3, 4].map((n) => ({
+            runId: runOf(n),
+            loop: "start-dev",
+            itemKey: `basaltbytes/usine#${n}`,
+            plugin: gitHubPlugin.name,
+          })),
+        );
+        assert.includeDeepMembers(published.slice(before), [
+          {
+            audience: { _tag: "Loop", loop: LoopName.make("start-dev") },
+            target: { kind: "run", id: runOf(5) },
+          },
+        ]);
+
+        // The queue holds the requeued copy, which a cancellation still removes.
+        yield* Fiber.interrupt(requeued);
+        const emptied = yield* queueLanes;
+        assert.deepStrictEqual(emptied, []);
+      }).pipe(Effect.scoped),
+    ),
+  );
+});
+
+/**
+ * Builds the scheduler with the bundled plugins stopped, over sources that can attach the GitHub
+ * source at chosen moments: `attachOnUnavailable` attaches it the next time a Run's labels can't be
+ * read, and waits until the scheduler's watcher has handled that attach; `attachGated` attaches it
+ * with a `labels` handler that signals `reading` and waits for `gate`.
+ */
+const repositionContext = Effect.gen(function* () {
+  const { config, agents } = yield* (yield* CurrentInstance).get;
+  const published: Array<ScopedChange> = [];
+  const lines: Array<ReadonlyArray<unknown>> = [];
+  const attachOnUnavailable = yield* Ref.make(false);
+  const handled = yield* Deferred.make<void>();
+  const reading = yield* Deferred.make<void>();
+  const gate = yield* Deferred.make<void>();
+  const scope = yield* Effect.scope;
+  const gatedSource: TriggerSource = {
+    ...gitHubLabelsSource,
+    labels: Option.some((stream, payload) =>
+      Deferred.succeed(reading, undefined).pipe(
+        Effect.andThen(Deferred.await(gate)),
+        Effect.andThen(gitHubLabels(stream, payload)),
+      ),
+    ),
+  };
+  const wrapped = Layer.effect(
+    TriggerSources,
+    Effect.gen(function* () {
+      const real = yield* TriggerSources;
+      const { attach } = yield* RunningSources;
+      const changes = yield* Queue.unbounded<ReadonlySet<PluginName>>();
+      // Counts the watcher's pulls: once it pulls after an attach, it has handled that attach.
+      const pulls = yield* SubscriptionRef.make(0);
+      yield* real.attachedChanges.pipe(
+        Stream.runForEach((attached) => Queue.offer(changes, attached)),
+        Effect.forkScoped,
+      );
+      const labels: TriggerSources["Service"]["labels"] = (stream, payload) =>
+        real.labels(stream, payload).pipe(
+          Effect.tapError(() =>
+            Effect.gen(function* () {
+              if (!(yield* Ref.getAndSet(attachOnUnavailable, false))) return;
+              const before = yield* SubscriptionRef.get(pulls);
+              yield* attach(gitHubPlugin, Option.some(gitHubLabelsSource)).pipe(
+                Scope.provide(scope),
+              );
+              yield* SubscriptionRef.changes(pulls).pipe(
+                Stream.takeUntil((count) => count > before),
+                Stream.runDrain,
+              );
+              yield* Deferred.succeed(handled, undefined);
+            }),
+          ),
+        );
+      return TriggerSources.of({
+        ...real,
+        labels,
+        attachedChanges: Stream.fromEffectRepeat(
+          SubscriptionRef.update(pulls, (count) => count + 1).pipe(
+            Effect.andThen(Queue.take(changes)),
+          ),
+        ),
+      });
+    }),
+  );
+  const sourcesLayer = Layer.merge(
+    wrapped,
+    Layer.effectContext(
+      Effect.map(RunningSources, (running) => Context.make(RunningSources, running)),
+    ),
+  ).pipe(Layer.provide(attachedSourcesLayer([gitHubPlugin, schedulePlugin], [])));
+  const context = yield* Layer.build(
+    stepExecutorLayer(
+      config,
+      agents.map(({ agent }) => agent.brain),
+    ).pipe(
+      Layer.provideMerge(Layer.merge(celWithStreams, sourcesLayer)),
+      Layer.provide(recordingExecutor([], {})),
+      Layer.provide(testAppLayer),
+      Layer.provide(
+        Layer.succeed(ChangeBus, {
+          publish: (changes) => Effect.sync(() => published.push(...changes)),
+          open: Effect.succeed({ revision: 0, history: [], live: Stream.never }),
+        }),
+      ),
+    ),
+  ).pipe(Effect.withLogger(logsIn(lines)));
+  const running = Context.get(context, RunningSources);
+  const queueLanes = Context.get(context, WorkerStatus).queue.pipe(
+    Effect.map((queue) =>
+      queue.map(({ runId, position }) => [
+        runId,
+        Option.getOrNull(Option.map(position.lane, ({ name }): string => name)),
+      ]),
+    ),
+  );
+  return {
+    scheduler: Context.get(context, StepExecutor),
+    queueLanes,
+    published,
+    lines,
+    sources: {
+      attachOnUnavailable,
+      handledAttach: Deferred.isDone(handled),
+      attachGated: running
+        .attach(gitHubPlugin, Option.some(gatedSource))
+        .pipe(Scope.provide(scope)),
+      reading,
+      gate,
+    },
+  };
 });
 
 describe("Worker scheduler slots occupied by Attempts that already run", () => {

@@ -455,6 +455,50 @@ describe("PluginSupervisor restarts", () => {
   );
 });
 
+describe("TriggerSources.current", () => {
+  it.effect("interrupts the handler of a caller that is interrupted", () =>
+    Effect.gen(function* () {
+      const called = yield* Deferred.make<void>();
+      const finalized = yield* Deferred.make<void>();
+      const stuck = testPlugin("stuck", {
+        streams: [{ ...pingStream("stuck.ping"), subject: "item" }],
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([StreamName.make("stuck.ping")], () => Effect.never, {
+              current: Option.some(() =>
+                Deferred.succeed(called, undefined).pipe(
+                  Effect.andThen(Effect.never),
+                  Effect.ensuring(Deferred.succeed(finalized, undefined)),
+                ),
+              ),
+            }),
+          ),
+        }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([stuck], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const sources = yield* TriggerSources;
+        const caller = yield* Effect.forkChild(
+          sources.current({
+            stream: StreamName.make("stuck.ping"),
+            repository,
+            item: ItemKey.make("stuck:1"),
+            observedAt: DateTime.makeUnsafe(0),
+          }),
+        );
+        yield* Deferred.await(called);
+        yield* Fiber.interrupt(caller);
+        yield* settle;
+        const done = yield* Deferred.isDone(finalized);
+        assert.isTrue(done, "the handler's finalizer ran");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("TriggerSources.refresh", () => {
   it.effect("records the refresh as the plugin's last hint", () =>
     Effect.gen(function* () {

@@ -39,6 +39,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { HttpClient } from "effect/http";
+import { noApprovalNotes } from "../approval.ts";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import {
   coreFailure,
@@ -127,11 +128,12 @@ const interruptDetached = <A, E>(fiber: Fiber.Fiber<A, E>) =>
  * a handler that runs uninterruptibly doesn't hold the caller past the limit.
  */
 const answerWithin = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<Option.Option<A>, E> =>
-  Effect.flatMap(Effect.forkDetach(effect), (fiber) =>
-    Fiber.join(fiber).pipe(
-      Effect.timeoutOption(HANDLER_TIMEOUT),
-      Effect.tap((answer) => (Option.isNone(answer) ? interruptDetached(fiber) : Effect.void)),
-      Effect.onInterrupt(() => interruptDetached(fiber)),
+  Effect.uninterruptibleMask((restore) =>
+    Effect.flatMap(Effect.forkDetach(effect), (fiber) =>
+      restore(Fiber.join(fiber).pipe(Effect.timeoutOption(HANDLER_TIMEOUT))).pipe(
+        Effect.tap((answer) => (Option.isNone(answer) ? interruptDetached(fiber) : Effect.void)),
+        Effect.onInterrupt(() => interruptDetached(fiber)),
+      ),
     ),
   );
 
@@ -198,6 +200,9 @@ interface RunningPlugin {
   readonly source: Option.Option<TriggerSource>;
 }
 
+const runningNames = (running: ReadonlyMap<PluginName, RunningPlugin>): ReadonlySet<PluginName> =>
+  new Set(running.keys());
+
 /** The `unavailable` error of a call to `handler` of the plugin or stream that `target` names. */
 const unavailable = (
   target: Pick<SourceHandlerError, "plugin" | "stream">,
@@ -218,8 +223,10 @@ const makeSources = Effect.gen(function* () {
   const registry = yield* PluginRegistry;
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
-  const running = new Map<PluginName, RunningPlugin>();
-  const attached = yield* SubscriptionRef.make<ReadonlySet<PluginName>>(new Set());
+  // The plugins that run, by name, with their sources; read synchronously by `approval`.
+  const running = yield* SubscriptionRef.make<ReadonlyMap<PluginName, RunningPlugin>>(new Map());
+  const runningPlugin = (plugin: PluginName) =>
+    Option.fromUndefinedOr(SubscriptionRef.getUnsafe(running).get(plugin));
   const handlerOutcomes = yield* Queue.unbounded<HandlerOutcome>();
   // The plugins whose approval handler failed and hasn't answered since.
   const failedApprovals = new Set<PluginName>();
@@ -304,7 +311,7 @@ const makeSources = Effect.gen(function* () {
     stream: Option.Option<StreamName> = Option.none(),
   ) =>
     Option.match(
-      Option.flatMap(Option.fromUndefinedOr(running.get(plugin)), ({ source }) => source),
+      Option.flatMap(runningPlugin(plugin), ({ source }) => source),
       {
         onNone: () =>
           Effect.fail(
@@ -397,10 +404,10 @@ const makeSources = Effect.gen(function* () {
     payload: Schema.Json,
   ): ApprovalNotes => {
     const approval = Option.flatMap(
-      Option.flatMap(Option.fromUndefinedOr(running.get(plugin)), ({ source }) => source),
+      Option.flatMap(runningPlugin(plugin), ({ source }) => source),
       ({ approval: handler }) => handler,
     );
-    if (Option.isNone(approval)) return { required: Option.none(), notes: [] };
+    if (Option.isNone(approval)) return noApprovalNotes(policy);
     const answered = Result.try(() => approval.value(loop, policy, payload));
     if (Result.isSuccess(answered)) {
       if (failedApprovals.delete(plugin)) {
@@ -419,9 +426,9 @@ const makeSources = Effect.gen(function* () {
 
   const approval = (loop: SubscribedLoop, policy: Source, payload: Schema.Json): ApprovalNotes =>
     Option.match(registry.owner(loop.stream), {
-      onNone: () => ({ required: Option.none(), notes: [] }),
+      onNone: () => noApprovalNotes(policy),
       onSome: ({ name: plugin }) => {
-        if (!running.has(plugin)) {
+        if (Option.isNone(runningPlugin(plugin))) {
           return {
             required: Option.some(
               `The approval handler of the ${plugin} plugin can't be called: the plugin isn't running`,
@@ -434,10 +441,7 @@ const makeSources = Effect.gen(function* () {
     });
 
   const handlers = (plugin: PluginName): SourceHandlers => {
-    const source = Option.flatMap(
-      Option.fromUndefinedOr(running.get(plugin)),
-      (value) => value.source,
-    );
+    const source = Option.flatMap(runningPlugin(plugin), (value) => value.source);
     return {
       labels: Option.map(
         Option.flatMap(source, (value) => value.labels),
@@ -472,16 +476,17 @@ const makeSources = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  const publishAttached = Effect.suspend(() =>
-    SubscriptionRef.set(attached, new Set(running.keys())),
-  );
-
   const attach = (plugin: AnyPlugin, source: Option.Option<TriggerSource>) =>
     Effect.acquireRelease(
-      Effect.sync(() => {
-        running.set(plugin.name, { plugin, source });
-      }).pipe(Effect.andThen(publishAttached)),
-      () => Effect.sync(() => running.delete(plugin.name)).pipe(Effect.andThen(publishAttached)),
+      SubscriptionRef.update(running, (current) =>
+        new Map(current).set(plugin.name, { plugin, source }),
+      ),
+      () =>
+        SubscriptionRef.update(running, (current) => {
+          const next = new Map(current);
+          next.delete(plugin.name);
+          return next;
+        }),
     ).pipe(Effect.asVoid);
 
   return Context.make(
@@ -495,8 +500,8 @@ const makeSources = Effect.gen(function* () {
       labels,
       approval,
       handlers,
-      attached: SubscriptionRef.get(attached),
-      attachedChanges: SubscriptionRef.changes(attached),
+      attached: Effect.map(SubscriptionRef.get(running), runningNames),
+      attachedChanges: Stream.map(SubscriptionRef.changes(running), runningNames),
     }),
   ).pipe(Context.add(RunningSources, RunningSources.of({ attach })));
 });
@@ -813,7 +818,7 @@ export class TriggerSources extends Context.Service<
           "No plugin runs",
         ),
       ),
-    approval: () => ({ required: Option.none(), notes: [] }),
+    approval: (_loop, policy) => noApprovalNotes(policy),
     handlers: () => ({ labels: Option.none(), approval: Option.none() }),
     attached: Effect.succeed(new Set<PluginName>()),
     attachedChanges: Stream.make(new Set<PluginName>()),
