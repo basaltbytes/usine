@@ -13,12 +13,35 @@ import { RunId, CiFixRun } from "@usine/core/run";
 import { WorkerName, WriterLogin } from "@usine/core/worker";
 import { AccessProblem } from "../github/records.ts";
 import { type Brand, Effect, Schema } from "effect";
+import { AttentionKey } from "@usine/core/attention";
+import { Notice } from "@usine/core/display";
+import { ProjectId } from "@usine/core/project";
 import { LabelPreflightFinding } from "./label-preflight.ts";
 import { RepositoryPollFailure } from "./polling.ts";
 import { ScheduleFailure } from "./schedule.ts";
 import { RunView } from "../run/view.ts";
 import { FailureView } from "../run/attempt.ts";
 import { BoardItemLink, BoardProjectionError } from "../board.ts";
+
+/**
+ * The fields that the server adds to every need, so that a client draws and counts it without a
+ * rule of its own.
+ */
+const completion = {
+  /** What a dismissal of the need records: its ID and the revision of its content. */
+  attention: AttentionKey,
+  /**
+   * The projects that the need affects, among those the reader can read: the projects of the
+   * repositories it names, or every project for a GitHub token or access problem that names no
+   * repository.
+   */
+  projects: Schema.Array(ProjectId),
+  /** The need's title, sentence, severity, and the buttons that open its fix. */
+  notice: Notice,
+};
+
+/** The names of the fields that the server adds to every need. */
+export const needCompletionKeys = ["attention", "projects", "notice"] as const;
 
 /**
  * A reason that the GitHub App can't work, or can't reach registry repositories, from the latest
@@ -32,6 +55,7 @@ export class GitHubAccessNeed extends Schema.TaggedClass<
   id: Schema.String,
   /** The problem, with what it names and the pages that fix it. */
   problem: AccessProblem,
+  ...completion,
 }) {}
 
 /**
@@ -52,6 +76,7 @@ export class GitHubAccessCheckFailedNeed extends Schema.TaggedClass<
   since: Schema.String,
   /** The checks that failed in a row. */
   failures: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  ...completion,
 }) {}
 
 /**
@@ -68,6 +93,7 @@ export class GitHubTokenNeed extends Schema.TaggedClass<
   message: Schema.String,
   /** When polling first failed for it, as an ISO 8601 timestamp. */
   since: Schema.String,
+  ...completion,
 }) {}
 
 /** A Run that needs operator approval before it can proceed. */
@@ -90,6 +116,7 @@ export class ApprovalNeed extends Schema.TaggedClass<
    * available, such as for a schedule run.
    */
   item: Schema.NullOr(BoardItemLink),
+  ...completion,
 }) {}
 
 /** A label change that the Run's Loop declares and GitHub refused for the failed Attempt. */
@@ -157,6 +184,7 @@ export class RunFailureNeed extends Schema.TaggedClass<
    * failures.
    */
   outcomePick: Schema.optionalKey(OutcomePickView),
+  ...completion,
 }) {}
 
 /** A repository poll failure that needs operator attention. */
@@ -168,6 +196,7 @@ export class PollFailureNeed extends Schema.TaggedClass<
   id: Schema.String,
   /** The repository polling failure retained after sibling repositories continued. */
   failure: RepositoryPollFailure,
+  ...completion,
 }) {}
 
 /** A declared repository label that couldn't be created or confirmed. */
@@ -179,6 +208,7 @@ export class PreflightFindingNeed extends Schema.TaggedClass<
   id: Schema.String,
   /** The declared label that could not be created. */
   finding: LabelPreflightFinding,
+  ...completion,
 }) {}
 
 /** An Item that couldn't be shown on its Board. */
@@ -190,6 +220,7 @@ export class BoardProjectionNeed extends Schema.TaggedClass<
   id: Schema.String,
   /** The malformed stored item excluded from the board. */
   failure: BoardProjectionError,
+  ...completion,
 }) {}
 
 /** A schedule Loop that couldn't evaluate or submit its work. */
@@ -201,6 +232,7 @@ export class ScheduleFailureNeed extends Schema.TaggedClass<
   id: Schema.String,
   /** The schedule failure retained after sibling loops continued. */
   failure: ScheduleFailure,
+  ...completion,
 }) {}
 
 /**
@@ -217,6 +249,7 @@ export class ConfigFileNeed extends Schema.TaggedClass<
   kind: Schema.Literals(["loop", "agent"]),
   /** The file path, parse stage, and validation diagnostic. */
   error: ConfigFileError,
+  ...completion,
 }) {}
 
 /**
@@ -243,6 +276,7 @@ export class UnconfiguredWorkerNeed extends Schema.TaggedClass<
     attempts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
     /** The number of `attempts` with no recorded outcome yet. */
     running: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    ...completion,
   }).check(
     Schema.makeFilter(({ attempts, running }) => running <= attempts, {
       message: "Expected no more open attempts than attempts",
@@ -270,6 +304,7 @@ export class UnconfirmedStopNeed extends Schema.TaggedClass<
   attemptNumber: AttemptNumber,
   /** The configured worker name. */
   worker: WorkerName,
+  ...completion,
 }) {}
 
 /** A worker with running attempts that has stopped answering liveness checks. */
@@ -295,6 +330,7 @@ export class UnresponsiveWorkerNeed extends Schema.TaggedClass<
       loop: LoopName,
     }),
   ).check(Schema.isMinLength(1)),
+  ...completion,
 }) {}
 
 /** An Item that stopped opening Runs until the operator resets its cycle budget. */
@@ -313,6 +349,7 @@ export class CycleBudgetNeed extends Schema.TaggedClass<
   itemLabel: Schema.String,
   /** The GitHub item URL, or null when the item key cannot be decoded. */
   itemUrl: Schema.NullOr(Schema.String),
+  ...completion,
 }) {}
 
 /** The outcome of a cycle-budget reset. */
@@ -335,6 +372,7 @@ export class WorkerPreflightNeed extends Schema.TaggedClass<
   worker: WorkerName,
   /** The diagnostic text to show to the operator. */
   message: Schema.String,
+  ...completion,
 }) {}
 
 /** A cloud quota refusal that requires a worker configuration or provider account change. */
@@ -348,6 +386,7 @@ export class WorkerQuotaNeed extends Schema.TaggedClass<
   worker: WorkerName,
   /** The provider's quota refusal. */
   message: Schema.String,
+  ...completion,
 }) {}
 
 /**
@@ -364,6 +403,7 @@ export class WorkerGatewayNeed extends Schema.TaggedClass<
   worker: WorkerName,
   /** What the gateway lacks, from the worker's last preflight. */
   message: Schema.String,
+  ...completion,
 }) {}
 
 /** A worker that `usine.yaml` pauses, so it takes no new attempts while its running ones finish. */
@@ -375,6 +415,7 @@ export class WorkerPausedNeed extends Schema.TaggedClass<
   id: Schema.String,
   /** The paused worker. */
   worker: WorkerName,
+  ...completion,
 }) {}
 
 export const POOL_LIMIT_WARNING_PERCENT = 80;
@@ -400,6 +441,7 @@ export class PoolLimitNeed extends Schema.TaggedClass<
   usedPercent: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(POOL_LIMIT_WARNING_PERCENT)),
   /** The UTC time when the provider usage window resets. */
   resetsAt: Schema.DateTimeUtcFromString,
+  ...completion,
 }) {}
 
 export class WebhookSilenceNeed extends Schema.TaggedClass<
@@ -409,6 +451,7 @@ export class WebhookSilenceNeed extends Schema.TaggedClass<
   id: Schema.String,
   startedAt: Schema.String,
   publicUrl: Schema.String,
+  ...completion,
 }) {}
 
 /**
@@ -433,6 +476,7 @@ export class CheckRunsWithheldNeed extends Schema.TaggedClass<
   reason: Schema.Literals(["withheld", "personal-identity"]),
   /** The account that usine acts as on GitHub: the App's bot account, or the operator's. */
   login: WriterLogin,
+  ...completion,
 }) {}
 
 /** An upgrade has deferred runs for at least ten minutes. */
@@ -443,6 +487,7 @@ export class UpgradeDrainNeed extends Schema.TaggedClass<
   id: Schema.String,
   wait: UpgradeWait,
   deferredRuns: Schema.Int.check(Schema.isGreaterThan(0)),
+  ...completion,
 }) {}
 
 /**
@@ -465,6 +510,7 @@ export class ProviderCapacityNeed extends Schema.TaggedClass<
   nextTryAt: Schema.String,
   /** The Runs that wait for the group, including the one testing it. */
   waitingRuns: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  ...completion,
 }) {}
 
 /** One reason the overview asks for operator attention. */

@@ -44,7 +44,9 @@ const GitHubAccessAnswer = Schema.Struct({
   problems: Schema.Array(Schema.Unknown),
 });
 
-const decodeProblem = Schema.decodeUnknownOption(AccessProblem);
+// Each entry of the answer is `{ problem, notice }`; the CLI writes the problem's text itself.
+const decodeEntry = Schema.decodeUnknownOption(Schema.Struct({ problem: AccessProblem }));
+const decodeProblem = (entry: unknown) => Option.map(decodeEntry(entry), ({ problem }) => problem);
 
 /** The latest GitHub access check of a running instance. */
 export interface ListedGitHubAccess {

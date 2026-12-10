@@ -1427,10 +1427,11 @@ export { jsonBytes, PAGE_BYTES, type Page, pageOf, textPrefix } from "./page.ts"
 export type { TaskReadError } from "./errors.ts";
 export { OperatorConfiguration } from "./configuration/configuration.ts";
 export { configurationRevisionView, configurationSummary } from "./configuration/projection.ts";
-export { accessProblemView, gitHubAccountView } from "./github-access/projection.ts";
+export { accessProblemEntry, gitHubAccountView } from "./github-access/projection.ts";
 export { TranscriptAttemptNotFoundError } from "./errors.ts";
 
-export { attentionKey, attentionAudiences, projectAttention } from "./attention.ts";
+export { attentionAudiences, needProjects } from "./attention.ts";
+export { completeNeed, NeedFact } from "./needs/fact.ts";
 
 export {
   ConfigurationEditor,

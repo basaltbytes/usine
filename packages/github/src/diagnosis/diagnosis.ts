@@ -25,7 +25,6 @@ export {
   classifyAccess,
 } from "./classify.ts";
 export {
-  FIX_GITHUB_ACCESS_GUIDE,
   type AccessProblemCopy,
   accessProblemCopy,
   accessProblemText,

@@ -3,7 +3,7 @@ import type { AttentionAcknowledgements } from "@usine/engine/attention";
 import type { GitHubIdentity } from "@usine/github/identity";
 import { Effect, Option } from "effect";
 import { partitionNeeds } from "./attention.ts";
-import { CheckRunsWithheldNeed } from "@usine/api/needs";
+import { CheckRunsWithheldFact } from "./needs/fact.ts";
 import { ReadyOverview } from "@usine/api/overview";
 
 /**
@@ -52,10 +52,10 @@ export const checkRunAttentionFor = (
       loops: checked.map(({ loop }) => loop),
     });
     const needs = checked.map(({ loop, check }) =>
-      CheckRunsWithheldNeed.make({ id: `check-runs-withheld:${loop}`, loop, check, reason, login }),
+      CheckRunsWithheldFact.make({ id: `check-runs-withheld:${loop}`, loop, check, reason, login }),
     );
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements);
+    const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements, overview.projects);
     return ReadyOverview.make({
       ...overview,
       needsYou: [...overview.needsYou, ...needsYou],

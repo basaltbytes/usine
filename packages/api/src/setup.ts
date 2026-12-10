@@ -5,7 +5,8 @@ import { WorkerKind, WorkerName, WriterLogin } from "@usine/core/worker";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
 import { AuthenticationHttpPolicy, authenticationErrors } from "./auth.ts";
-import { AccessProblem, GitHubAccount, TokenSource, WorkflowAccess } from "./github/records.ts";
+import { AccessProblemEntry } from "./github/access.ts";
+import { GitHubAccount, TokenSource, WorkflowAccess } from "./github/records.ts";
 
 /** The registry before the App exists: its repositories, and the account that owns each. */
 const RegistryOwners = {
@@ -15,7 +16,7 @@ const RegistryOwners = {
 };
 
 /** The access problems of registry repositories that don't stop setup. */
-const Warnings = { problems: Schema.Array(AccessProblem) };
+const Warnings = { problems: Schema.Array(AccessProblemEntry) };
 
 /** usine can act on GitHub as the account of the operator's token. */
 const PersonalReady = Schema.TaggedStruct("PersonalReady", {
@@ -66,7 +67,9 @@ export const SetupState = Schema.Union([
    * The App can't work on any registry repository: a problem affects every repository, or no
    * registry repository is covered.
    */
-  Schema.TaggedStruct("NeedsInstallation", { problems: Schema.NonEmptyArray(AccessProblem) }),
+  Schema.TaggedStruct("NeedsInstallation", {
+    problems: Schema.NonEmptyArray(AccessProblemEntry),
+  }),
   Schema.TaggedStruct("Repositories", {
     signIn: Schema.Boolean,
     github: Schema.Boolean,

@@ -20,5 +20,5 @@ export {
   TokenSource,
   WorkflowAccess,
 } from "./records.ts";
-export { GitHubAccessView } from "./access.ts";
+export { AccessProblemEntry, GitHubAccessView } from "./access.ts";
 export { GitHubIdentityView } from "./identity.ts";

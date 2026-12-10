@@ -7,13 +7,13 @@ import { TranscriptWorkerQuery } from "@usine/engine/transcript";
 import { DateTime, Effect, Option } from "effect";
 import { partitionNeeds, projectAttention } from "./attention.ts";
 import {
-  type NeedView,
-  UnresponsiveWorkerNeed,
-  WorkerGatewayNeed,
-  WorkerPausedNeed,
-  WorkerPreflightNeed,
-  WorkerQuotaNeed,
-} from "@usine/api/needs";
+  type NeedFact,
+  UnresponsiveWorkerFact,
+  WorkerGatewayFact,
+  WorkerPausedFact,
+  WorkerPreflightFact,
+  WorkerQuotaFact,
+} from "./needs/fact.ts";
 import { ReadyOverview } from "@usine/api/overview";
 import type { WorkerStatus } from "../worker-status.ts";
 import type { AttemptSummaryView } from "@usine/api/run";
@@ -59,13 +59,13 @@ export const workerAttentionFor = (
       }),
       { concurrency: 4 },
     );
-    const unresponsive = new Map<WorkerName, UnresponsiveWorkerNeed>();
+    const unresponsive = new Map<WorkerName, UnresponsiveWorkerFact>();
     for (const { run, attempt, notice } of silent.flat()) {
       const previous = unresponsive.get(notice.worker);
       const lastAnsweredAt = DateTime.formatIso(notice.lastAnsweredAt);
       unresponsive.set(
         notice.worker,
-        UnresponsiveWorkerNeed.make({
+        UnresponsiveWorkerFact.make({
           id: `unresponsive-worker:${notice.worker}`,
           worker: notice.worker,
           lastAnsweredAt:
@@ -89,26 +89,26 @@ export const workerAttentionFor = (
       workers: [...unresponsive.keys()],
       affectedAttempts: silent.flat().length,
     });
-    const needs: Array<NeedView> = [
+    const needs: Array<NeedFact> = [
       ...unresponsive.values(),
       ...workers
         .filter(({ paused }) => paused)
-        .map(({ name }) => WorkerPausedNeed.make({ id: `worker-paused:${name}`, worker: name })),
+        .map(({ name }) => WorkerPausedFact.make({ id: `worker-paused:${name}`, worker: name })),
     ];
     for (const { worker, message } of yield* status.unavailable) {
       if (!declared.includes(worker)) continue;
-      needs.push(WorkerPreflightNeed.make({ id: `worker-preflight:${worker}`, worker, message }));
+      needs.push(WorkerPreflightFact.make({ id: `worker-preflight:${worker}`, worker, message }));
     }
     for (const { worker, quota } of yield* status.provisioning) {
       if (declared.includes(worker) && Option.isSome(quota))
         needs.push(
-          WorkerQuotaNeed.make({ id: `worker-quota:${worker}`, worker, message: quota.value }),
+          WorkerQuotaFact.make({ id: `worker-quota:${worker}`, worker, message: quota.value }),
         );
     }
     for (const { worker, gatewayUpgrade } of yield* status.preflights) {
       if (declared.includes(worker) && Option.isSome(gatewayUpgrade))
         needs.push(
-          WorkerGatewayNeed.make({
+          WorkerGatewayFact.make({
             id: `worker-gateway:${worker}`,
             worker,
             message: gatewayUpgrade.value,
@@ -117,7 +117,7 @@ export const workerAttentionFor = (
     }
     if (needs.length === 0) return overview;
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements);
+    const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements, overview.projects);
     const visible = [...overview.needsYou, ...needsYou];
     yield* Effect.logDebug("Refreshed worker attention", {
       workers: [...unresponsive.keys()],

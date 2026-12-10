@@ -18,7 +18,7 @@ import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
-import { attentionKey, partitionNeeds, projectAttention, poolAttentionFor } from "../attention.ts";
+import { partitionNeeds, projectAttention, poolAttentionFor } from "../attention.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { BillingPools, type PoolDescriptor } from "@usine/core/agent/pool";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -63,22 +63,21 @@ import { type RepositoryPollFailure } from "@usine/api/needs";
 import type { TokenUnavailability } from "../../polling/cycle.ts";
 import { ScheduleTriggers } from "../../schedule-triggers.ts";
 import type { ScheduleFailure } from "@usine/api/needs";
+import { OutcomePickView, LabelChangeFailureView } from "@usine/api/needs";
 import {
-  ApprovalNeed,
-  ConfigFileNeed,
-  CycleBudgetNeed,
-  BoardProjectionNeed,
-  GitHubTokenNeed,
-  PollFailureNeed,
-  PreflightFindingNeed,
-  OutcomePickView,
-  RunFailureNeed,
-  LabelChangeFailureView,
-  ScheduleFailureNeed,
-  UnconfiguredWorkerNeed,
-  UnconfirmedStopNeed,
-  type NeedView,
-} from "@usine/api/needs";
+  ApprovalFact,
+  BoardProjectionFact,
+  ConfigFileFact,
+  CycleBudgetFact,
+  GitHubTokenFact,
+  type NeedFact,
+  PollFailureFact,
+  PreflightFindingFact,
+  RunFailureFact,
+  ScheduleFailureFact,
+  UnconfiguredWorkerFact,
+  UnconfirmedStopFact,
+} from "../needs/fact.ts";
 import {
   BoardTaskView,
   BoardView,
@@ -408,19 +407,19 @@ const makeOverviewReader = Effect.gen(function* () {
         paused: paused.has(loop.name),
       }),
     );
-    const needsYou: Array<NeedView> = [
+    const needsYou: Array<NeedFact> = [
       ...accessNeeds(access.report),
       ...accessCheckNeeds(access.failure),
       ...Option.toArray(
         Option.map(tokenUnavailable, ({ message, since }) =>
-          GitHubTokenNeed.make({ id: "github-token", message, since: DateTime.formatIso(since) }),
+          GitHubTokenFact.make({ id: "github-token", message, since: DateTime.formatIso(since) }),
         ),
       ),
     ];
     for (const ask of cycleAsks) {
       const item = Schema.decodeOption(GitHubItemKey)(ask.itemKey);
       needsYou.push(
-        CycleBudgetNeed.make({
+        CycleBudgetFact.make({
           id: `cycle-budget:${ask.id}`,
           ask,
           itemLabel: Option.match(item, {
@@ -470,7 +469,7 @@ const makeOverviewReader = Effect.gen(function* () {
     for (const run of managedRuns) {
       if (run.state === "Waiting") {
         needsYou.push(
-          ApprovalNeed.make({
+          ApprovalFact.make({
             id: `approval:${run.id}`,
             repository: run.repository,
             runId: run.id,
@@ -513,7 +512,7 @@ const makeOverviewReader = Effect.gen(function* () {
         const withLabels =
           labelChangeFailure === undefined ? withCi : { ...withCi, labelChangeFailure };
         needsYou.push(
-          RunFailureNeed.make(
+          RunFailureFact.make(
             run.pickableOutcomes === undefined
               ? withLabels
               : {
@@ -530,7 +529,7 @@ const makeOverviewReader = Effect.gen(function* () {
     for (const project of projects) {
       for (const failure of project.board.failures) {
         needsYou.push(
-          BoardProjectionNeed.make({
+          BoardProjectionFact.make({
             id: `board-projection:${failure.repository}:${failure.itemKey}`,
             failure,
           }),
@@ -541,7 +540,7 @@ const makeOverviewReader = Effect.gen(function* () {
     // those that a GitHub access or GitHub token entry in that view explains.
     for (const failure of pollFailures) {
       needsYou.push(
-        PollFailureNeed.make({
+        PollFailureFact.make({
           id: `poll-failure:${jsonKey([failure.repository, failure.errorTag, failure.message])}`,
           failure,
         }),
@@ -549,7 +548,7 @@ const makeOverviewReader = Effect.gen(function* () {
     }
     for (const finding of preflightFindings) {
       needsYou.push(
-        PreflightFindingNeed.make({
+        PreflightFindingFact.make({
           id: `preflight:${finding.repository}:${finding.label}`,
           finding,
         }),
@@ -564,7 +563,7 @@ const makeOverviewReader = Effect.gen(function* () {
     }
     scheduleFailures.forEach((failure) => {
       needsYou.push(
-        ScheduleFailureNeed.make({
+        ScheduleFailureFact.make({
           id: `schedule-failure:${jsonKey([
             failure.loop,
             failure._tag,
@@ -575,16 +574,16 @@ const makeOverviewReader = Effect.gen(function* () {
       );
     });
     for (const { file, error } of instance.invalidAgents) {
-      needsYou.push(ConfigFileNeed.make({ id: `config-file:${file}`, kind: "agent", error }));
+      needsYou.push(ConfigFileFact.make({ id: `config-file:${file}`, kind: "agent", error }));
     }
     for (const { file, error } of instance.quarantinedLoops) {
-      needsYou.push(ConfigFileNeed.make({ id: `config-file:${file}`, kind: "loop", error }));
+      needsYou.push(ConfigFileFact.make({ id: `config-file:${file}`, kind: "loop", error }));
     }
     const configuredWorkers = new Set(instance.config.workers.map(({ name }) => name));
     for (const { worker, attempts, running } of workerAttempts) {
       if (configuredWorkers.has(worker)) continue;
       needsYou.push(
-        UnconfiguredWorkerNeed.make({
+        UnconfiguredWorkerFact.make({
           id: `unconfigured-worker:${worker}`,
           worker,
           attempts,
@@ -610,7 +609,7 @@ const makeOverviewReader = Effect.gen(function* () {
         continue;
       }
       needsYou.push(
-        UnconfirmedStopNeed.make({
+        UnconfirmedStopFact.make({
           id: `unconfirmed-stop:${attemptId}`,
           repository: run.repository,
           runId,
@@ -621,7 +620,7 @@ const makeOverviewReader = Effect.gen(function* () {
       );
     }
     const saved = yield* acknowledgements.list;
-    const { needsYou: visible, dismissedNeeds } = partitionNeeds(needsYou, saved);
+    const { needsYou: visible, dismissedNeeds } = partitionNeeds(needsYou, saved, projects);
     const overview = ReadyOverview.make({
       projects: projectAttention(projects, visible),
       loops,
@@ -801,7 +800,9 @@ const makeOverviewReader = Effect.gen(function* () {
           Effect.flatMap((view) => checkRunAttention(view, instance.loops)),
           Effect.tap(({ needsYou, dismissedNeeds }) =>
             reports.pollReported && reports.scheduleReported && reports.accessReported
-              ? acknowledgements.prune([...needsYou, ...dismissedNeeds].map(attentionKey))
+              ? acknowledgements.prune(
+                  [...needsYou, ...dismissedNeeds].map(({ attention }) => attention),
+                )
               : Effect.logDebug(
                   "Deferred attention pruning until trigger sources and the GitHub access check report",
                   reports,
