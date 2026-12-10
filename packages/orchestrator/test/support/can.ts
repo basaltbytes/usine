@@ -1,6 +1,7 @@
 import { type Can, allowed, refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import type { RunCan } from "@usine/api/run";
+import type { NeedView } from "@usine/api/needs";
 
 const notAllowed = refused(
   Message.make({
@@ -27,3 +28,10 @@ export const runCan = (allows: ReadonlyArray<keyof RunCan>): RunCan => {
     intervene: entry("intervene"),
   };
 };
+
+/** Returns a need's fields without `can`, which its dismissal changes. */
+export const withoutCan = ({ can: _can, ...need }: NeedView) => need;
+
+/** Returns needs without `can`, ordered by ID, to compare them as sets. */
+export const byId = (needs: ReadonlyArray<NeedView>) =>
+  needs.map(withoutCan).sort((a, b) => a.id.localeCompare(b.id));

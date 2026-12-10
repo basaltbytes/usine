@@ -79,6 +79,23 @@ const refusedRoutes: ReadonlySet<string> = new Set([
   AuthApi.endpoints.session.path,
   AuthApi.endpoints.signOut.path,
 ]);
+/**
+ * Checks a change stream's credential again: one that may no longer read changes loses its
+ * stream, and another change of its grants or ceiling resets the stream, so the client reads its
+ * new can entries.
+ */
+const streamAccess = (
+  opened: Access,
+  current: Access,
+): Effect.Effect<void, AuthError | PermissionsChanged> => {
+  if (!ceilingAdmits(current.operations, "operator.changes"))
+    return Effect.fail(authFailure("Permissions changed. Reconnect to continue.", 403));
+  const unchanged =
+    jsonKey(current.permissions) === jsonKey(opened.permissions) &&
+    current.operations.pipe(Option.getOrNull, jsonKey) ===
+      opened.operations.pipe(Option.getOrNull, jsonKey);
+  return unchanged ? Effect.void : Effect.fail(PermissionsChanged.make({}));
+};
 const accessEffect = Effect.flatMap(RequestAccess, (access) =>
   Effect.fromOption(access, () => authFailure("Sign in to continue.")),
 );
@@ -497,15 +514,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
           ChangeAccess,
           auth
             .authenticate(secretOf(request))
-            .pipe(
-              Effect.flatMap((current) =>
-                jsonKey(current.permissions) === jsonKey(access.permissions) &&
-                current.operations.pipe(Option.getOrNull, jsonKey) ===
-                  access.operations.pipe(Option.getOrNull, jsonKey)
-                  ? Effect.void
-                  : Effect.fail(PermissionsChanged.make({})),
-              ),
-            ),
+            .pipe(Effect.flatMap((current) => streamAccess(access, current))),
         ),
         Effect.provideService(RequestAccess, Option.some(access)),
         Effect.provideService(RequestMember, access.member),

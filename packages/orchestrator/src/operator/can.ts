@@ -150,9 +150,7 @@ const stateData = (state: RunState.RunState) => ({ state: state._tag });
  */
 export const runStateCan = ({ state, unresolved, waitingForCapacity }: RunFacts): RunCan => {
   const actions = RunState.operatorActions(state);
-  const notFailed = refused(
-    message("run.not_failed", stateData(state), `This run hasn't failed; it is ${state._tag}.`),
-  );
+  const notFailed = refused(message("run.not_failed", {}, "This run hasn't failed."));
   const resolved = refused(
     message("run.failure_resolved", {}, "The latest failure of this run is already resolved."),
   );
@@ -162,8 +160,8 @@ export const runStateCan = ({ state, unresolved, waitingForCapacity }: RunFacts)
       : refused(
           message(
             "run.not_retryable",
-            stateData(state),
-            `Only a failed run, or one waiting for provider capacity, can be retried; this one is ${state._tag}.`,
+            {},
+            "Only a failed run, or one waiting for provider capacity, can be retried.",
           ),
         );
   /** The entry of an action on the latest failure, which `applies` narrows further. */
@@ -173,11 +171,7 @@ export const runStateCan = ({ state, unresolved, waitingForCapacity }: RunFacts)
     approve: actions.approve
       ? allowed
       : refused(
-          message(
-            "run.not_waiting",
-            stateData(state),
-            `This run isn't waiting for approval; it is ${state._tag}.`,
-          ),
+          message("run.not_waiting", stateData(state), "This run isn't waiting for approval."),
         ),
     retry,
     retryWithCurrentAgent: retry,
@@ -203,30 +197,14 @@ export const runStateCan = ({ state, unresolved, waitingForCapacity }: RunFacts)
         ),
       ),
     ),
-    cancel: actions.cancel
-      ? allowed
-      : refused(
-          message("run.closed", stateData(state), `This run is closed; it is ${state._tag}.`),
-        ),
+    cancel: actions.cancel ? allowed : refused(message("run.closed", {}, "This run is closed.")),
     runAgain: actions.runAgain
       ? allowed
-      : refused(
-          message(
-            "run.not_finished",
-            stateData(state),
-            `Only a succeeded or canceled run can run again; this one is ${state._tag}.`,
-          ),
-        ),
+      : refused(message("run.not_finished", {}, "Only a succeeded or canceled run can run again.")),
     intervene:
       state._tag === "Running"
         ? allowed
-        : refused(
-            message(
-              "run.not_running",
-              stateData(state),
-              `This run has no running attempt; it is ${state._tag}.`,
-            ),
-          ),
+        : refused(message("run.not_running", {}, "This run has no running attempt.")),
   };
 };
 

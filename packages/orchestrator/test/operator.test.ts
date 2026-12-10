@@ -1,3 +1,4 @@
+import { byId, withoutCan } from "./support/can.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
@@ -1460,7 +1461,11 @@ describe("Operator", () => {
 
           const dismissed = yield* operator.overview;
           assert.deepStrictEqual(dismissed.needsYou, []);
-          assert.deepStrictEqual(dismissed.dismissedNeeds, before.needsYou);
+          // A dismissed need is the same need; only its dismissal entries change.
+          assert.deepStrictEqual(
+            dismissed.dismissedNeeds.map(withoutCan),
+            before.needsYou.map(withoutCan),
+          );
           assert(
             dismissed.projects.every(
               ({ status, board }) =>
@@ -1482,7 +1487,7 @@ describe("Operator", () => {
           yield* operator.undoDismissNeed(attentionKey(approval));
 
           const restored = yield* operator.overview;
-          assert.deepStrictEqual(restored.needsYou, [approval]);
+          assert.deepStrictEqual(restored.needsYou.map(withoutCan), [withoutCan(approval)]);
           assert.strictEqual(restored.projects[0]?.status, "needs-you");
           assert(
             restored.projects[0]?.board.lanes.some(({ items }) =>
@@ -1702,7 +1707,7 @@ describe("Operator", () => {
                 ? Option.isSome(scheduleReport)
                 : Option.isSome(pollReport),
             );
-            assert.deepStrictEqual(new Set(starting.dismissedNeeds), new Set(expected));
+            assert.deepStrictEqual(byId(starting.dismissedNeeds), byId(expected));
             assert(!starting.needsYou.some((need) => dismissed.some(({ id }) => id === need.id)));
           }
         }
@@ -1723,7 +1728,7 @@ describe("Operator", () => {
           );
 
           const refreshed = yield* operator.overview;
-          assert.deepStrictEqual(new Set(refreshed.dismissedNeeds), new Set(dismissed));
+          assert.deepStrictEqual(byId(refreshed.dismissedNeeds), byId(dismissed));
           assert(!refreshed.needsYou.some((need) => dismissed.some(({ id }) => id === need.id)));
         }
         yield* Ref.set(
@@ -4261,7 +4266,7 @@ describe("what a member can do with a run", () => {
       reason: Message.make({
         code: MessageCode.make("run.not_waiting"),
         data: { state: "Running" },
-        message: "This run isn't waiting for approval; it is Running.",
+        message: "This run isn't waiting for approval.",
       }),
     });
     assert.deepStrictEqual(running.cancel, { allowed: true });
