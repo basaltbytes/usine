@@ -401,9 +401,11 @@ const personalNeed = (viewer: Viewer, need: NeedView): NeedView => {
   const subject =
     need._tag === "CycleBudgetNeed"
       ? runScope(viewer, need.ask.repository)
-      : "repository" in need
-        ? runScope(viewer, need.repository)
-        : InstanceScope.make();
+      : need._tag === "UnconfiguredWorkerNeed"
+        ? InstanceScope.make()
+        : "repository" in need
+          ? runScope(viewer, need.repository)
+          : InstanceScope.make();
   const entries: ReadonlyArray<readonly [string, Can]> = Object.entries(need.can);
   const can = Object.fromEntries(
     entries.map(([operation, entry]) => [

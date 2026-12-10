@@ -202,7 +202,25 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): NeedVi
     PreflightFindingNeed: (need) => PreflightFindingNeed.make({ ...need, ...completion }),
     ScheduleFailureNeed: (need) => ScheduleFailureNeed.make({ ...need, ...completion }),
     ConfigFileNeed: (need) => ConfigFileNeed.make({ ...need, ...completion }),
-    UnconfiguredWorkerNeed: (need) => UnconfiguredWorkerNeed.make({ ...need, ...completion }),
+    // Leftovers can be discarded once no attempt runs on the worker.
+    UnconfiguredWorkerNeed: (need) =>
+      UnconfiguredWorkerNeed.make({
+        ...need,
+        ...completion,
+        can: {
+          ...completion.can,
+          discardLeftovers:
+            need.running === 0
+              ? allowed
+              : refused(
+                  Message.make({
+                    code: MessageCode.make("worker.attempts_running"),
+                    data: { worker: need.worker, running: need.running },
+                    message: `Attempts still run on worker ${need.worker}. Discard its leftovers after they end.`,
+                  }),
+                ),
+        },
+      }),
     UnconfirmedStopNeed: (need) => UnconfirmedStopNeed.make({ ...need, ...completion }),
     UnresponsiveWorkerNeed: (need) => UnresponsiveWorkerNeed.make({ ...need, ...completion }),
     WorkerPreflightNeed: (need) => WorkerPreflightNeed.make({ ...need, ...completion }),

@@ -25,6 +25,7 @@ const everyNeedAction = {
   applyCiLabels: allowed,
   pickOutcome: allowed,
   resetCycleBudget: allowed,
+  discardLeftovers: allowed,
 };
 
 /**

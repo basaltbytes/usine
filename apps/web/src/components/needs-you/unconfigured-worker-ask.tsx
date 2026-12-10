@@ -50,7 +50,7 @@ export const UnconfiguredWorkerAsk = ({ need, dismiss }: UnconfiguredWorkerAskPr
           </>
         }
         actions={
-          need.running === 0 ? (
+          need.can.discardLeftovers.allowed ? (
             <CommandButton
               command={`${confirming ? "Confirm discard" : "Discard leftovers"} · ${need.worker}`}
               variant={confirming ? "destructive" : "outline"}

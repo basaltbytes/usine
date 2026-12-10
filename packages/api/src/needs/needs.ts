@@ -293,6 +293,8 @@ export class UnconfiguredWorkerNeed extends Schema.TaggedClass<
     /** The number of `attempts` with no recorded outcome yet. */
     running: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     ...completion,
+    /** The need's dismissal, and whether this member may discard the worker's leftovers now. */
+    can: Schema.Struct({ ...dismissal, discardLeftovers: Can }),
   }).check(
     Schema.makeFilter(({ attempts, running }) => running <= attempts, {
       message: "Expected no more open attempts than attempts",
