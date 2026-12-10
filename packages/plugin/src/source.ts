@@ -27,10 +27,14 @@ import type { DeliveryRefused, WebhookDelivery } from "./webhook.ts";
 
 export type { RevokeScope } from "@usine/core/run/submission";
 
-/** What a source re-reads now: a whole repository, or one item of it. */
+/** What a source re-reads now: a whole repository, or one item of it and the stream it is on. */
 export type RefreshHint = Data.TaggedEnum<{
   Repository: { readonly repository: RepositoryName };
-  Item: { readonly repository: RepositoryName; readonly item: ItemKey };
+  Item: {
+    readonly repository: RepositoryName;
+    readonly stream: StreamName;
+    readonly item: ItemKey;
+  };
 }>;
 
 export const RefreshHint = Data.taggedEnum<RefreshHint>();
