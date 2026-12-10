@@ -244,6 +244,40 @@
       }
     },
     {
+      "files": ["tooling/oxlint/test/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:fs",
+                "message": "Lint a probe with lintAs from ./lint.mjs, which writes it outside the repository."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "Lint a probe with lintAs from ./lint.mjs, which writes it outside the repository."
+              },
+              {
+                "name": "fs",
+                "message": "Lint a probe with lintAs from ./lint.mjs, which writes it outside the repository."
+              },
+              {
+                "name": "fs/promises",
+                "message": "Lint a probe with lintAs from ./lint.mjs, which writes it outside the repository."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["tooling/oxlint/test/lint.mjs"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
       "files": ["apps/web/src/components/ai-elements/**"],
       "rules": {
         "usine/no-chained-type-assertions": "off",

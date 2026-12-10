@@ -1,11 +1,20 @@
 import { FactoryEventKind } from "@usine/core/factory-event";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
-import { HostServiceName, PluginName, streamViewFields } from "@usine/core/plugin";
+import { Permission } from "@usine/core/access";
+import {
+  HostServiceName,
+  OperationName,
+  OperationScope,
+  PluginName,
+  streamViewFields,
+} from "@usine/core/plugin";
 import { type Brand, Effect, JsonSchema, Result, Schema, Struct } from "effect";
 import { HostPattern } from "./host.ts";
 import type { MessageDeclaration } from "./message.ts";
+import type { OperationDescriptor } from "./operation.ts";
 import { type Plugin, SecretDeclaration } from "./plugin.ts";
 import type { StreamDescriptor } from "./stream.ts";
+import { WebhookDeclaration } from "./webhook.ts";
 
 /** A JSON Schema document (draft 2020-12), with its definitions under `$defs`. */
 export const JsonSchemaJson = Schema.Record(Schema.String, Schema.Json);
@@ -26,7 +35,17 @@ export const MessageDeclarationJson = Schema.Struct({
   title: Schema.OptionFromNullOr(MessageTemplate),
 });
 
-/** A plugin's manifest as JSON: everything except its layer. */
+/** An operation descriptor as JSON: the schema of its parameters is a JSON Schema document. */
+export const OperationDescriptorJson = Schema.Struct({
+  name: OperationName,
+  label: MessageCode,
+  parameters: JsonSchemaJson,
+  permission: Permission,
+  scope: OperationScope,
+  confirm: Schema.Boolean,
+});
+
+/** A plugin's manifest as JSON: everything except its layer and its settings check. */
 export const PluginManifestJson = Schema.Struct({
   name: PluginName,
   settings: JsonSchemaJson,
@@ -36,6 +55,8 @@ export const PluginManifestJson = Schema.Struct({
   streams: Schema.Array(StreamDescriptorJson),
   factoryEvents: Schema.Array(FactoryEventKind),
   messages: Schema.Array(MessageDeclarationJson),
+  webhook: Schema.OptionFromNullOr(WebhookDeclaration),
+  operations: Schema.Array(OperationDescriptorJson),
 });
 
 export type PluginManifestJson = typeof PluginManifestJson.Encoded;
@@ -81,16 +102,23 @@ const messageJson = (plugin: string, index: number, message: MessageDeclaration)
     data,
   }));
 
+const operationJson = (plugin: string, index: number, operation: OperationDescriptor) =>
+  Result.map(
+    jsonSchemaOf(plugin, `operations[${index}].parameters`, operation.parameters),
+    (parameters) => ({ ...operation, parameters }),
+  );
+
 /**
- * Encodes a plugin's manifest, everything except its `layer`, as JSON: each schema as a JSON
- * Schema document and each environment as its JSON form. Fails when the manifest holds a value
- * that isn't data, such as a function, or a field the manifest doesn't define.
+ * Encodes a plugin's manifest, everything except its `layer` and its `checkSettings`, as JSON:
+ * each schema as a JSON Schema document and each environment as its JSON form. Fails when the
+ * manifest holds a value that isn't data, such as a function, or a field the manifest doesn't
+ * define.
  */
-export const manifestJson = Effect.fn("manifestJson")(function* <Settings, Uses>(
-  plugin: Plugin<Settings, Uses>,
+export const manifestJson = Effect.fn("manifestJson")(function* <Settings, Uses, Facts>(
+  plugin: Plugin<Settings, Uses, Facts>,
 ) {
   yield* Effect.annotateCurrentSpan({ plugin: plugin.name });
-  const manifest = Struct.omit(plugin, ["layer"]);
+  const manifest = Struct.omit(plugin, ["layer", "checkSettings"]);
   const settings = yield* Effect.fromResult(jsonSchemaOf(plugin.name, "settings", plugin.settings));
   const streams = yield* Effect.fromResult(
     Result.all(plugin.streams.map((stream, index) => streamJson(plugin.name, index, stream))),
@@ -98,8 +126,13 @@ export const manifestJson = Effect.fn("manifestJson")(function* <Settings, Uses>
   const messages = yield* Effect.fromResult(
     Result.all(plugin.messages.map((message, index) => messageJson(plugin.name, index, message))),
   );
+  const operations = yield* Effect.fromResult(
+    Result.all(
+      plugin.operations.map((operation, index) => operationJson(plugin.name, index, operation)),
+    ),
+  );
   return yield* Schema.encodeUnknownEffect(PluginManifestJson)(
-    { ...manifest, settings, streams, messages },
+    { ...manifest, settings, streams, messages, operations },
     { onExcessProperty: "error" },
   ).pipe(
     Effect.mapError((error) =>

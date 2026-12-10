@@ -23,6 +23,7 @@ import {
   Schema,
 } from "effect";
 import type { PluginError } from "./error.ts";
+import type { DeliveryRefused, WebhookDelivery } from "./webhook.ts";
 
 export type { RevokeScope } from "@usine/core/run/submission";
 
@@ -213,6 +214,13 @@ export interface TriggerSource {
   >;
   /** Re-reads the hinted repository or item now. */
   readonly refresh: (hint: RefreshHint) => Effect.Effect<void>;
+  /**
+   * Takes a verified delivery to the plugin's webhook, within two seconds: it decodes what it
+   * needs and queues a re-read. Required when the plugin declares a webhook.
+   */
+  readonly delivered: Option.Option<
+    (delivery: WebhookDelivery) => Effect.Effect<void, DeliveryRefused>
+  >;
 }
 
 /** The handler service of a plugin's source: a plugin provides at most one. */

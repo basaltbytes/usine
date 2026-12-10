@@ -1,9 +1,10 @@
 import type { CursorKey } from "@usine/core/cursor";
-import type { MessageEntry } from "@usine/core/message";
+import { type MessageEntry, renderTitledFromCatalog } from "@usine/core/message";
 import { SourceFailure } from "@usine/core/plugin";
 import { type Brand, Context, Effect, Option, type Redacted, Schema, Struct } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import { PluginError } from "./error.ts";
+import type { OperationDescriptor } from "./operation.ts";
 
 /**
  * A host that a plugin may reach: a lowercase host name, such as `sentry.io`, or `*.` and a host
@@ -138,8 +139,9 @@ export class PluginFailures extends Context.Service<
   {
     /**
      * Replaces the plugin's list of failures with `reports`. Fails, and stores nothing, when a
-     * report's code isn't in the plugin's catalog, its entry has no title, or its data doesn't
-     * decode with the entry's schema.
+     * report's code isn't in the plugin's catalog, its entry has no title, its data doesn't decode
+     * with the entry's schema, or one of its repairs names an operation that the plugin doesn't
+     * declare or parameters that the operation's schema doesn't decode.
      */
     readonly replace: (
       reports: ReadonlyArray<SourceFailureReport>,
@@ -156,30 +158,49 @@ export type Host<Settings> =
   | PluginFailures;
 
 /**
- * Checks a failure report against a plugin's catalog. Fails when its code isn't in `messages`,
- * when that entry has no title, or when the report's data doesn't decode with the entry's schema.
+ * Checks a failure report against a plugin's catalog, and returns the title and the sentence that
+ * its catalog entry renders. Fails when its code isn't in `messages`, that entry has no title, or
+ * the report's data doesn't decode with the entry's schema or doesn't render.
  */
 export const checkFailureReport = Effect.fn("checkFailureReport")(function* (
   messages: ReadonlyArray<MessageEntry>,
   report: SourceFailureReport,
 ) {
   yield* Effect.annotateCurrentSpan({ code: report.code, key: report.key });
-  const entry = messages.find(({ code }) => code === report.code);
-  if (entry === undefined) {
-    return yield* PluginError.make({
-      message: `The failure ${report.key} has the code ${report.code}, which isn't in the plugin's catalog`,
-    });
-  }
-  if (Option.isNone(entry.title)) {
-    return yield* PluginError.make({
-      message: `The failure ${report.key} has the code ${report.code}, whose catalog entry has no title`,
-    });
-  }
-  yield* Schema.decodeEffect(entry.data)(report.data).pipe(
+  return yield* renderTitledFromCatalog(messages, report.code, report.data).pipe(
     Effect.mapError((error) =>
       PluginError.make({
-        message: `The data of the failure ${report.key} doesn't decode for ${report.code}: ${error.message}`,
+        message: `The failure ${report.key} doesn't render from the plugin's catalog: ${error.message}`,
+        cause: error,
       }),
     ),
   );
+});
+
+/**
+ * Checks the repairs of a failure report against a plugin's operations. Fails when an `Operation`
+ * repair names an operation that `operations` doesn't declare, or parameters that its schema
+ * doesn't decode.
+ */
+export const checkRepairs = Effect.fn("checkRepairs")(function* (
+  operations: ReadonlyArray<OperationDescriptor>,
+  report: SourceFailureReport,
+) {
+  yield* Effect.annotateCurrentSpan({ key: report.key, repairs: report.repairs.length });
+  for (const repair of report.repairs) {
+    if (repair._tag !== "Operation") continue;
+    const descriptor = operations.find(({ name }) => name === repair.operation);
+    if (descriptor === undefined) {
+      return yield* PluginError.make({
+        message: `A repair of the failure ${report.key} names ${repair.operation}, which the plugin doesn't declare`,
+      });
+    }
+    yield* Schema.decodeEffect(descriptor.parameters)(repair.parameters).pipe(
+      Effect.mapError((error) =>
+        PluginError.make({
+          message: `The parameters of ${repair.operation} in a repair of the failure ${report.key} don't decode: ${error.message}`,
+        }),
+      ),
+    );
+  }
 });

@@ -285,7 +285,10 @@ export const needNotice = (need: NeedFact): Notice =>
         failure.data,
         failure.title,
         failure.message,
-        failure.repairs.map(({ label, url }) => OpenAction.make({ label, url })),
+        // A repair that names an operation gets its button with the operations route (#1633).
+        failure.repairs.flatMap((repair) =>
+          repair._tag === "Open" ? [OpenAction.make({ label: repair.label, url: repair.url })] : [],
+        ),
       ),
     ConfigFileNeed: ({ kind, error }) =>
       notice(

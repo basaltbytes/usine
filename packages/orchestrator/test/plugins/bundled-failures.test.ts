@@ -69,7 +69,9 @@ describe("The bundled plugins' failures", () => {
           title,
           severity,
           cause,
-          repairs: repairs.map(({ label, url }) => [label, url.href]),
+          repairs: repairs.map((repair) =>
+            repair._tag === "Open" ? [repair.label, repair.url.href] : [repair.operation],
+          ),
         })),
         [
           {

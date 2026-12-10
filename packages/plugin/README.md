@@ -1,6 +1,6 @@
 # @usine/plugin
 
-The plugin contract of [usine](https://github.com/basaltbytes/usine). A plugin has two parts. Its manifest is data: its name, the schema of its settings, its secrets, the hosts it may reach, the optional host services it uses, the streams of trigger events it declares, and the catalog of the messages it emits. The server reads the manifest, sends it to a client, or stores it without running plugin code. Its layer is behaviour: an Effect `Layer` that provides its handlers, built against the host services that the server lends it.
+The plugin contract of [usine](https://github.com/basaltbytes/usine). A plugin has two parts. Its manifest is data: its name, the schema of its settings, its secrets, the hosts it may reach, the optional host services it uses, the streams of trigger events it declares, the catalog of the messages it emits, its webhook entry point, and the operations that a signed-in person can ask it to do. The server reads the manifest, sends it to a client, or stores it without running plugin code. Its behaviour is its layer, an Effect `Layer` that provides its handlers, built against the host services that the server lends it, and its settings check.
 
 0.x APIs change without notice. The package depends on `@usine/core` and on no other `@usine` package. Supply the peer dependency `effect` at the pinned version.
 
@@ -10,17 +10,36 @@ The plugin contract of [usine](https://github.com/basaltbytes/usine). A plugin h
 | --- | --- |
 | `@usine/plugin` | `Plugin`, `definePlugin`, `PluginError`, `PluginHandlers`, `SecretDeclaration`; `PluginName`, `StreamName`, `HostServiceName`, and `SourceFailure`, re-exported from `@usine/core/plugin` |
 | `@usine/plugin/stream` | `StreamDescriptor`, a stream's declaration, with its `SettingField`s, `StreamCondition`, `StreamSubject`, and `LoopKey`s |
-| `@usine/plugin/source` | `TriggerSource` and its `Sources` handler service; what the core gives a source (`SourceContext`, `Subscriptions` with each `SubscribedLoop` and `SubscribedRepository`, `TriggerIntake`) and what it returns (`IntakeResult`, `LoopEvaluationFailure`); `Observation`, `PendingReset`, `ObservedItem`, `CurrentItem`, `ApprovalNotes`, `RefreshHint`, and `RevokeScope` |
-| `@usine/plugin/host` | The host services of `Host<Settings>`: `PluginSettings`, `PluginSecrets`, `PluginHttp`, `PluginCursors`, and `PluginFailures` with its `SourceFailureReport`; `HostPattern`, `allowsHost`, and `restrictEgress`; `SecretId`; `checkFailureReport` |
+| `@usine/plugin/source` | `TriggerSource`, with its `delivered` handler of webhook deliveries, and its `Sources` handler service; what the core gives a source (`SourceContext`, `Subscriptions` with each `SubscribedLoop` and `SubscribedRepository`, `TriggerIntake`) and what it returns (`IntakeResult`, `LoopEvaluationFailure`); `Observation`, `PendingReset`, `ObservedItem`, `CurrentItem`, `ApprovalNotes`, `RefreshHint`, and `RevokeScope` |
+| `@usine/plugin/host` | The host services of `Host<Settings>`: `PluginSettings`, `PluginSecrets`, `PluginHttp`, `PluginCursors`, and `PluginFailures` with its `SourceFailureReport`; `HostPattern`, `allowsHost`, and `restrictEgress`; `SecretId`; `checkFailureReport` and `checkRepairs` |
+| `@usine/plugin/webhook` | `WebhookDeclaration` with its `WebhookSignature`, `MAX_WEBHOOK_BODY`, `WebhookDelivery`, and `DeliveryRefused` |
+| `@usine/plugin/operation` | `OperationDescriptor`, the `Operations` handler service with each `OperationHandler`, `OperationCall` with its `OperationCaller`, `OperationOutcome`, and `OperationRefusal`; `OperationName` and `OperationScope`, re-exported from `@usine/core/plugin` |
+| `@usine/plugin/settings-check` | `SettingsCheck`, `SettingsProblem`, and `CandidateHost` |
 | `@usine/plugin/message` | `MessageDeclaration`, and the catalog format of `@usine/core/message` |
 | `@usine/plugin/manifest` | `manifestJson`, the manifest as JSON (`PluginManifestJson`), and `ManifestEncodingError` |
 | `@usine/plugin/testing` | `testLayer` and `testHost`, which build a plugin's layer against fake host services, `TestHost`, what they recorded, and `checkReportedCodes` |
 
 ## Declaring a plugin
 
-`definePlugin` checks a plugin where it is declared. Every field except `layer` is the manifest. A plugin's name prefixes every name it contributes: its streams are `<plugin>.<stream>`, such as `sentry.issue`, and its message codes `<plugin>.<name>`. A stream's descriptor holds no function: `settings` is a schema, `environment` is the CEL `Environment` of a loop's `if` and prompt, and the flags tell the core how a loop on the stream behaves.
+`definePlugin` checks a plugin where it is declared. Every field except `layer` and `checkSettings` is the manifest. A plugin's name prefixes every name it contributes: its streams are `<plugin>.<stream>`, such as `sentry.issue`, and its message codes `<plugin>.<name>`. A stream's descriptor holds no function: `settings` is a schema, `environment` is the CEL `Environment` of a loop's `if` and prompt, and the flags tell the core how a loop on the stream behaves.
 
-The layer provides `Sources`, whose `source` is the plugin's `TriggerSource`, or `Sources.none` for a plugin without one. A plugin provides at most one source. Its `run` reads the tool for the loops that `SourceContext.subscriptions` gives and hands each observation to `TriggerIntake.observe`; the core evaluates triggers and opens runs. A source of a `subject: "item"` stream also provides `current`, and one of a `labels: true` stream provides `labels`.
+The layer provides `Sources`, whose `source` is the plugin's `TriggerSource`, or `Sources.none` for a plugin without one, and `Operations`, or `Operations.none` for a plugin without operations. A plugin provides at most one source. Its `run` reads the tool for the loops that `SourceContext.subscriptions` gives and hands each observation to `TriggerIntake.observe`; the core evaluates triggers and opens runs. A source of a `subject: "item"` stream also provides `current`, and one of a `labels: true` stream provides `labels`.
+
+## Webhook entry point
+
+A plugin that receives deliveries from its tool declares `webhook`: the signature scheme, `hmac-sha256` over the raw body in a header with an optional prefix, or a `bearer` token, the declared secret that verifies it, and the largest body, at most 25 MiB. The server serves it at `POST /webhooks/<plugin name>`. It reads the body within that size and 10 seconds, verifies the signature over the raw bytes in constant time, and calls the source's `delivered` within 2 seconds. A delivery is a signal to read again: `delivered` decodes what it needs and queues a re-read, and the tool's API gives the item's state. `delivered` fails with `DeliveryRefused` for a delivery that doesn't hold what the tool sends.
+
+The server answers 204 for a delivery that `delivered` took; 400 for a body over the limits or a `DeliveryRefused`; 401 for a missing or invalid signature; 404 for an unknown plugin, one without a webhook, or one whose source has no `delivered`; and 503 when the secret isn't set, the plugin isn't running, or `delivered` didn't answer in time.
+
+## Operations
+
+An operation is something that the server does, at the request of a signed-in person, by running the plugin's code, such as "Check again now". Its `OperationDescriptor` is data: its name, `<plugin>.<operation>`, the catalog entry of its label, the schema of its parameters, the right it requires, its scope (`instance` or `repository`), and whether a client asks for a confirmation. The layer's `Operations` service maps each declared name to its `OperationHandler`.
+
+The server checks the caller's right before any plugin code runs, decodes the parameters, and runs the handler within 30 seconds. A handler returns an `OperationOutcome`, or fails with an `OperationRefusal`, each a code of the plugin's catalog and its data. A handler never checks rights. A failure's `repairs` can name an operation, with its parameters, beside the addresses it opens.
+
+## Settings check
+
+`checkSettings` checks the plugin's settings against the instance, such as a project that doesn't exist in the tool. It doesn't use the layer: it reads `CandidateHost<Settings>`, built from the configuration being checked, and the facts of the optional host services that the plugin lists in `uses`, whose tags the plugin names as `definePlugin`'s third type argument. It returns a `SettingsProblem` for each wrong setting, with the setting's path and a code of the plugin's catalog with a title. The server runs it for at most 10 seconds before it builds the layer: a problem keeps the plugin stopped, and a check without a result doesn't.
 
 ## Host services
 
@@ -30,7 +49,7 @@ The layer provides `Sources`, whose `source` is the plugin's `TriggerSource`, or
 - `PluginSecrets`: the value of each secret that the manifest declares, as `Redacted`, or `None` for an optional secret that isn't set.
 - `PluginHttp`: an `HttpClient` that refuses every host outside `egress`. `restrictEgress` builds it from another client.
 - `PluginCursors`: durable cursors, stored under `plugin:<name>:`.
-- `PluginFailures`: `replace(reports)` replaces the plugin's current failures. A `SourceFailureReport` is a `SourceFailure` without `title` and `message`, which the server builds from the catalog entry of its code. `checkFailureReport` refuses a report whose code isn't in the catalog, whose entry has no title, or whose data doesn't decode with the entry's schema.
+- `PluginFailures`: `replace(reports)` replaces the plugin's current failures. A `SourceFailureReport` is a `SourceFailure` without `title` and `message`, which the server builds from the catalog entry of its code. `checkFailureReport` refuses a report whose code isn't in the catalog, whose entry has no title, or whose data doesn't decode with the entry's schema, and `checkRepairs` one whose repair names an operation that the plugin doesn't declare or parameters that its schema doesn't decode.
 
 An optional host service, such as `github`, is one that the plugin names in `uses`. Its tag is declared in the service's own package, and the plugin names it as `definePlugin`'s second type argument; a layer that needs a service the plugin doesn't name doesn't type-check.
 
@@ -40,8 +59,8 @@ A plugin doesn't write sentences in its handlers. Its manifest holds one `Messag
 
 ## Manifest JSON
 
-`manifestJson(plugin)` encodes the manifest: each schema as a JSON Schema document (draft 2020-12, with its definitions under `$defs`), and each environment in its JSON form. It fails with `ManifestEncodingError` for a manifest that holds a function or a field that the manifest doesn't define, so no behaviour hides in it.
+`manifestJson(plugin)` encodes the manifest, everything except `layer` and `checkSettings`: each schema, an operation's parameters included, as a JSON Schema document (draft 2020-12, with its definitions under `$defs`), and each environment in its JSON form. It fails with `ManifestEncodingError` for a manifest that holds a function or a field that the manifest doesn't define, so no behaviour hides in it.
 
 ## Testing
 
-`testLayer(plugin, { settings, secrets, http })` builds the plugin's layer against fake host services: the given settings, in-memory secrets, an HTTP client that sends requests to egress hosts through `http` and refuses the others, an in-memory cursor store, and a recorder of failure reports. `TestHost` reads what the plugin recorded, and `checkReportedCodes(plugin)` fails for a reported code that the plugin's catalog doesn't hold with a title.
+`testLayer(plugin, { settings, secrets, http })` builds the plugin's layer against fake host services: the given settings, in-memory secrets, an HTTP client that sends requests to egress hosts through `http` and refuses the others, an in-memory cursor store, and a recorder of failure reports. `TestHost` reads what the plugin recorded, and `checkReportedCodes(plugin)` fails for a reported code that the plugin's catalog doesn't hold with a title, or a repair that names an operation the plugin doesn't declare.

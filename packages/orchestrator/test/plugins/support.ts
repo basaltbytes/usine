@@ -25,7 +25,9 @@ import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
 import { CursorStore } from "@usine/engine/cursor";
 import { ItemProjectionReader, ItemProjectionWriter } from "@usine/engine/item-projection";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { definePlugin, type Plugin } from "@usine/plugin";
+import { definePlugin, type Plugin, type PluginError } from "@usine/plugin";
+import type { Host } from "@usine/plugin/host";
+import { Operations } from "@usine/plugin/operation";
 import type { MessageDeclaration } from "@usine/plugin/message";
 import { Sources, type TriggerSource } from "@usine/plugin/source";
 import type { StreamDescriptor } from "@usine/plugin/stream";
@@ -35,6 +37,8 @@ import type { HostServiceEntry } from "../../src/plugins/host/services.ts";
 import { HostServices } from "../../src/plugins/host/services.ts";
 import { PluginSettingsSource } from "../../src/plugins/host/host.ts";
 import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
+import { PluginOperations } from "../../src/plugins/operations/operations.ts";
+import { PluginSettingsChecks } from "../../src/plugins/settings-check/settings-check.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
 import { intakeLayer, unusedRunEngine } from "../support/intake.ts";
@@ -93,15 +97,26 @@ export const testSource = (
   labels: Option.none(),
   approval: Option.none(),
   refresh: () => Effect.void,
+  delivered: Option.none(),
   ...overrides,
 });
 
+/**
+ * What a test plugin overrides: any field, and a layer that provides at least its `Sources`. The
+ * plugin's operations are those of `layer`, or none.
+ */
+export type TestPluginOverrides<Uses, Facts> = Partial<
+  Omit<Plugin<unknown, Uses, Facts>, "layer">
+> & {
+  readonly layer?: Layer.Layer<Sources, PluginError, Host<unknown> | Uses>;
+};
+
 /** A test plugin named `name` with the `test.ping` stream, whose layer provides `source`. */
-export const testPlugin = <Uses = never>(
+export const testPlugin = <Uses = never, Facts = never>(
   name: string,
-  overrides: Partial<Plugin<unknown, Uses>> = {},
-): Plugin<unknown, Uses> =>
-  definePlugin<unknown, Uses>({
+  { layer, ...overrides }: TestPluginOverrides<Uses, Facts> = {},
+): Plugin<unknown, Uses, Facts> =>
+  definePlugin<unknown, Uses, Facts>({
     name: PluginName.make(name),
     settings: Schema.Struct({}),
     secrets: [],
@@ -110,9 +125,17 @@ export const testPlugin = <Uses = never>(
     streams: [pingStream(`${name}.ping`)],
     factoryEvents: [],
     messages: [unreachableMessage(`${name}.unreachable`)],
-    layer: Layer.succeed(Sources, {
-      source: Option.some(testSource([StreamName.make(`${name}.ping`)])),
-    }),
+    webhook: Option.none(),
+    operations: [],
+    checkSettings: Option.none(),
+    // The handlers of `layer` take the place of the empty `Operations`.
+    layer: Layer.merge(
+      Operations.none,
+      layer ??
+        Layer.succeed(Sources, {
+          source: Option.some(testSource([StreamName.make(`${name}.ping`)])),
+        }),
+    ),
     ...overrides,
   });
 
@@ -174,6 +197,7 @@ export const supervisedRuntime = (
   instance: LoadedInstance,
   services: ReadonlyArray<HostServiceEntry> = [],
   http: Layer.Layer<HttpClient.HttpClient> = Layer.succeed(HttpClient.HttpClient, unreachable),
+  settings: Layer.Layer<PluginSettingsSource> = PluginSettingsSource.empty,
 ) => {
   const submitted: Array<Submission> = [];
   const runs = unusedRunEngine({
@@ -210,13 +234,14 @@ export const supervisedRuntime = (
       ),
     ),
   );
-  const layer = PluginSupervisor.layer.pipe(
+  const layer = Layer.merge(PluginSupervisor.layer, PluginOperations.layer).pipe(
     Layer.provideMerge(TriggerSources.layer),
+    Layer.provideMerge(PluginSettingsChecks.layer),
     Layer.provideMerge(intakes),
     Layer.provideMerge(registry),
     Layer.provide(
       Layer.mergeAll(
-        PluginSettingsSource.empty,
+        settings,
         Layer.succeed(CursorStore)(memoryCursorStore().store),
         http,
         fixedInstanceLayer(instance),

@@ -11,6 +11,7 @@ import { listenForStartup, type StartupListener } from "./listener.ts";
 import { memberAccessLayer } from "./auth/access.ts";
 import { Setup } from "./setup/control.ts";
 import { webhookEndpoint } from "./webhooks.ts";
+import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import { WebhookHealth } from "@usine/orchestrator/webhooks";
 import { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
 import { Authentication, authenticationLayer, enrollAtStart } from "./auth/authentication.ts";
@@ -279,16 +280,15 @@ const start = Effect.fnUntraced(function* (
     const context = yield* Layer.build(runtime).pipe(
       Effect.provideService(RunEngineShutdown, shutdown),
     );
-    // A personal identity has no App to receive webhook deliveries; polling still runs.
-    const webhooks = yield* Option.match(github.app, {
-      onNone: () => Effect.succeed(Layer.empty),
-      onSome: ({ app }) =>
-        webhookEndpoint(
-          instances,
-          Context.get(context, TriggerSources),
-          Context.get(context, WebhookHealth),
-          app,
-        ),
+    // A personal identity has no App to receive the github plugin's deliveries; polling still
+    // runs. No other plugin's secret is set until #1639 maps plugin secrets.
+    const webhooks = yield* webhookEndpoint({
+      instances,
+      registry: Context.get(context, PluginRegistry),
+      sources: Context.get(context, TriggerSources),
+      health: Context.get(context, WebhookHealth),
+      secret: () => Effect.succeedNone,
+      app: Option.map(github.app, ({ app }) => app),
     });
     // Sign-in follows the identity before `serve` installs any route.
     yield* admitSoleMember(Context.get(context, GitHubIdentity), config.operator).pipe(

@@ -26,7 +26,7 @@ import { ItemKey } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
 import { MessageCode } from "@usine/core/message";
-import { PluginName, SourceFailure } from "@usine/core/plugin";
+import { OperationName, PluginName, SourceFailure } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -347,6 +347,7 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
             label: "Open github.com",
             url: new URL("https://github.com/orgs/acme/sso"),
           },
+          { _tag: "Operation", operation: OperationName.make("github.recheck"), parameters: {} },
         ],
         cause: Option.none(),
       }),
@@ -417,7 +418,7 @@ describe("needNotice", () => {
     }
   });
 
-  it("opens the fix of an access problem and the repairs of a source failure", () => {
+  it("opens the fix of an access problem and the repairs of a source failure that open an address", () => {
     const needs = complete(everyKind());
     const actions = (tag: NeedView["_tag"]) =>
       needs

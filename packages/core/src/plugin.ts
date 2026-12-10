@@ -40,9 +40,35 @@ export const HostServiceName = Schema.String.check(
 
 export type HostServiceName = typeof HostServiceName.Type;
 
-/** What one button of a source failure's entry does: `Open` opens `url`. */
+/**
+ * The name of an operation that a signed-in person can ask a plugin, or the core, to do, such as
+ * `sentry.recheck`: the plugin's name, one dot, then a lowercase letter followed by lowercase
+ * letters, digits, and underscores. The core's operations are named `usine.<operation>`.
+ */
+export const OperationName = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9_]*$/u, {
+    message: "Expected an operation name of a plugin name, a dot, and a lowercase operation",
+  }),
+).pipe(Schema.brand("OperationName"));
+
+export type OperationName = typeof OperationName.Type;
+
+/**
+ * What an operation's call names: the instance, a registered repository, or, for the core's
+ * operations only, the object that its parameters name.
+ */
+export const OperationScope = Schema.Literals(["instance", "repository", "target"]);
+
+export type OperationScope = typeof OperationScope.Type;
+
+/**
+ * What one button of a source failure's entry does: `Open` opens `url`, and `Operation` calls a
+ * declared operation of the reporting plugin with `parameters`. The button of an `Operation`
+ * takes its label and its confirmation from the operation's descriptor.
+ */
 export const RepairAction = Schema.Union([
   Schema.TaggedStruct("Open", { label: Schema.NonEmptyString, url: Schema.URLFromString }),
+  Schema.TaggedStruct("Operation", { operation: OperationName, parameters: Schema.JsonObject }),
 ]);
 
 export type RepairAction = typeof RepairAction.Type;

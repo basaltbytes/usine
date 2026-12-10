@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ItemKey } from "@usine/core/item";
-import { HostServiceName, StreamName } from "@usine/core/plugin";
+import { MessageCode } from "@usine/core/message";
+import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
+import { Operations } from "@usine/plugin/operation";
 import { CurrentItem, RefreshHint, Sources } from "@usine/plugin/source";
-import { Context, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
+import { Context, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { hostService } from "../../src/plugins/host/services.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
@@ -15,6 +17,7 @@ import {
   supervisedRuntime,
   testPlugin,
   testSource,
+  unreachableMessage,
 } from "./support.ts";
 
 /** An optional host service that only the server lends. */
@@ -321,6 +324,85 @@ describe("PluginSupervisor refusals", () => {
   }
 });
 
+describe("PluginSupervisor operations", () => {
+  it.effect("doesn't start a plugin that declares an operation without a handler", () =>
+    Effect.gen(function* () {
+      const plugin = testPlugin("partial", {
+        messages: [unreachableMessage("partial.unreachable")],
+        operations: [
+          {
+            name: OperationName.make("partial.recheck"),
+            label: MessageCode.make("partial.unreachable"),
+            parameters: Schema.Struct({ host: Schema.String }),
+            permission: "operate",
+            scope: "instance",
+            confirm: false,
+          },
+        ],
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([plugin], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const failures = yield* failuresOf("partial");
+        assert.deepStrictEqual(
+          failures.map(({ code, data }) => [code, data]),
+          [
+            [
+              "usine.plugin_refused",
+              {
+                plugin: "partial",
+                reason:
+                  "it declares the operation partial.recheck, which its layer has no handler for",
+              },
+            ],
+          ],
+        );
+        const attached = yield* (yield* TriggerSources).attached;
+        assert.isFalse(attached.has(plugin.name));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+  it.effect("doesn't start a plugin whose layer has a handler for an undeclared operation", () =>
+    Effect.gen(function* () {
+      const stray = OperationName.make("stray.recheck");
+      const plugin = testPlugin("stray", {
+        layer: Layer.merge(
+          Layer.succeed(Sources, {
+            source: Option.some(testSource([StreamName.make("stray.ping")])),
+          }),
+          Layer.succeed(Operations, {
+            handlers: new Map([[stray, { run: () => Effect.die("unused") }]]),
+          }),
+        ),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([plugin], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const failures = yield* failuresOf("stray");
+        assert.deepStrictEqual(
+          failures.map(({ code, data }) => [code, data]),
+          [
+            [
+              "usine.plugin_refused",
+              {
+                plugin: "stray",
+                reason:
+                  "its layer has a handler for stray.recheck, which its manifest doesn't declare",
+              },
+            ],
+          ],
+        );
+        const attached = yield* (yield* TriggerSources).attached;
+        assert.isFalse(attached.has(plugin.name));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("PluginSupervisor restarts", () => {
   it.effect(
     "caps the restart delay at five minutes, and returns to one second after a stable run",
@@ -450,6 +532,50 @@ describe("PluginSupervisor restarts", () => {
         assert.strictEqual(answer._tag, "Gone");
         const answered = yield* failuresOf("shaky");
         assert.deepStrictEqual(answered, []);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("TriggerSources.current", () => {
+  it.effect("interrupts the handler of a caller that is interrupted", () =>
+    Effect.gen(function* () {
+      const called = yield* Deferred.make<void>();
+      const finalized = yield* Deferred.make<void>();
+      const stuck = testPlugin("stuck", {
+        streams: [{ ...pingStream("stuck.ping"), subject: "item" }],
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([StreamName.make("stuck.ping")], () => Effect.never, {
+              current: Option.some(() =>
+                Deferred.succeed(called, undefined).pipe(
+                  Effect.andThen(Effect.never),
+                  Effect.ensuring(Deferred.succeed(finalized, undefined)),
+                ),
+              ),
+            }),
+          ),
+        }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([stuck], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const sources = yield* TriggerSources;
+        const caller = yield* Effect.forkChild(
+          sources.current({
+            stream: StreamName.make("stuck.ping"),
+            repository,
+            item: ItemKey.make("stuck:1"),
+            observedAt: DateTime.makeUnsafe(0),
+          }),
+        );
+        yield* Deferred.await(called);
+        yield* Fiber.interrupt(caller);
+        yield* settle;
+        const done = yield* Deferred.isDone(finalized);
+        assert.isTrue(done, "the handler's finalizer ran");
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

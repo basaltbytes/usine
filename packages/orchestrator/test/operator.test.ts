@@ -254,6 +254,7 @@ import { personalRuns, runStateCan, type Viewer } from "../src/operator/can.ts";
 import { Message, MessageCode, MessageTemplate } from "@usine/core/message";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { noCycleBudgets } from "./support/polling.ts";
+import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import { memoryLoopSubscriptions } from "./support/intake.ts";
 import type { SubscribedLoop } from "@usine/plugin/source";
 import { TriggerSources } from "../src/plugins/supervisor.ts";
@@ -833,7 +834,6 @@ const testLayer = (
   });
   const dependencies = Layer.mergeAll(
     app,
-    memoryLoopSubscriptions,
     Layer.succeed(AttentionAcknowledgements)({
       list: Effect.sync(() => [...acknowledged]),
       prune: (current) =>
@@ -897,6 +897,7 @@ const testLayer = (
     Layer.provide(memoryWalkthroughReviewStoreLayer),
     Layer.provide(configurationLayer),
     Layer.provide(dependencies),
+    Layer.provideMerge(memoryLoopSubscriptions),
     Layer.provideMerge(Layer.succeed(BillingPools)(catalog.pools)),
   );
 };
@@ -3077,11 +3078,14 @@ describe("Operator", () => {
       const reads = yield* Ref.make(0);
       const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
       const requests: Array<RunAgainRequest> = [];
-      const asked: Array<[SubscribedLoop, Source]> = [];
+      const asked: Array<[SubscribedLoop, Source, Schema.Json]> = [];
       const conditional = LoopFile.make({ ...loop, approval: Source.make("true") });
       const configured = LoadedInstance.make({ ...fixtureInstance, loops: [conditional] });
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
+        const subscribedAt = yield* DateTime.now;
+        yield* (yield* LoopSubscriptions).subscribe([{ loop: conditional.name, key: "trigger" }]);
+        yield* TestClock.adjust("1 hour");
         yield* operator.runAgain(
           runId,
           EditAndRetry.make({ task: AttemptTask.make("Again"), agent: agentFile.name }),
@@ -3091,6 +3095,9 @@ describe("Operator", () => {
           [[conditional.name, issueStream.name, Source.make("true")]],
         );
         assert.deepStrictEqual(asked[0]?.[0].repositories, [repository]);
+        // The loop keeps the time it was subscribed, and the handler reads the Run's Event.
+        assert.deepStrictEqual(asked[0]?.[0].since, subscribedAt);
+        assert.deepStrictEqual(asked[0]?.[2], snapshot.event.payload);
         assert.strictEqual(requests[0]?.approval, "required");
         assert.deepStrictEqual(
           requests[0]?.approvalReason,
@@ -3129,8 +3136,8 @@ describe("Operator", () => {
             noLoopLabelRecords,
             testAppLayer,
             noMerging,
-            (subscribed, policy) => {
-              asked.push([subscribed, policy]);
+            (subscribed, policy, payload) => {
+              asked.push([subscribed, policy, payload]);
               return { required: Option.none(), notes: ["Noted by the source"] };
             },
           ).pipe(Layer.provide(fixedInstanceLayer(configured))),

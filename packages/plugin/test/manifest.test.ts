@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
+import { SecretId } from "../src/host.ts";
 import { manifestJson } from "../src/manifest.ts";
 import type { Plugin } from "../src/plugin.ts";
 import type { StreamDescriptor } from "../src/stream.ts";
+import { MAX_WEBHOOK_BODY } from "../src/webhook.ts";
 import { pingStream, samplePlugin } from "./sample.ts";
 
 const withStream = (stream: StreamDescriptor): Plugin<{ readonly host: string }> => ({
@@ -11,7 +13,7 @@ const withStream = (stream: StreamDescriptor): Plugin<{ readonly host: string }>
 });
 
 describe("manifestJson", () => {
-  it.effect("encodes everything but the layer as JSON", () =>
+  it.effect("encodes everything but the layer and the settings check as JSON", () =>
     Effect.gen(function* () {
       const manifest = yield* manifestJson(samplePlugin());
       expect(new Set(Object.keys(manifest))).toEqual(
@@ -20,10 +22,12 @@ describe("manifestJson", () => {
           "factoryEvents",
           "messages",
           "name",
+          "operations",
           "secrets",
           "settings",
           "streams",
           "uses",
+          "webhook",
         ]),
       );
       expect(manifest).toMatchObject({
@@ -45,6 +49,18 @@ describe("manifestJson", () => {
             title: "{host} refused the ping",
           },
           { code: "test.untitled", title: null },
+          { code: "test.recheck" },
+        ],
+        webhook: { signature: { scheme: "bearer", secret: "token" }, maxBody: 1024 },
+        operations: [
+          {
+            name: "test.recheck",
+            label: "test.recheck",
+            parameters: { type: "object", required: ["host"] },
+            permission: "operate",
+            scope: "instance",
+            confirm: true,
+          },
         ],
       });
       expect(manifest.streams).toEqual([
@@ -82,9 +98,9 @@ describe("manifestJson", () => {
     Effect.gen(function* () {
       const plugin = samplePlugin();
       const formatter = { format: (host: string) => host };
-      const handler = { checkSettings: () => Effect.void };
+      const handler = { migrate: () => Effect.void };
       const extraHandler = yield* Effect.flip(manifestJson({ ...plugin, ...handler }));
-      expect(extraHandler.message).toContain("checkSettings");
+      expect(extraHandler.message).toContain("migrate");
       const extraFormatter = yield* Effect.flip(
         manifestJson({
           ...plugin,
@@ -92,6 +108,45 @@ describe("manifestJson", () => {
         }),
       );
       expect(extraFormatter.message).toContain("format");
+    }),
+  );
+
+  it.effect("encodes an hmac-sha256 webhook's prefix, and refuses a body limit over 25 MiB", () =>
+    Effect.gen(function* () {
+      const plugin = samplePlugin();
+      const hmac = yield* manifestJson({
+        ...plugin,
+        webhook: Option.some({
+          signature: {
+            scheme: "hmac-sha256",
+            header: "x-hub-signature-256",
+            prefix: Option.some("sha256="),
+            secret: SecretId.make("token"),
+          },
+          maxBody: MAX_WEBHOOK_BODY,
+        }),
+      });
+      expect(hmac.webhook).toEqual({
+        signature: {
+          scheme: "hmac-sha256",
+          header: "x-hub-signature-256",
+          prefix: "sha256=",
+          secret: "token",
+        },
+        maxBody: MAX_WEBHOOK_BODY,
+      });
+      const none = yield* manifestJson({ ...plugin, webhook: Option.none() });
+      expect(none.webhook).toBeNull();
+      const oversized = yield* Effect.flip(
+        manifestJson({
+          ...plugin,
+          webhook: Option.some({
+            signature: { scheme: "bearer", secret: SecretId.make("token") },
+            maxBody: MAX_WEBHOOK_BODY + 1,
+          }),
+        }),
+      );
+      expect(oversized.message).toContain("maxBody");
     }),
   );
 });
