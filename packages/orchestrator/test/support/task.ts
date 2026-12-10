@@ -499,7 +499,7 @@ export const taskReads = (
     get: (key) =>
       Effect.succeed(Option.fromNullishOr(items.find(({ itemKey }) => itemKey === key))),
     list: () => Effect.succeed(items),
-    openIssues: () => Effect.die("the Task read does not check open issues"),
+    unsettled: () => Effect.die("the Task read reads no unsettled items"),
   });
   const labels = Layer.succeed(RepositoryLabelProjectionReader)({
     get: () => Effect.succeedNone,

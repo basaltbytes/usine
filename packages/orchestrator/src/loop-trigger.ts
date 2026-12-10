@@ -6,5 +6,5 @@ export {
   evaluateTrigger,
   evaluateTriggerOnEach,
   type TriggerVerdict,
-} from "./polling/loop-evaluation.ts";
+} from "./plugins/intake/evaluation.ts";
 export { withGeneratedInstructions } from "./trigger-submission.ts";

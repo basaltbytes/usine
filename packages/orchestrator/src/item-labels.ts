@@ -1,19 +1,21 @@
-import { GitHubLabelName } from "@usine/core/label";
+import { type GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
 import type { StreamName } from "@usine/core/plugin";
-import { IssuePayload, PullRequestPayload } from "@usine/github/polling";
-import { Effect, Schema } from "effect";
-import { issueStream } from "./plugins/bundled/github/streams.ts";
-
-// Only the labels are read, so a payload stored before later fields were added still decodes.
-const IssueLabels = Schema.Struct({ labels: IssuePayload.fields.labels });
-const PullRequestLabels = Schema.Struct({ labels: PullRequestPayload.fields.labels });
-const labelNames = Schema.decodeUnknownEffect(Schema.Array(GitHubLabelName));
+import { Effect, Option, type Schema } from "effect";
+import { bundledLabels } from "./plugins/bundled/bundled.ts";
 
 /**
- * Returns the labels in an issue or pull request `payload` of `stream`, such as a projected Item's
- * payload or the payload of a Run's Event. Fails if the payload has no labels of that shape.
+ * Returns the labels in an item `payload` of `stream`, such as a projected Item's payload or the
+ * payload of a Run's Event, read by the `labels` handler of the stream's source. Fails if the
+ * payload has no labels of the shape the source reads, or the stream's items have no labels.
  */
-export const payloadLabels = (stream: StreamName, payload: Schema.Json) =>
-  Schema.decodeUnknownEffect(stream === issueStream.name ? IssueLabels : PullRequestLabels)(
-    payload,
-  ).pipe(Effect.flatMap(({ labels }) => labelNames(labels.nodes.map(({ name }) => name))));
+export const payloadLabels = (
+  stream: StreamName,
+  payload: Schema.Json,
+): Effect.Effect<ReadonlyArray<GitHubLabelName>, InvalidItemLabelsError> =>
+  Option.match(bundledLabels(stream), {
+    onNone: () =>
+      Effect.fail(
+        InvalidItemLabelsError.make({ message: `The items of ${stream} have no labels` }),
+      ),
+    onSome: (labels) => labels(stream, payload),
+  });

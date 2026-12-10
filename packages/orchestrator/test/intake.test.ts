@@ -1,0 +1,355 @@
+import { assert, describe, it } from "@effect/vitest";
+import { AgentFile } from "@usine/config/agent";
+import { UsineConfig } from "@usine/config/factory";
+import { LoadedInstance } from "@usine/config/instance";
+import { LoopFile, PromptTemplate } from "@usine/config/loop";
+import { Trigger } from "@usine/config/stream";
+import { AgentName, AgentPersona } from "@usine/core/agent";
+import { Harness, ModelId } from "@usine/core/agent/brain";
+import { CycleGeneration } from "@usine/core/cycle-budget";
+import { Source } from "@usine/core/expression";
+import { ItemKey } from "@usine/core/item";
+import { CycleBudgetReset } from "@usine/engine/cycle-budget";
+import { type LoopName, LoopName as LoopNameSchema } from "@usine/core/loop";
+import { PluginName, StreamName } from "@usine/core/plugin";
+import { RepositoryName } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
+import { StepName } from "@usine/core/step";
+import { Claimed, type Submission } from "@usine/engine/engine";
+import type { ItemProjection } from "@usine/engine/item-projection";
+import { DateTime, Effect, Option, Schema } from "effect";
+import { sourceFailureNeeds } from "../src/operator/overview/overview.ts";
+import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
+import { gitHubHandlers, gitHubPlugin } from "../src/plugins/bundled/github/source.ts";
+import { issueStream } from "../src/plugins/bundled/github/streams.ts";
+import { schedulePlugin, scheduleHandlers } from "../src/plugins/bundled/schedule/source.ts";
+import {
+  evaluationFailureKey,
+  type IntakeSubscriptions,
+  observationDedupKey,
+  type SourceIntake,
+  TriggerIntakes,
+} from "../src/plugins/intake/intake.ts";
+import { SourceFailures } from "../src/plugins/source-failures.ts";
+import { SourceStatus } from "../src/plugins/source-status.ts";
+import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
+import { emptyCycleBudgets } from "./support/polling.ts";
+
+const repository = RepositoryName.make("BasaltBytes/Usine");
+const agent = AgentFile.make({
+  name: AgentName.make("developer"),
+  harness: Harness.make("codex"),
+  model: ModelId.make("gpt-5.6-sol"),
+  effort: "high",
+  persona: AgentPersona.make("Implement the issue."),
+});
+
+const issueLoop = (name: string, condition: string) =>
+  LoopFile.make({
+    name: LoopNameSchema.make(name),
+    trigger: Trigger.make({ on: issueStream.name, if: Source.make(condition) }),
+    selector: Option.none(),
+    approval: "none",
+    step: StepName.make("run"),
+    agent: agent.name,
+    body: PromptTemplate.make("Implement issue {{ item.number }}."),
+  });
+
+const subscriptions = (
+  loops: ReadonlyArray<LoopFile>,
+  paused: ReadonlyArray<LoopName> = [],
+): Effect.Effect<IntakeSubscriptions, Schema.SchemaError> =>
+  Effect.gen(function* () {
+    const config = yield* Schema.decodeEffect(UsineConfig)({
+      version: 1,
+      repos: [{ name: repository }],
+    });
+    return {
+      instance: LoadedInstance.make({
+        config,
+        agents: [agent],
+        invalidAgents: [],
+        loops,
+        quarantinedLoops: [],
+        warnings: [],
+      }),
+      paused: new Set(paused),
+    };
+  });
+
+const issuePayload = (number: number, milestone: string | null): Schema.JsonObject => ({
+  number,
+  title: "An issue",
+  state: "OPEN",
+  updatedAt: "2026-12-01T10:00:00Z",
+  milestone: milestone === null ? null : { title: milestone },
+  labels: { totalCount: 0, nodes: [] },
+  labelEvents: {},
+});
+
+/** Returns the GitHub observation of issue `number` in its state with `milestone`. */
+const observedIssue = (number: number, milestone: string | null, generation = 0) =>
+  gitHubObservation(
+    repository,
+    {
+      stream: issueStream.name,
+      item: gitHubItemKey(repository, number),
+      number,
+      contentHash: (milestone ?? "none").padEnd(64, "0"),
+      payload: issuePayload(number, milestone),
+    },
+    CycleGeneration.make(generation),
+  );
+
+/** A run engine that claims every submission and records it. */
+const claimingRuns = () => {
+  const submitted: Array<Submission> = [];
+  const runs = unusedRunEngine({
+    submit: (submission) =>
+      Effect.sync(() => {
+        submitted.push(submission);
+        return Claimed.make({
+          eventId: submission.event.id,
+          runId: RunId.make(`run-${submitted.length}`),
+        });
+      }),
+  });
+  return { submitted, runs };
+};
+
+const currentFailures = SourceFailures.use(({ current }) => current);
+const currentNeeds = currentFailures.pipe(Effect.map(sourceFailureNeeds));
+
+/** Returns the GitHub source's intake, routing to `loops` of which `paused` are paused. */
+const gitHubIntake = (loops: ReadonlyArray<LoopFile>, paused: ReadonlyArray<LoopName> = []) =>
+  Effect.gen(function* () {
+    const intakes = yield* TriggerIntakes;
+    const current = yield* subscriptions(loops, paused);
+    return intakes.make(gitHubPlugin, gitHubHandlers("app"), current);
+  });
+
+/** Hands issue `number` in its state with `milestone` to `intake`. */
+const observeIssue = (
+  intake: SourceIntake,
+  number: number,
+  milestone: string | null,
+  generation = 0,
+) => observedIssue(number, milestone, generation).pipe(Effect.flatMap(intake.observe));
+
+/** Clears the GitHub source's failures of the loops that `loops` and `paused` no longer run. */
+const reconcileWith = (loops: ReadonlyArray<LoopFile>, paused: ReadonlyArray<LoopName> = []) =>
+  Effect.gen(function* () {
+    const intakes = yield* TriggerIntakes;
+    const current = yield* subscriptions(loops, paused);
+    yield* intakes.reconcile(gitHubPlugin, current);
+  });
+
+describe("TriggerIntake", () => {
+  it.effect("keeps the dedup keys and Run IDs that GitHub items had before the intake", () => {
+    const { submitted, runs } = claimingRuns();
+    return Effect.gen(function* () {
+      const intake = yield* gitHubIntake([issueLoop("develop", "true")]);
+      yield* observeIssue(intake, 28, null);
+      yield* observeIssue(intake, 28, null, 2);
+
+      // The strings the poll built before the intake, for issue #28 with this content hash.
+      const before = `["develop","basaltbytes/usine",28,"${"none".padEnd(64, "0")}"]`;
+      const afterReset = `["develop","basaltbytes/usine",28,"${"none".padEnd(64, "0")}",2]`;
+      assert.deepStrictEqual(
+        submitted.map(({ event }) => [event.id, event.dedupKey]),
+        [
+          [before, before],
+          [afterReset, afterReset],
+        ],
+      );
+    }).pipe(Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs })));
+  });
+
+  it("keeps the dedup key that a schedule tick had before the intake", () => {
+    // The string the schedule triggers built before the intake, for the 09:00 UTC tick.
+    assert.strictEqual(
+      observationDedupKey(LoopNameSchema.make("nightly"), {
+        fingerprint: ["basaltbytes/usine", "2026-08-31T09:00:00.000Z"],
+        cycleGeneration: CycleGeneration.make(0),
+      }),
+      '["nightly","basaltbytes/usine","2026-08-31T09:00:00.000Z"]',
+    );
+  });
+
+  it.effect(
+    "reports an if: that fails on an item as one need of the GitHub source, gone once the item evaluates",
+    () => {
+      const { submitted, runs } = claimingRuns();
+      return Effect.gen(function* () {
+        const intake = yield* gitHubIntake([
+          issueLoop("plan", 'item.milestone.title == "v1"'),
+          issueLoop("triage", "true"),
+        ]);
+        const item = gitHubItemKey(repository, 28);
+        const key = evaluationFailureKey(LoopNameSchema.make("plan"), item);
+        assert.strictEqual(key, `evaluation:plan:${item}`);
+
+        const failed = yield* observeIssue(intake, 28, null);
+        assert.deepStrictEqual(
+          failed.failures.map(({ loop, stage }) => [loop, stage]),
+          [["plan", "if"]],
+        );
+        // The item's other loop still runs.
+        assert.deepStrictEqual(
+          submitted.map(({ loop }) => loop),
+          ["triage"],
+        );
+        const needs = yield* currentNeeds;
+        assert.deepStrictEqual(
+          needs.map(({ id }) => id),
+          [`source-failure:github:${key}`],
+        );
+        assert.strictEqual(needs[0]?.failure.repository, repository);
+        assert.strictEqual(needs[0]?.failure.errorTag, "ExpressionEvaluationError");
+        assert.match(
+          needs[0]?.failure.message ?? "",
+          /^Loop "plan": if: failed on issue #28: No such key: title/u,
+        );
+
+        // The same state again keeps one entry.
+        yield* observeIssue(intake, 28, null);
+        const repeated = yield* currentNeeds;
+        assert.strictEqual(repeated.length, 1);
+
+        const evaluated = yield* observeIssue(intake, 28, "v1");
+        assert.deepStrictEqual(evaluated.failures, []);
+        const recovered = yield* currentNeeds;
+        assert.deepStrictEqual(recovered, []);
+      }).pipe(Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs })));
+    },
+  );
+
+  it.effect("clears a loop's failure when its item is gone, or the loop is paused or changed", () =>
+    Effect.gen(function* () {
+      const plan = issueLoop("plan", 'item.milestone.title == "v1"');
+      const intake = yield* gitHubIntake([plan]);
+      const expectFailures = (count: number) =>
+        currentFailures.pipe(Effect.map((failures) => assert.strictEqual(failures.length, count)));
+
+      yield* observeIssue(intake, 28, null);
+      yield* reconcileWith([plan]);
+      yield* expectFailures(1);
+      yield* reconcileWith([plan], [plan.name]);
+      yield* expectFailures(0);
+
+      yield* observeIssue(intake, 28, null);
+      yield* reconcileWith([issueLoop("plan", 'item.milestone.title == "v2"')]);
+      yield* expectFailures(0);
+
+      yield* observeIssue(intake, 28, null);
+      yield* reconcileWith([]);
+      yield* expectFailures(0);
+
+      yield* observeIssue(intake, 28, null);
+      const gone = yield* intake.gone(issueStream.name, repository, gitHubItemKey(repository, 28));
+      assert.deepStrictEqual(gone, { revokedRuns: 0, projectionMarkedGone: true });
+      yield* expectFailures(0);
+    }).pipe(
+      Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs: unusedRunEngine() })),
+    ),
+  );
+
+  it.effect("stores the observed item's projection, and refuses an item without changedAt", () => {
+    const stored: Array<ItemProjection> = [];
+    return Effect.gen(function* () {
+      const intake = yield* gitHubIntake([]);
+      const observation = yield* observedIssue(28, null);
+      const result = yield* intake.observe(observation);
+      assert.deepStrictEqual(result, { submissions: [], revokedRuns: 0, failures: [] });
+      assert.deepStrictEqual(
+        stored.map(({ itemKey, source, number, payload }) => [itemKey, source, number, payload]),
+        [[gitHubItemKey(repository, 28), "github.issue", 28, issuePayload(28, null)]],
+      );
+
+      const refused = yield* intake.contract
+        .observe({ ...observation, changedAt: Option.none() })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "PluginError");
+      assert.match(refused.message, /has no changedAt/u);
+    }).pipe(
+      Effect.provide(
+        intakeTestLayer({
+          budgets: emptyCycleBudgets,
+          runs: unusedRunEngine(),
+          items: {
+            upsert: (item) => Effect.sync(() => stored.push(item)).pipe(Effect.as(true)),
+            markGone: () => Effect.succeed(true),
+          },
+        }),
+      ),
+    );
+  });
+
+  it.effect("records the status reports of each plugin, and gives resets only to GitHub", () =>
+    Effect.gen(function* () {
+      const intakes = yield* TriggerIntakes;
+      const status = yield* SourceStatus;
+      const current = yield* subscriptions([]);
+      const github = intakes.make(gitHubPlugin, gitHubHandlers("app"), current);
+      const schedule = intakes.make(schedulePlugin, scheduleHandlers, current);
+      const other = PluginName.make("sentry");
+
+      yield* github.completed(repository);
+      yield* github.contract.signal(repository);
+      yield* status.refreshed(gitHubPlugin);
+      const report = yield* status.report(gitHubPlugin);
+      const read = report.repositories.get("basaltbytes/usine");
+      assert(read !== undefined && Option.isSome(read.completedAt) && Option.isSome(read.signalAt));
+      assert(Option.isSome(report.refreshedAt));
+      const unreported = yield* status.report(other);
+      assert.strictEqual(unreported.repositories.size, 0);
+
+      const githubResets = yield* github.resets;
+      assert.strictEqual(githubResets.length, 1);
+      const scheduleResets = yield* schedule.resets;
+      assert.deepStrictEqual(scheduleResets, []);
+    }).pipe(
+      Effect.provide(
+        intakeTestLayer({
+          budgets: {
+            ...emptyCycleBudgets,
+            pendingResets: Effect.succeed([
+              CycleBudgetReset.make({
+                itemKey: gitHubItemKey(repository, 28),
+                repository,
+                generation: CycleGeneration.make(1),
+              }),
+            ]),
+          },
+          runs: unusedRunEngine(),
+        }),
+      ),
+    ),
+  );
+
+  it.effect("refuses an observation on an unregistered stream", () =>
+    Effect.gen(function* () {
+      const intakes = yield* TriggerIntakes;
+      const current = yield* subscriptions([]);
+      const intake = intakes.make(PluginName.make("sentry"), scheduleHandlers, current);
+      const error = yield* intake
+        .observe({
+          stream: StreamName.make("sentry.issue"),
+          repository,
+          item: ItemKey.make("sentry:1"),
+          cycleGeneration: CycleGeneration.make(0),
+          payload: {},
+          changedAt: Option.some(DateTime.makeUnsafe(0)),
+          fingerprint: ["sentry", 1],
+          revision: Option.none(),
+          loops: Option.none(),
+          revokeScope: "all",
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(error._tag, "PluginError");
+    }).pipe(
+      Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs: unusedRunEngine() })),
+    ),
+  );
+});

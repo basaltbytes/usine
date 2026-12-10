@@ -32,7 +32,15 @@ import {
   repositoryFailureLogFields,
 } from "./cycle.ts";
 import { failureStatus } from "../github-access/github-access.ts";
-import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
+import type { StreamName } from "@usine/core/plugin";
+import type { SourceIntake } from "../plugins/intake/intake.ts";
+import { gitHubObservation } from "../plugins/bundled/github/observation.ts";
+import {
+  issueSource,
+  issueStream,
+  pullRequestSource,
+  pullRequestStream,
+} from "../plugins/bundled/github/streams.ts";
 
 // The repository and item number are already validated before encoding.
 // @effect-diagnostics-next-line schemaSync:off
@@ -76,13 +84,13 @@ const DEFERRED_RECONCILIATION: LabelReconciliation = {
  * keeps the stored catalog and ETag and defers provisioning.
  */
 const applyLabelCatalog = Effect.fn("PollingTriggers.applyLabelCatalog")(function* (
+  intake: SourceIntake,
   repository: RepositoryName,
   labelEntityTag: Option.Option<EntityTag>,
   result: Result.Result<RepositoryLabelDetection, GitHubError>,
 ) {
   yield* Effect.annotateCurrentSpan({ repository });
   const repositoryLabelReader = yield* RepositoryLabelProjectionReader;
-  const repositoryLabelWriter = yield* RepositoryLabelProjectionWriter;
   const unchanged = {
     labelEntityTag,
     entityTagChanged: false,
@@ -142,7 +150,7 @@ const applyLabelCatalog = Effect.fn("PollingTriggers.applyLabelCatalog")(functio
   const labels = detection.labels.map(({ name, color, description }) =>
     RepositoryLabel.make({ name, color: Option.some(color), description }),
   );
-  yield* repositoryLabelWriter.replace(RepositoryLabelProjection.make({ repository, labels }));
+  yield* intake.labelCatalog(repository, detection.labels);
   return {
     ...unchanged,
     labelEntityTag: detection.entityTag,
@@ -156,6 +164,7 @@ const applyLabelCatalog = Effect.fn("PollingTriggers.applyLabelCatalog")(functio
  * returns the ETag to persist after Item processing. Fails on persistence errors.
  */
 export const synchronizeLabels = Effect.fn("PollingTriggers.synchronizeLabels")(function* (
+  intake: SourceIntake,
   repository: RepositoryName,
   declared: ReadonlyArray<DeclaredLabel>,
   entityTag: Option.Option<EntityTag>,
@@ -165,7 +174,7 @@ export const synchronizeLabels = Effect.fn("PollingTriggers.synchronizeLabels")(
   const labelReconciler = yield* LabelReconciler;
   const repositoryLabelWriter = yield* RepositoryLabelProjectionWriter;
   const result = yield* Effect.result(github.labels(repository, entityTag));
-  const catalog = yield* applyLabelCatalog(repository, entityTag, result);
+  const catalog = yield* applyLabelCatalog(intake, repository, entityTag, result);
   const reconciliation = yield* Option.match(catalog.confirmedLabels, {
     onNone: () => Effect.succeed(DEFERRED_RECONCILIATION),
     onSome: (confirmed) => labelReconciler.reconcile(repository, declared, confirmed),
@@ -198,7 +207,7 @@ export const synchronizeLabels = Effect.fn("PollingTriggers.synchronizeLabels")(
 });
 
 /** A fetched snapshot with the request allowance observed before the request. */
-export interface ObservedItem {
+interface ObservedItem {
   readonly projection: ItemProjection;
   readonly cycleGeneration: CycleGeneration;
 }
@@ -238,17 +247,42 @@ export const observeItem = Effect.fn("PollingTriggers.observeItem")(function* (
   };
 });
 
+/** Returns the stream of a changed issue or pull request. */
+export const changedItemStream = (changed: ChangedItem): StreamName =>
+  changed._tag === "ChangedIssue" ? issueStream.name : pullRequestStream.name;
+
 /**
- * Marks Item `number`'s Board projection as gone from GitHub, which removes its card from the open
- * lanes. Returns true if a stored projection was marked.
+ * Fetches a detected Item and hands it to `intake`, which stores its Board projection whether or
+ * not any Loop applies, and evaluates its Loops. Reads the Item's cycle generation before the
+ * fetch.
  */
-export const markItemGone = Effect.fn("PollingTriggers.markItemGone")(function* (
+export const observeChangedItem = Effect.fn("PollingTriggers.observeChangedItem")(function* (
+  intake: SourceIntake,
   repository: RepositoryName,
-  number: number,
+  changed: ChangedItem,
 ) {
-  yield* Effect.annotateCurrentSpan({ repository, item: number });
-  const items = yield* ItemProjectionWriter;
-  const observedAt = yield* DateTime.now;
-  const itemKey = gitHubItemKey(repository, number);
-  return yield* items.markGone(itemKey, observedAt);
+  yield* Effect.annotateCurrentSpan({ repository, item: changed.number });
+  const github = yield* GitHubPolling;
+  const itemKey = gitHubItemKey(repository, changed.number);
+  const cycleGeneration = yield* intake.generation(itemKey);
+  const snapshot = yield* github.snapshot(repository, changed);
+  const observation = yield* gitHubObservation(
+    repository,
+    {
+      stream: changedItemStream(changed),
+      item: itemKey,
+      number: changed.number,
+      contentHash: snapshot.contentHash,
+      payload: snapshot.payload,
+    },
+    cycleGeneration,
+  );
+  yield* Effect.logDebug("Fetched changed-item snapshot", {
+    repository,
+    item: changed.number,
+    stream: observation.stream,
+    contentHash: snapshot.contentHash,
+  });
+  const cycle = yield* intake.observe(observation);
+  return { snapshot, observation, cycle };
 });

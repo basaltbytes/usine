@@ -90,6 +90,7 @@ import { fixedInstance } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { CiMonitor } from "../src/ci.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
+import { noApprovalNotes } from "../src/approval.ts";
 import {
   CI_INSTRUCTIONS,
   triggerSubmission,
@@ -101,6 +102,7 @@ import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { issueStream, pullRequestStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const head = CommitSha.make("a".repeat(40));
@@ -461,13 +463,16 @@ const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
   const engine = yield* RunEngine;
   const expressions = yield* ExpressionEngine;
 
-  const submission = yield* triggerSubmission(expressions, "app", {
+  const submission = yield* triggerSubmission(expressions, {
     loop: triggered,
     agent: agent.agent,
     dedupKey: DedupKey.make("ci-development"),
     cycleGeneration: CycleGeneration.make(0),
     itemKey: gitHubItemKey(repository, item),
     lanes: Option.none(),
+    labels: Option.none(),
+    stream: { labels: true, subject: "item" },
+    approvalNotes: noApprovalNotes,
     payload: itemPayload,
     receivedAt: yield* DateTime.now,
     repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
@@ -743,6 +748,7 @@ it.live("reports CI observation failures after a repository is removed from conf
       }).pipe(
         Effect.provide(
           PollingTriggers.layer.pipe(
+            Layer.provide(intakeLayer),
             Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
           ),
         ),
@@ -2309,13 +2315,16 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
         yield* engine.drain;
         const expressions = yield* ExpressionEngine;
 
-        const another = yield* triggerSubmission(expressions, "app", {
+        const another = yield* triggerSubmission(expressions, {
           loop: LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) }),
           agent: agent.agent,
           dedupKey: DedupKey.make("another-fix"),
           cycleGeneration: CycleGeneration.make(0),
           itemKey: gitHubItemKey(repository, 815),
           lanes: Option.none(),
+          labels: Option.none(),
+          stream: { labels: true, subject: "item" },
+          approvalNotes: noApprovalNotes,
           payload: fixturePayload,
           receivedAt: yield* DateTime.now,
           repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
@@ -2904,6 +2913,7 @@ type CiScenario = Effect.Success<ReturnType<typeof scenario>>;
 
 const withPolling = (setup: CiScenario) =>
   PollingTriggers.layer.pipe(
+    Layer.provide(intakeLayer),
     Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
   );
 
@@ -3200,6 +3210,7 @@ it.live.each([
         }).pipe(
           Effect.provide(
             PollingTriggers.layer.pipe(
+              Layer.provide(intakeLayer),
               Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
             ),
           ),
@@ -3567,6 +3578,7 @@ it.live("polling revokes an approval-waiting CI fix after green checks", () =>
       }).pipe(
         Effect.provide(
           PollingTriggers.layer.pipe(
+            Layer.provide(intakeLayer),
             Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
           ),
         ),
@@ -3596,13 +3608,16 @@ it.live.each([
         const sourceId = yield* openWait(setup.timeoutSeconds);
         const expressions = yield* ExpressionEngine;
 
-        const existing = yield* triggerSubmission(expressions, "app", {
+        const existing = yield* triggerSubmission(expressions, {
           loop,
           agent: agent.agent,
           dedupKey: DedupKey.make("existing-fix"),
           cycleGeneration: CycleGeneration.make(0),
           itemKey: gitHubItemKey(repository, 815),
           lanes: Option.none(),
+          labels: Option.none(),
+          stream: { labels: true, subject: "item" },
+          approvalNotes: noApprovalNotes,
           payload: fixturePayload,
           receivedAt: yield* DateTime.now,
           repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),

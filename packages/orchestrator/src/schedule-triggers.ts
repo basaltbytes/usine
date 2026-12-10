@@ -1,29 +1,18 @@
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus } from "@usine/core/changes";
 import { CycleGeneration } from "@usine/core/cycle-budget";
-import type { ConfigFileError } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
 import type { ManagedRepo } from "@usine/config/factory";
-import { ConfigParser } from "@usine/config/parser";
-import { repositoryContext } from "@usine/config/payload-slices";
-import { StreamCatalog, type Trigger } from "@usine/config/stream";
+import type { Trigger } from "@usine/config/stream";
 import type { Source } from "@usine/core/expression";
 import { matchesLoop } from "@usine/config/project";
-import { AttemptTask } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
-import { DedupKey } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
-import {
-  RunEngine,
-  type EnginePersistenceError,
-  type RunEngineError,
-  SubmissionResult,
-} from "@usine/engine/engine";
+import { type EnginePersistenceError, SubmissionResult } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
-import { ExpressionEngine, type ExpressionError } from "@usine/expression/expression-engine";
 import {
   type Brand,
   Clock,
@@ -40,17 +29,15 @@ import {
 } from "effect";
 import { reloadedFrom, type WatchedInstance } from "./reloads.ts";
 import {
-  configFileErrorLogFields,
-  DEFAULT_BRANCH_REVISION,
   type LoopAgentResolutionError,
   type ResolvedLoop,
   resolveTriggerLoop,
   submissionLogFields,
-  triggerSubmission,
 } from "./trigger-submission.ts";
-import { GitHubIdentity } from "@usine/github/identity";
-import { ScheduleSettings, scheduleStream } from "./plugins/bundled/schedule/streams.ts";
-import { streamEnvironment } from "./stream-environment.ts";
+import type { Observation } from "@usine/plugin/source";
+import { type IntakeError, type SourceIntake, TriggerIntakes } from "./plugins/intake/intake.ts";
+import { scheduleHandlers, schedulePlugin } from "./plugins/bundled/schedule/source.ts";
+import { ScheduleSettings, scheduleStreams } from "./plugins/bundled/schedule/streams.ts";
 
 /** The maximum concurrent submissions, kept small to avoid piling up SQLite write transactions. */
 const FANOUT_CONCURRENCY = 4;
@@ -81,18 +68,11 @@ interface DueTick extends ResolvedLoop {
   readonly trigger: ScheduleTrigger;
 }
 
-type ScheduleTriggerError = ConfigFileError | ExpressionError | RunEngineError;
-
-const scheduleFailureLogFields = (error: ScheduleTriggerError) => {
-  const common = { errorTag: error._tag, message: error.message };
-  if (error._tag === "ConfigFileError") {
-    return { ...common, ...configFileErrorLogFields(error) };
-  }
-  if (error._tag === "ExpressionCheckError" || error._tag === "ExpressionEvaluationError") {
-    return { ...common, expression: error.source };
-  }
-  return common;
-};
+/** What one due tick gave: a submission, a condition that didn't hold, or an evaluation failure. */
+type TickOutcome =
+  | { readonly _tag: "Submitted"; readonly result: SubmissionResult }
+  | { readonly _tag: "Skipped" }
+  | { readonly _tag: "EvaluationFailed" };
 
 /** A schedule Loop whose Agent is no longer in the loaded roster. */
 export class ScheduleAgentFailure extends Schema.TaggedClass<
@@ -181,6 +161,10 @@ export class ScheduleCycle extends Schema.Class<
 
 const decodeSettings = Schema.decodeUnknownOption(ScheduleSettings);
 
+/** Whether `loop` is on a stream of the schedule source. */
+const onScheduleStream = (loop: LoopFile): boolean =>
+  scheduleStreams.some(({ name }) => name === loop.trigger.on);
+
 /**
  * Returns the schedule loops of `instance` with their decoded triggers. Logs and leaves out a loop
  * whose trigger doesn't decode, which the parser's checks of the schedule stream prevent.
@@ -190,7 +174,7 @@ const watchedSchedules = Effect.fn("ScheduleTriggers.watchedSchedules")(function
 ) {
   const watched: Array<WatchedSchedule> = [];
   for (const loop of instance.loops) {
-    if (loop.trigger.on !== scheduleStream.name) continue;
+    if (!onScheduleStream(loop)) continue;
     const condition = loop.trigger.if;
     const settings = decodeSettings(loop.trigger.settings);
     if (condition === undefined || Option.isNone(settings)) {
@@ -241,10 +225,23 @@ const earliest = (values: ReadonlyArray<DateTime.Utc>): Option.Option<DateTime.U
 const itemKey = (repository: ManagedRepo): ItemKey =>
   ItemKey.make(jsonKey(["github", canonicalRepositoryName(repository.name)]));
 
-const eventKey = (loop: LoopFile, repository: ManagedRepo, scheduledAt: DateTime.Utc): DedupKey =>
-  DedupKey.make(
-    jsonKey([loop.name, canonicalRepositoryName(repository.name), DateTime.formatIso(scheduledAt)]),
-  );
+/**
+ * Returns the observation of a due tick for its loop alone. Its fingerprint is the canonical
+ * repository name and the tick's time, so its dedup keys and Run IDs are those of the earlier
+ * schedule triggers.
+ */
+const tickObservation = (due: DueTick): Observation => ({
+  stream: due.loop.trigger.on,
+  repository: due.repository.name,
+  item: itemKey(due.repository),
+  cycleGeneration: CycleGeneration.make(0),
+  payload: tickPayload(due),
+  changedAt: Option.none(),
+  fingerprint: [canonicalRepositoryName(due.repository.name), DateTime.formatIso(due.scheduledAt)],
+  revision: Option.none(),
+  loops: Option.some([due.loop.name]),
+  revokeScope: "all",
+});
 
 const tickPayload = (due: DueTick): Schema.JsonObject => ({
   tick: {
@@ -284,11 +281,7 @@ export class ScheduleTriggers extends Context.Service<
     ScheduleTriggers,
     Effect.gen(function* () {
       const bus = yield* ChangeBus;
-      const config = yield* ConfigParser;
-      const expressions = yield* ExpressionEngine;
-      const streams = yield* StreamCatalog;
-      const identity = yield* GitHubIdentity;
-      const runs = yield* RunEngine;
+      const intakes = yield* TriggerIntakes;
       const loops = yield* LoopControl;
       const latestCycle = yield* Ref.make(Option.none<ScheduleCycle>());
       // Remembers fired Ticks to skip repeat work. After a restart or reload, the empty map fires
@@ -309,266 +302,250 @@ export class ScheduleTriggers extends Context.Service<
       };
 
       const submitTick = Effect.fn("ScheduleTriggers.submitTick")(function* (
+        intake: SourceIntake,
         due: DueTick,
-        receivedAt: DateTime.Utc,
       ) {
-        yield* Effect.annotateCurrentSpan({
+        const fields = {
           loop: due.loop.name,
           repository: due.repository.name,
           agent: due.agent.name,
           scheduledAt: DateTime.formatIso(due.scheduledAt),
-        });
-        const payload = tickPayload(due);
-        const context = { repo: repositoryContext(due.repository), item: payload };
-        const environment = yield* streamEnvironment(due.loop.trigger.on);
-        const matches = yield* expressions.evaluateBoolean(due.trigger.if, environment, context);
-        if (!matches) {
-          yield* Effect.logDebug("Scheduled Tick did not match its expression", {
-            loop: due.loop.name,
-            repository: due.repository.name,
-            agent: due.agent.name,
-            scheduledAt: DateTime.formatIso(due.scheduledAt),
+        };
+        yield* Effect.annotateCurrentSpan(fields);
+        const result = yield* intake.observe(tickObservation(due));
+        const [submitted] = result.submissions;
+        if (submitted !== undefined) {
+          yield* Effect.logInfo("Submitted scheduled Tick", {
+            ...fields,
+            scheduledAtLocal: due.scheduledAtLocal,
+            result: submitted._tag,
+            ...submissionLogFields(submitted),
           });
-          return Option.none<SubmissionResult>();
+          return { _tag: "Submitted", result: submitted } satisfies TickOutcome;
         }
-
-        const dedupKey = eventKey(due.loop, due.repository, due.scheduledAt);
-        const task = yield* config.renderPrompt(due.loop, context);
-        const submission = yield* triggerSubmission(expressions, identity.kind, {
-          cycleGeneration: CycleGeneration.make(0),
-          agent: due.agent,
-          dedupKey,
-          itemKey: itemKey(due.repository),
-          lanes: Option.none(),
-          loop: due.loop,
-          payload,
-          receivedAt,
-          repository: due.repository,
-          revision: DEFAULT_BRANCH_REVISION,
-          task: AttemptTask.make(task),
-        });
-        const submitted = yield* runs.submit(submission);
-        yield* Effect.logInfo("Submitted scheduled Tick", {
-          loop: due.loop.name,
-          repository: due.repository.name,
-          agent: due.agent.name,
-          scheduledAt: DateTime.formatIso(due.scheduledAt),
-          scheduledAtLocal: due.scheduledAtLocal,
-          result: submitted._tag,
-          ...submissionLogFields(submitted),
-        });
-        return Option.some(submitted);
+        if (result.failures.length > 0) {
+          yield* Effect.logWarning(
+            "Scheduled Tick could not be evaluated; the intake reports it and the next cycle retries",
+            { ...fields, failures: result.failures.length },
+          );
+          return { _tag: "EvaluationFailed" } satisfies TickOutcome;
+        }
+        yield* Effect.logDebug("Scheduled Tick did not match its expression", fields);
+        return { _tag: "Skipped" } satisfies TickOutcome;
       });
 
-      const tick = Effect.fn("ScheduleTriggers.tick")(
-        function* (instance: LoadedInstance) {
-          const now = yield* DateTime.now;
+      const tick = Effect.fn("ScheduleTriggers.tick")(function* (instance: LoadedInstance) {
+        const now = yield* DateTime.now;
 
-          const paused = new Set(
-            (yield* loops.states).filter((state) => state.paused).map((state) => state.loop),
-          );
-          for (const loop of instance.loops) {
-            if (loop.trigger.on === scheduleStream.name && paused.has(loop.name)) {
-              yield* Effect.logDebug("Paused Loop skipped during schedule evaluation", {
-                loop: loop.name,
-              });
-            }
+        const paused = new Set(
+          (yield* loops.states).filter((state) => state.paused).map((state) => state.loop),
+        );
+        for (const loop of instance.loops) {
+          if (onScheduleStream(loop) && paused.has(loop.name)) {
+            yield* Effect.logDebug("Paused Loop skipped during schedule evaluation", {
+              loop: loop.name,
+            });
           }
-          const schedules = (yield* watchedSchedules(instance)).filter(
-            ({ loop }) => !paused.has(loop.name),
-          );
-          const fired = yield* Ref.modify(lastFired, (memory) => {
-            const current = Option.contains(memory.instance, instance)
-              ? memory
-              : { instance: Option.some(instance), ticks: new Map<LoopName, number>() };
-            return [current.ticks, current] as const;
-          });
+        }
+        const schedules = (yield* watchedSchedules(instance)).filter(
+          ({ loop }) => !paused.has(loop.name),
+        );
+        yield* intakes.reconcile(schedulePlugin, { instance, paused });
+        const intake = intakes.make(schedulePlugin, scheduleHandlers, { instance, paused });
+        const fired = yield* Ref.modify(lastFired, (memory) => {
+          const current = Option.contains(memory.instance, instance)
+            ? memory
+            : { instance: Option.some(instance), ticks: new Map<LoopName, number>() };
+          return [current.ticks, current] as const;
+        });
 
-          const due: Array<DueTick> = [];
-          const agentFailures: Array<ScheduleAgentFailure> = [];
-          const cronFailures: Array<ScheduleCronFailure> = [];
-          const boundariesByLoop = new Map<LoopName, number>();
-          const nexts: Array<DateTime.Utc> = [];
-          let alreadyFired = 0;
-          for (const schedule of schedules) {
-            if (schedule.repositories.length === 0) {
-              yield* Effect.logWarning("Schedule loop selected no repositories", {
-                loop: schedule.loop.name,
-              });
-            }
-            // Cron evaluation throws for a valid expression that matches no date, and one
-            // schedule's failure must not stop the others.
-            const computed = yield* Effect.try({
-              try: (): ScheduleBoundaries => {
-                const cron = cronFor(schedule);
-                const latest = latestScheduledAt(cron, now);
-                return {
-                  latest,
-                  latestLocal: localTime(latest, schedule.trigger.tz),
-                  next: nextScheduledAt(cron, now),
-                };
-              },
-              catch: (cause) => CronBoundaryError.make({ cause }),
-            }).pipe(Effect.result);
-            if (Result.isFailure(computed)) {
-              yield* Effect.logError("Schedule cron boundaries could not be computed", {
+        const due: Array<DueTick> = [];
+        const agentFailures: Array<ScheduleAgentFailure> = [];
+        const cronFailures: Array<ScheduleCronFailure> = [];
+        const boundariesByLoop = new Map<LoopName, number>();
+        const nexts: Array<DateTime.Utc> = [];
+        let alreadyFired = 0;
+        for (const schedule of schedules) {
+          if (schedule.repositories.length === 0) {
+            yield* Effect.logWarning("Schedule loop selected no repositories", {
+              loop: schedule.loop.name,
+            });
+          }
+          // Cron evaluation throws for a valid expression that matches no date, and one
+          // schedule's failure must not stop the others.
+          const computed = yield* Effect.try({
+            try: (): ScheduleBoundaries => {
+              const cron = cronFor(schedule);
+              const latest = latestScheduledAt(cron, now);
+              return {
+                latest,
+                latestLocal: localTime(latest, schedule.trigger.tz),
+                next: nextScheduledAt(cron, now),
+              };
+            },
+            catch: (cause) => CronBoundaryError.make({ cause }),
+          }).pipe(Effect.result);
+          if (Result.isFailure(computed)) {
+            yield* Effect.logError("Schedule cron boundaries could not be computed", {
+              loop: schedule.loop.name,
+              cron: schedule.trigger.cron,
+              tz: schedule.trigger.tz,
+              message: String(computed.failure.cause),
+            });
+            cronFailures.push(
+              ScheduleCronFailure.make({
                 loop: schedule.loop.name,
                 cron: schedule.trigger.cron,
                 tz: schedule.trigger.tz,
                 message: String(computed.failure.cause),
-              });
-              cronFailures.push(
-                ScheduleCronFailure.make({
-                  loop: schedule.loop.name,
-                  cron: schedule.trigger.cron,
-                  tz: schedule.trigger.tz,
-                  message: String(computed.failure.cause),
-                }),
-              );
-              continue;
-            }
-            const boundaries = computed.success;
-            nexts.push(boundaries.next);
-            const latestEpoch = DateTime.toEpochMillis(boundaries.latest);
-            const last = fired.get(schedule.loop.name);
-            if (last !== undefined && last >= latestEpoch) {
-              alreadyFired += 1;
-              yield* Effect.logDebug("Tick already fired", {
-                loop: schedule.loop.name,
-                scheduledAt: DateTime.formatIso(boundaries.latest),
-              });
-              continue;
-            }
-            const resolved = yield* Effect.result(resolveTriggerLoop(instance, schedule.loop));
-            if (Result.isFailure(resolved)) {
-              const error: LoopAgentResolutionError = resolved.failure;
-              yield* Effect.logError("Schedule loop could not resolve its Agent", {
+              }),
+            );
+            continue;
+          }
+          const boundaries = computed.success;
+          nexts.push(boundaries.next);
+          const latestEpoch = DateTime.toEpochMillis(boundaries.latest);
+          const last = fired.get(schedule.loop.name);
+          if (last !== undefined && last >= latestEpoch) {
+            alreadyFired += 1;
+            yield* Effect.logDebug("Tick already fired", {
+              loop: schedule.loop.name,
+              scheduledAt: DateTime.formatIso(boundaries.latest),
+            });
+            continue;
+          }
+          const resolved = yield* Effect.result(resolveTriggerLoop(instance, schedule.loop));
+          if (Result.isFailure(resolved)) {
+            const error: LoopAgentResolutionError = resolved.failure;
+            yield* Effect.logError("Schedule loop could not resolve its Agent", {
+              loop: error.loop,
+              agent: error.agent,
+              errorTag: error._tag,
+              message: error.message,
+            });
+            agentFailures.push(
+              ScheduleAgentFailure.make({
                 loop: error.loop,
                 agent: error.agent,
-                errorTag: error._tag,
-                message: error.message,
-              });
-              agentFailures.push(
-                ScheduleAgentFailure.make({
-                  loop: error.loop,
-                  agent: error.agent,
-                  message: error.message,
-                }),
-              );
-              continue;
-            }
-            if (schedule.repositories.length === 0) continue;
-            boundariesByLoop.set(schedule.loop.name, latestEpoch);
-            yield* Effect.logInfo("Schedule tick due", {
-              loop: schedule.loop.name,
-              agent: resolved.success.agent.name,
-              cron: schedule.trigger.cron,
-              tz: schedule.trigger.tz,
-              scheduledAt: DateTime.formatIso(boundaries.latest),
-              scheduledAtLocal: boundaries.latestLocal,
-              repositories: schedule.repositories.length,
-              nextTickAt: DateTime.formatIso(boundaries.next),
-            });
-            for (const repository of schedule.repositories) {
-              due.push({
-                agent: resolved.success.agent,
-                loop: schedule.loop,
-                repository,
-                scheduledAt: boundaries.latest,
-                scheduledAtLocal: boundaries.latestLocal,
-                trigger: schedule.trigger,
-              });
-            }
-          }
-          yield* Effect.annotateCurrentSpan({ schedules: schedules.length, fanout: due.length });
-
-          const settled = yield* Effect.forEach(
-            due,
-            (candidate) =>
-              Effect.result(submitTick(candidate, now)).pipe(
-                Effect.map((result) => ({ candidate, result })),
-              ),
-            { concurrency: FANOUT_CONCURRENCY },
-          );
-
-          const submissions: Array<SubmissionResult> = [];
-          const tickFailures: Array<ScheduleTickFailure> = [];
-          const submittedLoops = new Set<LoopName>();
-          const failedLoops = new Set<LoopName>();
-          let skipped = 0;
-          for (const { candidate, result } of settled) {
-            if (Result.isSuccess(result)) {
-              if (Option.isSome(result.success)) {
-                submissions.push(result.success.value);
-                submittedLoops.add(candidate.loop.name);
-              } else skipped += 1;
-              continue;
-            }
-            const error: ScheduleTriggerError = result.failure;
-            failedLoops.add(candidate.loop.name);
-            yield* Effect.logError("Scheduled Tick failed; sibling fanout was unaffected", {
-              loop: candidate.loop.name,
-              repository: candidate.repository.name,
-              agent: candidate.agent.name,
-              scheduledAt: DateTime.formatIso(candidate.scheduledAt),
-              ...scheduleFailureLogFields(error),
-            });
-            tickFailures.push(
-              ScheduleTickFailure.make({
-                loop: candidate.loop.name,
-                repository: candidate.repository.name,
-                scheduledAt: candidate.scheduledAt,
-                errorTag: error._tag,
                 message: error.message,
               }),
             );
+            continue;
           }
+          if (schedule.repositories.length === 0) continue;
+          boundariesByLoop.set(schedule.loop.name, latestEpoch);
+          yield* Effect.logInfo("Schedule tick due", {
+            loop: schedule.loop.name,
+            agent: resolved.success.agent.name,
+            cron: schedule.trigger.cron,
+            tz: schedule.trigger.tz,
+            scheduledAt: DateTime.formatIso(boundaries.latest),
+            scheduledAtLocal: boundaries.latestLocal,
+            repositories: schedule.repositories.length,
+            nextTickAt: DateTime.formatIso(boundaries.next),
+          });
+          for (const repository of schedule.repositories) {
+            due.push({
+              agent: resolved.success.agent,
+              loop: schedule.loop,
+              repository,
+              scheduledAt: boundaries.latest,
+              scheduledAtLocal: boundaries.latestLocal,
+              trigger: schedule.trigger,
+            });
+          }
+        }
+        yield* Effect.annotateCurrentSpan({ schedules: schedules.length, fanout: due.length });
 
-          // Only Loops that submitted without a failure advance the fired-Tick memory, so unmatched
-          // Ticks and failed Loops are retried next cycle. The dedup ledger absorbs duplicate
-          // submissions.
-          yield* Ref.update(lastFired, (memory) => {
-            const next = new Map(memory.ticks);
-            for (const [loop, latestEpoch] of boundariesByLoop) {
-              if (submittedLoops.has(loop) && !failedLoops.has(loop)) {
-                next.set(loop, latestEpoch);
-              }
+        const settled = yield* Effect.forEach(
+          due,
+          (candidate) =>
+            Effect.result(submitTick(intake, candidate)).pipe(
+              Effect.map((result) => ({ candidate, result })),
+            ),
+          { concurrency: FANOUT_CONCURRENCY },
+        );
+
+        const submissions: Array<SubmissionResult> = [];
+        const tickFailures: Array<ScheduleTickFailure> = [];
+        const submittedLoops = new Set<LoopName>();
+        const failedLoops = new Set<LoopName>();
+        let skipped = 0;
+        for (const { candidate, result } of settled) {
+          if (Result.isSuccess(result)) {
+            const outcome = result.success;
+            if (outcome._tag === "Submitted") {
+              submissions.push(outcome.result);
+              submittedLoops.add(candidate.loop.name);
+            } else if (outcome._tag === "EvaluationFailed") {
+              failedLoops.add(candidate.loop.name);
+            } else skipped += 1;
+            continue;
+          }
+          const error: IntakeError = result.failure;
+          failedLoops.add(candidate.loop.name);
+          yield* Effect.logError("Scheduled Tick failed; sibling fanout was unaffected", {
+            loop: candidate.loop.name,
+            repository: candidate.repository.name,
+            agent: candidate.agent.name,
+            scheduledAt: DateTime.formatIso(candidate.scheduledAt),
+            errorTag: error._tag,
+            message: error.message,
+          });
+          tickFailures.push(
+            ScheduleTickFailure.make({
+              loop: candidate.loop.name,
+              repository: candidate.repository.name,
+              scheduledAt: candidate.scheduledAt,
+              errorTag: error._tag,
+              message: error.message,
+            }),
+          );
+        }
+
+        // Only Loops that submitted without a failure advance the fired-Tick memory, so unmatched
+        // Ticks and failed Loops are retried next cycle. The dedup ledger absorbs duplicate
+        // submissions.
+        yield* Ref.update(lastFired, (memory) => {
+          const next = new Map(memory.ticks);
+          for (const [loop, latestEpoch] of boundariesByLoop) {
+            if (submittedLoops.has(loop) && !failedLoops.has(loop)) {
+              next.set(loop, latestEpoch);
             }
-            return { ...memory, ticks: next };
-          });
-
-          const cycle = ScheduleCycle.make({
-            loops: schedules.length,
-            fanout: due.length,
-            submissions,
-            skipped,
-            alreadyFired,
-            failures: [...agentFailures, ...cronFailures, ...tickFailures],
-            nextTickAt: earliest(nexts),
-          });
-          const previous = yield* Ref.getAndSet(latestCycle, Option.some(cycle));
-          const failuresChanged =
-            Option.isNone(previous) || jsonKey(previous.value.failures) !== jsonKey(cycle.failures);
-          if (failuresChanged) {
-            const affected = [
-              ...new Set(
-                [
-                  ...cycle.failures,
-                  ...Option.toArray(previous).flatMap(({ failures }) => failures),
-                ].map(({ loop }) => loop),
-              ),
-            ];
-            yield* bus.publish(
-              affected.map((loop) => ({
-                audience: { _tag: "Loop", loop },
-                target: { kind: "attention", id: "instance" },
-              })),
-            );
           }
-          return cycle;
-        },
-        Effect.provideService(StreamCatalog, streams),
-      );
+          return { ...memory, ticks: next };
+        });
+
+        const cycle = ScheduleCycle.make({
+          loops: schedules.length,
+          fanout: due.length,
+          submissions,
+          skipped,
+          alreadyFired,
+          failures: [...agentFailures, ...cronFailures, ...tickFailures],
+          nextTickAt: earliest(nexts),
+        });
+        const previous = yield* Ref.getAndSet(latestCycle, Option.some(cycle));
+        const failuresChanged =
+          Option.isNone(previous) || jsonKey(previous.value.failures) !== jsonKey(cycle.failures);
+        if (failuresChanged) {
+          const affected = [
+            ...new Set(
+              [
+                ...cycle.failures,
+                ...Option.toArray(previous).flatMap(({ failures }) => failures),
+              ].map(({ loop }) => loop),
+            ),
+          ];
+          yield* bus.publish(
+            affected.map((loop) => ({
+              audience: { _tag: "Loop", loop },
+              target: { kind: "attention", id: "instance" },
+            })),
+          );
+        }
+        return cycle;
+      });
 
       const waitForNextTick = (
         instances: WatchedInstance,

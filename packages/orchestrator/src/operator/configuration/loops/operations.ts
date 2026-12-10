@@ -17,16 +17,14 @@ import { evaluateLoopPriority, PriorityValue, loopPath } from "@usine/config/loo
 import { ConfigParser } from "@usine/config/parser";
 import { repositoryContext } from "@usine/config/payload-slices";
 import { matchesLoop } from "@usine/config/project";
-import { ItemProjectionReader } from "@usine/engine/item-projection";
+import { ItemProjectionReader, ItemProjectionSource } from "@usine/engine/item-projection";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Array as Arr, Effect, Option, Result } from "effect";
 import { projectedItem } from "../../../board/items.ts";
-import { evaluateTriggerOnEach } from "../../../polling/loop-evaluation.ts";
+import { evaluateTriggerOnEach } from "../../../plugins/intake/evaluation.ts";
 import { ConfigurationNotFound } from "../model.ts";
 import { LoopCheck, LoopDraft, LoopPreview, LoopPreviewItem, LoopPreviewRequest } from "./model.ts";
 import { StreamCatalog } from "@usine/config/stream";
-import { projectionSource } from "../../../plugins/bundled/github/streams.ts";
-import { scheduleStream } from "../../../plugins/bundled/schedule/streams.ts";
 import { streamEnvironment } from "../../../stream-environment.ts";
 
 export const configurationLoopOperations = Effect.gen(function* () {
@@ -115,7 +113,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
       const repositoriesWithoutItems: Array<LoopPreview["repositoriesWithoutItems"][number]> = [];
       let selected: LoopPreview["prompt"] = null;
       let total = 0;
-      if (loop.trigger.on !== scheduleStream.name) {
+      if (Option.exists(streams.get(loop.trigger.on), ({ subject }) => subject === "item")) {
         const environment = yield* streamEnvironment(loop.trigger.on);
         for (const repository of instance.config.repos.filter((repo) =>
           matchesLoop(instance.config, loop, repo),
@@ -123,7 +121,8 @@ export const configurationLoopOperations = Effect.gen(function* () {
           const stored = yield* items.list(repository.name, { limit: Number.MAX_SAFE_INTEGER });
           const candidates = stored.filter(
             (item) =>
-              item.source === projectionSource(loop.trigger.on) && Option.isNone(item.goneAt),
+              item.source === ItemProjectionSource.make(loop.trigger.on) &&
+              Option.isNone(item.goneAt),
           );
           if (candidates.length === 0) repositoriesWithoutItems.push(repository.name);
           const evaluated = yield* evaluateTriggerOnEach(

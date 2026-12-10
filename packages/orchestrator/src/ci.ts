@@ -78,7 +78,8 @@ import {
 import { failureStatus } from "./github-access/github-access.ts";
 import type { RepositoryOutcome } from "./polling/failure-streaks.ts";
 import { observeItem } from "./polling/repository-sync.ts";
-import { pullRequestStream } from "./plugins/bundled/github/streams.ts";
+import { bundledApprovalNotes } from "./plugins/bundled/bundled.ts";
+import { payloadLabels } from "./item-labels.ts";
 import { StreamCatalog } from "@usine/config/stream";
 
 const durationMinutes = (milliseconds: number) => `${Math.ceil(milliseconds / 60000)} min`;
@@ -710,7 +711,7 @@ export class CiMonitor extends Context.Service<
         const fix = (yield* resolveTriggerLoops(instance)).find(
           ({ loop }) =>
             loop.name === handoff.fixLoop &&
-            loop.trigger.on === pullRequestStream.name &&
+            Option.exists(streams.get(loop.trigger.on), ({ pullRequest }) => pullRequest) &&
             !paused.has(loop.name) &&
             repository !== undefined &&
             matchesLoop(instance.config, loop, repository),
@@ -772,8 +773,21 @@ export class CiMonitor extends Context.Service<
         });
         const inherited = handoff.onGreen;
         const inheritedMissing = missingLoopLabels(handoff, wait.run.loop);
-        const submission = yield* triggerSubmission(expressions, identity.kind, {
+        const fixStream = yield* Effect.fromOption(streams.get(fix.loop.trigger.on)).pipe(
+          Effect.orDie,
+        );
+        const labels = yield* Effect.option(
+          payloadLabels(fix.loop.trigger.on, observation.projection.payload),
+        );
+        const submission = yield* triggerSubmission(expressions, {
           ...fix,
+          stream: fixStream,
+          labels,
+          approvalNotes: (policy) =>
+            bundledApprovalNotes(identity.kind, fix.loop.trigger.on)(
+              policy,
+              observation.projection.payload,
+            ),
           repository,
           dedupKey,
           cycleGeneration: observation.cycleGeneration,

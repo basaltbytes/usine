@@ -677,7 +677,7 @@ const testLayer = (
     unpause: (loop) => Effect.succeed(LoopRuntimeState.make({ loop, paused: false })),
   });
   const itemReader = Layer.succeed(ItemProjectionReader)({
-    openIssues: () => Effect.die("the operator does not check open issues"),
+    unsettled: () => Effect.die("the operator reads no unsettled items"),
     get: () => Effect.succeedNone,
     list: () =>
       Effect.succeed([

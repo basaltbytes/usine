@@ -150,6 +150,19 @@ const runningLaneFor = Effect.fn("Board.runningLane")(function* (
 });
 
 /**
+ * Returns the name of the label lane that `labels` match, among the lanes of `repository` as they
+ * are now, or `None` if no lane has one of them as a source.
+ */
+export const labelsLane = (
+  repository: ManagedRepo,
+  repositoryLabels: ReadonlyArray<string>,
+  labels: ReadonlyArray<GitHubLabelName>,
+): Option.Option<LaneName> =>
+  Option.fromNullishOr(
+    labelLaneFor({ labels }, effectiveLanes(repository, repositoryLabels))?.lane.name,
+  );
+
+/**
  * Returns the name of the label lane that the labels in `payload` match, among the lanes of
  * `repository` as they are now: for the payload of a Run's Event, the lane the Run was triggered
  * from. Returns `None` if the payload has no labels, as a schedule tick, or if no lane has one of
@@ -162,11 +175,7 @@ export const payloadLane = Effect.fn("Board.payloadLane")(function* (
   payload: Event["payload"],
 ) {
   const labels = yield* payloadLabels(stream, payload).pipe(Effect.option);
-  return Option.flatMap(labels, (labels) =>
-    Option.fromNullishOr(
-      labelLaneFor({ labels }, effectiveLanes(repository, repositoryLabels))?.lane.name,
-    ),
-  );
+  return Option.flatMap(labels, (labels) => labelsLane(repository, repositoryLabels, labels));
 });
 
 /**

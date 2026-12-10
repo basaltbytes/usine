@@ -8,8 +8,7 @@ import { Harness } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { RunId } from "@usine/core/run";
-import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
-import { ItemProjection } from "@usine/engine/item-projection";
+import { Claimed, type Submission } from "@usine/engine/engine";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import {
   EntityTag,
@@ -20,20 +19,21 @@ import {
 } from "@usine/github/polling";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import type { LoopEvaluationFailure } from "@usine/plugin/source";
-import {
-  evaluateItem,
-  evaluateTrigger,
-  evaluateTriggerOnEach,
-} from "../src/polling/loop-evaluation.ts";
+import { evaluateTrigger, evaluateTriggerOnEach } from "../src/plugins/intake/evaluation.ts";
+import { TriggerIntakes } from "../src/plugins/intake/intake.ts";
+import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
+import { gitHubHandlers, gitHubPlugin } from "../src/plugins/bundled/github/source.ts";
+import { issueStream } from "../src/plugins/bundled/github/streams.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
-import { boardRepository, resolveTriggerLoop } from "../src/trigger-submission.ts";
+import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { emptyCycleBudgets } from "./support/polling.ts";
+import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
 import {
   memoryCursorStore,
   pollingTestLayer,
   repositoryLabelProjectionReaderLayer,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
-import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
 
 interface Item {
@@ -46,10 +46,17 @@ interface Item {
 // Each label carries a label event, so an `if:` can read `item.labelEvents` for its labels only.
 const payload = ({ number, state, labels }: Item) =>
   labels === "invalid"
-    ? { number, state, labels: { totalCount: 1, nodes: [{ name: " padded " }] }, labelEvents: {} }
+    ? {
+        number,
+        state,
+        updatedAt: "2026-12-01T10:00:00Z",
+        labels: { totalCount: 1, nodes: [{ name: " padded " }] },
+        labelEvents: {},
+      }
     : {
         number,
         state,
+        updatedAt: "2026-12-01T10:00:00Z",
         labels: { totalCount: labels.length, nodes: labels.map((name) => ({ name })) },
         labelEvents: Object.fromEntries(
           labels.map((name) => [name, { actor: null, createdAt: "2026-12-01T10:00:00Z" }]),
@@ -99,7 +106,7 @@ const instanceWith = (trigger: string) =>
 const ConditionContext = Schema.Struct({ item: Schema.Struct({ number: Schema.Int }) });
 
 /**
- * Runs `evaluateItem` on each of `items` against an issue Loop with `trigger`, and returns the
+ * Hands each of `items` to the GitHub source's intake against an issue Loop with `trigger`, and returns the
  * numbers of the items it opened a run for, the lane of each of those runs, its evaluation failures, each item's `evaluateTrigger`
  * verdict, the preview's `evaluateTriggerOnEach` results, and the numbers of the items on which
  * the preview evaluated `if:`.
@@ -109,29 +116,8 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
     const instance = yield* instanceWith(trigger);
     const repository = instance.config.repos[0] ?? assert.fail("missing repository");
     const loop = instance.loops[0] ?? assert.fail("missing loop");
-    const resolved = yield* resolveTriggerLoop(instance, loop);
     const submissions: Array<Submission> = [];
-    const engine = Layer.succeed(RunEngine)({
-      awaitingCi: Effect.succeed([]),
-      settleCi: () => Effect.void,
-      resolveFailure: () => Effect.void,
-      pickOutcome: () => Effect.void,
-      intervene: () => Effect.void,
-      approve: () => Effect.die("unused"),
-      cancel: () => Effect.die("unused"),
-      discardLeftovers: () => Effect.die("unused"),
-      inspect: () => Effect.die("unused"),
-      reconcile: Effect.die("unused"),
-      admitCiFixes: Effect.die("unused"),
-      drain: Effect.void,
-      waitForUpgrade: () => Effect.void,
-      cancelUpgrade: Effect.void,
-      upgradeDrain: Effect.succeedNone,
-      capacityWaits: Effect.succeed([]),
-      retry: () => Effect.die("unused"),
-      runAgain: () => Effect.die("unused"),
-      revoke: () => Effect.succeed([]),
-      transcript: () => Effect.die("unused"),
+    const runs = unusedRunEngine({
       submit: (submission) =>
         Effect.sync(() => {
           submissions.push(submission);
@@ -144,20 +130,24 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
     const failures: Array<LoopEvaluationFailure> = [];
     const verdicts: Array<string> = [];
     for (const item of items) {
-      const projection = yield* Schema.decodeEffect(ItemProjection)({
-        repository: repository.name,
-        source: "github.issue",
-        number: item.number,
-        itemKey: `acme/demo/${item.number}`,
-        contentHash: String(item.number).padStart(64, "0"),
-        payload: payload(item),
-      });
-      const cycle = yield* evaluateItem(
-        repository,
-        boardRepository(instance.config, repository.name),
-        [resolved],
-        { projection, cycleGeneration: CycleGeneration.make(0) },
-      ).pipe(Effect.provide([engine, appIdentityKind]));
+      const cycle = yield* Effect.gen(function* () {
+        const intake = (yield* TriggerIntakes).make(gitHubPlugin, gitHubHandlers("app"), {
+          instance,
+          paused: new Set(),
+        });
+        const observation = yield* gitHubObservation(
+          repository.name,
+          {
+            stream: issueStream.name,
+            item: gitHubItemKey(repository.name, item.number),
+            number: item.number,
+            contentHash: String(item.number).padStart(64, "0"),
+            payload: payload(item),
+          },
+          CycleGeneration.make(0),
+        );
+        return yield* intake.observe(observation);
+      }).pipe(Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs })));
       failures.push(...cycle.failures);
       const verdict = yield* Effect.result(evaluateTrigger(loop, repository, payload(item)));
       verdicts.push(Result.isSuccess(verdict) ? verdict.success : verdict.failure._tag);

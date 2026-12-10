@@ -21,6 +21,7 @@ import { LabelReconciler } from "../../src/label-reconciler.ts";
 import { PollingTriggers } from "../../src/polling-triggers.ts";
 import { appIdentityKind } from "./github-app.ts";
 import { bundledStreamCatalog } from "../../src/plugins/bundled/bundled.ts";
+import { intakeLayer } from "./intake.ts";
 
 const baseRefHeadAt = (baseRefName: BaseRefName, revision: number) =>
   BaseRefHead.make({
@@ -66,7 +67,7 @@ export const itemProjectionWriterLayer = Layer.succeed(ItemProjectionWriter)({
 const noItemProjections: ItemProjectionReader["Service"] = {
   get: () => Effect.succeedNone,
   list: () => Effect.succeed([]),
-  openIssues: () => Effect.succeed([]),
+  unsettled: () => Effect.succeed([]),
 };
 
 export const itemProjectionReaderLayer = Layer.succeed(ItemProjectionReader)(noItemProjections);
@@ -212,5 +213,9 @@ export const pollingTestLayer = (
     Layer.succeed(GitHubPolling, github),
     appIdentityKind,
   );
-  return PollingTriggers.layer.pipe(Layer.provide(ciMonitor), Layer.provide(dependencies));
+  return PollingTriggers.layer.pipe(
+    Layer.provide(intakeLayer),
+    Layer.provide(ciMonitor),
+    Layer.provide(dependencies),
+  );
 };

@@ -44,7 +44,8 @@ import {
 
 import { CiMonitor } from "../src/ci.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
-import { acknowledgeUnwatchedResets } from "../src/polling/reset-refresh.ts";
+import { gitHubHandlers, gitHubPlugin } from "../src/plugins/bundled/github/source.ts";
+import { TriggerIntakes } from "../src/plugins/intake/intake.ts";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import { CycleBudgetNeed } from "../src/operator/need.ts";
 import {
@@ -56,6 +57,7 @@ import {
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
+import { intakeLayer, intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const instance = Effect.gen(function* () {
@@ -72,6 +74,30 @@ const instance = Effect.gen(function* () {
     warnings: [],
   });
 });
+
+/**
+ * Reads the GitHub source's pending resets, as a poll does after its CI reconcile, with only
+ * `registered` registered.
+ */
+const readResetsRegistering = (registered: RepositoryName, budgets: CycleBudgets["Service"]) =>
+  Effect.gen(function* () {
+    const intakes = yield* TriggerIntakes;
+    const config = yield* Schema.decodeEffect(UsineConfig)({
+      version: 1,
+      repos: [{ name: registered }],
+    });
+    const loaded = LoadedInstance.make({
+      config,
+      agents: [],
+      invalidAgents: [],
+      loops: [],
+      quarantinedLoops: [],
+      warnings: [],
+    });
+    yield* intakes
+      .make(gitHubPlugin, gitHubHandlers("app"), { instance: loaded, paused: new Set() })
+      .resets.pipe(Effect.ignore);
+  }).pipe(Effect.provide(intakeTestLayer({ budgets, runs: unusedRunEngine() })));
 
 const cycleBudgetReset = (name: string, number: number) =>
   Schema.decodeEffect(CycleBudgetReset)({
@@ -288,7 +314,7 @@ describe("cycle reset polling", () => {
               itemKey === storedIssue(72).itemKey ? Option.some(storedIssue(72)) : Option.none(),
             ),
           list: () => Effect.succeed([]),
-          openIssues: () => Effect.succeed([]),
+          unsettled: () => Effect.succeed([]),
         }),
       ),
     );
@@ -368,7 +394,7 @@ describe("cycle reset polling", () => {
       const retiredReset = yield* cycleBudgetReset("basaltbytes/retired", 8);
       pending = [watchedReset, retiredReset];
 
-      yield* acknowledgeUnwatchedResets([RepositoryName.make("basaltbytes/usine")]);
+      yield* readResetsRegistering(RepositoryName.make("basaltbytes/usine"), budgets);
 
       assert.deepStrictEqual(acknowledgements, [retiredReset]);
       assert.deepStrictEqual(pending, [watchedReset]);
@@ -376,22 +402,20 @@ describe("cycle reset polling", () => {
       const lowerCaseReset = yield* cycleBudgetReset("basaltbytes/usine", 9);
       pending = [lowerCaseReset];
 
-      yield* acknowledgeUnwatchedResets([RepositoryName.make("BasaltBytes/Usine")]);
+      yield* readResetsRegistering(RepositoryName.make("BasaltBytes/Usine"), budgets);
 
       assert.deepStrictEqual(acknowledgements, [retiredReset]);
       assert.deepStrictEqual(pending, [lowerCaseReset]);
-    }).pipe(Effect.provideService(CycleBudgets, budgets));
+    });
   });
 
   it.effect("succeeds when the pending resets of unwatched repositories cannot be read", () =>
-    acknowledgeUnwatchedResets([repository]).pipe(
-      Effect.provideService(CycleBudgets, {
-        ...emptyCycleBudgets,
-        pendingResets: Effect.fail(
-          EnginePersistenceError.make({ operation: "list pending resets", cause: "locked" }),
-        ),
-      }),
-    ),
+    readResetsRegistering(repository, {
+      ...emptyCycleBudgets,
+      pendingResets: Effect.fail(
+        EnginePersistenceError.make({ operation: "list pending resets", cause: "locked" }),
+      ),
+    }),
   );
 
   it.effect("keeps polling when acknowledging an unwatched repository's reset fails", () => {
@@ -507,7 +531,7 @@ describe("cycle reset polling", () => {
               itemKey === storedIssue(72).itemKey ? Option.some(storedIssue(72)) : Option.none(),
             ),
           list: () => Effect.succeed([]),
-          openIssues: () => Effect.succeed([]),
+          unsettled: () => Effect.succeed([]),
         }),
       ),
     );
@@ -639,7 +663,11 @@ it.live(
       );
       const runtime = Layer.merge(
         dependencies,
-        PollingTriggers.layer.pipe(Layer.provide(idleCiMonitor), Layer.provide(dependencies)),
+        PollingTriggers.layer.pipe(
+          Layer.provide(intakeLayer),
+          Layer.provide(idleCiMonitor),
+          Layer.provide(dependencies),
+        ),
       );
       yield* Effect.gen(function* () {
         const polling = yield* PollingTriggers;

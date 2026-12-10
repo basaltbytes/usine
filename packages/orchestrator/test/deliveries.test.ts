@@ -40,6 +40,7 @@ import {
   RepositoryLabelCatalog,
 } from "@usine/github/polling";
 import { memoryCursorStore, pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
+import { sourceStateLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const installation = Installation.make({
@@ -134,6 +135,7 @@ describe("Webhook delivery polling", () => {
         }).pipe(
           Effect.provide(
             WebhookDeliveries.layer.pipe(
+              Layer.provide(sourceStateLayer),
               Layer.provideMerge(app),
               Layer.provideMerge(polling),
               Layer.provideMerge(CursorStore.layer),
@@ -171,6 +173,7 @@ describe("Webhook delivery polling", () => {
       };
       const polling = pollingTestLayer(github, [], undefined, undefined, cursors.store);
       const source = WebhookDeliveries.layer.pipe(
+        Layer.provide(sourceStateLayer),
         Layer.provideMerge(polling),
         Layer.provide(
           appLayer((after) =>
@@ -235,6 +238,7 @@ describe("Webhook delivery polling", () => {
     }).pipe(
       Effect.provide(
         WebhookDeliveries.layer.pipe(
+          Layer.provide(sourceStateLayer),
           Layer.provideMerge(app),
           Layer.provideMerge(Layer.mock(PollingTriggers)({})),
           Layer.provideMerge(Layer.succeed(CursorStore)(cursors.store)),
@@ -293,6 +297,7 @@ it.effect(
       }).pipe(
         Effect.provide(
           WebhookDeliveries.layer.pipe(
+            Layer.provide(sourceStateLayer),
             Layer.provideMerge(app),
             Layer.provideMerge(
               Layer.mock(PollingTriggers)({

@@ -55,22 +55,22 @@ import {
 } from "./cycle.ts";
 import type { PollFailureStreak } from "./failure-streaks.ts";
 import { pollAll } from "./poll-all.ts";
-import { changedItem, FailingItem, failingItemPollFailures } from "./evaluation-failures.ts";
+import { changedItem, FailingItem } from "./evaluation-failures.ts";
 import { closeAsksOfClosedItems } from "./closed-item-asks.ts";
 import { evaluateChangedItem } from "./item-cycle.ts";
-import { evaluateItem } from "./loop-evaluation.ts";
-import { observeItem, synchronizeLabels } from "./repository-sync.ts";
-import {
-  acknowledgeResets,
-  acknowledgeUnwatchedResets,
-  planResetRefresh,
-} from "./reset-refresh.ts";
+import { observeChangedItem, synchronizeLabels } from "./repository-sync.ts";
+import { acknowledgeResets, planResetRefresh } from "./reset-refresh.ts";
 import { retryUnfetchedItems, UnfetchedItem } from "./unfetched-items.ts";
 import { ItemHints, type ItemHint } from "./hints.ts";
 import { checkOpenIssues, NO_OPEN_ISSUE_CHECK, OPEN_ISSUE_CHECK_INTERVAL } from "./open-issues.ts";
 import { OpenPullRequest, openPullRequest, openPullRequestRefresh } from "./open-pull-requests.ts";
 import { GitHubIdentity } from "@usine/github/identity";
-import { scheduleStream } from "../plugins/bundled/schedule/streams.ts";
+import type { LoopFile } from "@usine/config/loop";
+import type { LoopName } from "@usine/core/loop";
+import { gitHubHandlers, gitHubPlugin } from "../plugins/bundled/github/source.ts";
+import { githubStreams } from "../plugins/bundled/github/streams.ts";
+import { type SourceIntake, TriggerIntakes } from "../plugins/intake/intake.ts";
+import type { PendingReset } from "@usine/plugin/source";
 
 const ITEM_CONCURRENCY = 4;
 
@@ -102,6 +102,10 @@ interface WatchedRepository {
   readonly declaredLabels: ReadonlyArray<DeclaredLabel>;
   readonly loops: ReadonlyArray<ResolvedLoop>;
   readonly watches: ReadonlyArray<WatchKey>;
+  /** Where the cycle hands the repository's items. */
+  readonly intake: SourceIntake;
+  /** The pending cycle-budget resets that the intake gave the cycle, or why it couldn't. */
+  readonly resets: Result.Result<ReadonlyArray<PendingReset>, EnginePersistenceError>;
 }
 
 /** The repositories whose recorded failing Items were fetched again for one instance. */
@@ -125,14 +129,19 @@ const watchKey = ({ loop: { name, trigger } }: ResolvedLoop): WatchKey => {
   return WatchKey.make(jsonKey([name, stream, trigger.if ?? null, ...labels]));
 };
 
+/** Whether `loop` is on a stream of the GitHub source. */
+const onGitHubStream = (loop: LoopFile): boolean =>
+  githubStreams.some(({ name }) => name === loop.trigger.on);
+
 const watchedRepositories = (
   instance: LoadedInstance,
   resolved: ReadonlyArray<ResolvedLoop>,
+  intake: SourceIntake,
+  resets: WatchedRepository["resets"],
 ): ReadonlyArray<WatchedRepository> =>
   instance.config.repos.map((repository) => {
     const loops = resolved.filter(
-      ({ loop }) =>
-        loop.trigger.on !== scheduleStream.name && matchesLoop(instance.config, loop, repository),
+      ({ loop }) => onGitHubStream(loop) && matchesLoop(instance.config, loop, repository),
     );
     return {
       repository,
@@ -140,6 +149,8 @@ const watchedRepositories = (
       declaredLabels: labelsForRepository(instance.config, repository.name),
       loops,
       watches: loops.map(watchKey).sort(),
+      intake,
+      resets,
     };
   });
 
@@ -198,6 +209,8 @@ export class PollingTriggers extends Context.Service<
       const cursors = yield* CursorStore;
       const github = yield* GitHubPolling;
       const loops = yield* LoopControl;
+      const identity = yield* GitHubIdentity;
+      const intakes = yield* TriggerIntakes;
       // Without a GitHub App, as with a personal identity, there is no access check to request.
       const accessMonitor = yield* Effect.serviceOption(GitHubAccess);
       const refused = Option.match(accessMonitor, {
@@ -218,6 +231,30 @@ export class PollingTriggers extends Context.Service<
       });
       // When each repository's open issues were last successfully checked against GitHub.
       const openIssueChecks = yield* Ref.make<ReadonlyMap<CursorKey, number>>(new Map());
+
+      /**
+       * Returns the intake of this cycle, which routes items to the loops of `instance` that
+       * aren't `paused`, after clearing the failures of the loops it no longer evaluates.
+       */
+      const openIntake = Effect.fn("PollingTriggers.openIntake")(function* (
+        instance: LoadedInstance,
+        paused: ReadonlySet<LoopName>,
+      ) {
+        yield* intakes.reconcile(gitHubPlugin, { instance, paused });
+        return intakes.make(gitHubPlugin, gitHubHandlers(identity.kind), { instance, paused });
+      });
+
+      /** Reads the pending resets once for a cycle; a failure fails each repository's cycle. */
+      const readResets = (intake: SourceIntake) =>
+        intake.resets.pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning(
+              "Could not read the pending cycle budget resets; the repositories' cycles fail and the next poll retries",
+              { errorTag: error._tag, message: error.message },
+            ),
+          ),
+          Effect.result,
+        );
 
       const emptyCursor = (watches: ReadonlyArray<WatchKey>) =>
         StoredPollCursor.make({
@@ -275,7 +312,7 @@ export class PollingTriggers extends Context.Service<
           });
           return NO_OPEN_ISSUE_CHECK;
         }
-        const checked = yield* checkOpenIssues(watched.repository, watched.loops);
+        const checked = yield* checkOpenIssues(watched.intake, watched.repository);
         if (checked.failures.length === 0 && Option.isNone(checked.nextPollAt)) {
           yield* Ref.update(openIssueChecks, (checks) => new Map(checks).set(key, now));
         } else {
@@ -292,12 +329,14 @@ export class PollingTriggers extends Context.Service<
         watched: WatchedRepository,
       ) {
         yield* Effect.annotateCurrentSpan({ repository: watched.repository.name });
-        const resetRefresh = yield* planResetRefresh(watched.repository.name);
+        const pendingResets = yield* Effect.fromResult(watched.resets);
+        const resetRefresh = yield* planResetRefresh(watched.repository.name, pendingResets);
         const stored =
           resetRefresh._tag === "FromScratch"
             ? emptyCursor(watched.watches)
             : yield* readCursor(watched);
         const preflight = yield* synchronizeLabels(
+          watched.intake,
           watched.repository.name,
           watched.declaredLabels,
           stored.labelEntityTag,
@@ -373,14 +412,10 @@ export class PollingTriggers extends Context.Service<
             refreshedPullRequests: refresh.refreshed.length,
             items: items.size,
           });
-          const recorded = new Map<number, FailingItem>(
-            stored.failingItems.map((failing) => [failing.number, failing]),
-          );
           const evaluations = yield* Effect.forEach(
             items.values(),
             (item) =>
-              evaluateChangedItem(watched.repository, watched.board, watched.loops, item, {
-                recorded: Option.fromNullishOr(recorded.get(item.number)),
+              evaluateChangedItem(watched.intake, watched.repository, item, {
                 cursorOnly: cursorOnly.has(item.number),
                 openPullRequest: stored.openPullRequests.some(
                   ({ number }) => number === item.number,
@@ -415,8 +450,8 @@ export class PollingTriggers extends Context.Service<
           // An open pull request the cycle did not evaluate keeps its entry.
           const openPullRequests = [
             ...stored.openPullRequests.filter(({ number }) => !evaluated(number)),
-            ...observed.flatMap(({ item, observation }) =>
-              Option.toArray(openPullRequest(item, observation.snapshot)),
+            ...observed.flatMap(({ item, snapshot }) =>
+              Option.toArray(openPullRequest(item, snapshot)),
             ),
           ];
           const baseRefHeads = refresh.baseRefHeads.filter(({ baseRefName }) =>
@@ -449,7 +484,13 @@ export class PollingTriggers extends Context.Service<
             ...retried,
             repositories: new Set([...retried.repositories, cursorKey(watched.repository)]),
           }));
-          yield* acknowledgeResets(watched.repository.name, resetRefresh.resets, unfetchedItems);
+          yield* acknowledgeResets(
+            watched.intake,
+            watched.repository.name,
+            resetRefresh.resets,
+            unfetchedItems,
+          );
+          yield* watched.intake.completed(watched.repository.name);
           return {
             // Refreshed open PRs are observed, not reported as changed by
             // GitHub; counting them would make every idle poll look busy.
@@ -465,9 +506,6 @@ export class PollingTriggers extends Context.Service<
               ...evaluations.flatMap((evaluation) =>
                 evaluation._tag === "Unfetched" ? [evaluation.failure] : [],
               ),
-              ...failingItems.flatMap((failing) =>
-                failingItemPollFailures(watched.repository.name, failing),
-              ),
             ],
             preflightFindings: preflight.preflightFindings,
             nextPollAt: latestPollAt([nextPollAt, openIssueCheck.nextPollAt]),
@@ -480,12 +518,7 @@ export class PollingTriggers extends Context.Service<
           Effect.mapError((error): InterruptedRepositoryCycle => ({
             _tag: "InterruptedRepositoryCycle",
             error,
-            failures: [
-              ...preflight.failures,
-              ...stored.failingItems.flatMap((failing) =>
-                failingItemPollFailures(watched.repository.name, failing),
-              ),
-            ],
+            failures: preflight.failures,
             preflightFindings: preflight.preflightFindings,
             nextPollAt: preflight.nextPollAt,
           })),
@@ -527,21 +560,22 @@ export class PollingTriggers extends Context.Service<
             (yield* loops.states).filter((state) => state.paused).map((state) => state.loop),
           );
           for (const loop of instance.loops) {
-            if (loop.trigger.on !== scheduleStream.name && paused.has(loop.name)) {
+            if (onGitHubStream(loop) && paused.has(loop.name)) {
               yield* Effect.logDebug("Paused Loop skipped during repository polling", {
                 loop: loop.name,
               });
             }
           }
 
+          const intake = yield* openIntake(instance, paused);
           const resolved = (yield* resolveTriggerLoops(instance)).filter(
             ({ loop }) => !paused.has(loop.name),
           );
           const ciCycle = yield* ci.reconcile(instance, Option.none());
-          const watched = watchedRepositories(instance, resolved);
           // After the CI reconcile, which rechecks the CI fixes replayed by the resets pending when
-          // it starts.
-          yield* acknowledgeUnwatchedResets(watched.map(({ repository }) => repository.name));
+          // it starts. The read also acknowledges the resets of unregistered repositories.
+          const resets = yield* readResets(intake);
+          const watched = watchedRepositories(instance, resolved, intake, resets);
           return yield* pollAll(
             watched,
             ciCycle,
@@ -565,10 +599,15 @@ export class PollingTriggers extends Context.Service<
             (yield* loops.states).filter((state) => state.paused).map((state) => state.loop),
           );
 
+          const intake = yield* openIntake(instance, paused);
           const resolved = (yield* resolveTriggerLoops(instance)).filter(
             ({ loop }) => !paused.has(loop.name),
           );
-          const watched = watchedRepositories(instance, resolved).find(
+          // Only a repository hint refreshes the Items of pending resets.
+          const resets = Option.isNone(hint.item)
+            ? yield* readResets(intake)
+            : Result.succeed<ReadonlyArray<PendingReset>>([]);
+          const watched = watchedRepositories(instance, resolved, intake, resets).find(
             ({ repository }) =>
               canonicalRepositoryName(repository.name) === canonicalRepositoryName(hint.repository),
           );
@@ -599,15 +638,13 @@ export class PollingTriggers extends Context.Service<
           // Item hints share the normal snapshot, projection and dedup path. They never
           // advance a REST cursor or replace the latest complete cycle's findings.
           const item = hint.item.value;
-          const observed = yield* observeItem(watched.repository.name, item);
-          const result = yield* evaluateItem(
-            watched.repository,
-            watched.board,
-            watched.loops,
-            observed,
+          const { cycle: result } = yield* observeChangedItem(
+            watched.intake,
+            watched.repository.name,
+            item,
           );
-          // The self-write changed the Item, so the next poll fetches it again
-          // and records these failures for Needs you.
+          // The intake reports these failures; the self-write changed the Item, so the next poll
+          // fetches it again and keeps it in the cursor while it fails.
           for (const failure of result.failures) {
             yield* Effect.logWarning("Hint could not evaluate a Loop on the Item", {
               repository: hint.repository,

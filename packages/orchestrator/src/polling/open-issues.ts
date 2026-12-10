@@ -1,13 +1,14 @@
 import type { ManagedRepo } from "@usine/config/factory";
-import { ItemProjectionReader } from "@usine/engine/item-projection";
+import { GitHubItemKey } from "@usine/core/item";
 import { GitHubPolling } from "@usine/github/polling";
-import { DateTime, Duration, Effect, Option, Result } from "effect";
-import type { ResolvedLoop } from "../trigger-submission.ts";
+import { Array as Arr, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+import type { SourceIntake } from "../plugins/intake/intake.ts";
 import { RepositoryPollFailure, repositoryFailureLogFields } from "./cycle.ts";
 import { failureStatus } from "../github-access/github-access.ts";
-import { revokeMissingItem } from "./loop-evaluation.ts";
-import { markItemGone } from "./repository-sync.ts";
+import { gitHubItemKey } from "./repository-sync.ts";
 import { issueStream } from "../plugins/bundled/github/streams.ts";
+
+const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 
 /** The cooldown after a successful open issue check of a repository. */
 export const OPEN_ISSUE_CHECK_INTERVAL = Duration.minutes(10);
@@ -26,18 +27,23 @@ export const NO_OPEN_ISSUE_CHECK: OpenIssueCheck = {
 };
 
 /**
- * Marks each issue stored as open in `repository` that GitHub no longer has as gone, and revokes
- * its unstarted Runs. Reports GitHub request failures without failing the cycle; fails on
- * persistence errors.
+ * Reports each issue that the intake holds as open in `repository` and GitHub no longer has as
+ * gone, which marks it gone and revokes its unstarted Runs. Reports GitHub request failures
+ * without failing the cycle; fails on persistence errors.
  */
 export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(function* (
+  intake: SourceIntake,
   repository: ManagedRepo,
-  loops: ReadonlyArray<ResolvedLoop>,
 ) {
   yield* Effect.annotateCurrentSpan({ repository: repository.name });
-  const items = yield* ItemProjectionReader;
   const github = yield* GitHubPolling;
-  const open = yield* items.openIssues(repository.name);
+  const unsettled = yield* intake.unsettled(issueStream.name, repository.name);
+  const open = Arr.filterMap(unsettled, (key) =>
+    Option.match(decodeItemKey(key), {
+      onNone: () => Result.failVoid,
+      onSome: ([, , number]) => Result.succeed(number),
+    }),
+  );
   if (open.length === 0) {
     yield* Effect.logDebug("No open issues to check against GitHub", {
       repository: repository.name,
@@ -75,8 +81,11 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
   }
   let revokedRuns = 0;
   for (const number of result.success) {
-    const revoked = yield* revokeMissingItem(repository, loops, issueStream.name, number);
-    const projectionMarkedGone = yield* markItemGone(repository.name, number);
+    const { revokedRuns: revoked, projectionMarkedGone } = yield* intake.gone(
+      issueStream.name,
+      repository.name,
+      gitHubItemKey(repository.name, number),
+    );
     revokedRuns += revoked;
     yield* Effect.logInfo("GitHub no longer has an open issue; it leaves the open lanes", {
       repository: repository.name,

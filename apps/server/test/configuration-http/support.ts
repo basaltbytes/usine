@@ -215,7 +215,7 @@ export const harness = (
         Layer.provide(
           Layer.succeed(ItemProjectionReader, {
             get: () => unused,
-            openIssues: () => unused,
+            unsettled: () => unused,
             list: () => Effect.succeed([]),
           }),
         ),

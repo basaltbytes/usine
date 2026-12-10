@@ -106,6 +106,7 @@ import { labelMutationForBoardMove, projectBoard } from "../board/projection.ts"
 import { LoopMatches } from "../loop-matches.ts";
 import { PollingTriggers } from "../polling-triggers.ts";
 import { cycleLimitOf } from "../trigger-submission.ts";
+import { bundledApprovalNotes } from "../plugins/bundled/bundled.ts";
 import { CycleBudgetResetView } from "./need.ts";
 import {
   type BoardItemNotFoundError,
@@ -784,6 +785,9 @@ const makeOperator = Effect.gen(function* () {
         });
       }
       const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
+      const stream = yield* Effect.fromOption(streams.get(loop.trigger.on)).pipe(
+        Effect.orElseSucceed(() => ({ subject: "item" as const })),
+      );
 
       const result = yield* runs.runAgain(
         runId,
@@ -791,12 +795,13 @@ const makeOperator = Effect.gen(function* () {
           step: loop.step,
           ...(yield* approvalFor(
             expressions,
-            identity.kind,
+            (policy) =>
+              bundledApprovalNotes(identity.kind, loop.trigger.on)(policy, current.event.payload),
             loop,
             { name: current.repository },
             current.event.payload,
           )),
-          cycleLimit: cycleLimitOf(loop),
+          cycleLimit: cycleLimitOf(loop, stream),
           permissions: loop.permissions,
           ciPolicy: loop.ci,
           check: loop.check,

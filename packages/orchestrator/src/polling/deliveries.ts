@@ -4,6 +4,8 @@ import { GitHubApp, WebhookDeliveryId } from "@usine/github/github-app";
 import { Clock, Context, DateTime, Duration, Effect, Equal, Layer, Option, Stream } from "effect";
 import type { WatchedInstance } from "../reloads.ts";
 import { PollingTriggers } from "./polling.ts";
+import { gitHubPlugin } from "../plugins/bundled/github/source.ts";
+import { SourceStatus } from "../plugins/source-status.ts";
 
 const INTERVAL_MS = 10_000;
 
@@ -11,6 +13,7 @@ const make = Effect.gen(function* () {
   const app = yield* Effect.serviceOption(GitHubApp);
   const cursors = yield* CursorStore;
   const polling = yield* PollingTriggers;
+  const status = yield* SourceStatus;
 
   const poll = Effect.fn("WebhookDeliveries.poll")(function* (instance: LoadedInstance) {
     if (Option.isNone(app)) {
@@ -47,7 +50,10 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    for (const repository of repositories) yield* polling.hint(repository);
+    for (const repository of repositories) {
+      yield* status.signal(gitHubPlugin, repository);
+      yield* polling.hint(repository);
+    }
     let newest = after;
     for (const delivery of deliveries) {
       if (Option.isNone(newest) || BigInt(delivery.id) > BigInt(newest.value)) {

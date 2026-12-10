@@ -39,17 +39,26 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { fixedInstance } from "./support/current-instance.ts";
-import { alwaysHoldsLayer } from "./support/polling.ts";
+import {
+  alwaysHoldsLayer,
+  itemProjectionReaderLayer,
+  itemProjectionWriterLayer,
+  noCycleBudgets,
+  repositoryLabelProjectionReaderLayer,
+  repositoryLabelProjectionWriterLayer,
+} from "./support/polling.ts";
 import {
   ScheduleCronFailure,
   ScheduleTickFailure,
   ScheduleTriggers,
 } from "../src/schedule-triggers.ts";
+import { SourceFailures } from "../src/plugins/source-failures.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { scheduleStream } from "./support/streams.ts";
 import { Cron as CronExpression, TimeZone } from "../src/plugins/bundled/schedule/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const agent = AgentFile.make({
   name: AgentName.make("developer"),
@@ -177,8 +186,19 @@ const fakeLayer = (
     states: Effect.succeed(states),
     unpause: () => Effect.die("unused"),
   });
-  const dependencies = Layer.mergeAll(appIdentityKind, runs, loopControl, celWithStreams, parser);
-  return ScheduleTriggers.layer.pipe(Layer.provide(dependencies));
+  const dependencies = Layer.mergeAll(
+    appIdentityKind,
+    runs,
+    loopControl,
+    celWithStreams,
+    parser,
+    noCycleBudgets,
+    itemProjectionReaderLayer,
+    itemProjectionWriterLayer,
+    repositoryLabelProjectionReaderLayer,
+    repositoryLabelProjectionWriterLayer,
+  );
+  return ScheduleTriggers.layer.pipe(Layer.provideMerge(intakeLayer), Layer.provide(dependencies));
 };
 
 const waitForWaiting = Effect.fn("test.waitForWaiting")(function* (
@@ -214,8 +234,21 @@ const runtimeLayer = (directory: InstanceDirectory) => {
     Layer.provide(LoopLabelWriter.none),
   );
   const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
-  const dependencies = Layer.mergeAll(appIdentityKind, engine, celWithStreams, parser);
-  return Layer.merge(dependencies, ScheduleTriggers.layer.pipe(Layer.provide(dependencies)));
+  const dependencies = Layer.mergeAll(
+    appIdentityKind,
+    engine,
+    celWithStreams,
+    parser,
+    noCycleBudgets,
+    itemProjectionReaderLayer,
+    itemProjectionWriterLayer,
+    repositoryLabelProjectionReaderLayer,
+    repositoryLabelProjectionWriterLayer,
+  );
+  return Layer.merge(
+    dependencies,
+    ScheduleTriggers.layer.pipe(Layer.provide(intakeLayer), Layer.provide(dependencies)),
+  );
 };
 
 describe("ScheduleTriggers", () => {
@@ -235,6 +268,33 @@ describe("ScheduleTriggers", () => {
         assert(Option.isSome(latest));
         assert.strictEqual(latest.value, cycle);
       }).pipe(Effect.provide(fakeLayer(submissions, Option.none(), undefined, [state])));
+    }),
+  );
+
+  it.effect("keeps the dedup key and item key that a scheduled Event had before the intake", () =>
+    Effect.gen(function* () {
+      const config = yield* configWith([{ name: "BasaltBytes/Usine" }]);
+      const loop = yield* scheduleLoop(config, { cron: "0 9 * * *", name: "nightly" });
+      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
+      yield* TestClock.setTime(Date.parse("2026-08-31T09:00:30.000Z"));
+
+      yield* Effect.gen(function* () {
+        const schedules = yield* ScheduleTriggers;
+        yield* schedules.tick(instanceWith(config, [loop]));
+        // The strings the schedule triggers built before the intake, for the 09:00 UTC tick.
+        const key = '["nightly","basaltbytes/usine","2026-08-31T09:00:00.000Z"]';
+        assert.deepStrictEqual(
+          (yield* Ref.get(submissions)).map(
+            ({ event, itemKey, cycleLimit }): ReadonlyArray<unknown> => [
+              event.id,
+              event.dedupKey,
+              itemKey,
+              cycleLimit,
+            ],
+          ),
+          [[key, key, '["github","basaltbytes/usine"]', Option.none()]],
+        );
+      }).pipe(Effect.provide(fakeLayer(submissions)));
     }),
   );
 
@@ -505,16 +565,28 @@ describe("ScheduleTriggers", () => {
 
         assert.strictEqual(cycle.fanout, 2);
         assert.strictEqual(cycle.submissions.length, 1);
-        assert.strictEqual(cycle.failures.length, 1);
-        const failure = cycle.failures[0];
-        assert(Schema.is(ScheduleTickFailure)(failure));
-        assert.strictEqual(failure.loop, broken.name);
-        assert.strictEqual(failure.errorTag, "ConfigFileError");
+        // The intake reports the loop's failure as a failure of the schedule source.
+        assert.deepStrictEqual(cycle.failures, []);
+        const failures = yield* SourceFailures.use(({ current }) => current);
+        assert.strictEqual(failures.length, 1);
+        assert.strictEqual(failures[0]?.plugin, "schedule");
+        assert.deepStrictEqual(failures[0]?.failure.loop, Option.some(broken.name));
+        assert.strictEqual(failures[0]?.failure.data["errorTag"], "ConfigFileError");
+        assert.strictEqual(
+          failures[0]?.failure.message,
+          `Loop "broken-prompt": prompt {{ item.tick.missing }} failed on schedule in basaltbytes/usine: No such key: missing`,
+        );
 
         assert.deepStrictEqual(
           (yield* Ref.get(submissions)).map(({ loop, task }) => ({ loop, task })),
           [{ loop: healthy.name, task: `Rendered ${healthy.name}.` }],
         );
+
+        // The failed loop is evaluated again on the next cycle, and its failure goes once it
+        // renders.
+        yield* schedules.tick(instanceWith(config, [broken, healthy]));
+        const repeated = yield* SourceFailures.use(({ current }) => current);
+        assert.strictEqual(repeated.length, 1);
       }).pipe(Effect.provide(fakeLayer(submissions, Option.none(), parser)));
     }),
   );

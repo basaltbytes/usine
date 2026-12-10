@@ -21,7 +21,7 @@ import {
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { needsCiFix } from "./polling/ci-fix-state.ts";
-import { evaluateTrigger } from "./polling/loop-evaluation.ts";
+import { evaluateTrigger } from "./plugins/intake/evaluation.ts";
 import { repositoryFailureLogFields } from "./polling/cycle.ts";
 import {
   loopSettings,
@@ -31,8 +31,7 @@ import {
 } from "./trigger-submission.ts";
 import { GitHubItemKey } from "@usine/core/item";
 import { GitHubIdentity } from "@usine/github/identity";
-import { pullRequestStream } from "./plugins/bundled/github/streams.ts";
-import { scheduleStream } from "./plugins/bundled/schedule/streams.ts";
+import { bundledApprovalNotes } from "./plugins/bundled/bundled.ts";
 import { StreamCatalog } from "@usine/config/stream";
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
@@ -66,6 +65,16 @@ export const triggerConditionLayer: Layer.Layer<
     const identity = yield* GitHubIdentity;
     const instances = yield* CurrentInstance;
 
+    /** Returns the descriptor of `loop`'s stream, which the parser registered for a loaded loop. */
+    const descriptorOf = (loop: LoopFile) =>
+      Option.match(streams.get(loop.trigger.on), {
+        onNone: () =>
+          Effect.die(
+            `A loaded loop listens to ${loop.trigger.on}, which isn't a registered stream`,
+          ),
+        onSome: Effect.succeed,
+      });
+
     /** Returns the CI fix's current Loop settings, or `None` if the Loop lost its Agent. */
     const withCurrentSettings = Effect.fn("TriggerCondition.withCurrentSettings")(function* (
       instance: LoadedInstance,
@@ -82,9 +91,12 @@ export const triggerConditionLayer: Layer.Layer<
         });
         return Option.none<AdmissionSettings>();
       }
+      const stream = yield* descriptorOf(loop);
       const settings = yield* loopSettings(
         expressions,
-        identity.kind,
+        (policy) =>
+          bundledApprovalNotes(identity.kind, loop.trigger.on)(policy, submission.event.payload),
+        stream,
         resolved.success,
         repository,
         submission.event.payload,
@@ -151,7 +163,8 @@ export const triggerConditionLayer: Layer.Layer<
     ) {
       const fields = logFields(submission);
       const matches = TriggerRecheck.Matches({ settings });
-      if (loop.trigger.on === scheduleStream.name) return matches;
+      const stream = yield* descriptorOf(loop);
+      if (stream.subject === "none") return matches;
       const item = decodeItemKey(submission.itemKey);
       if (Option.isNone(item)) {
         yield* Effect.logWarning(
@@ -161,10 +174,9 @@ export const triggerConditionLayer: Layer.Layer<
         return matches;
       }
       const [, , number] = item.value;
-      const changed =
-        loop.trigger.on === pullRequestStream.name
-          ? ChangedPullRequest.make({ number, updatedAt: submission.event.receivedAt })
-          : ChangedIssue.make({ number, updatedAt: submission.event.receivedAt });
+      const changed = stream.pullRequest
+        ? ChangedPullRequest.make({ number, updatedAt: submission.event.receivedAt })
+        : ChangedIssue.make({ number, updatedAt: submission.event.receivedAt });
       const snapshot = yield* github.snapshot(repository.name, changed);
       if (Option.isSome(submission.ciFailureHead)) {
         if (!Schema.is(PullRequestSnapshot)(snapshot)) {

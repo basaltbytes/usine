@@ -71,6 +71,7 @@ import {
 import { catalogPools } from "./support/pools.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { issueStream, pullRequestStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const developer = AgentFile.make({
@@ -304,6 +305,7 @@ const withFactory = <A, E>(
       }),
     );
     const polling = PollingTriggers.layer.pipe(
+      Layer.provide(intakeLayer),
       Layer.provideMerge(idleCiMonitor),
       Layer.provideMerge(dependencies),
     );

@@ -57,6 +57,9 @@ import {
 import { supervisorSourcesLayer } from "./supervisor-sandbox.ts";
 import { idleTriggersLayer } from "./idle-triggers.ts";
 import { bundledStreamCatalog } from "./plugins/bundled/bundled.ts";
+import { TriggerIntakes } from "./plugins/intake/intake.ts";
+import { SourceFailures } from "./plugins/source-failures.ts";
+import { SourceStatus } from "./plugins/source-status.ts";
 import { LabelReconciler } from "./label-reconciler.ts";
 import { OperatorConfiguration } from "./operator/configuration/configuration.ts";
 import { Operator, OperatorObservation } from "./operator/operator.ts";
@@ -267,7 +270,11 @@ export const runtimeLayer = (
     bundledStreamCatalog,
     parser,
     polling,
+    SourceFailures.layer,
+    SourceStatus.layer,
   );
+  // Where the GitHub and schedule triggers hand what they observe.
+  const intakes = TriggerIntakes.layer.pipe(Layer.provide(dependencies));
   const ci = CiMonitor.layer.pipe(
     Layer.provide(dependencies),
     Layer.provide(github),
@@ -287,6 +294,7 @@ export const runtimeLayer = (
   // Deletes the step output bodies of closed Items after `settings.output_retention_days`.
   const outputRetention = OutputRetention.layer.pipe(Layer.provide(dependencies));
   const triggers = Layer.mergeAll(PollingTriggers.layer, ScheduleTriggers.layer).pipe(
+    Layer.provide(intakes),
     Layer.provide(dependencies),
     Layer.provide(ci),
     Layer.provide(github),

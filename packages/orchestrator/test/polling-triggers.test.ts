@@ -88,6 +88,7 @@ import {
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { type PollCycle, PollingTriggers } from "../src/polling-triggers.ts";
+import { SourceFailures } from "../src/plugins/source-failures.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import {
   alwaysHoldsLayer,
@@ -107,6 +108,7 @@ import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { issueStream, pullRequestStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const watchedRepository = RepositoryName.make("basaltbytes/usine");
 const emptyLabelCatalog = RepositoryLabelCatalog.make({
@@ -251,7 +253,11 @@ const runtimeLayer = (
   );
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(Layer.provide(idleCiMonitor), Layer.provide(dependencies)),
+    PollingTriggers.layer.pipe(
+      Layer.provide(intakeLayer),
+      Layer.provide(idleCiMonitor),
+      Layer.provide(dependencies),
+    ),
   );
 };
 
@@ -1519,6 +1525,7 @@ describe("PollingTriggers", () => {
       });
       const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const layer = PollingTriggers.layer.pipe(
+        Layer.provide(intakeLayer),
         Layer.provide(idleCiMonitor),
         Layer.provide(
           Layer.mergeAll(
@@ -1674,6 +1681,7 @@ describe("PollingTriggers", () => {
       });
       const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const layer = PollingTriggers.layer.pipe(
+        Layer.provide(intakeLayer),
         Layer.provide(idleCiMonitor),
         Layer.provide(
           Layer.mergeAll(
@@ -1839,6 +1847,7 @@ describe("PollingTriggers", () => {
           ),
       };
       const layer = PollingTriggers.layer.pipe(
+        Layer.provideMerge(intakeLayer),
         Layer.provide(idleCiMonitor),
         Layer.provide(
           Layer.mergeAll(
@@ -1864,9 +1873,13 @@ describe("PollingTriggers", () => {
         const polling = yield* PollingTriggers;
         const decodedValue1 = yield* instanceWith([broken, healthy]);
         const cycle = yield* polling.poll(decodedValue1);
-        assert.strictEqual(cycle.failures.length, 1);
-        assert.strictEqual(cycle.failures[0]?.repository, watchedRepository);
-        assert.strictEqual(cycle.failures[0]?.errorTag, "ConfigFileError");
+        // The intake reports the loop's failure as a failure of the GitHub source.
+        assert.deepStrictEqual(cycle.failures, []);
+        const failures = yield* SourceFailures.use(({ current }) => current);
+        assert.strictEqual(failures.length, 1);
+        assert.strictEqual(failures[0]?.plugin, "github");
+        assert.deepStrictEqual(failures[0]?.failure.repository, Option.some(watchedRepository));
+        assert.deepStrictEqual(failures[0]?.failure.data["errorTag"], "ConfigFileError");
         assert.strictEqual(cycle.submissions.length, 1);
         assert.strictEqual(cycle.submissions[0]?._tag, "Claimed");
         assert.strictEqual(cursorWrites.length, 2);

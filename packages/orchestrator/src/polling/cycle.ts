@@ -4,6 +4,7 @@ import { type RunEngineError, SubmissionResult } from "@usine/engine/engine";
 import type { ExpressionError } from "@usine/expression/expression-engine";
 import type { GitHubError, GitHubTokenUnavailableError } from "@usine/github/identity";
 import type { GitHubItemNotFoundError } from "@usine/github/polling";
+import type { PluginError } from "@usine/plugin";
 import { type Brand, DateTime, Effect, Option, Schema } from "effect";
 import { LabelPreflightFinding } from "../label-reconciler.ts";
 import { configFileErrorLogFields } from "../trigger-submission.ts";
@@ -95,6 +96,7 @@ export type RepositoryPollError =
   | ExpressionError
   | GitHubError
   | GitHubItemNotFoundError
+  | PluginError
   | RunEngineError;
 
 /** Returns safe log fields for a failed repository operation. */

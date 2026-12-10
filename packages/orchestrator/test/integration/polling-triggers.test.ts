@@ -49,6 +49,7 @@ import { alwaysHoldsLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
 import { celWithStreams } from "../support/streams.ts";
 import { issueStream } from "../support/streams.ts";
+import { intakeLayer } from "../support/intake.ts";
 
 const PositiveIntFromString = Schema.FiniteFromString.pipe(
   Schema.decodeTo(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
@@ -164,7 +165,11 @@ const runtimeLayer = (directory: InstanceDirectory, app: GitHubApp["Service"]) =
   );
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(Layer.provide(idleCiMonitor), Layer.provide(dependencies)),
+    PollingTriggers.layer.pipe(
+      Layer.provide(intakeLayer),
+      Layer.provide(idleCiMonitor),
+      Layer.provide(dependencies),
+    ),
   );
 };
 

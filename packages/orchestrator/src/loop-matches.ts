@@ -2,13 +2,11 @@ import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
 import { matchesLoop } from "@usine/config/project";
-import type { ItemProjection } from "@usine/engine/item-projection";
+import { type ItemProjection, ItemProjectionSource } from "@usine/engine/item-projection";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Array as Arr, Context, Effect, Layer, Option, Result } from "effect";
-import { evaluateTriggerOnEach } from "./polling/loop-evaluation.ts";
+import { evaluateTriggerOnEach } from "./plugins/intake/evaluation.ts";
 import { StreamCatalog } from "@usine/config/stream";
-import { projectionSource } from "./plugins/bundled/github/streams.ts";
-import { scheduleStream } from "./plugins/bundled/schedule/streams.ts";
 
 /** A Loop whose trigger currently matches one stored Item. */
 export interface LoopItemMatch {
@@ -50,7 +48,7 @@ export class LoopMatches extends Context.Service<
           yield* Effect.annotateCurrentSpan({ repository: repository.name, items: items.length });
           const loops = instance.loops.filter(
             (loop) =>
-              loop.trigger.on !== scheduleStream.name &&
+              Option.exists(streams.get(loop.trigger.on), ({ subject }) => subject === "item") &&
               matchesLoop(instance.config, loop, repository),
           );
           const present = items.filter(({ goneAt }) => Option.isNone(goneAt));
@@ -61,7 +59,7 @@ export class LoopMatches extends Context.Service<
           let failures = 0;
           for (const loop of loops) {
             const candidates = present.filter(
-              ({ source }) => source === projectionSource(loop.trigger.on),
+              ({ source }) => source === ItemProjectionSource.make(loop.trigger.on),
             );
             if (candidates.length === 0) continue;
             const evaluated = yield* Effect.result(

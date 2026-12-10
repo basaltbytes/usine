@@ -23,6 +23,9 @@ import { DateTime, Effect, FileSystem, Layer, Logger, Option, Schema, Schedule }
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { triggerSubmission } from "../src/trigger-submission.ts";
+import type { Source } from "@usine/core/expression";
+import { gitHubApprovalNotes } from "../src/plugins/bundled/github/approval.ts";
+import { issueStream } from "../src/plugins/bundled/github/streams.ts";
 import { declaredWorkers, runView } from "../src/operator/projection.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
@@ -154,6 +157,7 @@ for (const scenario of [
         InstancePath.make("agents/developer.md"),
         "---\nharness: codex\nmodel: gpt-5.6-sol\neffort: high\n---\nImplement.",
       );
+      const identity = "identity" in scenario ? scenario.identity : "app";
       const options = {
         loop,
         agent: agent.agent,
@@ -163,13 +167,15 @@ for (const scenario of [
         cycleGeneration: CycleGeneration.make(0),
         itemKey: ItemKey.make("github:acme/project:1"),
         lanes: Option.none(),
+        labels: Option.none(),
+        stream: issueStream,
+        approvalNotes: (policy: Source) => gitHubApprovalNotes(identity, policy, scenario.payload),
         receivedAt: DateTime.makeUnsafe("2026-10-30T12:00:00Z"),
         revision: RepositoryRevision.make("HEAD"),
         task: AttemptTask.make("Implement."),
         parentModel: Option.none(),
       };
-      const identity = "identity" in scenario ? scenario.identity : "app";
-      const submission = yield* triggerSubmission(expressions, identity, options);
+      const submission = yield* triggerSubmission(expressions, options);
       const reason = Option.getOrNull(submission.approvalReason);
       expect(reason).toContain(
         scenario.state === "Waiting" ? "Approval required" : "Approval not required",
@@ -207,7 +213,7 @@ for (const scenario of [
         expect(snapshot.approvalReason).toEqual(submission.approvalReason);
         expect(snapshot.attempts).toHaveLength(scenario.state === "Waiting" ? 0 : 1);
         // A repeated event keeps the original decision after a configuration edit.
-        const changed = yield* triggerSubmission(expressions, identity, {
+        const changed = yield* triggerSubmission(expressions, {
           ...options,
           loop: LoopFile.make({ ...loop, approval: "required" }),
         });

@@ -7,13 +7,15 @@ import { InstancePath } from "@usine/config/file";
 import { ConfigParser } from "@usine/config/parser";
 import { LoadedInstance } from "@usine/config/instance";
 import { RunId } from "@usine/core/run";
-import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
-import { ItemProjection } from "@usine/engine/item-projection";
-import { Effect, Layer, Option, Schema } from "effect";
-import { evaluateItem } from "../src/polling/loop-evaluation.ts";
-import { resolveTriggerLoop } from "../src/trigger-submission.ts";
-import { repositoryLabelProjectionReaderLayer } from "./support/polling.ts";
-import { appIdentityKind } from "./support/github-app.ts";
+import { StreamName } from "@usine/core/plugin";
+import { Claimed, type Submission } from "@usine/engine/engine";
+import { Effect, Layer, Schema } from "effect";
+import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
+import { gitHubHandlers, gitHubPlugin } from "../src/plugins/bundled/github/source.ts";
+import { TriggerIntakes } from "../src/plugins/intake/intake.ts";
+import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { emptyCycleBudgets } from "./support/polling.ts";
+import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
 import { celWithStreams } from "./support/streams.ts";
 
 it.effect.each(["github.issue", "github.pr"] as const)(
@@ -45,29 +47,8 @@ it.effect.each(["github.issue", "github.pr"] as const)(
         quarantinedLoops: [],
         warnings: [],
       });
-      const resolved = yield* resolveTriggerLoop(instance, loop);
       const submissions: Array<Submission> = [];
-      const engine = Layer.succeed(RunEngine)({
-        awaitingCi: Effect.succeed([]),
-        settleCi: () => Effect.void,
-        resolveFailure: () => Effect.void,
-        pickOutcome: () => Effect.void,
-        intervene: () => Effect.void,
-        approve: () => Effect.die("unused"),
-        cancel: () => Effect.die("unused"),
-        discardLeftovers: () => Effect.die("unused"),
-        inspect: () => Effect.die("unused"),
-        reconcile: Effect.die("unused"),
-        admitCiFixes: Effect.die("unused"),
-        drain: Effect.void,
-        waitForUpgrade: () => Effect.void,
-        cancelUpgrade: Effect.void,
-        upgradeDrain: Effect.succeedNone,
-        capacityWaits: Effect.succeed([]),
-        retry: () => Effect.die("unused"),
-        runAgain: () => Effect.die("unused"),
-        revoke: () => Effect.succeed([]),
-        transcript: () => Effect.die("unused"),
+      const runs = unusedRunEngine({
         submit: (submission) =>
           Effect.sync(() => {
             submissions.push(submission);
@@ -77,45 +58,47 @@ it.effect.each(["github.issue", "github.pr"] as const)(
             });
           }),
       });
+      // Hands one state of item 63 to the GitHub source's intake.
+      const observe = (contentHash: string, payload: Schema.JsonObject) =>
+        Effect.gen(function* () {
+          const intake = (yield* TriggerIntakes).make(gitHubPlugin, gitHubHandlers("app"), {
+            instance,
+            paused: new Set(),
+          });
+          const observation = yield* gitHubObservation(
+            repository.name,
+            {
+              stream: StreamName.make(source),
+              item: gitHubItemKey(repository.name, 63),
+              number: 63,
+              contentHash,
+              payload,
+            },
+            CycleGeneration.make(0),
+          );
+          return yield* intake.observe(observation);
+        }).pipe(Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs })));
+      const updatedAt = "2026-12-01T10:00:00Z";
       for (const digit of ["a", "b"]) {
         const sha = digit.repeat(40);
-        const projection = yield* Schema.decodeEffect(ItemProjection)({
-          repository: repository.name,
-          source,
-          number: 63,
-          itemKey: "acme/demo/63",
-          contentHash: digit.repeat(64),
-          payload: source === "github.pr" ? { number: 63, headRefOid: sha } : { number: 63 },
-        });
-        yield* evaluateItem(repository, Option.none(), [resolved], {
-          projection,
-          cycleGeneration: CycleGeneration.make(0),
-        }).pipe(Effect.provide(engine));
+        yield* observe(
+          digit.repeat(64),
+          source === "github.pr"
+            ? { number: 63, updatedAt, headRefOid: sha }
+            : { number: 63, updatedAt },
+        );
         assert.strictEqual(submissions.at(-1)?.revision, source === "github.pr" ? sha : "HEAD");
       }
       assert.strictEqual(submissions.length, 2);
       assert.notStrictEqual(submissions[0]?.event.id, submissions[1]?.event.id);
       if (source === "github.pr") {
-        const invalid = yield* Schema.decodeEffect(ItemProjection)({
-          repository: repository.name,
-          source,
+        const error = yield* observe("c".repeat(64), {
           number: 63,
-          itemKey: "acme/demo/63",
-          contentHash: "c".repeat(64),
-          payload: { number: 63, headRefOid: "missing-head" },
-        });
-        const error = yield* evaluateItem(repository, Option.none(), [resolved], {
-          projection: invalid,
-          cycleGeneration: CycleGeneration.make(0),
-        }).pipe(Effect.provide(engine), Effect.flip);
+          updatedAt,
+          headRefOid: "missing-head",
+        }).pipe(Effect.flip);
         assert.strictEqual(error._tag, "InvalidGitHubResponseError");
         assert.strictEqual(submissions.length, 2);
       }
-    }).pipe(
-      Effect.provide([
-        ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams)),
-        repositoryLabelProjectionReaderLayer,
-        appIdentityKind,
-      ]),
-    ),
+    }).pipe(Effect.provide([ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams))])),
 );

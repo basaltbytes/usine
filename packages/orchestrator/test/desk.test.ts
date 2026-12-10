@@ -666,7 +666,7 @@ const deskLayer = (
         Layer.succeed(ItemProjectionReader)({
           get: () => Effect.die("the desk reads no single Item"),
           list: () => Effect.succeed(items),
-          openIssues: () => Effect.die("the desk does not check open issues"),
+          unsettled: () => Effect.die("the desk reads no unsettled items"),
         }),
         loopControlLayer([LoopRuntimeState.make({ loop: review.name, paused: true })]),
         repositoryLabelProjectionReaderLayer,

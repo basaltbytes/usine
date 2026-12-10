@@ -983,7 +983,7 @@ describe("OperatorStatistics", () => {
         });
         const items = Layer.succeed(ItemProjectionReader)({
           get: () => Effect.die("unused"),
-          openIssues: () => Effect.die("unused"),
+          unsettled: () => Effect.die("unused"),
           list: () =>
             Effect.sync(() => {
               itemReads += 1;

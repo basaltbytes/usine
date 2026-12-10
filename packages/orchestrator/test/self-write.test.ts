@@ -64,6 +64,7 @@ import {
 import { catalogPools } from "./support/pools.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { issueStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const agent = AgentFile.make({
@@ -242,6 +243,7 @@ describe("Board self-writes", () => {
             }),
           );
           const pollingLayer = PollingTriggers.layer.pipe(
+            Layer.provide(intakeLayer),
             Layer.provideMerge(idleCiMonitor),
             Layer.provideMerge(dependencies),
           );

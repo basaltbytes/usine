@@ -10,7 +10,6 @@ import { payloadLabels } from "../item-labels.ts";
 import type { CurrentInstance } from "../current-instance/current-instance.ts";
 import { pipelinePosition, type PipelinePosition } from "../lease-order.ts";
 import { StreamCatalog } from "@usine/config/stream";
-import { scheduleStream } from "../plugins/bundled/schedule/streams.ts";
 import { streamEnvironment } from "../stream-environment.ts";
 
 export const positionFields = (position: PipelinePosition) => ({
@@ -58,7 +57,12 @@ export const positionFor = (
           );
     const lanes = repository?.lanes ?? [];
     const stream = loop?.trigger.on;
-    if (lanes.length === 0 || stream === undefined || stream === scheduleStream.name)
+    // Lanes order the items by their labels, so a Run on a stream without labels has no position.
+    if (
+      lanes.length === 0 ||
+      stream === undefined ||
+      !Option.exists(streams.get(stream), ({ labels }) => labels)
+    )
       return pipelinePosition(priority, lanes, []);
     const labels = yield* payloadLabels(stream, submission.event.payload).pipe(
       Effect.catch((error) =>

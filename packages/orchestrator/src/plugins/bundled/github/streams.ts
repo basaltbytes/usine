@@ -267,7 +267,7 @@ export const pullRequestStream: StreamDescriptor<typeof NoSettings.Type> = {
 export const githubStreams: ReadonlyArray<StreamDescriptor> = [issueStream, pullRequestStream];
 
 /** Returns the source of the projection of an item of `stream`: the stream's name. */
-export const projectionSource = (stream: StreamName): ItemProjectionSource =>
+const projectionSource = (stream: StreamName): ItemProjectionSource =>
   ItemProjectionSource.make(stream);
 
 /** The source of an issue's projection. */
