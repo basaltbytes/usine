@@ -9,7 +9,8 @@ import {
   boardLaneItemsRead,
   taskRunsRead,
 } from "./reads.ts";
-export { ChangeNotice, ChangeTarget } from "./changes.ts";
+export { ChangeNotice } from "@usine/api/changes";
+export { ChangeTarget } from "@usine/core/changes";
 import {
   attemptPayload,
   outcomePickPayload,
