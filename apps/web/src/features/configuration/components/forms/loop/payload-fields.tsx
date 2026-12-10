@@ -10,6 +10,7 @@ import {
 } from "~/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import { loopFormCopy } from "~/features/configuration/strings";
+import { useStreams } from "~/lib/configuration/capabilities";
 import { payloadGroups } from "./completion";
 
 const copy = loopFormCopy.fields;
@@ -22,6 +23,7 @@ type FieldListProps = {
 
 const FieldList = ({ stream, prefix, onChoose }: FieldListProps) => {
   const [search, setSearch] = useState(prefix);
+  const environment = useStreams().stream(stream)?.environment;
   return (
     <Command variant="embedded">
       <CommandInput
@@ -33,7 +35,7 @@ const FieldList = ({ stream, prefix, onChoose }: FieldListProps) => {
       />
       <CommandList className="max-h-64">
         <CommandEmpty variant="compact">{copy.none}</CommandEmpty>
-        {payloadGroups(stream).map(({ heading, fields }) => (
+        {(environment === undefined ? [] : payloadGroups(environment)).map(({ heading, fields }) => (
           <CommandGroup key={heading} heading={heading}>
             {fields.map((field) => (
               <CommandItem key={field} value={field} size="code" onSelect={() => onChoose(field)}>

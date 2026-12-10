@@ -1,7 +1,6 @@
-import { catalog, harnessPresentations } from "@usine/agents/harness";
-import { supervisorHarnesses } from "@usine/config/instance";
-import { EFFORTS, Harness } from "@usine/core/agent/brain";
-import { ConfigurationView } from "@usine/api/configuration";
+import { Harness } from "@usine/core/agent/brain";
+import { ConfigurationCapabilitiesView, ConfigurationView } from "@usine/api/configuration";
+import { capabilitiesJson } from "./capabilities-json";
 import { Schema } from "effect";
 
 const label = (
@@ -485,10 +484,6 @@ export const configurationJson = {
 export const configurationFixture = (): ConfigurationView =>
   Schema.decodeUnknownSync(ConfigurationView)(configurationJson);
 
-export const capabilitiesFixture = () => ({
-  harnesses: catalog.ids,
-  efforts: EFFORTS,
-  harnessDetails: harnessPresentations,
-  supervisorHarnesses: supervisorHarnesses(catalog),
-  pools: catalog.pools,
-});
+/** The configuration capabilities of `capabilitiesJson`, as the API client decodes them. */
+export const capabilitiesFixture = (): ConfigurationCapabilitiesView =>
+  Schema.decodeSync(Schema.toCodecJson(ConfigurationCapabilitiesView))(capabilitiesJson);

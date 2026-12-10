@@ -1,4 +1,5 @@
 import { Harness } from "@usine/core/agent/brain";
+import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import {
@@ -24,7 +25,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { entityKey } from "~/features/configuration/lib/entities";
-import { keyedProviders } from "~/features/configuration/lib/providers";
 import { entityQuery } from "~/features/configuration/queries";
 import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
@@ -651,8 +651,7 @@ it("uses supported harnesses, accepts a custom model, and previews the edited Ma
   await expect.element(harnessField).toBeVisible();
   const harness = harnessField.element();
   await userEvent.click(harness);
-  const { harnessPresentations } = await import("@usine/agents/harness");
-  for (const { label } of harnessPresentations) {
+  for (const { label } of capabilitiesJson.harnessDetails) {
     const option = page.getByRole("option", { name: label, exact: true });
     await expect.element(option).toBeVisible();
     expect(option.element().querySelector("[data-slot=brand-mark] svg")).not.toBeNull();
@@ -871,9 +870,9 @@ it.each([
   await page.getByRole("textbox", { name: "Configuration text" }).fill(scenario.source);
   await button("Edit as form").click();
   expect(page.getByRole("textbox", { name: / API key variable$/ }).elements()).toHaveLength(
-    keyedProviders.length,
+    capabilitiesJson.keyedProviders.length,
   );
-  for (const { label } of keyedProviders) {
+  for (const { label } of capabilitiesJson.keyedProviders) {
     await expect
       .element(
         page.getByRole("textbox", { name: workerFormCopy.apiKeyVariable(label), exact: true }),

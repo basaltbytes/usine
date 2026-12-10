@@ -1,4 +1,3 @@
-import { Stream } from "@usine/core/trigger";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { LOOP_PERMISSIONS, LoopName } from "@usine/core/loop";
@@ -12,6 +11,7 @@ import { objectValue } from "~/lib/configuration/json";
 import { loopCheckQuery } from "~/features/configuration/queries";
 import { loopFormCopy, projectCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
+import { useStreams } from "~/lib/configuration/capabilities";
 import { Fields } from "~/features/configuration/components/forms/fields";
 import { ExpressionField } from "./expression";
 import { SelectorFields } from "./selector";
@@ -41,6 +41,8 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
   const props = { ...fields, problems };
   const trigger = objectValue(fields.value.trigger);
   const stream = trigger.on === "pr" ? "pr" : trigger.on === "schedule" ? "schedule" : "issue";
+  const streams = useStreams();
+  const settings = streams.stream(stream)?.settings ?? [];
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {configuration.isError && <ErrorAlert message={configuration.error.message} />}
@@ -70,13 +72,14 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           } else fields.onChange(value);
         }}
         definitions={[
-          { path: "trigger.on", label: loopFormCopy.stream, options: Stream.literals },
-          ...(stream === "schedule"
-            ? [
-                { path: "trigger.cron", label: loopFormCopy.cron },
-                { path: "trigger.tz", label: loopFormCopy.timeZone },
-              ]
-            : []),
+          {
+            path: "trigger.on",
+            label: loopFormCopy.stream,
+            // The current stream until the capabilities load.
+            options:
+              streams.streams.length === 0 ? [stream] : streams.streams.map(({ name }) => name),
+          },
+          ...settings.map(({ key, label }) => ({ path: `trigger.${key}`, label })),
         ]}
       />
       {stream !== "schedule" && <TriggerLabelFields {...props} labels={project?.labels ?? []} />}

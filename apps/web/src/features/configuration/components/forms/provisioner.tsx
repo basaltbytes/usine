@@ -1,7 +1,8 @@
 import { Checkbox } from "~/components/ui/checkbox";
 import { Label } from "~/components/ui/label";
 import { type FormFieldsProps, fieldValue, withField } from "~/features/configuration/lib/forms";
-import { keyedProviders } from "~/features/configuration/lib/providers";
+import { useQuery } from "@tanstack/react-query";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { formCopy, workerFormCopy as copy } from "~/features/configuration/strings";
 import { Fields, type FieldDefinition } from "./fields";
 import { ListField } from "./list-field";
@@ -30,6 +31,7 @@ const timingFields: readonly FieldDefinition[] = [
 ];
 
 export const ProvisionerFields = (fields: FormFieldsProps) => {
+  const keyedProviders = useQuery(capabilitiesQuery()).data?.keyedProviders ?? [];
   const provider = fieldValue(fields.value, "provisioner.provider");
   return (
     <div className="space-y-4">

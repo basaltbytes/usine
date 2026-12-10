@@ -1,4 +1,4 @@
-import { catalog } from "@usine/agents/harness";
+import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { BillingPool, declaredPool } from "@usine/core/agent/pool";
 import {
   isSettledItemState,
@@ -146,7 +146,7 @@ const pool = (
   usd: number | null = null,
   unpriced = false,
 ): TaskPoolUsageView => {
-  const declared = declaredPool(catalog.pools, BillingPool.make(name));
+  const declared = declaredPool(capabilitiesFixture().pools, BillingPool.make(name));
   return TaskPoolUsageView.make({
     pool: declared.id,
     label: declared.label,

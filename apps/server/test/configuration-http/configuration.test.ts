@@ -4,7 +4,7 @@ import { anthropic } from "@usine/core/agent/provider";
 import { jsonKey } from "@usine/core/json-key";
 import { catalog } from "@usine/agents/harness";
 import { LoopFile } from "@usine/config/loop";
-import { ManagedRepo } from "@usine/config/factory";
+import { CloudflareLlmProviderKey, ManagedRepo, ProviderApiKeys } from "@usine/config/factory";
 import { GitHubUserId } from "@usine/core/access";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { KeptAdministrator } from "@usine/orchestrator/operator";
@@ -27,7 +27,7 @@ import { WorkerName } from "@usine/core/worker";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { GitHubIdentity } from "@usine/github/identity";
 
-import { Effect, Layer, Option, Ref, Schema } from "effect";
+import { Effect, Exit, Layer, Option, Ref, Schema } from "effect";
 
 import { harness, agentText, loopText, unused } from "./support.ts";
 
@@ -1143,6 +1143,16 @@ it("lists at GET /capabilities each stream that the loop parser accepts, with it
           .filter((provider) => provider.accepts("api-key"))
           .map(({ id, label }) => ({ id, label })),
       );
+      // A worker's configuration accepts an API key for each provider the form offers.
+      for (const { id } of capabilities.keyedProviders) {
+        expect(
+          Exit.isSuccess(
+            Schema.decodeExit(CloudflareLlmProviderKey)({ provider: id, apiKeyEnv: "KEY" }),
+          ),
+          id,
+        ).toBe(true);
+        expect(Exit.isSuccess(Schema.decodeExit(ProviderApiKeys)({ [id]: "KEY" })), id).toBe(true);
+      }
     }).pipe(Effect.scoped),
   ));
 

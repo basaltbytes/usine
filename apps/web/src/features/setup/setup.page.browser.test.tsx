@@ -22,7 +22,8 @@ import {
   AppSlug,
   GitHubAccount,
 } from "@usine/api/github";
-import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
+import { configurationJson } from "~/lib/configuration/fixture";
+import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { SetupPage } from "./setup.page";
@@ -137,7 +138,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
     case "GET /api/providers":
       return Response.json({ targets: [], logins: [] });
     case "GET /api/configuration/capabilities":
-      return Response.json(capabilitiesFixture());
+      return Response.json(capabilitiesJson);
     case "GET /api/configuration":
       return Response.json({
         ...configurationJson,

@@ -1,5 +1,6 @@
 import { type Brand, Effect, FileSystem, Path, Schema } from "effect";
 import type { Page, Route } from "playwright";
+import { capabilitiesJson } from "../../../../lib/configuration/capabilities-json.ts";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture.ts";
 
 class ConfigurationEditorScreenshotError extends Schema.TaggedError<
@@ -89,9 +90,6 @@ export const configurationEditorResponses = async (
   rejections: readonly { readonly status: number; readonly body: string }[],
   configuration: string,
 ) => {
-  const { EFFORTS } = await import("@usine/core/agent/brain");
-  const { catalog, harnessPresentations } = await import("@usine/agents/harness");
-  const { supervisorHarnesses } = await import("@usine/config/instance");
   await page.route("**/api/overview", (route) =>
     route.fulfill({
       contentType: "application/json",
@@ -205,16 +203,7 @@ export const configurationEditorResponses = async (
       return;
     }
     if (last === "capabilities") {
-      await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          harnesses: catalog.ids,
-          harnessDetails: harnessPresentations,
-          supervisorHarnesses: supervisorHarnesses(catalog),
-          efforts: EFFORTS,
-          pools: catalog.pools,
-        }),
-      });
+      await route.fulfill({ json: capabilitiesJson });
       return;
     }
     if (url.pathname === "/api/configuration/repositories") {
@@ -257,9 +246,16 @@ export const configurationEditorResponses = async (
       return;
     }
     if (parts.includes("revisions")) {
+      const detail = revision(Number(last));
       await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify(revision(Number(last))),
+        json: {
+          ...detail,
+          changes: detail.changes.map((change) => ({
+            ...change,
+            beforeText: "name: local\nkind: local\nmax_concurrent_attempts: 1\n",
+            afterText: "name: local\nkind: local\nmax_concurrent_attempts: 2\n",
+          })),
+        },
       });
       return;
     }
