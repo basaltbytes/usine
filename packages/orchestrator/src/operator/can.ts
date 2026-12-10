@@ -16,12 +16,17 @@ import { BoardTaskView } from "@usine/api/board";
 import { StalledItemView, type StallReasonView } from "@usine/api/desk";
 import { NeedView } from "@usine/api/needs";
 import { LoopView, ProjectView } from "@usine/api/overview";
-import type { ConfigurationEntityKind } from "@usine/core/configuration";
+import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/core/configuration";
+import {
+  ConfigurationEntityView,
+  ConfigurationRevisionDetailView,
+  LoopFileView,
+} from "@usine/api/configuration";
 import type { ProjectId } from "@usine/core/project";
 import { conversationPermissions } from "./http.ts";
 import type { LoadedInstance } from "@usine/config/instance";
 import { Option, Predicate, Record, Schema } from "effect";
-import { loopScope, repositoryScope } from "./access.ts";
+import { entityRequirement, loopScope, repositoryScope } from "./access.ts";
 import { isWriteOperation, writeDeclarations } from "./operations/declarations.ts";
 
 const message = (code: string, data: Schema.JsonObject, sentence: string) =>
@@ -270,7 +275,10 @@ type PersonalView =
   | StalledItemView
   | NeedView
   | LoopView
-  | ProjectView;
+  | ProjectView
+  | ConfigurationEntityView
+  | ConfigurationRevisionDetailView
+  | LoopFileView;
 
 /** A part of an operator response: a view, or an object inside one. */
 interface ResponsePart {
@@ -299,6 +307,9 @@ const isCard = Schema.is(BoardTaskView);
 const isStall = Schema.is(StalledItemView);
 const isNeed = Schema.is(NeedView);
 const isLoop = Schema.is(LoopView);
+const isEntity = Schema.is(ConfigurationEntityView);
+const isLoopFile = Schema.is(LoopFileView);
+const isRevision = Schema.is(ConfigurationRevisionDetailView);
 const isProject = Schema.is(ProjectView);
 
 const personalRun = (viewer: Viewer, run: RunSummaryView) =>
@@ -348,30 +359,38 @@ const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView 
   return StalledItemView.make({ ...stall, reason: next });
 };
 
-/** Returns a loop of the overview with its `pause` and `unpause` for `viewer`. */
-const personalLoop = (viewer: Viewer, loop: LoopView) => {
+/**
+ * Returns whether `viewer` may write the entity `key` with `operation` now: maintain on the
+ * project of a project, loop, or label, and admin for every other kind.
+ */
+const entityEntry = (viewer: Viewer, operation: string, key: ConfigurationEntityKey): Can =>
+  Option.match(entityRequirement(key, "maintain"), {
+    onNone: () => refused(accessDenied("admin", InstanceScope.make())),
+    onSome: ({ permission, scope }) =>
+      entryFor(viewer, `operator.${operation}`, permission, scope, allowed),
+  });
+
+/** Returns the `pause` and `unpause` entries of a loop for `viewer`. */
+const loopCan = (viewer: Viewer, loop: Pick<LoopView, "name" | "paused">) => {
   const scope = loopScope(loop.name);
   const state = (paused: boolean, code: string, sentence: string): Can =>
     paused === loop.paused ? allowed : refused(message(code, { loop: loop.name }, sentence));
-  return LoopView.make({
-    ...loop,
-    can: {
-      pause: entryFor(
-        viewer,
-        "operator.pause",
-        writeDeclarations.pause.permission,
-        scope,
-        state(false, "loop.paused", `Loop ${loop.name} is already paused.`),
-      ),
-      unpause: entryFor(
-        viewer,
-        "operator.unpause",
-        writeDeclarations.unpause.permission,
-        scope,
-        state(true, "loop.not_paused", `Loop ${loop.name} isn't paused.`),
-      ),
-    },
-  });
+  return {
+    pause: entryFor(
+      viewer,
+      "operator.pause",
+      writeDeclarations.pause.permission,
+      scope,
+      state(false, "loop.paused", `Loop ${loop.name} is already paused.`),
+    ),
+    unpause: entryFor(
+      viewer,
+      "operator.unpause",
+      writeDeclarations.unpause.permission,
+      scope,
+      state(true, "loop.not_paused", `Loop ${loop.name} isn't paused.`),
+    ),
+  };
 };
 
 /** Returns a project with what `viewer` may create in it and whether they may talk in its scope. */
@@ -451,7 +470,31 @@ const personalPart = (viewer: Viewer, part: ResponsePart): Option.Option<Persona
   if (isCard(part)) return Option.some(personalCard(viewer, part));
   if (isStall(part)) return Option.some(personalStall(viewer, part));
   if (isNeed(part)) return Option.some(personalNeed(viewer, part));
-  if (isLoop(part)) return Option.some(personalLoop(viewer, part));
+  if (isLoop(part)) return Option.some(LoopView.make({ ...part, can: loopCan(viewer, part) }));
+  if (isLoopFile(part))
+    return Option.some(LoopFileView.make({ ...part, can: loopCan(viewer, part) }));
+  if (isEntity(part))
+    return Option.some(
+      ConfigurationEntityView.make({
+        ...part,
+        can: {
+          replaceConfigurationEntity: entityEntry(viewer, "replaceConfigurationEntity", part.key),
+          deleteConfigurationEntity: entityEntry(viewer, "deleteConfigurationEntity", part.key),
+        },
+      }),
+    );
+  if (isRevision(part))
+    return Option.some(
+      ConfigurationRevisionDetailView.make({
+        ...part,
+        can: {
+          revertConfigurationRevision:
+            part.entities
+              .map((key) => entityEntry(viewer, "revertConfigurationRevision", key))
+              .find(({ allowed }) => !allowed) ?? part.can.revertConfigurationRevision,
+        },
+      }),
+    );
   // The merge check already answers for the member's permission, before it reads GitHub.
   if (isMergeCheck(part) && !viewer.admits(mergeOperation))
     return Option.some(

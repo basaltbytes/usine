@@ -1,3 +1,4 @@
+import { allowed, Can } from "@usine/core/can";
 import {
   ConfigurationEntityId,
   ConfigurationEntityKey,
@@ -7,7 +8,7 @@ import {
 } from "@usine/core/configuration";
 import { OperatorActor } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
-import { type Brand, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 import { ConfigurationSaveId } from "./instance.ts";
 
 export class ConfigurationEntityRequest extends Schema.Class<
@@ -82,6 +83,12 @@ export class ConfigurationEntityView extends Schema.Class<
    * replaces it. Absent for an entity that loads.
    */
   quarantine: Schema.optionalKey(ConfigFileError),
+  /** Whether this member may replace or delete the entity now. */
+  can: Schema.Struct({ replaceConfigurationEntity: Can, deleteConfigurationEntity: Can }).pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed({ replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed }),
+    ),
+  ),
 }) {}
 
 /** A draft of an entity, as the text of its file or as form JSON, that the server checks. */
@@ -182,5 +189,9 @@ export class ConfigurationRevisionDetailView extends Schema.Class<
       /** The text after the change; empty for a removal. */
       afterText: Schema.String,
     }),
+  ),
+  /** Whether this member may revert the revision now: they maintain every entity it changed. */
+  can: Schema.Struct({ revertConfigurationRevision: Can }).pipe(
+    Schema.withConstructorDefault(Effect.succeed({ revertConfigurationRevision: allowed })),
   ),
 }) {}

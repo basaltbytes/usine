@@ -40,6 +40,7 @@ import {
 } from "@usine/core/worker";
 import { GitHubLabelName } from "@usine/core/label";
 import { type Brand, Effect, Schema } from "effect";
+import { allowed, Can } from "@usine/core/can";
 import { LabelPreflightFinding } from "../needs/label-preflight.ts";
 import { MachineView, ProvisionerView, ProvisioningPauseView } from "../workers.ts";
 
@@ -130,6 +131,10 @@ export class LoopFileView extends Schema.Class<
   labels: Schema.NullOr(LoopLabelsView),
   /** Labels that the loop's `labels` changes and the loop's project doesn't declare. */
   undeclaredLabelChanges: Schema.Array(GitHubLabelName),
+  /** Whether this member may pause or resume the loop now. */
+  can: Schema.Struct({ pause: Can, unpause: Can }).pipe(
+    Schema.withConstructorDefault(Effect.succeed({ pause: allowed, unpause: allowed })),
+  ),
 }) {}
 
 /** A Loop file that failed to load and opens no Runs, with the failed stage and reason. */
