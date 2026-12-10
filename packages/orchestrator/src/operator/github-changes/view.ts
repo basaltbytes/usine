@@ -1,7 +1,7 @@
 import { LaneName } from "@usine/core/project";
 import { AttemptId } from "@usine/core/attempt";
 import { LoopLabelMoment } from "@usine/core/loop";
-import { ReviewState } from "@usine/github/item-history";
+import { ReviewState } from "@usine/core/pull-request";
 import { type Brand, Schema } from "effect";
 import { LabelView } from "../board/view.ts";
 

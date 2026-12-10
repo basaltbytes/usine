@@ -1,11 +1,7 @@
 import { ItemNumber } from "@usine/core/item";
 import { ProjectId } from "@usine/core/project";
 import { BlobSha, RepositoryName } from "@usine/core/repository";
-import {
-  CommitRangeFilesQuery,
-  FileChanges,
-  PullRequestFilesQuery,
-} from "@usine/github/file-changes";
+import { CommitRangeFilesQuery, FileChanges, PullRequestFilesQuery } from "@usine/core/files";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api";
 

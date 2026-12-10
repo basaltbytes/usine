@@ -75,7 +75,7 @@ export {
 } from "./configuration/loops/model.ts";
 import { Harness, Effort } from "@usine/core/agent/brain";
 import { PoolDescriptor } from "@usine/core/agent/pool";
-import { RepositoryLabel } from "@usine/github/polling";
+import { RepositoryLabel } from "@usine/core/label";
 import {
   ConfigurationEntityView,
   ConfigurationReplacement,

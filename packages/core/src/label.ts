@@ -56,3 +56,28 @@ export class DeclaredLabel extends Schema.Class<
 export const DeclaredLabels = Schema.Array(DeclaredLabel).check(
   uniqueLabelNames<DeclaredLabel>(({ name }) => name),
 );
+
+/** A repository label name as returned by GitHub, with case preserved. */
+export const RepositoryLabelName = Schema.NonEmptyString.pipe(
+  Schema.brand("GitHubRepositoryLabelName"),
+);
+export type RepositoryLabelName = typeof RepositoryLabelName.Type;
+
+/** A label color as six hex digits without the leading `#`. */
+export const RepositoryLabelColor = Schema.String.check(
+  Schema.isPattern(/^[0-9a-fA-F]{6}$/u, { message: "Expected a six-digit hex label color" }),
+).pipe(Schema.brand("GitHubRepositoryLabelColor"));
+export type RepositoryLabelColor = typeof RepositoryLabelColor.Type;
+
+/** A repository label. The name selects lanes; color and description are for display only. */
+export class RepositoryLabel extends Schema.Class<
+  RepositoryLabel,
+  Brand.Brand<"@usine/core/label/RepositoryLabel">
+>("@usine/github/RepositoryLabel")({
+  /** The GitHub label name, with case preserved, used to match board lanes. */
+  name: RepositoryLabelName,
+  /** The display color as six hexadecimal digits without `#`. */
+  color: RepositoryLabelColor,
+  /** The GitHub label description, or `None` when GitHub returns null. */
+  description: Schema.OptionFromNullOr(Schema.String),
+}) {}

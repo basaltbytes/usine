@@ -35,7 +35,9 @@ Domain model for [usine](https://github.com/basaltbytes/usine): event, run, step
 | `@usine/core/agent/pool` | `BillingPool`, `PoolDescriptor`, `PoolBilling`, `PlanWindows`, the `BillingPools` service, and `declaredPool` |
 | `@usine/core/agent/provider` | `ModelProvider`, `ModelProviderCatalog`, and their parts, and `modelProviders`, the catalog of the `anthropic`, `openai`, and `opencode-go` providers |
 | `@usine/core/repository` | `RepositoryName`, `RepositoryRevision`, `CommitSha`, `RegistryTag`, `safeSegment`, `splitRepositoryName`, `canonicalRepositoryName`, `uniqueRepositoryNames` |
-| `@usine/core/label` | `GitHubLabelName`, `GitHubLabelColor`, `DeclaredLabel` and `DeclaredLabels` (the labels a project creates), `canonicalLabelName`, `uniqueLabelNames` |
+| `@usine/core/label` | `GitHubLabelName`, `GitHubLabelColor`, `DeclaredLabel` and `DeclaredLabels` (the labels a project creates), `canonicalLabelName`, `uniqueLabelNames`; `RepositoryLabel` with `RepositoryLabelName` and `RepositoryLabelColor`, a label as a repository reports it |
+| `@usine/core/files` | `FileChanges` with `ChangedFile` and `FilePatch`: the changed files of a commit range; `PullRequestFilesQuery` and `CommitRangeFilesQuery`, the two selections of files |
+| `@usine/core/pull-request` | `ReviewState`, the state of a submitted pull request review |
 | `@usine/core/worker`, `/item`, `/loop`, `/instance` | `WorkerName`, `WorkerKind`, `GatewayCredentialKind`, `ContainerId`; `ItemKey`, `ItemNumber`; `LoopName`, `ApprovalRequirement`, `LoopFileName`, `PromptTemplate`, `PriorityValue`, `LoopPriority`, `LoopApproval`; `InstanceDirectory`, `InstanceId` |
 | `@usine/core/cycle-budget` | `CycleLimit`, `CycleGeneration`, `CycleCount`, `LoopCycleCount`, `CycleBudgetBlock`, `CycleBudgetAsk` |
 | `@usine/core/merge` | `MergeMethod`, `BranchPattern` and `matchesBranchPattern` (`*` matches any characters except `/`, `**` any characters), the `MergeRefusal` union of the reasons usine refuses a pull request merge, and `mergeRefusalMessage` |

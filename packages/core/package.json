@@ -202,6 +202,14 @@
     "./trigger": {
       "types": "./dist/trigger.d.ts",
       "default": "./dist/trigger.js"
+    },
+    "./files": {
+      "types": "./dist/files.d.ts",
+      "default": "./dist/files.js"
+    },
+    "./pull-request": {
+      "types": "./dist/pull-request.d.ts",
+      "default": "./dist/pull-request.js"
     }
   },
   "publishConfig": {

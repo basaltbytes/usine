@@ -1,5 +1,5 @@
 import { Diff } from "@balade/viewer";
-import type { FileChanges } from "@usine/github/file-changes";
+import type { FileChanges } from "@usine/core/files";
 import "@balade/viewer/viewer.css";
 import "~/features/tasks/components/balade.css";
 import "~/features/tasks/components/pull-request/diff.css";

@@ -3,7 +3,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { DotsSixVerticalIcon, ArrowUpIcon, ArrowDownIcon } from "@phosphor-icons/react";
 import { LaneItemState } from "@usine/config/board";
-import type { RepositoryLabel } from "@usine/github/polling";
+import type { RepositoryLabel } from "@usine/core/label";
 import { Option } from "effect";
 import { LabelBadge } from "~/components/label-badge";
 import { Button } from "~/components/ui/button";

@@ -5,7 +5,7 @@ import { LoopName } from "@usine/core/loop";
 import type { MergeRefusal } from "@usine/core/merge";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { ChangedFile, FileChanges } from "@usine/github/file-changes";
+import { ChangedFile, FileChanges } from "@usine/core/files";
 import {
   AttemptView,
   FactoryOverview,

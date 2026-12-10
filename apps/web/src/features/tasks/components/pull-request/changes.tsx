@@ -2,7 +2,7 @@ import { CaretRightIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ItemNumber } from "@usine/core/item";
 import type { ProjectId } from "@usine/core/project";
-import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file-changes";
+import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
 import type { TaskAttemptChangesView, TaskItemView, TaskView } from "@usine/orchestrator/operator";
 import { OperatorHttpError } from "@usine/orchestrator/operator/http";
 import { Schema } from "effect";
