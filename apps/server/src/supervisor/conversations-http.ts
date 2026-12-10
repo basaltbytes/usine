@@ -39,7 +39,7 @@ import {
 } from "@usine/orchestrator/operator/http";
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { RequestMember, RequestToken } from "../auth/http.ts";
+import { RequestMember, RequestToken } from "../auth/request.ts";
 
 const failure = (
   error:

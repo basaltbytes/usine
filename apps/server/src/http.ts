@@ -1,7 +1,6 @@
 import { GitHubFiles } from "@usine/github/files";
 import { GitHubBlobs } from "@usine/github/blobs";
 import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file-changes";
-import { providerRoutes } from "./providers/http.ts";
 import type { ProviderLogins } from "./providers/control.ts";
 import { catalog, harnessPresentations } from "@usine/agents/harness";
 import { supervisorHarnesses } from "@usine/config/instance";
@@ -27,16 +26,11 @@ import { blobResponse } from "./blob.ts";
 import type { StartupListener } from "./listener.ts";
 import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
 import { DocumentationApi, operationPermissions, operatorOpenApi } from "./openapi.ts";
-import { setupRoutes } from "./setup/http.ts";
-import type { Setup } from "./setup/control.ts";
+import { Setup } from "./setup/control.ts";
 import { securityMiddleware } from "./security.ts";
 import { ProjectId } from "@usine/core/project";
-import {
-  authenticatedRoutes,
-  RequestCredentialKind,
-  RequestOperations,
-  type AuthServices,
-} from "./auth/http.ts";
+import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
+import { RequestCredentialKind, RequestOperations } from "./auth/request.ts";
 import { ceilingAdmits } from "./auth/model.ts";
 import { mcpRoutes } from "./mcp/http.ts";
 import { EFFORTS } from "@usine/core/agent/brain";
@@ -903,24 +897,28 @@ export const serverLayer = (
     | Layer.Layer<never> = Layer.empty,
 ) => {
   const authenticated = authenticatedRoutes(auth);
-  const setupHttp =
-    setup === undefined ? undefined : setupRoutes(setup, auth.authentication.origin);
   const routes = Layer.mergeAll(
-    setupHttp?.protected.pipe(Layer.provide(authenticated.guard.layer)) ?? Layer.empty,
-    setupHttp?.callback ?? Layer.empty,
     apiRoutes.pipe(Layer.provide(authenticated.guard.layer)),
     mcpRoutes(auth.authentication.origins).pipe(
       Layer.provide(authenticated.guard.layer),
       Layer.provide(NodeHttpServer.layerHttpServices),
     ),
-    providerRoutes.pipe(Layer.provide(authenticated.guard.layer)),
     staticRoutes(webRoot),
     authenticated.routes,
     webhooks,
     securityMiddleware(auth.authentication),
     responseCompression,
     requestBodyLimit,
-  ).pipe(HttpRouter.provideRequest(Layer.mergeAll(operator, services, conversations)));
+  ).pipe(
+    HttpRouter.provideRequest(
+      Layer.mergeAll(
+        operator,
+        services,
+        conversations,
+        setup === undefined ? Layer.empty : Layer.succeed(Setup, setup),
+      ),
+    ),
+  );
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const platform = yield* HttpPlatform.HttpPlatform;

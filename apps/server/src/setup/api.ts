@@ -1,14 +1,11 @@
 import { SetupIdentityOutcome, SetupState } from "@usine/orchestrator/operator";
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
-import { AuthenticationError } from "../auth/api.ts";
-import { AuthError } from "../auth/model.ts";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
+import { AuthenticationHttpPolicy, authenticationErrors } from "../auth/api.ts";
 import { IdentityRequest, ManifestRequest, RestoreRequest } from "./model.ts";
 
 const acknowledged = Schema.Struct({ ok: Schema.Literal(true) });
-const error = AuthError.fields.status.literals.map((status) =>
-  AuthenticationError.annotate({ httpApiStatus: status, description: "Setup operation failed." }),
-);
+const error = authenticationErrors("Setup operation failed.");
 
 export const SetupApi = HttpApiGroup.make("setup")
   .annotate(OpenApi.Title, "Setup")
@@ -76,7 +73,9 @@ export const SetupApi = HttpApiGroup.make("setup")
     })
       .annotate(OpenApi.Summary, "Check runtime readiness")
       .annotate(OpenApi.Description, "Returns true when the instance serves the active runtime."),
-  );
+  )
+  .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
+  .middleware(AuthenticationHttpPolicy);
 
 /** Setup accepts instance admins and the initial bootstrap session. */
 export const setupPermissions = {

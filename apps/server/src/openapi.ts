@@ -8,7 +8,7 @@ import {
   walkthroughPermissions,
 } from "@usine/orchestrator/operator/http";
 import { Option, Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import { AuthApi, AuthenticationError, authPermissions, publicAuthPaths } from "./auth/api.ts";
 
 export const DocumentationApi = HttpApiGroup.make("documentation").add(
@@ -24,6 +24,9 @@ export const DocumentationApi = HttpApiGroup.make("documentation").add(
       "Public OpenAPI 3.1 document generated from the registered API contracts.",
     ),
 );
+
+/** The sign-in, setup, and provider connection groups, which the server serves beside the operator API. */
+export const AccountApi = HttpApi.make("AccountApi").add(AuthApi, SetupApi, ProviderApi);
 
 /** The credential or permission that an operation requires. */
 export const OperationPermission = Schema.Literals([

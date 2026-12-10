@@ -8,7 +8,7 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
-import { RequestCredential, RequestCsrf, RequestOperations } from "../auth/http.ts";
+import { RequestCredential, RequestCsrf, RequestOperations } from "../auth/request.ts";
 import { packageVersion } from "../cli.ts";
 import { operatorOpenApi } from "../openapi.ts";
 import {

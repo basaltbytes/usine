@@ -17,15 +17,16 @@ import {
 } from "@usine/core/access";
 import { operatorPermissions } from "@usine/orchestrator/operator/http";
 import { ProviderApi } from "../src/providers/api.ts";
-import { providerRoutes } from "../src/providers/http.ts";
 import { SetupApi } from "../src/setup/api.ts";
-import { setupRoutes } from "../src/setup/http.ts";
+import { Setup } from "../src/setup/control.ts";
+import { AuthApi } from "../src/auth/api.ts";
 import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
 import { DocumentationApi, operationPermission, operatorOpenApi } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
 import { Project } from "@usine/config/project";
-import { authenticatedRoutes, RequestCredentialKind } from "../src/auth/http.ts";
+import { authenticatedRoutes } from "../src/auth/http.ts";
+import { RequestCredentialKind } from "../src/auth/request.ts";
 import { authFixture, localSecret } from "./auth/fixture.ts";
 import { UpgradeView } from "@usine/orchestrator/operator/http";
 import { ServerUpgrades } from "../src/upgrade/control.ts";
@@ -501,29 +502,23 @@ it.live(
       const fixtureBackend = backend;
       const services = yield* authFixture();
       const auth = authenticatedRoutes(services);
-      const setup = setupRoutes(
-        {
-          running: false,
-          status: Effect.die("unused"),
-          activate: Effect.die("unused"),
-          changed: Effect.never,
-          chooseIdentity: () => Effect.die("unused"),
-          begin: () => Effect.die("unused"),
-          exchange: () => Effect.die("unused"),
-          replaceApp: Effect.die("unused"),
-          restore: () => Effect.die("unused"),
-        },
-        services.authentication.origin,
-      );
+      const setup = Layer.succeed(Setup, {
+        running: false,
+        status: Effect.die("unused"),
+        activate: Effect.die("unused"),
+        changed: Effect.never,
+        chooseIdentity: () => Effect.die("unused"),
+        begin: () => Effect.die("unused"),
+        exchange: () => Effect.die("unused"),
+        replaceApp: Effect.die("unused"),
+        restore: () => Effect.die("unused"),
+      });
       const secured = HttpRouter.toWebHandler(
         Layer.mergeAll(
           operatorRoutes.pipe(Layer.provide(auth.guard.layer)),
           auth.routes,
-          setup.protected.pipe(Layer.provide(auth.guard.layer)),
-          providerRoutes.pipe(Layer.provide(auth.guard.layer)),
-          setup.callback,
           securityMiddleware(services.authentication),
-        ).pipe(HttpRouter.provideRequest(fixtureBackend)),
+        ).pipe(HttpRouter.provideRequest(Layer.merge(fixtureBackend, setup))),
         { disableLogger: true },
       );
       yield* Effect.addFinalizer(() => Effect.promise(() => secured.dispose()));
@@ -569,7 +564,7 @@ it.live(
       ]);
       const endpoints = [
         ...Object.values(OperatorApi.groups).flatMap((group) => Object.values(group.endpoints)),
-        ...auth.endpoints,
+        ...Object.values(AuthApi.endpoints),
         ...Object.values(DocumentationApi.endpoints),
         ...Object.values(SetupApi.endpoints),
         ...Object.values(ProviderApi.endpoints),

@@ -1,8 +1,15 @@
 import { SqliteReaderState } from "@usine/engine/local-sqlite";
 import { PermissionGrant } from "@usine/core/access";
 import { OperatorLogin } from "@usine/core/operator";
-import { Schema, Struct } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
+import { Schema, SchemaTransformation, Struct } from "effect";
+import {
+  HttpApi,
+  HttpApiEndpoint,
+  HttpApiGroup,
+  HttpApiMiddleware,
+  HttpApiSchema,
+  OpenApi,
+} from "effect/http-api";
 import {
   AuthError,
   GitHubUserId,
@@ -23,10 +30,10 @@ export const publicAuthPaths = new Set([
   "/api/auth/info",
 ]);
 
-export const ConsumeLink = Schema.Struct({ token: Schema.NonEmptyString });
-export const StartDevice = Schema.Struct({ name: TokenName });
-export const PollDevice = Schema.Struct({ id: Schema.NonEmptyString });
-export const AddMember = Schema.Struct({ login: OperatorLogin });
+const ConsumeLink = Schema.Struct({ token: Schema.NonEmptyString });
+const StartDevice = Schema.Struct({ name: TokenName });
+const PollDevice = Schema.Struct({ id: Schema.NonEmptyString });
+const AddMember = Schema.Struct({ login: OperatorLogin });
 const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
   description: "The request completed successfully.",
 });
@@ -34,18 +41,44 @@ export const AuthenticationError = Schema.Struct({
   error: Schema.Literal("AuthenticationError"),
   message: Schema.String,
 });
-const error = AuthError.fields.status.literals.map((status) =>
-  AuthenticationError.annotate({
-    httpApiStatus: status,
-    description: "Sign-in or credential operation failed.",
-  }),
-);
+
+/**
+ * Returns the error responses of an endpoint that fails with `AuthError`: one per status, each
+ * with the `AuthenticationError` body that `description` describes. The status of the response is
+ * the status of the error.
+ */
+export const authenticationErrors = (description: string) =>
+  AuthError.fields.status.literals.map((status) =>
+    AuthenticationError.annotate({ description })
+      .pipe(
+        Schema.decodeTo(
+          AuthError.check(Schema.makeFilter((error) => error.status === status)),
+          SchemaTransformation.transform({
+            decode: ({ message }) => ({ _tag: "AuthError" as const, status, message }),
+            encode: ({ message }) =>
+              AuthenticationError.make({ error: "AuthenticationError", message }),
+          }),
+        ),
+      )
+      .annotate({ httpApiStatus: status, description }),
+  );
+const error = authenticationErrors("Sign-in or credential operation failed.");
+
+/**
+ * Server middleware of the sign-in, setup, and provider groups. It reads every request body as JSON,
+ * and answers a request whose parameters, query, or body don't decode with an HTTP 400
+ * `AuthenticationError`, or, on a GitHub callback, with the redirect of a refused callback. Servers
+ * must provide it; generated clients don't need it.
+ */
+export class AuthenticationHttpPolicy extends HttpApiMiddleware.Service<AuthenticationHttpPolicy>()(
+  "@usine/server/AuthenticationHttpPolicy",
+) {}
 
 const operations = Schema.Array(OperationId).annotate({
   description:
     "Operation IDs from this document, such as operator.approve, that the token may call. Requests also need the token's scopes.",
 });
-export const TokenScopes = Schema.Struct({
+const TokenScopes = Schema.Struct({
   scopes: Schema.Array(PermissionGrant),
   operations: Schema.optionalKey(
     Schema.NullOr(operations).annotate({
@@ -54,7 +87,7 @@ export const TokenScopes = Schema.Struct({
     }),
   ),
 });
-export const CreateToken = Schema.Struct({
+const CreateToken = Schema.Struct({
   name: TokenName,
   scopes: Schema.Array(PermissionGrant),
   operations: Schema.optionalKey(operations),
@@ -253,7 +286,9 @@ export const AuthApi = HttpApiGroup.make("authentication")
         OpenApi.Description,
         "Revokes a device or browser session belonging to the current member.",
       ),
-  );
+  )
+  .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
+  .middleware(AuthenticationHttpPolicy);
 
 /** Credential requirements for every sign-in and member endpoint. */
 export const authPermissions = {

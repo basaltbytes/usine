@@ -11,8 +11,7 @@ import { Operator } from "@usine/orchestrator/operator";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { ProviderLogins } from "../../src/providers/control.ts";
-import { providerRoutes } from "../../src/providers/http.ts";
-import { setupRoutes } from "../../src/setup/http.ts";
+import { Setup } from "../../src/setup/control.ts";
 import { ServerUpgrades } from "../../src/upgrade/control.ts";
 import { authFixture } from "./fixture.ts";
 
@@ -29,20 +28,17 @@ const fixture = Effect.gen(function* () {
   const busContext = yield* Layer.build(changeBusLayer);
   const bus = Context.get(busContext, ChangeBus);
   const authenticated = authenticatedRoutes(services);
-  const setup = setupRoutes(
-    {
-      running: true,
-      status: Effect.die("unused"),
-      activate: Effect.die("unused"),
-      changed: Effect.never,
-      chooseIdentity: () => Effect.die("unused"),
-      begin: () => Effect.die("unused"),
-      exchange: () => Effect.die("unused"),
-      replaceApp: Effect.die("unused"),
-      restore: () => Effect.die("unused"),
-    },
-    auth.origin,
-  );
+  const setup = Layer.succeed(Setup, {
+    running: true,
+    status: Effect.die("unused"),
+    activate: Effect.die("unused"),
+    changed: Effect.never,
+    chooseIdentity: () => Effect.die("unused"),
+    begin: () => Effect.die("unused"),
+    exchange: () => Effect.die("unused"),
+    replaceApp: Effect.die("unused"),
+    restore: () => Effect.die("unused"),
+  });
   const logins = Layer.succeed(ProviderLogins, {
     status: Effect.succeed({ targets: [], logins: [] }),
     begin: () => Effect.die("unused begin"),
@@ -71,10 +67,10 @@ const fixture = Effect.gen(function* () {
       Layer.provide(Layer.succeed(ChangeBus, bus)),
       Layer.provide(authenticated.guard.layer),
     ),
-    setup.protected.pipe(Layer.provide(authenticated.guard.layer)),
-    providerRoutes.pipe(Layer.provide(authenticated.guard.layer)),
     authenticated.routes,
-  ).pipe(HttpRouter.provideRequest(Layer.mergeAll(Layer.mock(Operator)({}), upgrades, logins)));
+  ).pipe(
+    HttpRouter.provideRequest(Layer.mergeAll(Layer.mock(Operator)({}), upgrades, logins, setup)),
+  );
   const app = HttpRouter.toWebHandler(routes, { disableLogger: true });
   yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
   const device = Effect.fn(function* (

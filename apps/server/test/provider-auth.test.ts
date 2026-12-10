@@ -47,7 +47,6 @@ import {
 } from "../src/instance/record.ts";
 import { providerCommand } from "../src/providers/cli.ts";
 import { ProviderLogins } from "../src/providers/control.ts";
-import { providerRoutes } from "../src/providers/http.ts";
 import { authenticatedRoutes } from "../src/auth/http.ts";
 import { authFixture, alice, localSecret } from "./auth/fixture.ts";
 
@@ -113,8 +112,7 @@ it.live("logs in and out through the authenticated provider API using FetchHttpC
       ];
       const calls: string[] = [];
       let logins: readonly ProviderLoginView[] = [];
-      const server = yield* providerRoutes.pipe(
-        Layer.provide(authenticatedRoutes(services).guard.layer),
+      const server = yield* authenticatedRoutes(services).routes.pipe(
         HttpRouter.provideRequest(
           Layer.succeed(ProviderLogins, {
             status: Effect.sync(() => ({
@@ -270,10 +268,9 @@ it.live("requires admin access and CSRF for provider credentials and allows setu
       const services = yield* authFixture([alice], alice, () =>
         granted ? administratorPermissions : [],
       );
-      const { guard } = authenticatedRoutes(services);
+      const { routes } = authenticatedRoutes(services);
       const app = HttpRouter.toWebHandler(
-        providerRoutes.pipe(
-          Layer.provide(guard.layer),
+        routes.pipe(
           HttpRouter.provideRequest(
             Layer.succeed(ProviderLogins, {
               status: Effect.succeed({ targets: [], logins: [] }),
@@ -324,8 +321,7 @@ it.live("requires admin access and CSRF for provider credentials and allows setu
         new URLSearchParams(new URL(setupLink).hash.slice(1)).get("link") ?? "",
       );
       const setupApp = HttpRouter.toWebHandler(
-        providerRoutes.pipe(
-          Layer.provide(authenticatedRoutes(setup).guard.layer),
+        authenticatedRoutes(setup).routes.pipe(
           HttpRouter.provideRequest(
             Layer.succeed(ProviderLogins, {
               status: Effect.succeed({ targets: [], logins: [] }),
