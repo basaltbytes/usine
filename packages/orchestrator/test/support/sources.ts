@@ -102,6 +102,7 @@ const sourcesWith = (
   owner: () => Option.none(),
   refresh: () => Effect.die("unused"),
   refreshStream: refresh,
+  delivered: () => Effect.die("unused"),
   signal: () => Effect.void,
   current: () => Effect.die("unused"),
   labels: (stream, payload) =>
@@ -175,7 +176,9 @@ export const attachedSourcesLayer = (
   Layer.effectDiscard(
     Effect.gen(function* () {
       const { attach } = yield* RunningSources;
-      for (const { plugin, source } of attached) yield* attach(plugin, Option.some(source));
+      for (const { plugin, source } of attached) {
+        yield* attach({ plugin, source: Option.some(source), operations: new Map() });
+      }
     }),
   ).pipe(
     Layer.provideMerge(TriggerSources.layer),
@@ -200,6 +203,7 @@ export const gitHubTestSource = (
     labels: Option.some(gitHubLabels),
     approval: Option.some(gitHubApproval(identity)),
     refresh: () => Effect.void,
+    delivered: Option.none(),
   },
 });
 

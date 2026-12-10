@@ -657,6 +657,7 @@ const gitHubLabelsSource: TriggerSource = {
   labels: Option.some(gitHubLabels),
   approval: Option.none(),
   refresh: () => Effect.void,
+  delivered: Option.none(),
 };
 
 const local = WorkerName.make("local");
@@ -996,7 +997,11 @@ describe("Worker scheduler lease order", () => {
           [runOf(4), null],
         ]);
 
-        yield* running.attach(gitHubPlugin, Option.some(gitHubLabelsSource));
+        yield* running.attach({
+          plugin: gitHubPlugin,
+          source: Option.some(gitHubLabelsSource),
+          operations: new Map(),
+        });
 
         const repositioned = yield* lanes.pipe(
           Effect.repeat({ until: (queue) => queue.every(([, lane]) => lane !== null) }),
@@ -1163,9 +1168,11 @@ const repositionContext = Effect.gen(function* () {
             Effect.gen(function* () {
               if (!(yield* Ref.getAndSet(attachOnUnavailable, false))) return;
               const before = yield* SubscriptionRef.get(pulls);
-              yield* attach(gitHubPlugin, Option.some(gitHubLabelsSource)).pipe(
-                Scope.provide(scope),
-              );
+              yield* attach({
+                plugin: gitHubPlugin,
+                source: Option.some(gitHubLabelsSource),
+                operations: new Map(),
+              }).pipe(Scope.provide(scope));
               yield* SubscriptionRef.changes(pulls).pipe(
                 Stream.takeUntil((count) => count > before),
                 Stream.runDrain,
@@ -1225,7 +1232,7 @@ const repositionContext = Effect.gen(function* () {
       attachOnUnavailable,
       handledAttach: Deferred.isDone(handled),
       attachGated: running
-        .attach(gitHubPlugin, Option.some(gatedSource))
+        .attach({ plugin: gitHubPlugin, source: Option.some(gatedSource), operations: new Map() })
         .pipe(Scope.provide(scope)),
       reading,
       gate,

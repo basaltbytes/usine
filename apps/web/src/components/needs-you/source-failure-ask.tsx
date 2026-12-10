@@ -41,12 +41,19 @@ const SeverityIcon = ({ severity }: SeverityIconProps) => {
   );
 };
 
+type Repair = SourceFailureNeed["failure"]["repairs"][number];
+
+/** A repair that opens an address. */
+type OpenRepair = Extract<Repair, { readonly _tag: "Open" }>;
+
+const opensAddress = (repair: Repair): repair is OpenRepair => repair._tag === "Open";
+
 type RepairsProps = {
-  readonly repairs: SourceFailureNeed["failure"]["repairs"];
+  readonly repairs: ReadonlyArray<OpenRepair>;
   readonly variant: "ghost" | "outline";
 };
 
-/** One button per repair, in the order the reporter gave them. */
+/** One button per repair that opens an address, in the order the reporter gave them. */
 const Repairs = ({ repairs, variant }: RepairsProps) =>
   repairs.map(({ label, url }) => (
     <FixLink key={url.href} link={{ label, url: url.href }} variant={variant} />
@@ -59,15 +66,17 @@ type SourceFailureAskProps = {
 
 /**
  * A failure that a plugin's source reported, or that the core reported about a plugin: its
- * severity's icon, its title, and a button for each of its repairs. **Details** shows its sentence,
- * which the server built as Markdown, with the same buttons.
+ * severity's icon, its title, and a button for each of its repairs that opens an address; a repair
+ * that names an operation has no button until the operations route exists (#1633). **Details**
+ * shows its sentence, which the server built as Markdown, with the same buttons.
  */
 export const SourceFailureAsk = ({ need, dismiss }: SourceFailureAskProps) => {
   const [showDetails, setShowDetails] = useState(false);
   const { failure } = need;
   // A source failure names no harness.
   const copy = needCopy(need, (harness) => harness);
-  const repairs = failure.repairs.length > 0;
+  const addresses = failure.repairs.filter(opensAddress);
+  const repairs = addresses.length > 0;
   return (
     <>
       <NeedItem
@@ -76,7 +85,7 @@ export const SourceFailureAsk = ({ need, dismiss }: SourceFailureAskProps) => {
         icon={<SeverityIcon severity={failure.severity} />}
         loop={Option.getOrUndefined(failure.loop)}
         dismiss={dismiss}
-        actions={repairs ? <Repairs repairs={failure.repairs} variant="ghost" /> : undefined}
+        actions={repairs ? <Repairs repairs={addresses} variant="ghost" /> : undefined}
         menu={
           <DropdownMenuItem onClick={() => setShowDetails(true)}>
             {needDetailsLabel}
@@ -96,7 +105,7 @@ export const SourceFailureAsk = ({ need, dismiss }: SourceFailureAskProps) => {
           </DialogHeader>
           {repairs && (
             <DialogFooter>
-              <Repairs repairs={failure.repairs} variant="outline" />
+              <Repairs repairs={addresses} variant="outline" />
             </DialogFooter>
           )}
         </DialogContent>

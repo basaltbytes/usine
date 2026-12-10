@@ -1,5 +1,6 @@
 import { definePlugin, PluginError } from "@usine/plugin";
 import type { PluginFailures } from "@usine/plugin/host";
+import { Operations } from "@usine/plugin/operation";
 import { type RefreshHint, Sources } from "@usine/plugin/source";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { CurrentInstance } from "../../../current-instance/current-instance.ts";
@@ -27,6 +28,7 @@ const scheduleSource = Layer.effect(
             hint: hint._tag,
             repository: hint.repository,
           }),
+        delivered: Option.none(),
       }),
     };
   }),
@@ -60,6 +62,9 @@ export const schedulePlugin = definePlugin({
   streams: scheduleStreams,
   factoryEvents: [],
   messages: scheduleMessages,
+  webhook: Option.none(),
+  operations: [],
+  checkSettings: Option.none(),
   layer: Layer.unwrap(
     Effect.gen(function* () {
       const access = yield* Effect.serviceOption(ScheduleSourceAccess);
@@ -68,7 +73,10 @@ export const schedulePlugin = definePlugin({
           message: "The schedule plugin runs only in the usine server, which lends it its services",
         });
       }
-      return scheduleSource.pipe(Layer.provide(Layer.succeedContext(access.value.context)));
+      return scheduleSource.pipe(
+        Layer.provide(Layer.succeedContext(access.value.context)),
+        Layer.merge(Operations.none),
+      );
     }),
   ),
 });

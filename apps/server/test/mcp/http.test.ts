@@ -15,6 +15,8 @@ import { type RunId } from "@usine/core/run";
 import { operatorPermissions } from "@usine/orchestrator/operator/http";
 import { OperatorApi } from "@usine/api/operator";
 import { UpgradeView } from "@usine/api/upgrade";
+import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
+import { bundledPluginRegistry } from "@usine/orchestrator/runtime";
 import { WebhookHealth } from "@usine/orchestrator/webhooks";
 // This synchronous Node crypto boundary signs the test's webhook delivery.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -736,17 +738,21 @@ describe("operator MCP endpoint", () => {
         quarantinedLoops: [],
         warnings: [],
       });
-      const webhooks = yield* webhookEndpoint(
-        { get: Effect.succeed(loaded), changes: Stream.never },
-        { refresh: () => Effect.void, signal: () => Effect.void },
-        WebhookHealth.of({
+      const bundled = yield* Layer.build(bundledPluginRegistry);
+      const registry = Context.get(bundled, PluginRegistry);
+      const webhooks = yield* webhookEndpoint({
+        instances: { get: Effect.succeed(loaded), changes: Stream.never },
+        registry,
+        sources: { delivered: () => Effect.void, attached: Effect.succeed(new Set()) },
+        health: WebhookHealth.of({
           startedAt: yield* DateTime.now,
           reset: Effect.void,
           received: Effect.void,
           silent: Effect.succeed(false),
         }),
-        { configureWebhook: () => Effect.void },
-      ).pipe(
+        secret: () => Effect.succeedNone,
+        app: Option.some({ configureWebhook: () => Effect.void }),
+      }).pipe(
         Effect.provideService(
           ConfigProvider.ConfigProvider,
           ConfigProvider.fromUnknown({ USINE_GITHUB_WEBHOOK_SECRET: webhookSecret }),

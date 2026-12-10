@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { StreamCatalog } from "@usine/config/stream";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
-import { HostServiceName, StreamName } from "@usine/core/plugin";
+import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
+import { SecretId } from "@usine/plugin/host";
+import type { OperationDescriptor } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
 import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
 import { HostServices, hostService } from "../../src/plugins/host/services.ts";
@@ -188,6 +190,85 @@ describe("PluginRegistry", () => {
       const refused = yield* refusal([testPlugin("alpha", { streams: [withFunction] })]);
       assert.strictEqual(refused.plugin, "alpha");
       assert.match(refused.message, /describe/u);
+    }),
+  );
+});
+
+/** An operation of a test plugin, labelled by `label`. */
+const operation = (
+  name: string,
+  label = "alpha.unreachable",
+  scope: "instance" | "repository" | "target" = "instance",
+): OperationDescriptor => ({
+  name: OperationName.make(name),
+  label: MessageCode.make(label),
+  parameters: Schema.Struct({ host: Schema.String }),
+  permission: "operate",
+  scope,
+  confirm: false,
+});
+
+describe("PluginRegistry operations and webhooks", () => {
+  it.effect("refuses an operation whose label isn't in the catalog, and builds no layer", () =>
+    Effect.gen(function* () {
+      const built = yield* Ref.make(false);
+      const refused = yield* refusal([
+        testPlugin("alpha", {
+          operations: [operation("alpha.recheck", "alpha.recheck_label")],
+          layer: Layer.effect(
+            Sources,
+            Ref.set(built, true).pipe(Effect.as({ source: Option.none() })),
+          ),
+        }),
+      ]);
+      assert.strictEqual(
+        refused.message,
+        "The label of the operation alpha.recheck names alpha.recheck_label, which isn't in the plugin's catalog",
+      );
+      const wasBuilt = yield* Ref.get(built);
+      assert.isFalse(wasBuilt);
+    }),
+  );
+
+  it.effect(
+    "refuses an operation under usine, another plugin's, twice, or with the scope target",
+    () =>
+      Effect.gen(function* () {
+        const messages = yield* Effect.forEach(
+          [
+            [operation("usine.recheck")],
+            [operation("beta.recheck")],
+            [operation("alpha.recheck"), operation("alpha.recheck")],
+            [operation("alpha.recheck", "alpha.unreachable", "target")],
+          ],
+          (operations) =>
+            refusal([testPlugin("alpha", { operations })]).pipe(
+              Effect.map(({ message }) => message),
+            ),
+        );
+        assert.deepStrictEqual(messages, [
+          "The operation usine.recheck of alpha doesn't start with alpha.",
+          "The operation beta.recheck of alpha doesn't start with alpha.",
+          "Two operations of alpha are named alpha.recheck",
+          "The operation alpha.recheck has the scope target, which only the core's operations can",
+        ]);
+      }),
+  );
+
+  it.effect("refuses a webhook verified with a secret that the plugin doesn't declare", () =>
+    Effect.gen(function* () {
+      const refused = yield* refusal([
+        testPlugin("alpha", {
+          webhook: Option.some({
+            signature: { scheme: "bearer", secret: SecretId.make("token") },
+            maxBody: 1024,
+          }),
+        }),
+      ]);
+      assert.strictEqual(
+        refused.message,
+        "The webhook of alpha is verified with the secret token, which the plugin doesn't declare",
+      );
     }),
   );
 });

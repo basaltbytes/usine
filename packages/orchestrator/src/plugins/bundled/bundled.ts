@@ -39,4 +39,5 @@ export const bundledApprovalNotes =
     githubStreams.some(({ name }) => name === stream)
       ? gitHubApprovalNotes(identity, policy, payload)
       : { required: Option.none(), notes: [] };
+export { gitHubDelivered } from "./github/delivered.ts";
 export { gitHubPluginName } from "./github/source.ts";

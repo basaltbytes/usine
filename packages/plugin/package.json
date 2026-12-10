@@ -1,7 +1,7 @@
 {
   "name": "@usine/plugin",
   "version": "0.0.0",
-  "description": "The usine plugin contract: a plugin's manifest of streams, settings, secrets and messages, the source that produces its events, and the host services it receives.",
+  "description": "The usine plugin contract: a plugin's manifest of streams, settings, secrets, messages, webhook and operations, the source that produces its events, its settings check, and the host services it receives.",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -38,6 +38,18 @@
     "./manifest": {
       "types": "./dist/manifest.d.ts",
       "default": "./dist/manifest.js"
+    },
+    "./webhook": {
+      "types": "./dist/webhook.d.ts",
+      "default": "./dist/webhook.js"
+    },
+    "./operation": {
+      "types": "./dist/operation.d.ts",
+      "default": "./dist/operation.js"
+    },
+    "./settings-check": {
+      "types": "./dist/settings-check.d.ts",
+      "default": "./dist/settings-check.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",

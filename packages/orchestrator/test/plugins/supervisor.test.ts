@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ItemKey } from "@usine/core/item";
-import { HostServiceName, StreamName } from "@usine/core/plugin";
+import { MessageCode } from "@usine/core/message";
+import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
 import { CurrentItem, RefreshHint, Sources } from "@usine/plugin/source";
-import { Context, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
+import { Context, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { hostService } from "../../src/plugins/host/services.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
@@ -15,6 +16,7 @@ import {
   supervisedRuntime,
   testPlugin,
   testSource,
+  unreachableMessage,
 } from "./support.ts";
 
 /** An optional host service that only the server lends. */
@@ -319,6 +321,48 @@ describe("PluginSupervisor refusals", () => {
       }).pipe(Effect.scoped),
     );
   }
+});
+
+describe("PluginSupervisor operations", () => {
+  it.effect("doesn't start a plugin that declares an operation without a handler", () =>
+    Effect.gen(function* () {
+      const plugin = testPlugin("partial", {
+        messages: [unreachableMessage("partial.unreachable")],
+        operations: [
+          {
+            name: OperationName.make("partial.recheck"),
+            label: MessageCode.make("partial.unreachable"),
+            parameters: Schema.Struct({ host: Schema.String }),
+            permission: "operate",
+            scope: "instance",
+            confirm: false,
+          },
+        ],
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([plugin], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const failures = yield* failuresOf("partial");
+        assert.deepStrictEqual(
+          failures.map(({ code, data }) => [code, data]),
+          [
+            [
+              "usine.plugin_refused",
+              {
+                plugin: "partial",
+                reason:
+                  "it declares the operation partial.recheck, which its layer has no handler for",
+              },
+            ],
+          ],
+        );
+        const attached = yield* (yield* TriggerSources).attached;
+        assert.isFalse(attached.has(plugin.name));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
 });
 
 describe("PluginSupervisor restarts", () => {

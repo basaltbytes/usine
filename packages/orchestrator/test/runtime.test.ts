@@ -255,17 +255,19 @@ Work on #{{ item.number }}.
     );
     assert.deepStrictEqual(queued, [[submitted.runId, null]]);
 
-    yield* Context.get(context, RunningSources).attach(
-      gitHubPlugin,
-      Option.some({
+    yield* Context.get(context, RunningSources).attach({
+      plugin: gitHubPlugin,
+      operations: new Map(),
+      source: Option.some({
         streams: gitHubSourceStreams,
         run: () => Effect.never,
         current: Option.some(() => Effect.die("unused")),
         labels: Option.some(gitHubLabels),
         approval: Option.none(),
         refresh: () => Effect.void,
+        delivered: Option.none(),
       }),
-    );
+    });
 
     const repositioned = yield* lanes.pipe(
       Effect.repeat({

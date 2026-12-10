@@ -1,11 +1,14 @@
 import type { FactoryEventKind } from "@usine/core/factory-event";
 import type { HostServiceName, PluginName } from "@usine/core/plugin";
-import { type Layer, Schema } from "effect";
+import { type Layer, type Option, Schema } from "effect";
 import type { PluginError } from "./error.ts";
 import { type Host, type HostPattern, SecretId } from "./host.ts";
 import type { MessageDeclaration } from "./message.ts";
+import type { OperationDescriptor, Operations } from "./operation.ts";
+import type { SettingsCheck } from "./settings-check.ts";
 import type { Sources } from "./source.ts";
 import type { StreamDescriptor } from "./stream.ts";
+import type { WebhookDeclaration } from "./webhook.ts";
 
 /** A secret that a plugin's layer reads from `PluginSecrets`. */
 export const SecretDeclaration = Schema.Struct({
@@ -19,13 +22,13 @@ export const SecretDeclaration = Schema.Struct({
 export type SecretDeclaration = typeof SecretDeclaration.Type;
 
 /** The handler services that a plugin's layer provides. */
-export type PluginHandlers = Sources;
+export type PluginHandlers = Sources | Operations;
 
 /**
  * A plugin: its manifest, which is data that the server reads without running plugin code, and
- * its `layer`, which provides its handlers. Every field except `layer` is the manifest.
+ * its behaviour, `layer` and `checkSettings`. Every other field is the manifest.
  */
-export interface Plugin<Settings = unknown, Uses = never> {
+export interface Plugin<Settings = unknown, Uses = never, Facts = never> {
   /** Prefixes every name the plugin contributes. */
   readonly name: PluginName;
   readonly settings: Schema.Codec<Settings, Schema.JsonObject>;
@@ -39,18 +42,34 @@ export interface Plugin<Settings = unknown, Uses = never> {
   readonly factoryEvents: ReadonlyArray<FactoryEventKind>;
   /** One entry for each code that the plugin emits. */
   readonly messages: ReadonlyArray<MessageDeclaration>;
+  /** The webhook entry point; the server answers 404 when the source has no `delivered`. */
+  readonly webhook: Option.Option<WebhookDeclaration>;
+  /** What a signed-in person can ask the plugin to do; its layer provides one handler for each. */
+  readonly operations: ReadonlyArray<OperationDescriptor>;
   readonly layer: Layer.Layer<PluginHandlers, PluginError, Host<Settings> | Uses>;
+  /**
+   * Checks the settings against the instance before they are saved and before the layer is
+   * built. It doesn't use the layer, and reads the facts of the host services listed in `uses`.
+   */
+  readonly checkSettings: Option.Option<SettingsCheck<Settings, Facts>>;
 }
 
 /**
  * Returns `plugin`, typed as a plugin, so that its fields are checked where it is declared.
- * `Uses` isn't inferred from the layer: a plugin that lists optional host services in `uses`
- * names their tags as the second type argument, and a layer that needs another service doesn't
- * type-check.
+ * `Uses` and `Facts` aren't inferred: a plugin that lists optional host services in `uses` names
+ * their tags as the second type argument, and the tags of their facts as the third, and a layer
+ * or a settings check that needs another service doesn't type-check.
  */
-export const definePlugin = <Settings, Uses = never>(
-  plugin: Plugin<Settings, NoInfer<Uses>>,
-): Plugin<Settings, Uses> => plugin;
+export const definePlugin = <
+  Settings,
+  Uses = never,
+  Facts = never,
+  Check extends SettingsCheck<Settings, Facts> = SettingsCheck<Settings, Facts>,
+>(
+  plugin: Omit<Plugin<Settings, NoInfer<Uses>, NoInfer<Facts>>, "checkSettings"> & {
+    readonly checkSettings: Option.Option<Check>;
+  },
+): Plugin<Settings, Uses, Facts> => plugin;
 
 export { PluginError } from "./error.ts";
 export { HostServiceName, PluginName, SourceFailure, StreamName } from "@usine/core/plugin";

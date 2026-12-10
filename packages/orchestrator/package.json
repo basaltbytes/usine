@@ -107,13 +107,25 @@
       "types": "./dist/plugins/bundled/bundled.d.ts",
       "default": "./dist/plugins/bundled/bundled.js"
     },
+    "./plugins/operations": {
+      "types": "./dist/plugins/operations/operations.d.ts",
+      "default": "./dist/plugins/operations/operations.js"
+    },
     "./plugins/registry": {
       "types": "./dist/plugins/registry.d.ts",
       "default": "./dist/plugins/registry.js"
     },
+    "./plugins/settings-check": {
+      "types": "./dist/plugins/settings-check/settings-check.d.ts",
+      "default": "./dist/plugins/settings-check/settings-check.js"
+    },
     "./plugins/supervisor": {
       "types": "./dist/plugins/supervisor.d.ts",
       "default": "./dist/plugins/supervisor.js"
+    },
+    "./plugins/webhook": {
+      "types": "./dist/plugins/webhook/webhook.d.ts",
+      "default": "./dist/plugins/webhook/webhook.js"
     },
     "./polling-triggers": {
       "types": "./dist/plugins/bundled/github/polling-triggers.d.ts",

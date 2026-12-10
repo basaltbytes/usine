@@ -1,20 +1,25 @@
 import { GitHubItemKey } from "@usine/core/item";
+import type { RepositoryName } from "@usine/core/repository";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { GitHubIdentity } from "@usine/github/identity";
 import { ChangedIssue, ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
 import { definePlugin, PluginError } from "@usine/plugin";
-import type { PluginCursors, PluginFailures } from "@usine/plugin/host";
-import { type RefreshHint, Sources } from "@usine/plugin/source";
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { type PluginCursors, type PluginFailures, SecretId } from "@usine/plugin/host";
+import { Operations } from "@usine/plugin/operation";
+import { RefreshHint, Sources, type TriggerIntake } from "@usine/plugin/source";
+import { MAX_WEBHOOK_BODY, type WebhookDeclaration } from "@usine/plugin/webhook";
+import { Context, DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { CurrentInstance } from "../../../current-instance/current-instance.ts";
 import { gitHubApproval } from "./approval.ts";
 import { gitHubCurrent } from "./current.ts";
+import { gitHubDelivered } from "./delivered.ts";
 import { gitHubLabels } from "./labels.ts";
 import { gitHubMessages } from "./messages.ts";
 import { WebhookDeliveries } from "./polling/deliveries.ts";
 import { PollingTriggers } from "./polling/polling.ts";
 import { gitHubPluginName, gitHubSourceStreams } from "./source.ts";
 import { githubStreams, pullRequestSource } from "./streams.ts";
+import { WebhookHealth } from "./webhooks.ts";
 
 /**
  * The settings of the `github` plugin: how often it polls, in seconds, and where webhook hints
@@ -30,12 +35,30 @@ export type GitHubSettings = typeof GitHubSettings.Type;
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 
-/** The GitHub source: polling, webhook delivery hints, and its handlers. */
+/**
+ * The secret that verifies the GitHub App's webhook deliveries. The server reads it from
+ * `USINE_GITHUB_WEBHOOK_SECRET` until #1639 maps plugin secrets.
+ */
+const gitHubWebhookSecret = SecretId.make("webhook_secret");
+
+/** GitHub signs each delivery's body with HMAC-SHA256 in `x-hub-signature-256`. */
+const gitHubWebhook: WebhookDeclaration = {
+  signature: {
+    scheme: "hmac-sha256",
+    header: "x-hub-signature-256",
+    prefix: Option.some("sha256="),
+    secret: gitHubWebhookSecret,
+  },
+  maxBody: MAX_WEBHOOK_BODY,
+};
+
+/** The GitHub source: polling, webhook deliveries and their hints, and its handlers. */
 const gitHubSource = Layer.effect(
   Sources,
   Effect.gen(function* () {
     const polling = yield* PollingTriggers;
     const deliveries = yield* WebhookDeliveries;
+    const health = yield* WebhookHealth;
     const instances = yield* CurrentInstance;
     const identity = yield* GitHubIdentity;
     const projections = yield* ItemProjectionReader;
@@ -73,18 +96,40 @@ const gitHubSource = Layer.effect(
       );
     });
 
+    // The intake's `signal`, which the source receives when it runs.
+    const intake = yield* Ref.make(Option.none<TriggerIntake["signal"]>());
+    const signal = (repository: RepositoryName) =>
+      Ref.get(intake).pipe(
+        Effect.flatMap(
+          Option.match({ onNone: () => Effect.void, onSome: (record) => record(repository) }),
+        ),
+      );
+
     return {
       source: Option.some({
         streams: gitHubSourceStreams,
         run: (context) =>
-          Effect.all([polling.run(instances), deliveries.run(instances, context.intake.signal)], {
-            concurrency: "unbounded",
-            discard: true,
-          }).pipe(Effect.andThen(Effect.never)),
+          Ref.set(intake, Option.some(context.intake.signal)).pipe(
+            Effect.andThen(
+              Effect.all(
+                [polling.run(instances), deliveries.run(instances, context.intake.signal)],
+                { concurrency: "unbounded", discard: true },
+              ),
+            ),
+            Effect.andThen(Effect.never),
+          ),
         current: Option.some(gitHubCurrent(github)),
         labels: Option.some(gitHubLabels),
         approval: Option.some(gitHubApproval(identity.kind)),
         refresh,
+        delivered: Option.some(
+          gitHubDelivered({
+            instances,
+            health,
+            signal,
+            refresh: (repository) => refresh(RefreshHint.Repository({ repository })),
+          }),
+        ),
       }),
     };
   }),
@@ -116,13 +161,22 @@ export class GitHubSourceAccess extends Context.Service<
 export const gitHubPlugin = definePlugin<GitHubSettings>({
   name: gitHubPluginName,
   settings: GitHubSettings,
-  secrets: [],
+  secrets: [
+    {
+      id: gitHubWebhookSecret,
+      description: "The GitHub App's webhook secret, which signs each delivery",
+      required: false,
+    },
+  ],
   // The source reaches GitHub through the orchestrator's clients, not `PluginHttp`.
   egress: [],
   uses: [],
   streams: githubStreams,
   factoryEvents: [],
   messages: gitHubMessages,
+  webhook: Option.some(gitHubWebhook),
+  operations: [],
+  checkSettings: Option.none(),
   layer: Layer.unwrap(
     Effect.gen(function* () {
       const access = yield* Effect.serviceOption(GitHubSourceAccess);
@@ -131,7 +185,10 @@ export const gitHubPlugin = definePlugin<GitHubSettings>({
           message: "The github plugin runs only in the usine server, which lends it its services",
         });
       }
-      return gitHubSource.pipe(Layer.provide(Layer.succeedContext(access.value.context)));
+      return gitHubSource.pipe(
+        Layer.provide(Layer.succeedContext(access.value.context)),
+        Layer.merge(Operations.none),
+      );
     }),
   ),
 });

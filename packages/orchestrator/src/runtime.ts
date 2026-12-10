@@ -66,7 +66,9 @@ import { ScheduleReports } from "./plugins/bundled/schedule/reports.ts";
 import { bundledSettingsLayer } from "./plugins/bundled/settings.ts";
 import { HostServices } from "./plugins/host/services.ts";
 import { TriggerIntakes } from "./plugins/intake/intake.ts";
+import { PluginOperations } from "./plugins/operations/operations.ts";
 import { PluginRegistry } from "./plugins/registry.ts";
+import { PluginSettingsChecks } from "./plugins/settings-check/settings-check.ts";
 import { PluginSupervisor, TriggerSources } from "./plugins/supervisor.ts";
 import { SourceFailures } from "./plugins/source/failures.ts";
 import { SourceStatus } from "./plugins/source/status.ts";
@@ -335,6 +337,7 @@ export const runtimeLayer = (
   // The orchestrator's services that the bundled sources keep reading until #1644, and the
   // supervisor that builds and runs every plugin with its host services.
   const sourceAccess = Layer.mergeAll(GitHubSourceAccess.layer, ScheduleSourceAccess.layer).pipe(
+    Layer.provide(WebhookHealth.layer),
     Layer.provide(intakes),
     Layer.provide(dependencies),
     Layer.provide(ci),
@@ -342,8 +345,19 @@ export const runtimeLayer = (
     Layer.provide(githubAccess),
     Layer.provide(optionalApp),
   );
-  const triggers = PluginSupervisor.layer.pipe(
+  // The plugins' settings checks, which the supervisor runs before it builds a plugin's layer.
+  const settingsChecks = PluginSettingsChecks.layer.pipe(
+    Layer.provide(dependencies),
+    Layer.provide(externalHttpClientLayer),
+  );
+  // The operations of the plugins that the supervisor runs, and of the core.
+  const operations = PluginOperations.layer.pipe(
+    Layer.provide(sources),
+    Layer.provide(dependencies),
+  );
+  const triggers = Layer.merge(PluginSupervisor.layer, operations).pipe(
     Layer.provideMerge(sources),
+    Layer.provideMerge(settingsChecks),
     Layer.provide(sourceAccess),
     Layer.provide(intakes),
     Layer.provide(dependencies),
@@ -396,10 +410,12 @@ export const runtimeLayer = (
     github,
     files,
     blobs,
-    WebhookHealth.layer,
     githubAccess,
     supervisorPlacement,
     supervisorSources,
     harnesses,
-  ).pipe(Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))));
+  ).pipe(
+    Layer.provideMerge(WebhookHealth.layer),
+    Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))),
+  );
 };

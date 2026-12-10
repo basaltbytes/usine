@@ -4,6 +4,7 @@ import { HttpClient, HttpClientError } from "effect/http";
 import { PluginError } from "./error.ts";
 import {
   checkFailureReport,
+  checkRepairs,
   type Host,
   PluginCursors,
   PluginFailures,
@@ -55,8 +56,8 @@ const unanswered = HttpClient.make((request) =>
  * Fake host services for `plugin`: its settings, in-memory secrets, an HTTP client that refuses
  * every host outside its egress, an in-memory cursor store, and a recorder of its failures.
  */
-export const testHost = <Settings, Uses>(
-  plugin: Plugin<Settings, Uses>,
+export const testHost = <Settings, Uses, Facts>(
+  plugin: Plugin<Settings, Uses, Facts>,
   options: TestHostOptions<Settings>,
 ): Layer.Layer<Host<Settings> | TestHost> =>
   Layer.effectContext(
@@ -119,20 +120,24 @@ export const testHost = <Settings, Uses>(
  * Builds `plugin`'s layer against {@link testHost}. The layer provides the plugin's handlers, the
  * fake host services, and {@link TestHost}.
  */
-export const testLayer = <Settings, Uses>(
-  plugin: Plugin<Settings, Uses>,
+export const testLayer = <Settings, Uses, Facts>(
+  plugin: Plugin<Settings, Uses, Facts>,
   options: TestHostOptions<Settings>,
 ): Layer.Layer<PluginHandlers | Host<Settings> | TestHost, PluginError, Uses> =>
   plugin.layer.pipe(Layer.provideMerge(testHost(plugin, options)));
 
 /**
- * Checks every failure that the plugin reported through `PluginFailures` against its catalog,
- * as the server does. Fails with the first report whose code isn't in the catalog, whose entry
- * has no title, or whose data doesn't decode with the entry's schema.
+ * Checks every failure that the plugin reported through `PluginFailures` against its catalog and
+ * its operations, as the server does. Fails with the first report whose code isn't in the
+ * catalog, whose entry has no title, whose data doesn't decode with the entry's schema, or whose
+ * repair names an operation that the plugin doesn't declare or parameters that don't decode.
  */
-export const checkReportedCodes = Effect.fn("checkReportedCodes")(function* <Settings, Uses>(
-  plugin: Plugin<Settings, Uses>,
+export const checkReportedCodes = Effect.fn("checkReportedCodes")(function* <Settings, Uses, Facts>(
+  plugin: Plugin<Settings, Uses, Facts>,
 ) {
   const calls = yield* (yield* TestHost).failures;
-  for (const report of calls.flat()) yield* checkFailureReport(plugin.messages, report);
+  for (const report of calls.flat()) {
+    yield* checkFailureReport(plugin.messages, report);
+    yield* checkRepairs(plugin.operations, report);
+  }
 });
