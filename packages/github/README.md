@@ -142,6 +142,10 @@ Enable the App webhook to record deliveries. A delivery with a failed HTTP statu
 
 `GitHubRest` from `/rest` sends a REST request under `https://api.github.com/` with the identity's token. It returns every response except a rate limit, which fails with `GitHubRateLimitError`. `GitHubRest.layer` needs `GitHubIdentity` and an Effect HTTP client.
 
+## Report a repository's failed reads
+
+`@usine/github/failure-streaks` holds the rule that decides when a repository's failed reads are reported. `advance(streaks, watched, outcomes)` takes one outcome per watched repository: `Polled`, `Failed`, `RateLimited` or `Skipped`. A GitHub failure (`GitHubApiError` or `InvalidGitHubResponseError`) is reported from the third observation in a row with one, and any other failure at once. A rate-limited or skipped observation keeps the streak, and a repository that is no longer watched loses it. It returns the next streaks, the failures to report, and a decision per repository for the logs (`decisionLogFields`). Each caller keeps its own streaks: the GitHub plugin for its polls, and the core for its CI reconciles.
+
 ## Setup credentials
 
 `GitHubApp.installationUrl` returns the App's installation page, including before its first installation. It reads the authenticated App metadata and uses the same typed errors as other App requests.

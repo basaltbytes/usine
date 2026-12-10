@@ -43,6 +43,10 @@
       "types": "./dist/merge.d.ts",
       "default": "./dist/merge.js"
     },
+    "./failure-streaks": {
+      "types": "./dist/failure-streaks.d.ts",
+      "default": "./dist/failure-streaks.js"
+    },
     "./polling": {
       "types": "./dist/polling/polling.d.ts",
       "default": "./dist/polling/polling.js"
