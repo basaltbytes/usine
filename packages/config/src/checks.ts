@@ -1,9 +1,6 @@
 import { canonicalLabelName } from "@usine/core/label";
 import { Option, Schema } from "effect";
 
-export const nonBlankString = (message: string) =>
-  Schema.String.check(Schema.isPattern(/\S/u, { message }));
-
 /**
  * Rejects label changes on a schedule loop, whose runs have no item to label. `key` names the
  * field in the reported path.

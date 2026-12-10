@@ -37,6 +37,7 @@ Domain model for [usine](https://github.com/basaltbytes/usine): event, run, step
 | `@usine/core/repository` | `RepositoryName`, `RepositoryRevision`, `CommitSha`, `RegistryTag`, `safeSegment`, `splitRepositoryName`, `canonicalRepositoryName`, `uniqueRepositoryNames` |
 | `@usine/core/label` | `GitHubLabelName`, `GitHubLabelColor`, `DeclaredLabel` and `DeclaredLabels` (the labels a project creates), `canonicalLabelName`, `uniqueLabelNames`; `RepositoryLabel` with `RepositoryLabelName` and `RepositoryLabelColor`, a label as a repository reports it |
 | `@usine/core/files` | `FileChanges` with `ChangedFile` and `FilePatch`: the changed files of a commit range; `PullRequestFilesQuery` and `CommitRangeFilesQuery`, the two selections of files |
+| `@usine/core/checks` | `nonBlankString`, a string schema that rejects text without a non-whitespace character with a given message |
 | `@usine/core/pull-request` | `ReviewState`, the state of a submitted pull request review |
 | `@usine/core/worker`, `/item`, `/loop`, `/instance` | `WorkerName`, `WorkerKind`, `GatewayCredentialKind`, `ContainerId`; `ItemKey`, `ItemNumber`; `LoopName`, `ApprovalRequirement`, `LoopFileName`, `PromptTemplate`, `PriorityValue`, `LoopPriority`, `LoopApproval`; `InstanceDirectory`, `InstanceId` |
 | `@usine/core/cycle-budget` | `CycleLimit`, `CycleGeneration`, `CycleCount`, `LoopCycleCount`, `CycleBudgetBlock`, `CycleBudgetAsk` |

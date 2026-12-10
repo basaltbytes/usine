@@ -109,49 +109,22 @@ import {
   lastActivity,
   type Posted,
   ReadMarker,
+  SupervisorNotReady,
+  SupervisorReady,
+  SupervisorSetupRequired,
+  type SupervisorStatus,
+  TurnNotFound,
+  UnknownProject,
 } from "./model.ts";
 
-/** This orchestrator can run supervisor turns. */
-export class SupervisorReady extends Schema.TaggedClass<
-  SupervisorReady,
-  Brand.Brand<"@usine/orchestrator/conversation/conversations/SupervisorReady">
->("SupervisorStatus/SupervisorReady")("SupervisorReady", {}) {}
-
-/** This orchestrator can't run supervisor turns until `reason` is fixed. */
-export class SupervisorSetupRequired extends Schema.TaggedClass<
-  SupervisorSetupRequired,
-  Brand.Brand<"@usine/orchestrator/conversation/conversations/SupervisorSetupRequired">
->("SupervisorStatus/SupervisorSetupRequired")("SupervisorSetupRequired", {
-  reason: Schema.NonEmptyString,
-}) {}
-
-export const SupervisorStatus = Schema.Union([SupervisorReady, SupervisorSetupRequired]);
-export type SupervisorStatus = typeof SupervisorStatus.Type;
-
-/** The supervisor can't take a new message on this orchestrator, or from this member. */
-export class SupervisorNotReady extends Schema.TaggedError<
+export {
   SupervisorNotReady,
-  Brand.Brand<"@usine/orchestrator/conversation/conversations/SupervisorNotReady">
->("@usine/orchestrator/SupervisorNotReady")("SupervisorNotReady", {
-  message: Schema.NonEmptyString,
-}) {}
-
-/** No turn of the conversation has this ID. */
-export class TurnNotFound extends Schema.TaggedError<
+  SupervisorReady,
+  SupervisorSetupRequired,
+  SupervisorStatus,
   TurnNotFound,
-  Brand.Brand<"@usine/orchestrator/conversation/conversations/TurnNotFound">
->("@usine/orchestrator/TurnNotFound")("TurnNotFound", {
-  conversation: ConversationId,
-  turn: TurnId,
-}) {}
-
-/** A project scope that the instance doesn't configure. */
-export class UnknownProject extends Schema.TaggedError<
   UnknownProject,
-  Brand.Brand<"@usine/orchestrator/conversation/conversations/UnknownProject">
->("@usine/orchestrator/UnknownProject")("UnknownProject", {
-  message: Schema.NonEmptyString,
-}) {}
+} from "./model.ts";
 
 /** Where the supervisor runs, the harness tools that its turns keep, and whether a member can ask. */
 export interface SupervisorPlacementFacts {

@@ -320,7 +320,14 @@ const fixture = Effect.gen(function* () {
     )(responseBody);
     const state = new URL(result.action).searchParams.get("state");
     assert.ok(state);
-    return { ...result, state, cookie: `usine_app_state=${state}` };
+    // The callback request carries the cookie that the manifest answer sets.
+    const [cookie, ...others] = response.headers.getSetCookie();
+    assert.deepEqual(others, []);
+    assert.equal(
+      cookie,
+      `usine_app_state=${state}; Max-Age=600; Path=/api/setup; HttpOnly; Secure; SameSite=Lax`,
+    );
+    return { ...result, state, cookie: cookie?.split("; ")[0] ?? "" };
   });
   return {
     fs,

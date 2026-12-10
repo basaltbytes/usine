@@ -6,6 +6,7 @@ import {
   Message,
   MessageSequence,
   Turn,
+  TurnId,
 } from "@usine/core/conversation";
 import { type Brand, DateTime, Option, Schema } from "effect";
 
@@ -101,4 +102,46 @@ export class Posted extends Schema.Class<
 >("@usine/orchestrator/Posted")({
   message: MemberMessage,
   turn: Turn,
+}) {}
+
+/** This orchestrator can run supervisor turns. */
+export class SupervisorReady extends Schema.TaggedClass<
+  SupervisorReady,
+  Brand.Brand<"@usine/orchestrator/conversation/model/SupervisorReady">
+>("SupervisorStatus/SupervisorReady")("SupervisorReady", {}) {}
+
+/** This orchestrator can't run supervisor turns until `reason` is fixed. */
+export class SupervisorSetupRequired extends Schema.TaggedClass<
+  SupervisorSetupRequired,
+  Brand.Brand<"@usine/orchestrator/conversation/model/SupervisorSetupRequired">
+>("SupervisorStatus/SupervisorSetupRequired")("SupervisorSetupRequired", {
+  reason: Schema.NonEmptyString,
+}) {}
+
+export const SupervisorStatus = Schema.Union([SupervisorReady, SupervisorSetupRequired]);
+export type SupervisorStatus = typeof SupervisorStatus.Type;
+
+/** The supervisor can't take a new message on this orchestrator, or from this member. */
+export class SupervisorNotReady extends Schema.TaggedError<
+  SupervisorNotReady,
+  Brand.Brand<"@usine/orchestrator/conversation/model/SupervisorNotReady">
+>("@usine/orchestrator/SupervisorNotReady")("SupervisorNotReady", {
+  message: Schema.NonEmptyString,
+}) {}
+
+/** No turn of the conversation has this ID. */
+export class TurnNotFound extends Schema.TaggedError<
+  TurnNotFound,
+  Brand.Brand<"@usine/orchestrator/conversation/model/TurnNotFound">
+>("@usine/orchestrator/TurnNotFound")("TurnNotFound", {
+  conversation: ConversationId,
+  turn: TurnId,
+}) {}
+
+/** A project scope that the instance doesn't configure. */
+export class UnknownProject extends Schema.TaggedError<
+  UnknownProject,
+  Brand.Brand<"@usine/orchestrator/conversation/model/UnknownProject">
+>("@usine/orchestrator/UnknownProject")("UnknownProject", {
+  message: Schema.NonEmptyString,
 }) {}

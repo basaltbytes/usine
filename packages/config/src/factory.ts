@@ -58,7 +58,7 @@ import {
   SchemaTransformation,
 } from "effect";
 import { IpNetwork } from "effect/net";
-import { nonBlankString } from "./checks.ts";
+import { nonBlankString } from "@usine/core/checks";
 import { Lanes, ProjectFromYaml } from "./project/project.ts";
 import { MergeMethod } from "@usine/core/merge";
 
