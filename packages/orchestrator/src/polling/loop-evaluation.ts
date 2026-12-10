@@ -26,7 +26,8 @@ import {
 } from "../trigger-submission.ts";
 import { LoopEvaluationFailure } from "./evaluation-failures.ts";
 import { CiFixState, needsCiFix } from "./ci-fix-state.ts";
-import { InvalidItemLabelsError, payloadLabels } from "../item-labels.ts";
+import { InvalidItemLabelsError } from "@usine/core/label";
+import { payloadLabels } from "../item-labels.ts";
 import { GitHubIdentity } from "@usine/github/identity";
 
 const decodeCiFixState = Schema.decodeUnknownOption(CiFixState);

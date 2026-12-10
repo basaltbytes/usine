@@ -1,13 +1,11 @@
+import type { CursorKey } from "@usine/core/cursor";
 import { Schema, Context, Effect, Layer, Option } from "effect";
 import { eq } from "drizzle-orm";
 import { RunDatabase } from "../database/database.ts";
 import { cursors } from "../database/schema.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
 
-/** The key of a cursor; losing a cursor only repeats work. */
-export const CursorKey = Schema.NonEmptyString.pipe(Schema.brand("CursorKey"));
-
-export type CursorKey = typeof CursorKey.Type;
+export { CursorKey } from "@usine/core/cursor";
 
 const CursorRow = Schema.Struct({ value: Schema.Json });
 const decodeCursorRows = Schema.decodeUnknownEffect(Schema.Array(CursorRow));

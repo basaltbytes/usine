@@ -36,8 +36,7 @@ import {
   supervisorHarnesses,
 } from "../src/instance/admission.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
-import { GitHubLabelName } from "@usine/core/label";
-import { DeclaredLabel, GitHubLabelColor } from "../src/label.ts";
+import { DeclaredLabel, GitHubLabelColor, GitHubLabelName } from "@usine/core/label";
 import { Project } from "../src/project/project.ts";
 import { Settings, UsineConfig } from "../src/factory.ts";
 import {

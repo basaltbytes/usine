@@ -1,30 +1,6 @@
+import { RepositoryLabel } from "@usine/core/label";
 import { type Brand, Schema } from "effect";
 import { EntityTag } from "./detection.ts";
-
-/** A repository label name as returned by GitHub, with case preserved. */
-export const RepositoryLabelName = Schema.NonEmptyString.pipe(
-  Schema.brand("GitHubRepositoryLabelName"),
-);
-export type RepositoryLabelName = typeof RepositoryLabelName.Type;
-
-/** A label color as six hex digits without the leading `#`. */
-export const RepositoryLabelColor = Schema.String.check(
-  Schema.isPattern(/^[0-9a-fA-F]{6}$/u, { message: "Expected a six-digit hex label color" }),
-).pipe(Schema.brand("GitHubRepositoryLabelColor"));
-export type RepositoryLabelColor = typeof RepositoryLabelColor.Type;
-
-/** A repository label. The name selects lanes; color and description are for display only. */
-export class RepositoryLabel extends Schema.Class<
-  RepositoryLabel,
-  Brand.Brand<"@usine/github/polling/labels/RepositoryLabel">
->("@usine/github/RepositoryLabel")({
-  /** The GitHub label name, with case preserved, used to match board lanes. */
-  name: RepositoryLabelName,
-  /** The display color as six hexadecimal digits without `#`. */
-  color: RepositoryLabelColor,
-  /** The GitHub label description, or `None` when GitHub returns null. */
-  description: Schema.OptionFromNullOr(Schema.String),
-}) {}
 
 const uniqueLabelNames = Schema.makeFilter<ReadonlyArray<RepositoryLabel>>(
   (labels) => new Set(labels.map(({ name }) => name)).size === labels.length,

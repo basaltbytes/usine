@@ -198,6 +198,10 @@
     "./run/submission": {
       "types": "./dist/run/submission.d.ts",
       "default": "./dist/run/submission.js"
+    },
+    "./cursor": {
+      "types": "./dist/cursor.d.ts",
+      "default": "./dist/cursor.js"
     }
   },
   "publishConfig": {

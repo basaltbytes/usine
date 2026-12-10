@@ -40,13 +40,8 @@ import {
   PullRequestSnapshot,
   type PayloadSnapshot,
 } from "./payload.ts";
-import {
-  RepositoryLabel,
-  RepositoryLabelCatalog,
-  RepositoryLabelColor,
-  RepositoryLabelsNotModified,
-  RepositoryLabelName,
-} from "./labels.ts";
+import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/core/label";
+import { RepositoryLabelCatalog, RepositoryLabelsNotModified } from "./labels.ts";
 import { ISSUE_PAYLOAD_QUERY, PULL_REQUEST_PAYLOAD_QUERY, issuesPresentQuery } from "./queries.ts";
 
 const WATERMARK_OVERLAP_MS = 5_000;
@@ -676,10 +671,8 @@ export {
   RepositoryChanges,
   ChangeDetection,
 } from "./detection.ts";
+export { RepositoryLabelName, RepositoryLabelColor, RepositoryLabel } from "@usine/core/label";
 export {
-  RepositoryLabelName,
-  RepositoryLabelColor,
-  RepositoryLabel,
   RepositoryLabelCatalog,
   RepositoryLabelsNotModified,
   RepositoryLabelDetection,

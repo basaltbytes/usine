@@ -8,7 +8,7 @@ import { GitHubItemNotFoundError, type GitHubError } from "./error.ts";
 import { GitHubIdentity } from "./identity/identity.ts";
 import { queryGraphql } from "./graphql.ts";
 import { invalidResponse } from "./http.ts";
-import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "./polling/labels.ts";
+import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/core/label";
 
 /** The maximum timeline pages per walk; more changes since `since` fail instead of returning partial results. */
 const MAX_TIMELINE_PAGES = 10;
