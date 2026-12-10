@@ -25,6 +25,37 @@ test("the repository's package manifests keep the public surface", async () => {
   assert.deepEqual(boundaryProblems({ packages, changesets, pluginUses }), []);
 });
 
+test("ties the github plugin's @usine/github dependency to github in its manifest's uses", async () => {
+  const packages = workspacePackages(repository);
+  const pluginUses = await pluginManifestUses(repository, packages);
+  const path = "packages/plugin-github";
+  assert.ok(pluginUses[path]?.includes("github"), "the github plugin lists github in uses");
+  const check = (edit, uses) =>
+    boundaryProblems({
+      packages: packages.map((entry) => (entry.path === path ? edit(entry) : entry)),
+      changesets,
+      pluginUses: { ...pluginUses, [path]: uses },
+    });
+  assert.deepEqual(
+    check((entry) => entry, pluginUses[path]),
+    [],
+  );
+  const withoutGitHub = ({ manifest, ...entry }) => {
+    const { "@usine/github": _removed, ...dependencies } = manifest.dependencies;
+    return { ...entry, manifest: { ...manifest, dependencies } };
+  };
+  assert.deepEqual(check(withoutGitHub, pluginUses[path]), [
+    `${path} lists github in uses, but doesn't depend on @usine/github`,
+  ]);
+  assert.deepEqual(
+    check(
+      (entry) => entry,
+      pluginUses[path].filter((service) => service !== "github"),
+    ),
+    [`${path} depends on @usine/github, but its manifest doesn't list github in uses`],
+  );
+});
+
 test("accepts a contract that depends on @usine/core, and a client that names core, api and tooling", () => {
   assert.deepEqual(
     problems([
