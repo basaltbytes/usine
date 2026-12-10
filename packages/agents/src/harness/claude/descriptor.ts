@@ -26,7 +26,7 @@ export const claude = HarnessDescriptor.make({
   mark: Option.getOrNull(anthropic.mark),
   worker: WorkerRequirements.make({
     sessionDirectory: Option.some(".claude/projects"),
-    install: [{ name: "@anthropic-ai/claude-code", version: "2.1.332" }],
+    install: [{ name: "@anthropic-ai/claude-code", version: "2.1.335" }],
     versions: [],
     login: {
       environment: [
