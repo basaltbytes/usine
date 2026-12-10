@@ -15,6 +15,8 @@ import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
 import { LabelPreflightFinding } from "../../label-reconciler.ts";
 import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
+import { gitHubPluginName } from "../../plugins/bundled/github/source.ts";
+import { lastHintAt, SourceStatus } from "../../plugins/source-status.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { machineView, provisioningPauseView, provisionerView } from "../machines.ts";
 import {
@@ -89,6 +91,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
   const placement = yield* SupervisorPlacement;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const polling = yield* GitHubPollReports;
+  const status = yield* SourceStatus;
   const workerStatus = yield* WorkerStatus;
 
   const repositoryView = Effect.fn("OperatorConfiguration.repository")(function* (
@@ -283,7 +286,8 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       });
     });
     const { settings, webhooks, tracing } = config;
-    const lastHint = yield* polling.lastHint;
+    const gitHubStatus = yield* status.report(gitHubPluginName);
+    const lastHint = lastHintAt(gitHubStatus);
     const unavailable = Option.isSome(settings.supervisor)
       ? yield* supervisorUnavailable(placement, settings.supervisor.value)
       : Option.none();

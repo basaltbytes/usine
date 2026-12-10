@@ -2,7 +2,6 @@ import { canonicalRepositoryName, type RepositoryName } from "@usine/core/reposi
 import type { ChangedItem } from "@usine/github/polling";
 import { Clock, Context, DateTime, Duration, Effect, Layer, Option, Queue } from "effect";
 import { GitHubRequestBackoff } from "../backoff.ts";
-import { GitHubPollReports } from "../reports.ts";
 
 /** A repository or item to fetch early. The payload still comes from GitHub. */
 export interface ItemHint {
@@ -14,7 +13,6 @@ export interface ItemHint {
 const make = Effect.gen(function* () {
   const pending = new Set<string>();
   const queue = yield* Queue.make<ItemHint>({ capacity: 128, strategy: "dropping" });
-  const reports = yield* GitHubPollReports;
   const backoff = yield* GitHubRequestBackoff;
   const key = ({ repository, item }: ItemHint) =>
     `${canonicalRepositoryName(repository)}:${Option.match(item, { onNone: () => "*", onSome: (value) => String(value.number) })}`;
@@ -27,8 +25,6 @@ const make = Effect.gen(function* () {
     requestBackoff: Option.Option<DateTime.Utc> = Option.none(),
   ) {
     yield* Effect.annotateCurrentSpan({ repository, item: item?.number });
-    const observedAt = yield* DateTime.now;
-    yield* reports.hinted(observedAt);
     yield* defer(requestBackoff);
     const hint = { repository, item: Option.fromUndefinedOr(item) };
     const id = key(hint);

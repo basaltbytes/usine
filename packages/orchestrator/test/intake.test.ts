@@ -18,6 +18,7 @@ import { StepName } from "@usine/core/step";
 import { Claimed, type Submission } from "@usine/engine/engine";
 import type { ItemProjection } from "@usine/engine/item-projection";
 import { DateTime, Effect, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
 import {
@@ -35,7 +36,7 @@ import {
   TriggerIntakes,
 } from "../src/plugins/intake/intake.ts";
 import { SourceFailures } from "../src/plugins/source-failures.ts";
-import { SourceStatus } from "../src/plugins/source-status.ts";
+import { lastHintAt, SourceStatus } from "../src/plugins/source-status.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
@@ -331,6 +332,32 @@ describe("TriggerIntake", () => {
         }),
       ),
     ),
+  );
+
+  it.effect("gives as the last hint the latest signal or refresh of a plugin", () =>
+    Effect.gen(function* () {
+      const status = yield* SourceStatus;
+      const hintAt = Effect.map(status.report(gitHubPluginName), (report) =>
+        Option.map(lastHintAt(report), DateTime.formatIso),
+      );
+      const never = yield* hintAt;
+      assert.deepStrictEqual(never, Option.none());
+
+      yield* status.completed(gitHubPluginName, repository);
+      const unhinted = yield* hintAt;
+      assert.deepStrictEqual(unhinted, Option.none());
+
+      yield* TestClock.adjust("1 minute");
+      yield* status.signal(gitHubPluginName, repository);
+      const signalled = yield* hintAt;
+      assert.deepStrictEqual(signalled, Option.some("1970-01-01T00:01:00.000Z"));
+
+      yield* TestClock.adjust("1 minute");
+      yield* status.refreshed(gitHubPluginName);
+      yield* status.signal(schedulePluginName, repository);
+      const refreshed = yield* hintAt;
+      assert.deepStrictEqual(refreshed, Option.some("1970-01-01T00:02:00.000Z"));
+    }).pipe(Effect.provide(SourceStatus.layer)),
   );
 
   it.effect("refuses an observation on an unregistered stream", () =>

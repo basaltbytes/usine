@@ -24,6 +24,7 @@ import { bundledStreamCatalog } from "../../src/plugins/bundled/bundled.ts";
 import { intakeLayer, sourceStateLayer } from "./intake.ts";
 import { PluginCursors, PluginFailures } from "@usine/plugin/host";
 import { pluginCursors, pluginFailures } from "../../src/plugins/host.ts";
+import { SourceStatus } from "../../src/plugins/source-status.ts";
 import { SourceFailures } from "../../src/plugins/source-failures.ts";
 import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
 import { GitHubRequestBackoff } from "../../src/plugins/bundled/github/backoff.ts";
@@ -164,7 +165,7 @@ export const gitHubCursorsOverStore = Layer.effect(
 
 /**
  * The host services of the GitHub plugin over the `CursorStore` of the test, whose failures go to
- * the sources' failures, and the reports of its cycles.
+ * the sources' failures, the reports of its cycles, and the sources' status reports.
  */
 export const gitHubHostOverStore = Layer.mergeAll(
   gitHubCursorsOverStore,
@@ -174,6 +175,7 @@ export const gitHubHostOverStore = Layer.mergeAll(
   ).pipe(Layer.provide(sourceStateLayer)),
   GitHubPollReports.layer,
   GitHubRequestBackoff.layer,
+  SourceStatus.layer,
 );
 
 /**

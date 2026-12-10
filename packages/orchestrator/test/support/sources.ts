@@ -25,23 +25,25 @@ import { scheduleCycleReports } from "../../src/plugins/bundled/schedule/failure
 import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
 import { pluginFailures } from "../../src/plugins/host.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../src/plugins/source-failures.ts";
+import { SourceStatus } from "../../src/plugins/source-status.ts";
 
 /** What the stubbed reports of the bundled sources return. */
 export interface SourceReports {
   readonly poll?: Effect.Effect<Option.Option<PollCycle>>;
-  readonly lastHint?: Effect.Effect<Option.Option<DateTime.Utc>>;
   readonly schedule?: Effect.Effect<Option.Option<ScheduleCycle>>;
 }
 
-/** Provides reports of the GitHub and schedule sources that return `reports`, `None` by default. */
-export const sourceReportsLayer = ({ poll, lastHint, schedule }: SourceReports = {}) =>
+/**
+ * Provides reports of the GitHub and schedule sources that return `reports`, `None` by default,
+ * and the sources' status reports, kept in memory.
+ */
+export const sourceReportsLayer = ({ poll, schedule }: SourceReports = {}) =>
   Layer.mergeAll(
     GitHubRequestBackoff.layer,
+    SourceStatus.layer,
     Layer.succeed(GitHubPollReports)({
       latest: poll ?? Effect.succeedNone,
-      lastHint: lastHint ?? Effect.succeedNone,
       completed: () => Effect.void,
-      hinted: () => Effect.void,
     }),
     Layer.succeed(ScheduleReports)({
       latest: schedule ?? Effect.succeedNone,

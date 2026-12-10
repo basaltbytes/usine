@@ -67,9 +67,12 @@ import { LoopSighting, RunReader, RunSnapshot, RunSummary } from "@usine/engine/
 import { TranscriptEntry, TranscriptSequence } from "@usine/engine/transcript";
 import { Source } from "@usine/expression/expression-engine";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { UnconfirmedStopView } from "../src/operator/run.ts";
-import { PollCycle, RepositoryPoll } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { gitHubPluginName } from "../src/plugins/bundled/github/source.ts";
+import type { DeskView } from "../src/operator/desk/view.ts";
+import { SourceStatus } from "../src/plugins/source-status.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { sourceReportsLayer } from "./support/sources.ts";
 import { type QueuedRun, WorkerStatus } from "../src/worker-status.ts";
@@ -507,7 +510,6 @@ const transcript = [
 ];
 
 const deskLayer = (
-  polls: ReadonlyArray<RepositoryPoll>,
   stopped: {
     readonly runs: ReadonlyArray<RunSummary>;
     readonly unconfirmed: ReadonlyArray<UnconfirmedStop>;
@@ -558,24 +560,8 @@ const deskLayer = (
     attemptsByWorker: Effect.die("unused"),
     sightings: (keys) => Effect.succeed(sightings.filter(({ itemKey }) => keys.includes(itemKey))),
   });
-  const reports = sourceReportsLayer({
-    poll: Effect.succeed(
-      polls.length === 0
-        ? Option.none()
-        : Option.some(
-            PollCycle.make({
-              repositoryPolls: polls,
-              repositories: 1,
-              changedItems: 0,
-              submissions: [],
-              revokedRuns: 0,
-              failures: [],
-              preflightFindings: [],
-              nextPollAt: Option.none(),
-            }),
-          ),
-    ),
-  });
+  // The desk reads when the GitHub source last read each repository from the status reports.
+  const reports = sourceReportsLayer();
   const passed = (clock: string) => ({ _tag: "Passed" as const, checkedAt: time(clock) });
   const queued = (runId: string, number: number, ahead: number): QueuedRun => ({
     runId: RunId.make(runId),
@@ -667,8 +653,6 @@ const deskLayer = (
   );
 };
 
-const polled = [RepositoryPoll.make({ repository, completedAt: time("11:59:00") })];
-
 describe("Operator desk", () => {
   it.effect("says why each Item a Loop matches has no Attempt running on it", () =>
     Effect.gen(function* () {
@@ -715,7 +699,7 @@ describe("Operator desk", () => {
       const budget = desk.notMoving.find(({ item }) => item.number === 5)?.reason;
       assert(budget?._tag === "CycleBudgetUsedUp");
       assert.strictEqual(budget.ask.id, ask.id);
-    }).pipe(Effect.provide(deskLayer(polled))),
+    }).pipe(Effect.provide(deskLayer())),
   );
 
   it.effect(
@@ -745,7 +729,7 @@ describe("Operator desk", () => {
         );
       }).pipe(
         Effect.provide(
-          deskLayer(polled, {
+          deskLayer({
             runs: [
               summary("canceled-4", 4, canceledByOperator, "08:40:00", [
                 attempt(
@@ -821,10 +805,23 @@ describe("Operator desk", () => {
           closed.slice(0, 10).map(({ run }) => run.id),
         );
       }).pipe(
-        Effect.provide(
-          deskLayer(polled, { runs: closed, unconfirmed: [] }, fixedInstanceLayer(loaded)),
-        ),
+        Effect.provide(deskLayer({ runs: closed, unconfirmed: [] }, fixedInstanceLayer(loaded))),
       );
     }),
+  );
+
+  it.effect("shows when the GitHub plugin last finished reading each repository", () =>
+    Effect.gen(function* () {
+      const observation = yield* OperatorObservation;
+      const polls = (desk: DeskView) =>
+        desk.polls.map(({ repository: name, polledAt }) => [name, polledAt]);
+      const unread = yield* observation.desk;
+      assert.deepStrictEqual(polls(unread), [[repository, null]]);
+
+      yield* TestClock.setTime(time("11:59:00").pipe(DateTime.toEpochMillis));
+      yield* (yield* SourceStatus).completed(gitHubPluginName, repository);
+      const read = yield* observation.desk;
+      assert.deepStrictEqual(polls(read), [[repository, "2026-10-20T11:59:00.000Z"]]);
+    }).pipe(Effect.provide(Layer.merge(deskLayer(), SourceStatus.layer))),
   );
 });

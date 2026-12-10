@@ -4,11 +4,13 @@ import { CiMonitor } from "./ci.ts";
 import { GitHubRequestBackoff } from "./plugins/bundled/github/backoff.ts";
 import { GitHubPollReports } from "./plugins/bundled/github/reports.ts";
 import { ScheduleReports } from "./plugins/bundled/schedule/reports.ts";
+import { SourceStatus } from "./plugins/source-status.ts";
 import { TriggerSources } from "./plugins/supervisor.ts";
 
 /**
  * No running plugin and a CI monitor without CI waits, for an instance that still needs setup:
- * no source reads its tool, so the operator's views find no poll or schedule cycle.
+ * no source reads its tool, so the operator's views find no poll or schedule cycle and no status
+ * report.
  */
 export const idleTriggersLayer = Layer.mergeAll(
   Layer.succeed(CiMonitor)({
@@ -16,6 +18,7 @@ export const idleTriggersLayer = Layer.mergeAll(
     applyLabelsAfterGreen: (runId) => Effect.fail(RunNotFoundError.make({ runId })),
   }),
   TriggerSources.empty,
+  SourceStatus.layer,
   GitHubPollReports.layer,
   GitHubRequestBackoff.layer,
   ScheduleReports.layer,

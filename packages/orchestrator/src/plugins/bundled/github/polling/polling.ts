@@ -204,8 +204,6 @@ export class PollingTriggers extends Context.Service<
      * completes.
      */
     readonly latest: Effect.Effect<Option.Option<PollCycle>>;
-    /** The last received hint in this process, including coalesced or dropped hints. */
-    readonly lastHint: Effect.Effect<Option.Option<DateTime.Utc>>;
   }
 >()("@usine/orchestrator/plugins/bundled/github/polling/polling/PollingTriggers") {
   /**
@@ -795,7 +793,6 @@ export class PollingTriggers extends Context.Service<
         poll,
         run,
         hint: hints.offer,
-        lastHint: reports.lastHint,
       };
     }),
   ).pipe(Layer.provide(ItemHints.layer));

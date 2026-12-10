@@ -1,6 +1,6 @@
 import type { PluginName } from "@usine/core/plugin";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
-import { Context, DateTime, Effect, Layer, Option, Ref } from "effect";
+import { Array as Arr, Context, DateTime, Effect, Layer, Option, Ref } from "effect";
 
 /** When a plugin last finished a full read of one repository, and last had a signal about it. */
 interface RepositoryStatus {
@@ -20,6 +20,18 @@ export interface SourceReport {
 }
 
 const emptyReport: SourceReport = { repositories: new Map(), refreshedAt: Option.none() };
+
+/**
+ * Returns when the source of `report` last had a hint to read its tool: the latest signal about
+ * any repository or request to re-read something, or `None` before the first one.
+ */
+export const lastHintAt = (report: SourceReport): Option.Option<DateTime.Utc> => {
+  const times = [
+    ...Option.toArray(report.refreshedAt),
+    ...[...report.repositories.values()].flatMap(({ signalAt }) => Option.toArray(signalAt)),
+  ];
+  return Arr.isArrayNonEmpty(times) ? Option.some(Arr.max(times, DateTime.Order)) : Option.none();
+};
 
 /**
  * The status reports of every plugin's source, kept in memory per plugin and repository: when a

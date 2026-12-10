@@ -82,12 +82,8 @@ describe("Polling self-write Hints", () => {
     return Effect.gen(function* () {
       const fixtureInstance = yield* instance;
       const polling = yield* PollingTriggers;
-      const currentLastHint = yield* polling.lastHint;
-      assert(Option.isNone(currentLastHint));
       for (let index = 0; index < 20; index += 1) yield* polling.hint(repository);
       yield* polling.hint(RepositoryName.make("unknown/repository"));
-      const nextLastHint = yield* polling.lastHint;
-      assert(Option.isSome(nextLastHint));
 
       const fiber = yield* polling.run(fixedInstance(fixtureInstance)).pipe(Effect.forkChild);
       yield* TestClock.adjust("1 millis");

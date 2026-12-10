@@ -241,7 +241,6 @@ const finding = LabelPreflightFinding.make({
 });
 
 const polling = sourceReportsLayer({
-  lastHint: Effect.succeedSome(DateTime.makeUnsafe("2026-10-29T12:00:00Z")),
   poll: Effect.succeedSome(
     PollCycle.make({
       repositories: 2,
