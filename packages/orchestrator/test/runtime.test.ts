@@ -15,7 +15,13 @@ import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { StepOutputName } from "@usine/core/step/output";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
-import { RunEngine } from "@usine/engine/engine";
+import { AttemptTask } from "@usine/core/attempt";
+import { DedupKey, Event, EventId } from "@usine/core/event";
+import { ItemKey } from "@usine/core/item";
+import { LoopName } from "@usine/core/loop";
+import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
+import { StepName } from "@usine/core/step";
+import { RunEngine, Submission } from "@usine/engine/engine";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { StepExecutor } from "@usine/engine/step-executor";
@@ -23,6 +29,7 @@ import {
   Cause,
   Config,
   Context,
+  DateTime,
   Effect,
   Exit,
   FileSystem,
@@ -30,6 +37,7 @@ import {
   Option,
   Path,
   Redacted,
+  Schedule,
   Stream,
 } from "effect";
 import { EnvHttpProxyAgent, type Dispatcher, getGlobalDispatcher } from "undici";
@@ -50,6 +58,14 @@ import { alwaysHoldsLayer } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { instance as fixtureInstance, walkthrough } from "./support/task.ts";
 import { celWithStreams } from "./support/streams.ts";
+import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
+import { gitHubLabels } from "../src/plugins/bundled/github/labels.ts";
+import { gitHubPlugin } from "../src/plugins/bundled/github/plugin.ts";
+import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
+import { RunningSources } from "../src/plugins/supervisor.ts";
+import { WorkerStatus } from "../src/worker-status.ts";
+import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
+import { Executor, fullPreflight } from "@usine/executor";
 
 const STOP = "the runtime stops at its first read of the instance";
 
@@ -126,6 +142,141 @@ it.live("installs the HTTP dispatcher before it reads the instance for the paren
     // Pi's global `httpProxy` setting is the proxy default.
     const httpsProxy = yield* Config.String("HTTPS_PROXY");
     assert.strictEqual(httpsProxy, "http://127.0.0.1:9");
+  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+);
+
+it.live("gives the scheduler the sources that the plugin supervisor attaches", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const temporary = yield* fileSystem.makeTempDirectoryScoped({
+      directory: sqliteTempDirectory(),
+      prefix: "usine-runtime-sources-",
+    });
+    const root = InstanceDirectory.make(temporary);
+    // The only Worker is paused, so the Run stays queued with the position the scheduler reads.
+    yield* writeInstanceFiles(root, [
+      [
+        "usine.yaml",
+        `version: 1
+repos:
+  - name: basaltbytes/usine
+    lanes:
+      - name: Ready
+        sources: [{ label: ready-for-agent }]
+workers:
+  - name: local
+    kind: local
+    paused: true
+`,
+      ],
+      [
+        "agents/developer.md",
+        "---\nharness: codex\nmodel: gpt-5.6-sol\neffort: high\n---\nImplement.\n",
+      ],
+      [
+        "loops/start-dev.md",
+        `---
+trigger:
+  on: github.issue
+  if: item.labels.nodes.exists(label, label.name == "ready-for-agent")
+agent: developer
+---
+Work on #{{ item.number }}.
+`,
+      ],
+    ]);
+    const app = yield* Layer.build(gitHubAppLayer(credentials));
+    // The scheduler of the runtime, on an executor whose preflight passes and that runs nothing.
+    const passing = Layer.succeed(Executor)({
+      kind: "local",
+      recover: () => Effect.die("unused"),
+      isLive: () => Effect.die("unused"),
+      outcome: () => Effect.die("unused"),
+      prepare: () => Effect.die("unused"),
+      cancel: () => Effect.die("unused"),
+      intervene: () => Effect.die("unused"),
+      sweep: Effect.void,
+      preflight: () => Effect.succeed(fullPreflight),
+    });
+    const context = yield* Layer.build(
+      runtimeLayer(
+        root,
+        InstanceId.make("0b6c3e52-8f1d-4a7e-9c2b-5d4e3f2a1b0c"),
+        appRuntimeGitHub({
+          app: Context.get(app, GitHubApp),
+          id: credentials.appId,
+          inspector: Context.get(app, GitHubAccessInspector),
+        }),
+        undefined,
+        (directory, _instanceId, config, brains, _app, database) =>
+          engineLayer(directory, database).pipe(
+            Layer.provideMerge(stepExecutorLayer(config, brains).pipe(Layer.provide(passing))),
+          ),
+      ).pipe(
+        Layer.provideMerge(reloadableInstanceLayer(root)),
+        Layer.provide(catalogPools),
+        Layer.provide(memoryConfigurationLayer),
+        Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
+      ),
+    );
+    const { agents } = yield* Context.get(context, CurrentInstance).get;
+    const [developer] = agents;
+    assert(developer !== undefined, "the instance has an Agent");
+    const submitted = yield* Context.get(context, RunEngine).submit(
+      Submission.make({
+        event: Event.make({
+          id: EventId.make("event-1"),
+          dedupKey: DedupKey.make("dedup-1"),
+          payload: { labels: { totalCount: 1, nodes: [{ name: "ready-for-agent" }] } },
+          receivedAt: DateTime.makeUnsafe("2026-12-10T08:00:00Z"),
+        }),
+        itemKey: ItemKey.make("basaltbytes/usine#1"),
+        loop: LoopName.make("start-dev"),
+        step: StepName.make("implement"),
+        approval: "none",
+        repository: RepositoryName.make("basaltbytes/usine"),
+        revision: RepositoryRevision.make("HEAD"),
+        task: AttemptTask.make("Implement issue 1."),
+        agent: developer.agent,
+      }),
+    );
+    assert(submitted._tag === "Claimed");
+    const lanes = Context.get(context, WorkerStatus).queue.pipe(
+      Effect.map((queue) =>
+        queue.map(({ runId, position }) => [
+          runId,
+          Option.getOrNull(Option.map(position.lane, ({ name }): string => name)),
+        ]),
+      ),
+    );
+    const queued = yield* lanes.pipe(
+      Effect.repeat({ until: (queue) => queue.length > 0, schedule: Schedule.spaced("10 millis") }),
+      Effect.timeout("10 seconds"),
+    );
+    assert.deepStrictEqual(queued, [[submitted.runId, null]]);
+
+    yield* Context.get(context, RunningSources).attach({
+      plugin: gitHubPlugin,
+      operations: new Map(),
+      source: Option.some({
+        streams: gitHubSourceStreams,
+        run: () => Effect.never,
+        current: Option.some(() => Effect.die("unused")),
+        labels: Option.some(gitHubLabels),
+        approval: Option.none(),
+        refresh: () => Effect.void,
+        delivered: Option.none(),
+      }),
+    });
+
+    const repositioned = yield* lanes.pipe(
+      Effect.repeat({
+        until: (queue) => queue.every(([, lane]) => lane !== null),
+        schedule: Schedule.spaced("10 millis"),
+      }),
+      Effect.timeout("10 seconds"),
+    );
+    assert.deepStrictEqual(repositioned, [[submitted.runId, "Ready"]]);
   }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );
 

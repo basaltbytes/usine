@@ -20,6 +20,7 @@ import {
   SecretId,
   SourceFailureReport,
 } from "../src/host.ts";
+import { OperationName, Operations } from "../src/operation.ts";
 import { definePlugin } from "../src/plugin.ts";
 import { RefreshHint, Sources } from "../src/source.ts";
 import type { StreamDescriptor } from "../src/stream.ts";
@@ -50,6 +51,8 @@ export const pingStream: StreamDescriptor<typeof PingSettings.Type> = {
 
 export const lastPing = CursorKey.make("last-ping");
 
+export const recheck = OperationName.make("test.recheck");
+
 /**
  * A plugin whose source reads `https://api.example.com/ping` on each refresh, stores the answer in
  * a cursor, and reports `failureCode` when the request fails.
@@ -76,7 +79,34 @@ export const samplePlugin = (failureCode: string = "test.refused") =>
         template: MessageTemplate.make("{host} said nothing."),
         title: Option.none(),
       },
+      {
+        code: MessageCode.make("test.recheck"),
+        data: Schema.Record(Schema.String, Schema.Never),
+        template: MessageTemplate.make("Check again now"),
+        title: Option.none(),
+      },
     ],
+    webhook: Option.some({
+      signature: { scheme: "bearer", secret: SecretId.make("token") },
+      maxBody: 1024,
+    }),
+    operations: [
+      {
+        name: recheck,
+        label: MessageCode.make("test.recheck"),
+        parameters: Schema.Struct({ host: Schema.String }),
+        permission: "operate",
+        scope: "instance",
+        confirm: true,
+      },
+    ],
+    checkSettings: Option.some(
+      Effect.map(PluginSettings<{ readonly host: string }>(), ({ host }) =>
+        host.length === 0
+          ? [{ path: ["host"], code: MessageCode.make("test.refused"), data: { host, status: 0 } }]
+          : [],
+      ),
+    ),
     layer: Layer.effect(
       Sources,
       Effect.gen(function* () {
@@ -126,9 +156,21 @@ export const samplePlugin = (failureCode: string = "test.refused") =>
               Repository: () => ping(settings.host).pipe(Effect.ignore),
               Item: () => ping(settings.host).pipe(Effect.ignore),
             }),
+            delivered: Option.some(() => ping(settings.host).pipe(Effect.ignore)),
           }),
         };
       }),
+    ).pipe(
+      Layer.merge(
+        Layer.succeed(Operations, {
+          handlers: new Map([
+            [
+              recheck,
+              { run: () => Effect.succeed({ code: MessageCode.make("test.recheck"), data: {} }) },
+            ],
+          ]),
+        }),
+      ),
     ),
   });
 

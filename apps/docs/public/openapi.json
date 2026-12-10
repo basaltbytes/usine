@@ -112409,6 +112409,30 @@
                     "url"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "Operation"
+                      ]
+                    },
+                    "operation": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+                    },
+                    "parameters": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "operation",
+                    "parameters"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             }

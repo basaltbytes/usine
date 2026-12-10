@@ -2,11 +2,11 @@ import { labelsForRepository } from "@usine/config/project";
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
-import { PluginName, StreamName } from "@usine/core/plugin";
-import type { RepositoryName } from "@usine/core/repository";
+import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { CursorStore } from "@usine/engine/cursor";
 import { LoopControl } from "@usine/engine/loop-control";
 import { PluginError, type PluginHandlers } from "@usine/plugin";
+import { type OperationHandler, type OperationName, Operations } from "@usine/plugin/operation";
 import {
   type ApprovalNotes,
   type CurrentItem,
@@ -18,6 +18,8 @@ import {
   type TriggerIntake,
   type TriggerSource,
 } from "@usine/plugin/source";
+import type { DeliveryRefused, WebhookDelivery } from "@usine/plugin/webhook";
+import { jsonKey } from "@usine/core/json-key";
 import {
   type Brand,
   Cause,
@@ -26,10 +28,8 @@ import {
   Duration,
   Effect,
   Exit,
-  Fiber,
   Layer,
   Option,
-  Predicate,
   Queue,
   Ref,
   Result,
@@ -39,7 +39,9 @@ import {
   SubscriptionRef,
 } from "effect";
 import { HttpClient } from "effect/http";
+import { noApprovalNotes } from "../approval.ts";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
+import { answerWithin, missingService, reasonOf } from "./bound.ts";
 import {
   coreFailure,
   pluginFailed,
@@ -51,11 +53,18 @@ import { hostContext, PluginSettingsSource } from "./host/host.ts";
 import { type HostServiceEntry, HostServices } from "./host/services.ts";
 import { type IntakeSubscriptions, type SourceHandlers, TriggerIntakes } from "./intake/intake.ts";
 import { type AnyPlugin, PluginRegistry } from "./registry.ts";
+import { type CheckedProblem, PluginSettingsChecks } from "./settings-check/settings-check.ts";
 import { SourceFailures } from "./source/failures.ts";
 import { SourceStatus } from "./source/status.ts";
 
 /** A handler of a source that the core calls. */
-export const SourceHandler = Schema.Literals(["current", "labels", "approval", "refresh"]);
+export const SourceHandler = Schema.Literals([
+  "current",
+  "labels",
+  "approval",
+  "refresh",
+  "delivered",
+]);
 
 export type SourceHandler = typeof SourceHandler.Type;
 
@@ -79,6 +88,8 @@ export class SourceHandlerError extends Schema.TaggedError<
 
 /** How long `current`, `labels`, and `refresh` may take. */
 const HANDLER_TIMEOUT = Duration.seconds(5);
+/** How long `delivered` may take. */
+const DELIVERY_TIMEOUT = Duration.seconds(2);
 /** The delay before the first restart of a plugin that stopped. */
 const FIRST_RESTART = Duration.toMillis(Duration.seconds(1));
 /** The longest delay between two restarts. */
@@ -92,11 +103,20 @@ const STOPPED_KEY = "supervisor:stopped";
 const REFUSED_KEY = "supervisor:refused";
 const handlerKey = (handler: SourceHandler) => `supervisor:handler:${handler}`;
 
+/** The key of the failure for a problem that a plugin's settings check found at `path`. */
+const settingsKey = (path: ReadonlyArray<string | number>) => `settings:${path.join(".")}`;
+
 /** Why a plugin's run ended. */
 type Stopped =
   | { readonly _tag: "Failed"; readonly reason: string }
   | { readonly _tag: "Refused"; readonly reason: string }
-  | { readonly _tag: "Undeclared"; readonly service: string };
+  | { readonly _tag: "Undeclared"; readonly service: string }
+  | {
+      readonly _tag: "Unsettled";
+      readonly problems: ReadonlyArray<CheckedProblem>;
+      /** The encoded settings that the check found problems in. */
+      readonly settings: Schema.JsonObject;
+    };
 
 /** A handler failure of a synchronous handler, reported by the supervisor's own fiber. */
 interface HandlerFailure {
@@ -117,48 +137,12 @@ type HandlerOutcome =
       readonly handler: SourceHandler;
     };
 
-/** Interrupts `fiber` without waiting for it to stop. */
-const interruptDetached = <A, E>(fiber: Fiber.Fiber<A, E>) =>
-  Fiber.interrupt(fiber).pipe(Effect.forkDetach, Effect.asVoid);
-
-/**
- * Runs `effect` in its own fiber and returns its answer, or `None` after `HANDLER_TIMEOUT`. On a
- * timeout, or when the caller is interrupted, it interrupts that fiber without waiting for it, so
- * a handler that runs uninterruptibly doesn't hold the caller past the limit.
- */
-const answerWithin = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<Option.Option<A>, E> =>
-  Effect.flatMap(Effect.forkDetach(effect), (fiber) =>
-    Fiber.join(fiber).pipe(
-      Effect.timeoutOption(HANDLER_TIMEOUT),
-      Effect.tap((answer) => (Option.isNone(answer) ? interruptDetached(fiber) : Effect.void)),
-      Effect.onInterrupt(() => interruptDetached(fiber)),
-    ),
-  );
-
-/** Returns a sentence for the first failure or defect in `cause`. */
-const reasonOf = (cause: Cause.Cause<unknown>): string => {
-  if (Cause.hasInterruptsOnly(cause)) return "it was interrupted";
-  const squashed = Cause.squash(cause);
-  return Predicate.hasProperty(squashed, "message") && Predicate.isString(squashed.message)
-    ? squashed.message
-    : String(squashed);
-};
-
 /** The optional host service of `unlisted` whose absence made a layer's build die, if any. */
 const undeclaredService = (
   cause: Cause.Cause<unknown>,
   unlisted: ReadonlyArray<HostServiceEntry>,
 ): Option.Option<HostServiceEntry> =>
-  Option.fromUndefinedOr(
-    unlisted.find(({ tag }) =>
-      cause.reasons.some(
-        (reason) =>
-          Cause.isDieReason(reason) &&
-          Predicate.hasProperty(reason.defect, "message") &&
-          reason.defect.message === `Service not found: ${tag.key}`,
-      ),
-    ),
-  );
+  Option.fromUndefinedOr(unlisted.find(({ tag }) => missingService(cause, tag.key)));
 
 /**
  * Returns why `source` can't serve `plugin`'s streams, if it can't: a declared stream that it
@@ -192,11 +176,36 @@ const unservedStreams = (
     : Option.some(`its source serves ${undeclared}, which its manifest doesn't declare`);
 };
 
-/** The handlers of a running plugin's source. */
-interface RunningPlugin {
+/**
+ * Returns why `handlers` can't serve `plugin`'s operations, if they can't: a declared operation
+ * without a handler, or a handler of an operation that the plugin doesn't declare.
+ */
+const unservedOperations = (
+  plugin: AnyPlugin,
+  handlers: ReadonlyMap<OperationName, OperationHandler>,
+): Option.Option<string> => {
+  const missing = plugin.operations.find(({ name }) => !handlers.has(name));
+  if (missing !== undefined) {
+    return Option.some(
+      `it declares the operation ${missing.name}, which its layer has no handler for`,
+    );
+  }
+  const declared = new Set<string>(plugin.operations.map(({ name }) => name));
+  const undeclared = [...handlers.keys()].find((name) => !declared.has(name));
+  return undeclared === undefined
+    ? Option.none()
+    : Option.some(`its layer has a handler for ${undeclared}, which its manifest doesn't declare`);
+};
+
+/** The handlers of a running plugin: its source and its operations. */
+export interface RunningPlugin {
   readonly plugin: AnyPlugin;
   readonly source: Option.Option<TriggerSource>;
+  readonly operations: ReadonlyMap<OperationName, OperationHandler>;
 }
+
+const runningNames = (running: ReadonlyMap<PluginName, RunningPlugin>): ReadonlySet<PluginName> =>
+  new Set(running.keys());
 
 /** The `unavailable` error of a call to `handler` of the plugin or stream that `target` names. */
 const unavailable = (
@@ -218,8 +227,10 @@ const makeSources = Effect.gen(function* () {
   const registry = yield* PluginRegistry;
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
-  const running = new Map<PluginName, RunningPlugin>();
-  const attached = yield* SubscriptionRef.make<ReadonlySet<PluginName>>(new Set());
+  // The plugins that run, by name, with their handlers; read synchronously by `approval`.
+  const running = yield* SubscriptionRef.make<ReadonlyMap<PluginName, RunningPlugin>>(new Map());
+  const runningPlugin = (plugin: PluginName) =>
+    Option.fromUndefinedOr(SubscriptionRef.getUnsafe(running).get(plugin));
   const handlerOutcomes = yield* Queue.unbounded<HandlerOutcome>();
   // The plugins whose approval handler failed and hasn't answered since.
   const failedApprovals = new Set<PluginName>();
@@ -243,8 +254,8 @@ const makeSources = Effect.gen(function* () {
   });
 
   /**
-   * Runs `effect`, a call into `plugin`'s `handler`, for at most `HANDLER_TIMEOUT`. A timeout, a
-   * defect, or a failure that `isAnswer` doesn't accept is a failure of the plugin and a
+   * Runs `effect`, a call into `plugin`'s `handler`, for at most `bound`. A timeout, a defect, or
+   * a failure that `isAnswer` doesn't accept is a failure of the plugin and a
    * `SourceHandlerError` for the caller.
    */
   const supervised = <A, E>(
@@ -252,15 +263,16 @@ const makeSources = Effect.gen(function* () {
     handler: SourceHandler,
     effect: Effect.Effect<A, E>,
     isAnswer: (error: E) => boolean = () => false,
+    bound: Duration.Duration = HANDLER_TIMEOUT,
   ): Effect.Effect<A, E | SourceHandlerError> =>
     Effect.gen(function* () {
-      const exit = yield* answerWithin(effect).pipe(Effect.exit);
+      const exit = yield* answerWithin(effect, bound).pipe(Effect.exit);
       if (Exit.isSuccess(exit)) {
         if (Option.isSome(exit.value)) {
           yield* failures.clear(plugin, [handlerKey(handler)]);
           return exit.value.value;
         }
-        const message = `it didn't answer within ${Duration.format(HANDLER_TIMEOUT)}`;
+        const message = `it didn't answer within ${Duration.format(bound)}`;
         yield* reportHandlerFailure({ plugin, handler, reason: message });
         return yield* SourceHandlerError.make({
           plugin: Option.some(plugin),
@@ -304,7 +316,7 @@ const makeSources = Effect.gen(function* () {
     stream: Option.Option<StreamName> = Option.none(),
   ) =>
     Option.match(
-      Option.flatMap(Option.fromUndefinedOr(running.get(plugin)), ({ source }) => source),
+      Option.flatMap(runningPlugin(plugin), ({ source }) => source),
       {
         onNone: () =>
           Effect.fail(
@@ -344,11 +356,28 @@ const makeSources = Effect.gen(function* () {
     yield* refresh(plugin.name, hint);
   });
 
-  const signal = Effect.fn("TriggerSources.signal")(function* (
+  const delivered = Effect.fn("TriggerSources.delivered")(function* (
     plugin: PluginName,
-    repository: RepositoryName,
+    delivery: WebhookDelivery,
   ) {
-    yield* status.signal(plugin, repository);
+    yield* Effect.annotateCurrentSpan({ plugin, bytes: delivery.body.length });
+    const { source } = yield* runningSource(plugin, "delivered");
+    const deliver = yield* Effect.fromOption(source.delivered).pipe(
+      Effect.mapError(() =>
+        unavailable(
+          { plugin: Option.some(plugin), stream: Option.none() },
+          "delivered",
+          `${plugin} has no delivered handler`,
+        ),
+      ),
+    );
+    yield* supervised(
+      plugin,
+      "delivered",
+      deliver(delivery),
+      (error) => error._tag === "DeliveryRefused",
+      DELIVERY_TIMEOUT,
+    );
   });
 
   const current = Effect.fn("TriggerSources.current")(function* (item: ObservedItem) {
@@ -397,10 +426,10 @@ const makeSources = Effect.gen(function* () {
     payload: Schema.Json,
   ): ApprovalNotes => {
     const approval = Option.flatMap(
-      Option.flatMap(Option.fromUndefinedOr(running.get(plugin)), ({ source }) => source),
+      Option.flatMap(runningPlugin(plugin), ({ source }) => source),
       ({ approval: handler }) => handler,
     );
-    if (Option.isNone(approval)) return { required: Option.none(), notes: [] };
+    if (Option.isNone(approval)) return noApprovalNotes(policy);
     const answered = Result.try(() => approval.value(loop, policy, payload));
     if (Result.isSuccess(answered)) {
       if (failedApprovals.delete(plugin)) {
@@ -419,9 +448,9 @@ const makeSources = Effect.gen(function* () {
 
   const approval = (loop: SubscribedLoop, policy: Source, payload: Schema.Json): ApprovalNotes =>
     Option.match(registry.owner(loop.stream), {
-      onNone: () => ({ required: Option.none(), notes: [] }),
+      onNone: () => noApprovalNotes(policy),
       onSome: ({ name: plugin }) => {
-        if (!running.has(plugin)) {
+        if (Option.isNone(runningPlugin(plugin))) {
           return {
             required: Option.some(
               `The approval handler of the ${plugin} plugin can't be called: the plugin isn't running`,
@@ -434,10 +463,7 @@ const makeSources = Effect.gen(function* () {
     });
 
   const handlers = (plugin: PluginName): SourceHandlers => {
-    const source = Option.flatMap(
-      Option.fromUndefinedOr(running.get(plugin)),
-      (value) => value.source,
-    );
+    const source = Option.flatMap(runningPlugin(plugin), (value) => value.source);
     return {
       labels: Option.map(
         Option.flatMap(source, (value) => value.labels),
@@ -472,16 +498,17 @@ const makeSources = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  const publishAttached = Effect.suspend(() =>
-    SubscriptionRef.set(attached, new Set(running.keys())),
-  );
-
-  const attach = (plugin: AnyPlugin, source: Option.Option<TriggerSource>) =>
+  const attach = (handlers: RunningPlugin) =>
     Effect.acquireRelease(
-      Effect.sync(() => {
-        running.set(plugin.name, { plugin, source });
-      }).pipe(Effect.andThen(publishAttached)),
-      () => Effect.sync(() => running.delete(plugin.name)).pipe(Effect.andThen(publishAttached)),
+      SubscriptionRef.update(running, (current) =>
+        new Map(current).set(handlers.plugin.name, handlers),
+      ),
+      () =>
+        SubscriptionRef.update(running, (current) => {
+          const next = new Map(current);
+          next.delete(handlers.plugin.name);
+          return next;
+        }),
     ).pipe(Effect.asVoid);
 
   return Context.make(
@@ -490,15 +517,15 @@ const makeSources = Effect.gen(function* () {
       owner,
       refresh,
       refreshStream,
-      signal,
+      delivered,
       current,
       labels,
       approval,
       handlers,
-      attached: SubscriptionRef.get(attached),
-      attachedChanges: SubscriptionRef.changes(attached),
+      attached: Effect.map(SubscriptionRef.get(running), runningNames),
+      attachedChanges: Stream.map(SubscriptionRef.changes(running), runningNames),
     }),
-  ).pipe(Context.add(RunningSources, RunningSources.of({ attach })));
+  ).pipe(Context.add(RunningSources, RunningSources.of({ attach, running: runningPlugin })));
 });
 
 const makeSupervisor = Effect.gen(function* () {
@@ -513,6 +540,7 @@ const makeSupervisor = Effect.gen(function* () {
   const instances = yield* CurrentInstance;
   const loops = yield* LoopControl;
   const sources = yield* TriggerSources;
+  const checks = yield* PluginSettingsChecks;
   const { attach } = yield* RunningSources;
   // A plugin's layer is built with the services this layer was built with, so that a bundled
   // plugin reaches the orchestrator's own services through its access service.
@@ -607,8 +635,16 @@ const makeSupervisor = Effect.gen(function* () {
     );
   };
 
-  /** Builds and runs `plugin` until it stops, and returns why it stopped. */
-  const start = (plugin: AnyPlugin): Effect.Effect<Stopped, never, Scope.Scope> =>
+  /**
+   * Checks `plugin`'s settings, then builds and runs it until it stops, and returns why it
+   * stopped. A check without a result doesn't keep the plugin from starting: its entry was
+   * accepted when it was stored. `shown` holds the keys of the failures of the problems that the
+   * last check found, which a check without problems clears.
+   */
+  const start = (
+    plugin: AnyPlugin,
+    shown: Ref.Ref<ReadonlyArray<string>>,
+  ): Effect.Effect<Stopped, never, Scope.Scope> =>
     Effect.gen(function* () {
       const encoded = yield* settingsSource.settings(plugin.name);
       const settings = yield* Effect.exit(Schema.decodeEffect(plugin.settings)(encoded));
@@ -618,6 +654,14 @@ const makeSupervisor = Effect.gen(function* () {
           reason: `its settings don't decode: ${reasonOf(settings.cause)}`,
         } as const;
       }
+      const { config } = yield* instances.get;
+      // The secrets are empty until #1639 maps plugin secrets.
+      const checked = yield* checks.run(plugin, { settings: encoded, secrets: new Map(), config });
+      if (checked._tag === "Checked" && checked.problems.length > 0) {
+        return { _tag: "Unsettled", problems: checked.problems, settings: encoded } as const;
+      }
+      const cleared = yield* Ref.getAndSet(shown, []);
+      yield* failures.clear(plugin.name, cleared);
       const scope = yield* Effect.scope;
       const { exit, unlisted } = yield* build(plugin, scope, settings.value);
       if (Exit.isFailure(exit)) {
@@ -627,9 +671,12 @@ const makeSupervisor = Effect.gen(function* () {
         });
       }
       const source = Context.get(exit.value, Sources).source;
-      const unserved = unservedStreams(plugin, source);
+      const operations = Context.get(exit.value, Operations).handlers;
+      const unserved = Option.orElse(unservedStreams(plugin, source), () =>
+        unservedOperations(plugin, operations),
+      );
       if (Option.isSome(unserved)) return { _tag: "Refused", reason: unserved.value } as const;
-      yield* attach(plugin, source);
+      yield* attach({ plugin, source, operations });
       yield* failures.clear(plugin.name, [STOPPED_KEY]);
       yield* Effect.logInfo("Plugin started", {
         plugin: plugin.name,
@@ -648,7 +695,7 @@ const makeSupervisor = Effect.gen(function* () {
   /** Reports why `plugin` isn't started, and keeps it stopped. */
   const keepRefused = Effect.fn("PluginSupervisor.refuse")(function* (
     plugin: AnyPlugin,
-    stopped: Exclude<Stopped, { readonly _tag: "Failed" }>,
+    stopped: Extract<Stopped, { readonly _tag: "Refused" | "Undeclared" }>,
   ) {
     const failure =
       stopped._tag === "Undeclared"
@@ -670,15 +717,69 @@ const makeSupervisor = Effect.gen(function* () {
   });
 
   /**
+   * Shows each problem of `unsettled` as a failure of `plugin`, in place of those whose keys
+   * `shown` holds, and waits until the plugin's settings differ from those the check found the
+   * problems in.
+   */
+  const awaitSettled = Effect.fn("PluginSupervisor.awaitSettled")(function* (
+    plugin: AnyPlugin,
+    unsettled: Extract<Stopped, { readonly _tag: "Unsettled" }>,
+    shown: Ref.Ref<ReadonlyArray<string>>,
+  ) {
+    const reported = unsettled.problems.map(({ path, code, data, title, message }): SourceFailure =>
+      SourceFailure.make({
+        key: settingsKey(path),
+        code,
+        data,
+        severity: "error",
+        title,
+        message,
+        repository: Option.none(),
+        loop: Option.none(),
+        repairs: [],
+        cause: Option.none(),
+      }),
+    );
+    const keys = reported.map(({ key }) => key);
+    const previous = yield* Ref.getAndSet(shown, keys);
+    yield* failures.clear(
+      plugin.name,
+      previous.filter((key) => !keys.includes(key)),
+    );
+    yield* Effect.forEach(reported, (failure) => failures.report(plugin.name, failure), {
+      discard: true,
+    });
+    yield* Effect.logWarning(
+      "Plugin not started: its settings check found problems; it starts once its settings change",
+      { plugin: plugin.name, problems: keys },
+    );
+    const checked = jsonKey(unsettled.settings);
+    yield* settingsSource.changes(plugin.name).pipe(
+      Stream.filter((settings) => jsonKey(settings) !== checked),
+      Stream.runHead,
+    );
+    yield* Effect.logInfo("The plugin's settings changed; the supervisor checks them again", {
+      plugin: plugin.name,
+    });
+  });
+
+  /**
    * Starts `plugin` and starts it again each time it stops, after a delay that doubles from one
    * second up to five minutes and returns to one second once the plugin has run for five minutes.
+   * A plugin whose settings check finds problems starts again once its settings change.
    */
   const supervise = (plugin: AnyPlugin): Effect.Effect<never> =>
     Effect.gen(function* () {
       let delay = FIRST_RESTART;
+      const shown = yield* Ref.make<ReadonlyArray<string>>([]);
       while (true) {
         const startedAt = yield* Clock.currentTimeMillis;
-        const stopped = yield* Effect.scoped(start(plugin));
+        const stopped = yield* Effect.scoped(start(plugin, shown));
+        if (stopped._tag === "Unsettled") {
+          yield* awaitSettled(plugin, stopped, shown);
+          delay = FIRST_RESTART;
+          continue;
+        }
         if (stopped._tag !== "Failed") {
           yield* keepRefused(plugin, stopped);
           return yield* Effect.never;
@@ -739,8 +840,15 @@ export class TriggerSources extends Context.Service<
       stream: StreamName,
       hint: RefreshHint,
     ) => Effect.Effect<void, SourceHandlerError>;
-    /** Records that a delivery to `plugin` named `repository`. */
-    readonly signal: (plugin: PluginName, repository: RepositoryName) => Effect.Effect<void>;
+    /**
+     * Hands a verified webhook delivery to `plugin`'s source. Fails with `DeliveryRefused` when
+     * the source refuses it, and with a `SourceHandlerError` when the plugin isn't running, its
+     * source has no `delivered` handler, or the handler gives no answer within two seconds.
+     */
+    readonly delivered: (
+      plugin: PluginName,
+      delivery: WebhookDelivery,
+    ) => Effect.Effect<void, DeliveryRefused | SourceHandlerError>;
     /** Reads an item's current state from the source of its stream, within five seconds. */
     readonly current: (item: ObservedItem) => Effect.Effect<CurrentItem, SourceHandlerError>;
     /** Reads an item's labels with the `labels` handler of the source of `stream`. */
@@ -796,7 +904,14 @@ export class TriggerSources extends Context.Service<
           "No plugin runs",
         ),
       ),
-    signal: () => Effect.void,
+    delivered: (plugin) =>
+      Effect.fail(
+        unavailable(
+          { plugin: Option.some(plugin), stream: Option.none() },
+          "delivered",
+          "No plugin runs",
+        ),
+      ),
     current: (item) =>
       Effect.fail(
         unavailable(
@@ -813,7 +928,7 @@ export class TriggerSources extends Context.Service<
           "No plugin runs",
         ),
       ),
-    approval: () => ({ required: Option.none(), notes: [] }),
+    approval: (_loop, policy) => noApprovalNotes(policy),
     handlers: () => ({ labels: Option.none(), approval: Option.none() }),
     attached: Effect.succeed(new Set<PluginName>()),
     attachedChanges: Stream.make(new Set<PluginName>()),
@@ -821,17 +936,16 @@ export class TriggerSources extends Context.Service<
 }
 
 /**
- * Where the supervisor attaches the source of each plugin it starts, for `TriggerSources` to call
- * while the plugin runs.
+ * Where the supervisor attaches the handlers of each plugin it starts, for `TriggerSources` and
+ * `PluginOperations` to call while the plugin runs.
  */
 export class RunningSources extends Context.Service<
   RunningSources,
   {
-    /** Attaches `plugin`'s source until the current scope closes. */
-    readonly attach: (
-      plugin: AnyPlugin,
-      source: Option.Option<TriggerSource>,
-    ) => Effect.Effect<void, never, Scope.Scope>;
+    /** Attaches a plugin's handlers until the current scope closes. */
+    readonly attach: (handlers: RunningPlugin) => Effect.Effect<void, never, Scope.Scope>;
+    /** The handlers of `plugin`, while it runs. */
+    readonly running: (plugin: PluginName) => Option.Option<RunningPlugin>;
   }
 >()("@usine/orchestrator/plugins/supervisor/RunningSources") {}
 

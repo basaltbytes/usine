@@ -2,6 +2,7 @@ import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { positionFor, positionFields } from "./position.ts";
+import { repositioner } from "./reposition.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
 import type { UsineConfig, Worker as ConfigWorker } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -40,7 +41,6 @@ import {
   Result,
   Schema,
   Semaphore,
-  Stream,
   TxPriorityQueue,
   TxRef,
 } from "effect";
@@ -742,64 +742,8 @@ export const stepExecutorLayer = (
       );
       yield* Effect.forkScoped(dispatch);
 
-      /**
-       * Reads again the position of each pending reservation that waits for a plugin of
-       * `attached`, and puts it back in lease order with that position.
-       */
-      const reposition = Effect.fn("WorkerScheduler.reposition")(function* (
-        attached: ReadonlySet<PluginName>,
-      ) {
-        const waiting = yield* TxPriorityQueue.toArray(pending).pipe(Effect.tx);
-        const stale = waiting.filter(({ awaits }) =>
-          Option.exists(awaits, (plugin) => attached.has(plugin)),
-        );
-        yield* Effect.forEach(
-          stale,
-          (reservation) =>
-            Effect.gen(function* () {
-              const moved: Reservation = {
-                ...reservation,
-                ...(yield* positionOf(reservation.runId, reservation.submission)),
-              };
-              const requeued = yield* TxPriorityQueue.toArray(pending).pipe(
-                Effect.flatMap((queued) =>
-                  queued.includes(reservation)
-                    ? TxPriorityQueue.removeIf(pending, (other) => other === reservation).pipe(
-                        Effect.andThen(TxPriorityQueue.offer(pending, moved)),
-                        Effect.as(true),
-                      )
-                    : Effect.succeed(false),
-                ),
-                Effect.tx,
-              );
-              const fields = {
-                runId: reservation.runId,
-                loop: reservation.loop,
-                itemKey: reservation.itemKey,
-                plugin: Option.getOrUndefined(reservation.awaits),
-              };
-              if (!requeued) {
-                yield* Effect.logDebug(
-                  "The Run left the queue before its position was read again",
-                  fields,
-                );
-                return;
-              }
-              yield* Effect.logInfo(
-                "The plugin of a queued Run's stream runs; the Run waits with the position it now reads",
-                { ...fields, ...positionFields(moved.position) },
-              );
-              yield* bus.publish([
-                {
-                  audience: { _tag: "Loop", loop: reservation.loop },
-                  target: { kind: "run", id: reservation.runId },
-                },
-              ]);
-            }),
-          { discard: true },
-        );
-      });
-      yield* sources.attachedChanges.pipe(Stream.runForEach(reposition), Effect.forkScoped);
+      const { watch, offered } = repositioner({ pending, positionOf, sources, bus });
+      yield* watch;
       const layerScope = yield* Effect.scope;
 
       const occupy: StepExecutor["Service"]["occupy"] = Effect.fn("WorkerScheduler.occupy")(
@@ -890,10 +834,7 @@ export const stepExecutorLayer = (
               "Run waits for a slot on the Worker its reattached Attempt runs on, which is unavailable or no longer declared; it waits until preflight passes, a reload declares that Worker again, or the Run is canceled",
               { ...fields, worker: worker.value },
             );
-          if (Option.isSome(reservation.awaits)) {
-            const attached = yield* sources.attached;
-            yield* Effect.forkIn(reposition(attached), layerScope);
-          }
+          yield* offered(reservation, layerScope);
           return yield* Deferred.await(deferred).pipe(
             Effect.onInterrupt(() =>
               Ref.modify(state, (current) =>

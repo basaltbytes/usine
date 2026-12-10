@@ -789,7 +789,6 @@ const makeOperator = Effect.gen(function* () {
       const since = yield* subscriptions
         .since(loop.name)
         .pipe(Effect.flatMap(Option.match({ onNone: () => DateTime.now, onSome: Effect.succeed })));
-      // The approval notes come from the source of the Loop's stream, as for a triggered Run.
       const notesFor: ApprovalNotesFor = Option.match(descriptor, {
         onNone: () => noApprovalNotes,
         onSome: (descriptor) => {

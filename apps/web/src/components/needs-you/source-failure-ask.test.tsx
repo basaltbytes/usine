@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LoopName } from "@usine/core/loop";
-import { PluginName, SourceFailure } from "@usine/core/plugin";
+import { OperationName, PluginName, SourceFailure } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
 import { SourceFailureNeed } from "@usine/api/needs";
 import { Option } from "effect";
@@ -8,7 +8,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
 import { SourceFailureAsk } from "~/components/needs-you/source-failure-ask";
 
-/** A failure of the `test` plugin with `severity` and two repairs. */
+/**
+ * A failure of the `test` plugin with `severity`, two repairs that open an address, and one that
+ * names an operation.
+ */
 const need = (severity: SourceFailure["severity"]) =>
   SourceFailureNeed.make({
     id: "source-failure:test:reach:pager.example",
@@ -24,6 +27,7 @@ const need = (severity: SourceFailure["severity"]) =>
       loop: Option.some(LoopName.make("pong")),
       repairs: [
         { _tag: "Open", label: "Status page", url: new URL("https://status.example/pager") },
+        { _tag: "Operation", operation: OperationName.make("test.recheck"), parameters: {} },
         { _tag: "Open", label: "Settings", url: new URL("https://pager.example/settings") },
       ],
       cause: Option.none(),
@@ -53,7 +57,7 @@ describe("SourceFailureAsk", () => {
     }
   });
 
-  it("shows the title, the loop and repository, and one button per repair in order", () => {
+  it("shows the title, the loop and repository, and one button per address in order", () => {
     const markup = render("warning");
     assert.include(text(markup), "pager.example is unreachable");
     assert.include(text(markup), "pong · acme/demo");

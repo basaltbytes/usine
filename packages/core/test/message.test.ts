@@ -6,7 +6,9 @@ import {
   MessageCode,
   type MessageEntry,
   MessageTemplate,
+  renderFromCatalog,
   renderMessage,
+  renderTitledFromCatalog,
 } from "../src/message.ts";
 import { RepositoryName } from "../src/repository.ts";
 
@@ -165,4 +167,45 @@ describe("coreNamespaces", () => {
     ];
     expect(catalog).toHaveLength(2);
   });
+});
+
+describe("renderTitledFromCatalog", () => {
+  const titled = entry("GitHub answered {status}.", Option.some("{repository} refused"));
+  const untitled: MessageEntry = { ...entry("Untitled."), code: MessageCode.make("github.other") };
+  const catalog: ReadonlyArray<MessageEntry> = [titled, untitled];
+  const data = {
+    repository: "acme/api",
+    status: 403,
+    count: 1,
+    retrying: false,
+    kind: "issue",
+    response: { body: "" },
+  };
+
+  it.effect("builds the title and the sentence of the entry of a code", () =>
+    Effect.gen(function* () {
+      const rendered = yield* renderTitledFromCatalog(catalog, "github.poll_refused", data);
+      expect(rendered).toEqual({ title: "acme/api refused", message: "GitHub answered 403." });
+    }),
+  );
+
+  it.effect("fails for a code outside the catalog, an entry without a title, and bad data", () =>
+    Effect.gen(function* () {
+      const failures = yield* Effect.forEach(
+        [
+          renderTitledFromCatalog(catalog, "github.missing", data),
+          renderTitledFromCatalog(catalog, "github.other", data),
+          renderTitledFromCatalog(catalog, "github.poll_refused", { ...data, status: "403" }),
+        ],
+        (rendered) => Effect.flip(rendered),
+      );
+      expect(failures.map(({ message }) => message)).toEqual([
+        "The code github.missing isn't in the catalog",
+        "The catalog entry of github.other has no title",
+        expect.stringContaining("The data of github.poll_refused doesn't decode"),
+      ]);
+      const untitledRendered = yield* renderFromCatalog(catalog, "github.other", data);
+      expect(untitledRendered).toEqual({ message: "Untitled.", title: Option.none() });
+    }),
+  );
 });

@@ -9,7 +9,7 @@ import { HostServices } from "./host/services.ts";
 
 /** A plugin of any settings and optional services, as the registry holds it. */
 // oxlint-disable-next-line typescript/no-explicit-any -- a list of plugins has one settings type per plugin
-export type AnyPlugin = Plugin<any, any>;
+export type AnyPlugin = Plugin<any, any, any>;
 
 /** A plugin that the registry refuses at startup; no plugin is loaded. */
 export class PluginLoadError extends Schema.TaggedError<
@@ -107,14 +107,53 @@ const checkContributions = Effect.fn("PluginRegistry.checkContributions")(functi
     codes.add(message.code);
     yield* checkEntry(message).pipe(Effect.mapError((error) => refuse(plugin.name, error.message)));
   }
+  const operations = new Set<string>();
+  for (const operation of plugin.operations) {
+    if (!operation.name.startsWith(prefix)) {
+      return yield* refuse(
+        plugin.name,
+        `The operation ${operation.name} of ${plugin.name} doesn't start with ${prefix}`,
+      );
+    }
+    if (operations.has(operation.name)) {
+      return yield* refuse(
+        plugin.name,
+        `Two operations of ${plugin.name} are named ${operation.name}`,
+      );
+    }
+    operations.add(operation.name);
+    if (operation.scope === "target") {
+      return yield* refuse(
+        plugin.name,
+        `The operation ${operation.name} has the scope target, which only the core's operations can`,
+      );
+    }
+    if (!codes.has(operation.label)) {
+      return yield* refuse(
+        plugin.name,
+        `The label of the operation ${operation.name} names ${operation.label}, which isn't in the plugin's catalog`,
+      );
+    }
+  }
+  if (Option.isSome(plugin.webhook)) {
+    const { secret } = plugin.webhook.value.signature;
+    if (!plugin.secrets.some(({ id }) => id === secret)) {
+      return yield* refuse(
+        plugin.name,
+        `The webhook of ${plugin.name} is verified with the secret ${secret}, which the plugin doesn't declare`,
+      );
+    }
+  }
   yield* manifestJson(plugin).pipe(Effect.mapError((error) => refuse(plugin.name, error.message)));
 });
 
 /**
  * Checks `plugins` and returns the registry and the catalog of their streams. Fails with the
  * first plugin that has a taken or reserved name, lists a host service the server doesn't
- * provide, contributes a name outside its own, declares a stream twice or wrongly, holds a
- * catalog entry that `checkEntry` refuses, or has a manifest that doesn't encode.
+ * provide, contributes a name outside its own, declares a stream or an operation twice or
+ * wrongly, holds a catalog entry that `checkEntry` refuses, declares an operation whose label
+ * isn't in its catalog or whose scope is `target`, verifies its webhook with a secret it doesn't
+ * declare, or has a manifest that doesn't encode.
  */
 const register = Effect.fn("PluginRegistry.register")(function* (
   plugins: ReadonlyArray<AnyPlugin>,

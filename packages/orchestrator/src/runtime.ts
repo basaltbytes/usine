@@ -66,7 +66,9 @@ import { ScheduleReports } from "./plugins/bundled/schedule/reports.ts";
 import { bundledSettingsLayer } from "./plugins/bundled/settings.ts";
 import { HostServices } from "./plugins/host/services.ts";
 import { TriggerIntakes } from "./plugins/intake/intake.ts";
+import { PluginOperations } from "./plugins/operations/operations.ts";
 import { PluginRegistry } from "./plugins/registry.ts";
+import { PluginSettingsChecks } from "./plugins/settings-check/settings-check.ts";
 import { PluginSupervisor, TriggerSources } from "./plugins/supervisor.ts";
 import { SourceFailures } from "./plugins/source/failures.ts";
 import { SourceStatus } from "./plugins/source/status.ts";
@@ -204,6 +206,8 @@ export const runtimeLayer = (
     RunDatabase | StepOutputStore | TranscriptCodec | SqlClient.SqlClient,
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
+  /** Builds the engine and its scheduler; the default picks the executor from the Workers. */
+  workerEngine: typeof workerEngineLayer = workerEngineLayer,
 ) => {
   // Checks the App's access for Needs attention, once per runtime: polling hints it, the Operator
   // reads and runs it, and Attempt credentials and supervisor turns explain a repository that the
@@ -252,7 +256,7 @@ export const runtimeLayer = (
   const engine = Layer.unwrap(
     Effect.gen(function* () {
       const startup = yield* (yield* CurrentInstance).get;
-      return workerEngineLayer(
+      return workerEngine(
         instanceDirectory,
         instanceId,
         startup.config,
@@ -267,7 +271,6 @@ export const runtimeLayer = (
     Layer.provide(credentials),
     Layer.provide(github),
     Layer.provide(itemChecks),
-    // The scheduler reads a queued Run's labels through the source of its stream.
     Layer.provide(sources),
     Layer.provide(attemptRuntime),
     Layer.provide(MarcbachmannCelLayer),
@@ -334,6 +337,7 @@ export const runtimeLayer = (
   // The orchestrator's services that the bundled sources keep reading until #1644, and the
   // supervisor that builds and runs every plugin with its host services.
   const sourceAccess = Layer.mergeAll(GitHubSourceAccess.layer, ScheduleSourceAccess.layer).pipe(
+    Layer.provide(WebhookHealth.layer),
     Layer.provide(intakes),
     Layer.provide(dependencies),
     Layer.provide(ci),
@@ -341,8 +345,19 @@ export const runtimeLayer = (
     Layer.provide(githubAccess),
     Layer.provide(optionalApp),
   );
-  const triggers = PluginSupervisor.layer.pipe(
+  // The plugins' settings checks, which the supervisor runs before it builds a plugin's layer.
+  const settingsChecks = PluginSettingsChecks.layer.pipe(
+    Layer.provide(dependencies),
+    Layer.provide(externalHttpClientLayer),
+  );
+  // The operations of the plugins that the supervisor runs, and of the core.
+  const operations = PluginOperations.layer.pipe(
+    Layer.provide(sources),
+    Layer.provide(dependencies),
+  );
+  const triggers = Layer.merge(PluginSupervisor.layer, operations).pipe(
     Layer.provideMerge(sources),
+    Layer.provideMerge(settingsChecks),
     Layer.provide(sourceAccess),
     Layer.provide(intakes),
     Layer.provide(dependencies),
@@ -395,10 +410,12 @@ export const runtimeLayer = (
     github,
     files,
     blobs,
-    WebhookHealth.layer,
     githubAccess,
     supervisorPlacement,
     supervisorSources,
     harnesses,
-  ).pipe(Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))));
+  ).pipe(
+    Layer.provideMerge(WebhookHealth.layer),
+    Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))),
+  );
 };
