@@ -1,3 +1,4 @@
+import { allowed, Can } from "@usine/core/can";
 import { WebPages } from "@usine/core/configuration";
 import { ProjectId } from "@usine/core/project";
 import { AgentName } from "@usine/core/agent";
@@ -63,6 +64,18 @@ export class ProjectView extends Schema.Class<
   labels: LabelView.pipe(Schema.Array, Schema.optionalKey),
   /** Failures from creating this Project's declared labels, which don't block the Board. */
   preflightFindings: Schema.Array(LabelPreflightFinding),
+  /**
+   * Whether this member may create each kind of configuration entity that belongs to the project,
+   * and talk to the supervisor in the project's scope, now.
+   */
+  can: Schema.Struct({
+    createEntity: Schema.Struct({ loop: Can, label: Can }),
+    converse: Can,
+  }).pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed({ createEntity: { loop: allowed, label: allowed }, converse: allowed }),
+    ),
+  ),
 }) {}
 
 /** A Loop's trigger and Agent with its runtime pause state. */
@@ -77,6 +90,10 @@ export class LoopView extends Schema.Class<LoopView, Brand.Brand<"@usine/api/ove
   agent: AgentName,
   /** Whether the loop is paused for new trigger submissions. */
   paused: Schema.Boolean,
+  /** Whether this member may pause or resume the loop now. */
+  can: Schema.Struct({ pause: Can, unpause: Can }).pipe(
+    Schema.withConstructorDefault(Effect.succeed({ pause: allowed, unpause: allowed })),
+  ),
 }) {}
 
 /** The Projects, Loops, and operator needs of a configured factory. */

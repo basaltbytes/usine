@@ -32,7 +32,7 @@ import { Setup } from "./setup/control.ts";
 import { securityMiddleware } from "./security.ts";
 import { ProjectId } from "@usine/core/project";
 import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
-import { RequestCredentialKind, RequestOperations } from "./auth/request.ts";
+import { RequestCredentialKind, RequestMember, RequestOperations } from "./auth/request.ts";
 import { ceilingAdmits } from "./auth/model.ts";
 import { mcpRoutes } from "./mcp/http.ts";
 import { EFFORTS } from "@usine/core/agent/brain";
@@ -263,9 +263,13 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
     // Each `can` in a response answers for the caller; a raw response holds none.
     if (requirement === "public" || HttpServerResponse.isHttpServerResponse(result)) return result;
     const operator = yield* Effect.serviceOption(Operator);
+    const member = yield* RequestMember;
     return Option.isNone(operator)
       ? result
-      : yield* operator.value.personalize(result, (id) => ceilingAdmits(ceiling, id));
+      : yield* operator.value.personalize(result, {
+          admits: (id) => ceilingAdmits(ceiling, id),
+          member: Option.isSome(member),
+        });
   }),
 );
 

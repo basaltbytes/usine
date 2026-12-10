@@ -1,3 +1,4 @@
+import { Can } from "@usine/core/can";
 import { StaleOn, staleOn } from "./changes.ts";
 import {
   GitHubUserId,
@@ -171,6 +172,41 @@ export const CreateToken = Schema.Struct({
   ),
 });
 
+/**
+ * What a member may do on the instance now: one entry per operation that is scoped to the instance
+ * and needs more than read, reads included; an entry per kind of configuration entity that they
+ * may create; and whether they may talk to the supervisor in the instance's scope.
+ */
+export const InstanceCan = Schema.Struct({
+  members: Can,
+  addMember: Can,
+  removeMember: Can,
+  tokens: Can,
+  createToken: Can,
+  setScopes: Can,
+  revokeToken: Can,
+  upgradeStatus: Can,
+  requestUpgrade: Can,
+  cancelUpgrade: Can,
+  checkGitHubAccess: Can,
+  githubAccess: Can,
+  workers: Can,
+  configurationRepositories: Can,
+  setup: Can,
+  createEntity: Schema.Struct({
+    settings: Can,
+    worker: Can,
+    repository: Can,
+    project: Can,
+    label: Can,
+    loop: Can,
+    agent: Can,
+    binding: Can,
+  }),
+  converse: Can,
+});
+export type InstanceCan = typeof InstanceCan.Type;
+
 /** Sign-in, browser sessions, instance tokens, and membership. */
 export const AuthApi = HttpApiGroup.make("authentication")
   .annotate(OpenApi.Title, "Sign-in and members")
@@ -202,6 +238,10 @@ export const AuthApi = HttpApiGroup.make("authentication")
         member: Schema.NullOr(Member),
         permissions: Schema.Array(PermissionGrant),
         operations: Schema.optionalKey(operations),
+        /** What this member may do on the instance now, by operation ID. */
+        can: InstanceCan,
+        /** The grants that this member may give a device token. */
+        grantable: Schema.Array(PermissionGrant),
         csrf: Schema.String,
         refusal: Schema.optionalKey(Schema.String),
       }),
@@ -211,7 +251,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       .annotate(OpenApi.Summary, "Read the current session")
       .annotate(
         OpenApi.Description,
-        "Returns the signed-in member, effective permissions, the device token's operation ceiling, and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
+        "Returns the signed-in member, effective permissions, the device token's operation ceiling, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
       ),
     HttpApiEndpoint.post("link", "/api/auth/link", {
       success: Schema.Struct({ url: Schema.String }),

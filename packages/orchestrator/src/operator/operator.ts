@@ -6,7 +6,7 @@ import {
   requirePermission,
 } from "@usine/core/access";
 import { filterOverview, loopScope, repositoryScope } from "./access.ts";
-import { personalize as personalizeFor } from "./can.ts";
+import { type Caller, personalize as personalizeFor } from "./can.ts";
 import {
   type SameTargetErrors,
   type TargetErrors,
@@ -297,13 +297,10 @@ const makeOperatorObservation = Effect.gen(function* () {
     return view;
   });
 
-  const personalize = Effect.fn("Operator.personalize")(function* <A>(
-    value: A,
-    admits: (operation: string) => boolean,
-  ) {
+  const personalize = Effect.fn("Operator.personalize")(function* <A>(value: A, caller: Caller) {
     const instance = yield* instances.get;
     const grants = yield* RequestPermissions;
-    return personalizeFor({ grants, admits, instance }, value);
+    return personalizeFor({ ...caller, grants, instance }, value);
   });
 
   return {
@@ -364,9 +361,10 @@ export class OperatorObservation extends Context.Service<
     /**
      * Returns `value`, a response of the operator API, with each `can` that it holds for the
      * caller: an action stays as the object's state allows it only when the caller has its
-     * permission on the object's scope and `admits` the operation's ID, such as `operator.retry`.
+     * permission on the object's scope and the caller's credential admits the operation's ID, such
+     * as `operator.retry`.
      */
-    readonly personalize: <A>(value: A, admits: (operation: string) => boolean) => Effect.Effect<A>;
+    readonly personalize: <A>(value: A, caller: Caller) => Effect.Effect<A>;
     /**
      * Reads one Run and a bounded transcript page, where `request` selects the latest, newer, or
      * earlier activity.
@@ -1438,6 +1436,14 @@ export { CiNotPassedError } from "../ci.ts";
 export { MergeRefusedError } from "./errors.ts";
 export { LoopNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
 export { boardRunSummary } from "./board/projection.ts";
+export {
+  accessDenied,
+  type Caller,
+  converseEntry,
+  createEntityEntry,
+  entryFor,
+  operationNotGranted,
+} from "./can.ts";
 export {
   BoardProjectNotFoundError,
   BoardItemNotFoundError,

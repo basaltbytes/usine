@@ -4199,6 +4199,7 @@ describe("what a member can do with a run", () => {
       const viewer = (grants: ReadonlyArray<PermissionGrant>) => ({
         grants,
         admits: () => true,
+        member: true,
         instance,
       });
       const maintained = personalize(viewer(grantsOf("read", "maintain")), waitingRun);
@@ -4241,7 +4242,12 @@ describe("what a member can do with a run", () => {
     Effect.gen(function* () {
       const instance = yield* projectLoopsInstance;
       const personal = personalize(
-        { grants: grantsOf("read", "operate"), admits: (id) => id !== "operator.cancel", instance },
+        {
+          grants: grantsOf("read", "operate"),
+          admits: (id) => id !== "operator.cancel",
+          member: true,
+          instance,
+        },
         [waitingRun],
       );
       const [run] = personal;

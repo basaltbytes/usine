@@ -1,6 +1,7 @@
 import {
   type AccessScope,
   InstanceScope,
+  ProjectScope,
   type Permission,
   type PermissionGrant,
   permits,
@@ -14,6 +15,10 @@ import { PullRequestMergeCheckView } from "@usine/api/task";
 import { BoardTaskView } from "@usine/api/board";
 import { StalledItemView, type StallReasonView } from "@usine/api/desk";
 import { NeedView } from "@usine/api/needs";
+import { LoopView, ProjectView } from "@usine/api/overview";
+import type { ConfigurationEntityKind } from "@usine/core/configuration";
+import type { ProjectId } from "@usine/core/project";
+import { conversationPermissions } from "./http.ts";
 import type { LoadedInstance } from "@usine/config/instance";
 import { Option, Predicate, Record, Schema } from "effect";
 import { loopScope, repositoryScope } from "./access.ts";
@@ -45,10 +50,17 @@ export const operationNotGranted = (operation: string): Message =>
  * (`admits` takes an ID such as `operator.approve`), and the instance whose projects give each
  * repository its scope.
  */
-export interface Viewer {
+export interface Viewer extends Caller {
   readonly grants: ReadonlyArray<PermissionGrant>;
-  readonly admits: (operation: string) => boolean;
   readonly instance: LoadedInstance;
+}
+
+/** What the server knows of a request's credential beyond its grants. */
+export interface Caller {
+  /** Whether the credential may call an operation, by ID such as `operator.approve`. */
+  readonly admits: (operation: string) => boolean;
+  /** Whether a member signed in with the credential, which talking to the supervisor needs. */
+  readonly member: boolean;
 }
 
 /**
@@ -57,7 +69,7 @@ export interface Viewer {
  * object's state gives. A refused permission comes before a refused state.
  */
 export const entryFor = (
-  viewer: Viewer,
+  viewer: Pick<Viewer, "grants" | "admits">,
   operation: string,
   permission: Permission,
   scope: AccessScope,
@@ -67,6 +79,54 @@ export const entryFor = (
   if (!viewer.admits(operation)) return refused(operationNotGranted(operation));
   return state;
 };
+
+/**
+ * Returns whether `who` may create a configuration entity of `kind` now: a loop or a label needs
+ * maintain on its project, or on the instance without one; a project needs maintain on the
+ * instance, because nobody holds a grant on a project that doesn't exist yet; every other kind
+ * needs admin.
+ */
+export const createEntityEntry = (
+  who: Pick<Viewer, "grants" | "admits">,
+  kind: ConfigurationEntityKind,
+  project: Option.Option<ProjectId>,
+): Can => {
+  const scope = Option.match(project, {
+    onNone: (): AccessScope => InstanceScope.make(),
+    onSome: (id) => ProjectScope.make({ project: id }),
+  });
+  const permission: Permission =
+    kind === "loop" || kind === "label" || kind === "project" ? "maintain" : "admin";
+  return entryFor(
+    who,
+    "operator.replaceConfigurationEntity",
+    permission,
+    kind === "loop" || kind === "label" ? scope : InstanceScope.make(),
+    allowed,
+  );
+};
+
+/** Returns whether `who` may talk to the supervisor in `scope` now. */
+export const converseEntry = (
+  who: Pick<Viewer, "grants" | "admits">,
+  scope: AccessScope,
+  member: boolean,
+): Can =>
+  entryFor(
+    who,
+    "conversation.startConversation",
+    conversationPermissions.startConversation,
+    scope,
+    member
+      ? allowed
+      : refused(
+          message(
+            "conversation.member_required",
+            {},
+            "Sign in as a member to talk to the supervisor.",
+          ),
+        ),
+  );
 
 /** What a run's state allows besides its stored state: its failure and its capacity wait. */
 export interface RunFacts {
@@ -208,7 +268,9 @@ type PersonalView =
   | PullRequestMergeCheckView
   | BoardTaskView
   | StalledItemView
-  | NeedView;
+  | NeedView
+  | LoopView
+  | ProjectView;
 
 /** A part of an operator response: a view, or an object inside one. */
 interface ResponsePart {
@@ -236,6 +298,8 @@ const isMergeCheck = Schema.is(PullRequestMergeCheckView);
 const isCard = Schema.is(BoardTaskView);
 const isStall = Schema.is(StalledItemView);
 const isNeed = Schema.is(NeedView);
+const isLoop = Schema.is(LoopView);
+const isProject = Schema.is(ProjectView);
 
 const personalRun = (viewer: Viewer, run: RunSummaryView) =>
   RunSummaryView.make({ ...run, can: runCanFor(viewer, run) });
@@ -282,6 +346,51 @@ const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView 
           ? replaced(reason, { run: personalRun(viewer, reason.run) })
           : reason;
   return StalledItemView.make({ ...stall, reason: next });
+};
+
+/** Returns a loop of the overview with its `pause` and `unpause` for `viewer`. */
+const personalLoop = (viewer: Viewer, loop: LoopView) => {
+  const scope = loopScope(loop.name);
+  const state = (paused: boolean, code: string, sentence: string): Can =>
+    paused === loop.paused ? allowed : refused(message(code, { loop: loop.name }, sentence));
+  return LoopView.make({
+    ...loop,
+    can: {
+      pause: entryFor(
+        viewer,
+        "operator.pause",
+        writeDeclarations.pause.permission,
+        scope,
+        state(false, "loop.paused", `Loop ${loop.name} is already paused.`),
+      ),
+      unpause: entryFor(
+        viewer,
+        "operator.unpause",
+        writeDeclarations.unpause.permission,
+        scope,
+        state(true, "loop.not_paused", `Loop ${loop.name} isn't paused.`),
+      ),
+    },
+  });
+};
+
+/** Returns a project with what `viewer` may create in it and whether they may talk in its scope. */
+const personalProject = (viewer: Viewer, project: ProjectView): ProjectView => {
+  const id = Option.fromUndefinedOr(project.id);
+  const scope = Option.match(id, {
+    onNone: () => runScope(viewer, project.repository),
+    onSome: (id) => ProjectScope.make({ project: id }),
+  });
+  return ProjectView.make({
+    ...project,
+    can: {
+      createEntity: {
+        loop: createEntityEntry(viewer, "loop", id),
+        label: createEntityEntry(viewer, "label", id),
+      },
+      converse: converseEntry(viewer, scope, viewer.member),
+    },
+  });
 };
 
 /**
@@ -340,6 +449,7 @@ const personalPart = (viewer: Viewer, part: ResponsePart): Option.Option<Persona
   if (isCard(part)) return Option.some(personalCard(viewer, part));
   if (isStall(part)) return Option.some(personalStall(viewer, part));
   if (isNeed(part)) return Option.some(personalNeed(viewer, part));
+  if (isLoop(part)) return Option.some(personalLoop(viewer, part));
   // The merge check already answers for the member's permission, before it reads GitHub.
   if (isMergeCheck(part) && !viewer.admits(mergeOperation))
     return Option.some(
@@ -369,7 +479,9 @@ const personalValue = (viewer: Viewer, current: ResponseValue): ResponseValue =>
     const mapped = personalValue(viewer, child);
     if (mapped !== child) changes.push([key, mapped]);
   }
-  return changes.length === 0 ? current : withFields(current, Object.fromEntries(changes));
+  const walked = changes.length === 0 ? current : withFields(current, Object.fromEntries(changes));
+  // A project holds cards and runs, which are personal too, so it is personalized after them.
+  return isProject(walked) ? personalProject(viewer, walked) : walked;
 };
 
 /**
