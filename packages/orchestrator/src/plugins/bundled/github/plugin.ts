@@ -1,13 +1,14 @@
 import { GitHubItemKey } from "@usine/core/item";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { GitHubIdentity } from "@usine/github/identity";
-import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
+import { ChangedIssue, ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
 import { definePlugin, PluginError } from "@usine/plugin";
 import type { PluginCursors, PluginFailures } from "@usine/plugin/host";
-import { CurrentItem, type RefreshHint, Sources } from "@usine/plugin/source";
+import { type RefreshHint, Sources } from "@usine/plugin/source";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { CurrentInstance } from "../../../current-instance/current-instance.ts";
 import { gitHubApproval } from "./approval.ts";
+import { gitHubCurrent } from "./current.ts";
 import { gitHubLabels } from "./labels.ts";
 import { gitHubMessages } from "./messages.ts";
 import { WebhookDeliveries } from "./polling/deliveries.ts";
@@ -38,6 +39,7 @@ const gitHubSource = Layer.effect(
     const instances = yield* CurrentInstance;
     const identity = yield* GitHubIdentity;
     const projections = yield* ItemProjectionReader;
+    const github = yield* GitHubPolling;
 
     // An item hint fetches the issue or the pull request that the core last stored; an item it
     // never stored, or whose key isn't a GitHub item key, refreshes its repository.
@@ -79,12 +81,7 @@ const gitHubSource = Layer.effect(
             concurrency: "unbounded",
             discard: true,
           }).pipe(Effect.andThen(Effect.never)),
-        // Step 6 of #1635 reads the item from GitHub; until then a recheck can't tell.
-        current: Option.some(() =>
-          Effect.succeed(
-            CurrentItem.Unknown({ reason: "The GitHub source doesn't read items yet" }),
-          ),
-        ),
+        current: Option.some(gitHubCurrent(github)),
         labels: Option.some(gitHubLabels),
         approval: Option.some(gitHubApproval(identity.kind)),
         refresh,
