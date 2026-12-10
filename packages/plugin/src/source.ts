@@ -1,0 +1,225 @@
+import type { CycleGeneration } from "@usine/core/cycle-budget";
+import { Source } from "@usine/core/expression";
+import type { ItemKey } from "@usine/core/item";
+import type {
+  DeclaredLabel,
+  GitHubLabelName,
+  InvalidItemLabelsError,
+  RepositoryLabel,
+} from "@usine/core/label";
+import { LoopName } from "@usine/core/loop";
+import type { StreamName } from "@usine/core/plugin";
+import type { RepositoryName, RepositoryRevision } from "@usine/core/repository";
+import type { RevokeScope, SubmissionResult } from "@usine/core/run/submission";
+import {
+  type Array as Arr,
+  type Brand,
+  Context,
+  Data,
+  type DateTime,
+  type Effect,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
+import type { PluginError } from "./error.ts";
+
+export type { RevokeScope } from "@usine/core/run/submission";
+
+/** What a source re-reads now: a whole repository, or one item of it. */
+export type RefreshHint = Data.TaggedEnum<{
+  Repository: { readonly repository: RepositoryName };
+  Item: { readonly repository: RepositoryName; readonly item: ItemKey };
+}>;
+
+export const RefreshHint = Data.taggedEnum<RefreshHint>();
+
+/** An item that the core asks a source about, as it last observed it. */
+export interface ObservedItem {
+  readonly stream: StreamName;
+  readonly repository: RepositoryName;
+  readonly item: ItemKey;
+  readonly observedAt: DateTime.Utc;
+}
+
+/**
+ * An item's state in its tool now: `Present` with its payload, `Gone`, or `Unknown` when the
+ * source couldn't tell.
+ */
+export type CurrentItem = Data.TaggedEnum<{
+  Present: { readonly payload: Schema.JsonObject };
+  Gone: {};
+  Unknown: { readonly reason: string };
+}>;
+
+export const CurrentItem = Data.taggedEnum<CurrentItem>();
+
+/**
+ * What a source adds to a loop's approval: `required` forces approval with its reason, and
+ * `notes` are lines of the approval reason.
+ */
+export interface ApprovalNotes {
+  readonly required: Option.Option<string>;
+  readonly notes: ReadonlyArray<string>;
+}
+
+/** An unpaused loop on one of the source's streams, as the core reads it each cycle. */
+export interface SubscribedLoop<Settings = unknown> {
+  readonly name: LoopName;
+  readonly stream: StreamName;
+  /** The loop's trigger settings, decoded with the stream's settings schema. */
+  readonly settings: Settings;
+  /** Labels of which an item must have at least one; empty when the trigger reads no label. */
+  readonly label: ReadonlyArray<GitHubLabelName>;
+  /** Labels of which an item must have none. */
+  readonly without: ReadonlyArray<GitHubLabelName>;
+  /** The repositories the loop is selected for. */
+  readonly repositories: ReadonlyArray<RepositoryName>;
+  /** Changes when the loop's stream, `if`, `label`, `without`, `backfill`, or settings change. */
+  readonly key: string;
+  /** The loop's `backfill`, or the stream's default when the loop doesn't set it. */
+  readonly backfill: boolean;
+  /** When the loop last became subscribed: created, its trigger changed, or unpaused. */
+  readonly since: DateTime.Utc;
+}
+
+/** A registered repository with the labels that the instance declares for it. */
+export interface SubscribedRepository {
+  readonly repository: RepositoryName;
+  readonly labels: ReadonlyArray<DeclaredLabel>;
+}
+
+/** What a source reads its tool for in one cycle. */
+export interface Subscriptions {
+  readonly loops: ReadonlyArray<SubscribedLoop>;
+  readonly repositories: ReadonlyArray<SubscribedRepository>;
+}
+
+/**
+ * A Loop that couldn't evaluate an Item: the Item's labels didn't decode for the trigger's `label`
+ * and `without`, its `if:` failed, or its prompt didn't render.
+ */
+export class LoopEvaluationFailure extends Schema.Class<
+  LoopEvaluationFailure,
+  Brand.Brand<"@usine/plugin/source/LoopEvaluationFailure">
+>("@usine/plugin/LoopEvaluationFailure")({
+  loop: LoopName,
+  /** The failed part: the Item's labels, the trigger's `if:`, or a prompt interpolation. */
+  stage: Schema.Literals(["labels", "if", "prompt"]),
+  expression: Schema.OptionFromNullOr(Source),
+  errorTag: Schema.NonEmptyString,
+  message: Schema.String,
+}) {}
+
+/** What the core did with one observation. */
+export interface IntakeResult {
+  readonly submissions: ReadonlyArray<SubmissionResult>;
+  readonly revokedRuns: number;
+  /** The loops that couldn't evaluate the item; the core reports each as a source failure. */
+  readonly failures: ReadonlyArray<LoopEvaluationFailure>;
+}
+
+/** A pending cycle-budget reset of one of the source's items, to read again. */
+export interface PendingReset {
+  readonly item: ItemKey;
+  readonly repository: RepositoryName;
+  readonly generation: CycleGeneration;
+  /** The stream and payload the core stored for the item, or `None` if it never stored one. */
+  readonly stored: Option.Option<{
+    readonly stream: StreamName;
+    readonly payload: Schema.JsonObject;
+  }>;
+}
+
+/** One state of an item, or one tick, that a source hands to the core. */
+export interface Observation {
+  readonly stream: StreamName;
+  readonly repository: RepositoryName;
+  readonly item: ItemKey;
+  /** The generation that `TriggerIntake.generation` gave before the source fetched the item. */
+  readonly cycleGeneration: CycleGeneration;
+  readonly payload: Schema.JsonObject;
+  /** When the item last changed in its tool; required on a `subject: "item"` stream. */
+  readonly changedAt: Option.Option<DateTime.Utc>;
+  /**
+   * The same values for the same item state, such as `[repository, number, contentHash]`. The
+   * dedup key and the Run ID are built from it, so a changed fingerprint opens a new run.
+   */
+  readonly fingerprint: Arr.NonEmptyReadonlyArray<string | number>;
+  /** The revision an attempt checks out; `HEAD` when `None`. */
+  readonly revision: Option.Option<RepositoryRevision>;
+  /** The loops to evaluate; `None` means every subscribed loop. */
+  readonly loops: Option.Option<ReadonlyArray<LoopName>>;
+  readonly revokeScope: RevokeScope;
+}
+
+/** The core's side of a source: where the source hands what it observed. */
+export interface TriggerIntake {
+  /** The item's cycle generation, read before fetching the item. */
+  readonly generation: (item: ItemKey) => Effect.Effect<CycleGeneration, PluginError>;
+  /** Evaluates the observation for its loops and submits the matches. */
+  readonly observe: (observation: Observation) => Effect.Effect<IntakeResult, PluginError>;
+  /** Reports that an item no longer exists in its tool. */
+  readonly gone: (
+    stream: StreamName,
+    repository: RepositoryName,
+    item: ItemKey,
+  ) => Effect.Effect<void, PluginError>;
+  /** The items of the stream in the repository that the core still holds as open. */
+  readonly unsettled: (
+    stream: StreamName,
+    repository: RepositoryName,
+  ) => Effect.Effect<ReadonlyArray<ItemKey>, PluginError>;
+  /** The pending cycle-budget resets of the source's items. */
+  readonly resets: Effect.Effect<ReadonlyArray<PendingReset>, PluginError>;
+  /** Clears the resets whose items the source observed again, for their generation only. */
+  readonly acknowledge: (resets: ReadonlyArray<PendingReset>) => Effect.Effect<void, PluginError>;
+  /** Stores the labels that exist in a repository. */
+  readonly labelCatalog: (
+    repository: RepositoryName,
+    labels: ReadonlyArray<RepositoryLabel>,
+  ) => Effect.Effect<void, PluginError>;
+  /** Records that a full read of the repository finished. */
+  readonly completed: (repository: RepositoryName) => Effect.Effect<void>;
+  /** Records that a delivery named the repository. */
+  readonly signal: (repository: RepositoryName) => Effect.Effect<void>;
+}
+
+/** What the core gives a source's `run`. */
+export interface SourceContext {
+  /** The loops and repositories to read for, read again each cycle. */
+  readonly subscriptions: Effect.Effect<Subscriptions, PluginError>;
+  readonly intake: TriggerIntake;
+}
+
+/** The producer of a plugin's events, and the handlers the core calls about its items. */
+export interface TriggerSource {
+  /** The streams it produces, which its plugin declares. */
+  readonly streams: ReadonlyArray<StreamName>;
+  /** Reads the tool and hands observations to the intake, until interrupted. */
+  readonly run: (context: SourceContext) => Effect.Effect<never, PluginError>;
+  /** Reads an item's current state; required for a `subject: "item"` stream. */
+  readonly current: Option.Option<(item: ObservedItem) => Effect.Effect<CurrentItem>>;
+  /** Reads an item's labels from its payload; required for a `labels: true` stream. */
+  readonly labels: Option.Option<
+    (
+      stream: StreamName,
+      payload: Schema.Json,
+    ) => Effect.Effect<ReadonlyArray<GitHubLabelName>, InvalidItemLabelsError>
+  >;
+  /** Adds the source's notes to a loop's approval; a pure function. */
+  readonly approval: Option.Option<
+    (loop: SubscribedLoop, policy: Source, payload: Schema.Json) => ApprovalNotes
+  >;
+  /** Re-reads the hinted repository or item now. */
+  readonly refresh: (hint: RefreshHint) => Effect.Effect<void>;
+}
+
+/** The handler service of a plugin's source: a plugin provides at most one. */
+export class Sources extends Context.Service<
+  Sources,
+  { readonly source: Option.Option<TriggerSource> }
+>()("@usine/plugin/source/Sources") {
+  /** For a plugin without a source. */
+  static readonly none: Layer.Layer<Sources> = Layer.succeed(Sources, { source: Option.none() });
+}
