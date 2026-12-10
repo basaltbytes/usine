@@ -1,27 +1,10 @@
 import { ItemNumber } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { ItemContentHash } from "@usine/engine/item-projection";
-import { Source } from "@usine/expression/expression-engine";
+import { LoopEvaluationFailure } from "@usine/plugin/source";
 import { ChangedIssue, type ChangedItem, ChangedPullRequest } from "@usine/github/polling";
 import { type Brand, Effect, Option, Schema } from "effect";
 import { RepositoryPollFailure } from "./cycle.ts";
-
-/**
- * A Loop that couldn't evaluate an Item: the Item's labels didn't decode for the trigger's `label`
- * and `without`, its `if:` failed, or its prompt didn't render.
- */
-export class LoopEvaluationFailure extends Schema.Class<
-  LoopEvaluationFailure,
-  Brand.Brand<"@usine/orchestrator/polling/evaluation-failures/LoopEvaluationFailure">
->("@usine/orchestrator/LoopEvaluationFailure")({
-  loop: LoopName,
-  /** The failed part: the Item's labels, the trigger's `if:`, or a prompt interpolation. */
-  stage: Schema.Literals(["labels", "if", "prompt"]),
-  expression: Schema.OptionFromNullOr(Source),
-  errorTag: Schema.NonEmptyString,
-  message: Schema.String,
-}) {}
 
 /**
  * An Item whose latest evaluation failed for at least one Loop. The poll cursor keeps it until the

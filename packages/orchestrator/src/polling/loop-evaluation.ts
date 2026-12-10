@@ -29,7 +29,7 @@ import {
   submissionLogFields,
   triggerSubmission,
 } from "../trigger-submission.ts";
-import { LoopEvaluationFailure } from "./evaluation-failures.ts";
+import { LoopEvaluationFailure } from "@usine/plugin/source";
 import { CiFixState, needsCiFix } from "./ci-fix-state.ts";
 import { InvalidItemLabelsError } from "@usine/core/label";
 import { payloadLabels } from "../item-labels.ts";

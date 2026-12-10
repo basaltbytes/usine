@@ -19,7 +19,7 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 import { Effect, Layer, Option, Result, Schema } from "effect";
-import type { LoopEvaluationFailure } from "../src/polling/evaluation-failures.ts";
+import type { LoopEvaluationFailure } from "@usine/plugin/source";
 import {
   evaluateItem,
   evaluateTrigger,
