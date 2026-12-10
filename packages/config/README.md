@@ -99,7 +99,7 @@ A loop's optional `priority` (`LoopFile.priority`, `LoopPriority`) accepts a saf
 
 ## Imports
 
-Subpaths: `/factory` (settings and registry), `/board` (lanes), `/project` (project schema, loop scope, migration, and unique short-name resolution), `/label` (declared labels; label names come from `@usine/core/label`), `/loop`, `/trigger`, `/agent`, `/selector` (schema and matching), `/instance` (`LoadedInstance` and warnings), and `/file` (file paths and loading failures). Shared identities and agent personas come from `@usine/core`.
+Subpaths: `/factory` (settings and registry), `/board` (lanes), `/project` (project schema, loop scope, migration, and unique short-name resolution), `/label` (declared labels; label names come from `@usine/core/label`), `/loop`, `/stream` (the generic trigger and the stream catalog), `/agent`, `/selector` (schema and matching), `/instance` (`LoadedInstance` and warnings), and `/file` (file paths and loading failures). Shared identities and agent personas come from `@usine/core`.
 
 `InstanceFolder` (`/instance-folder`) and `ConfigParser` (`/parser`) are Effect services. `InstanceFolder.layer` needs `FileSystem.FileSystem` and `Path.Path`; `ConfigParser.layer` needs `ExpressionEngine` from `@usine/expression/expression-engine`.
 
