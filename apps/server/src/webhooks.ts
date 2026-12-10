@@ -130,8 +130,12 @@ const receive = Effect.fn("Server.pluginWebhook")(function* (
   return HttpServerResponse.empty({ status: 204 });
 });
 
-/** Answers a request handler's refusal with its status, and never caches the answer. */
+/**
+ * Answers a refusal of a request to `plugin`'s webhook with its status, and never caches the
+ * answer.
+ */
 const answered = (
+  plugin: PluginName,
   handler: Effect.Effect<
     HttpServerResponse.HttpServerResponse,
     WebhookRequestError,
@@ -141,6 +145,7 @@ const answered = (
   handler.pipe(
     Effect.catchTag("WebhookRequestError", (error) =>
       Effect.logWarning("Webhook delivery rejected", {
+        plugin,
         status: error.status,
         reason: error.message,
       }).pipe(Effect.as(HttpServerResponse.text(error.message, { status: error.status }))),
@@ -198,7 +203,7 @@ const makeGitHubHandler: (
     });
     // The caller runs the prepared webhook response action.
     // @effect-diagnostics-next-line returnEffectInGen:off
-    return answered(github);
+    return answered(gitHubPluginName, github);
   },
 );
 
@@ -256,6 +261,7 @@ export const webhookEndpoint: (
     if (Option.isNone(name)) return HttpServerResponse.empty({ status: 404 });
     if (name.value === gitHubPluginName) return yield* active.pipe(Ref.get, Effect.flatten);
     return yield* answered(
+      name.value,
       receive(
         services,
         name.value,

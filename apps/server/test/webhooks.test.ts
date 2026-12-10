@@ -380,11 +380,17 @@ it("switches a running endpoint between modes and public URLs without rebuilding
 
 const bearerToken = "ticket-token";
 
-/** A plugin whose tool sends its deliveries with a bearer token, read from its `token` secret. */
+/**
+ * A plugin whose tool sends its deliveries with a bearer token, read from its `token` secret, and
+ * whose first secret is an API key.
+ */
 const ticketPlugin = definePlugin({
   name: PluginName.make("ticket"),
   settings: Schema.Struct({}),
-  secrets: [{ id: SecretId.make("token"), description: "The delivery token", required: true }],
+  secrets: [
+    { id: SecretId.make("api_key"), description: "The API key", required: true },
+    { id: SecretId.make("token"), description: "The delivery token", required: true },
+  ],
   egress: [],
   uses: [],
   streams: [],
@@ -398,6 +404,24 @@ const ticketPlugin = definePlugin({
   checkSettings: Option.none(),
   layer: Layer.merge(Sources.none, Operations.none),
 });
+
+/** Another bearer plugin, whose token is its `key` secret. */
+const alertPlugin = definePlugin({
+  ...ticketPlugin,
+  name: PluginName.make("alert"),
+  secrets: [{ id: SecretId.make("key"), description: "The delivery token", required: true }],
+  webhook: Option.some({
+    signature: { scheme: "bearer", secret: SecretId.make("key") },
+    maxBody: 64,
+  }),
+});
+
+/** The value of each plugin's secret, by `<plugin>/<secret>`. */
+const secretValues: ReadonlyMap<string, string> = new Map([
+  ["ticket/token", bearerToken],
+  ["ticket/api_key", "ticket-api-key"],
+  ["alert/key", "alert-token"],
+]);
 
 /** A plugin without a webhook. */
 const quietPlugin = definePlugin({
@@ -422,7 +446,7 @@ it("hands a bearer delivery to its plugin and answers each refusal with its stat
         registry: {
           get: (name) =>
             Option.fromUndefinedOr(
-              [ticketPlugin, quietPlugin].find((plugin) => plugin.name === name),
+              [ticketPlugin, alertPlugin, quietPlugin].find((plugin) => plugin.name === name),
             ),
         },
         sources: {
@@ -435,9 +459,10 @@ it("hands a bearer delivery to its plugin and answers each refusal with its stat
         health,
         secret: (plugin, id) =>
           Effect.map(Ref.get(secretSet), (set) =>
-            set && plugin === ticketPlugin.name && id === "token"
-              ? Option.some(Redacted.make(bearerToken))
-              : Option.none(),
+            Option.map(
+              Option.filter(Option.fromUndefinedOr(secretValues.get(`${plugin}/${id}`)), () => set),
+              Redacted.make,
+            ),
           ),
         app: Option.none(),
       });
@@ -466,6 +491,10 @@ it("hands a bearer delivery to its plugin and answers each refusal with its stat
           ["/webhooks/ticket", body, {}],
           ["/webhooks/ticket", body, { authorization: "Bearer wrong" }],
           ["/webhooks/ticket", body, { authorization: bearerToken }],
+          // Each plugin's delivery is verified with its own delivery secret, and no other.
+          ["/webhooks/ticket", body, { authorization: "Bearer alert-token" }],
+          ["/webhooks/ticket", body, { authorization: "Bearer ticket-api-key" }],
+          ["/webhooks/alert", body, bearer],
           ["/webhooks/ticket", "x".repeat(65), bearer],
           ["/webhooks/unknown", body, bearer],
           ["/webhooks/quiet", body, bearer],
@@ -474,8 +503,14 @@ it("hands a bearer delivery to its plugin and answers each refusal with its stat
         ] as const,
         ([path, sent, headers]) => post(path, sent, headers),
       );
-      assert.deepEqual(refused, [401, 401, 401, 400, 404, 404, 404]);
+      assert.deepEqual(refused, [401, 401, 401, 401, 401, 401, 400, 404, 404, 404]);
       assert.equal(deliveries.length, 1);
+      const alerted = yield* post("/webhooks/alert", body, { authorization: "Bearer alert-token" });
+      assert.equal(alerted, 204);
+      assert.deepEqual(
+        deliveries.map(({ plugin }) => plugin),
+        ["ticket", "alert"],
+      );
 
       const handlerError = (reason: SourceHandlerError["reason"]) =>
         SourceHandlerError.make({
