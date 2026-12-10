@@ -102,6 +102,7 @@ it("uses each query's declared dependencies even when its cache key changes", as
         "workers",
         "navigation",
         "search",
+        "session",
       ],
     },
     { changes: [{ kind: "navigation", id: "instance" }], expected: ["navigation", "search"] },

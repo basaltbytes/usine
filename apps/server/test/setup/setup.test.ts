@@ -1,3 +1,4 @@
+import { allowed } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
 // This synchronous Node crypto boundary requires native key and cipher operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -253,6 +254,7 @@ const fixture = Effect.gen(function* () {
           value: settings.value,
           text: "version: 2\n",
           number: ConfigurationRevisionNumber.make(settings.number),
+          can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
         }),
       ),
     replace: (_request, input) =>

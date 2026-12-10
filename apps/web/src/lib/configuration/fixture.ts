@@ -78,6 +78,23 @@ const attemptsRunning = (worker: string, running: number) => ({
   },
 });
 
+/** The `pause` and `unpause` entries that the server sends for a loop that is `paused` or not. */
+const loopCan = (loop: string, paused: boolean) => {
+  const refusal = (code: string, message: string) => ({
+    allowed: false,
+    reason: { code, data: { loop }, message },
+  });
+  return paused
+    ? {
+        pause: refusal("usine.loop_paused", `Loop ${loop} is already paused.`),
+        unpause: { allowed: true },
+      }
+    : {
+        pause: { allowed: true },
+        unpause: refusal("usine.loop_not_paused", `Loop ${loop} isn't paused.`),
+      };
+};
+
 /**
  * The configuration view JSON, with loaded and quarantined Loops, a roster with an invalid Agent, a
  * local Worker, two SSH Workers with a destination, a Hetzner Worker with machines in flight and a
@@ -114,7 +131,7 @@ export const configurationJson = {
         outcomes: [],
       },
       undeclaredLabelChanges: ["agent-in-progress"],
-      can: { pause: { allowed: true }, unpause: { allowed: true } },
+      can: loopCan("start-dev", false),
     },
     {
       name: "review-pr",
@@ -157,7 +174,7 @@ export const configurationJson = {
         ],
       },
       undeclaredLabelChanges: ["review-pased"],
-      can: { pause: { allowed: true }, unpause: { allowed: true } },
+      can: loopCan("review-pr", true),
     },
   ],
   quarantinedLoops: [

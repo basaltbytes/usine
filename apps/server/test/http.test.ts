@@ -726,7 +726,7 @@ it.live(
         utcDayRollover: false,
       });
       assert.deepEqual(staleOnOf(generated.paths["/api/auth/session"]?.get), {
-        on: [],
+        on: [{ kind: "configuration" }],
         utcDayRollover: false,
       });
       assert.deepEqual(staleOnOf(generated.paths["/api/overview"]?.get), {
@@ -2543,14 +2543,19 @@ describe("what the operator HTTP API answers for the caller", () => {
     unconfirmedStop: null,
     machine: null,
   });
+  const projectKey = ConfigurationEntityKey.make({
+    kind: "project",
+    identifier: ConfigurationEntityId.make("workspace"),
+  });
   const editor = Layer.mock(ConfigurationEditor)({
-    entity: () =>
+    entity: (request) =>
       Effect.succeed(
         ConfigurationEntityView.make({
-          key: loopKey,
+          key: request.kind === "project" ? projectKey : loopKey,
           value: {},
           text: "",
           number: ConfigurationRevisionNumber.make(1),
+          can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
         }),
       ),
     revisionDetail: (number) =>
@@ -2562,6 +2567,7 @@ describe("what the operator HTTP API answers for the caller", () => {
           message: null,
           entities: [loopKey],
           changes: [],
+          can: { revertConfigurationRevision: allowed },
         }),
       ),
   });
@@ -2862,6 +2868,15 @@ describe("what the operator HTTP API answers for the caller", () => {
       const paused = deskRead.notMoving[0]?.reason;
       assert(paused?._tag === "LoopPaused");
       assert.deepStrictEqual(paused.can.unpause, yes);
+
+      // A project's maintainer may change its lanes; deleting it needs instance admin.
+      const project = yield* read(
+        member.handler,
+        "/api/configuration/entities/project/workspace",
+        ConfigurationEntityView,
+      );
+      assert.deepStrictEqual(project.can.replaceConfigurationEntity, yes);
+      assert.deepStrictEqual(project.can.deleteConfigurationEntity, instanceAdmin);
     }),
   );
 

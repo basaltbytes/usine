@@ -173,6 +173,10 @@ const instanceServer = async (request: Request): Promise<Response> => {
         value: settingsValue(),
         text: "version: 2\n",
         number: instance.number,
+        can: {
+          replaceConfigurationEntity: { allowed: true },
+          deleteConfigurationEntity: { allowed: true },
+        },
       });
     case "PUT /api/configuration/entities/settings/instance": {
       const write: unknown = await request.json();

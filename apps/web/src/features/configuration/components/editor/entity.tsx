@@ -53,11 +53,24 @@ export const EntityEditor = ({
   /** The count of saves and discards of the `direct` form, each of which starts it again. */
   const [generation, setGeneration] = useState(0);
   const write = useConfigurationWrite();
+  const loading = current.isPending && <span role="status">{editorCopy.loading}</span>;
+  const failure = current.isError && !write.isSuccess && (
+    <ErrorAlert message={current.error.message} />
+  );
   if (!canEdit)
     return (
       <>
-        <ConfigurationHeader heading={heading} actions={actions} />
+        <ConfigurationHeader
+          heading={heading}
+          actions={
+            <>
+              {actions}
+              {loading}
+            </>
+          }
+        />
         {notice}
+        {failure}
         {children}
       </>
     );
@@ -95,14 +108,14 @@ export const EntityEditor = ({
                 {editorCopy.delete}
               </CommandButton>
             )}
-            {current.isPending && <span role="status">{editorCopy.loading}</span>}
+            {loading}
             {saved && <span role="status">{editorCopy.saved}</span>}
             {write.isSuccess && current.isError && <span role="status">{editorCopy.deleted}</span>}
           </>
         }
       />
       {notice}
-      {current.isError && !write.isSuccess && <ErrorAlert message={current.error.message} />}
+      {failure}
       {direct && current.data !== undefined && !current.isError && (
         // Hidden, not removed, while the delete confirmation shows: Cancel there keeps the draft.
         <div hidden={mode._tag === "delete"}>

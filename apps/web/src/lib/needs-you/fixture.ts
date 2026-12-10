@@ -2,7 +2,8 @@ import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import { type Action, Notice, type NoticeSeverity, OpenAction } from "@usine/core/display";
 import { MessageCode } from "@usine/core/message";
 import { ProjectId } from "@usine/core/project";
-import { allowed } from "@usine/core/can";
+import { allowed, refused } from "@usine/core/can";
+import { Message } from "@usine/core/message";
 
 /** The text of a need's notice in a fixture: what the server would write for it. */
 export interface NoticeText {
@@ -14,10 +15,35 @@ export interface NoticeText {
   readonly actions?: ReadonlyArray<readonly [label: string, url: string]>;
 }
 
-/** A need's `can` that allows its dismissal and every action that any need kind offers. */
+/**
+ * The entries of a need's dismissal that the server sends for each state, with its refusal
+ * messages: an active need can be dismissed, and a dismissed one can be restored.
+ */
+const dismissal = {
+  active: {
+    dismissNeed: allowed,
+    undoDismissNeed: refused(
+      Message.make({
+        code: MessageCode.make("usine.need_not_dismissed"),
+        data: {},
+        message: "This need isn't dismissed.",
+      }),
+    ),
+  },
+  dismissed: {
+    dismissNeed: refused(
+      Message.make({
+        code: MessageCode.make("usine.need_dismissed"),
+        data: {},
+        message: "This need is already dismissed.",
+      }),
+    ),
+    undoDismissNeed: allowed,
+  },
+};
+
+/** The entries of a need's `can` for every action that any need kind offers, all allowed. */
 const everyNeedAction = {
-  dismissNeed: allowed,
-  undoDismissNeed: allowed,
   approve: allowed,
   cancel: allowed,
   retry: allowed,
@@ -30,9 +56,15 @@ const everyNeedAction = {
 
 /**
  * Returns the fields that the server adds to a need, with literal values: an attention key whose
- * revision is `id`, the projects `projects`, and a notice of `text`.
+ * revision is `id`, the projects `projects`, a notice of `text`, and the `can` that the server
+ * sends for a need in `state`.
  */
-export const completion = (id: string, text: NoticeText, projects: ReadonlyArray<string> = []) => ({
+export const completion = (
+  id: string,
+  text: NoticeText,
+  projects: ReadonlyArray<string> = [],
+  state: "active" | "dismissed" = "active",
+) => ({
   attention: AttentionKey.make({ id, revision: AttentionRevision.make(id) }),
   projects: projects.map((project) => ProjectId.make(project)),
   notice: Notice.make({
@@ -45,5 +77,5 @@ export const completion = (id: string, text: NoticeText, projects: ReadonlyArray
       OpenAction.make({ label, url: new URL(url) }),
     ),
   }),
-  can: everyNeedAction,
+  can: { ...dismissal[state], ...everyNeedAction },
 });

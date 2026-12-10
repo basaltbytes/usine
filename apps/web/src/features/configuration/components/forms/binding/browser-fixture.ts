@@ -75,6 +75,7 @@ export const bindingEditorResponses = async (
             ? null
             : {
                 ...revision,
+                can: { revertConfigurationRevision: { allowed: true } },
                 changes: revision.changes.map((change) => ({
                   ...change,
                   beforeText: change.before === null ? "" : text(change.key.identifier),
@@ -97,6 +98,10 @@ export const bindingEditorResponses = async (
               number,
               value: Schema.encodeSync(RoleBinding)(previous),
               text: text(identifier),
+              can: {
+                replaceConfigurationEntity: { allowed: true },
+                deleteConfigurationEntity: { allowed: true },
+              },
             },
           });
     const payload = Schema.decodeUnknownSync(Schema.JsonObject)(request.postDataJSON());

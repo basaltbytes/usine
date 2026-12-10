@@ -15,7 +15,7 @@ import { EntityFields } from "~/features/configuration/components/forms/entity";
 import {
   type EditorDraft,
   draftPayload,
-  useDraftProblems,
+  useDraftCheck,
 } from "~/features/configuration/hooks/entity-draft";
 import type { FormProblem } from "~/features/configuration/lib/forms";
 import { sameJson } from "~/features/configuration/lib/flow/save";
@@ -103,11 +103,12 @@ const EditorForm = ({
   const [draft, setDraft] = useState<string | null>(null);
   /** The problems that stopped the last switch to the form. */
   const [switchProblems, setSwitchProblems] = useState<readonly FormProblem[]>([]);
-  const [switching, setSwitching] = useState<string | null>(null);
+  /** The message of the last draft request that failed. */
+  const [draftFailure, setDraftFailure] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const write = useConfigurationWrite();
   const changed = differs(editor, base);
-  const typed = useDraftProblems(
+  const typed = useDraftCheck(
     entity,
     editor,
     hasForm && changed && !(editor.mode === "form" && entity.kind === "loop"),
@@ -120,32 +121,28 @@ const EditorForm = ({
   };
   const readDraft = (from: EditorDraft) =>
     client.fetchQuery({ ...entityDraftQuery(entity, draftPayload(from)), staleTime: 0 });
+  const failDraft = (cause: unknown) => setDraftFailure(rejectionMessage(cause));
   const switchMode = () => {
-    setSwitching(null);
+    setDraftFailure(null);
     setSwitchProblems([]);
-    return readDraft(editor).then(
-      (answer) => {
-        if (editor.mode === "form") {
-          // An unchanged value keeps the text that it was loaded with.
-          changeDraft({ mode: "text", text: changed ? answer.text : base.text });
-        } else if (answer.value === null)
-          setSwitchProblems(
-            answer.problems.length > 0
-              ? answer.problems
-              : [{ path: [], message: editorCopy.unreadable }],
-          );
-        else changeDraft({ mode: "form", value: answer.value });
-      },
-      (cause: unknown) => {
-        setSwitching(rejectionMessage(cause));
-      },
-    );
+    return readDraft(editor).then((answer) => {
+      if (editor.mode === "form") {
+        // An unchanged value keeps the text that it was loaded with.
+        changeDraft({ mode: "text", text: changed ? answer.text : base.text });
+      } else if (answer.value === null)
+        setSwitchProblems(
+          answer.problems.length > 0
+            ? answer.problems
+            : [{ path: [], message: editorCopy.unreadable }],
+        );
+      else changeDraft({ mode: "form", value: answer.value });
+    }, failDraft);
   };
   const stale = Schema.is(StaleRevisionRefusal)(write.error);
   const refused = Schema.is(ConfigurationInvalidRefusal)(write.error)
     ? write.error.problems.filter((problem) => problem.entity.key === entity.key)
     : [];
-  const problems = [...switchProblems, ...typed];
+  const problems = [...switchProblems, ...typed.problems];
   return (
     <form
       className="flex w-full min-w-0 max-w-3xl flex-col gap-5"
@@ -179,7 +176,8 @@ const EditorForm = ({
           {editor.mode === "form" ? formCopy.text : formCopy.form}
         </CommandButton>
       )}
-      {switching !== null && <ErrorAlert message={switching} />}
+      {draftFailure !== null && <ErrorAlert message={draftFailure} />}
+      {draftFailure === null && typed.failure !== null && <ErrorAlert message={typed.failure} />}
       {editor.mode === "text" && problems.length > 0 && <Problems problems={problems} />}
       <fieldset disabled={write.isPending} className="min-w-0">
         {editor.mode === "text" ? (
@@ -210,8 +208,9 @@ const EditorForm = ({
                 value:
                   hasForm && Schema.is(Schema.JsonObject)(current.value) ? current.value : null,
               };
+              setDraftFailure(null);
               if (editor.mode === "text") setDraft(editor.text);
-              else void readDraft(editor).then(({ text }) => setDraft(text));
+              else void readDraft(editor).then(({ text }) => setDraft(text), failDraft);
               setEditor(startDraft(next));
               setBase(next);
               setSwitchProblems([]);

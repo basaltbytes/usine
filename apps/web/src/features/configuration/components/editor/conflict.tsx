@@ -41,7 +41,9 @@ export const Conflict = ({
   const current = useQuery({ ...entityQuery(entity), staleTime: 0, refetchOnMount: "always" });
   const deleted =
     Schema.is(OperatorHttpError)(current.error) && current.error.error === "ConfigurationNotFound";
+  // After a 404 the query still holds the entity that it read before.
   const text = deleted ? "" : current.data?.text;
+  const value = deleted ? null : (current.data?.value ?? null);
   const loadedNumber = deleted ? number : current.data?.number;
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-label={message}>
@@ -63,7 +65,7 @@ export const Conflict = ({
               variant="outline"
               disabled={disabled}
               onClick={() => {
-                reload({ text, number: loadedNumber, value: current.data?.value ?? null });
+                reload({ text, number: loadedNumber, value });
               }}
             >
               {reloadLabel}

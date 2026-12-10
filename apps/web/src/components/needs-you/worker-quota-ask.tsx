@@ -25,7 +25,6 @@ export const WorkerQuotaAsk = ({ need, dismiss }: WorkerQuotaAskProps) => {
     <>
       <NeedItem
         need={need}
-        heading={`${need.worker} · ${need.message}`}
         dismiss={dismiss}
         menu={
           <DropdownMenuItem onClick={() => setShowDetails(true)}>

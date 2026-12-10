@@ -19,10 +19,6 @@ export type LoopFlowStore = {
    * before the page saves.
    */
   readonly labelsChangedElsewhere?: ReadonlyArray<string>;
-  /**
-   * Validation problems that the store returns for a save of a loop, by loop name. A problem names
-   * the saved loop unless it names another loop in `loop`.
-   */
   /** Problems that the loop check returns for a loop, by loop name, whatever its value. */
   readonly checks?: Readonly<
     Record<
@@ -30,6 +26,23 @@ export type LoopFlowStore = {
       ReadonlyArray<{ readonly path: ReadonlyArray<string>; readonly message: string }>
     >
   >;
+  /**
+   * What the draft endpoint answers for a label draft with the fields of `when`, after `delayMs`:
+   * `problems`, or a failure with `status`. The first match answers; any other draft passes.
+   */
+  readonly labelDrafts?: ReadonlyArray<{
+    readonly when: Readonly<Record<string, string>>;
+    readonly problems?: ReadonlyArray<{
+      readonly path: ReadonlyArray<string>;
+      readonly message: string;
+    }>;
+    readonly status?: number;
+    readonly delayMs?: number;
+  }>;
+  /**
+   * Validation problems that the store returns for a save of a loop, by loop name. A problem names
+   * the saved loop unless it names another loop in `loop`.
+   */
   readonly invalid?: Readonly<
     Record<
       string,
@@ -216,6 +229,7 @@ export const loopFlowResponses = async (
           value: stored.value,
           text: stored.text,
           number: head,
+          can: entityCan,
         };
   };
   // Registered first, so every route below takes precedence: no request leaves the test. It matches
@@ -245,12 +259,34 @@ export const loopFlowResponses = async (
   );
   await entityRoutes("label", labels);
   await entityRoutes("project", projects);
-  // A label draft is a dry run: the label form's values pass, and nothing is saved.
-  await page.route("**/api/configuration/entities/label/*/draft", (route) => {
-    const identifier = decodeURIComponent(route.request().url().split("/").at(-2) ?? "");
-    return route.fulfill({
-      json: { key: { kind: "label", identifier }, value: null, text: "", problems: [] },
-    });
+  // A label draft is a dry run: it answers with the test's answer for the draft, and saves nothing.
+  await page.route("**/api/configuration/entities/label/*/draft", async (route) => {
+    const request = route.request();
+    const identifier = decodeURIComponent(request.url().split("/").at(-2) ?? "");
+    const { value } = Schema.decodeUnknownSync(DeclaredLabels)(request.postDataJSON());
+    const answer = store.labelDrafts?.find(({ when }) =>
+      Object.entries(when).every(([field, expected]) => value[field] === expected),
+    );
+    if (answer?.delayMs !== undefined)
+      await new Promise((resolve) => setTimeout(resolve, answer.delayMs));
+    await route
+      .fulfill(
+        answer?.status === undefined
+          ? {
+              json: {
+                key: { kind: "label", identifier },
+                value: null,
+                text: "",
+                problems: answer?.problems ?? [],
+              },
+            }
+          : {
+              status: answer.status,
+              json: { error: "InternalError", message: "The server couldn't check the draft." },
+            },
+      )
+      // The page cancels the request of a draft that changed since.
+      .catch(() => undefined);
   });
   // The loop check is a dry run: it answers with the test's problems for the loop and saves nothing.
   await page.route("**/api/configuration/loops/check", (route) => {

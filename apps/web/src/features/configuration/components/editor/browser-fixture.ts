@@ -17,6 +17,12 @@ interface WriteRequest {
 }
 const lookups = new WeakMap<Page, Map<string, Promise<Route>>>();
 
+/** The actions on an entity that the mocked API allows: an admin's, which are all of them. */
+const can = {
+  replaceConfigurationEntity: { allowed: true },
+  deleteConfigurationEntity: { allowed: true },
+};
+
 export const delayConfigurationLookup = async (
   { page }: { readonly page: Page },
   identifier: string,
@@ -380,6 +386,7 @@ export const configurationEditorResponses = async (
       await route.fulfill({
         json: {
           ...detail,
+          can: { revertConfigurationRevision: { allowed: true } },
           changes: detail.changes.map((change) => ({
             ...change,
             beforeText: "name: local\nkind: local\nmax_concurrent_attempts: 1\n",
@@ -397,6 +404,7 @@ export const configurationEditorResponses = async (
           value: {},
           text: quarantinedLoopText,
           number,
+          can,
           quarantine: {
             _tag: "ConfigFileError",
             file: "loops/ghost.md",
@@ -436,6 +444,7 @@ export const configurationEditorResponses = async (
             : storedValue(kind ?? ""),
         text: entityText.get(kind ?? "") ?? text,
         number,
+        can,
       }),
     });
   });

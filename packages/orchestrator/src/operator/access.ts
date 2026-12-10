@@ -13,7 +13,7 @@ import type { LoopName } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { LoadedInstance } from "@usine/config/instance";
 import { UsineConfig } from "@usine/config/factory";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Equal, Option, Schema } from "effect";
 import {
   type ConfigurationChange,
   type ConfigurationEntityKey,
@@ -115,6 +115,57 @@ export const entityRequirement = <P extends "read" | "maintain">(
     }));
   return Option.some({ permission: "admin" as const, scope: InstanceScope.make() });
 };
+
+/**
+ * What a write does to a configuration entity, for its permission: `lanes` keeps a stored entity
+ * and changes at most its lanes, and `entity` creates or deletes it, or changes anything else.
+ */
+export type EntityWrite = "lanes" | "entity";
+
+/**
+ * The requirement of creating or deleting a project, or of changing anything but its lanes: project
+ * membership and identity belong to the instance.
+ */
+export const projectEntityRequirement = {
+  permission: "admin",
+  scope: InstanceScope.make(),
+} as const;
+
+/**
+ * Returns the permission and scope that `write` of the entity `key` needs. A project's maintainer
+ * may change only its lanes, and every other `write` of a project needs
+ * `projectEntityRequirement`. Every write of another kind needs what `entityRequirement` answers
+ * for maintain. `None` for a project identifier that isn't a project ID.
+ */
+export const entityWriteRequirement = (
+  key: ConfigurationEntityKey,
+  write: EntityWrite,
+): Option.Option<{ readonly permission: "maintain" | "admin"; readonly scope: AccessScope }> =>
+  Option.map(entityRequirement(key, "maintain"), (requirement) =>
+    key.kind === "project" && write === "entity" ? projectEntityRequirement : requirement,
+  );
+
+const withoutLanes = (value: Option.Option<Schema.Json>) =>
+  Option.flatMap(value, Schema.decodeUnknownOption(Schema.JsonObject)).pipe(
+    Option.map(({ lanes: _lanes, ...fields }) => fields),
+  );
+
+/** Returns what `change` does to its entity. */
+export const entityWriteOf = (change: Pick<ConfigurationChange, "before" | "after">): EntityWrite =>
+  Option.isSome(change.before) &&
+  Option.isSome(change.after) &&
+  Equal.equals(withoutLanes(change.before), withoutLanes(change.after))
+    ? "lanes"
+    : "entity";
+
+/** Checks the permission that `change` of a configuration entity needs before it is saved. */
+export const entityChangePermission = (
+  change: Pick<ConfigurationChange, "key" | "before" | "after">,
+) =>
+  Option.match(entityWriteRequirement(change.key, entityWriteOf(change)), {
+    onNone: () => Effect.fail(AccessDenied.make({ permission: "maintain" })),
+    onSome: ({ permission, scope }) => requirePermission(permission, scope),
+  });
 
 export const entityPermission = (key: ConfigurationEntityKey, permission: "read" | "maintain") =>
   Option.match(entityRequirement(key, permission), {

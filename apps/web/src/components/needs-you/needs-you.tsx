@@ -21,13 +21,7 @@ import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import { Button } from "~/components/ui/button";
 import { itemIdentity, useOverview } from "~/components/item/identity";
 import { useOpenRun } from "~/hooks/use-open-run";
-import {
-  needKindLabel,
-  needSettingsLabel,
-  nextTryLabel,
-  resetsLabel,
-  workerAttemptLabel,
-} from "~/lib/needs-you/strings";
+import { needKindLabel, needSettingsLabel, workerAttemptLabel } from "~/lib/needs-you/strings";
 import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
 import { isRunOperationRejected, usePendingRunAction, useRunAction } from "~/hooks/runs/actions";
 import { CycleBudgetAsk } from "~/components/needs-you/cycle-budget-ask";
@@ -82,9 +76,6 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
     <>
       <NeedItem
         need={need}
-        description={need.approvalReason}
-        loop={need.loop}
-        heading={need.loop}
         item={origin}
         dismiss={dismiss}
         open={() => openRun(need.runId)}
@@ -157,24 +148,6 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
       return <GitHubTokenAsk need={need} dismiss={dismiss} />;
     case "SourceFailureNeed":
       return <SourceFailureAsk need={need} dismiss={dismiss} />;
-    case "WebhookSilenceNeed":
-      return <NoticeNeed need={need} dismiss={dismiss} titled since={need.startedAt} />;
-    case "CheckRunsWithheldNeed":
-      return <NoticeNeed need={need} dismiss={dismiss} titled />;
-    case "ProviderCapacityNeed":
-      return (
-        <NoticeNeed
-          need={need}
-          dismiss={dismiss}
-          titled
-          since={need.since}
-          description={nextTryLabel(need.nextTryAt)}
-        />
-      );
-    case "PoolLimitNeed":
-      return (
-        <NoticeNeed need={need} dismiss={dismiss} titled description={resetsLabel(need.resetsAt)} />
-      );
     case "UpgradeDrainNeed":
       return (
         <NeedItem
@@ -203,32 +176,17 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
       return <WorkerQuotaAsk need={need} dismiss={dismiss} />;
     case "WorkerGatewayNeed":
     case "WorkerPausedNeed":
-      return (
-        <NeedItem
-          need={need}
-          heading={need.worker}
-          dismiss={dismiss}
-          actions={<OpenWorker worker={need.worker} />}
-        />
-      );
     case "WorkerPreflightNeed":
       return (
-        <NeedItem
-          need={need}
-          heading={`${need.worker} · ${need.message}`}
-          dismiss={dismiss}
-          actions={<OpenWorker worker={need.worker} />}
-        />
+        <NeedItem need={need} dismiss={dismiss} actions={<OpenWorker worker={need.worker} />} />
       );
     case "UnconfiguredWorkerNeed":
       return <UnconfiguredWorkerAsk need={need} dismiss={dismiss} />;
     case "UnresponsiveWorkerNeed":
       return (
         <NeedItem
-          since={need.lastAnsweredAt}
           need={need}
           dismiss={dismiss}
-          heading={need.worker}
           actions={<OpenWorker worker={need.worker} />}
           menu={need.attempts.map((attempt) => (
             <DropdownMenuItem key={attempt.attemptId} onClick={() => openRun(attempt.runId)}>

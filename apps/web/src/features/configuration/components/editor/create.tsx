@@ -16,6 +16,7 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { entityHref, entityKey } from "~/features/configuration/lib/entities";
 import {
+  entityDraftQuery,
   entityQuery,
   entityTemplateQuery,
   configurationHeadQuery,
@@ -24,7 +25,7 @@ import { editorCopy } from "~/features/configuration/strings";
 import { membersQuery } from "~/lib/members/queries";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { rejectionMessage } from "~/lib/api";
-import { ConfigurationEditorForm } from "./form";
+import { ConfigurationEditorForm, type EditorBase } from "./form";
 
 type CreationFormProps = {
   readonly kind: ConfigurationEntityKind;
@@ -56,16 +57,35 @@ export const CreationForm = ({
   const headingId = useId();
   const current = useQuery(configurationHeadQuery());
   const configuration = useQuery(configurationQuery());
-  // Until a name is chosen, the query waits under a key that no request reads.
-  const template = useQuery({
-    ...entityTemplateQuery(entityKey(kind, editing ?? "new")),
-    enabled: editing !== null,
-  });
+  // Until a name is chosen, the queries wait under a key that no request reads.
+  const key = entityKey(kind, editing ?? "new");
+  const template = useQuery({ ...entityTemplateQuery(key), enabled: editing !== null });
   // A role binding starts with the member and the project that the page chose.
   let binding: Schema.JsonObject = {};
   if (selectedMember !== undefined) binding = { ...binding, member: selectedMember.id };
   if (initialProject !== undefined)
     binding = { ...binding, scope: { _tag: "Project", project: initialProject } };
+  const merged =
+    kind === "binding" &&
+    template.data !== undefined &&
+    template.data.value !== null &&
+    Object.keys(binding).length > 0
+      ? { ...template.data.value, ...binding }
+      : null;
+  // The template's text lacks the chosen fields, so the server writes the text of the merged value.
+  const formatted = useQuery({
+    ...entityDraftQuery(key, { value: merged ?? {} }),
+    enabled: merged !== null,
+  });
+  const failure = template.error ?? formatted.error;
+  const base: EditorBase | undefined =
+    current.data === undefined || template.data === undefined
+      ? undefined
+      : merged === null
+        ? { number: current.data.number, text: template.data.text, value: template.data.value }
+        : formatted.data === undefined
+          ? undefined
+          : { number: current.data.number, text: formatted.data.text, value: merged };
   return (
     <section
       aria-labelledby={titled ? headingId : undefined}
@@ -174,18 +194,11 @@ export const CreationForm = ({
         </form>
       ) : (
         <>
-          {template.isError && <ErrorAlert message={template.error.message} />}
-          {current.data !== undefined && template.data !== undefined && (
+          {failure !== null && <ErrorAlert message={failure.message} />}
+          {base !== undefined && (
             <ConfigurationEditorForm
               entity={entityKey(kind, editing)}
-              initial={{
-                number: current.data.number,
-                text: template.data.text,
-                value:
-                  template.data.value === null || kind !== "binding"
-                    ? template.data.value
-                    : { ...template.data.value, ...binding },
-              }}
+              initial={base}
               cancel={cancel}
               onSaved={() => {
                 // The saved entity's project is in the configuration that the save changed.

@@ -57,12 +57,8 @@ export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
   return (
     <NeedItem
       need={need}
-      loop={need.loop}
       dismiss={dismiss}
       open={() => openRun(need.runId)}
-      description={
-        fixRun !== null || need.labelChangeFailure !== undefined ? need.notice.message : null
-      }
       error={
         action.error === null || isRunOperationRejected(action.error) ? null : action.error.message
       }

@@ -45,10 +45,8 @@ export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
       <NeedItem
         need={need}
         item={Option.getOrUndefined(item)}
-        loop={need.ask.blockedLoop}
         dismiss={dismiss}
         error={reset.isError ? reset.error.message : null}
-        heading={need.itemLabel}
         menu={
           <>
             <DropdownMenuItem onClick={() => setShowDetails(true)}>

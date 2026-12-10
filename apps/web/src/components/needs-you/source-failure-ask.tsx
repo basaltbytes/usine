@@ -1,7 +1,4 @@
-import { InfoIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { SourceFailureNeed } from "@usine/api/needs";
-import type { NoticeSeverity } from "@usine/core/display";
-import { Option } from "effect";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Markdown } from "~/components/markdown";
@@ -14,31 +11,10 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
-import { messageText, needDetailsLabel, severityLabel } from "~/lib/needs-you/strings";
-import { cn } from "~/lib/utils";
+import { needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
 import { NoticeActions } from "./notice-actions";
-
-const severityIcons = {
-  information: { Icon: InfoIcon, color: "text-muted-foreground" },
-  warning: { Icon: WarningIcon, color: "text-warning" },
-  error: { Icon: WarningCircleIcon, color: "text-destructive" },
-} as const;
-
-type SeverityIconProps = {
-  readonly severity: NoticeSeverity;
-};
-
-/** The icon of a severity in its colour, named for screen readers. */
-const SeverityIcon = ({ severity }: SeverityIconProps) => {
-  const { Icon, color } = severityIcons[severity];
-  return (
-    <span data-severity={severity} className="inline-flex shrink-0">
-      <Icon aria-hidden="true" weight="fill" className={cn("size-3.5", color)} />
-      <span className="sr-only">{severityLabel[severity]}</span>
-    </span>
-  );
-};
+import { SeverityIcon } from "./severity-icon";
 
 type SourceFailureAskProps = {
   readonly need: SourceFailureNeed;
@@ -60,10 +36,6 @@ export const SourceFailureAsk = ({ need, dismiss }: SourceFailureAskProps) => {
     <>
       <NeedItem
         need={need}
-        heading={notice.title}
-        detail={messageText(notice.message)}
-        icon={<SeverityIcon severity={notice.severity} />}
-        loop={Option.getOrUndefined(need.failure.loop)}
         dismiss={dismiss}
         actions={repairs ? <NoticeActions notice={notice} variant="ghost" /> : undefined}
         menu={

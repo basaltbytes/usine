@@ -39,7 +39,7 @@ import {
 } from "@usine/core/worker";
 import { GitHubLabelName } from "@usine/core/label";
 import { type Brand, Effect, Schema } from "effect";
-import { allowed, Can } from "@usine/core/can";
+import { Can } from "@usine/core/can";
 import { LabelPreflightFinding } from "../needs/label-preflight.ts";
 import { MachineView, ProvisionerView, ProvisioningPauseView } from "../workers.ts";
 import { StreamName, streamViewFields } from "@usine/core/plugin";
@@ -131,14 +131,8 @@ export class LoopFileView extends Schema.Class<
   labels: Schema.NullOr(LoopLabelsView),
   /** Labels that the loop's `labels` changes and the loop's project doesn't declare. */
   undeclaredLabelChanges: Schema.Array(GitHubLabelName),
-  /**
-   * Whether this member may pause or resume the loop now. Absent from an older server's answer,
-   * where both are allowed and the server refuses what it doesn't allow.
-   */
-  can: Schema.Struct({ pause: Can, unpause: Can }).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed({ pause: allowed, unpause: allowed })),
-    Schema.withConstructorDefault(Effect.succeed({ pause: allowed, unpause: allowed })),
-  ),
+  /** Whether this member may pause or resume the loop now. */
+  can: Schema.Struct({ pause: Can, unpause: Can }),
 }) {}
 
 /**

@@ -2,13 +2,17 @@ import {
   AccessDenied,
   type GitHubUserId,
   InstanceScope,
-  RequestPermissions,
   RoleBinding,
   permits,
   requirePermission,
 } from "@usine/core/access";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
-import { changePermission, entityPermission, loopScope } from "../access.ts";
+import {
+  changePermission,
+  entityChangePermission,
+  entityPermission,
+  loopScope,
+} from "../access.ts";
 import {
   type CallRefusedError,
   type CallTargetNotFoundError,
@@ -60,7 +64,8 @@ import {
 import type { ProjectId } from "@usine/core/project";
 import { configurationDraft, entityTemplate } from "./drafts.ts";
 import { ConfigParser } from "@usine/config/parser";
-import { Context, Effect, Equal, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
+import { allowed } from "@usine/core/can";
 import {
   CurrentInstance,
   type InstanceReloadError,
@@ -161,6 +166,12 @@ const entitiesOf = (configuration: Configuration) =>
     onNone: () => [],
     onSome: storedEntities,
   });
+
+/** What an entity's state allows before any member's permission: no state refuses a write. */
+const entityStateCan = {
+  replaceConfigurationEntity: allowed,
+  deleteConfigurationEntity: allowed,
+};
 
 /** Returns the quarantined stored loop `key` in `configuration`, or `None`. */
 const quarantineOf = (configuration: Configuration, key: ConfigurationEntityKey) =>
@@ -314,23 +325,7 @@ export class ConfigurationEditor extends Context.Service<
         changes: ReadonlyArray<ConfigurationChange>,
       ) =>
         Effect.gen(function* () {
-          const grants = yield* RequestPermissions;
-          for (const change of changes) {
-            yield* authorizeEntityWrite(change.key);
-            if (change.key.kind !== "project" || permits(grants, "admin", InstanceScope.make()))
-              continue;
-            // A maintainer edits lanes; project membership and identity require an admin.
-            const withoutLanes = (value: Option.Option<Schema.Json>) =>
-              Option.flatMap(value, Schema.decodeUnknownOption(Schema.JsonObject)).pipe(
-                Option.map(({ lanes: _lanes, ...fields }) => fields),
-              );
-            if (
-              Option.isNone(change.before) ||
-              Option.isNone(change.after) ||
-              !Equal.equals(withoutLanes(change.before), withoutLanes(change.after))
-            )
-              return yield* AccessDenied.make({ permission: "admin" });
-          }
+          for (const change of changes) yield* entityChangePermission(change);
           yield* keepAdministrator(snapshot, changes);
 
           return yield* current.commit({
@@ -467,6 +462,7 @@ export class ConfigurationEditor extends Context.Service<
               text: yield* formatQuarantinedLoop(storedEntity),
               number: snapshot.number,
               quarantine: quarantine.value.error,
+              can: entityStateCan,
             });
           }
           const entity = repositoryEditorEntity(snapshot, storedEntity);
@@ -475,6 +471,7 @@ export class ConfigurationEditor extends Context.Service<
             ...entity,
             text: yield* formatConfigurationEntity(entity),
             number: snapshot.number,
+            can: entityStateCan,
           });
         }),
         draft: Effect.fn("ConfigurationEditor.draft")(function* (request, input) {
@@ -541,6 +538,9 @@ export class ConfigurationEditor extends Context.Service<
               message: Option.getOrNull(found.message),
               entities: found.changes.map(({ key }) => key),
               changes,
+              // No state of a revision refuses its revert; a revert of an entity that a later
+              // revision changed fails with `ConfigurationRevertBlocked`.
+              can: { revertConfigurationRevision: allowed },
             });
           },
         ),

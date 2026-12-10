@@ -71,6 +71,12 @@ describe("staleness", () => {
     ).toBe(false);
   });
 
+  it("makes the session stale on a configuration change, which can add a grantable project", () => {
+    expect(
+      isStale(entry("authentication.session"), {}, { kind: "configuration", id: "workspace" }),
+    ).toBe(true);
+  });
+
   it("refreshes the statistics when the UTC day changes", () => {
     const statistics = entry("operator.statistics");
     expect(statistics !== "never" && statistics.utcDayRollover).toBe(true);

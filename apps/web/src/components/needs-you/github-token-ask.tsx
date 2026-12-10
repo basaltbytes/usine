@@ -31,8 +31,6 @@ export const GitHubTokenAsk = ({ need, dismiss }: GitHubTokenAskProps) => {
     <>
       <NeedItem
         need={need}
-        heading={notice.title}
-        since={need.since}
         dismiss={dismiss}
         menu={
           <DropdownMenuItem onClick={() => setShowDetails(true)}>

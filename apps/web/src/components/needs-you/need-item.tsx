@@ -1,4 +1,3 @@
-import type { LoopName } from "@usine/core/loop";
 import type { NeedView } from "@usine/api/needs";
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
@@ -17,24 +16,19 @@ import { agoLabel } from "~/lib/strings";
 import { needDetailsLabel, needOpenRunLabel, needActionsLabel } from "~/lib/needs-you/strings";
 import { needContext } from "~/lib/needs-you/context";
 import { TextTooltip } from "~/components/text-tooltip";
+import { needRow } from "./row";
 
 type NeedItemProps = {
-  /** The need, whose notice gives the row's title and detail. */
+  /** The need, whose notice and `needRow` give the row's text and times. */
   readonly need: NeedView;
   readonly item?: TitledItem | undefined;
   readonly open?: (() => void) | undefined;
   readonly actions?: ReactNode;
   readonly dismiss?: ReactNode;
   readonly menu?: ReactNode;
-  readonly heading?: string;
-  readonly loop?: LoopName | undefined;
   readonly error?: string | null;
-  readonly since?: string;
+  /** Shown after the detail in place of the description of `needRow`, such as a check's progress. */
   readonly description?: string | null;
-  /** Shown before the title of an entry without an item, such as a severity icon. */
-  readonly icon?: ReactNode;
-  /** The row's detail, when it isn't the notice's sentence as it is. */
-  readonly detail?: string;
 };
 
 export const NeedItem = ({
@@ -44,18 +38,15 @@ export const NeedItem = ({
   actions,
   dismiss,
   menu,
-  heading,
-  loop,
   error,
-  since,
   description,
-  icon,
-  detail,
 }: NeedItemProps) => {
   const overview = useOverview();
   const now = useNow(15_000);
   const { repository, runId } = needContext(need);
-  const copy = { title: need.notice.title, detail: detail ?? need.notice.message };
+  const row = needRow(need);
+  const copy = { title: need.notice.title, detail: row.detail ?? need.notice.message };
+  const facts = description ?? row.description;
   const run = overview?.projects.flatMap(({ runs }) => runs ?? []).find(({ id }) => id === runId);
   const subject =
     item ??
@@ -65,9 +56,9 @@ export const NeedItem = ({
         (card) => cardIdentity(card).origin,
       ),
     );
-  const at = since ?? run?.closedAt ?? run?.openedAt;
-  const title = subject?.title ?? heading ?? copy.detail;
-  const context = [loop ?? run?.loop, repository].filter((part) => part != null).join(" · ");
+  const at = row.since ?? run?.closedAt ?? run?.openedAt;
+  const title = subject?.title ?? row.heading ?? copy.detail;
+  const context = [row.loop ?? run?.loop, repository].filter((part) => part != null).join(" · ");
   const lead = context || (title === copy.detail ? null : copy.detail);
   return (
     <li className="min-w-0 px-3 py-1.5 text-sm hover:bg-muted/40">
@@ -75,7 +66,7 @@ export const NeedItem = ({
         <div className="min-w-0 flex-1">
           {subject === undefined ? (
             <div className="flex min-w-0 items-center gap-1.5">
-              {icon}
+              {row.icon}
               <TextTooltip text={`${copy.title}: ${copy.detail}`}>
                 <p className="truncate font-medium">{title}</p>
               </TextTooltip>
@@ -129,10 +120,10 @@ export const NeedItem = ({
             <span>{lead}</span>
           </TextTooltip>
         )}
-        {description != null && (
+        {facts != null && (
           <>
             {" · "}
-            <span>{description}</span>
+            <span>{facts}</span>
           </>
         )}
         {at !== undefined && (

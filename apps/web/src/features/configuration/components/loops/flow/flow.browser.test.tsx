@@ -10,7 +10,7 @@ import { ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import {
   dogfoodLabelsJson,
@@ -24,6 +24,8 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { attentionQuery, overviewQuery } from "~/lib/overview";
+import { entityKey } from "~/features/configuration/lib/entities";
+import { entityQuery } from "~/features/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
 import type { EntityWrite, LoopFlowStore } from "./browser-fixture";
@@ -74,6 +76,7 @@ const loopView = (
   undeclaredLabels: [],
   labels: null,
   undeclaredLabelChanges: [],
+  can: { pause: { allowed: true }, unpause: { allowed: true } },
 });
 
 const configuration = {
@@ -1342,4 +1345,30 @@ it("shows the result of a save where Unsaved changes was, and moves nothing belo
   await expect.element(saved).toBeVisible();
   expect(saved.element().parentElement).toBe(slot);
   expect(node.element().getBoundingClientRect().top).toBe(top);
+});
+
+it("shows the skeleton while the project loads, then the flow that its answer allows", async () => {
+  await mount();
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const send = globalThis.fetch;
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation((input, init) =>
+      String(input).endsWith("/api/configuration/entities/project/usine")
+        ? answered.then(() => send(input, init))
+        : send(input, init),
+    );
+  try {
+    // The project read starts again, with no answer to show until it ends.
+    void client.resetQueries({ queryKey: entityQuery(entityKey("project", "usine")).queryKey });
+    await expect.element(page.getByRole("button", { name: /^review-pr/ })).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    answer();
+    await expect.element(page.getByRole("button", { name: /^review-pr/ })).toBeVisible();
+  } finally {
+    fetch.mockRestore();
+  }
 });

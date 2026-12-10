@@ -34,9 +34,7 @@ export const GitHubAccessAsk = ({ need, dismiss }: GitHubAccessAskProps) => {
     <>
       <NeedItem
         need={need}
-        heading={notice.title}
         dismiss={dismiss}
-        {...(need._tag === "GitHubAccessCheckFailedNeed" ? { since: need.since } : {})}
         description={check.isPending ? checkingAccess : null}
         error={check.isError ? check.error.message : null}
         actions={

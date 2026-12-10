@@ -1,4 +1,4 @@
-import { allowed, Can } from "@usine/core/can";
+import { Can } from "@usine/core/can";
 import {
   ConfigurationEntityId,
   ConfigurationEntityKey,
@@ -8,7 +8,7 @@ import {
 } from "@usine/core/configuration";
 import { OperatorActor } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
-import { type Brand, Effect, Schema } from "effect";
+import { type Brand, Schema } from "effect";
 import { ConfigurationSaveId } from "./instance.ts";
 
 export class ConfigurationEntityRequest extends Schema.Class<
@@ -83,18 +83,8 @@ export class ConfigurationEntityView extends Schema.Class<
    * replaces it. Absent for an entity that loads.
    */
   quarantine: Schema.optionalKey(ConfigFileError),
-  /**
-   * Whether this member may replace or delete the entity now. Absent from an older server's answer,
-   * where both are allowed and the server refuses what it doesn't allow.
-   */
-  can: Schema.Struct({ replaceConfigurationEntity: Can, deleteConfigurationEntity: Can }).pipe(
-    Schema.withDecodingDefaultKey(
-      Effect.succeed({ replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed }),
-    ),
-    Schema.withConstructorDefault(
-      Effect.succeed({ replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed }),
-    ),
-  ),
+  /** Whether this member may replace or delete the entity now. */
+  can: Schema.Struct({ replaceConfigurationEntity: Can, deleteConfigurationEntity: Can }),
 }) {}
 
 /** A draft of an entity, as the text of its file or as form JSON, that the server checks. */
@@ -196,12 +186,6 @@ export class ConfigurationRevisionDetailView extends Schema.Class<
       afterText: Schema.String,
     }),
   ),
-  /**
-   * Whether this member may revert the revision now: they maintain every entity it changed. Absent
-   * from an older server's answer, where it is allowed and the server refuses what it doesn't.
-   */
-  can: Schema.Struct({ revertConfigurationRevision: Can }).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed({ revertConfigurationRevision: allowed })),
-    Schema.withConstructorDefault(Effect.succeed({ revertConfigurationRevision: allowed })),
-  ),
+  /** Whether this member may revert the revision now: they may undo each change it made. */
+  can: Schema.Struct({ revertConfigurationRevision: Can }),
 }) {}

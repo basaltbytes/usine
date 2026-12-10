@@ -1,3 +1,4 @@
+import { allowed } from "@usine/core/can";
 import { ConfigurationEntityView } from "@usine/api/configuration";
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { entityQuery } from "~/features/configuration/queries";
@@ -57,6 +58,7 @@ const render = async (
           value: {},
           text: "",
           number: ConfigurationRevisionNumber.make(1),
+          can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
         }),
       );
   const router = createRouter({

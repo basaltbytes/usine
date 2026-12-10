@@ -93,7 +93,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
     })),
     ...unreadable,
   ];
-  const loading = reads.some(({ isPending }) => isPending) || (canEdit && projectRead.isPending);
+  const loading = reads.some(({ isPending }) => isPending) || projectRead.isPending;
   const editable = canEdit && !drafts.saving;
   const agent = (name: string): FlowAgent => ({
     name,

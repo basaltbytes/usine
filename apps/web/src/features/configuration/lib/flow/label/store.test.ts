@@ -1,3 +1,4 @@
+import { allowed } from "@usine/core/can";
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { GitHubLabelName } from "@usine/core/label";
 import { ProjectId } from "@usine/core/project";
@@ -50,6 +51,7 @@ const project = ConfigurationEntityView.make({
   value: dogfoodProjectJson,
   text: "",
   number: ConfigurationRevisionNumber.make(7),
+  can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
 });
 
 const projectLanes = Option.getOrThrow(readLanes(dogfoodProjectJson));
@@ -145,6 +147,7 @@ const renamedLoop = (name: (typeof dogfoodLoopNames)[number], from: string, to: 
         value: dogfoodLoopValue(name),
         text: dogfoodLoopFiles[name],
         number: ConfigurationRevisionNumber.make(7),
+        can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
       }),
       loop: dogfoodFlowLoop(name),
     },

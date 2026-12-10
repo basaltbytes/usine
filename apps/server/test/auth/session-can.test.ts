@@ -49,6 +49,19 @@ describe("the session's can", () => {
     assert.deepStrictEqual(can.tokens, { allowed: true });
   });
 
+  it("refuses an instance maintainer a new project, which the editor saves for an admin only", () => {
+    const can = instanceCan(
+      access({
+        permissions: (["read", "operate", "maintain"] as const).map((permission) =>
+          PermissionGrant.make({ permission, scope: InstanceScope.make() }),
+        ),
+      }),
+    );
+    assert.deepStrictEqual(can.createEntity.loop, { allowed: true });
+    assert(!can.createEntity.project.allowed);
+    assert.deepStrictEqual(can.createEntity.project.reason.data, { needs: "admin" });
+  });
+
   it("refuses an instance reader each instance operation, which needs admin", () => {
     const can = instanceCan(
       access({

@@ -247,7 +247,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
       }),
       error,
     })
-      .annotate(StaleOn, staleOn())
+      // `grantable` names each configured project.
+      .annotate(StaleOn, staleOn({ kind: "configuration" }))
       .annotate(OpenApi.Summary, "Read the current session")
       .annotate(
         OpenApi.Description,

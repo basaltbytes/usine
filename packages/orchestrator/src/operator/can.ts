@@ -42,7 +42,14 @@ import type { ProjectId } from "@usine/core/project";
 import { conversationPermissions } from "./http.ts";
 import type { LoadedInstance } from "@usine/config/instance";
 import { Option, Record, type Schema } from "effect";
-import { entityRequirement, loopScope, repositoryScope } from "./access.ts";
+import {
+  type EntityWrite,
+  entityWriteOf,
+  entityWriteRequirement,
+  loopScope,
+  projectEntityRequirement,
+  repositoryScope,
+} from "./access.ts";
 import { type WriteOperation, writeDeclarations } from "./operations/declarations.ts";
 
 const message = (code: string, data: Schema.JsonObject, sentence: string) =>
@@ -119,28 +126,30 @@ export const instanceEntry = (
 
 /**
  * Returns whether `who` may create a configuration entity of `kind` now: a loop or a label needs
- * maintain on its project, or on the instance without one; a project needs maintain on the
- * instance, because nobody holds a grant on a project that doesn't exist yet; every other kind
- * needs admin.
+ * maintain on its project, or on the instance without one; a project needs
+ * `projectEntityRequirement`, as the editor checks when it saves; every other kind needs admin.
  */
 export const createEntityEntry = (
   who: Pick<Viewer, "grants" | "admits">,
   kind: ConfigurationEntityKind,
   project: Option.Option<ProjectId>,
 ): Can => {
+  const operation = "operator.replaceConfigurationEntity";
+  if (kind === "project")
+    return entryFor(
+      who,
+      operation,
+      projectEntityRequirement.permission,
+      projectEntityRequirement.scope,
+      allowed,
+    );
+  if (kind !== "loop" && kind !== "label")
+    return entryFor(who, operation, "admin", InstanceScope.make(), allowed);
   const scope = Option.match(project, {
     onNone: (): AccessScope => InstanceScope.make(),
     onSome: (id) => ProjectScope.make({ project: id }),
   });
-  const permission: Permission =
-    kind === "loop" || kind === "label" || kind === "project" ? "maintain" : "admin";
-  return entryFor(
-    who,
-    "operator.replaceConfigurationEntity",
-    permission,
-    kind === "loop" || kind === "label" ? scope : InstanceScope.make(),
-    allowed,
-  );
+  return entryFor(who, operation, "maintain", scope, allowed);
 };
 
 /** Returns whether `who` may talk to the supervisor in `scope` now. */
@@ -342,29 +351,34 @@ const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView 
 };
 
 /**
- * Returns whether `viewer` may write the entity `key` with `operation` now: maintain on the
- * project of a project, loop, or label, and admin for every other kind.
+ * Returns whether `viewer` may make `write` of the entity `key` with `operation` now, by the rule
+ * that the editor checks when it saves.
  */
-const entityEntry = (viewer: Viewer, operation: string, key: ConfigurationEntityKey): Can =>
-  Option.match(entityRequirement(key, "maintain"), {
+const entityEntry = (
+  viewer: Viewer,
+  operation: string,
+  key: ConfigurationEntityKey,
+  write: EntityWrite,
+): Can =>
+  Option.match(entityWriteRequirement(key, write), {
     onNone: () => refused(accessDenied("admin", InstanceScope.make())),
     onSome: ({ permission, scope }) =>
       entryFor(viewer, `operator.${operation}`, permission, scope, allowed),
   });
 
-/** Returns the `pause` and `unpause` entries of a loop for `viewer`. */
-const loopCan = (viewer: Viewer, loop: Pick<LoopView, "name" | "paused">) => {
+/** Returns what a loop's pause state allows, before any member's permission. */
+export const loopStateCan = (loop: Pick<LoopView, "name" | "paused">) => {
   const state = (paused: boolean, code: string, sentence: string): Can =>
     paused === loop.paused ? allowed : refused(message(code, { loop: loop.name }, sentence));
-  return personalCan(
-    viewer,
-    {
-      pause: state(false, "usine.loop_paused", `Loop ${loop.name} is already paused.`),
-      unpause: state(true, "usine.loop_not_paused", `Loop ${loop.name} isn't paused.`),
-    },
-    () => loopScope(loop.name),
-  );
+  return {
+    pause: state(false, "usine.loop_paused", `Loop ${loop.name} is already paused.`),
+    unpause: state(true, "usine.loop_not_paused", `Loop ${loop.name} isn't paused.`),
+  };
 };
+
+/** Returns the `pause` and `unpause` entries of a loop for `viewer`. */
+const loopCan = (viewer: Viewer, loop: Pick<LoopView, "name" | "paused">) =>
+  personalCan(viewer, loopStateCan(loop), () => loopScope(loop.name));
 
 /**
  * Returns a need with its `can` for `viewer`: its dismissal on the instance, and the operations on
@@ -542,14 +556,26 @@ export const personalEntity = (
   ConfigurationEntityView.make({
     ...entity,
     can: {
-      replaceConfigurationEntity: entityEntry(viewer, "replaceConfigurationEntity", entity.key),
-      deleteConfigurationEntity: entityEntry(viewer, "deleteConfigurationEntity", entity.key),
+      // A project's maintainer may save a change of its lanes; the editor refuses other changes.
+      replaceConfigurationEntity: entityEntry(
+        viewer,
+        "replaceConfigurationEntity",
+        entity.key,
+        "lanes",
+      ),
+      deleteConfigurationEntity: entityEntry(
+        viewer,
+        "deleteConfigurationEntity",
+        entity.key,
+        "entity",
+      ),
     },
   });
 
 /**
- * Returns a configuration revision with whether `viewer` may revert it now: they may write every
- * entity it changed.
+ * Returns a configuration revision with whether `viewer` may revert it now: they may make the
+ * reverse of each change it made. A change that the revision doesn't show, because it is of
+ * another project, counts as more than a change of lanes.
  */
 export const personalRevision = (
   viewer: Viewer,
@@ -560,7 +586,17 @@ export const personalRevision = (
     can: {
       revertConfigurationRevision:
         revision.entities
-          .map((key) => entityEntry(viewer, "revertConfigurationRevision", key))
+          .map((key) => {
+            const change = revision.changes.find((shown) => shown.key.key === key.key);
+            const write =
+              change === undefined
+                ? "entity"
+                : entityWriteOf({
+                    before: Option.fromNullOr(change.before),
+                    after: Option.fromNullOr(change.after),
+                  });
+            return entityEntry(viewer, "revertConfigurationRevision", key, write);
+          })
           .find(({ allowed }) => !allowed) ?? revision.can.revertConfigurationRevision,
     },
   });

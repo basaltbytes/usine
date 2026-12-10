@@ -20,6 +20,13 @@ export const attentionActionProgress = {
   dismissNeed: "Dismissing…",
   undoDismissNeed: "Undoing…",
 } as const;
+/** Says that a dismissal, or its undoing, is saved but the overview read after it failed. */
+export const attentionOverviewUnread = {
+  dismissNeed: (cause: string) =>
+    `The dismissal is saved, but the overview couldn't be read: ${cause}`,
+  undoDismissNeed: (cause: string) =>
+    `The dismissal is undone, but the overview couldn't be read: ${cause}`,
+} as const;
 export const dismissedAttentionTitle = "Dismissed";
 
 export const workerAttemptLabel = ({

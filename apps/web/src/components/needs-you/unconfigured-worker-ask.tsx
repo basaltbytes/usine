@@ -34,7 +34,6 @@ export const UnconfiguredWorkerAsk = ({ need, dismiss }: UnconfiguredWorkerAskPr
     <>
       <NeedItem
         need={need}
-        heading={need.worker}
         dismiss={dismiss}
         error={discard.isError ? discard.error.message : null}
         menu={

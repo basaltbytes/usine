@@ -17,14 +17,14 @@ import { taskOverview } from "~/lib/tasks/fixture";
 import { RegistryTag } from "@usine/core/repository";
 import { ContainerLimits } from "@usine/core/worker";
 import { Schema } from "effect";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { hashKey, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ConfigurationView } from "@usine/api/configuration";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi, type MockInstance } from "vitest";
+import { commands, page, userEvent, type Locator } from "vitest/browser";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { entityDraftQuery, entityQuery } from "~/features/configuration/queries";
 import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
@@ -644,54 +644,147 @@ it("saving an invalid form sends one request, replaceConfigurationEntity, and sh
   ]);
 });
 
+/**
+ * Holds each 300 ms timer of the page, the draft check's delay, on a clock that only the test
+ * advances; other timers run. Returns `edit`, which runs an edit of `field` and waits until the
+ * page starts the delay for the field's new value, and `advance`, which moves the clock.
+ */
+const holdDraftDelay = (field: Locator) => {
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  let now = 0;
+  /** The held timers by id, in the order they are due. */
+  const held = new Map<
+    ReturnType<typeof setTimeout>,
+    { readonly at: number; readonly run: () => void }
+  >();
+  const valueOf = () => {
+    const input = field.query();
+    return input instanceof HTMLInputElement ? input.value : null;
+  };
+  /** The field's value at each start of the delay, oldest first. */
+  const started: Array<string | null> = [];
+  const setTimer = vi
+    .spyOn(globalThis, "setTimeout")
+    .mockImplementation((handler, timeout, ...rest: unknown[]) => {
+      if (timeout !== 300) return realSetTimeout(handler, timeout, ...rest);
+      // A browser timer that never fires gives the held timer its id.
+      const id = realSetTimeout(() => undefined, 2 ** 31 - 1);
+      held.set(id, { at: now + timeout, run: () => handler(...rest) });
+      started.push(valueOf());
+      return id;
+    });
+  const clearTimer = vi.spyOn(globalThis, "clearTimeout").mockImplementation((id) => {
+    for (const key of held.keys()) if (key === id) held.delete(key);
+    realClearTimeout(id);
+  });
+  onTestFinished(() => {
+    setTimer.mockRestore();
+    clearTimer.mockRestore();
+    for (const id of held.keys()) clearTimeout(id);
+  });
+  return {
+    // React can run the effect that starts the delay after the edit returns.
+    edit: async (change: () => Promise<void>) => {
+      const before = started.length;
+      await change();
+      const value = valueOf();
+      await expect.poll(() => started.slice(before)).toContain(value);
+    },
+    advance: (ms: number) => {
+      now += ms;
+      for (const [id, timer] of held)
+        if (timer.at <= now) {
+          clearTimeout(id);
+          timer.run();
+        }
+    },
+  };
+};
+
+/**
+ * Resolves with the `aria-invalid` of `field` when the draft check of the local worker `value`
+ * answers, before the page renders the answer.
+ */
+const invalidWhenAnswered = (field: Locator, value: Schema.JsonObject) =>
+  new Promise<string | null>((resolve) => {
+    const queryHash = hashKey(entityDraftQuery(entityKey("worker", "local"), { value }).queryKey);
+    const unsubscribe = client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "success" &&
+        event.query.queryHash === queryHash
+      ) {
+        unsubscribe();
+        resolve(field.element().getAttribute("aria-invalid"));
+      }
+    });
+  });
+
 it("typing an invalid value in a worker form shows the problem at its field without a save, after one draft request for a burst of edits", async () => {
   await mount();
   await commands.configurationDraftAnswers(
     JSON.stringify([{ value: localWorker(-12), problems: [slotsProblem] }]),
   );
-  await button("Edit").click();
   const slots = page.getByRole("spinbutton", { name: "Concurrent attempts" });
-  await slots.click();
-  await userEvent.keyboard("{Control>}a{/Control}-12");
+  const { edit, advance } = holdDraftDelay(slots);
+  await button("Edit").click();
+  // Each edit comes 299 ms after the one before it, inside the 300 ms that the check waits. A
+  // minus sign alone changes nothing: the field's value stays empty.
+  await edit(() => slots.fill(""));
+  for (const keys of ["-1", "2"]) {
+    advance(299);
+    await edit(() => userEvent.keyboard(keys));
+  }
+  expect(slots.element()).toHaveProperty("value", "-12");
+  advance(299);
+  expect(await commands.configurationDraftRequests()).toEqual([]);
+  advance(1);
   await expect.element(slots).toHaveAttribute("aria-invalid", "true");
   expect(await commands.configurationDraftRequests()).toEqual([{ value: localWorker(-12) }]);
   expect(await commands.configurationEditorRequests()).toHaveLength(0);
-  await slots.fill("3");
+  await edit(() => slots.fill("3"));
+  advance(300);
+  await expect
+    .poll(commands.configurationDraftRequests)
+    .toEqual([{ value: localWorker(-12) }, { value: localWorker(3) }]);
   await expect.element(slots).not.toHaveAttribute("aria-invalid", "true");
 });
 
 it("shows no problems of an older draft while a newer draft waits for its answer", async () => {
   await mount();
   await commands.configurationDraftAnswers(
-    JSON.stringify([
-      { value: localWorker(-1), problems: [slotsProblem] },
-      { value: localWorker(3), problems: [], delayMs: 1500 },
-    ]),
+    JSON.stringify([{ value: localWorker(-1), problems: [slotsProblem] }]),
   );
-  await button("Edit").click();
   const slots = page.getByRole("spinbutton", { name: "Concurrent attempts" });
-  await slots.fill("-1");
+  const { edit, advance } = holdDraftDelay(slots);
+  await button("Edit").click();
+  await edit(() => slots.fill("-1"));
+  advance(300);
   await expect.element(slots).toHaveAttribute("aria-invalid", "true");
-  await slots.fill("3");
-  // Read at once, without a retry: for the 300 ms before 3 is sent, the answer for -1 is still the
-  // query's data.
+  await edit(() => slots.fill("3"));
+  // Until the check of 3 starts, the answer for -1 is still the query's data.
+  advance(299);
   expect(slots.element().getAttribute("aria-invalid")).not.toBe("true");
-  await expect.poll(async () => (await commands.configurationDraftRequests()).length).toBe(2);
-  // The answer for 3 is held for 1.5 s.
-  expect(slots.element().getAttribute("aria-invalid")).not.toBe("true");
+  const three = invalidWhenAnswered(slots, localWorker(3));
+  advance(1);
+  expect(await three).not.toBe("true");
   // Back on -1 once its answer is stale, as the app's 500 ms staleTime makes it, the cached answer
   // shows only once the new check of -1 answers.
   await client.invalidateQueries({
     queryKey: entityDraftQuery(entityKey("worker", "local"), { value: localWorker(-1) }).queryKey,
     refetchType: "none",
   });
-  await commands.configurationDraftAnswers(
-    JSON.stringify([{ value: localWorker(-1), problems: [slotsProblem], delayMs: 1500 }]),
-  );
-  await slots.fill("-1");
-  await expect.poll(async () => (await commands.configurationDraftRequests()).length).toBe(3);
-  expect(slots.element().getAttribute("aria-invalid")).not.toBe("true");
-  await expect.element(slots, { timeout: 5000 }).toHaveAttribute("aria-invalid", "true");
+  const minusOne = invalidWhenAnswered(slots, localWorker(-1));
+  await edit(() => slots.fill("-1"));
+  advance(300);
+  expect(await minusOne).not.toBe("true");
+  await expect.element(slots).toHaveAttribute("aria-invalid", "true");
+  expect(await commands.configurationDraftRequests()).toEqual([
+    { value: localWorker(-1) },
+    { value: localWorker(3) },
+    { value: localWorker(-1) },
+  ]);
 });
 
 it("keeps invalid text when returning to the form", async () => {
@@ -1434,4 +1527,119 @@ it("opens the palette on both shortcuts and offers only the current editor's ava
   await button("Open commands").click();
   await userEvent.keyboard("{Escape}");
   await expect.element(button("Open commands")).toHaveFocus();
+});
+
+/**
+ * Answers each request for which `answer` returns a response, and sends the others to the mocked
+ * API. Call `mockRestore` on the result when the test ends.
+ */
+const interceptFetch = (
+  answer: (path: string, method: string) => Promise<Response> | undefined,
+) => {
+  const send = globalThis.fetch;
+  return vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const request = input instanceof Request ? input : undefined;
+    const url = new URL(request?.url ?? String(input), location.origin);
+    const method = init?.method ?? request?.method ?? "GET";
+    return answer(url.pathname, method) ?? send(input, init);
+  });
+};
+const staleRevision = {
+  status: 409,
+  body: JSON.stringify({
+    error: "StaleRevision",
+    message: "Configuration changed",
+    expected: 2,
+    current: 3,
+  }),
+};
+const storeFailure = (message: string) =>
+  Response.json({ error: "ConfigurationStoreError", message }, { status: 500 });
+
+it("shows an admin the loading status while the entity loads, then the error of a failed read", async () => {
+  let fail = () => {};
+  const failed = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  const fetch = interceptFetch((path, method) =>
+    method === "GET" && path === "/api/configuration/entities/settings/instance"
+      ? failed.then(() => storeFailure("The configuration store is unavailable"))
+      : undefined,
+  );
+  try {
+    await mount("/configuration/settings");
+    const loading = page.getByRole("status").filter({ hasText: editorCopy.loading });
+    await expect.element(loading).toBeVisible();
+    fail();
+    await expect.element(page.getByText("The configuration store is unavailable")).toBeVisible();
+    await expect.element(loading).not.toBeInTheDocument();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+it("reloads a conflict with an entity that another member deleted as no entity", async () => {
+  let deleted = false;
+  const fetch = interceptFetch((path, method) =>
+    deleted && method === "GET" && path === "/api/configuration/entities/worker/local"
+      ? Promise.resolve(
+          Response.json(
+            { error: "ConfigurationNotFound", message: "Entity not found" },
+            { status: 404 },
+          ),
+        )
+      : undefined,
+  );
+  try {
+    await mount(undefined, [staleRevision]);
+    await button("Edit").click();
+    await expect.element(button("Edit as text")).toBeVisible();
+    deleted = true;
+    await button("Save").click();
+    await expect.element(page.getByText(editorCopy.deletedConflict)).toBeVisible();
+    await button(editorCopy.reload).click();
+    await expect
+      .element(page.getByRole("textbox", { name: "Unsaved draft" }))
+      .toHaveValue(expect.stringContaining("max_concurrent_attempts: 2"));
+    await expect
+      .element(page.getByRole("textbox", { name: "Configuration text", exact: true }))
+      .toHaveValue("");
+    await expect.element(button("Edit as form")).toBeVisible();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+it("shows the error of the draft request that reloading a conflict in the form sends", async () => {
+  const fetch = interceptFetch((path, method) =>
+    method === "POST" && path.endsWith("/draft")
+      ? Promise.resolve(storeFailure("The draft check is unavailable"))
+      : undefined,
+  );
+  try {
+    await mount(undefined, [staleRevision]);
+    await button("Edit").click();
+    await expect.element(button("Edit as text")).toBeVisible();
+    await button("Save").click();
+    await button(editorCopy.reload).click();
+    await expect.element(page.getByText("The draft check is unavailable")).toBeVisible();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+it("shows the error of a draft check that fails while the person types", async () => {
+  const fetch = interceptFetch((path, method) =>
+    method === "POST" && path.endsWith("/draft")
+      ? Promise.resolve(storeFailure("The draft check is unavailable"))
+      : undefined,
+  );
+  try {
+    await mount();
+    await button("Edit").click();
+    await page.getByRole("spinbutton", { name: "Concurrent attempts" }).fill("3");
+    await expect.element(page.getByText("The draft check is unavailable")).toBeVisible();
+  } finally {
+    fetch.mockRestore();
+  }
 });

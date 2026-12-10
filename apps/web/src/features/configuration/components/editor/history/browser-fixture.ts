@@ -29,6 +29,7 @@ const detail = (
   revision: typeof LoggedRevision.Type,
   changes: ReadonlyArray<typeof LoggedChange.Type>,
 ) => ({
+  can: { revertConfigurationRevision: { allowed: true } },
   ...revision,
   changes: changes.map(({ projects: _projects, ...change }) => change),
 });

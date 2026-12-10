@@ -1,3 +1,4 @@
+import { allowed } from "@usine/core/can";
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { GitHubLabelName } from "@usine/core/label";
 import { ConfigurationEntityView } from "@usine/api/configuration";
@@ -42,6 +43,7 @@ const project = ConfigurationEntityView.make({
   value: dogfoodProjectJson,
   text: "",
   number: ConfigurationRevisionNumber.make(7),
+  can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
 });
 
 const projectLanes = Option.getOrThrow(readLanes(dogfoodProjectJson));

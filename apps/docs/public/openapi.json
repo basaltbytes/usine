@@ -90556,7 +90556,11 @@
         "summary": "Read the current session",
         "x-usine-permission": "session",
         "x-usine-stale-on": {
-          "on": [],
+          "on": [
+            {
+              "kind": "configuration"
+            }
+          ],
           "utcDayRollover": false
         }
       }
@@ -108997,25 +109001,7 @@
                         ]
                       },
                       "reason": {
-                        "type": "object",
-                        "properties": {
-                          "code": {
-                            "type": "string",
-                            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
-                          },
-                          "data": {
-                            "type": "object"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "code",
-                          "data",
-                          "message"
-                        ],
-                        "additionalProperties": false
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
                       }
                     },
                     "required": [
@@ -109053,25 +109039,7 @@
                         ]
                       },
                       "reason": {
-                        "type": "object",
-                        "properties": {
-                          "code": {
-                            "type": "string",
-                            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
-                          },
-                          "data": {
-                            "type": "object"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "code",
-                          "data",
-                          "message"
-                        ],
-                        "additionalProperties": false
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
                       }
                     },
                     "required": [
@@ -109112,7 +109080,8 @@
           "paused",
           "undeclaredLabels",
           "labels",
-          "undeclaredLabelChanges"
+          "undeclaredLabelChanges",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -110198,25 +110167,7 @@
                         ]
                       },
                       "reason": {
-                        "type": "object",
-                        "properties": {
-                          "code": {
-                            "type": "string",
-                            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
-                          },
-                          "data": {
-                            "type": "object"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "code",
-                          "data",
-                          "message"
-                        ],
-                        "additionalProperties": false
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
                       }
                     },
                     "required": [
@@ -110254,25 +110205,7 @@
                         ]
                       },
                       "reason": {
-                        "type": "object",
-                        "properties": {
-                          "code": {
-                            "type": "string",
-                            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
-                          },
-                          "data": {
-                            "type": "object"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "code",
-                          "data",
-                          "message"
-                        ],
-                        "additionalProperties": false
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
                       }
                     },
                     "required": [
@@ -110295,7 +110228,8 @@
           "key",
           "value",
           "text",
-          "number"
+          "number",
+          "can"
         ],
         "additionalProperties": false
       },
@@ -110419,25 +110353,7 @@
                         ]
                       },
                       "reason": {
-                        "type": "object",
-                        "properties": {
-                          "code": {
-                            "type": "string",
-                            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
-                          },
-                          "data": {
-                            "type": "object"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "code",
-                          "data",
-                          "message"
-                        ],
-                        "additionalProperties": false
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
                       }
                     },
                     "required": [
@@ -110461,7 +110377,8 @@
           "time",
           "message",
           "entities",
-          "changes"
+          "changes",
+          "can"
         ],
         "additionalProperties": false
       },
