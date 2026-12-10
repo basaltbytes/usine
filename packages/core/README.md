@@ -45,6 +45,7 @@ Domain model for [usine](https://github.com/basaltbytes/usine): event, run, step
 | `@usine/core/message` | `MessageCode` and `Message`: a text that usine writes for a person, as a code, its data, and a default English sentence |
 | `@usine/core/can` | `Can`, whether one action on an object is allowed now for the member who read it, with the `Message` that says why when it is refused; `allowed`, `refused`, and `refusal` |
 | `@usine/core/display` | The blocks that every client draws without knowing the kind: `Notice` (a code, data, a `NoticeSeverity`, a title, a sentence, and its `Action`s), `OpenAction`, and `Field` with its `FieldInput` |
+| `@usine/core/github-identity` | `GitHubIdentityKind`, and `FIX_GITHUB_ACCESS_GUIDE`, the docs guide whose sections fix each GitHub access problem |
 | `@usine/core/retry` | `retryTransient`: at most two retries, about 1 and 3 seconds apart with jitter, of the failures that a predicate accepts. Given a refinement, `onRetry` receives the failure narrowed to the refined type. GitHub polling reads and harvest reads share it. |
 
 Branded schemas are exported under their brand name, as a value and a type. `PullRequest` and `Comment` facts use `URL` values in memory and strings in JSON, so step results round-trip through the channel and durable storage.
