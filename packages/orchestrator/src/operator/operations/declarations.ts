@@ -1,10 +1,10 @@
+import { type AttentionKey } from "@usine/core/attention";
 import { type AccessScope, InstanceScope } from "@usine/core/access";
 import type { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import type { LoopName } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
-import type { AttentionKey } from "@usine/engine/attention";
 import { Effect } from "effect";
 import type { BoardMove } from "../board/view.ts";
 import type { PullRequestMerge } from "../merge/view.ts";

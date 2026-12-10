@@ -1,6 +1,5 @@
-import { AttemptId } from "@usine/core/attempt";
+import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { TranscriptSequence } from "@usine/engine/transcript";
 import { type Brand, Schema } from "effect";
 import { FailureView } from "./attempt.ts";
 

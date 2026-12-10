@@ -182,6 +182,14 @@
     "./step/output": {
       "types": "./dist/step/output.d.ts",
       "default": "./dist/step/output.js"
+    },
+    "./attention": {
+      "types": "./dist/attention.d.ts",
+      "default": "./dist/attention.js"
+    },
+    "./run/submission": {
+      "types": "./dist/run/submission.d.ts",
+      "default": "./dist/run/submission.js"
     }
   },
   "publishConfig": {

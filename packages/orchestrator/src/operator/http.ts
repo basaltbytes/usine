@@ -1,3 +1,5 @@
+import { RunAgainResult } from "@usine/core/run/again";
+import { AttentionKey } from "@usine/core/attention";
 import { projectBlobRead, pullRequestFilesRead } from "./files-http.ts";
 import { HarnessPresentation } from "@usine/agents/harness";
 import {
@@ -100,9 +102,8 @@ import {
   PullRequestMergedView,
   PullRequestMergePayload,
 } from "./merge/view.ts";
-import { AttentionKey } from "@usine/engine/attention";
 import { FileStage, InstancePath } from "@usine/config/file";
-import { AttemptId } from "@usine/core/attempt";
+import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
 import { ItemNumber } from "@usine/core/item";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -110,8 +111,6 @@ import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { WalkthroughReviewState } from "../walkthrough-review/model.ts";
 import { WorkerName } from "@usine/core/worker";
-import { RunAgainResult } from "@usine/engine/engine";
-import { TranscriptSequence } from "@usine/engine/transcript";
 import { ExecutorOperation, WorkerCapability } from "@usine/executor";
 import { type Brand, Effect, Match, Record, Schema, SchemaTransformation } from "effect";
 import {

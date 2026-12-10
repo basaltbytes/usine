@@ -1,5 +1,4 @@
-import { UpgradeWait } from "@usine/engine/engine";
-import { CiFixRun } from "@usine/engine/run-reader";
+import { UpgradeWait } from "@usine/core/upgrade";
 import { ConfigFileError } from "@usine/config/file";
 import { BillingPool } from "@usine/core/agent/pool";
 import { PoolLogin } from "@usine/core/agent/session";
@@ -10,7 +9,7 @@ import { LoopLabelMoment, LoopName, OutcomeName } from "@usine/core/loop";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import { EventId } from "@usine/core/event";
 import { RepositoryName } from "@usine/core/repository";
-import { RunId } from "@usine/core/run";
+import { RunId, CiFixRun } from "@usine/core/run";
 import { WorkerName, WriterLogin } from "@usine/core/worker";
 import { AccessProblem } from "@usine/github/diagnosis";
 import { type Brand, Effect, Schema } from "effect";

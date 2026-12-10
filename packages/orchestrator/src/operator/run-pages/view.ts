@@ -1,10 +1,9 @@
 import { SettledItemState } from "@usine/config/board";
 import { AgentSessionId, TokenCount } from "@usine/core/agent/session";
-import { AttemptId, AttemptNumber } from "@usine/core/attempt";
+import { AttemptId, AttemptNumber, TranscriptSequence } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { TranscriptSequence } from "@usine/engine/transcript";
 import { type Brand, Schema } from "effect";
 import { MachineView } from "../machines/view.ts";
 import { RunDurationView, RunSummaryView, UnconfirmedStopView } from "../run.ts";

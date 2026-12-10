@@ -1,8 +1,7 @@
 import { AgentSessionId } from "@usine/core/agent/session";
-import { AttemptId, AttemptNumber } from "@usine/core/attempt";
+import { AttemptId, AttemptNumber, TranscriptSequence } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { RunId } from "@usine/core/run";
-import { TranscriptSequence } from "@usine/engine/transcript";
 import { fillText, jsonBytes, PAGE_BYTES, textStart } from "../page.ts";
 import {
   TextExcerptView,

@@ -1,13 +1,10 @@
+import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
 import type { ChangeAudience } from "@usine/core/changes";
 import { declaredPool, type PoolDescriptor } from "@usine/core/agent/pool";
 import type { PoolRateLimitsUpdated } from "@usine/core/agent/session";
-import {
-  AttentionKey,
-  AttentionRevision,
-  type AttentionAcknowledgements,
-} from "@usine/engine/attention";
+import { type AttentionAcknowledgements } from "@usine/engine/attention";
 import type { RunReader } from "@usine/engine/run-reader";
 import { problemRepositories } from "@usine/github/diagnosis";
 import { DateTime, Effect, Match, Option, Schema, Struct } from "effect";

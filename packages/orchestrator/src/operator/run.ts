@@ -1,5 +1,5 @@
+import { UpgradeWait } from "@usine/core/upgrade";
 import { CiHandoff } from "@usine/core/ci";
-import { UpgradeWait } from "@usine/engine/engine";
 import { SettledItemState } from "@usine/config/board";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec } from "@usine/core/agent/brain";
