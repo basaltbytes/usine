@@ -1,4 +1,4 @@
-import type { RunView } from "@usine/orchestrator/operator";
+import type { RunView } from "@usine/api/run";
 import { openedTitle } from "~/lib/runs/strings";
 import { timestampLabel } from "~/lib/strings";
 

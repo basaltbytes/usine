@@ -1,6 +1,6 @@
 import { ProviderConnections } from "~/components/providers/connections";
 import { CheckCircleIcon } from "@phosphor-icons/react";
-import type { AccessProblem } from "@usine/github/diagnosis";
+import type { AccessProblem } from "@usine/api/github";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";

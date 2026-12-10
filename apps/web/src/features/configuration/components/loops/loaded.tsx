@@ -1,10 +1,6 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { Schema } from "effect";
-import type {
-  ConfigurationView,
-  LoopFileView,
-  LoopSelectorView,
-} from "@usine/orchestrator/operator";
+import type { ConfigurationView, LoopFileView, LoopSelectorView } from "@usine/api/configuration";
 import { ErrorAlert } from "~/components/error-alert";
 import { LoopFacts } from "~/features/configuration/components/loops/facts";
 import { type PauseLoop } from "~/features/configuration/components/loops/list";

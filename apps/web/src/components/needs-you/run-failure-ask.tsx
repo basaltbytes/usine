@@ -1,4 +1,4 @@
-import type { RunFailureNeed } from "@usine/orchestrator/operator";
+import type { RunFailureNeed } from "@usine/api/needs";
 import type { ReactNode } from "react";
 import { NeedItem } from "~/components/needs-you/need-item";
 import { Button } from "~/components/ui/button";

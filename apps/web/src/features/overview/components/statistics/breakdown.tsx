@@ -4,7 +4,7 @@ import type {
   OutcomeCountsView,
   RunStatisticsView,
   UsageSummaryView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/statistics";
 import { type ReactNode, useState } from "react";
 import { BrainLine } from "~/components/brain-line";
 import { FillCell } from "~/components/fill-cell";

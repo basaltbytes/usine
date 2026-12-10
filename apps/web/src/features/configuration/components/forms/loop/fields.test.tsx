@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { Environment, TypeReference, Variable } from "@usine/core/expression";
 import { StreamName } from "@usine/core/plugin";
-import { StreamView } from "@usine/orchestrator/operator";
+import { StreamView } from "@usine/api/configuration";
 import type { Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";

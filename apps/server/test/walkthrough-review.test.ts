@@ -9,7 +9,7 @@ import { StepOutputContext, StepOutputStore } from "@usine/engine/step-outputs";
 import { Operator, OperatorObservation } from "@usine/orchestrator/operator";
 import { Context, Effect, Layer, Option, Ref, type Schema } from "effect";
 import { HttpRouter } from "effect/http";
-import { RequestCredentialKind } from "../src/auth/http.ts";
+import { RequestCredentialKind } from "../src/auth/request.ts";
 import { apiRoutes } from "../src/http.ts";
 import { fixedInstanceLayer } from "../../../packages/orchestrator/test/support/current-instance.ts";
 import { apiCatalogs } from "./streams.ts";

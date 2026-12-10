@@ -1,5 +1,5 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
-import type { WebPages } from "@usine/config/factory";
+import type { WebPages } from "@usine/core/configuration";
 import type { OperatorView } from "~/components/app-sidebar";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { overviewQuery } from "~/lib/overview";

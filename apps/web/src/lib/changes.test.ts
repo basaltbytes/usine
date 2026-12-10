@@ -1,17 +1,17 @@
-import { ConfigurationEntityId, ConfigurationEntityKey } from "@usine/config/configuration";
+import { ConfigurationEntityId, ConfigurationEntityKey } from "@usine/core/configuration";
 import { changes } from "~/lib/query-changes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { GitHubItemKey, ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
-import { TaskItemView, TaskView } from "@usine/orchestrator/operator";
-import { ChangeNotice } from "@usine/orchestrator/operator/http";
+import { TaskItemView, TaskView } from "@usine/api/task";
+import { ChangeNotice } from "@usine/api/changes";
 import { Schema } from "effect";
 import { assert, expect, it, vi } from "vitest";
 import { fullTask, quietTask, taskRepository } from "~/lib/tasks/fixture";
 import { projectTasksQuery, taskHistoryQuery, taskQuery } from "~/lib/tasks/queries";
 import { ProjectId } from "@usine/core/project";
 import { RunId } from "@usine/core/run";
-import { BoardLaneId } from "@usine/orchestrator/operator";
+import { BoardLaneId } from "@usine/api/board";
 import {
   entityQuery,
   revisionsQuery,

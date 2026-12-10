@@ -1,3 +1,4 @@
+import { Environment } from "./expression.ts";
 import { type Brand, Schema } from "effect";
 import { LoopName } from "./loop.ts";
 import { RepositoryName } from "./repository.ts";
@@ -86,3 +87,45 @@ export class SourceFailure extends Schema.Class<
   /** What explains this failure, if another entry does. */
   cause: Schema.OptionFromNullOr(SourceFailureCause),
 }) {}
+
+/** One setting of a stream that the loop editor shows, with the value a new loop starts with. */
+export const SettingField = Schema.Struct({
+  /** The key of the setting in the trigger, such as `cron`. */
+  key: Schema.NonEmptyString,
+  label: Schema.NonEmptyString,
+  default: Schema.Json,
+});
+
+export type SettingField = typeof SettingField.Type;
+
+/**
+ * When a loop on the stream needs an `if` condition: `required` always, `unless-labels` unless
+ * it sets `label`.
+ */
+export const StreamCondition = Schema.Literals(["required", "unless-labels"]);
+
+export type StreamCondition = typeof StreamCondition.Type;
+
+/** What an event of the stream is about: an `item` of the tool, or `none`, as a schedule tick. */
+export const StreamSubject = Schema.Literals(["item", "none"]);
+
+export type StreamSubject = typeof StreamSubject.Type;
+
+/** A key that a loop on the stream may set beside its trigger. */
+export const LoopKey = Schema.Literals(["labels", "ci", "check"]);
+
+export type LoopKey = typeof LoopKey.Type;
+
+/** Descriptor fields shared by the plugin manifest and the configuration API. */
+export const streamViewFields = {
+  name: StreamName,
+  label: Schema.String,
+  settingFields: Schema.Array(SettingField),
+  environment: Environment,
+  condition: StreamCondition,
+  subject: StreamSubject,
+  labels: Schema.Boolean,
+  pullRequest: Schema.Boolean,
+  backfill: Schema.Boolean,
+  loopKeys: Schema.Array(LoopKey),
+} as const;

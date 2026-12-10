@@ -8,7 +8,8 @@ import { StepName } from "@usine/core/step";
 import { type Brand, type DateTime, Schema } from "effect";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import { Submission } from "./submission.ts";
-import { Claimed, CycleBlocked } from "@usine/core/run/submission";
+
+export { RunAgainResult } from "@usine/core/run/again";
 
 /**
  * An operator request to run a succeeded or canceled Run again with the Loop's current settings
@@ -35,14 +36,6 @@ export class RunAgainRequest extends Schema.Class<
   /** The operator who requested the new run, or `None` when no login was recorded. */
   requestedBy: Schema.Option(OperatorActor),
 }) {}
-
-/**
- * The result of a run again: `Claimed` with the new Run, or `CycleBlocked` with the Ask opened
- * because the Item's cycle budget is used up.
- */
-export const RunAgainResult = Schema.Union([Claimed, CycleBlocked]);
-
-export type RunAgainResult = typeof RunAgainResult.Type;
 
 /** The position of a run again among the Events opened for one trigger Event. */
 export interface RunAgainIdentity {

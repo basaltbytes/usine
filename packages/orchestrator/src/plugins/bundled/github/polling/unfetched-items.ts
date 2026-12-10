@@ -4,7 +4,8 @@ import type { GitHubServerError } from "@usine/github/github-app";
 import type { ChangedItem } from "@usine/github/polling";
 import { type Brand, Effect, Schema } from "effect";
 import { changedItem, FailingItem } from "./evaluation-failures.ts";
-import { RepositoryPollFailure, repositoryFailureLogFields } from "./cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
+import { repositoryFailureLogFields } from "./cycle.ts";
 import { failureStatus } from "../../../../github-access/github-access.ts";
 
 /**

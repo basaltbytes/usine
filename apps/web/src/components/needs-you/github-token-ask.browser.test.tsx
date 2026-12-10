@@ -1,5 +1,5 @@
 import { administratorPermissions } from "@usine/core/access";
-import { GitHubTokenNeed } from "@usine/orchestrator/operator";
+import { GitHubTokenNeed } from "@usine/api/needs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";

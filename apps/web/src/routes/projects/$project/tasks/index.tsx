@@ -9,7 +9,7 @@ import { missingProjectDescription, ProjectNotFound } from "~/components/project
 import { deskQuery } from "~/lib/desk/queries";
 import { overviewQuery, projectId, projectForRepository } from "~/lib/overview";
 import { TaskList } from "~/features/tasks/list.page";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+import { OperatorHttpError } from "@usine/api/operator";
 
 const TasksRoute = () => {
   const { project: slug } = Route.useParams();

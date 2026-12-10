@@ -1,5 +1,5 @@
 import { CaretRightIcon } from "@phosphor-icons/react";
-import type { RunDetailView } from "@usine/orchestrator/operator";
+import type { RunDetailView } from "@usine/api/run";
 import { Option } from "effect";
 import type { ReactNode } from "react";
 import {

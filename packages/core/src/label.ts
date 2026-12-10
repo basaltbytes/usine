@@ -52,6 +52,11 @@ export class DeclaredLabel extends Schema.Class<
   description: Schema.OptionFromOptionalKey(GitHubLabelDescription),
 }) {}
 
+/** The labels of one project, with names that differ in more than case. */
+export const DeclaredLabels = Schema.Array(DeclaredLabel).check(
+  uniqueLabelNames<DeclaredLabel>(({ name }) => name),
+);
+
 /** A repository label name as returned by GitHub, with case preserved. */
 export const RepositoryLabelName = Schema.NonEmptyString.pipe(
   Schema.brand("GitHubRepositoryLabelName"),

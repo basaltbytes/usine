@@ -5,7 +5,7 @@ import {
   type UpgradeMode,
   UpgradeRecord,
 } from "@usine/core/upgrade";
-import { UpgradeRequest } from "@usine/orchestrator/operator/http";
+import { UpgradeRequest } from "@usine/api/upgrade";
 import { Deferred, Effect, Logger, Option, Queue, Ref, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, it } from "@effect/vitest";

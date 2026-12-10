@@ -1,5 +1,5 @@
 import type { ProjectId } from "@usine/core/project";
-import type { BoardLaneId, BoardLaneView } from "@usine/orchestrator/operator";
+import type { BoardLaneId, BoardLaneView } from "@usine/api/board";
 import { useState } from "react";
 import { foldableLane, foldsByDefault } from "~/features/projects/lib/board";
 import { laneFoldMemory } from "~/features/projects/lib/folds";

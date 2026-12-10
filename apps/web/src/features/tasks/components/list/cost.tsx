@@ -1,4 +1,4 @@
-import type { TaskUsageView } from "@usine/orchestrator/operator";
+import type { TaskUsageView } from "@usine/api/run";
 import { LowerBoundMark } from "~/features/tasks/components/list/lower-bound-mark";
 import { PoolHover } from "~/features/tasks/components/list/pool-hover";
 import { usdLabel } from "~/lib/strings";

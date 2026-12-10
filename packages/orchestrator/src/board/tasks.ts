@@ -6,14 +6,11 @@ import { canonicalRepositoryName, type RepositoryName } from "@usine/core/reposi
 import type { ItemRunHistory } from "@usine/engine/run-reader";
 import type { RunId } from "@usine/core/run";
 import { Array as EffectArray, Option, Order, Schema } from "effect";
-import {
-  boardRunSummary,
-  BoardItemLink,
-  BoardPullRequestView,
-  BoardTaskView,
-} from "../operator/board.ts";
-import type { RunSummaryView } from "../operator/run.ts";
-import { type RunUsageView, taskUsage, taskHistoryUsage } from "../operator/usage/view.ts";
+import { BoardItemLink, BoardPullRequestView, BoardTaskView } from "@usine/api/board";
+import { boardRunSummary } from "../operator/board/projection.ts";
+import type { RunSummaryView } from "@usine/api/run";
+import type { RunUsageView } from "@usine/api/run";
+import { taskUsage, taskHistoryUsage } from "../operator/usage/projection.ts";
 import { type ProjectedItem, runNeedsAttention } from "./items.ts";
 
 const decodeUrl = Schema.decodeUnknownOption(Schema.URLFromString);

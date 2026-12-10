@@ -1,34 +1,9 @@
-import { InstanceScope } from "@usine/core/access";
-import {
-  GitHubUserId,
-  PermissionGrant,
-  TokenId,
-  administratorPermissions,
-} from "@usine/core/access";
-import { OperatorActor, OperatorLogin } from "@usine/core/operator";
+import { AuthError, OperationId, tokenFields } from "@usine/api/auth";
+import { GitHubUserId } from "@usine/core/access";
 import { type Brand, Data, Effect, Option, Schema } from "effect";
 
+export { AuthError, GitHubUser, Member, OperationId, TokenName } from "@usine/api/auth";
 export { GitHubUserId, TokenId } from "@usine/core/access";
-/** A GitHub account: its login and its numeric user ID. */
-export class GitHubUser extends Schema.Class<
-  GitHubUser,
-  Brand.Brand<"@usine/server/auth/model/GitHubUser">
->("GitHubUser")({
-  login: OperatorLogin,
-  id: GitHubUserId,
-}) {}
-export class Member extends Schema.Class<Member, Brand.Brand<"@usine/server/auth/model/Member">>(
-  "Member",
-)({
-  ...GitHubUser.fields,
-  addedAt: Schema.Finite,
-  addedBy: OperatorActor,
-  /**
-   * `true` when a personal identity enrolled the member, which a switch back to the GitHub App
-   * removes.
-   */
-  personalIdentity: Schema.optionalKey(Schema.Literal(true)),
-}) {}
 /** Identifies the credential of a request: its token ID, or a hash of an instance credential's secret. */
 export const CredentialId = Schema.NonEmptyString.pipe(Schema.brand("CredentialId"));
 export type CredentialId = typeof CredentialId.Type;
@@ -36,17 +11,6 @@ export const TokenHash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)
   Schema.brand("TokenHash"),
 );
 export type TokenHash = typeof TokenHash.Type;
-export const TokenName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)).pipe(
-  Schema.brand("TokenName"),
-);
-export type TokenName = typeof TokenName.Type;
-/** An OpenAPI operation ID, such as `operator.approve`. */
-export const OperationId = Schema.String.check(
-  Schema.isPattern(/^[a-z]+\.[A-Za-z]+$/u, {
-    message: "Expected an operation ID, such as operator.approve",
-  }),
-).pipe(Schema.brand("OperationId"));
-export type OperationId = typeof OperationId.Type;
 /** How a scope edit changes a device token's operation ceiling. */
 export type OperationCeilingChange = Data.TaggedEnum<{
   Keep: {};
@@ -69,20 +33,15 @@ export class InstanceToken extends Schema.Class<
   InstanceToken,
   Brand.Brand<"@usine/server/auth/model/InstanceToken">
 >("InstanceToken")({
-  id: TokenId,
+  id: tokenFields.id,
   memberId: GitHubUserId,
-  name: TokenName,
+  name: tokenFields.name,
   hash: TokenHash,
-  createdAt: Schema.Finite,
-  lastUsedAt: Schema.Finite,
+  createdAt: tokenFields.createdAt,
+  lastUsedAt: tokenFields.lastUsedAt,
   expiresAt: Schema.Finite,
-  scopes: Schema.Array(PermissionGrant).pipe(
-    Schema.withDecodingDefaultKey(
-      Effect.succeed([{ permission: "admin", scope: InstanceScope.make() }]),
-    ),
-    Schema.withConstructorDefault(Effect.succeed(administratorPermissions)),
-  ),
-  kind: Schema.Literals(["session", "device"]),
+  scopes: tokenFields.scopes,
+  kind: tokenFields.kind,
   /** The operations a device token may call; `None` allows every operation its scopes permit. */
   operations: OperationId.pipe(
     Schema.Array,
@@ -94,12 +53,5 @@ export class InstanceToken extends Schema.Class<
     return now - this.lastUsedAt < 60_000 ? this : InstanceToken.make({ ...this, lastUsedAt: now });
   }
 }
-export class AuthError extends Schema.TaggedError<
-  AuthError,
-  Brand.Brand<"@usine/server/auth/model/AuthError">
->()("AuthError", {
-  status: Schema.Literals([400, 401, 403, 409, 429, 500, 502, 503]),
-  message: Schema.String,
-}) {}
 export const authFailure = (message: string, status: AuthError["status"] = 401) =>
   AuthError.make({ status, message });

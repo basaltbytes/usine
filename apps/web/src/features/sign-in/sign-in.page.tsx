@@ -1,10 +1,8 @@
-import { Schema } from "effect";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";
-import { authRequest } from "~/lib/auth";
-import { rejectionMessage } from "~/lib/api";
+import { authApi, rejectionMessage } from "~/lib/api";
 import { signInQuery } from "./queries";
 import { githubSignIn, localSignIn, openingSession, title } from "./strings";
 
@@ -21,14 +19,7 @@ export const SignInPage = ({ error }: SignInPageProps) => {
       window.history.replaceState(null, "", window.location.pathname);
       setFailure(undefined);
       setPending(true);
-      void authRequest(
-        "/api/auth/link/consume",
-        Schema.Struct({ ok: Schema.Boolean, bootstrap: Schema.Boolean }),
-        {
-          method: "POST",
-          body: { token },
-        },
-      ).then(
+      void authApi((client) => client.consumeLink({ payload: { token } })).then(
         (result) => window.location.replace(result.bootstrap ? "/setup" : "/"),
         (cause: unknown) => {
           setFailure(rejectionMessage(cause));

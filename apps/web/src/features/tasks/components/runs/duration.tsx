@@ -1,4 +1,4 @@
-import type { RunSummaryView } from "@usine/orchestrator/operator";
+import type { RunSummaryView } from "@usine/api/run";
 import { Option } from "effect";
 import { useNow } from "~/hooks/use-now";
 import { durationLabel } from "~/lib/strings";

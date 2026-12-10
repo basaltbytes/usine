@@ -1,4 +1,4 @@
-import type { PreflightCheckView } from "@usine/orchestrator/operator";
+import type { PreflightCheckView } from "@usine/api/configuration";
 import type { ReactNode } from "react";
 import { FillCell } from "~/components/fill-cell";
 import { TableCell, TableRow } from "~/components/ui/table";

@@ -92,7 +92,8 @@ export const configurationEditorResponses = async (
   const { EFFORTS } = await import("@usine/core/agent/brain");
   const { catalog, harnessPresentations } = await import("@usine/agents/harness");
   const { supervisorHarnesses } = await import("@usine/config/instance");
-  const { StreamView, streamView } = await import("@usine/orchestrator/operator");
+  const { StreamView } = await import("@usine/api/configuration");
+  const { streamView } = await import("@usine/orchestrator/operator");
   const { bundledStreams } = await import("@usine/orchestrator/plugins/bundled");
   await page.route("**/api/overview", (route) =>
     route.fulfill({

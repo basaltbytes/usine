@@ -6,7 +6,7 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
-import type { BoardLaneId, BoardTaskView } from "@usine/orchestrator/operator";
+import type { BoardLaneId, BoardTaskView } from "@usine/api/board";
 import { api } from "~/lib/api";
 
 export const projectQuery = (project: ProjectId) =>

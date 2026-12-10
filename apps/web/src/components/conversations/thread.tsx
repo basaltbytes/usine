@@ -7,7 +7,7 @@ import {
   MessageBody,
   type TurnId,
 } from "@usine/core/conversation";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+import { OperatorHttpError } from "@usine/api/operator";
 import { DateTime, Schema } from "effect";
 import { type RefObject, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";

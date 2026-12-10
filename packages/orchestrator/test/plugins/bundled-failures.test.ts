@@ -3,20 +3,15 @@ import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { DateTime, Effect, Option } from "effect";
-import { LabelPreflightFinding } from "../../src/label-reconciler.ts";
+import { LabelPreflightFinding } from "@usine/api/needs";
 import { pollCycleReports } from "../../src/plugins/bundled/github/failures.ts";
 import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
-import {
-  PollCycle,
-  RepositoryPollFailure,
-} from "../../src/plugins/bundled/github/polling-triggers.ts";
+import { PollCycle } from "../../src/plugins/bundled/github/polling-triggers.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import { scheduleCycleReports } from "../../src/plugins/bundled/schedule/failures.ts";
 import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
-import {
-  ScheduleCronFailure,
-  ScheduleCycle,
-  ScheduleTickFailure,
-} from "../../src/plugins/bundled/schedule/triggers.ts";
+import { ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
+import { ScheduleCycle } from "../../src/plugins/bundled/schedule/triggers.ts";
 import { pluginFailures } from "../../src/plugins/host.ts";
 import { SourceFailures } from "../../src/plugins/source-failures.ts";
 

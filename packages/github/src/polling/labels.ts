@@ -1,6 +1,8 @@
-import { RepositoryLabel } from "@usine/core/label";
 import { type Brand, Schema } from "effect";
+import { RepositoryLabel } from "@usine/core/label";
 import { EntityTag } from "./detection.ts";
+
+export { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/core/label";
 
 const uniqueLabelNames = Schema.makeFilter<ReadonlyArray<RepositoryLabel>>(
   (labels) => new Set(labels.map(({ name }) => name)).size === labels.length,

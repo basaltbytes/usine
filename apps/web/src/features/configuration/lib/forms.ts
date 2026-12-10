@@ -1,4 +1,4 @@
-import type { ConfigurationEntityKey } from "@usine/config/configuration";
+import type { ConfigurationEntityKey } from "@usine/core/configuration";
 import {
   ConfigurationFormKind,
   parseConfigurationForm,

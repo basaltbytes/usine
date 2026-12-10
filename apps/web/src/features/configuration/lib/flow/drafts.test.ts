@@ -1,7 +1,7 @@
-import { ConfigurationRevisionNumber } from "@usine/config/configuration";
+import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName } from "@usine/core/loop";
-import { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
+import { ConfigurationEntityView } from "@usine/api/configuration";
 import type { Schema } from "effect";
 import { expect, it } from "vitest";
 import { entityKey } from "~/features/configuration/lib/entities";

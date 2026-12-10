@@ -6,7 +6,7 @@ import { itemName } from "~/components/item/mark";
 import { usePageCommands } from "~/components/command-palette/context";
 import { Link } from "@tanstack/react-router";
 import { DismissNeed } from "./dismiss";
-import type { ApprovalNeed, NeedView } from "@usine/orchestrator/operator";
+import type { ApprovalNeed, NeedView } from "@usine/api/needs";
 import { type ReactNode, useState } from "react";
 import {
   AlertDialog,

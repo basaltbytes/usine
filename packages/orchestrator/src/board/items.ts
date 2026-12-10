@@ -4,8 +4,8 @@ import { ItemKey, ItemNumber } from "@usine/core/item";
 import { type ItemProjection, ItemProjectionReader } from "@usine/engine/item-projection";
 import { IssuePayload, PullRequestPayload } from "@usine/github/polling";
 import { Effect, Option, Result, Schema } from "effect";
-import { BoardProjectionError } from "../operator/board.ts";
-import type { RunSummaryView } from "../operator/run.ts";
+import { BoardProjectionError } from "@usine/api/board";
+import type { RunSummaryView } from "@usine/api/run";
 import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
 
 export interface ProjectedItem {

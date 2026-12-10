@@ -1,6 +1,7 @@
 import { GithubLogoIcon } from "@phosphor-icons/react";
 import type { LoopLabelMoment } from "@usine/core/loop";
-import type { LabelView, LoopLabelsChangedView, ReviewedView } from "@usine/orchestrator/operator";
+import type { LabelView } from "@usine/api/board";
+import type { LoopLabelsChangedView, ReviewedView } from "@usine/api/run";
 import { Match } from "effect";
 import { Fragment, type ReactNode } from "react";
 import { ItemMark } from "~/components/item/mark";

@@ -1,4 +1,4 @@
-import type { NeedView } from "@usine/orchestrator/operator";
+import type { NeedView } from "@usine/api/needs";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { DismissNeed } from "~/components/needs-you/dismiss";
 import { NeedItem } from "~/components/needs-you/need-item";

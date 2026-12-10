@@ -1,6 +1,6 @@
 import { selectProvider } from "@usine/core/agent/provider";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ProviderLoginView, ProviderStatus, type ProviderTarget } from "@usine/gateway/credentials";
+import { ProviderLoginView, ProviderStatus, type ProviderTarget } from "@usine/api/providers";
 import { Console, Effect, Option, Redacted, Schema } from "effect";
 import { Prompt } from "effect/cli";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -8,7 +8,7 @@ import { instanceFiles, readRecord } from "../instance/record.ts";
 import { readAdminToken } from "../auth/local.ts";
 import { authFailure } from "../auth/model.ts";
 import type { ProviderCommand } from "../cli.ts";
-import { listedSelectors } from "./api.ts";
+import { listedSelectors } from "./selectors.ts";
 
 /** Describes each provider by the names it takes and the credentials it accepts. */
 const choices = (providers: ProviderTarget["providers"]) =>

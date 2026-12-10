@@ -1,7 +1,7 @@
 import { administratorPermissions } from "@usine/core/access";
 import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
-import { SourceFailureNeed } from "@usine/orchestrator/operator";
+import { SourceFailureNeed } from "@usine/api/needs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Option } from "effect";
 import { flushSync } from "react-dom";

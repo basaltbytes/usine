@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { LoopName } from "@usine/core/loop";
 import type { ItemKey } from "@usine/core/item";
 import { useProjectLinks } from "~/hooks/use-project-links";
-import { LoopPreviewRequest } from "@usine/orchestrator/operator/http";
+import { LoopPreviewRequest } from "@usine/api/configuration";
 import { Option, type Schema } from "effect";
 import { ErrorAlert } from "~/components/error-alert";
 import { FillCell } from "~/components/fill-cell";

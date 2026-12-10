@@ -14,7 +14,8 @@ import { localSqliteLayer } from "@usine/engine/local-sqlite";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { get } from "node:http";
 import { createServer } from "node:net";
-import { ConfigurationEntityView, UpgradeView } from "@usine/orchestrator/operator/http";
+import { ConfigurationEntityView } from "@usine/api/configuration";
+import { UpgradeView } from "@usine/api/upgrade";
 import { UsineConfig } from "@usine/config/factory";
 import {
   ConfigurationStore,

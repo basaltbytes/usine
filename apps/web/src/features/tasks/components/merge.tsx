@@ -1,7 +1,7 @@
 import { GitMergeIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { CommitSha } from "@usine/core/repository";
-import type { TaskItemView, TaskView } from "@usine/orchestrator/operator";
+import type { TaskItemView, TaskView } from "@usine/api/task";
 import { useId, useState } from "react";
 import { CommandButton } from "~/components/command-palette/button";
 import { TextTooltip } from "~/components/text-tooltip";

@@ -4,7 +4,7 @@ import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
 import type { AttemptSummary, RunSummary } from "@usine/engine/run-reader";
 import { Array as EffectArray, Option } from "effect";
-import { AgentModelsView, ModelOutcomeView, TaskCostView } from "./view.ts";
+import { AgentModelsView, ModelOutcomeView, TaskCostView } from "@usine/api/statistics";
 import { epoch, median } from "./window.ts";
 
 /** The usage of a task, all loops summed. */

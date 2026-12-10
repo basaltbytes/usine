@@ -4,8 +4,7 @@ import { KeyIcon, SignOutIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { ErrorAlert } from "~/components/error-alert";
-import { Acknowledged, authRequest } from "~/lib/auth";
-import { rejectionMessage } from "~/lib/api";
+import { authApi, rejectionMessage } from "~/lib/api";
 import { tokensPageLabel, signOutLabel } from "~/lib/strings";
 
 type SessionMenuProps = {
@@ -21,7 +20,7 @@ export const SessionMenu = ({ withTokens = true }: SessionMenuProps) => {
   const signOut = async () => {
     setPending(true);
     try {
-      await authRequest("/api/auth/sign-out", Acknowledged, { method: "POST" });
+      await authApi((client) => client.signOut());
       window.location.replace("/sign-in");
     } catch (cause) {
       setError(rejectionMessage(cause));

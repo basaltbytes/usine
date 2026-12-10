@@ -1,5 +1,5 @@
 import type { RunId } from "@usine/core/run";
-import type { TranscriptSequence } from "@usine/engine/transcript";
+import type { TranscriptSequence } from "@usine/core/attempt";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { useTranscriptDisclosure } from "~/components/runs/transcript/grouping/disclosure";
 import { visibleTranscriptRow } from "~/components/runs/transcript/scroll-position";

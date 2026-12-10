@@ -1,6 +1,6 @@
 import { entityKey } from "~/features/configuration/lib/entities";
 import { Link } from "@tanstack/react-router";
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { ConfigurationView } from "@usine/api/configuration";
 import { FileError } from "~/features/configuration/components/file-error";
 import { LoadedLoop } from "~/features/configuration/components/loops/loaded";
 import { type PauseLoop } from "~/features/configuration/components/loops/list";

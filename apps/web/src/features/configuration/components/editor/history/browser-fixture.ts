@@ -9,7 +9,7 @@ export const configurationHistoryResponses = async (
   { page }: { readonly page: Page },
   json: string,
 ) => {
-  const { ConfigurationRevisionView } = await import("@usine/orchestrator/operator/http");
+  const { ConfigurationRevisionView } = await import("@usine/api/configuration");
   const { projectChanges } = await import("@usine/config/configuration");
   const { ProjectId } = await import("@usine/core/project");
   const codec = Schema.toCodecJson(ConfigurationRevisionView);

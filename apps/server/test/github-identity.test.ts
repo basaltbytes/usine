@@ -15,7 +15,8 @@ import {
   RequestPermissions,
 } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
-import { GitHubAccessView, Operator } from "@usine/orchestrator/operator";
+import { Operator } from "@usine/orchestrator/operator";
+import { GitHubAccessView } from "@usine/api/github";
 import {
   AppCredentials,
   AppId,

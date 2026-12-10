@@ -27,19 +27,17 @@ import type {
 } from "@usine/orchestrator/conversation/store";
 import type { ConversationRecord } from "@usine/orchestrator/conversation/store";
 import {
-  ACTIONS_PAGE,
-  EVENTS_PAGE,
   grantView,
-  OperatorApi,
-  OperatorHttpError,
   readMarkerView,
   requestView,
   summaryView,
   turnView,
 } from "@usine/orchestrator/operator/http";
+import { ACTIONS_PAGE, EVENTS_PAGE } from "@usine/api/conversation";
+import { OperatorApi, OperatorHttpError } from "@usine/api/operator";
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { RequestMember, RequestToken } from "../auth/http.ts";
+import { RequestMember, RequestToken } from "../auth/request.ts";
 
 const failure = (
   error:

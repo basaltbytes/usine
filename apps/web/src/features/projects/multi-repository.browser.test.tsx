@@ -9,22 +9,11 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ItemKey } from "@usine/core/item";
 import { AttemptTask } from "@usine/core/attempt";
-import {
-  AttemptView,
-  boardTaskRuns,
-  boardRunSummary,
-  BoardItemLink,
-  BoardTaskView,
-  BoardView,
-  DeskView,
-  FactoryOverview,
-  ProjectView,
-  ReadyOverview,
-  RunDetailView,
-  RunSummaryView,
-  RunView,
-  WritableBoardLaneView,
-} from "@usine/orchestrator/operator";
+import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
+import { AttemptView, RunDetailView, RunSummaryView, RunView } from "@usine/api/run";
+import { BoardItemLink, BoardTaskView, BoardView, WritableBoardLaneView } from "@usine/api/board";
+import { DeskView } from "@usine/api/desk";
+import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";

@@ -1,6 +1,6 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
-import type { PersonalOption } from "@usine/orchestrator/operator";
+import type { PersonalOption } from "@usine/api/setup";
 import { ErrorAlert } from "~/components/error-alert";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";

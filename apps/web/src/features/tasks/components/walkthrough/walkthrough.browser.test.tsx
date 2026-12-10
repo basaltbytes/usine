@@ -5,12 +5,8 @@ import { ItemNumber } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
-import {
-  FactoryOverview,
-  ProjectView,
-  TaskOutputView,
-  TaskView,
-} from "@usine/orchestrator/operator";
+import { FactoryOverview, ProjectView } from "@usine/api/overview";
+import { TaskOutputView, TaskView } from "@usine/api/task";
 import { AttemptId } from "@usine/core/attempt";
 import { Option, Schema } from "effect";
 import { flushSync } from "react-dom";

@@ -1,11 +1,8 @@
 import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
-} from "@usine/config/configuration";
-import {
-  ConfigurationInvalidRefusal,
-  StaleRevisionRefusal,
-} from "@usine/orchestrator/operator/http";
+} from "@usine/core/configuration";
+import { ConfigurationInvalidRefusal, StaleRevisionRefusal } from "@usine/api/operator";
 import { Schema } from "effect";
 import { rejectionMessage } from "~/lib/api";
 import type { FormProblem } from "~/features/configuration/lib/forms";

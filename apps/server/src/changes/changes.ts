@@ -3,7 +3,7 @@ import { ChangeAccess } from "./access.ts";
 import type { PermissionGrant } from "@usine/core/access";
 import { ChangeBus, type ScopedChange, type ChangeTarget } from "@usine/core/changes";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
-import { ChangeNotice } from "@usine/orchestrator/operator/http";
+import { ChangeNotice } from "@usine/api/changes";
 import {
   Brand,
   Context,

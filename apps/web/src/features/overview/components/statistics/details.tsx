@@ -13,7 +13,7 @@ import type {
   DurationSummaryView,
   RunStatisticsView,
   StatisticsWindow,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/statistics";
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";

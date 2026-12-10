@@ -1,6 +1,6 @@
 import { changes } from "~/lib/query-changes";
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import type { StatisticsWindow } from "@usine/orchestrator/operator";
+import type { StatisticsWindow } from "@usine/api/statistics";
 import { api } from "~/lib/api";
 
 import { STATISTICS_REFRESH_MS } from "~/lib/statistics/queries";

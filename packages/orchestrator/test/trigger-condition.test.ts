@@ -40,7 +40,7 @@ import { unmovedBaseRefHead } from "./support/polling.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { issueStream, scheduleStream } from "./support/streams.ts";
-import { Cron, TimeZone } from "../src/plugins/bundled/schedule/streams.ts";
+import { Cron, TimeZone } from "@usine/core/trigger";
 
 const config = Schema.decodeEffect(UsineConfig)({
   version: 1,

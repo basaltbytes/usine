@@ -3,9 +3,9 @@ import type { PluginName, SourceFailureCause } from "@usine/core/plugin";
 import { Match, Option } from "effect";
 import type { RefusalFacts } from "../github-access/github-access.ts";
 import type { PluginSourceFailure } from "../plugins/source-failures.ts";
-import { refusalsExplainedBy } from "./github-access.ts";
-import { type NeedView, SourceFailureNeed } from "./need.ts";
-import { ReadyOverview } from "./overview/view.ts";
+import { refusalsExplainedBy } from "./github-access/projection.ts";
+import { type NeedView, SourceFailureNeed } from "@usine/api/needs";
+import { ReadyOverview } from "@usine/api/overview";
 
 /** Returns one entry per failure of `failures`, in their order, with the ID `source-failure:<plugin>:<key>`. */
 export const sourceFailureNeeds = (

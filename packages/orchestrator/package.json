@@ -172,6 +172,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@usine/agents": "workspace:*",
+    "@usine/api": "workspace:*",
     "@usine/config": "workspace:*",
     "@usine/core": "workspace:*",
     "@usine/durable": "workspace:*",

@@ -1,11 +1,11 @@
 import { BillingPool } from "@usine/core/agent/pool";
-import { ProjectView } from "@usine/orchestrator/operator";
+import { ProjectView } from "@usine/api/overview";
 import { ProjectId } from "@usine/core/project";
 import { boardOverview } from "~/lib/projects/fixture";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { RunId } from "@usine/core/run";
+import { RunId, CiFixRun } from "@usine/core/run";
 import {
   GatewayCredentialHolder,
   SshDestination,
@@ -14,35 +14,36 @@ import {
   WriterLogin,
 } from "@usine/core/worker";
 import { AgentName } from "@usine/core/agent";
-import { GitHubAccount } from "@usine/github/account";
 import {
   AppIdentity,
   AppInstallationSuspended,
   AppOwnedByOtherAccount,
-} from "@usine/github/diagnosis";
-import { AppSlug } from "@usine/github/github-app";
+  AppSlug,
+  GitHubAccount,
+} from "@usine/api/github";
 import {
   CheckRunsWithheldNeed,
-  ConfigurationFailureView,
   GitHubAccessCheckFailedNeed,
   GitHubAccessNeed,
   GitHubTokenNeed,
   LabelChangeFailureView,
-  MissingLabelsFailureView,
   PoolLimitNeed,
   ProviderCapacityNeed,
-  QuestionFailureView,
   RunFailureNeed,
   SourceFailureNeed,
   UnconfiguredWorkerNeed,
   UnresponsiveWorkerNeed,
   UnconfirmedStopNeed,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/needs";
+import {
+  ConfigurationFailureView,
+  MissingLabelsFailureView,
+  QuestionFailureView,
+} from "@usine/api/run";
 import { DateTime, Option, Schema } from "effect";
 import { CheckRunName } from "@usine/core/check-run";
 import { assert, describe, it } from "vitest";
 import { needsYouByProject } from "~/lib/overview";
-import { CiFixRun } from "@usine/engine/run-reader";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { harnessPresentations } from "@usine/agents/harness";
 import { fixRunStatus, labelChangeFailureStatus, needCopy } from "~/lib/needs-you/strings";

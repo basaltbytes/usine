@@ -25,12 +25,16 @@ import { type ProjectedItem, projectedItem } from "../../board/items.ts";
 import { taskCards } from "../../board/tasks.ts";
 import { declaredWorkers, runSummaryView } from "../projection.ts";
 import { RunUsageReader } from "../usage/usage.ts";
-import { runUsageSource } from "../usage/view.ts";
+import { runUsageSource } from "../usage/projection.ts";
 import { cacheStatistics } from "./cache.ts";
 import { readWorkerCapacity } from "./workers.ts";
 import { runStatisticsView } from "./runs.ts";
 import { type MergedTask, taskStatisticsView } from "./tasks.ts";
-import { RunStatisticsView, type StatisticsView, type StatisticsWindow } from "./view.ts";
+import {
+  RunStatisticsView,
+  type StatisticsView,
+  type StatisticsWindow,
+} from "@usine/api/statistics";
 import { sum, windowStart } from "./window.ts";
 
 /** The number of newest Items per repository searched for merged pull requests, as on a Board. */

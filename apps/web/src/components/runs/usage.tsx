@@ -6,7 +6,7 @@ import type {
   SessionUsageView,
   TaskPoolUsageView,
   UsageCostView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import { tokensLabel, usdLabel } from "~/lib/strings";
 

@@ -1,4 +1,4 @@
-import { PermissionGrant, ProjectScope } from "@usine/core/access";
+import { PermissionGrant, ProjectScope, TokenId } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
@@ -25,7 +25,7 @@ it("offers only granted scopes and displays the new secret once", async () => {
   const requests: unknown[] = [];
   const original = globalThis.fetch;
   globalThis.fetch = async (_input, options) => {
-    requests.push(JSON.parse(String(options?.body)));
+    requests.push(await new Response(options?.body).json());
     return Response.json({ token: "one-time-secret" });
   };
   const host = document.createElement("div");
@@ -76,13 +76,13 @@ it("sends an operation ceiling and an expiry with a new token, and keeps or remo
   const requests: unknown[] = [];
   const original = globalThis.fetch;
   globalThis.fetch = async (_input, options) => {
-    requests.push(JSON.parse(String(options?.body)));
+    requests.push(await new Response(options?.body).json());
     return Response.json(options?.method === "POST" ? { token: "one-time-secret" } : { ok: true });
   };
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const token = { id: "agent", scopes: grants, operations: ["operator.overview"] };
+  const token = { id: TokenId.make("agent"), scopes: grants, operations: ["operator.overview"] };
   try {
     flushSync(() =>
       root.render(

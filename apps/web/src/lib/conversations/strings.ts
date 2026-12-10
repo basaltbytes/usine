@@ -1,4 +1,4 @@
-import type { SupervisorPlacementKind } from "@usine/agents/harness";
+import type { SupervisorPlacementKind } from "@usine/core/agent";
 import type { TurnFailure } from "@usine/core/conversation";
 
 export const conversationsTitle = "Conversations";

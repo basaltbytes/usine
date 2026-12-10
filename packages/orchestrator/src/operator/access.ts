@@ -21,8 +21,8 @@ import {
 } from "@usine/config/configuration";
 import { needRepositories } from "./attention.ts";
 import { withoutExplainedFailures } from "./source-failures.ts";
-import { ReadyOverview } from "./overview/view.ts";
-import type { NeedView } from "./need.ts";
+import { ReadyOverview } from "@usine/api/overview";
+import type { NeedView } from "@usine/api/needs";
 
 export const loopScope = (loop: string) =>
   Option.match(qualifyingProject(loop), {

@@ -11,14 +11,15 @@ import {
 import { CommandButton } from "~/components/command-palette/button";
 import { PageHeading } from "~/components/page";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { OperatorLogin } from "@usine/core/operator";
+import { Effect, Schema } from "effect";
 import { useState } from "react";
 import { ButtonLink } from "~/components/button-link";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { ErrorAlert } from "~/components/error-alert";
-import { Acknowledged, authRequest, type AuthRequestOptions } from "~/lib/auth";
-import { rejectionMessage } from "~/lib/api";
+import { authApi, rejectionMessage } from "~/lib/api";
 import { membersQuery } from "~/lib/members/queries";
 import { gitHubIdentityQuery } from "./queries";
 import {
@@ -50,13 +51,11 @@ export const MembersPage = () => {
   const [removing, setRemoving] = useState<number>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const save = async (path: string, method: string, body?: Readonly<Record<string, string>>) => {
+  const save = async (request: () => Promise<{ readonly ok: true }>) => {
     setPending(true);
     setError(undefined);
     try {
-      const options: AuthRequestOptions = { method };
-      if (body !== undefined) options.body = body;
-      await authRequest(path, Acknowledged, options);
+      await request();
       setLogin("");
       setRemoving(undefined);
       await queryClient.invalidateQueries(membersQuery());
@@ -79,7 +78,13 @@ export const MembersPage = () => {
           className="flex max-w-lg flex-wrap items-end gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            void save("/api/members", "POST", { login });
+            void save(() =>
+              authApi((client) =>
+                Schema.decodeEffect(OperatorLogin)(login).pipe(
+                  Effect.flatMap((login) => client.addMember({ payload: { login } })),
+                ),
+              ),
+            );
           }}
         >
           <div className="min-w-48 flex-1 space-y-2">
@@ -170,7 +175,11 @@ export const MembersPage = () => {
                       <Button
                         variant="destructive"
                         disabled={pending}
-                        onClick={() => void save(`/api/members/${member.id}`, "DELETE")}
+                        onClick={() =>
+                          void save(() =>
+                            authApi((client) => client.removeMember({ params: { id: member.id } })),
+                          )
+                        }
                       >
                         {confirmRemove}
                       </Button>

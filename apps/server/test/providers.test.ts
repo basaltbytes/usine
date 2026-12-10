@@ -9,12 +9,13 @@ import {
   ProviderCredentialError,
   type ProviderCredential,
   providerEntry,
-  ProviderStatus,
 } from "@usine/gateway/credentials";
+import { ProviderStatus } from "@usine/api/providers";
 import { ProviderLogins } from "../src/providers/control.ts";
 import { ProviderLoginRunner, loginPrompt } from "../src/providers/runner.ts";
 import { ProviderTargets } from "../src/providers/targets.ts";
-import { providerRoutes } from "../src/providers/http.ts";
+import { authenticatedRoutes } from "../src/auth/http.ts";
+import { authFixture, localSecret } from "./auth/fixture.ts";
 
 it.effect("returns only allowlisted authorization prompts from terminal output", () =>
   Effect.sync(() => {
@@ -141,13 +142,19 @@ it.live(
         assert.equal(keyRefused.message, "Keyless doesn't take an API key on this destination.");
         const afterRefusal = yield* Ref.get(saved);
         assert.lengthOf(afterRefusal, 1);
+        const services = yield* authFixture();
+        const { routes } = authenticatedRoutes(services);
         const app = HttpRouter.toWebHandler(
-          providerRoutes.pipe(HttpRouter.provideRequest(Layer.succeed(ProviderLogins, logins))),
+          routes.pipe(HttpRouter.provideRequest(Layer.succeed(ProviderLogins, logins))),
           { disableLogger: true },
         );
         yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
         const response = yield* Effect.promise(() =>
-          app.handler(new Request("http://localhost/api/providers")),
+          app.handler(
+            new Request("http://localhost/api/providers", {
+              headers: { authorization: `Bearer ${localSecret}` },
+            }),
+          ),
         );
         const body = yield* Effect.promise(() => response.text());
         assert.equal(response.status, 200);

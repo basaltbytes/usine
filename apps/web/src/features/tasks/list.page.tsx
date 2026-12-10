@@ -1,7 +1,8 @@
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { RepositoryFilter } from "~/components/repository-filter";
 import { projectId, projectName } from "~/lib/overview";
-import type { ProjectView, StalledItemView } from "@usine/orchestrator/operator";
+import type { ProjectView } from "@usine/api/overview";
+import type { StalledItemView } from "@usine/api/desk";
 import { EmptyLine } from "~/components/overview/section";
 import { Page, PageHeading } from "~/components/page";
 import { Table, TableBody } from "~/components/ui/table";

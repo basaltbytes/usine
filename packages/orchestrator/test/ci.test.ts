@@ -21,7 +21,7 @@ import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { declaredWorkers, runSummaryView, runView } from "../src/operator/projection.ts";
-import { MissingLabelsFailureView } from "../src/operator/attempt.ts";
+import { MissingLabelsFailureView } from "@usine/api/run";
 import { runNeedsAttention } from "../src/board/items.ts";
 import { CiPolicy } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";

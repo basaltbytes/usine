@@ -46,7 +46,7 @@ import {
 import { CiMonitor } from "../src/ci.ts";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
-import { CycleBudgetNeed } from "../src/operator/need.ts";
+import { CycleBudgetNeed } from "@usine/api/needs";
 import {
   emptyCycleBudgets,
   memoryCursorStore,

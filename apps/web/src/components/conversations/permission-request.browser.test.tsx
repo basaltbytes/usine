@@ -7,8 +7,8 @@ import {
 } from "@usine/core/access";
 import { StandingGrantId } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
-import type { WebPages } from "@usine/config/factory";
-import { FactoryOverview, ReadyOverview } from "@usine/orchestrator/operator";
+import type { WebPages } from "@usine/core/configuration";
+import { FactoryOverview, ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";

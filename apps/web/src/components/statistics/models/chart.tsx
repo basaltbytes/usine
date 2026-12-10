@@ -1,4 +1,4 @@
-import type { ModelOutcomeView } from "@usine/orchestrator/operator";
+import type { ModelOutcomeView } from "@usine/api/statistics";
 import { Bar, BarChart, LabelList, XAxis, YAxis } from "recharts";
 import { ChartTable } from "~/components/statistics/chart-table";
 import {

@@ -20,18 +20,17 @@ import { gitHubItemKey } from "../../plugins/bundled/github/polling/repository-s
 import { pullRequestStream } from "../../plugins/bundled/github/streams.ts";
 import { TriggerSources } from "../../plugins/supervisor.ts";
 import { RefreshHint } from "@usine/plugin/source";
-import { BoardItemNotFoundError } from "../board.ts";
+import { BoardItemNotFoundError } from "../errors.ts";
 import { TaskReader } from "../task/task.ts";
-import type { TaskReadError } from "../task/view.ts";
+import type { TaskReadError } from "../errors.ts";
 import { repositoryScope } from "../access.ts";
 import {
-  mergeDecision,
-  mergeMethod,
-  MergeRefusedError,
   type PullRequestMerge,
   PullRequestMergeCheckView,
   PullRequestMergedView,
-} from "./merge.ts";
+} from "@usine/api/task";
+import { mergeDecision, mergeMethod } from "./decision.ts";
+import { MergeRefusedError } from "../errors.ts";
 
 /** A failure to read a pull request's merge state on GitHub or its Task. */
 export type MergeCheckError = AccessDenied | TaskReadError | GitHubError;

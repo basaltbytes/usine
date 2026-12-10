@@ -1,4 +1,4 @@
-import type { SupervisorPlacementKind } from "@usine/agents/harness";
+import type { SupervisorPlacementKind } from "@usine/core/agent";
 
 /** The empty choice of a choice field. */
 export const chooseLabel = "Choose…";

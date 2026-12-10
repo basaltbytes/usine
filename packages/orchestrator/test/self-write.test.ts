@@ -50,7 +50,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
+import { BoardLaneId, BoardMove } from "@usine/api/board";
 import { Operator } from "../src/operator/operator.ts";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";

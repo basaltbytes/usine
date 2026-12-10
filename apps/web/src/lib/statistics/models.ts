@@ -1,4 +1,4 @@
-import type { ModelOutcomeView } from "@usine/orchestrator/operator";
+import type { ModelOutcomeView } from "@usine/api/statistics";
 import { spanLabel, tokensLabel, usdLabel } from "~/lib/strings";
 
 /** The fewest merged tasks a model needs before the comparison ranks it. */

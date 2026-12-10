@@ -16,8 +16,13 @@ import { RunId, type Run } from "@usine/core/run";
 import {
   ContainerImage,
   ContainerLimits,
+  ExecutorOperation,
   MachineId,
   MachineProvider,
+  MachineStarts,
+  MachineState,
+  MachineUnavailableReason,
+  WorkerCapability,
   WorkerName,
   WorkerKind,
   WriterAccount,
@@ -37,6 +42,14 @@ import {
 } from "effect";
 import { EXE_DEV_BOT_LOGIN } from "./exe-dev/model.ts";
 
+export {
+  ExecutorOperation,
+  MachineStarts,
+  MachineState,
+  MachineUnavailableReason,
+  WorkerCapability,
+} from "@usine/core/worker";
+
 /**
  * Returns the GitHub login that an Attempt on a worker kind writes as: the identity's own writer,
  * except on exe.dev, whose integration bot writes. Provisioned workers use the SSH kind.
@@ -51,28 +64,6 @@ export const writerLoginFor = (kind: WorkerKind, writer: WriterLogin): WriterLog
       return EXE_DEV_BOT_LOGIN;
   }
 };
-
-export const ExecutorOperation = Schema.Literals([
-  "preflight",
-  "prepare",
-  "launch",
-  "cancel",
-  "cleanup",
-]);
-export type ExecutorOperation = typeof ExecutorOperation.Type;
-
-export const WorkerCapability = Schema.Literals([
-  "machine",
-  "toolchain",
-  "memory",
-  "disk",
-  "harness-login",
-  "credentials",
-  "gateway",
-  "container",
-  "provider",
-]);
-export type WorkerCapability = typeof WorkerCapability.Type;
 
 export class ExecutorOperationError extends Schema.TaggedError<
   ExecutorOperationError,
@@ -136,22 +127,6 @@ export class WorkerCapabilityError extends Schema.TaggedError<
   /** The observed value, for example unrecognized `git --version` output or the harness readiness report. */
   cause: Schema.Defect(),
 }) {}
-
-/**
- * `capacity` if the provider has no machine of the configured type now, `quota` if the account's
- * limits are reached, `refused` if the provider refuses the token or the request, `provider` for
- * an API error or rate limit, `unreachable` if the API doesn't respond, and `timeout` if the
- * machine didn't answer over SSH in time. Each is retried later.
- */
-export const MachineUnavailableReason = Schema.Literals([
-  "capacity",
-  "quota",
-  "refused",
-  "provider",
-  "unreachable",
-  "timeout",
-]);
-export type MachineUnavailableReason = typeof MachineUnavailableReason.Type;
 
 /**
  * The error when a provisioned Worker can't create a machine for an Attempt. The Run keeps
@@ -532,14 +507,6 @@ export class MachineGrant extends Schema.Class<
   checked: Schema.Option(MachineCheck),
 }) {}
 
-/**
- * `creating` until the machine answers over SSH, `preparing` during machine preflight,
- * `ready` while an attempt uses it, `idle` between attempts, and
- * `deleting` until its deletion succeeds.
- */
-export const MachineState = Schema.Literals(["creating", "preparing", "ready", "idle", "deleting"]);
-export type MachineState = typeof MachineState.Type;
-
 /** A machine in flight on a provisioned Worker. */
 export class MachineStatus extends Schema.Class<
   MachineStatus,
@@ -559,17 +526,6 @@ export class MachineStatus extends Schema.Class<
   attempts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
     Schema.withConstructorDefault(Effect.succeed(0)),
   ),
-}) {}
-
-/** Accepted provider creations by worker and UTC day, including failed preflights. */
-export class MachineStarts extends Schema.Class<
-  MachineStarts,
-  Brand.Brand<"@usine/executor/executor/MachineStarts">
->("@usine/executor/MachineStarts")({
-  worker: WorkerName,
-  provider: MachineProvider,
-  day: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
-  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 }) {}
 
 /**

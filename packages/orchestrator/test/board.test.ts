@@ -1,7 +1,7 @@
 import { catalog } from "@usine/agents/harness";
 import { jsonKey } from "@usine/core/json-key";
 import { boardRunSummary } from "../src/operator/operator.ts";
-import { ProjectView } from "../src/operator/overview/view.ts";
+import { ProjectView } from "@usine/api/overview";
 import { groupProjectViews } from "../src/operator/projects.ts";
 import { boardRepositories } from "@usine/config/project";
 import { assert, describe, it } from "@effect/vitest";
@@ -32,16 +32,11 @@ import {
   BoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-} from "../src/operator/board.ts";
-import { SucceededAttemptView } from "../src/operator/attempt.ts";
-import { RunSummaryView } from "../src/operator/run.ts";
-import {
-  PoolUsageView,
-  RunUsageView,
-  SessionUsageView,
-  taskUsage,
-  UsageCostView,
-} from "../src/operator/usage/view.ts";
+} from "@usine/api/board";
+import { SucceededAttemptView } from "@usine/api/run";
+import { RunSummaryView } from "@usine/api/run";
+import { PoolUsageView, RunUsageView, SessionUsageView, UsageCostView } from "@usine/api/run";
+import { taskUsage } from "../src/operator/usage/projection.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const itemKey = ItemKey.make("github:basaltbytes/usine:33");

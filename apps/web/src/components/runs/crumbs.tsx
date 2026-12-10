@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
-import type { FactoryOverview } from "@usine/orchestrator/operator";
+import type { FactoryOverview } from "@usine/api/overview";
 import { Option } from "effect";
 import {
   BreadcrumbItem,

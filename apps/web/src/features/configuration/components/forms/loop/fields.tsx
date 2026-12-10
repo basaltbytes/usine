@@ -18,7 +18,7 @@ import { ExpressionField } from "./expression";
 import { SelectorFields } from "./selector";
 import { LoopPreview } from "./preview";
 import { TriggerLabelFields } from "./trigger-labels";
-import type { StreamView } from "@usine/orchestrator/operator";
+import type { StreamView } from "@usine/api/configuration";
 import { Schema } from "effect";
 
 /**

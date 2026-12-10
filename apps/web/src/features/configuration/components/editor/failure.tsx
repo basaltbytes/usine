@@ -1,8 +1,5 @@
 import { Schema } from "effect";
-import {
-  ConfigurationInvalidRefusal,
-  ConfigurationRevertRefusal,
-} from "@usine/orchestrator/operator/http";
+import { ConfigurationInvalidRefusal, ConfigurationRevertRefusal } from "@usine/api/operator";
 import { ErrorAlert } from "~/components/error-alert";
 import { rejectionMessage } from "~/lib/api";
 

@@ -90,11 +90,11 @@ import {
 } from "./trigger-submission.ts";
 import { needsCiFix } from "./plugins/bundled/github/polling/ci-fix-state.ts";
 import {
-  RepositoryPollFailure,
   type RepositoryPollError,
   latestPollAt,
   repositoryFailureLogFields,
 } from "./plugins/bundled/github/polling/cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import { failureStatus } from "./github-access/github-access.ts";
 import type { RepositoryOutcome } from "./plugins/bundled/github/polling/failure-streaks.ts";
 import { gitHubItemKey } from "./plugins/bundled/github/polling/repository-sync.ts";

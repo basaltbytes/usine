@@ -1,5 +1,6 @@
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
-import type { StatisticsWindow, StreamView } from "@usine/orchestrator/operator";
+import type { StatisticsWindow } from "@usine/api/statistics";
+import type { StreamView } from "@usine/api/configuration";
 
 /** Returns a brain as text: its harness's label, model, and effort, separated by " · ". */
 export const brainLine = (

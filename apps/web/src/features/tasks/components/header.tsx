@@ -1,7 +1,8 @@
 import { usePageCommands } from "~/components/command-palette/context";
 import { moveToLaneLabel } from "~/lib/projects/strings";
 import { CaretDownIcon, KanbanIcon } from "@phosphor-icons/react";
-import type { ProjectView, TaskView } from "@usine/orchestrator/operator";
+import type { ProjectView } from "@usine/api/overview";
+import type { TaskView } from "@usine/api/task";
 import { Option } from "effect";
 import { ErrorAlert } from "~/components/error-alert";
 import { ItemHeading } from "~/components/item/heading";

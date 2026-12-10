@@ -664,3 +664,60 @@ export class ProvisionerReuse extends Schema.Class<
     return ageMillis(this.maxAge);
   }
 }
+
+export const ExecutorOperation = Schema.Literals([
+  "preflight",
+  "prepare",
+  "launch",
+  "cancel",
+  "cleanup",
+]);
+export type ExecutorOperation = typeof ExecutorOperation.Type;
+
+export const WorkerCapability = Schema.Literals([
+  "machine",
+  "toolchain",
+  "memory",
+  "disk",
+  "harness-login",
+  "credentials",
+  "gateway",
+  "container",
+  "provider",
+]);
+export type WorkerCapability = typeof WorkerCapability.Type;
+
+/**
+ * `capacity` if the provider has no machine of the configured type now, `quota` if the account's
+ * limits are reached, `refused` if the provider refuses the token or the request, `provider` for
+ * an API error or rate limit, `unreachable` if the API doesn't respond, and `timeout` if the
+ * machine didn't answer over SSH in time. Each is retried later.
+ */
+export const MachineUnavailableReason = Schema.Literals([
+  "capacity",
+  "quota",
+  "refused",
+  "provider",
+  "unreachable",
+  "timeout",
+]);
+export type MachineUnavailableReason = typeof MachineUnavailableReason.Type;
+
+/**
+ * `creating` until the machine answers over SSH, `preparing` during machine preflight,
+ * `ready` while an attempt uses it, `idle` between attempts, and
+ * `deleting` until its deletion succeeds.
+ */
+export const MachineState = Schema.Literals(["creating", "preparing", "ready", "idle", "deleting"]);
+export type MachineState = typeof MachineState.Type;
+
+/** Accepted provider creations by worker and UTC day, including failed preflights. */
+export class MachineStarts extends Schema.Class<
+  MachineStarts,
+  Brand.Brand<"@usine/core/worker/MachineStarts">
+>("@usine/executor/MachineStarts")({
+  worker: WorkerName,
+  provider: MachineProvider,
+  day: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+}) {}

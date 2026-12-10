@@ -2,7 +2,7 @@ import { LoopFile } from "@usine/config/loop";
 import type { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName, type LoopName } from "@usine/core/loop";
 import type { StreamName } from "@usine/core/plugin";
-import type { StreamView } from "@usine/orchestrator/operator";
+import type { StreamView } from "@usine/api/configuration";
 import { Option, Result, Schema } from "effect";
 import { objectValue } from "~/lib/configuration/json";
 

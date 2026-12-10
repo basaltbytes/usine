@@ -1,42 +1,11 @@
+import { ConfigurationEntityKey } from "@usine/core/configuration";
 import { type Brand, Option, Schema } from "effect";
 
-/** The configuration entity categories that can change in a revision. */
-export const ConfigurationEntityKind = Schema.Literals([
-  "settings",
-  "worker",
-  "repository",
-  "project",
-  "label",
-  "loop",
-  "agent",
-  "binding",
-]);
-export type ConfigurationEntityKind = typeof ConfigurationEntityKind.Type;
-
-/**
- * An entity identifier within its kind; settings use `instance`, version 2 loops use
- * `project/loop`, and labels use `project/label`.
- */
-export const ConfigurationEntityId = Schema.NonEmptyString.pipe(
-  Schema.brand("ConfigurationEntityId"),
-);
-export type ConfigurationEntityId = typeof ConfigurationEntityId.Type;
-
-/** The kind and identifier that uniquely identify one configuration entity. */
-export class ConfigurationEntityKey extends Schema.Class<
+export {
+  ConfigurationEntityId,
   ConfigurationEntityKey,
-  Brand.Brand<"@usine/config/configuration/entity/ConfigurationEntityKey">
->("@usine/config/ConfigurationEntityKey")({
-  /** The entity category used to interpret its value. */
-  kind: ConfigurationEntityKind,
-  /** The identifier within the category; settings use `instance`. */
-  identifier: ConfigurationEntityId,
-}) {
-  /** Returns `kind:identifier` for entity lookup and comparison. */
-  get key(): string {
-    return `${this.kind}:${this.identifier}`;
-  }
-}
+  ConfigurationEntityKind,
+} from "@usine/core/configuration";
 
 /**
  * Values use the JSON codec of their entity schema. Settings use the singleton identifier

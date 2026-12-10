@@ -1,7 +1,8 @@
 import { ChangeBus, changeBusLayer, type CommittedChanges } from "@usine/core/changes";
-import { MachineQuotaWait, quotaWaits } from "../src/operator/machines.ts";
+import { MachineQuotaWait } from "@usine/api/workers";
+import { quotaWaits } from "../src/operator/machines/projection.ts";
 import { workerAttentionFor } from "../src/operator/worker-attention.ts";
-import { ReadyOverview } from "../src/operator/overview/view.ts";
+import { ReadyOverview } from "@usine/api/overview";
 import { assert, describe, it } from "@effect/vitest";
 import { LoadedInstance } from "@usine/config/instance";
 import { CurrentInstance, type WorkerReload } from "../src/current-instance/current-instance.ts";

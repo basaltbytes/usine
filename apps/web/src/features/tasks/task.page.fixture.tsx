@@ -5,23 +5,19 @@ import { LoopName } from "@usine/core/loop";
 import type { MergeRefusal } from "@usine/core/merge";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { ChangedFile, FileChanges } from "@usine/github/file-changes";
+import { ChangedFile, FileChanges } from "@usine/core/files";
+import { AttemptView, RunDetailView, RunTextPageView, RunView } from "@usine/api/run";
+import { FactoryOverview, ProjectView } from "@usine/api/overview";
 import {
-  AttemptView,
-  FactoryOverview,
   ItemEntryView,
   ItemView,
-  ProjectView,
   PullRequestMergeCheckView,
   PullRequestMergedView,
-  RunDetailView,
-  RunTextPageView,
-  RunView,
   TaskAttemptChangesView,
   TaskItemView,
   TaskPullRequestState,
   TaskView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/task";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { Array as EffectArray, Schema } from "effect";

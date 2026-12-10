@@ -1,6 +1,5 @@
-import type { Project } from "@usine/config/project";
-import type { ProjectId } from "@usine/core/project";
-import type { StreamView } from "@usine/orchestrator/operator";
+import type { Project, ProjectId } from "@usine/core/project";
+import type { StreamView } from "@usine/api/configuration";
 import { Option, Result, type Schema } from "effect";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { objectValue } from "~/lib/configuration/json";

@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
-} from "@usine/config/configuration";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+} from "@usine/core/configuration";
+import { OperatorHttpError } from "@usine/api/operator";
 import { CodeBlock } from "~/components/ai-elements/code-block";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";

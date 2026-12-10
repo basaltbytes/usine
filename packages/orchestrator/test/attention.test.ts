@@ -18,14 +18,14 @@ import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
 import { capacityNeeds } from "../src/operator/capacity.ts";
-import { GitHubAccessNeed, PoolLimitNeed, SourceFailureNeed } from "../src/operator/need.ts";
+import { GitHubAccessNeed, PoolLimitNeed, SourceFailureNeed } from "@usine/api/needs";
 import {
   attentionAudiences,
   attentionKey,
   partitionNeeds,
   poolLimitNeeds,
 } from "../src/operator/attention.ts";
-import { accessNeeds } from "../src/operator/github-access.ts";
+import { accessNeeds } from "../src/operator/github-access/projection.ts";
 import { InstanceScope } from "@usine/core/access";
 import { GitHubAccount } from "@usine/github/account";
 import {

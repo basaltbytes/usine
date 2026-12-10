@@ -1,11 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { RunId } from "@usine/core/run";
-import type {
-  RunSummaryView,
-  TaskAttemptChangesView,
-  TaskCommentView,
-  TaskItemView,
-} from "@usine/orchestrator/operator";
+import type { RunSummaryView } from "@usine/api/run";
+import type { TaskAttemptChangesView, TaskCommentView, TaskItemView } from "@usine/api/task";
 import { type ReactNode, useState } from "react";
 import { ItemMark, type ItemRef } from "~/components/item/mark";
 import { Markdown } from "~/components/markdown";

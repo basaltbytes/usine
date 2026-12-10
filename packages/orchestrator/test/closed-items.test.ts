@@ -59,7 +59,7 @@ import {
 } from "@usine/github/polling";
 import { DateTime, Effect, FileSystem, Layer, Option, Schedule, Schema } from "effect";
 import { Operator } from "../src/operator/operator.ts";
-import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
+import { BoardLaneId, BoardMove } from "@usine/api/board";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";

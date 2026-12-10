@@ -2,14 +2,9 @@ import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import {
-  DeskView,
-  FactoryOverview,
-  NeedsSetupOverview,
-  ReadyOverview,
-  RunStatisticsView,
-  StatisticsView,
-} from "@usine/orchestrator/operator";
+import { DeskView } from "@usine/api/desk";
+import { FactoryOverview, NeedsSetupOverview, ReadyOverview } from "@usine/api/overview";
+import { RunStatisticsView, StatisticsView } from "@usine/api/statistics";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";

@@ -74,7 +74,7 @@ const statisticsWindows = new WeakMap<Page, StatisticsRequests>();
 const SLOW_OVERVIEW_MS = 5_000;
 
 const projectResponses = async (page: Page, overview: () => string) => {
-  const { FactoryOverview, ProjectView } = await import("@usine/orchestrator/operator");
+  const { FactoryOverview, ProjectView } = await import("@usine/api/overview");
   const { Schema } = await import("effect");
   await page.unroute("**/api/projects/*");
   await page.route("**/api/projects/*", (route) => {
@@ -160,7 +160,9 @@ export default mergeConfig(
                 sessionPermissions: async ({ page }) => {
                   const { administratorPermissions } = await import("@usine/core/access");
                   await page.route("**/api/auth/session", (route) =>
-                    route.fulfill({ json: { permissions: administratorPermissions } }),
+                    route.fulfill({
+                      json: { member: null, csrf: "", permissions: administratorPermissions },
+                    }),
                   );
                 },
                 workerPreflightResponses,

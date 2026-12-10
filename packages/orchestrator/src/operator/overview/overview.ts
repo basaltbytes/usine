@@ -1,6 +1,6 @@
 import { LoopLabelRecords } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
-import { upgradeAttentionFor } from "../upgrade.ts";
+import { upgradeAttentionFor } from "../upgrade/projection.ts";
 import { capacityAttentionFor } from "../capacity.ts";
 import { WebhookHealth } from "../../plugins/bundled/github/webhooks.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
@@ -12,7 +12,8 @@ import {
   GitHubAccess,
   problemsKey,
 } from "../../github-access/github-access.ts";
-import { accessCheckNeeds, accessNeeds, currentReport } from "../github-access.ts";
+import { currentReport } from "../../github-access/github-access.ts";
+import { accessCheckNeeds, accessNeeds } from "../github-access/projection.ts";
 import { explainedFailures, sourceFailureNeeds } from "../source-failures.ts";
 import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
@@ -56,7 +57,7 @@ import {
 import { readBoardItems } from "../../board/selection.ts";
 import { settledItemState } from "../../board/items.ts";
 import { projectBoard } from "../../board/projection.ts";
-import type { LabelPreflightFinding } from "../../label-reconciler.ts";
+import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
 import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source-failures.ts";
@@ -74,16 +75,16 @@ import {
   UnconfiguredWorkerNeed,
   UnconfirmedStopNeed,
   type NeedView,
-} from "../need.ts";
+} from "@usine/api/needs";
 import {
   BoardTaskView,
   BoardView,
   LabelView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-} from "../board.ts";
-import { LoopView, ProjectView, ReadyOverview } from "./view.ts";
-import type { RunSummaryView } from "../run.ts";
+} from "@usine/api/board";
+import { LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
+import type { RunSummaryView } from "@usine/api/run";
 import {
   type EngineWaits,
   readEngineWaits,
@@ -93,8 +94,9 @@ import {
   workerAccesses,
 } from "../projection.ts";
 import { RunUsageReader } from "../usage/usage.ts";
-import { type RunUsageView, taskHistoryUsage } from "../usage/view.ts";
-import { quotaWaits } from "../machines.ts";
+import type { RunUsageView } from "@usine/api/run";
+import { taskHistoryUsage } from "../usage/projection.ts";
+import { quotaWaits } from "../machines/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../../worker-status.ts";
 import { workerAttentionFor } from "../worker-attention.ts";
 

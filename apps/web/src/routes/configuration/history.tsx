@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ConfigurationEntityId, ConfigurationEntityKind } from "@usine/config/configuration";
+import { ConfigurationEntityId, ConfigurationEntityKind } from "@usine/core/configuration";
 import { Schema } from "effect";
 import { ConfigurationHistory } from "~/features/configuration/components/editor/history/history";
 import { HistoryFilter } from "~/features/configuration/components/editor/history/filter";

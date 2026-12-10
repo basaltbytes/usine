@@ -10,11 +10,7 @@ import {
   TurnId,
   type TurnMember,
 } from "@usine/core/conversation";
-import type {
-  ConversationView,
-  PermissionRequestView,
-  TurnView,
-} from "@usine/orchestrator/operator/http";
+import type { ConversationView, PermissionRequestView, TurnView } from "@usine/api/conversation";
 import { type DateTime, Option, Schema } from "effect";
 import type { ToolCall } from "~/lib/runs/transcript/model";
 

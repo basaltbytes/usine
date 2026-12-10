@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { accessProblemCopy } from "@usine/github/diagnosis";
-import type { GitHubAccessCheckFailedNeed, GitHubAccessNeed } from "@usine/orchestrator/operator";
+import { accessProblemCopy } from "~/lib/github-access";
+import type { GitHubAccessCheckFailedNeed, GitHubAccessNeed } from "@usine/api/needs";
 import { Option } from "effect";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import {

@@ -1,10 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { RunId } from "@usine/core/run";
-import {
-  EarlierTranscriptRequest,
-  RunDetailView,
-  type TranscriptPageCursor,
-} from "@usine/orchestrator/operator";
+import { EarlierTranscriptRequest, type TranscriptPageCursor } from "@usine/api/transcript";
+import { RunDetailView } from "@usine/api/run";
 import { api } from "~/lib/api";
 import { mergeEarlierTranscript } from "~/lib/runs/transcript/cache";
 import { readRunDetail, runDetailKey } from "~/lib/runs/queries";

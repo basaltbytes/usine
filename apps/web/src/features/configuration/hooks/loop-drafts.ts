@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
 import type { ProjectId } from "@usine/core/project";
-import type { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
+import type { ConfigurationEntityView } from "@usine/api/configuration";
 import { useState } from "react";
 import { entityKey } from "~/features/configuration/lib/entities";
 import {

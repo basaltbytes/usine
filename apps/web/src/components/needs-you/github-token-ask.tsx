@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
-import type { GitHubTokenNeed } from "@usine/orchestrator/operator";
+import type { GitHubTokenNeed } from "@usine/api/needs";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import {
   Dialog,

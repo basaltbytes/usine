@@ -1,7 +1,6 @@
 import type { GitHubLabelName } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
-import type { StreamView } from "@usine/orchestrator/operator";
-import type { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
+import type { ConfigurationEntityView, StreamView } from "@usine/api/configuration";
 import { Result, type Schema } from "effect";
 import { withField } from "~/features/configuration/lib/forms";
 import { objectValue } from "~/lib/configuration/json";

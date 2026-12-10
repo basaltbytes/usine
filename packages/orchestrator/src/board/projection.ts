@@ -24,9 +24,9 @@ import {
   BoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-} from "../operator/board.ts";
-import { type RunSummaryView } from "../operator/run.ts";
-import type { RunUsageView } from "../operator/usage/view.ts";
+} from "@usine/api/board";
+import { type RunSummaryView } from "@usine/api/run";
+import type { RunUsageView } from "@usine/api/run";
 import { payloadLabels } from "../item-labels.ts";
 import { projectedItem, type ProjectedItem } from "./items.ts";
 import { taskCards } from "./tasks.ts";

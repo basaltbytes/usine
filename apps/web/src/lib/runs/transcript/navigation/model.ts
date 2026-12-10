@@ -1,4 +1,4 @@
-import type { TranscriptSequence } from "@usine/engine/transcript";
+import type { TranscriptSequence } from "@usine/core/attempt";
 import { Match, Option } from "effect";
 import type { Chapter, ChapterRow, ReaderDocument } from "~/lib/runs/transcript/document/model";
 import type { TranscriptTool } from "~/lib/runs/transcript/model";

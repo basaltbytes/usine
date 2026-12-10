@@ -43,7 +43,8 @@ import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { DateTime, Effect, Layer, Option, type Scope } from "effect";
-import { ConversationStore, ReadMarker } from "../../src/conversation/store.ts";
+import { ConversationStore } from "../../src/conversation/store.ts";
+import { ReadMarker } from "../../src/conversation/model.ts";
 
 export interface StoreFixture {
   /** Opens the same store in a fresh scope, preserving committed records. */

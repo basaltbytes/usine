@@ -1,6 +1,6 @@
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { TaskItemView, TaskView } from "@usine/orchestrator/operator";
+import type { TaskItemView, TaskView } from "@usine/api/task";
 import { useState } from "react";
 import { ItemMark } from "~/components/item/mark";
 import { Markdown } from "~/components/markdown";

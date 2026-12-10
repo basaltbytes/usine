@@ -33,12 +33,14 @@ import {
   type QueuedRun,
   WorkerStatus,
 } from "../../worker-status.ts";
-import { MachineView, machineView, quotaWaits, provisioningPauseView } from "../machines.ts";
-import { AttemptSummaryView } from "../attempt.ts";
-import { BoardItemLink } from "../board.ts";
-import { checkView, WorkerSlotsView } from "../configuration/view.ts";
+import { MachineView } from "@usine/api/workers";
+import { machineView, quotaWaits, provisioningPauseView } from "../machines/projection.ts";
+import { AttemptSummaryView } from "@usine/api/run";
+import { BoardItemLink } from "@usine/api/board";
+import { WorkerSlotsView } from "@usine/api/configuration";
+import { checkView } from "../configuration/projection.ts";
 import { declaredWorkers, readEngineWaits, runSummaryView } from "../projection.ts";
-import { RunSummaryView, UnconfirmedStopView } from "../run.ts";
+import { RunSummaryView, UnconfirmedStopView } from "@usine/api/run";
 
 import {
   AwaitingApprovalView,
@@ -61,7 +63,7 @@ import {
   WaitingForUpgradeView,
   WorkerSilentView,
   WorkerView,
-} from "./view.ts";
+} from "@usine/api/desk";
 
 /** The number of newest transcript rows the desk reads per running Attempt. */
 const RECENT_TRANSCRIPT_ROWS = 200;

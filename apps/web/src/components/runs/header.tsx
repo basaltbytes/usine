@@ -6,12 +6,8 @@ import {
   RobotIcon,
   TimerIcon,
 } from "@phosphor-icons/react";
-import type {
-  FactoryOverview,
-  RunDetailView,
-  RunDurationView,
-  RunView,
-} from "@usine/orchestrator/operator";
+import type { FactoryOverview } from "@usine/api/overview";
+import type { RunDetailView, RunDurationView, RunView } from "@usine/api/run";
 import { Option } from "effect";
 import type { ComponentProps, ReactNode } from "react";
 import { ItemHeading } from "~/components/item/heading";

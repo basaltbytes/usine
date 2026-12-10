@@ -48,17 +48,14 @@ import {
   repositoryLabelProjectionWriterLayer,
   scheduleHostLayer,
 } from "./support/polling.ts";
-import {
-  ScheduleCronFailure,
-  ScheduleTickFailure,
-  ScheduleTriggers,
-} from "../src/plugins/bundled/schedule/triggers.ts";
+import { ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
+import { ScheduleTriggers } from "../src/plugins/bundled/schedule/triggers.ts";
 import { SourceFailures } from "../src/plugins/source-failures.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { scheduleStream } from "./support/streams.ts";
-import { Cron as CronExpression, TimeZone } from "../src/plugins/bundled/schedule/streams.ts";
+import { Cron as CronExpression, TimeZone } from "@usine/core/trigger";
 import { intakeLayer } from "./support/intake.ts";
 
 const agent = AgentFile.make({

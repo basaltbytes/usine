@@ -1,4 +1,5 @@
-import type { MachineView, WorkerConfigurationView } from "@usine/orchestrator/operator";
+import type { MachineView } from "@usine/api/workers";
+import type { WorkerConfigurationView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import { StatusBadge } from "~/components/status-badge";
 import {

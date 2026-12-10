@@ -1,6 +1,6 @@
 import type { OutOfMemoryKills } from "@usine/core/attempt";
 import type { AttemptSalvage } from "@usine/core/attempt/salvage";
-import type { FailureView } from "@usine/orchestrator/operator";
+import type { FailureView } from "@usine/api/run";
 import { Match, Option } from "effect";
 import { useId } from "react";
 import { Markdown } from "~/components/markdown";

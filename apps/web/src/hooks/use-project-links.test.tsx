@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { ProjectView, ReadyOverview } from "@usine/orchestrator/operator";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { overviewQuery } from "~/lib/overview";

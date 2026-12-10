@@ -1,19 +1,18 @@
-import type { SupervisorPlacementKind } from "@usine/agents/harness";
-import { WebPages } from "@usine/config/factory";
+import type { SupervisorPlacementKind } from "@usine/core/agent";
+import { WebPages } from "@usine/core/configuration";
 import { chooseLabel } from "~/lib/configuration/strings";
-import type { LoopApproval } from "@usine/config/loop";
+import type { LoopApproval, LoopPermissions } from "@usine/core/loop";
 import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
-import type { LoopPermissions } from "@usine/core/loop";
 import { CONTAINER_LIMITS, type ContainerLimit, type WorkerKind } from "@usine/core/worker";
 import type {
   ContainerView,
   LoopFileView,
   PreflightCheckView,
-  StatisticsWindow,
   WorkerConfigurationView,
-} from "@usine/orchestrator/operator";
-import type { ConfigurationEntityKind } from "@usine/config/configuration";
-import type { RevisionStep } from "@usine/orchestrator/operator/http";
+} from "@usine/api/configuration";
+import type { StatisticsWindow } from "@usine/api/statistics";
+import type { ConfigurationEntityKind } from "@usine/core/configuration";
+import type { RevisionStep } from "@usine/api/configuration";
 import { windowPhrase } from "~/lib/strings";
 
 export const plural = (count: number, noun: string): string =>

@@ -13,14 +13,12 @@ import { ProjectId } from "@usine/core/project";
 import {
   RunSummaryView,
   AttemptSummaryView,
-  ConfigurationView,
-  FactoryOverview,
-  ProjectView,
-  ReadyOverview,
   RunDetailView,
   RunView,
   AttemptView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import { ConfigurationView } from "@usine/api/configuration";
+import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { AttemptTask } from "@usine/core/attempt";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { RunDetailView } from "@usine/orchestrator/operator";
+import type { RunDetailView } from "@usine/api/run";
 import { useHarnessLabel } from "~/lib/configuration/capabilities";
 import { runGitHubChangesQuery } from "~/lib/runs/queries";
 import { withGitHubChanges } from "~/lib/runs/transcript/document/github-changes";

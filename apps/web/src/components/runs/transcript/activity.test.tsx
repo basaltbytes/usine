@@ -1,8 +1,7 @@
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentName } from "@usine/core/agent";
 import { AgentSessionId, ParentSession } from "@usine/core/agent/session";
-import { AttemptId } from "@usine/core/attempt";
-import { TranscriptSequence } from "@usine/engine/transcript";
+import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
 import { Option } from "effect";
 import { assert, describe, it } from "vitest";
 import { describeActivity, elapsedActivity } from "~/components/runs/transcript/activity";

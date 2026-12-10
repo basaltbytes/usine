@@ -19,7 +19,7 @@ import { ItemKindIcon } from "~/features/configuration/components/loops/flow/ite
 import { LabelList } from "~/features/configuration/components/loops/flow/labels";
 import { streamNamed, useStream, useStreams } from "~/lib/configuration/capabilities";
 import { streamLabel } from "~/lib/strings";
-import type { StreamView } from "@usine/orchestrator/operator";
+import type { StreamView } from "@usine/api/configuration";
 
 const copy = flowCopy.drawer;
 

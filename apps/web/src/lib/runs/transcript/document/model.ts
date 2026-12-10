@@ -1,17 +1,16 @@
 import type { Harness } from "@usine/core/agent/brain";
-import type { AttemptId, OutOfMemoryKills } from "@usine/core/attempt";
+import type { AttemptId, OutOfMemoryKills, TranscriptSequence } from "@usine/core/attempt";
 import type { AttemptSalvage } from "@usine/core/attempt/salvage";
-import type { TranscriptSequence } from "@usine/engine/transcript";
 import type {
   AttemptView,
   BoardMovedView,
   LoopLabelsChangedView,
   CommentedView,
   FailureView,
-  LabelView,
   ReviewedView,
-  TranscriptEventView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import type { LabelView } from "@usine/api/board";
+import type { TranscriptEventView } from "@usine/api/transcript";
 import { Match, Option } from "effect";
 import { conflictingSalvageMessage, failureMessage } from "~/lib/runs/strings";
 import { poolMeters, type PoolMeter } from "~/lib/runs/transcript/cache";

@@ -12,14 +12,9 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { RunId } from "@usine/core/run";
-import type {
-  BoardLaneId,
-  BoardLaneView,
-  BoardTaskView,
-  LoopView,
-  ProjectView,
-  StalledItemView,
-} from "@usine/orchestrator/operator";
+import type { BoardLaneId, BoardLaneView, BoardTaskView } from "@usine/api/board";
+import type { LoopView, ProjectView } from "@usine/api/overview";
+import type { StalledItemView } from "@usine/api/desk";
 import { projectId, projectName } from "~/lib/overview";
 import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";

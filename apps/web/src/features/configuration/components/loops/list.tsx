@@ -1,5 +1,5 @@
-import type { Project } from "@usine/config/project";
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { Project } from "@usine/core/project";
+import type { ConfigurationView } from "@usine/api/configuration";
 import { ErrorAlert } from "~/components/error-alert";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { LoopRow } from "~/features/configuration/components/loops/row";

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ConfigurationInvalidRefusal } from "@usine/orchestrator/operator/http";
+import { ConfigurationInvalidRefusal } from "@usine/api/operator";
 import { Schema } from "effect";
 import { type Ref, useState } from "react";
 import {

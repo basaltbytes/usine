@@ -57223,7 +57223,7 @@
             }
           }
         },
-        "description": "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, the billing pools that the harnesses declare, and the streams that loops can listen to, with each stream's label, setting fields, flags, and CEL environment.",
+        "description": "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
         "summary": "List configuration capabilities",
         "x-usine-permission": "read"
       }

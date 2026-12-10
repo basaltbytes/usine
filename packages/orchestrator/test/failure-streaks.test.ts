@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
-import { RepositoryPollFailure } from "../src/plugins/bundled/github/polling/cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import {
   advance,
   type RepositoryOutcome,

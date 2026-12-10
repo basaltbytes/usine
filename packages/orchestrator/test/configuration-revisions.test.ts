@@ -28,7 +28,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { ConfigurationSaveId } from "../src/current-instance/steps.ts";
+import { ConfigurationSaveId } from "@usine/api/configuration";
 import { writeInstanceFiles } from "./support/instance-folder.ts";
 import { celWithStreams } from "./support/streams.ts";
 

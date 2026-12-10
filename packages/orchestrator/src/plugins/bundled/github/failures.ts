@@ -4,8 +4,10 @@ import { canonicalRepositoryName, type RepositoryName } from "@usine/core/reposi
 import { SourceFailureReport } from "@usine/plugin/host";
 import { Option } from "effect";
 import { isAccessRefusal } from "../../../github-access/github-access.ts";
-import type { LabelPreflightFinding } from "../../../label-reconciler.ts";
-import { isTokenUnavailable, type PollCycle, type RepositoryPollFailure } from "./polling/cycle.ts";
+import type { LabelPreflightFinding } from "@usine/api/needs";
+import { isTokenUnavailable } from "./polling/token.ts";
+import { type PollCycle } from "./polling/cycle.ts";
+import { type RepositoryPollFailure } from "@usine/api/needs";
 import { labelNotCreated, pollFailed } from "./messages.ts";
 
 /**

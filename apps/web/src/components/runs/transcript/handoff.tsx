@@ -2,7 +2,7 @@ import { resumeDetailsLoading } from "~/lib/runs/strings";
 import { useQuery } from "@tanstack/react-query";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { ErrorAlert } from "~/components/error-alert";
-import type { AttemptView, WorkerAccess } from "@usine/orchestrator/operator";
+import type { AttemptView, WorkerAccess } from "@usine/api/run";
 import { Option } from "effect";
 import { CodeBlock, CodeBlockHeader, CodeBlockTitle } from "~/components/ai-elements/code-block";
 import { CopyButton } from "~/components/ai-elements/copy-button";

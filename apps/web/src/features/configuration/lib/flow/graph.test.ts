@@ -1,6 +1,6 @@
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
-import { ConfigurationView } from "@usine/orchestrator/operator";
+import { ConfigurationView } from "@usine/api/configuration";
 import { Option, Schema } from "effect";
 import { expect, it } from "vitest";
 import { configurationJson } from "~/lib/configuration/fixture";

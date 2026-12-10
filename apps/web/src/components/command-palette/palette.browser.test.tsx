@@ -1,18 +1,15 @@
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AttemptTask } from "@usine/core/attempt";
-import {
-  RunSummaryView,
-  AttemptSummaryView,
-  boardTaskRuns,
-  AttemptView,
-  RunView,
-} from "@usine/orchestrator/operator";
+import { boardTaskRuns } from "@usine/orchestrator/operator";
+import { RunSummaryView, AttemptSummaryView, AttemptView, RunView } from "@usine/api/run";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { DeskView, ReadyOverview, ProjectView, RunDetailView } from "@usine/orchestrator/operator";
+import { DeskView } from "@usine/api/desk";
+import { ReadyOverview, ProjectView } from "@usine/api/overview";
+import { RunDetailView } from "@usine/api/run";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, assert, beforeEach, expect, it } from "vitest";

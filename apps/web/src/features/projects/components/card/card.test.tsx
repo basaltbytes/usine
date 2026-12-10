@@ -2,15 +2,14 @@ import { CardFrame } from "./frame";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { CiHandoff } from "@usine/core/ci";
-import { CommitSha } from "@usine/core/repository";
+import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunLine } from "./run-line";
 import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptNumber, AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, ItemNumber, GitHubItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
-import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -18,34 +17,36 @@ import {
   type LaneItemState,
   LaneName,
   StateLaneSource,
-} from "@usine/config/board";
+} from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   AgentFailureView,
   AttemptSummaryView,
+  ConfigurationFailureView,
+  QuestionFailureView,
+  FailedAttemptView,
+  RunSummaryView,
+  SucceededAttemptView,
+  LocalWorkerAccess,
+} from "@usine/api/run";
+import {
   BoardTaskView,
   BoardItemLink,
   BoardLaneId,
   BoardView,
+  ReadOnlyBoardLaneView,
+  WritableBoardLaneView,
+} from "@usine/api/board";
+import {
   ClosedUnchangedView,
-  ConfigurationFailureView,
   ConfigurationHeldView,
   SuppressedForOperatorView,
   LoopPausedView,
-  LoopView,
-  QuestionFailureView,
   StalledItemView,
-  FailedAttemptView,
-  ProjectView,
-  ReadOnlyBoardLaneView,
   RunFailedView,
-  RunSummaryView,
-  SucceededAttemptView,
-  WritableBoardLaneView,
-  LocalWorkerAccess,
-} from "@usine/orchestrator/operator";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
+} from "@usine/api/desk";
+import { LoopView, ProjectView } from "@usine/api/overview";
 import { Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";

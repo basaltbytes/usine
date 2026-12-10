@@ -19,7 +19,7 @@ import {
   ToolFinished,
   type AgentSessionEvent,
 } from "@usine/core/agent/session";
-import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
+import { AttemptId, AttemptNumber, AttemptTask, TranscriptSequence } from "@usine/core/attempt";
 import { SessionEvent } from "@usine/core/attempt/channel";
 import { ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
@@ -31,21 +31,22 @@ import {
   SshPort,
   WorkerName,
 } from "@usine/core/worker";
-import { TranscriptSequence } from "@usine/engine/transcript";
 import {
   AgentFailureView,
   AttemptView,
   FailedAttemptView,
-  FailedTranscriptView,
   LocalWorkerAccess,
   RunDetailView,
   RunGitHubChangesView,
   RunView,
   SshWorkerAccess,
+  WorkerAccess,
+} from "@usine/api/run";
+import {
+  FailedTranscriptView,
   TranscriptEventView,
   TranscriptPageCursor,
-  WorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/transcript";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";

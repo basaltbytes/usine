@@ -65,12 +65,8 @@ import { ProviderLogins } from "../src/providers/control.ts";
 import { ProviderLoginRunner } from "../src/providers/runner.ts";
 import { ProviderTargets } from "../src/providers/targets.ts";
 import { ReleaseVersion } from "@usine/core/upgrade";
-import {
-  LoginSecret,
-  providerEntry,
-  type ProviderTarget,
-  StaticKey,
-} from "@usine/gateway/credentials";
+import { LoginSecret, providerEntry, StaticKey } from "@usine/gateway/credentials";
+import type { ProviderTarget } from "@usine/api/providers";
 import { celWithStreams } from "./streams.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */

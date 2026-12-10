@@ -1,7 +1,8 @@
 import { catalog, harnessPresentations } from "@usine/agents/harness";
 import { supervisorHarnesses } from "@usine/config/instance";
 import { EFFORTS, Harness } from "@usine/core/agent/brain";
-import { ConfigurationView, streamView } from "@usine/orchestrator/operator";
+import { ConfigurationView } from "@usine/api/configuration";
+import { streamView } from "@usine/orchestrator/operator";
 import { bundledStreams } from "@usine/orchestrator/plugins/bundled";
 import { Schema } from "effect";
 

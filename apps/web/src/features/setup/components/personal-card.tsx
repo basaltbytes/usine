@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import type { PersonalOption } from "@usine/orchestrator/operator";
+import type { PersonalOption } from "@usine/api/setup";
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
 import { CheckAgain, PersonalAccess } from "~/features/setup/components/personal-access";

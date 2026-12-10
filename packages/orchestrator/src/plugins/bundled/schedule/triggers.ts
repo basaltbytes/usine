@@ -1,3 +1,9 @@
+import {
+  ScheduleAgentFailure,
+  ScheduleTickFailure,
+  ScheduleCronFailure,
+  ScheduleFailure,
+} from "@usine/api/needs";
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus } from "@usine/core/changes";
 import { PluginFailures } from "@usine/plugin/host";
@@ -8,10 +14,9 @@ import type { ManagedRepo } from "@usine/config/factory";
 import type { Trigger } from "@usine/config/stream";
 import type { Source } from "@usine/core/expression";
 import { matchesLoop } from "@usine/config/project";
-import { AgentName } from "@usine/core/agent";
 import { ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
-import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
+import { canonicalRepositoryName } from "@usine/core/repository";
 import { type EnginePersistenceError, SubmissionResult } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
 import {
@@ -76,65 +81,6 @@ type TickOutcome =
   | { readonly _tag: "Submitted"; readonly result: SubmissionResult }
   | { readonly _tag: "Skipped" }
   | { readonly _tag: "EvaluationFailed" };
-
-/** A schedule Loop whose Agent is no longer in the loaded roster. */
-export class ScheduleAgentFailure extends Schema.TaggedClass<
-  ScheduleAgentFailure,
-  Brand.Brand<"@usine/orchestrator/schedule-triggers/ScheduleAgentFailure">
->("@usine/orchestrator/ScheduleAgentFailure")("ScheduleAgentFailure", {
-  /** The project-qualified loop name. */
-  loop: LoopName,
-  /** The referenced agent name. */
-  agent: AgentName,
-  /** The diagnostic text to show to the operator. */
-  message: Schema.String,
-}) {}
-
-/** A selected repository whose Tick couldn't be evaluated or submitted. */
-export class ScheduleTickFailure extends Schema.TaggedClass<
-  ScheduleTickFailure,
-  Brand.Brand<"@usine/orchestrator/schedule-triggers/ScheduleTickFailure">
->("@usine/orchestrator/ScheduleTickFailure")("ScheduleTickFailure", {
-  /** The project-qualified loop name. */
-  loop: LoopName,
-  /** The managed repo, in `owner/name` form. */
-  repository: RepositoryName,
-  /** The UTC cron boundary whose repository submission failed. */
-  scheduledAt: Schema.DateTimeUtc,
-  /** The failure tag for callers to classify the error. */
-  errorTag: Schema.NonEmptyString,
-  /** The diagnostic text to show to the operator. */
-  message: Schema.String,
-}) {}
-
-/**
- * A schedule whose cron boundaries couldn't be computed at this instant. `Cron.prev` and
- * `Cron.next` fail when the expression matches no date, such as February 30; the schedule
- * retries next cycle.
- */
-export class ScheduleCronFailure extends Schema.TaggedClass<
-  ScheduleCronFailure,
-  Brand.Brand<"@usine/orchestrator/schedule-triggers/ScheduleCronFailure">
->("@usine/orchestrator/ScheduleCronFailure")("ScheduleCronFailure", {
-  /** The project-qualified loop name. */
-  loop: LoopName,
-  /** The configured cron expression whose boundaries could not be computed. */
-  cron: Schema.String,
-  /** The configured schedule time zone. */
-  tz: Schema.String,
-  /** The diagnostic text to show to the operator. */
-  message: Schema.String,
-}) {}
-
-/**
- * A schedule evaluation failure affecting one loop or one selected repository; sibling evaluations
- * continue.
- */
-const ScheduleFailure = Schema.Union([
-  ScheduleAgentFailure,
-  ScheduleCronFailure,
-  ScheduleTickFailure,
-]);
 
 /** The result of evaluating every schedule loop at one instant. */
 export class ScheduleCycle extends Schema.Class<

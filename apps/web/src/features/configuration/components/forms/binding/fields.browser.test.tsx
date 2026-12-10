@@ -8,7 +8,7 @@ import {
   RoleBinding,
 } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
-import { ConfigurationView } from "@usine/orchestrator/operator";
+import { ConfigurationView } from "@usine/api/configuration";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";

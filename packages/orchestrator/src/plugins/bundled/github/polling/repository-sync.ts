@@ -1,3 +1,4 @@
+import { RepositoryPollFailure } from "@usine/api/needs";
 import type { DeclaredLabel } from "@usine/config/label";
 import { GitHubItemKey, ItemKey, ItemNumber } from "@usine/core/item";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
@@ -18,7 +19,6 @@ import { type LabelReconciliation, LabelReconciler } from "../../../../label-rec
 import {
   type InterruptedRepositoryCycle,
   latestPollAt,
-  RepositoryPollFailure,
   repositoryFailureLogFields,
 } from "./cycle.ts";
 import { failureStatus } from "../../../../github-access/github-access.ts";

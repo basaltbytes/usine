@@ -1,4 +1,4 @@
-import type { UpgradeWait } from "@usine/engine/engine";
+import type { UpgradeWait } from "@usine/core/upgrade";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { OutOfMemoryKills } from "@usine/core/attempt";
 import type { SalvagePushed } from "@usine/core/attempt/salvage";
@@ -6,12 +6,11 @@ import type { AttemptStart } from "@usine/core/attempt/start";
 import type { ApprovalChannel } from "@usine/core/run/approval";
 import type {
   FailureView,
-  MachineView,
-  MachineQuotaWait,
   RunSummaryView,
   AttemptSummaryView,
   UnconfirmedStopView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/run";
+import type { MachineView, MachineQuotaWait } from "@usine/api/workers";
 import { DateTime, Match, Option } from "effect";
 import type { RunActionRequest } from "~/hooks/runs/actions";
 import type { Chapter } from "~/lib/runs/transcript/document/model";

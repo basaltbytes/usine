@@ -26,12 +26,8 @@ import {
   ProjectNotInstalledError,
   RepositoryId,
 } from "@usine/github/github-app";
-import {
-  ConfigurationView,
-  Operator,
-  PAGE_BYTES,
-  SettingsView,
-} from "@usine/orchestrator/operator";
+import { Operator, PAGE_BYTES } from "@usine/orchestrator/operator";
+import { ConfigurationView, SettingsView } from "@usine/api/configuration";
 import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse, HttpRouter } from "effect/http";
 import { apiRoutes } from "../src/http.ts";

@@ -1,4 +1,4 @@
-import type { ProvisioningPauseView } from "@usine/orchestrator/operator";
+import type { ProvisioningPauseView } from "@usine/api/workers";
 import {
   creationFailuresLine,
   creationFailureTitle,

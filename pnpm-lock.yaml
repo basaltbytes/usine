@@ -195,6 +195,9 @@ importers:
       '@usine/agents':
         specifier: workspace:*
         version: link:../../packages/agents
+      '@usine/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@usine/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -298,15 +301,15 @@ importers:
       '@tanstack/react-virtual':
         specifier: ^3.14.28
         version: 3.14.28(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@usine/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@usine/config':
         specifier: workspace:*
         version: link:../../packages/config
       '@usine/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@usine/gateway':
-        specifier: workspace:*
-        version: link:../../packages/gateway
       '@usine/github':
         specifier: workspace:*
         version: link:../../packages/github
@@ -407,9 +410,6 @@ importers:
       '@usine/agents':
         specifier: workspace:*
         version: link:../../packages/agents
-      '@usine/engine':
-        specifier: workspace:*
-        version: link:../../packages/engine
       '@usine/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig
@@ -492,6 +492,28 @@ importers:
       oxfmt:
         specifier: 'catalog:'
         version: 0.80.0(@astrojs/compiler-rs@0.5.3)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/api:
+    dependencies:
+      '@usine/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2)
+      '@usine/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/tsconfig
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -862,6 +884,9 @@ importers:
       '@usine/agents':
         specifier: workspace:*
         version: link:../agents
+      '@usine/api':
+        specifier: workspace:*
+        version: link:../api
       '@usine/config':
         specifier: workspace:*
         version: link:../config

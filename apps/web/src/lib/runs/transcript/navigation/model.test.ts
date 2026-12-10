@@ -13,14 +13,10 @@ import {
   type AgentSession,
   type AgentSessionEvent,
 } from "@usine/core/agent/session";
-import { AttemptId } from "@usine/core/attempt";
+import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
 import { SessionEvent } from "@usine/core/attempt/channel";
-import { TranscriptSequence } from "@usine/engine/transcript";
-import {
-  AgentFailureView,
-  FailedTranscriptView,
-  TranscriptEventView,
-} from "@usine/orchestrator/operator";
+import { AgentFailureView } from "@usine/api/run";
+import { FailedTranscriptView, TranscriptEventView } from "@usine/api/transcript";
 import { Option } from "effect";
 import { assert, describe, it } from "vitest";
 import { readerDocument } from "~/lib/runs/transcript/document/model";

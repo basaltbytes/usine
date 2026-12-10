@@ -1,4 +1,4 @@
-import type { WorkerConfigurationView } from "@usine/orchestrator/operator";
+import type { WorkerConfigurationView } from "@usine/api/configuration";
 import { StatusBadge } from "~/components/status-badge";
 import { preflightSummary } from "~/features/configuration/strings";
 import { dayTimeLabel } from "~/lib/strings";

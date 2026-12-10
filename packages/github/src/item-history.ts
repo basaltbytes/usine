@@ -1,6 +1,7 @@
 import { hasAgentSignature } from "@usine/core/agent";
 import { isBotLogin, type WriterLogin } from "@usine/core/worker";
 import { ItemNumber } from "@usine/core/item";
+import { ReviewState } from "@usine/core/pull-request";
 import { RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import { type Brand, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient } from "effect/http";
@@ -9,6 +10,8 @@ import { GitHubIdentity } from "./identity/identity.ts";
 import { queryGraphql } from "./graphql.ts";
 import { invalidResponse } from "./http.ts";
 import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/core/label";
+
+export { ReviewState } from "@usine/core/pull-request";
 
 /** The maximum timeline pages per walk; more changes since `since` fail instead of returning partial results. */
 const MAX_TIMELINE_PAGES = 10;
@@ -65,15 +68,6 @@ export class Commented extends Schema.TaggedClass<
   /** The URL of the writer's comment. */
   url: Schema.NonEmptyString,
 }) {}
-
-/** The state of a submitted pull request review. */
-export const ReviewState = Schema.Literals([
-  "APPROVED",
-  "CHANGES_REQUESTED",
-  "COMMENTED",
-  "DISMISSED",
-]);
-export type ReviewState = typeof ReviewState.Type;
 
 /** A review the writer submitted on the pull request; `url` links to it. */
 export class Reviewed extends Schema.TaggedClass<

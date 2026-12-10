@@ -36,7 +36,7 @@ import {
 import { BillingPool, BillingPools, PoolDescriptor } from "@usine/core/agent/pool";
 import { DateTime, Effect, Layer, Logger, Option, Result, Schema } from "effect";
 import { RunUsageReader } from "../src/operator/usage/usage.ts";
-import { runUsageSource, taskUsage } from "../src/operator/usage/view.ts";
+import { runUsageSource, taskUsage } from "../src/operator/usage/projection.ts";
 
 const now = DateTime.makeUnsafe("2026-10-26T09:00:00.000Z");
 const runId = RunId.make("run");

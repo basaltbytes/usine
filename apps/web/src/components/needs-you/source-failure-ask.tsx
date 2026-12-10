@@ -1,5 +1,5 @@
 import { InfoIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
-import type { SourceFailureNeed } from "@usine/orchestrator/operator";
+import type { SourceFailureNeed } from "@usine/api/needs";
 import { Option } from "effect";
 import type { ReactNode } from "react";
 import { useState } from "react";

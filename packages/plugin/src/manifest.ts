@@ -1,18 +1,11 @@
-import { Environment } from "@usine/core/expression";
 import { FactoryEventKind } from "@usine/core/factory-event";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
-import { HostServiceName, PluginName, StreamName } from "@usine/core/plugin";
+import { HostServiceName, PluginName, streamViewFields } from "@usine/core/plugin";
 import { type Brand, Effect, JsonSchema, Result, Schema, Struct } from "effect";
 import { HostPattern } from "./host.ts";
 import type { MessageDeclaration } from "./message.ts";
 import { type Plugin, SecretDeclaration } from "./plugin.ts";
-import {
-  LoopKey,
-  SettingField,
-  type StreamDescriptor,
-  StreamCondition,
-  StreamSubject,
-} from "./stream.ts";
+import type { StreamDescriptor } from "./stream.ts";
 
 /** A JSON Schema document (draft 2020-12), with its definitions under `$defs`. */
 export const JsonSchemaJson = Schema.Record(Schema.String, Schema.Json);
@@ -21,17 +14,8 @@ export type JsonSchemaJson = typeof JsonSchemaJson.Type;
 
 /** A stream descriptor as JSON: its settings schema is a JSON Schema document. */
 export const StreamDescriptorJson = Schema.Struct({
-  name: StreamName,
-  label: Schema.String,
+  ...streamViewFields,
   settings: JsonSchemaJson,
-  settingFields: Schema.Array(SettingField),
-  environment: Environment,
-  condition: StreamCondition,
-  subject: StreamSubject,
-  labels: Schema.Boolean,
-  pullRequest: Schema.Boolean,
-  backfill: Schema.Boolean,
-  loopKeys: Schema.Array(LoopKey),
 });
 
 /** A catalog entry as JSON: the schema of its data is a JSON Schema document. */

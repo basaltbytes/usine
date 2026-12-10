@@ -1,4 +1,4 @@
-import type { ApprovalView } from "@usine/orchestrator/operator";
+import type { ApprovalView } from "@usine/api/run";
 import { Option } from "effect";
 import { cn } from "~/lib/utils";
 import { dayTimeLabel, timestampLabel } from "~/lib/strings";

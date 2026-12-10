@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LoopName } from "@usine/core/loop";
 import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
-import { SourceFailureNeed } from "@usine/orchestrator/operator";
+import { SourceFailureNeed } from "@usine/api/needs";
 import { Option } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
