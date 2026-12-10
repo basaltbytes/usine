@@ -1,6 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import type { SqliteReader } from "@usine/engine/local-sqlite";
-import { ChangeAccess } from "../changes/access.ts";
+import { ChangeAccess, PermissionsChanged } from "../changes/access.ts";
 import { appCreationRedirect, setupHandlers, UNVERIFIED_APP_CREATION } from "../setup/http.ts";
 import { providerHandlers } from "../providers/http.ts";
 import { AccountApi } from "@usine/api";
@@ -492,7 +492,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
                 current.operations.pipe(Option.getOrNull, jsonKey) ===
                   access.operations.pipe(Option.getOrNull, jsonKey)
                   ? Effect.void
-                  : Effect.fail(authFailure("Permissions changed. Reconnect to continue.", 403)),
+                  : Effect.fail(PermissionsChanged.make({})),
               ),
             ),
         ),
