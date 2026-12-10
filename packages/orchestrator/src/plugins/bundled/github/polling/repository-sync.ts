@@ -1,25 +1,15 @@
 import type { DeclaredLabel } from "@usine/config/label";
-import { CycleGeneration } from "@usine/core/cycle-budget";
-import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { GitHubItemKey, ItemKey, ItemNumber } from "@usine/core/item";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import {
-  ItemContentHash,
-  ItemProjection,
-  ItemProjectionWriter,
-} from "@usine/engine/item-projection";
-import {
   RepositoryLabel,
-  RepositoryLabelProjection,
   RepositoryLabelProjectionReader,
-  RepositoryLabelProjectionWriter,
 } from "@usine/engine/repository-label-projection";
 import type { GitHubError } from "@usine/github/identity";
 import {
   type ChangedItem,
   EntityTag,
   GitHubPolling,
-  type PayloadSnapshot,
   RepositoryLabelCatalog,
   type RepositoryLabelDetection,
 } from "@usine/github/polling";
@@ -35,7 +25,7 @@ import { failureStatus } from "../../../../github-access/github-access.ts";
 import type { StreamName } from "@usine/core/plugin";
 import type { SourceIntake } from "../../../intake/intake.ts";
 import { gitHubObservation } from "../observation.ts";
-import { issueSource, issueStream, pullRequestSource, pullRequestStream } from "../streams.ts";
+import { issueStream, pullRequestStream } from "../streams.ts";
 
 // The repository and item number are already validated before encoding.
 // @effect-diagnostics-next-line schemaSync:off
@@ -167,7 +157,6 @@ export const synchronizeLabels = Effect.fn("PollingTriggers.synchronizeLabels")(
   yield* Effect.annotateCurrentSpan({ repository });
   const github = yield* GitHubPolling;
   const labelReconciler = yield* LabelReconciler;
-  const repositoryLabelWriter = yield* RepositoryLabelProjectionWriter;
   const result = yield* Effect.result(github.labels(repository, entityTag));
   const catalog = yield* applyLabelCatalog(intake, repository, entityTag, result);
   const reconciliation = yield* Option.match(catalog.confirmedLabels, {
@@ -184,62 +173,19 @@ export const synchronizeLabels = Effect.fn("PollingTriggers.synchronizeLabels")(
     nextPollAt: latestPollAt([catalog.nextPollAt, reconciliation.nextPollAt]),
   };
   if (reconciliation.catalogChanged) {
-    yield* repositoryLabelWriter
-      .replace(RepositoryLabelProjection.make({ repository, labels: reconciliation.labels }))
-      .pipe(
-        // Provisioning may have reported failures before projection storage fails. Keep those
-        // findings, as for a later Item failure.
-        Effect.mapError((error): InterruptedRepositoryCycle => ({
-          _tag: "InterruptedRepositoryCycle",
-          error,
-          failures: preflight.failures,
-          preflightFindings: preflight.preflightFindings,
-          nextPollAt: preflight.nextPollAt,
-        })),
-      );
+    yield* intake.labelCatalog(repository, reconciliation.labels).pipe(
+      // Provisioning may have reported failures before projection storage fails. Keep those
+      // findings, as for a later Item failure.
+      Effect.mapError((error): InterruptedRepositoryCycle => ({
+        _tag: "InterruptedRepositoryCycle",
+        error,
+        failures: preflight.failures,
+        preflightFindings: preflight.preflightFindings,
+        nextPollAt: preflight.nextPollAt,
+      })),
+    );
   }
   return preflight;
-});
-
-/** A fetched snapshot with the request allowance observed before the request. */
-interface ObservedItem {
-  readonly projection: ItemProjection;
-  readonly cycleGeneration: CycleGeneration;
-}
-
-/**
- * Fetches a detected Item and updates its Board projection whether or not any Loop applies.
- * Evaluation uses the returned projection, so Board observation and Run decisions agree.
- */
-export const observeItem = Effect.fn("PollingTriggers.observeItem")(function* (
-  repository: RepositoryName,
-  changed: ChangedItem,
-) {
-  yield* Effect.annotateCurrentSpan({ repository, item: changed.number });
-  const github = yield* GitHubPolling;
-  const items = yield* ItemProjectionWriter;
-  const budgets = yield* CycleBudgets;
-  const itemKey = gitHubItemKey(repository, changed.number);
-  const cycleGeneration = yield* budgets.generation(itemKey);
-  const snapshot = yield* github.snapshot(repository, changed);
-  const projection = ItemProjection.make({
-    itemKey,
-    repository,
-    source: changed._tag === "ChangedIssue" ? issueSource : pullRequestSource,
-    number: ItemNumber.make(changed.number),
-    contentHash: ItemContentHash.make(snapshot.contentHash),
-    payload: snapshot.payload,
-  });
-  yield* items.upsert(projection);
-  yield* Effect.logDebug("Fetched changed-item snapshot", {
-    repository,
-    item: projection.number,
-    stream: projection.source,
-    contentHash: projection.contentHash,
-  });
-  return { snapshot, projection, cycleGeneration } satisfies ObservedItem & {
-    readonly snapshot: PayloadSnapshot;
-  };
 });
 
 /** Returns the stream of a changed issue or pull request. */

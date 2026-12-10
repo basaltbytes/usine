@@ -20,7 +20,8 @@ import {
 } from "@usine/core/ci";
 import type { AttemptId } from "@usine/core/attempt";
 import type { OperatorActor } from "@usine/core/operator";
-import { GitHubItemKey } from "@usine/core/item";
+import type { CycleGeneration } from "@usine/core/cycle-budget";
+import { GitHubItemKey, ItemNumber } from "@usine/core/item";
 import { RunId } from "@usine/core/run";
 import {
   canonicalRepositoryName,
@@ -53,8 +54,18 @@ import {
   type WorkflowJob,
 } from "@usine/github/checks";
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
-import { ItemProjectionWriter } from "@usine/engine/item-projection";
-import { ChangedPullRequest, GitHubPolling, PullRequestSnapshot } from "@usine/github/polling";
+import {
+  ItemContentHash,
+  ItemProjection,
+  ItemProjectionWriter,
+} from "@usine/engine/item-projection";
+import {
+  type ChangedItem,
+  ChangedPullRequest,
+  GitHubPolling,
+  type PayloadSnapshot,
+  PullRequestSnapshot,
+} from "@usine/github/polling";
 import { type GitHubError, GitHubIdentity, isRefusal } from "@usine/github/identity";
 import {
   type Brand,
@@ -86,7 +97,8 @@ import {
 } from "./plugins/bundled/github/polling/cycle.ts";
 import { failureStatus } from "./github-access/github-access.ts";
 import type { RepositoryOutcome } from "./plugins/bundled/github/polling/failure-streaks.ts";
-import { observeItem } from "./plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey } from "./plugins/bundled/github/polling/repository-sync.ts";
+import { issueSource, pullRequestSource } from "./plugins/bundled/github/streams.ts";
 import { bundledApprovalNotes } from "./plugins/bundled/bundled.ts";
 import { payloadLabels } from "./item-labels.ts";
 import { StreamCatalog } from "@usine/config/stream";
@@ -295,6 +307,47 @@ const PENDING_HISTORY_LIMIT = { seconds: 7 };
 const noWorkflowRuns = HeadWorkflowRunState.make({ failed: [], running: [] });
 
 const decodeGitHubItemKey = Schema.decodeUnknownOption(GitHubItemKey);
+
+/** A fetched pull request snapshot, its projection, and the cycle generation read before it. */
+interface ObservedItem {
+  readonly projection: ItemProjection;
+  readonly cycleGeneration: CycleGeneration;
+}
+
+/**
+ * Fetches the pull request of a CI wait and updates its Board projection, so that the CI fix and
+ * the Board read the same snapshot. Reads the Item's cycle generation before the fetch.
+ */
+const observeItem = Effect.fn("CiMonitor.observeItem")(function* (
+  repository: RepositoryName,
+  changed: ChangedItem,
+) {
+  yield* Effect.annotateCurrentSpan({ repository, item: changed.number });
+  const github = yield* GitHubPolling;
+  const items = yield* ItemProjectionWriter;
+  const budgets = yield* CycleBudgets;
+  const itemKey = gitHubItemKey(repository, changed.number);
+  const cycleGeneration = yield* budgets.generation(itemKey);
+  const snapshot = yield* github.snapshot(repository, changed);
+  const projection = ItemProjection.make({
+    itemKey,
+    repository,
+    source: changed._tag === "ChangedIssue" ? issueSource : pullRequestSource,
+    number: ItemNumber.make(changed.number),
+    contentHash: ItemContentHash.make(snapshot.contentHash),
+    payload: snapshot.payload,
+  });
+  yield* items.upsert(projection);
+  yield* Effect.logDebug("Fetched changed-item snapshot", {
+    repository,
+    item: projection.number,
+    stream: projection.source,
+    contentHash: projection.contentHash,
+  });
+  return { snapshot, projection, cycleGeneration } satisfies ObservedItem & {
+    readonly snapshot: PayloadSnapshot;
+  };
+});
 
 /** Settles persisted CI waits during polling and webhook hints, without worker reservations. */
 export class CiMonitor extends Context.Service<

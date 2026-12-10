@@ -427,7 +427,16 @@ const makeSupervisor = Effect.gen(function* () {
       acknowledge: (resets) => Effect.flatMap(intake, (value) => value.acknowledge(resets)),
       labelCatalog: (repository, catalog) =>
         Effect.flatMap(intake, (value) => value.labelCatalog(repository, catalog)),
-      completed: (repository) => status.completed(plugin.name, repository),
+      completed: (repository) =>
+        Effect.flatMap(intake, (value) => value.completed(repository)).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not record the source's full read", {
+              plugin: plugin.name,
+              repository,
+              message: error.message,
+            }),
+          ),
+        ),
       signal: (repository) => status.signal(plugin.name, repository),
     };
     return {

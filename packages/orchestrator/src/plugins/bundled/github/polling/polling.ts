@@ -11,14 +11,9 @@ import { STREAM_ALIASES, StreamCatalog } from "@usine/config/stream";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { CursorKey } from "@usine/core/cursor";
 import { PluginCursors, PluginFailures } from "@usine/plugin/host";
-import { CycleBudgets } from "@usine/engine/cycle-budget";
-import { RunEngine, type EnginePersistenceError } from "@usine/engine/engine";
-import { ItemProjectionReader, ItemProjectionWriter } from "@usine/engine/item-projection";
+import type { EnginePersistenceError } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
-import {
-  RepositoryLabelProjectionReader,
-  RepositoryLabelProjectionWriter,
-} from "@usine/engine/repository-label-projection";
+import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import {
   BaseRefHead,
@@ -61,7 +56,6 @@ import {
 import type { PollFailureStreak } from "./failure-streaks.ts";
 import { pollAll } from "./poll-all.ts";
 import { changedItem, FailingItem } from "./evaluation-failures.ts";
-import { closeAsksOfClosedItems } from "./closed-item-asks.ts";
 import { evaluateChangedItem } from "./item-cycle.ts";
 import { observeChangedItem, synchronizeLabels } from "./repository-sync.ts";
 import { acknowledgeResets, planResetRefresh } from "./reset-refresh.ts";
@@ -455,8 +449,6 @@ export class PollingTriggers extends Context.Service<
           const itemCycles = observed.map(({ cycle }) => cycle);
           const openIssueCheck = yield* checkOpenIssuesWhenDue(watched);
           yield* hints.defer(openIssueCheck.nextPollAt);
-          // Runs after this cycle's projections and gone marks, so an Item closed now closes its Ask.
-          yield* closeAsksOfClosedItems(watched.repository.name);
           // An Item the cycle did not evaluate keeps its recorded failures.
           const failingItems = [
             ...stored.failingItems.filter(({ number }) => !evaluated(number)),
@@ -548,17 +540,12 @@ export class PollingTriggers extends Context.Service<
       >()).pipe(
         Context.pick(
           ConfigParser,
-          CycleBudgets,
           ExpressionEngine,
           StreamCatalog,
           GitHubIdentity,
           GitHubPolling,
-          ItemProjectionReader,
-          ItemProjectionWriter,
           LabelReconciler,
           RepositoryLabelProjectionReader,
-          RepositoryLabelProjectionWriter,
-          RunEngine,
         ),
       );
 

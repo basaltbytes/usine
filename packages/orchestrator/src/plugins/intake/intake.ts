@@ -71,6 +71,7 @@ import {
 import { coreFailure, loopEvaluationFailed } from "../core-messages.ts";
 import { SourceFailures } from "../source-failures.ts";
 import { SourceStatus } from "../source-status.ts";
+import { closeAsksOfClosedItems } from "./closed-item-asks.ts";
 import { evaluateTrigger, type LabelsReader } from "./evaluation.ts";
 
 /** The handlers of a source that the intake calls while it evaluates the source's observations. */
@@ -124,15 +125,27 @@ export interface SourceIntake {
   readonly acknowledge: (
     resets: ReadonlyArray<PendingReset>,
   ) => Effect.Effect<void, EnginePersistenceError>;
+  /**
+   * Stores the labels that exist in `repository`. Beside the contract's labels, it takes the
+   * labels of a stored catalog, whose color can be unknown, as a source that adds labels to a
+   * catalog it didn't read again does.
+   */
   readonly labelCatalog: (
     repository: RepositoryName,
-    labels: ReadonlyArray<RepositoryLabel>,
+    labels: ReadonlyArray<RepositoryLabel | ProjectedLabel>,
   ) => Effect.Effect<void, EnginePersistenceError>;
-  readonly completed: (repository: RepositoryName) => Effect.Effect<void>;
+  /**
+   * Records that a full read of `repository` finished, after closing the cycle-budget Asks of
+   * its Items that the read found closed or gone. Fails, and records nothing, when the Asks can't
+   * be read or closed.
+   */
+  readonly completed: (repository: RepositoryName) => Effect.Effect<void, EnginePersistenceError>;
   readonly signal: (repository: RepositoryName) => Effect.Effect<void>;
   /** This intake as a plugin's source sees it, where every failure is a `PluginError`. */
   readonly contract: TriggerIntake;
 }
+
+const isProjectedLabel = Schema.is(ProjectedLabel);
 
 /** Returns the key of the source failure of `loop` on `item`. */
 export const evaluationFailureKey = (loop: LoopName, item: ItemKey): string =>
@@ -799,21 +812,36 @@ const makeIntakes = Effect.gen(function* () {
 
     const labelCatalog = Effect.fn("TriggerIntake.labelCatalog")(function* (
       repository: RepositoryName,
-      labels: ReadonlyArray<RepositoryLabel>,
+      labels: ReadonlyArray<RepositoryLabel | ProjectedLabel>,
     ) {
       yield* Effect.annotateCurrentSpan({ plugin, repository, labels: labels.length });
       yield* repositoryLabelWriter.replace(
         RepositoryLabelProjection.make({
           repository,
-          labels: labels.map(({ name, color, description }) =>
-            ProjectedLabel.make({ name, color: Option.some(color), description }),
+          labels: labels.map((label) =>
+            isProjectedLabel(label)
+              ? label
+              : ProjectedLabel.make({
+                  name: label.name,
+                  color: Option.some(label.color),
+                  description: label.description,
+                }),
           ),
         }),
       );
     });
 
     const generation = (item: ItemKey) => budgets.generation(item);
-    const completed = (repository: RepositoryName) => status.completed(plugin, repository);
+    // Runs after the source's read stored its projections and gone marks, so that an Item closed
+    // in this read closes its Ask.
+    const completed = Effect.fn("TriggerIntake.completed")(function* (repository: RepositoryName) {
+      yield* Effect.annotateCurrentSpan({ plugin, repository });
+      yield* closeAsksOfClosedItems(repository).pipe(
+        Effect.provideService(CycleBudgets, budgets),
+        Effect.provideService(ItemProjectionReader, projections),
+      );
+      yield* status.completed(plugin, repository);
+    });
     const signal = (repository: RepositoryName) => status.signal(plugin, repository);
 
     return {
@@ -837,7 +865,15 @@ const makeIntakes = Effect.gen(function* () {
         acknowledge: (pending) => acknowledge(pending).pipe(Effect.mapError(toPluginError)),
         labelCatalog: (repository, labels) =>
           labelCatalog(repository, labels).pipe(Effect.mapError(toPluginError)),
-        completed,
+        completed: (repository) =>
+          completed(repository).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning(
+                "Could not close the Asks of the repository's closed Items; the next full read retries",
+                { plugin, repository, errorTag: error._tag, message: error.message },
+              ),
+            ),
+          ),
         signal,
       },
     };
