@@ -1,6 +1,11 @@
 import { type AccessDenied, InstanceScope, requirePermission } from "@usine/core/access";
-import { type MessageEntry, renderMessage } from "@usine/core/message";
-import type { OperationName, PluginName } from "@usine/core/plugin";
+import {
+  MessageCode,
+  type MessageEntry,
+  renderFromCatalog,
+  renderMessage,
+} from "@usine/core/message";
+import { OperationName, type PluginName } from "@usine/core/plugin";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import type {
   OperationCall,
@@ -49,7 +54,7 @@ const failureKey = (operation: OperationName) => `supervisor:operation:${operati
 /** What an operation did, with the sentence built from its catalog entry. */
 export interface OperationAnswer {
   readonly operation: OperationName;
-  readonly code: string;
+  readonly code: MessageCode;
   readonly data: Schema.JsonObject;
   readonly message: string;
 }
@@ -62,8 +67,8 @@ export class OperationCallRefused extends Schema.TaggedError<
   OperationCallRefused,
   Brand.Brand<"@usine/orchestrator/plugins/operations/operations/OperationCallRefused">
 >()("OperationCallRefused", {
-  operation: Schema.String,
-  code: Schema.String,
+  operation: OperationName,
+  code: MessageCode,
   data: Schema.JsonObject,
   message: Schema.String,
 }) {}
@@ -102,6 +107,35 @@ interface Declared {
 interface CoreOperations {
   readonly operations: ReadonlyMap<OperationName, Declared>;
 }
+
+/**
+ * Logs the end of a call of `operation` by `caller`, with the code of its answer or refusal:
+ * `AccessDenied` for a caller without the right.
+ */
+const logCall = (
+  operation: OperationName,
+  caller: OperationCaller,
+  exit: Exit.Exit<OperationAnswer, OperationCallRefused | AccessDenied>,
+) => {
+  const logged = { operation, login: caller.login, token: Option.getOrNull(caller.token) };
+  if (Exit.isSuccess(exit)) {
+    return Effect.logInfo("Ran an operation", { ...logged, code: exit.value.code });
+  }
+  const error = Cause.findErrorOption(exit.cause);
+  if (Option.isNone(error)) {
+    return Effect.logWarning("An operation call ended without an answer", {
+      ...logged,
+      reason: reasonOf(exit.cause),
+    });
+  }
+  return error.value._tag === "AccessDenied"
+    ? Effect.logInfo("Refused an operation call", {
+        ...logged,
+        code: error.value._tag,
+        permission: error.value.permission,
+      })
+    : Effect.logInfo("Refused an operation call", { ...logged, code: error.value.code });
+};
 
 const make = Effect.gen(function* () {
   const registry = yield* PluginRegistry;
@@ -185,19 +219,12 @@ const make = Effect.gen(function* () {
 
   /** Renders `answer` from `messages`, or fails with why it can't. */
   const rendered = (messages: ReadonlyArray<MessageEntry>, answer: OperationOutcome) =>
-    Effect.gen(function* () {
-      const entry = messages.find(({ code }) => code === answer.code);
-      if (entry === undefined) {
-        return yield* Effect.fail(`it answered ${answer.code}, which isn't in its catalog`);
-      }
-      yield* Schema.decodeEffect(entry.data)(answer.data).pipe(
-        Effect.mapError((error) => `the data of ${answer.code} doesn't decode: ${error.message}`),
-      );
-      const { message } = yield* renderMessage(entry, answer.data).pipe(
-        Effect.mapError((error) => `${answer.code} doesn't render: ${error.message}`),
-      );
-      return message;
-    });
+    renderFromCatalog(messages, answer.code, answer.data).pipe(
+      Effect.mapBoth({
+        onSuccess: ({ message }) => message,
+        onFailure: (error) => `its answer doesn't render from its catalog: ${error.message}`,
+      }),
+    );
 
   /** Reports the failure of an operation's handler, and refuses the call. */
   const failed = Effect.fn("PluginOperations.failed")(function* (
@@ -258,22 +285,16 @@ const make = Effect.gen(function* () {
     return Option.some(registered.value.name);
   });
 
-  const call = Effect.fn("PluginOperations.call")(function* (
+  /** Runs a call of `name`, without its log line. */
+  const answer = Effect.fn("PluginOperations.answer")(function* (
     name: OperationName,
     parameters: Schema.JsonObject,
     repository: Option.Option<RepositoryName>,
     caller: OperationCaller,
   ) {
-    yield* Effect.annotateCurrentSpan({ operation: name, login: caller.login });
     const coreOperations = (yield* Ref.get(core)).operations;
     const declared = plugins.get(name) ?? coreOperations.get(name);
-    if (declared === undefined) {
-      yield* Effect.logInfo("Refused a call of an unknown operation", {
-        operation: name,
-        login: caller.login,
-      });
-      return yield* refused(operationUnknown, name, { operation: name });
-    }
+    if (declared === undefined) return yield* refused(operationUnknown, name, { operation: name });
     const named = yield* authorize(declared, parameters, repository);
     const decoded = yield* Schema.decodeEffect(declared.descriptor.parameters)(parameters).pipe(
       Effect.catchTag("SchemaError", (error) =>
@@ -289,11 +310,6 @@ const make = Effect.gen(function* () {
           );
     if (Option.isNone(handler)) {
       const plugin = owner._tag === "Plugin" ? owner.plugin : CORE_OPERATIONS;
-      yield* Effect.logInfo("Refused a call of an operation of a plugin that isn't running", {
-        operation: name,
-        plugin,
-        login: caller.login,
-      });
       return yield* refused(operationNotRunning, name, { operation: name, plugin });
     }
     const request: OperationCall = {
@@ -303,11 +319,6 @@ const make = Effect.gen(function* () {
       caller,
     };
     const exit = yield* Effect.exit(answerWithin(handler.value.run(request), OPERATION_TIMEOUT));
-    const logged = {
-      operation: name,
-      login: caller.login,
-      token: Option.getOrNull(caller.token),
-    };
     if (Exit.isSuccess(exit)) {
       if (Option.isNone(exit.value)) {
         return yield* failed(
@@ -320,7 +331,6 @@ const make = Effect.gen(function* () {
         Effect.catch((reason) => failed(declared, reason)),
       );
       if (owner._tag === "Plugin") yield* failures.clear(owner.plugin, [failureKey(name)]);
-      yield* Effect.logInfo("Ran an operation", { ...logged, code: outcome.code });
       return { operation: name, code: outcome.code, data: outcome.data, message };
     }
     const refusal = Cause.findErrorOption(exit.cause);
@@ -329,13 +339,24 @@ const make = Effect.gen(function* () {
       Effect.catch((reason) => failed(declared, reason)),
     );
     if (owner._tag === "Plugin") yield* failures.clear(owner.plugin, [failureKey(name)]);
-    yield* Effect.logInfo("An operation refused its call", { ...logged, code: refusal.value.code });
     return yield* OperationCallRefused.make({
       operation: name,
       code: refusal.value.code,
       data: refusal.value.data,
       message,
     });
+  });
+
+  const call = Effect.fn("PluginOperations.call")(function* (
+    name: OperationName,
+    parameters: Schema.JsonObject,
+    repository: Option.Option<RepositoryName>,
+    caller: OperationCaller,
+  ) {
+    yield* Effect.annotateCurrentSpan({ operation: name, login: caller.login });
+    return yield* answer(name, parameters, repository, caller).pipe(
+      Effect.onExit((exit) => logCall(name, caller, exit)),
+    );
   });
 
   return PluginOperations.of({ register, descriptors, call });

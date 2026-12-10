@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { ItemKey } from "@usine/core/item";
 import { MessageCode } from "@usine/core/message";
 import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
+import { Operations } from "@usine/plugin/operation";
 import { CurrentItem, RefreshHint, Sources } from "@usine/plugin/source";
 import { Context, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -354,6 +355,43 @@ describe("PluginSupervisor operations", () => {
                 plugin: "partial",
                 reason:
                   "it declares the operation partial.recheck, which its layer has no handler for",
+              },
+            ],
+          ],
+        );
+        const attached = yield* (yield* TriggerSources).attached;
+        assert.isFalse(attached.has(plugin.name));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+  it.effect("doesn't start a plugin whose layer has a handler for an undeclared operation", () =>
+    Effect.gen(function* () {
+      const stray = OperationName.make("stray.recheck");
+      const plugin = testPlugin("stray", {
+        layer: Layer.merge(
+          Layer.succeed(Sources, {
+            source: Option.some(testSource([StreamName.make("stray.ping")])),
+          }),
+          Layer.succeed(Operations, {
+            handlers: new Map([[stray, { run: () => Effect.die("unused") }]]),
+          }),
+        ),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([plugin], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const failures = yield* failuresOf("stray");
+        assert.deepStrictEqual(
+          failures.map(({ code, data }) => [code, data]),
+          [
+            [
+              "usine.plugin_refused",
+              {
+                plugin: "stray",
+                reason:
+                  "its layer has a handler for stray.recheck, which its manifest doesn't declare",
               },
             ],
           ],

@@ -1,5 +1,6 @@
 import type { Permission } from "@usine/core/access";
 import { MessageCode } from "@usine/core/message";
+import type { OperatorLogin } from "@usine/core/operator";
 import type { OperationName, OperationScope } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import { type Brand, Context, type Effect, Layer, type Option, Schema } from "effect";
@@ -26,8 +27,8 @@ export interface OperationDescriptor<Parameters = unknown> {
 
 /** Who asked for an operation. */
 export interface OperationCaller {
-  /** The member's login. */
-  readonly login: string;
+  /** The member's GitHub login. */
+  readonly login: OperatorLogin;
   /** The name of the device token that the call came with; `None` for a session. */
   readonly token: Option.Option<string>;
 }

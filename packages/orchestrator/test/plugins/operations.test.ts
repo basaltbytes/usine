@@ -2,28 +2,43 @@ import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import {
+  AccessDenied,
   InstanceScope,
   PermissionGrant,
   ProjectScope,
   RequestPermissions,
 } from "@usine/core/access";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
+import { OperatorLogin } from "@usine/core/operator";
 import { OperationName, PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
+import { RepositoryName } from "@usine/core/repository";
 import { PluginFailures, SourceFailureReport } from "@usine/plugin/host";
-import { type OperationCall, type OperationDescriptor, Operations } from "@usine/plugin/operation";
+import {
+  type OperationCall,
+  type OperationDescriptor,
+  OperationRefusal,
+  Operations,
+} from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
-import { Deferred, Effect, Fiber, Layer, Option, Ref, Schema, Stream } from "effect";
+import { Deferred, Effect, Fiber, Layer, Logger, Option, Ref, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { sourceFailureNeeds } from "../../src/operator/source-failures.ts";
-import { PluginOperations } from "../../src/plugins/operations/operations.ts";
+import {
+  type OperationCallRefused,
+  PluginOperations,
+} from "../../src/plugins/operations/operations.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { repository, supervisedRuntime, testPlugin, unreachableMessage } from "./support.ts";
 
 const project = ProjectId.make("demo");
+const otherProject = ProjectId.make("other");
+const otherRepository = RepositoryName.make("acme/other");
 const recheck = OperationName.make("tool.recheck");
 const hang = OperationName.make("tool.hang");
+const refuse = OperationName.make("tool.refuse");
+const stray = OperationName.make("tool.stray");
 const coreRecheck = OperationName.make("usine.recheck_access");
 
 /** A catalog entry without data: an object without keys. */
@@ -51,12 +66,15 @@ const descriptor = (name: OperationName): OperationDescriptor => ({
   confirm: true,
 });
 
-/** An instance whose `acme/demo` belongs to the project `demo`. */
+/** An instance whose `acme/demo` belongs to the project `demo`, and `acme/other` to `other`. */
 const projectInstance = Effect.map(
   Schema.decodeEffect(UsineConfig)({
     version: 2,
-    repos: [{ name: repository }],
-    projects: [{ id: project, name: "Demo", repositories: [repository] }],
+    repos: [{ name: repository }, { name: otherRepository }],
+    projects: [
+      { id: project, name: "Demo", repositories: [repository] },
+      { id: otherProject, name: "Other", repositories: [otherRepository] },
+    ],
   }),
   (config) =>
     LoadedInstance.make({
@@ -72,12 +90,13 @@ const projectInstance = Effect.map(
 const grants = (permission: "read" | "operate") =>
   [PermissionGrant.make({ permission, scope: ProjectScope.make({ project }) })] as const;
 
-const caller = { login: "octocat", token: Option.some("laptop") };
+const caller = { login: OperatorLogin.make("octocat"), token: Option.some("laptop") };
 
 /**
- * A plugin with `tool.recheck`, which records each call and answers `tool.rechecked`, and
- * `tool.hang`, which never answers. Its source reports a failure whose repairs open the token's
- * page and then offer `tool.recheck`.
+ * A plugin with `tool.recheck`, which records each call and answers `tool.rechecked`,
+ * `tool.hang`, which never answers, `tool.refuse`, which refuses with `tool.refused`, and
+ * `tool.stray`, which answers a code outside its catalog. Its source reports a failure whose
+ * repairs open the token's page and then offer `tool.recheck`.
  */
 const toolPlugin = (
   calls: Ref.Ref<ReadonlyArray<OperationCall>>,
@@ -92,8 +111,9 @@ const toolPlugin = (
         "Checked the {scope} again.",
         Schema.Struct({ scope: Schema.String }),
       ),
+      entry("tool.refused", "The tool is {state}.", Schema.Struct({ state: Schema.String })),
     ],
-    operations: [descriptor(recheck), descriptor(hang)],
+    operations: [descriptor(recheck), descriptor(hang), descriptor(refuse), descriptor(stray)],
     layer: Layer.effect(
       Sources,
       Effect.gen(function* () {
@@ -137,6 +157,24 @@ const toolPlugin = (
               },
             ],
             [hang, { run: () => Effect.never }],
+            [
+              refuse,
+              {
+                run: () =>
+                  Effect.fail(
+                    OperationRefusal.make({
+                      code: MessageCode.make("tool.refused"),
+                      data: { state: "busy" },
+                    }),
+                  ),
+              },
+            ],
+            [
+              stray,
+              {
+                run: () => Effect.succeed({ code: MessageCode.make("tool.unknown"), data: {} }),
+              },
+            ],
           ]),
         }),
       ),
@@ -165,10 +203,22 @@ const withTool = <A, E, R>(
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped);
 
-const call = (name: OperationName, permission: "read" | "operate" = "operate") =>
+const call = (
+  name: OperationName,
+  permission: "read" | "operate" = "operate",
+  on: RepositoryName = repository,
+) =>
   PluginOperations.use((operations) =>
-    operations.call(name, { scope: "token" }, Option.some(repository), caller),
+    operations.call(name, { scope: "token" }, Option.some(on), caller),
   ).pipe(Effect.provideService(RequestPermissions, grants(permission)));
+
+const codeOf = (error: OperationCallRefused | AccessDenied) =>
+  error._tag === "OperationCallRefused" ? error.code : error._tag;
+
+/** The failures of the tool plugin, as key and code. */
+const toolFailures = SourceFailures.use(({ current }) => current).pipe(
+  Effect.map((failures) => failures.map(({ failure }) => [failure.key, failure.code])),
+);
 
 describe("PluginOperations", () => {
   it.effect("shows a failure's repairs in order, an address and then an operation", () =>
@@ -196,7 +246,7 @@ describe("PluginOperations", () => {
         const answer = yield* call(recheck);
         assert.deepStrictEqual(answer, {
           operation: recheck,
-          code: "tool.rechecked",
+          code: MessageCode.make("tool.rechecked"),
           data: { scope: "token" },
           message: "Checked the token again.",
         });
@@ -206,7 +256,7 @@ describe("PluginOperations", () => {
           operation: recheck,
           parameters: { scope: "token" },
           repository: Option.some(repository),
-          caller: { login: "octocat", token: Option.some("laptop") },
+          caller,
         });
       }),
     ),
@@ -219,6 +269,144 @@ describe("PluginOperations", () => {
         assert.strictEqual(refused._tag, "AccessDenied");
         const received = yield* Ref.get(calls);
         assert.deepStrictEqual(received, []);
+      }),
+    ),
+  );
+
+  it.effect("checks the right on the project of the repository that the call names", () =>
+    withTool((calls) =>
+      Effect.gen(function* () {
+        const refused = yield* Effect.flip(call(recheck, "operate", otherRepository));
+        assert.strictEqual(refused._tag, "AccessDenied");
+        const received = yield* Ref.get(calls);
+        assert.deepStrictEqual(received, []);
+        yield* call(recheck, "operate", RepositoryName.make("ACME/Demo"));
+        const named = yield* Ref.get(calls);
+        assert.deepStrictEqual(
+          named.map(({ repository: called }) => called),
+          [Option.some(repository)],
+        );
+      }),
+    ),
+  );
+
+  it.effect("passes a handler's refusal to the caller with the plugin's code and sentence", () =>
+    withTool(() =>
+      Effect.gen(function* () {
+        const refused = yield* Effect.flip(call(refuse));
+        assert.deepStrictEqual(
+          refused._tag === "OperationCallRefused"
+            ? [refused.operation, refused.code, refused.data, refused.message]
+            : refused._tag,
+          [refuse, "tool.refused", { state: "busy" }, "The tool is busy."],
+        );
+        const failures = yield* toolFailures;
+        assert.deepStrictEqual(failures, [["token", "tool.unreachable"]]);
+      }),
+    ),
+  );
+
+  it.effect("refuses an answer outside the plugin's catalog, as a failure of its plugin", () =>
+    withTool(() =>
+      Effect.gen(function* () {
+        const refused = yield* Effect.flip(call(stray));
+        assert.strictEqual(codeOf(refused), "plugin.operation_failed");
+        const failures = yield* toolFailures;
+        assert.deepStrictEqual(failures, [
+          ["token", "tool.unreachable"],
+          ["supervisor:operation:tool.stray", "usine.plugin_handler_failed"],
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("logs each call with its caller and the code of its answer or refusal", () =>
+    withTool(() =>
+      Effect.gen(function* () {
+        const lines: Array<ReadonlyArray<unknown>> = [];
+        const logger = Logger.make<unknown, void>(({ message }) => {
+          lines.push(Array.isArray(message) ? message : [message]);
+        });
+        const operations = yield* PluginOperations;
+        yield* Effect.forEach(
+          [
+            call(recheck),
+            call(recheck, "read"),
+            call(refuse),
+            call(stray),
+            operations.call(recheck, { scope: "org" }, Option.some(repository), caller),
+            operations.call(recheck, { scope: "token" }, Option.none(), caller),
+            operations.call(OperationName.make("tool.missing"), {}, Option.none(), caller),
+          ],
+          (effect) =>
+            effect.pipe(
+              Effect.provideService(RequestPermissions, grants("operate")),
+              Effect.ignore,
+            ),
+          { discard: true },
+        ).pipe(Effect.withLogger(logger));
+        const calls = lines.filter(
+          ([message]) => message === "Ran an operation" || message === "Refused an operation call",
+        );
+        assert.deepStrictEqual(
+          calls.map(([message, fields]) => [message, fields]),
+          [
+            [
+              "Ran an operation",
+              { operation: recheck, login: "octocat", token: "laptop", code: "tool.rechecked" },
+            ],
+            [
+              "Refused an operation call",
+              {
+                operation: recheck,
+                login: "octocat",
+                token: "laptop",
+                code: "AccessDenied",
+                permission: "operate",
+              },
+            ],
+            [
+              "Refused an operation call",
+              { operation: refuse, login: "octocat", token: "laptop", code: "tool.refused" },
+            ],
+            [
+              "Refused an operation call",
+              {
+                operation: stray,
+                login: "octocat",
+                token: "laptop",
+                code: "plugin.operation_failed",
+              },
+            ],
+            [
+              "Refused an operation call",
+              {
+                operation: recheck,
+                login: "octocat",
+                token: "laptop",
+                code: "plugin.operation_invalid_parameters",
+              },
+            ],
+            [
+              "Refused an operation call",
+              {
+                operation: recheck,
+                login: "octocat",
+                token: "laptop",
+                code: "plugin.operation_repository_unknown",
+              },
+            ],
+            [
+              "Refused an operation call",
+              {
+                operation: "tool.missing",
+                login: "octocat",
+                token: "laptop",
+                code: "plugin.operation_unknown",
+              },
+            ],
+          ],
+        );
       }),
     ),
   );
@@ -319,7 +507,7 @@ describe("PluginOperations", () => {
         const listed = yield* operations.descriptors;
         assert.deepStrictEqual(
           listed.map(({ name }) => name),
-          [recheck, hang, coreRecheck],
+          [recheck, hang, refuse, stray, coreRecheck],
         );
         const denied = yield* Effect.flip(
           operations.call(coreRecheck, { scope: "app" }, Option.none(), caller),
@@ -339,6 +527,45 @@ describe("PluginOperations", () => {
           operations.register("usine", [descriptor(recheck)], new Map(), []),
         );
         assert.match(outside.message, /doesn't start with usine\./u);
+      }),
+    ),
+  );
+
+  it.effect("runs a core target operation only after its handler authorizes the call", () =>
+    withTool(() =>
+      Effect.gen(function* () {
+        const operations = yield* PluginOperations;
+        const retry = OperationName.make("usine.retry");
+        const ran = yield* Ref.make(0);
+        yield* operations.register(
+          "usine",
+          [{ ...descriptor(retry), label: MessageCode.make(retry), scope: "target" }],
+          new Map([
+            [
+              retry,
+              {
+                authorize: Option.some(() =>
+                  Effect.fail(AccessDenied.make({ permission: "operate" })),
+                ),
+                run: () =>
+                  Ref.update(ran, (count) => count + 1).pipe(
+                    Effect.as({ code: MessageCode.make("usine.retried"), data: {} }),
+                  ),
+              },
+            ],
+          ]),
+          [entry(retry, "Retry", NoData), entry("usine.retried", "usine retried.", NoData)],
+        );
+        const denied = yield* Effect.flip(
+          operations.call(retry, { scope: "app" }, Option.none(), caller),
+        ).pipe(
+          Effect.provideService(RequestPermissions, [
+            PermissionGrant.make({ permission: "operate", scope: InstanceScope.make() }),
+          ]),
+        );
+        assert.strictEqual(denied._tag, "AccessDenied");
+        const count = yield* Ref.get(ran);
+        assert.strictEqual(count, 0);
       }),
     ),
   );
