@@ -1,5 +1,5 @@
 import { type BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { BrandMark } from "@usine/core/agent/mark";
+import { HarnessPresentation } from "@usine/core/agent";
 import type { PoolDescriptor } from "@usine/core/agent/pool";
 import {
   type GatewaySlot,
@@ -8,7 +8,17 @@ import {
   ModelProviderId,
 } from "@usine/core/agent/provider";
 import { type TokenBreakdown, UsdAmount } from "@usine/core/agent/session";
-import { Array as Arr, type Brand, Effect, Equal, Option, Record, Result, Schema } from "effect";
+import {
+  Array as Arr,
+  type Brand,
+  Effect,
+  Equal,
+  Option,
+  Record,
+  Result,
+  Schema,
+  Struct,
+} from "effect";
 import { UnknownModelError } from "../runtime.ts";
 import {
   CapabilityProfile,
@@ -18,40 +28,9 @@ import {
 } from "./capability.ts";
 import { HarnessPool } from "./pool.ts";
 
-/** The terminal command for a saved harness session. */
-export class ResumeCommand extends Schema.Class<
-  ResumeCommand,
-  Brand.Brand<"@usine/agents/harness/ResumeCommand">
->("@usine/agents/ResumeCommand")({
-  command: Schema.NonEmptyString,
-  homeVariable: Schema.NullOr(Schema.NonEmptyString),
-  /** Whether the command is usable for a session authenticated by the gateway. */
-  gateway: Schema.Boolean,
-}) {}
+export { HarnessPresentation, ResumeCommand } from "@usine/core/agent";
 
-const presentationFields = {
-  id: Harness,
-  label: Schema.NonEmptyString,
-  handoff: Schema.NullOr(ResumeCommand),
-  /** The harness's mark, which clients show before its label; null for a harness without one. */
-  mark: Schema.NullOr(BrandMark).pipe(
-    Schema.withConstructorDefault(Effect.succeed(null)),
-    Schema.withDecodingDefaultKey(Effect.succeed(null)),
-  ),
-};
-
-/** The harness metadata served to operator clients. */
-export class HarnessPresentation extends Schema.Class<
-  HarnessPresentation,
-  Brand.Brand<"@usine/agents/harness/HarnessPresentation">
->("@usine/agents/HarnessPresentation")({
-  ...presentationFields,
-  /**
-   * Why the harness keeps all its own tools when a role limits them, so that only the role's
-   * sandbox limits what they reach; null when the harness lists the tools that a role keeps.
-   */
-  ownTools: Schema.NullOr(Schema.NonEmptyString),
-}) {}
+const presentationFields = Struct.omit(HarnessPresentation.fields, ["ownTools"]);
 
 /** A secret-free environment and config-file recipe. Values can contain {{baseUrl}} and {{home}}. */
 export class CredentialWiring extends Schema.Class<

@@ -9,7 +9,6 @@ import {
 import { RunAgainResult } from "@usine/core/run/again";
 import { AttentionKey } from "@usine/core/attention";
 import { projectBlobRead, pullRequestFilesRead } from "./files-http.ts";
-import { HarnessPresentation } from "@usine/agents/harness";
 import {
   describeQuery,
   position,
@@ -105,7 +104,7 @@ import {
   PullRequestMergePayload,
 } from "./merge/view.ts";
 import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
-import { AgentName } from "@usine/core/agent";
+import { AgentName, HarnessPresentation } from "@usine/core/agent";
 import { ItemNumber } from "@usine/core/item";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";

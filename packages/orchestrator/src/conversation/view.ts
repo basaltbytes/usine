@@ -1,4 +1,4 @@
-import { SupervisorPlacementKind, SupervisorTools } from "@usine/agents/harness";
+import { SupervisorPlacementKind, SupervisorTools } from "@usine/core/agent";
 import { AccessScope } from "@usine/core/access";
 import {
   AnchorKind,

@@ -1,10 +1,5 @@
-import {
-  LoginProvider,
-  ProviderLoginView,
-  ProviderStatus,
-  type ProviderTarget,
-} from "@usine/gateway/credentials";
-import type { ProviderSelectors } from "@usine/core/agent/provider";
+import { ProviderLoginView, ProviderStatus, type ProviderTarget } from "@usine/gateway/credentials";
+import { type ProviderSelectors, SubscriptionLogin } from "@usine/core/agent/provider";
 import { Option, Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import { AuthenticationHttpPolicy, authenticationErrors } from "../auth/api.ts";
@@ -17,7 +12,7 @@ const secret = Schema.Redacted(
 const named = { target: Schema.NonEmptyString, provider: Schema.NonEmptyString };
 const BeginRequest = Schema.Struct({
   target: Schema.NonEmptyString,
-  provider: LoginProvider,
+  provider: SubscriptionLogin,
 });
 const CodeRequest = Schema.Struct({ id: Schema.String, code: secret });
 const KeyRequest = Schema.Struct({ ...named, key: secret });
