@@ -1,24 +1,8 @@
-import { PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ItemNumber } from "@usine/core/item";
-import {
-  AttemptRunning,
-  BranchPattern,
-  ChecksFailed,
-  ChecksMissing,
-  ChecksPending,
-  DraftPullRequest,
-  HeadMoved,
-  MergeabilityUnknown,
-  MergeConflict,
-  MergeMethodNotAllowed,
-  type MergeRefusal,
-  PullRequestNotOpen,
-  ReleasePullRequest,
-} from "@usine/core/merge";
+import { refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 import { OperatorLogin } from "@usine/core/operator";
-import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
-import { RunId } from "@usine/core/run";
 import { TaskItemView, TaskMergeView, TaskPullRequestState, TaskView } from "@usine/api/task";
 import { Array as EffectArray } from "effect";
 import { flushSync } from "react-dom";
@@ -162,51 +146,26 @@ it("shows why a merge failed", async () => {
   await expect.element(mergeButton()).toBeVisible();
 });
 
-it.each<{ readonly refusal: MergeRefusal; readonly label: string }>([
-  {
-    refusal: HeadMoved.make({ expected: prHead, actual: CommitSha.make("e".repeat(40)) }),
-    label: "Head moved to eeeeeee",
-  },
-  { refusal: PullRequestNotOpen.make({ state: "closed" }), label: "Pull request closed" },
-  { refusal: DraftPullRequest.make({}), label: "Draft pull request" },
-  {
-    refusal: ReleasePullRequest.make({
-      branch: "changeset-release/main",
-      pattern: BranchPattern.make("changeset-release/*"),
-    }),
-    label: "Release pull request",
-  },
-  { refusal: MergeConflict.make({}), label: "Conflicts with the base" },
-  { refusal: MergeabilityUnknown.make({}), label: "Conflict check not finished" },
-  { refusal: ChecksMissing.make({}), label: "No checks reported" },
-  { refusal: ChecksPending.make({}), label: "Checks pending" },
-  { refusal: ChecksFailed.make({}), label: "Checks failed" },
-  {
-    refusal: AttemptRunning.make({ runId: RunId.make("run-again"), state: "Running" }),
-    label: "Attempt running",
-  },
-  {
-    refusal: AttemptRunning.make({ runId: RunId.make("run-again"), state: "Queued" }),
-    label: "Attempt queued",
-  },
-  {
-    refusal: MergeMethodNotAllowed.make({ method: "rebase" }),
-    label: "Merge method rebase not allowed",
-  },
-])("turns Merge off and names why: $label", async ({ refusal, label }) => {
+/** Returns a merge check's refused entry with `code` and `message`. */
+const refusedWith = (code: string, message: string) =>
+  refused(Message.make({ code: MessageCode.make(code), data: {}, message }));
+
+it.each([
+  { code: "merge.head_moved", message: "The head moved from eeeeeee to fffffff." },
+  { code: "merge.checks_failed", message: "A check on the head failed." },
+  { code: "merge.no_method", message: "The repository allows no merge method that usine can use." },
+  { code: "access.denied", message: "You need the maintain permission on basaltbytes-usine." },
+])("turns Merge off and shows the server's sentence for $code", async ({ code, message }) => {
   fake.tasks.set("40", taskWithChanges());
-  fake.mergeRefusal = refusal;
+  fake.mergeCan = refusedWith(code, message);
   await mount(40);
-  await expect.element(mergeButton()).toHaveAccessibleDescription(label);
+  await expect.element(mergeButton()).toHaveAccessibleDescription(message);
   await expect.element(mergeButton()).toBeDisabled();
-  await expect
-    .element(taskHeader().getByText(label, { exact: true }))
-    .toHaveAttribute("aria-description", `Refused: ${refusal._tag}`);
 });
 
 it("turns Merge off while the check loads, when it fails, and without a recorded head", async () => {
   fake.tasks.set("40", taskWithChanges());
-  fake.mergeRefusal = "failure";
+  fake.mergeCan = "failure";
   let release = () => {};
   fake.mergeCheckDelay = new Promise<void>((resolve) => {
     release = resolve;
@@ -242,16 +201,9 @@ it("names each open pull request on its Merge button when the task has several",
   await expect.element(mergeButton()).not.toBeInTheDocument();
 });
 
-it("offers no Merge to a member who can't maintain the project", async () => {
+it("offers Merge on the task page of an open pull request, which no board card offers", async () => {
   fake.tasks.set("40", taskWithChanges());
-  const project = ProjectScope.make({ project: ProjectId.make("basaltbytes-usine") });
-  await mount(40, 1280, taskRepository, [
-    PermissionGrant.make({ permission: "read", scope: project }),
-    PermissionGrant.make({ permission: "operate", scope: project }),
-  ]);
-  await expect
-    .element(page.getByRole("button", { name: "Move pull request #42 to another lane" }))
-    .toBeVisible();
-  await expect.element(page.getByRole("button", { name: /^Merge/u })).not.toBeInTheDocument();
-  expect(fake.mergeChecks).toEqual([]);
+  await mount(40);
+  await expect.element(mergeButton()).toBeEnabled();
+  expect(fake.mergeChecks).toHaveLength(1);
 });

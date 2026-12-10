@@ -23,8 +23,6 @@ import {
 import { cardLabels, type LabelCatalog } from "~/lib/projects/card";
 import { useBoardMoves } from "~/hooks/projects/moves";
 import { moveProgressMessage } from "~/lib/projects/strings";
-import { projectId } from "~/lib/overview";
-import { useCan } from "~/lib/permissions";
 import { MergeButton } from "~/features/tasks/components/merge";
 import { useMergePullRequest } from "~/features/tasks/hooks/merge";
 import { mergeFailed } from "~/features/tasks/strings";
@@ -43,11 +41,9 @@ type TaskHeaderProps = {
 export const TaskHeader = ({ task, project, disabled }: TaskHeaderProps) => {
   const moves = useBoardMoves(project);
   const merge = useMergePullRequest(task);
-  const maintainer = useCan("maintain", projectId(project));
-  const open =
-    disabled || !maintainer
-      ? []
-      : task.items.filter(({ kind, state }) => kind === "pr" && state === "pr-open");
+  const open = disabled
+    ? []
+    : task.items.filter(({ kind, state }) => kind === "pr" && state === "pr-open");
   const [first] = task.items;
   const current = task.items.find(({ itemKey }) => itemKey === task.current) ?? first;
   const placed = project.board.lanes

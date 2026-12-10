@@ -9,6 +9,7 @@ import { Message, MessageCode } from "@usine/core/message";
 import type { RepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { type RunCan, RunSummaryView, RunView } from "@usine/api/run";
+import { PullRequestMergeCheckView } from "@usine/api/task";
 import type { LoadedInstance } from "@usine/config/instance";
 import { Option, Predicate, Record, Schema } from "effect";
 import { repositoryScope } from "./access.ts";
@@ -197,7 +198,7 @@ type ResponseValue =
   | ReadonlyArray<ResponseValue>;
 
 /** A view that holds a `can`, which {@link personalPart} builds again for the viewer. */
-type PersonalView = RunView | RunSummaryView;
+type PersonalView = RunView | RunSummaryView | PullRequestMergeCheckView;
 
 /** A part of an operator response: a view, or an object inside one. */
 interface ResponsePart {
@@ -206,6 +207,8 @@ interface ResponsePart {
 
 const isPart = (value: ResponseValue): value is ResponsePart =>
   Predicate.isObject(value) && !Array.isArray(value);
+
+const mergeOperation = "operator.mergePullRequest";
 
 const isOpaque = (part: ResponsePart) =>
   part instanceof Date || part instanceof URL || part instanceof Map || part instanceof Set;
@@ -219,12 +222,21 @@ const withFields = (part: ResponsePart, fields: ResponsePart): ResponsePart => {
 
 const isRunSummary = Schema.is(RunSummaryView);
 const isRun = Schema.is(RunView);
+const isMergeCheck = Schema.is(PullRequestMergeCheckView);
 
 /** Returns `part` with its `can` for `viewer`, or none when `part` holds no `can` of its own. */
 const personalPart = (viewer: Viewer, part: ResponsePart): Option.Option<PersonalView> => {
   if (isRun(part)) return Option.some(RunView.make({ ...part, can: runCanFor(viewer, part) }));
   if (isRunSummary(part))
     return Option.some(RunSummaryView.make({ ...part, can: runCanFor(viewer, part) }));
+  // The merge check already answers for the member's permission, before it reads GitHub.
+  if (isMergeCheck(part) && !viewer.admits(mergeOperation))
+    return Option.some(
+      PullRequestMergeCheckView.make({
+        ...part,
+        can: { merge: refused(operationNotGranted(mergeOperation)) },
+      }),
+    );
   return Option.none();
 };
 

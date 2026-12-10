@@ -460,6 +460,19 @@ it("lists the current Run's applicable actions and moves the card through Move t
   await expect.element(lane("Ready").getByText(/^Retry salvage/u)).not.toBeInTheDocument();
 });
 
+it("offers no Merge on a card of an open pull request, in its body or its menu", async () => {
+  const card = cardOf(/^Pin the Node version/u);
+  expect(
+    page
+      .elementLocator(card)
+      .getByRole("button", { name: /^Merge/u })
+      .elements(),
+  ).toEqual([]);
+  await page.getByRole("button", { name: "Actions for pull request #44", exact: true }).click();
+  const { items } = await menuContents();
+  expect(items.filter((item) => item.startsWith("Merge"))).toEqual([]);
+});
+
 it("tints only the column a keyboard drag is over", async () => {
   const card = cardOf(/^Retry salvage/u);
   card.focus();

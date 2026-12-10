@@ -9,6 +9,7 @@ import {
   BranchPattern,
   type MergeMethod,
   MergeMethodNotAllowed,
+  mergeRefusalReason,
   ReleasePullRequest,
 } from "@usine/core/merge";
 import { ProjectId } from "@usine/core/project";
@@ -22,6 +23,9 @@ import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Result, Schema } fro
 import { PullRequestMerge } from "@usine/api/task";
 import { mergeDecision, mergeMethod } from "../src/operator/merge/decision.ts";
 import { PullRequestMerger } from "../src/operator/merge/merger.ts";
+import { repositoryScope } from "../src/operator/access.ts";
+import { accessDenied } from "../src/operator/can.ts";
+import { refused } from "@usine/core/can";
 import { TaskReader } from "../src/operator/task/task.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
 import { memoryMergeRecords } from "./support/merges.ts";
@@ -154,8 +158,10 @@ const withMerger = <A, E>(
     const merges: Array<{ readonly head: CommitSha; readonly method: MergeMethod }> = [];
     const deleted: Array<{ readonly branch: string; readonly head: CommitSha }> = [];
     const hints: Array<ChangedItem> = [];
+    const gitHubReads: Array<ItemNumber> = [];
     const github = Layer.succeed(GitHubMerges)({
-      candidate: () => Effect.succeed(fixture.candidate),
+      candidate: (_repository, number) =>
+        Effect.sync(() => gitHubReads.push(number)).pipe(Effect.as(fixture.candidate)),
       merge: (_repository, _number, mergedHead, method) =>
         fixture.refuse === true
           ? Effect.fail(
@@ -202,7 +208,7 @@ const withMerger = <A, E>(
       ),
       Effect.provideService(ActingMember, Option.some(OperatorLogin.make("octocat"))),
     );
-    return { result, records, merges, deleted, hints, loaded } as const;
+    return { result, records, merges, deleted, hints, loaded, gitHubReads } as const;
   });
 
 const request = PullRequestMerge.make({ repository, pullRequest, head });
@@ -307,11 +313,21 @@ describe("PullRequestMerger", () => {
         (merger, loaded) => merger.check(loaded, repository, pullRequest, Option.some(head)),
       );
       assert.deepStrictEqual(
-        result.refusal,
-        AttemptRunning.make({ runId: RunId.make("run-implement"), state: refusal }),
+        result.can.merge,
+        refused(
+          mergeRefusalReason(
+            AttemptRunning.make({ runId: RunId.make("run-implement"), state: refusal }),
+          ),
+        ),
       );
+      assert(!result.can.merge.allowed);
+      assert.deepStrictEqual(result.can.merge.reason.data, {
+        runId: "run-implement",
+        state: refusal,
+      });
+      assert.strictEqual(result.can.merge.reason.code, "merge.attempt_running");
       assert.strictEqual(
-        result.reason,
+        result.can.merge.reason.message,
         refusal === "Running"
           ? "An attempt is running on the task, in run run-implement."
           : "An attempt is about to start on the task, in run run-implement.",
@@ -413,6 +429,65 @@ describe("PullRequestMerger", () => {
       );
       assert.strictEqual(result._tag, "GitHubMergeRefusedError");
       assert.deepStrictEqual(records, []);
+    }),
+  );
+
+  it.effect(
+    "refuses a member with operate and without maintain with access.denied, before it reads GitHub",
+    () =>
+      Effect.gen(function* () {
+        const { result, gitHubReads, loaded } = yield* withMerger(
+          { candidate: candidate() },
+          (merger, loaded) =>
+            merger.check(loaded, repository, pullRequest, Option.some(head)).pipe(
+              Effect.provideService(
+                RequestPermissions,
+                (["read", "operate"] as const).map((permission) =>
+                  PermissionGrant.make({ permission, scope: repositoryScope(loaded, repository) }),
+                ),
+              ),
+            ),
+        );
+        assert.deepStrictEqual(gitHubReads, []);
+        assert.strictEqual(result.head, null);
+        assert(!result.can.merge.allowed);
+        assert.strictEqual(result.can.merge.reason.code, "access.denied");
+        assert.deepStrictEqual(
+          result.can.merge,
+          refused(accessDenied("maintain", repositoryScope(loaded, repository))),
+        );
+      }),
+  );
+
+  it.effect("gives merge.head_moved from the check and the merge for the same moved head", () =>
+    Effect.gen(function* () {
+      const moved = candidate({ head: CommitSha.make("c".repeat(40)) });
+      const checked = yield* withMerger({ candidate: moved }, (merger, loaded) =>
+        merger.check(loaded, repository, pullRequest, Option.some(head)),
+      );
+      const merged = yield* withMerger({ candidate: moved }, (merger, loaded) =>
+        Effect.flip(merger.merge(loaded, request)),
+      );
+      assert(!checked.result.can.merge.allowed);
+      assert.strictEqual(merged.result._tag, "MergeRefusedError");
+      assert(merged.result._tag === "MergeRefusedError");
+      assert.deepStrictEqual(
+        mergeRefusalReason(merged.result.refusal),
+        checked.result.can.merge.reason,
+      );
+      assert.strictEqual(checked.result.can.merge.reason.code, "merge.head_moved");
+    }),
+  );
+
+  it.effect("allows a merge that usine would make, with its head and method", () =>
+    Effect.gen(function* () {
+      const { result } = yield* withMerger({ candidate: candidate() }, (merger, loaded) =>
+        merger.check(loaded, repository, pullRequest, Option.some(head)),
+      );
+      assert.deepStrictEqual(
+        { head: result.head, method: result.method, can: result.can },
+        { head, method: "squash", can: { merge: { allowed: true } } },
+      );
     }),
   );
 

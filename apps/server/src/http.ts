@@ -62,6 +62,8 @@ import {
 } from "@usine/orchestrator/operator/http";
 import { ConfigurationEntityRequest, ConfigurationRevisionQuery } from "@usine/api/configuration";
 import { OperatorApi, OperatorHttpError, OperatorHttpPolicy } from "@usine/api/operator";
+import { MergeRefusedRefusal } from "@usine/api/task";
+import { mergeRefusalMessage, mergeRefusalReason } from "@usine/core/merge";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
 import { conversationHandlers } from "./supervisor/conversations-http.ts";
@@ -645,7 +647,19 @@ const handlers = HttpApiBuilder.group(
             item: merge.pullRequest,
             head: merge.head,
           });
-          return yield* fromOperator((operator) => operator.mergePullRequest(merge));
+          return yield* Effect.flatMap(Operator, (operator) =>
+            operator.mergePullRequest(merge),
+          ).pipe(
+            Effect.mapError((error) =>
+              error._tag === "MergeRefusedError"
+                ? MergeRefusedRefusal.make({
+                    error: "MergeRefused",
+                    message: mergeRefusalMessage(error.refusal),
+                    reason: mergeRefusalReason(error.refusal),
+                  })
+                : operatorFailure(error),
+            ),
+          );
         }),
       )
       .handle("pause", ({ params }) =>

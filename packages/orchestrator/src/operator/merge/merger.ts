@@ -1,7 +1,13 @@
 import type { LoadedInstance } from "@usine/config/instance";
-import { type AccessDenied, requirePermission } from "@usine/core/access";
+import {
+  type AccessDenied,
+  permits,
+  RequestPermissions,
+  requirePermission,
+} from "@usine/core/access";
+import { allowed, refused } from "@usine/core/can";
 import type { ItemNumber } from "@usine/core/item";
-import { mergeRefusalMessage } from "@usine/core/merge";
+import { mergeRefusalReason, noMergeMethod } from "@usine/core/merge";
 import { localActor, requestActor } from "@usine/core/operator";
 import {
   canonicalRepositoryName,
@@ -22,6 +28,8 @@ import { BoardItemNotFoundError } from "../errors.ts";
 import { TaskReader } from "../task/task.ts";
 import type { TaskReadError } from "../errors.ts";
 import { repositoryScope } from "../access.ts";
+import { accessDenied } from "../can.ts";
+import { writeDeclarations } from "../operations/declarations.ts";
 import {
   type PullRequestMerge,
   PullRequestMergeCheckView,
@@ -128,6 +136,23 @@ const makeMerger = Effect.gen(function* () {
     number: ItemNumber,
     expected: Option.Option<CommitSha>,
   ) {
+    const scope = repositoryScope(instance, repository);
+    yield* requirePermission("read", scope);
+    const grants = yield* RequestPermissions;
+    const permission = writeDeclarations.mergePullRequest.permission;
+    if (!permits(grants, permission, scope)) {
+      yield* Effect.logInfo("Merge check refused; the member can't merge in this project", {
+        repository,
+        pullRequest: number,
+        permission,
+      });
+      return PullRequestMergeCheckView.make({
+        pullRequest: number,
+        head: null,
+        method: null,
+        can: { merge: refused(accessDenied(permission, scope)) },
+      });
+    }
     const { candidate, method, decision } = yield* inspect(instance, repository, number, expected);
     const refusal = Result.getFailure(decision);
     yield* Effect.logDebug("Checked a pull request merge", {
@@ -140,8 +165,12 @@ const makeMerger = Effect.gen(function* () {
       pullRequest: number,
       head: candidate.head,
       method: Option.getOrNull(method),
-      refusal: Option.getOrNull(refusal),
-      reason: Option.getOrNull(Option.map(refusal, mergeRefusalMessage)),
+      can: {
+        merge: Option.match(refusal, {
+          onSome: (refusal) => refused(mergeRefusalReason(refusal)),
+          onNone: () => (Option.isNone(method) ? refused(noMergeMethod) : allowed),
+        }),
+      },
     });
   });
 

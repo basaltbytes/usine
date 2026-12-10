@@ -47,6 +47,7 @@ import {
 import { UpgradeRequest, UpgradeView } from "../upgrade.ts";
 import { GitHubIdentityView } from "../github/identity.ts";
 import {
+  MergeRefusedRefusal,
   PullRequestMergeCheckView,
   PullRequestMergedView,
   PullRequestMergePayload,
@@ -795,7 +796,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Check a pull request merge")
         .annotate(
           OpenApi.Description,
-          "Reads the pull request on GitHub and returns whether usine would merge it now, with the merge method, or the reason that it refuses: the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, or a run of its task is queued or running. usine's own check runs, such as a walkthrough, don't count.",
+          "Returns whether you may merge the pull request now, in `can.merge`. Without maintain on the project, refuses with `access.denied` before it reads GitHub. Otherwise it reads the pull request on GitHub and returns the head and the merge method, or the reason that usine refuses: one `merge.*` code each when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, a run of its task is queued or running, or the repository setting names a method it doesn't allow, and `merge.no_method` when the repository allows no method that usine can use. usine's own check runs, such as a walkthrough, don't count.",
         ),
       HttpApiEndpoint.post(
         "mergePullRequest",
@@ -804,12 +805,13 @@ export const OperatorApi = operatorApi.add(
           params: repositoryItemParams,
           payload: PullRequestMergePayload,
           success: PullRequestMergedView,
+          error: MergeRefusedRefusal,
         },
       )
         .annotate(OpenApi.Summary, "Merge a pull request")
         .annotate(
           OpenApi.Description,
-          "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head other than usine's own hasn't passed, or a run of its task is queued or running; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, the base of an open pull request, or moved past the merged head. Needs maintain on the project.",
+          "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 `MergeRefused`, whose `reason` has the `merge.*` code that mergeCheck gives, when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head other than usine's own hasn't passed, or a run of its task is queued or running; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, the base of an open pull request, or moved past the merged head. Needs maintain on the project.",
         ),
       HttpApiEndpoint.post("runWorkerPreflight", "/api/workers/:worker/preflight", {
         params: workerParams,
