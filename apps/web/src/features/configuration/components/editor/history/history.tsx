@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
-} from "@usine/config/configuration";
+} from "@usine/core/configuration";
 import type { ProjectId } from "@usine/core/project";
 import type { ConfigurationView } from "@usine/api/configuration";
 import type { ConfigurationRevisionPage } from "@usine/api/configuration";

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HarnessPresentation } from "@usine/agents/harness";
+import { HarnessPresentation } from "@usine/core/agent";
 import { Harness } from "@usine/core/agent/brain";
 import { MarkPath } from "@usine/core/agent/mark";
 import { renderToStaticMarkup } from "react-dom/server";

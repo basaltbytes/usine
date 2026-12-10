@@ -1,7 +1,7 @@
 import { activationFailed, supervisorCopy } from "./strings";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { queryOptions } from "@tanstack/react-query";
-import { ConfigurationEntityId } from "@usine/config/configuration";
+import { ConfigurationEntityId } from "@usine/core/configuration";
 import { ManifestRequest } from "@usine/api/setup";
 import { Effect, Schema } from "effect";
 import type { SupervisorDraft } from "~/components/configuration/supervisor-fields";

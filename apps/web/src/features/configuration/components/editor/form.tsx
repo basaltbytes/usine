@@ -2,7 +2,7 @@ import { useState } from "react";
 import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
-} from "@usine/config/configuration";
+} from "@usine/core/configuration";
 import { ConfigurationInvalidRefusal, StaleRevisionRefusal } from "@usine/api/operator";
 import { Result, Schema } from "effect";
 import { CommandButton } from "~/components/command-palette/button";

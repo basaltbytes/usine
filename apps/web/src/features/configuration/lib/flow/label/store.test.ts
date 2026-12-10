@@ -1,4 +1,4 @@
-import { ConfigurationRevisionNumber } from "@usine/config/configuration";
+import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { GitHubLabelName } from "@usine/core/label";
 import { ProjectId } from "@usine/core/project";
 import { ConfigurationView } from "@usine/api/configuration";

@@ -11,7 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/config/configuration";
+import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/core/configuration";
 import type { ConfigurationView } from "@usine/api/configuration";
 import { FilterBar } from "~/components/filter/bar";
 import type { FilterField } from "~/components/filter/field";

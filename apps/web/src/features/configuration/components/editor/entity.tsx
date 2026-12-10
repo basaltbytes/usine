@@ -2,7 +2,7 @@ import { useCan } from "~/lib/permissions";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
 import { useQuery } from "@tanstack/react-query";
-import type { ConfigurationEntityKey } from "@usine/config/configuration";
+import type { ConfigurationEntityKey } from "@usine/core/configuration";
 import { useState, type ReactNode } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { CommandButton } from "~/components/command-palette/button";

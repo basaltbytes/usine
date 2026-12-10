@@ -1,10 +1,10 @@
 import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
-import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/config/board";
+import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
-import { ItemNumber } from "@usine/core/item";
+import { ItemNumber, GitHubItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
@@ -32,7 +32,6 @@ import {
 } from "@usine/api/board";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { TaskCommentView, TaskItemView, TaskLaneView, TaskView } from "@usine/api/task";
-import { GitHubItemKey } from "@usine/core/item";
 import { Option, Schema } from "effect";
 import { taskUsageOf } from "~/lib/projects/fixture";
 

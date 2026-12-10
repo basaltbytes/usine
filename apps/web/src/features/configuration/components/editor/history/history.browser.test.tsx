@@ -8,7 +8,7 @@ import {
   RoleBinding,
   type PermissionGrant,
 } from "@usine/core/access";
-import { ConfigurationEntityKind } from "@usine/config/configuration";
+import { ConfigurationEntityKind } from "@usine/core/configuration";
 import { ProjectId } from "@usine/core/project";
 import { ConfigurationView } from "@usine/api/configuration";
 import { ReadyOverview } from "@usine/api/overview";

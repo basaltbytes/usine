@@ -6,7 +6,7 @@ import {
   type UniqueIdentifier,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { isSettledItemState } from "@usine/config/board";
+import { isSettledItemState } from "@usine/core/project";
 import type { BoardLaneView } from "@usine/api/board";
 import type { ProjectView } from "@usine/api/overview";
 import type { RunSummaryView } from "@usine/api/run";

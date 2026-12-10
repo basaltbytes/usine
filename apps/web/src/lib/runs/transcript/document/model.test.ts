@@ -16,12 +16,11 @@ import {
   ToolStarted,
   type AgentSession,
 } from "@usine/core/agent/session";
-import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
+import { AttemptId, AttemptNumber, AttemptTask, TranscriptSequence } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { StepResult } from "@usine/core/step/result";
 import { GitHubLabelName } from "@usine/core/label";
 import { SshDestination, WorkerName } from "@usine/core/worker";
-import { TranscriptSequence } from "@usine/engine/transcript";
 import {
   AgentFailureView,
   AttemptView,

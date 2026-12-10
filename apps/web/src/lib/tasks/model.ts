@@ -1,5 +1,5 @@
 import { boardTaskRuns } from "@usine/orchestrator/operator";
-import { isSettledItemState } from "@usine/config/board";
+import { isSettledItemState } from "@usine/core/project";
 import type { CommentKind } from "@usine/core/step/result";
 import type {
   AttemptSummaryView,

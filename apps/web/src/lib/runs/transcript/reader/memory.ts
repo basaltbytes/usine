@@ -1,5 +1,5 @@
 import type { RunId } from "@usine/core/run";
-import { TranscriptSequence } from "@usine/engine/transcript";
+import { TranscriptSequence } from "@usine/core/attempt";
 import { Schema } from "effect";
 import { browserArchive } from "~/lib/browser-archive";
 

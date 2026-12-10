@@ -10,6 +10,9 @@ import {
   TokenCount,
   ToolFinished,
   ToolStarted,
+  AgentSessionId,
+  HarnessSession,
+  HarnessSessionId,
 } from "@usine/core/agent/session";
 import {
   Canceled,
@@ -44,7 +47,6 @@ import {
   EVENTS_PAGE,
   TurnView,
 } from "@usine/api/conversation";
-import { AgentSessionId, HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { DateTime, Option, Schema } from "effect";
 
 /** The project of `taskOverview`, whose repository is `basaltbytes/usine`. */

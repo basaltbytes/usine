@@ -1,4 +1,4 @@
-import type { ConfigFileError, FileStage } from "@usine/config/file";
+import type { ConfigFileError, FileStage } from "@usine/core/configuration";
 import { Option } from "effect";
 
 const stageLabel = {

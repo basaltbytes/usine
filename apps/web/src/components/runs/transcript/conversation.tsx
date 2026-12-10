@@ -1,5 +1,5 @@
 import type { RunId } from "@usine/core/run";
-import type { TranscriptSequence } from "@usine/engine/transcript";
+import type { TranscriptSequence } from "@usine/core/attempt";
 import { useRef, useState } from "react";
 import { ConversationViewport } from "~/components/runs/transcript/conversation-viewport";
 import { TranscriptDisclosureProvider } from "~/components/runs/transcript/grouping/disclosure";

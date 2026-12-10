@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import type { Stream } from "@usine/config/trigger";
+import type { Stream } from "@usine/core/trigger";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
 import {

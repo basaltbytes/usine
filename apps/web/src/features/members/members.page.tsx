@@ -51,7 +51,7 @@ export const MembersPage = () => {
   const [removing, setRemoving] = useState<number>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const save = async (request: () => Promise<unknown>) => {
+  const save = async (request: () => Promise<{ readonly ok: true }>) => {
     setPending(true);
     setError(undefined);
     try {

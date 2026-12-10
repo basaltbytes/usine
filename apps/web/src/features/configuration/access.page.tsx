@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import type { Project } from "@usine/config/project";
+import type { Project } from "@usine/core/project";
 import type { ConfigurationView } from "@usine/api/configuration";
 import { BindingsSection } from "~/features/configuration/components/bindings/list";
 import { AllowedCalls } from "~/features/configuration/components/grants/calls";

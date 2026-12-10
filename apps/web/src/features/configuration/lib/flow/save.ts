@@ -1,7 +1,7 @@
 import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
-} from "@usine/config/configuration";
+} from "@usine/core/configuration";
 import { ConfigurationInvalidRefusal, StaleRevisionRefusal } from "@usine/api/operator";
 import { Schema } from "effect";
 import { rejectionMessage } from "~/lib/api";

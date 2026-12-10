@@ -5,7 +5,7 @@ import { boardOverview } from "~/lib/projects/fixture";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { RunId } from "@usine/core/run";
+import { RunId, CiFixRun } from "@usine/core/run";
 import {
   GatewayCredentialHolder,
   SshDestination,
@@ -43,7 +43,6 @@ import { DateTime, Option, Schema } from "effect";
 import { CheckRunName } from "@usine/core/check-run";
 import { assert, describe, it } from "vitest";
 import { needsYouByProject } from "~/lib/overview";
-import { CiFixRun } from "@usine/engine/run-reader";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { harnessPresentations } from "@usine/agents/harness";
 import { fixRunStatus, labelChangeFailureStatus, needCopy } from "~/lib/needs-you/strings";

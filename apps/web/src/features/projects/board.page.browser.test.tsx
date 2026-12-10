@@ -5,7 +5,7 @@ import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { StateLaneSource, LaneName } from "@usine/config/board";
+import { StateLaneSource, LaneName } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { boardRunSummary } from "@usine/orchestrator/operator";

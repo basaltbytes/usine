@@ -1,4 +1,4 @@
-import type { UpgradeWait } from "@usine/engine/engine";
+import type { UpgradeWait } from "@usine/core/upgrade";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { OutOfMemoryKills } from "@usine/core/attempt";
 import type { SalvagePushed } from "@usine/core/attempt/salvage";

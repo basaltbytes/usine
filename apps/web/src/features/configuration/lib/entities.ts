@@ -2,8 +2,8 @@ import {
   ConfigurationEntityId,
   ConfigurationEntityKey,
   type ConfigurationEntityKind,
-  projectChanges,
-} from "@usine/config/configuration";
+} from "@usine/core/configuration";
+import { projectChanges } from "@usine/config/configuration";
 import { type ProjectId, qualifyingProject } from "@usine/core/project";
 import type { ConfigurationView } from "@usine/api/configuration";
 import { Option, type Schema } from "effect";

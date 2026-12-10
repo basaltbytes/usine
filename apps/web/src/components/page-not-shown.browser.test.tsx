@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { administratorPermissions, InstanceScope, PermissionGrant } from "@usine/core/access";
-import type { WebPages } from "@usine/config/factory";
+import type { WebPages } from "@usine/core/configuration";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { FactoryOverview, ReadyOverview } from "@usine/api/overview";
 import { type ConversationStatusView } from "@usine/api/conversation";

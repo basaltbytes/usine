@@ -1,4 +1,4 @@
-import { ConfigurationRevisionNumber } from "@usine/config/configuration";
+import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { StaleRevisionRefusal } from "@usine/api/operator";
 import type { Schema } from "effect";
 import { expect, it } from "vitest";

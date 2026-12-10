@@ -1,4 +1,4 @@
-import type { LaneItemState, SettledItemState } from "@usine/config/board";
+import type { LaneItemState, SettledItemState } from "@usine/core/project";
 import type { ItemNumber } from "@usine/core/item";
 import type { TaskIdentityView, FactoryOverview } from "@usine/api/overview";
 import type { RunView } from "@usine/api/run";

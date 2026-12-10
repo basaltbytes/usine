@@ -1,4 +1,4 @@
-import { LaneName } from "@usine/config/board";
+import { LaneName } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";

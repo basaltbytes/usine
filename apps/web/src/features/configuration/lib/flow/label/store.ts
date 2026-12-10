@@ -1,5 +1,4 @@
-import type { Project } from "@usine/config/project";
-import type { ProjectId } from "@usine/core/project";
+import type { Project, ProjectId } from "@usine/core/project";
 import { Option, Result, type Schema } from "effect";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { objectValue } from "~/lib/configuration/json";

@@ -10,7 +10,7 @@ import {
   CycleLimit,
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
-import { ItemNumber } from "@usine/core/item";
+import { ItemNumber, GitHubItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -80,7 +80,6 @@ import {
   WorkerQueueWaitView,
   WorkerUtilizationView,
 } from "@usine/api/statistics";
-import { GitHubItemKey } from "@usine/core/item";
 import { Schema } from "effect";
 
 const deskRepository = RepositoryName.make("basaltbytes/usine");

@@ -1,5 +1,5 @@
-import { DeclaredLabel } from "@usine/config/label";
-import { Project } from "@usine/config/project";
+import { DeclaredLabel } from "@usine/core/label";
+import { Project } from "@usine/core/project";
 import { Result, Schema } from "effect";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { readForm } from "~/features/configuration/lib/forms";

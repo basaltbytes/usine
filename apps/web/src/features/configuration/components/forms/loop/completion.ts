@@ -1,5 +1,5 @@
 import { environmentFor } from "@usine/config/payload-slices";
-import type { Stream } from "@usine/config/trigger";
+import type { Stream } from "@usine/core/trigger";
 
 export const completionAt = (text: string, cursor: number) => {
   const prefix = /(?:item|repo)[\w.[\]]*$/u.exec(text.slice(0, cursor))?.[0] ?? "";

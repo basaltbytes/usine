@@ -1,7 +1,6 @@
 import type { Harness } from "@usine/core/agent/brain";
-import type { AttemptId, OutOfMemoryKills } from "@usine/core/attempt";
+import type { AttemptId, OutOfMemoryKills, TranscriptSequence } from "@usine/core/attempt";
 import type { AttemptSalvage } from "@usine/core/attempt/salvage";
-import type { TranscriptSequence } from "@usine/engine/transcript";
 import type {
   AttemptView,
   BoardMovedView,

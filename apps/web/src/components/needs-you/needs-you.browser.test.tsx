@@ -25,8 +25,7 @@ import {
 } from "@usine/core/cycle-budget";
 import { LoopName, OutcomeName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { RunId } from "@usine/core/run";
-import { CiFixRun } from "@usine/engine/run-reader";
+import { RunId, CiFixRun } from "@usine/core/run";
 import {
   RunSummaryView,
   AttemptSummaryView,

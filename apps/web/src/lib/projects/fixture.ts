@@ -5,7 +5,7 @@ import {
   LabelLaneSource,
   LaneName,
   StateLaneSource,
-} from "@usine/config/board";
+} from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";

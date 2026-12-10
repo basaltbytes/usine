@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ReactFlowProvider } from "@xyflow/react";
-import type { Project } from "@usine/config/project";
+import type { Project } from "@usine/core/project";
 import type { ConfigurationView } from "@usine/api/configuration";
 import { Option, Result } from "effect";
 import { CommandButton } from "~/components/command-palette/button";

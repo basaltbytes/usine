@@ -12,7 +12,7 @@ import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { taskOverview } from "~/lib/tasks/fixture";
-import { RegistryTag } from "@usine/config/factory";
+import { RegistryTag } from "@usine/core/repository";
 import { ContainerLimits } from "@usine/core/worker";
 import { Schema } from "effect";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

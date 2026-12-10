@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
-import type { ConfigurationEntityKey } from "@usine/config/configuration";
+import type { ConfigurationEntityKey } from "@usine/core/configuration";
 import { formatDistanceToNow } from "date-fns";
 import { DateTime } from "effect";
 import { latestRevisionQuery } from "~/features/configuration/queries";

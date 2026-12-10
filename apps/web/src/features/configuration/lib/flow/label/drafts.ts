@@ -1,5 +1,9 @@
-import { DeclaredLabel, GitHubLabelColor } from "@usine/config/label";
-import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
+import {
+  DeclaredLabel,
+  GitHubLabelColor,
+  canonicalLabelName,
+  GitHubLabelName,
+} from "@usine/core/label";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
 import { Option, Schema } from "effect";
 import { objectValue } from "~/lib/configuration/json";

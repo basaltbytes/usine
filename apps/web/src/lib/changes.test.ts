@@ -1,4 +1,4 @@
-import { ConfigurationEntityId, ConfigurationEntityKey } from "@usine/config/configuration";
+import { ConfigurationEntityId, ConfigurationEntityKey } from "@usine/core/configuration";
 import { changes } from "~/lib/query-changes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { GitHubItemKey, ItemNumber } from "@usine/core/item";

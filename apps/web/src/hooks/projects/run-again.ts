@@ -1,7 +1,7 @@
 import { type MutationState, useMutationState } from "@tanstack/react-query";
 import type { ItemKey } from "@usine/core/item";
 import type { RunId } from "@usine/core/run";
-import type { RunAgainResult } from "@usine/engine/engine";
+import type { RunAgainResult } from "@usine/core/run/again";
 import type { RunSummaryView } from "@usine/api/run";
 import { useRunAgain } from "~/hooks/runs/actions";
 

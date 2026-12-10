@@ -1,4 +1,4 @@
-import { anthropic, openai } from "@usine/core/agent/provider";
+import { anthropic, openai, providerEntry } from "@usine/core/agent/provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -9,7 +9,6 @@ import { TextTooltipProvider } from "~/components/text-tooltip";
 import { timestampLabel } from "~/lib/strings";
 import type { ProviderStatus } from "@usine/api/providers";
 import type { ProviderConnection } from "@usine/core/agent/provider";
-import { providerEntry } from "@usine/gateway/credentials";
 import "~/index.css";
 
 const expiry = "2027-01-01T00:00:00Z";

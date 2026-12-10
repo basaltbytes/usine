@@ -86,7 +86,7 @@ export const ProviderConnectionRow = ({
   const signIn = connection.accepts.login;
   const action = useMutation({
     gcTime: 0,
-    mutationFn: (request: () => Promise<unknown>) => request(),
+    mutationFn: (request: () => Promise<{ readonly ok: boolean }>) => request(),
     onMutate: () => setActionError(null),
     onError: (error) => setActionError(rejectionMessage(error)),
     onSuccess: () => queries.invalidateQueries(providersQuery()),

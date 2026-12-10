@@ -1,4 +1,4 @@
-import { ConfigurationRevisionNumber } from "@usine/config/configuration";
+import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { GitHubLabelName } from "@usine/core/label";
 import { ConfigurationEntityView } from "@usine/api/configuration";
 import { Option } from "effect";

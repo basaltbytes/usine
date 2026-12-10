@@ -13,6 +13,7 @@ import {
   ProviderProtocol,
   RoutePattern,
   WireProtocol,
+  providerEntry,
 } from "@usine/core/agent/provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -24,7 +25,6 @@ import { ProviderConnections } from "./connections";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { timestampLabel } from "~/lib/strings";
 import type { ProviderStatus } from "@usine/api/providers";
-import { providerEntry } from "@usine/gateway/credentials";
 import "~/index.css";
 
 it.each([{ width: 390, height: 844, device: "phone" }])(
