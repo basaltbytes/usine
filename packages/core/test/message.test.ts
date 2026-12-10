@@ -120,8 +120,20 @@ describe("renderMessage", () => {
         },
         { said: "[x](http://evil) <script>" },
       );
-      expect(link.message).toBe("GitHub said \\[x\\]\\(http://evil\\) \\<script\\>");
+      expect(link.message).toBe("GitHub said \\[x\\]\\(http\\://evil\\) \\<script\\>");
       expect(link.title).toEqual(Option.some("GitHub said [x](http://evil) <script>"));
+      const address = yield* renderMessage(
+        {
+          code: MessageCode.make("github.said"),
+          data: Schema.Struct({ said: Schema.String }),
+          template: MessageTemplate.make("GitHub said {said}"),
+          title: Option.none(),
+        },
+        { said: "open https://github.com/orgs/acme/sso?authorization_request=a_b or www.acme.dev" },
+      );
+      expect(address.message).toBe(
+        "GitHub said open https\\://github.com/orgs/acme/sso?authorization\\_request=a\\_b or www\\.acme.dev",
+      );
     }),
   );
 

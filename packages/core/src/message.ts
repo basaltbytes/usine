@@ -300,8 +300,15 @@ export const checkEntry = Effect.fn("checkEntry")(function* <Data>(entry: Messag
   }
 });
 
-/** Backslash-escapes the characters that would make a string argument Markdown markup. */
-const escapeMarkdown = (text: string): string => text.replaceAll(/[\\`*_~[\]()<>!|#&]/gu, "\\$&");
+/**
+ * Backslash-escapes the characters that would make a string argument Markdown markup. The colon
+ * of `http://` and `https://` and the dot of `www.` are escaped too, so GFM finds a bare address
+ * in the text with its escapes resolved and links it as written, not with the backslashes.
+ */
+const escapeMarkdown = (text: string): string =>
+  text
+    .replaceAll(/[\\`*_~[\]()<>!|#&]/gu, "\\$&")
+    .replaceAll(/(?<=\bhttps?):(?=\/\/)|(?<=\bwww)\./giu, "\\$&");
 
 const format = (
   entry: MessageEntry,

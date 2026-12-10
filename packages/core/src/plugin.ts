@@ -78,7 +78,7 @@ export class SourceFailure extends Schema.Class<
   title: Schema.NonEmptyString,
   /** The default sentence, built by the server from the catalog entry of `code`. */
   message: Schema.String,
-  /** The repository whose members see the entry, or `None` for every member. */
+  /** The repository whose members see the entry; with `None`, only instance admins see it. */
   repository: Schema.OptionFromNullOr(RepositoryName),
   loop: Schema.OptionFromNullOr(LoopName),
   /** The entry's buttons, in the order the reporter gives them; empty when it has none. */
