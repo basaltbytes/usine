@@ -8,10 +8,10 @@ import type { StepOutputPrunedError } from "@usine/engine/step-outputs";
 import type { RunStoreError } from "@usine/engine/engine";
 import {
   WalkthroughReviewKey,
-  type WalkthroughReviewState,
   WalkthroughReviewStore,
   type WalkthroughReviewStoreError,
 } from "../../walkthrough-review/store.ts";
+import type { WalkthroughReviewState } from "../../walkthrough-review/model.ts";
 import { RunPages } from "../run-pages/run-pages.ts";
 import type { StepOutputNotFoundError } from "../run-pages/view.ts";
 

@@ -14,7 +14,7 @@ import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
-import { LabelPreflightFinding } from "../../label-reconciler.ts";
+import { LabelPreflightFinding } from "../../label-preflight.ts";
 import { PollingTriggers } from "../../polling-triggers.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { machineView, provisioningPauseView, provisionerView } from "../machines.ts";

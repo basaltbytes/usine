@@ -41,7 +41,7 @@ import {
 import { ChildProcessSpawner } from "effect/process";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { idleTriggersLayer } from "../src/idle-triggers.ts";
-import { LabelPreflightFinding } from "../src/label-reconciler.ts";
+import { LabelPreflightFinding } from "../src/label-preflight.ts";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
 import { ConfigurationView } from "../src/operator/configuration/view.ts";
 import { PollCycle, PollingTriggers } from "../src/polling-triggers.ts";

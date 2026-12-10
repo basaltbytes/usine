@@ -1,31 +1,12 @@
-import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
+import { canonicalLabelName } from "@usine/core/label";
 import { type DeclaredLabel } from "@usine/config/label";
 import { RepositoryName } from "@usine/core/repository";
 import { RepositoryLabel as StoredRepositoryLabel } from "@usine/engine/repository-label-projection";
 import { GitHubLabelWriter, NewRepositoryLabel } from "@usine/github/label-writer";
 import { RepositoryLabelColor, RepositoryLabelName } from "@usine/github/polling";
-import { type Brand, Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { failureStatus } from "./github-access/github-access.ts";
-
-/**
- * A declared label that could not be created in a managed repo. Trigger evaluation continues
- * despite the finding.
- */
-export class LabelPreflightFinding extends Schema.Class<
-  LabelPreflightFinding,
-  Brand.Brand<"@usine/orchestrator/label-reconciler/LabelPreflightFinding">
->("@usine/orchestrator/LabelPreflightFinding")({
-  /** The managed repo, in `owner/name` form. */
-  repository: RepositoryName,
-  /** The GitHub label name. */
-  label: GitHubLabelName,
-  /** The failure tag for callers to classify the error. */
-  errorTag: Schema.NonEmptyString,
-  /** The diagnostic text to show to the operator. */
-  message: Schema.NonEmptyString,
-  /** The HTTP status of GitHub's answer, for a `GitHubApiError` that GitHub answered. */
-  status: Schema.optionalKey(Schema.Int),
-}) {}
+import { LabelPreflightFinding } from "./label-preflight.ts";
 
 /**
  * The repository label catalog after creation attempts, with failures and any requested polling

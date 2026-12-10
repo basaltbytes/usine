@@ -41,7 +41,7 @@ import { Cron, TimeZone, Stream } from "@usine/config/trigger";
 import { WorkerCapability } from "@usine/executor";
 import { Source } from "@usine/expression/expression-engine";
 import { type Brand, DateTime, Effect, Match, Option, Schema } from "effect";
-import { LabelPreflightFinding } from "../../label-reconciler.ts";
+import { LabelPreflightFinding } from "../../label-preflight.ts";
 import { type PreflightCheck } from "../../worker-status.ts";
 import { MachineView, ProvisionerView, ProvisioningPauseView } from "../machines.ts";
 

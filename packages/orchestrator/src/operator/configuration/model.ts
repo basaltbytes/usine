@@ -8,7 +8,7 @@ import { ConfigFileError } from "@usine/config/file";
 import { OperatorActor } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { type Brand, Option, Schema } from "effect";
-import { ConfigurationSaveId } from "../../current-instance/steps.ts";
+import { ConfigurationSaveId } from "../../current-instance/model.ts";
 
 export class ConfigurationEntityRequest extends Schema.Class<
   ConfigurationEntityRequest,

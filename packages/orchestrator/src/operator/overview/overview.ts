@@ -60,11 +60,12 @@ import {
 import { readBoardItems } from "../../board/selection.ts";
 import { settledItemState } from "../../board/items.ts";
 import { projectBoard } from "../../board/projection.ts";
-import type { LabelPreflightFinding } from "../../label-reconciler.ts";
+import type { LabelPreflightFinding } from "../../label-preflight.ts";
 import { LoopMatches } from "../../loop-matches.ts";
 import { PollingTriggers, type RepositoryPollFailure } from "../../polling-triggers.ts";
 import type { TokenUnavailability } from "../../polling/cycle.ts";
-import { ScheduleTriggers, type ScheduleFailure } from "../../schedule-triggers.ts";
+import { ScheduleTriggers } from "../../schedule-triggers.ts";
+import type { ScheduleFailure } from "../../schedule-failure.ts";
 import {
   ApprovalNeed,
   ConfigFileNeed,

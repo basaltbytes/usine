@@ -11,20 +11,7 @@ import { LoopName } from "@usine/core/loop";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Equal, Schema } from "effect";
-
-const RESTART_BLOCKS = ["workers", "tracing", "auth", "github"] as const;
-
-/**
- * A `usine.yaml` block with changes that apply only when `usine up` starts, so a reload refuses
- * them.
- */
-export const RestartBlock = Schema.Literals(RESTART_BLOCKS);
-
-/**
- * A `usine.yaml` block with changes that apply only when `usine up` starts, so a reload refuses
- * them.
- */
-export type RestartBlock = typeof RestartBlock.Type;
+import { RestartBlock } from "./model.ts";
 
 /** A change to `usine.yaml` that only a restart of `usine up` applies. */
 export interface RestartChange {

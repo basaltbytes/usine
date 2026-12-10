@@ -1,6 +1,6 @@
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { Match } from "effect";
-import type { RepositoryPollFailure } from "./cycle.ts";
+import type { RepositoryPollFailure } from "./model.ts";
 
 export interface PollFailureStreak {
   readonly consecutiveFailures: number;

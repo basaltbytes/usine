@@ -173,7 +173,7 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { LabelPreflightFinding } from "../src/label-reconciler.ts";
+import { LabelPreflightFinding } from "../src/label-preflight.ts";
 import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
 import {
   ColdTranscriptRequest,
@@ -228,13 +228,12 @@ import {
 } from "../src/operator/run.ts";
 import { PollCycle, PollingTriggers, RepositoryPollFailure } from "../src/polling-triggers.ts";
 import { TokenUnavailability } from "../src/polling/cycle.ts";
+import { ScheduleCycle, ScheduleTriggers } from "../src/schedule-triggers.ts";
 import {
   ScheduleAgentFailure,
   ScheduleCronFailure,
-  ScheduleCycle,
   ScheduleTickFailure,
-  ScheduleTriggers,
-} from "../src/schedule-triggers.ts";
+} from "../src/schedule-failure.ts";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";

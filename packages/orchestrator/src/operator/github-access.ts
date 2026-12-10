@@ -12,8 +12,8 @@ import {
   type RefusalFacts,
 } from "../github-access/github-access.ts";
 export { currentReport } from "../github-access/github-access.ts";
-import type { LabelPreflightFinding } from "../label-reconciler.ts";
-import { isTokenUnavailable, type RepositoryPollFailure } from "../polling/cycle.ts";
+import type { LabelPreflightFinding } from "../label-preflight.ts";
+import { isTokenUnavailable, type RepositoryPollFailure } from "../polling/model.ts";
 import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "./need.ts";
 import { ReadyOverview } from "./overview/view.ts";
 

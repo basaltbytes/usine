@@ -99,15 +99,17 @@ import {
 import type { PermissionStoreError } from "./permissions/store.ts";
 import {
   ConversationNotFound,
-  type ConversationRecord,
   ConversationStore,
   type ConversationStoreError,
+  type TurnConflict,
+} from "./store.ts";
+import {
+  type ConversationRecord,
   type ConversationSummary,
   lastActivity,
   type Posted,
   ReadMarker,
-  type TurnConflict,
-} from "./store.ts";
+} from "./model.ts";
 
 /** This orchestrator can run supervisor turns. */
 export class SupervisorReady extends Schema.TaggedClass<

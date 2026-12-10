@@ -155,10 +155,8 @@ import {
   type WalkthroughStampMismatchError,
 } from "./walkthrough-review/walkthrough-review.ts";
 export { WalkthroughStampMismatchError } from "./walkthrough-review/walkthrough-review.ts";
-import type {
-  WalkthroughReviewState,
-  WalkthroughReviewStoreError,
-} from "../walkthrough-review/store.ts";
+import type { WalkthroughReviewStoreError } from "../walkthrough-review/store.ts";
+import type { WalkthroughReviewState } from "../walkthrough-review/model.ts";
 import { RunPages } from "./run-pages/run-pages.ts";
 /** A refused board move, failed label write, or failure to read or record the move. */
 export type BoardMoveError =

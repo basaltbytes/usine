@@ -106,7 +106,7 @@ import { ItemNumber } from "@usine/core/item";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
-import { WalkthroughReviewState } from "../walkthrough-review/store.ts";
+import { WalkthroughReviewState } from "../walkthrough-review/model.ts";
 import { WorkerName } from "@usine/core/worker";
 import { RunAgainResult } from "@usine/engine/engine";
 import { TranscriptSequence } from "@usine/engine/transcript";
@@ -120,13 +120,13 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
-import { RestartBlock } from "../current-instance/changes.ts";
-import { ConfigurationWriteProgress } from "../current-instance/steps.ts";
+import { RestartBlock } from "../current-instance/model.ts";
+import { ConfigurationWriteProgress } from "../current-instance/model.ts";
 export {
   ConfigurationSaveId,
   ConfigurationWriteProgress,
   RevisionStep,
-} from "../current-instance/steps.ts";
+} from "../current-instance/model.ts";
 import type { InstanceReloadError } from "../current-instance/current-instance.ts";
 import { CycleBudgetResetView } from "./need.ts";
 import {

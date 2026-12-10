@@ -40,17 +40,12 @@ import {
   reloadAudiences,
   InstanceReload,
   instanceReload,
-  RestartBlock,
   type RestartChange,
   restartChanges,
 } from "./changes.ts";
-import {
-  afterRunning,
-  type ConfigurationSaveId,
-  ConfigurationWriteProgress,
-  RevisionStep,
-  timedStep,
-} from "./steps.ts";
+import { RestartBlock } from "./model.ts";
+import { afterRunning, timedStep } from "./steps.ts";
+import { type ConfigurationSaveId, ConfigurationWriteProgress, RevisionStep } from "./model.ts";
 
 /** A configuration save, with the ID that its client gave it. */
 export interface ConfigurationSave extends ConfigurationCommit {
@@ -497,5 +492,6 @@ export class CurrentInstance extends Context.Service<
     );
 }
 
-export { InstanceReload, RestartBlock } from "./changes.ts";
+export { InstanceReload } from "./changes.ts";
+export { RestartBlock } from "./model.ts";
 export { timedStep } from "./steps.ts";

@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
-import { RepositoryPollFailure } from "../src/polling/cycle.ts";
+import { RepositoryPollFailure } from "../src/polling/model.ts";
 import { advance, type RepositoryOutcome } from "../src/polling/failure-streaks.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");

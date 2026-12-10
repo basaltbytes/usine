@@ -33,7 +33,7 @@ import { ProjectId } from "@usine/core/project";
 import { Effect, Option, Schema } from "effect";
 import { isGrantable } from "../operator/operations/permissions.ts";
 import type { GrantEntry, RequestEntry } from "./permissions/permissions.ts";
-import { type ConversationSummary, lastActivity, type ReadMarker } from "./store.ts";
+import { type ConversationSummary, lastActivity, type ReadMarker } from "./model.ts";
 
 /** Whether members can post to the supervisor, and why not. */
 export const ConversationStatusView = Schema.Struct({

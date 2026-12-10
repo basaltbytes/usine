@@ -57,7 +57,7 @@ import {
   CurrentInstance,
   type InstanceReloadError,
 } from "../../current-instance/current-instance.ts";
-import type { ConfigurationWriteProgress } from "../../current-instance/steps.ts";
+import type { ConfigurationWriteProgress } from "../../current-instance/model.ts";
 import {
   ConfigurationEntityRequest,
   ConfigurationEntityView,

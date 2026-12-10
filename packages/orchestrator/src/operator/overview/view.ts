@@ -4,7 +4,7 @@ import { AgentName } from "@usine/core/agent";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Effect, Schema } from "effect";
-import { LabelPreflightFinding } from "../../label-reconciler.ts";
+import { LabelPreflightFinding } from "../../label-preflight.ts";
 import { RunSummaryView } from "../run.ts";
 import { BoardItemLink, BoardView, LabelView } from "../board.ts";
 import { NeedView } from "../need.ts";
