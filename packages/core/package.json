@@ -182,6 +182,14 @@
     "./step/output": {
       "types": "./dist/step/output.d.ts",
       "default": "./dist/step/output.js"
+    },
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
+    },
+    "./factory-event": {
+      "types": "./dist/factory-event.d.ts",
+      "default": "./dist/factory-event.js"
     }
   },
   "publishConfig": {

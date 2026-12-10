@@ -1,0 +1,88 @@
+import { type Brand, Schema } from "effect";
+import { LoopName } from "./loop.ts";
+import { RepositoryName } from "./repository.ts";
+
+/**
+ * The name of a plugin, such as `github`: a lowercase letter, then lowercase letters, digits, and
+ * dashes. It prefixes every name the plugin contributes.
+ */
+export const PluginName = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]*$/u, {
+    message: "Expected a plugin name of lowercase letters, digits, and dashes",
+  }),
+).pipe(Schema.brand("PluginName"));
+
+export type PluginName = typeof PluginName.Type;
+
+/**
+ * The name of a stream of trigger events, such as `github.issue`: dot-separated segments, each a
+ * lowercase letter followed by lowercase letters, digits, and dashes. A plugin's streams are
+ * named `<plugin>.<stream>`, except the bare `schedule`.
+ */
+export const StreamName = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/u, {
+    message: "Expected a stream name of dot-separated lowercase segments, such as github.issue",
+  }),
+).pipe(Schema.brand("StreamName"));
+
+export type StreamName = typeof StreamName.Type;
+
+/**
+ * The name of an optional service that the server lends to the plugins that list it in `uses`,
+ * such as `github`.
+ */
+export const HostServiceName = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]*$/u, {
+    message: "Expected a host service name of lowercase letters, digits, and dashes",
+  }),
+).pipe(Schema.brand("HostServiceName"));
+
+export type HostServiceName = typeof HostServiceName.Type;
+
+/** What one button of a source failure's entry does: `Open` opens `url`. */
+export const RepairAction = Schema.Union([
+  Schema.TaggedStruct("Open", { label: Schema.NonEmptyString, url: Schema.URLFromString }),
+]);
+
+export type RepairAction = typeof RepairAction.Type;
+
+/**
+ * What explains a source failure: `Failure` names another failure of the same plugin by its key,
+ * and `Refusal` carries the error tag and HTTP status of a refused request, which an entry about
+ * the credential that sent it explains.
+ */
+export const SourceFailureCause = Schema.Union([
+  Schema.TaggedStruct("Failure", { key: Schema.NonEmptyString }),
+  Schema.TaggedStruct("Refusal", {
+    errorTag: Schema.NonEmptyString,
+    status: Schema.OptionFromNullOr(Schema.Int),
+  }),
+]);
+
+export type SourceFailureCause = typeof SourceFailureCause.Type;
+
+/** A current failure of a plugin, which the overview shows as one need. */
+export class SourceFailure extends Schema.Class<
+  SourceFailure,
+  Brand.Brand<"@usine/core/plugin/SourceFailure">
+>("SourceFailure")({
+  /** Stable for one condition, such as `poll:acme/api`. */
+  key: Schema.NonEmptyString,
+  /** The kind of failure, such as `github.poll_refused`; a client translates by it. */
+  code: Schema.NonEmptyString,
+  /** The values that `title` and `message` were built from. */
+  data: Schema.JsonObject,
+  /** Set by the reporter; a client picks the colour and the icon from it. */
+  severity: Schema.Literals(["information", "warning", "error"]),
+  /** The heading, built by the server from the `title` of the catalog entry of `code`. */
+  title: Schema.NonEmptyString,
+  /** The default sentence, built by the server from the catalog entry of `code`. */
+  message: Schema.String,
+  /** The repository whose members see the entry, or `None` for every member. */
+  repository: Schema.OptionFromNullOr(RepositoryName),
+  loop: Schema.OptionFromNullOr(LoopName),
+  /** The entry's buttons, in the order the reporter gives them; empty when it has none. */
+  repairs: Schema.Array(RepairAction),
+  /** What explains this failure, if another entry does. */
+  cause: Schema.OptionFromNullOr(SourceFailureCause),
+}) {}
