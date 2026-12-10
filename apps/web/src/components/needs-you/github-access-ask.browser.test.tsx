@@ -1,4 +1,5 @@
-import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
+import { accessOf, adminGrants } from "~/lib/testing/access";
+import { PermissionGrant, ProjectScope } from "@usine/core/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
@@ -12,7 +13,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
 import { NeedsYou } from "~/components/needs-you/needs-you";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { WithRouter } from "~/lib/testing/memory-router";
 import "~/index.css";
 
@@ -58,13 +59,13 @@ const renderNeed = (
 ) =>
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={permissions}>
+      <AccessContext.Provider value={accessOf(permissions)}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <NeedsYou needs={[shown]} />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 
@@ -84,7 +85,7 @@ afterEach(() => {
 });
 
 it("names the problem with its fix and links to the page that fixes it", async () => {
-  renderNeed(administratorPermissions);
+  renderNeed(adminGrants);
   await expect.element(entries().getByText(title, { exact: true })).toBeVisible();
   await expect.element(entries().getByText(detail, { exact: true })).toBeInTheDocument();
   const link = entries().getByRole("link", {
@@ -117,7 +118,7 @@ it("lets an instance admin check again", async () => {
       ),
     ),
   );
-  renderNeed(administratorPermissions);
+  renderNeed(adminGrants);
   await entries()
     .getByRole("button", { name: `Actions for ${title}` })
     .click();
@@ -130,7 +131,7 @@ it("shows why a check failed", async () => {
     502,
     JSON.stringify({ error: "GitHubApiError", message: "GitHub returned HTTP status 502" }),
   );
-  renderNeed(administratorPermissions);
+  renderNeed(adminGrants);
   await entries()
     .getByRole("button", { name: `Actions for ${title}` })
     .click();
@@ -166,7 +167,7 @@ it("says that the checks fail, and lets an instance admin check again", async ()
     ),
   );
   renderNeed(
-    administratorPermissions,
+    adminGrants,
     GitHubAccessCheckFailedNeed.make({
       id: "github-access-check",
       errorTag: "GitHubApiError",

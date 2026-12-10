@@ -1,10 +1,7 @@
+import { adminGrants, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import {
-  administratorPermissions,
-  type PermissionGrant,
-  PermissionGrant as Grant,
-} from "@usine/core/access";
+import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
 import { StandingGrantId } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import type { WebPages } from "@usine/core/configuration";
@@ -58,7 +55,7 @@ const viewer: ReadonlyArray<PermissionGrant> = [
 ];
 
 const mount = async (path: string, grants: ReadonlyArray<PermissionGrant>) => {
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: grants, member: ada });
+  queryClient.setQueryData(sessionQuery().queryKey, sessionOf(grants, ada));
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -137,7 +134,7 @@ afterEach(() => {
 
 it("answers a request once at its call and shows who allowed it and what it did", async () => {
   requesting([retryRequest(), loopChangeRequest({ answerable: false })]);
-  await mount(`/conversations?conversation=${conversationId}`, administratorPermissions);
+  await mount(`/conversations?conversation=${conversationId}`, adminGrants);
   const retry = request("Retry a failed run");
   await expect.element(retry).toBeVisible();
   await expect.element(retry.getByRole("button", { name: "Allow once" })).toBeVisible();
@@ -159,7 +156,7 @@ it("offers no Allow always for with the essential pages, which hide Standing gra
     ReadyOverview.make({ ...taskOverview(), webPages }),
   );
   requesting([retryRequest()]);
-  await mount(`/conversations?conversation=${conversationId}`, administratorPermissions);
+  await mount(`/conversations?conversation=${conversationId}`, adminGrants);
   const retry = request("Retry a failed run");
   await expect.element(retry.getByRole("button", { name: "Allow once" })).toBeVisible();
   expect(
@@ -172,7 +169,7 @@ it("offers no Allow always for with the essential pages, which hide Standing gra
 
 it("offers only once and deny for an operator message, and no answer to a reader", async () => {
   requesting([messageRequest()]);
-  await mount(`/conversations?conversation=${conversationId}`, administratorPermissions);
+  await mount(`/conversations?conversation=${conversationId}`, adminGrants);
   const message = request("Send an operator message");
   await expect.element(message.getByRole("button", { name: "Allow once" })).toBeVisible();
   expect(
@@ -200,7 +197,7 @@ it("lists a project's standing grants with revocation on its Access page", async
     retryGrant({ id: StandingGrantId.make("g-3"), summary: "Retry in another project" }),
   );
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
-  await mount("/projects/usine/access", administratorPermissions);
+  await mount("/projects/usine/access", adminGrants);
   const grants = page.getByRole("region", { name: "Standing grants" }).getByRole("table");
   await expect.element(grants.getByText("Retry a failed run").first()).toBeVisible();
   expect(grants.getByText("Retry in another project").elements()).toHaveLength(0);
@@ -214,7 +211,7 @@ it("lists a project's standing grants with revocation on its Access page", async
 it("lists the calls that ran on the instance's Access page", async () => {
   permissions.actions.push(retryRequest({ state: ranOnce(4), answerable: false }));
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
-  await mount("/configuration/access", administratorPermissions);
+  await mount("/configuration/access", adminGrants);
   await expect
     .element(
       page

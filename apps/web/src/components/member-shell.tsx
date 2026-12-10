@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { SessionMenu } from "~/components/session-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { SidebarProvider } from "~/components/ui/sidebar";
-import { PermissionsContext, canReadOverview, sessionQuery } from "~/lib/permissions";
+import { AccessContext, canReadOverview, sessionQuery } from "~/lib/permissions";
 import {
   accountLabel,
   noAccessDescription,
@@ -18,7 +18,7 @@ export const MemberShell = ({ children }: MemberShellProps) => {
   const { data: session } = useSuspenseQuery(sessionQuery());
   const matchRoute = useMatchRoute();
   return (
-    <PermissionsContext.Provider value={session.permissions}>
+    <AccessContext.Provider value={session}>
       {session.refusal !== undefined ? (
         <SidebarProvider className="flex-col">
           <nav className="w-full max-w-xs p-4" aria-label={accountLabel}>
@@ -54,6 +54,6 @@ export const MemberShell = ({ children }: MemberShellProps) => {
           </main>
         </SidebarProvider>
       )}
-    </PermissionsContext.Provider>
+    </AccessContext.Provider>
   );
 };

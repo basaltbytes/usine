@@ -1,8 +1,13 @@
+import { ConfigurationEntityView } from "@usine/api/configuration";
+import { ConfigurationRevisionNumber } from "@usine/core/configuration";
+import { entityQuery } from "~/features/configuration/queries";
+import { entityKey } from "~/features/configuration/lib/entities";
+import { accessOf, adminGrants } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { Harness, ModelId } from "@usine/core/agent/brain";
-import { administratorPermissions, InstanceScope, PermissionGrant } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { InstanceScope, PermissionGrant } from "@usine/core/access";
+import { AccessContext } from "~/lib/permissions";
 import { ProjectDetail } from "~/features/configuration/components/projects/detail";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -37,11 +42,23 @@ const reader = [PermissionGrant.make({ permission: "read", scope: InstanceScope.
 
 const render = async (
   page: () => ReactNode,
-  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  permissions: ReadonlyArray<PermissionGrant> = adminGrants,
 ): Promise<string> => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
+  // An admin's reads of the entities that these pages edit allow replacing them.
+  if (permissions === adminGrants)
+    for (const key of [entityKey("agent", "developer"), entityKey("settings", "instance")])
+      queryClient.setQueryData(
+        entityQuery(key).queryKey,
+        ConfigurationEntityView.make({
+          key,
+          value: {},
+          text: "",
+          number: ConfigurationRevisionNumber.make(1),
+        }),
+      );
   const router = createRouter({
     routeTree: createRootRoute({
       component: page,
@@ -50,11 +67,11 @@ const render = async (
   });
   await router.load();
   return renderToStaticMarkup(
-    <PermissionsContext.Provider value={permissions}>
+    <AccessContext.Provider value={accessOf(permissions)}>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>
-    </PermissionsContext.Provider>,
+    </AccessContext.Provider>,
   );
 };
 

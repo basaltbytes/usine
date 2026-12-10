@@ -1,8 +1,8 @@
+import { adminAccess } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { CardFrame } from "./frame";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { CiHandoff } from "@usine/core/ci";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunLine } from "./run-line";
@@ -492,7 +492,7 @@ describe("Board card stall note", () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
     return renderToStaticMarkup(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <ProjectBoard
@@ -522,7 +522,7 @@ describe("Board card stall note", () => {
             />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     );
   };
 
@@ -606,7 +606,7 @@ describe("Board drag targets", () => {
         }),
       });
       return renderToStaticMarkup(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={new QueryClient()}>
             <WithRouter>
               <ProjectBoard
@@ -618,7 +618,7 @@ describe("Board drag targets", () => {
               />
             </WithRouter>
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       );
     };
     const proposed = render("proposed", ["ready", "review"]);
@@ -669,15 +669,15 @@ describe("Board card Run line", () => {
 
   it("shows an open Run or a failure that still needs the operator, and no closed Run", () => {
     const card = itemWithRun("Failed", [failed]);
-    const shown = (state: RunSummaryView["state"], canResolveFailure = false) =>
+    const shown = (state: RunSummaryView["state"], unresolved = false) =>
       currentRun(
         BoardTaskView.make({
           ...card,
           run: RunSummaryView.make({
             ...runOnItem("Failed", [failed]),
             state,
-            failureUnresolved: canResolveFailure,
-            can: runCan({ resolveFailure: canResolveFailure }, runOnItem("Failed", [failed]).can),
+            failureUnresolved: unresolved,
+            can: runCan({ resolveFailure: unresolved }, runOnItem("Failed", [failed]).can),
           }),
         }),
       )?.state ?? null;

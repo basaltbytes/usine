@@ -1,9 +1,9 @@
+import { adminAccess, adminSession } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { projectQuery } from "~/features/projects/queries";
 import { completion } from "~/lib/needs-you/fixture";
 import { projectTasksQuery } from "~/lib/tasks/queries";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -197,7 +197,7 @@ beforeEach(async () => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -214,11 +214,11 @@ beforeEach(async () => {
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 });

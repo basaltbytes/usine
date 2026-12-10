@@ -1,14 +1,9 @@
+import { adminGrants } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import {
-  administratorPermissions,
-  GitHubUserId,
-  InstanceScope,
-  ProjectScope,
-  RoleBinding,
-} from "@usine/core/access";
+import { GitHubUserId, InstanceScope, ProjectScope, RoleBinding } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { ConfigurationView } from "@usine/api/configuration";
 import { Schema } from "effect";
@@ -88,7 +83,7 @@ it.each([390])(
     };
     try {
       await commands.configurationEditorResponses([], configuration);
-      await commands.accessResponses(configuration, JSON.stringify(administratorPermissions));
+      await commands.accessResponses(configuration, JSON.stringify(adminGrants));
       await commands.bindingEditorResponses(configuration);
       await router.load();
       flushSync(() =>
@@ -214,7 +209,7 @@ it("starts a binding from the instance Access page with an explicit member choic
     Schema.encodeSync(ConfigurationView)(configurationFixture()),
   );
   await commands.configurationEditorResponses([], configuration);
-  await commands.accessResponses(configuration, JSON.stringify(administratorPermissions));
+  await commands.accessResponses(configuration, JSON.stringify(adminGrants));
   await commands.bindingEditorResponses(configuration);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },

@@ -71,16 +71,16 @@ const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
     ...fields,
     can: fields.can ?? runCan({}),
   });
-const failed = (failure: FailedAttemptView["failure"], canResolveFailure = true) =>
+const failed = (failure: FailedAttemptView["failure"], unresolved = true) =>
   run({
     state: "Failed",
     attempts: [attempt(FailedAttemptView.make({ failure }))],
-    failureUnresolved: canResolveFailure,
+    failureUnresolved: unresolved,
     can: runCan({
       retry: true,
       retryWithCurrentAgent: true,
       editAndRetry: true,
-      resolveFailure: canResolveFailure,
+      resolveFailure: unresolved,
     }),
   });
 

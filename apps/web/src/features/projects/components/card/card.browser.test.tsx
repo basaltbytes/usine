@@ -1,5 +1,5 @@
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { adminAccess } from "~/lib/testing/access";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
 import {
   CycleBudgetAsk,
@@ -129,13 +129,13 @@ beforeEach(async () => {
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <TextTooltipProvider>
             <RouterProvider router={router} />
           </TextTooltipProvider>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(lane("Backlog")).toBeVisible();

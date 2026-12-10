@@ -3862,13 +3862,13 @@ it.effect(
                 retryAt: Option.map(Option.fromNullishOr(providerRetry), ({ retryAt }) =>
                   DateTime.toEpochMillis(retryAt),
                 ),
-                canRetry: can.retry.allowed,
+                retries: can.retry.allowed,
               })),
           ),
         );
         const backoff = DateTime.toEpochMillis(DateTime.add(refusedAt, { minutes: 60 }));
         const own = yield* retries;
-        assert.deepStrictEqual(own, [{ retryAt: Option.some(backoff), canRetry: true }]);
+        assert.deepStrictEqual(own, [{ retryAt: Option.some(backoff), retries: true }]);
 
         const waitUntil = (nextTryAt: DateTime.Utc, refusals: number) =>
           Ref.set(waits, [
@@ -3892,7 +3892,7 @@ it.effect(
         yield* waitUntil(sooner, 1);
         const answered = yield* retries;
         assert.deepStrictEqual(answered, [
-          { retryAt: sooner.pipe(DateTime.toEpochMillis, Option.some), canRetry: true },
+          { retryAt: sooner.pipe(DateTime.toEpochMillis, Option.some), retries: true },
         ]);
 
         // Other Runs' refusals lengthened the group's wait past the Run's own backoff.
@@ -3900,7 +3900,7 @@ it.effect(
         yield* waitUntil(nextTryAt, 5);
         const grouped = yield* retries;
         assert.deepStrictEqual(grouped, [
-          { retryAt: nextTryAt.pipe(DateTime.toEpochMillis, Option.some), canRetry: true },
+          { retryAt: nextTryAt.pipe(DateTime.toEpochMillis, Option.some), retries: true },
         ]);
         const view = yield* operator.overview;
         const needs = view.needsYou.filter(({ _tag }) => _tag === "ProviderCapacityNeed");
@@ -4034,14 +4034,14 @@ it.effect("shows the group's next try on a Run that waits for it without an Atte
             DateTime.toEpochMillis(retryAt),
           ),
           message: providerRetry?.message,
-          canRetry: can.retry.allowed,
+          retries: can.retry.allowed,
         })),
         [
           {
             nextAttempt: AttemptNumber.make(1),
             retryAt: nextTryAt.pipe(DateTime.toEpochMillis, Option.some),
             message: "You've hit your limit",
-            canRetry: true,
+            retries: true,
           },
         ],
       );
@@ -4098,20 +4098,20 @@ it.effect(
           upgrade: null,
           capacity: [wait],
         });
-        return { tested: providerRetry?.testedByAnotherRun ?? null, canRetry: can.retry.allowed };
+        return { tested: providerRetry?.testedByAnotherRun ?? null, retries: can.retry.allowed };
       };
       assert.deepStrictEqual(view(waiting, [RunId.make("other-run")]), {
         tested: true,
-        canRetry: true,
+        retries: true,
       });
       // The Run that the engine elected to test the group is listed until its Attempt starts.
-      assert.deepStrictEqual(view(waiting, [waiting.run.id]), { tested: false, canRetry: true });
+      assert.deepStrictEqual(view(waiting, [waiting.run.id]), { tested: false, retries: true });
       // The engine's list of waiting Runs can lag behind a Run that closed.
       const succeeded = RunSnapshot.make({
         ...waiting,
         run: Run.make({ ...waiting.run, state: RunState.Succeeded.make() }),
       });
-      assert.deepStrictEqual(view(succeeded, []), { tested: null, canRetry: false });
+      assert.deepStrictEqual(view(succeeded, []), { tested: null, retries: false });
     }),
 );
 

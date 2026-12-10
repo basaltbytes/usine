@@ -1,7 +1,7 @@
+import { adminAccess } from "~/lib/testing/access";
 import { BillingPool } from "@usine/core/agent/pool";
 import { completion } from "~/lib/needs-you/fixture";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import { ApprovalNeed, PoolLimitNeed } from "@usine/api/needs";
@@ -94,13 +94,13 @@ it.each([
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={queries}>
             <RouterContextProvider router={router}>
               <Attention />
             </RouterContextProvider>
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     if (need._tag === "PoolLimitNeed") {

@@ -1,4 +1,6 @@
-import { useCan } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
+import type { InstanceCan } from "@usine/api/auth";
+import type { Can } from "@usine/core/can";
 import {
   UsersIcon,
   ArrowsClockwiseIcon,
@@ -28,8 +30,8 @@ import { membersLabel } from "~/lib/strings";
 
 /**
  * The pages of one project after Board and Tasks. `open` is who gets the page: every member, or
- * only an instance admin. A page with a `tab` is a tab of the project's Settings, which has one
- * row in the sidebar.
+ * a member whose session allows the instance read that the page loads. A page with a `tab` is a
+ * tab of the project's Settings, which has one row in the sidebar.
  */
 export const PROJECT_PAGES = [
   {
@@ -57,7 +59,7 @@ export const PROJECT_PAGES = [
     to: "/projects/$project/history",
     label: navigationCopy.history,
     icon: ClockCounterClockwiseIcon,
-    open: "admins",
+    open: (can: InstanceCan) => can.createEntity.settings,
     tab: navigationCopy.history,
   },
 ] as const;
@@ -71,7 +73,7 @@ const INSTANCE_PAGES = [
     to: "/configuration/agents",
     label: navigationCopy.agents,
     icon: RobotIcon,
-    open: "admins",
+    open: (can: InstanceCan) => can.createEntity.agent,
     menu: true,
     tab: null,
   },
@@ -79,16 +81,23 @@ const INSTANCE_PAGES = [
     to: "/configuration/workers",
     label: navigationCopy.workers,
     icon: HardDrivesIcon,
-    open: "admins",
+    open: (can: InstanceCan) => can.workers,
     menu: true,
     tab: null,
   },
-  { to: "/members", label: membersLabel, icon: UsersIcon, open: "admins", menu: true, tab: null },
+  {
+    to: "/members",
+    label: membersLabel,
+    icon: UsersIcon,
+    open: (can: InstanceCan) => can.members,
+    menu: true,
+    tab: null,
+  },
   {
     to: "/configuration/settings",
     label: navigationCopy.settings,
     icon: GearSixIcon,
-    open: "admins",
+    open: (can: InstanceCan) => can.createEntity.settings,
     menu: true,
     tab: navigationCopy.general,
   },
@@ -104,32 +113,36 @@ const INSTANCE_PAGES = [
     to: "/configuration/history",
     label: navigationCopy.history,
     icon: ClockCounterClockwiseIcon,
-    open: "admins",
+    open: (can: InstanceCan) => can.createEntity.settings,
     menu: true,
     tab: navigationCopy.history,
   },
 ] as const;
+
+/** Returns whether a page whose `open` is `open` has a link for a member who may do `can`. */
+const opens = (open: "members" | ((can: InstanceCan) => Can), can: InstanceCan) =>
+  open === "members" || open(can).allowed;
 
 /**
  * Returns the project pages that the member gets a link to, in menu order. With the essential
  * pages, that is Loops only.
  */
 export const useProjectPages = () => {
-  const admin = useCan("admin");
+  const can = useInstanceCan();
   const configuration = useShowsView("project-configuration");
   return PROJECT_PAGES.filter(
-    ({ open, tab }) => (admin || open === "members") && (configuration || tab === null),
+    ({ open, tab }) => opens(open, can) && (configuration || tab === null),
   );
 };
 
 /** Returns the instance pages that the member gets a link to, in menu order. */
 export const useInstancePages = () => {
-  const admin = useCan("admin");
+  const can = useInstanceCan();
   const configuration = useShowsView("configuration");
   const members = useShowsView("members");
   return INSTANCE_PAGES.filter(
     ({ to, open, menu }) =>
-      menu && (admin || open === "members") && (to === "/members" ? members : configuration),
+      menu && opens(open, can) && (to === "/members" ? members : configuration),
   );
 };
 

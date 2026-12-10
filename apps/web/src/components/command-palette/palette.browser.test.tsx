@@ -1,10 +1,10 @@
+import { adminAccess, adminSession } from "~/lib/testing/access";
 import { boardTaskRuns } from "@usine/api/board";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AttemptTask } from "@usine/core/attempt";
 import { RunSummaryView, AttemptSummaryView, AttemptView, RunView } from "@usine/api/run";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { DeskView } from "@usine/api/desk";
@@ -80,7 +80,7 @@ beforeEach(async () => {
     }),
   );
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
-  client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  client.setQueryData(sessionQuery().queryKey, adminSession);
   router = createRouter({
     routeTree,
     context: { queryClient: client },
@@ -96,11 +96,11 @@ beforeEach(async () => {
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();

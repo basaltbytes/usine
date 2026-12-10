@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { useGitHubAccessCheck } from "~/hooks/use-github-access-check";
-import { useCan } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
 import { checkAccess, checkingAccess, needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
 import { NoticeActions } from "./notice-actions";
@@ -26,7 +26,7 @@ type GitHubAccessAskProps = {
  * it, or says that the checks fail. An instance admin can run the check again.
  */
 export const GitHubAccessAsk = ({ need, dismiss }: GitHubAccessAskProps) => {
-  const admin = useCan("admin");
+  const can = useInstanceCan();
   const check = useGitHubAccessCheck();
   const [showDetails, setShowDetails] = useState(false);
   const { notice } = need;
@@ -49,7 +49,7 @@ export const GitHubAccessAsk = ({ need, dismiss }: GitHubAccessAskProps) => {
             <DropdownMenuItem onClick={() => setShowDetails(true)}>
               {needDetailsLabel}
             </DropdownMenuItem>
-            {admin && (
+            {can.checkGitHubAccess.allowed && (
               <DropdownMenuItem disabled={check.isPending} onClick={() => check.mutate()}>
                 {check.isPending ? checkingAccess : checkAccess}
               </DropdownMenuItem>

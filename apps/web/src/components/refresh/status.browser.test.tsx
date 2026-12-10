@@ -1,5 +1,5 @@
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { adminAccess } from "~/lib/testing/access";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, queryOptions, useQuery } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -47,13 +47,13 @@ beforeEach(() => {
   root = createRoot(host);
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <RefreshProvider>
             <PollingPage />
           </RefreshProvider>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 });
@@ -106,13 +106,13 @@ it("excludes cached queries from pages that are no longer mounted", async () => 
   };
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <RefreshProvider>
             <NextPage />
           </RefreshProvider>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await client.refetchQueries(secondary());
@@ -138,13 +138,13 @@ it("tracks active event-driven queries and excludes disabled observers", async (
   };
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <RefreshProvider>
             <ConditionalPage />
           </RefreshProvider>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   vi.setSystemTime(new Date(start.getTime() + 5_000));

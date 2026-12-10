@@ -1,10 +1,7 @@
+import { adminGrants, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import {
-  administratorPermissions,
-  type PermissionGrant,
-  PermissionGrant as Grant,
-} from "@usine/core/access";
+import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
 import {
   Conversation,
   ConversationId,
@@ -349,14 +346,14 @@ const permissionScenes: ReadonlyArray<Scene> = [
   {
     name: "grants",
     path: "/projects/usine/access",
-    permissions: administratorPermissions,
+    permissions: adminGrants,
     arrange: grantsAndCalls,
     ready: "Move a repository item",
   },
   {
     name: "allowed-calls",
     path: "/configuration/access",
-    permissions: administratorPermissions,
+    permissions: adminGrants,
     arrange: grantsAndCalls,
     ready: "Allowed calls",
   },
@@ -460,10 +457,10 @@ it.each(
         queryClient.setQueryData(projectTasksQuery(projectId(view)).queryKey, view);
         queryClient.setQueryData(deskQuery().queryKey, emptyDesk);
         queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
-        queryClient.setQueryData(sessionQuery().queryKey, {
-          permissions: scene.permissions ?? operator,
-          member: ada,
-        });
+        queryClient.setQueryData(
+          sessionQuery().queryKey,
+          sessionOf(scene.permissions ?? operator, ada),
+        );
         const router = createRouter({
           routeTree,
           history: createMemoryHistory({ initialEntries: [scene.path] }),

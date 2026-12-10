@@ -1,14 +1,9 @@
+import { adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import {
-  administratorPermissions,
-  GitHubUserId,
-  InstanceScope,
-  ProjectScope,
-  RoleBinding,
-} from "@usine/core/access";
+import { GitHubUserId, InstanceScope, ProjectScope, RoleBinding } from "@usine/core/access";
 import { RunId } from "@usine/core/run";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
@@ -66,7 +61,7 @@ it.each([390])(
     const configuration = ConfigurationView.make({ ...configurationFixture(), bindings });
     const configurationJson = JSON.stringify(Schema.encodeSync(ConfigurationView)(configuration));
     await commands.configurationEditorResponses([], configurationJson);
-    await commands.accessResponses(configurationJson, JSON.stringify(administratorPermissions));
+    await commands.accessResponses(configurationJson, JSON.stringify(adminGrants));
     const template = fullTask().runs[0];
     if (template === undefined) throw new Error("Missing waiting run fixture");
     const run = RunView.make({
@@ -132,8 +127,8 @@ it.each([390])(
       );
       for (const theme of ["dark", "light"]) {
         document.documentElement.classList.toggle("dark", theme === "dark");
-        await commands.accessResponses(configurationJson, JSON.stringify(administratorPermissions));
-        client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+        await commands.accessResponses(configurationJson, JSON.stringify(adminGrants));
+        client.setQueryData(sessionQuery().queryKey, adminSession);
         await router.navigate({ to: "/members" });
         await expect.element(page.getByRole("columnheader", { name: "Bindings" })).toBeVisible();
         for (const [role, href] of [
@@ -193,7 +188,7 @@ it.each([390])(
         const viewer = bindings[2];
         if (viewer === undefined) throw new Error("Missing viewer fixture");
         await commands.accessResponses(configurationJson, JSON.stringify(viewer.permissions));
-        client.setQueryData(sessionQuery().queryKey, { permissions: viewer.permissions });
+        client.setQueryData(sessionQuery().queryKey, sessionOf(viewer.permissions));
         await router.navigate({
           to: "/projects/$project/runs/$run",
           params: { project: "usine", run: run.id },

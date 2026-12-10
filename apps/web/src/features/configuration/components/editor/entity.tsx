@@ -1,4 +1,3 @@
-import { useCan } from "~/lib/permissions";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
 import { useQuery } from "@tanstack/react-query";
@@ -46,7 +45,6 @@ export const EntityEditor = ({
   children,
 }: EntityEditorProps) => {
   const canEdit = useCanEditEntity(entity);
-  const admin = useCan("admin");
   const current = useQuery(entityQuery(entity));
   const configuration = useQuery(configurationQuery());
   const [mode, setMode] = useState<EntityMode>({ _tag: "read" });
@@ -83,7 +81,7 @@ export const EntityEditor = ({
                 {editorCopy.edit}
               </CommandButton>
             )}
-            {(admin || entity.kind !== "project") && (
+            {current.data?.can.deleteConfigurationEntity.allowed === true && (
               <CommandButton
                 command={editorCopy.delete}
                 variant="ghost"

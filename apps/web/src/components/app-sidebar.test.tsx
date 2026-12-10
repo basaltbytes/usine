@@ -1,6 +1,6 @@
+import { adminAccess } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
-import { administratorPermissions } from "@usine/core/access";
 import { ReadyOverview } from "@usine/api/overview";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
@@ -8,7 +8,7 @@ import { AppSidebar } from "~/components/app-sidebar";
 import { SidebarProvider } from "~/components/ui/sidebar";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { overviewQuery } from "~/lib/overview";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { deskFixture } from "~/lib/desk/fixture";
 import { routeTree } from "~/route-tree.gen";
 
@@ -42,7 +42,7 @@ const links = (
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const html = renderToStaticMarkup(
-    <PermissionsContext.Provider value={administratorPermissions}>
+    <AccessContext.Provider value={adminAccess}>
       <QueryClientProvider client={queryClient}>
         <RouterContextProvider router={router}>
           <SidebarProvider>
@@ -58,7 +58,7 @@ const links = (
           </SidebarProvider>
         </RouterContextProvider>
       </QueryClientProvider>
-    </PermissionsContext.Provider>,
+    </AccessContext.Provider>,
   );
   return {
     hrefs: [...html.matchAll(/href="([^"]+)"/gu)].map(([, href]) => href ?? ""),

@@ -1,6 +1,6 @@
-import { administratorPermissions } from "@usine/core/access";
+import { adminAccess } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { PriorityValue } from "@usine/core/loop";
 import { attentionQuery, overviewQuery } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
@@ -58,11 +58,11 @@ const render = (node: ReactNode) => {
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   return renderToStaticMarkup(
-    <PermissionsContext.Provider value={administratorPermissions}>
+    <AccessContext.Provider value={adminAccess}>
       <QueryClientProvider client={queryClient}>
         <RouterContextProvider router={router}>{node}</RouterContextProvider>
       </QueryClientProvider>
-    </PermissionsContext.Provider>,
+    </AccessContext.Provider>,
   );
 };
 
@@ -384,13 +384,13 @@ describe("Desk with each web pages setting", () => {
       history: createMemoryHistory({ initialEntries: ["/"] }),
     });
     return renderToStaticMarkup(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <RouterContextProvider router={router}>
             <Desk />
           </RouterContextProvider>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     );
   };
 

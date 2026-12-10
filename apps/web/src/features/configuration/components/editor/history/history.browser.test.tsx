@@ -1,9 +1,9 @@
+import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import {
-  administratorPermissions,
   GitHubUserId,
   InstanceScope,
   ProjectScope,
@@ -21,7 +21,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, attentionQuery } from "~/lib/overview";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -71,13 +71,13 @@ afterEach(() => {
 
 const mount = async (
   path: string,
-  permissions: readonly PermissionGrant[] = administratorPermissions,
+  permissions: readonly PermissionGrant[] = adminGrants,
   revisions?: string,
 ) => {
   await commands.accessResponses(configurationJson, JSON.stringify(permissions));
   await commands.configurationEditorResponses([], configurationJson);
   if (revisions !== undefined) await commands.configurationHistoryResponses(revisions);
-  client.setQueryData(sessionQuery().queryKey, { permissions });
+  client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
   await page.viewport(390, 900);
   const router = createRouter({
     routeTree,
@@ -87,11 +87,11 @@ const mount = async (
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={permissions}>
+      <AccessContext.Provider value={accessOf(permissions)}>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -319,7 +319,7 @@ const storedLoop = {
 it("shows and reverts a revision whose stored loop the current rules reject", async () => {
   await mount(
     "/configuration/history?kind=loop&identifier=start-dev",
-    administratorPermissions,
+    adminGrants,
     JSON.stringify([
       {
         number: 2,
@@ -396,7 +396,7 @@ const projectLog = (count: number) =>
   );
 
 it("lists the revisions that the server returns for the project, a deleted role binding included", async () => {
-  await mount("/projects/usine/history", administratorPermissions, projectLog(4));
+  await mount("/projects/usine/history", adminGrants, projectLog(4));
   await expect.element(revision(4)).toBeVisible();
   await expect.element(revision(2)).toBeVisible();
   expect(page.getByRole("listitem").filter({ hasText: "Revision" }).elements()).toHaveLength(2);
@@ -409,7 +409,7 @@ it("lists the revisions that the server returns for the project, a deleted role 
 
 it("loads older revisions of the project a page at a time", async () => {
   // 204 revisions of the instance are 102 of the project: two pages of 50, then 2.
-  await mount("/projects/usine/history", administratorPermissions, projectLog(204));
+  await mount("/projects/usine/history", adminGrants, projectLog(204));
   const rows = page.getByRole("listitem").filter({ hasText: "Revision" });
   await expect.poll(() => rows.elements().length).toBe(50);
   await button("Older revisions").click();

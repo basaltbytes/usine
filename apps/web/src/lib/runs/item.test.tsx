@@ -1,9 +1,9 @@
+import { adminAccess } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { BillingPool } from "@usine/core/agent/pool";
 import { HandedOff } from "@usine/core/run/state";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { overviewQuery } from "~/lib/overview";
 import { LaneName, type SettledItemState } from "@usine/core/project";
@@ -805,13 +805,13 @@ describe("Run approval", () => {
       overviewWith([member(33, "issue", "issue-open")]),
     );
     const html = renderToStaticMarkup(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <WithRouter>
             <EventDocument detail={detail(view)} />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     );
     client.clear();
     return html;

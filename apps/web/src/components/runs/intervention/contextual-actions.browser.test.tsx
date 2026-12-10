@@ -1,6 +1,6 @@
+import { adminAccess } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { CommandPalette } from "~/components/command-palette/palette";
 import { PageCommandsProvider } from "~/components/command-palette/context";
 import { WithRouter } from "~/lib/testing/memory-router";
@@ -100,9 +100,9 @@ let client: QueryClient;
 const mount = (children: ReactNode) =>
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 beforeEach(async () => {

@@ -1,3 +1,4 @@
+import { sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
@@ -59,7 +60,7 @@ const viewer: ReadonlyArray<PermissionGrant> = [
 ];
 
 const mount = async (path: string, permissions = operator) => {
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions, member: ada });
+  queryClient.setQueryData(sessionQuery().queryKey, sessionOf(permissions, ada));
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),

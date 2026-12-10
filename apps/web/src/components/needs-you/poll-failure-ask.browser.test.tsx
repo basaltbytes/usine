@@ -1,4 +1,4 @@
-import { administratorPermissions } from "@usine/core/access";
+import { adminAccess } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubTokenNeed, PollFailureNeed } from "@usine/api/needs";
@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { NeedsYou } from "~/components/needs-you/needs-you";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { WithRouter } from "~/lib/testing/memory-router";
 import "~/index.css";
 
@@ -51,13 +51,13 @@ it("opens the SAML authorization link of a poll failure from its details", async
   });
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <NeedsYou needs={[need]} />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   const entries = page.getByRole("region", { name: "Poll failed (1)" });
@@ -89,13 +89,13 @@ it("shows the GitHub token entry with since when and the whole message in its de
   });
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <NeedsYou needs={[need]} />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   const entries = page.getByRole("region", { name: "GitHub token (1)" });

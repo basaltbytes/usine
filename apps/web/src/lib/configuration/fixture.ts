@@ -99,6 +99,7 @@ export const configurationJson = {
         outcomes: [],
       },
       undeclaredLabelChanges: ["agent-in-progress"],
+      can: { pause: { allowed: true }, unpause: { allowed: true } },
     },
     {
       name: "review-pr",
@@ -141,6 +142,7 @@ export const configurationJson = {
         ],
       },
       undeclaredLabelChanges: ["review-pased"],
+      can: { pause: { allowed: true }, unpause: { allowed: true } },
     },
   ],
   quarantinedLoops: [

@@ -1,3 +1,4 @@
+import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
   capabilitiesFixture,
@@ -8,14 +9,8 @@ import { Harness } from "@usine/core/agent/brain";
 import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
-import {
-  administratorPermissions,
-  GitHubUserId,
-  ProjectScope,
-  RoleBinding,
-  type PermissionGrant,
-} from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { GitHubUserId, ProjectScope, RoleBinding, type PermissionGrant } from "@usine/core/access";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { taskOverview } from "~/lib/tasks/fixture";
@@ -102,12 +97,12 @@ const mount = async (
   path = "/configuration/workers/local",
   rejections: readonly { readonly status: number; readonly body: string }[] = [],
   resumeRejections: readonly { readonly status: number; readonly body: string }[] = [],
-  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  permissions: ReadonlyArray<PermissionGrant> = adminGrants,
 ) => {
   await commands.configurationEditorResponses(rejections, JSON.stringify(configurationJson));
   await commands.loopEditorResponses(JSON.stringify(configurationJson), resumeRejections);
   await page.viewport(390, 844);
-  client.setQueryData(sessionQuery().queryKey, { permissions });
+  client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
   const router = createRouter({
     routeTree,
     context: { queryClient: client },
@@ -123,11 +118,11 @@ const mount = async (
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={permissions}>
+      <AccessContext.Provider value={accessOf(permissions)}>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   return router;

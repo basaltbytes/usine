@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { InstanceScope, permits } from "@usine/core/access";
 import { missingProjectDescription, ProjectNotFound } from "~/components/project-not-found";
 import {
   ConfigurationPending,
@@ -24,14 +23,12 @@ const Access = () => {
 
 export const Route = createFileRoute("/projects/$project/access/")({
   loader: async ({ context: { queryClient } }) => {
-    const { permissions } = await queryClient.ensureQueryData(sessionQuery());
+    const { can } = await queryClient.ensureQueryData(sessionQuery());
     await Promise.all([
       queryClient.ensureQueryData(configurationQuery()),
       queryClient.ensureQueryData(grantsQuery()),
-      // Only an instance admin reads the members, whom the role bindings name.
-      permits(permissions, "admin", InstanceScope.make())
-        ? queryClient.ensureQueryData(membersQuery())
-        : undefined,
+      // Only a member who may read the members loads them, whom the role bindings name.
+      can.members.allowed ? queryClient.ensureQueryData(membersQuery()) : undefined,
     ]);
   },
   pendingComponent: ConfigurationPending,

@@ -1,9 +1,9 @@
+import { adminAccess, adminSession } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { AttemptTask } from "@usine/core/attempt";
 import { AttemptView, RunView } from "@usine/api/run";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { RunId } from "@usine/core/run";
@@ -121,7 +121,7 @@ it.each([390])(
     );
     await commands.githubChangesResponse('{"attempts":[]}');
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+    client.setQueryData(sessionQuery().queryKey, adminSession);
     const router = createRouter({
       routeTree,
       context: { queryClient: client },
@@ -135,11 +135,11 @@ it.each([390])(
       await router.load();
       flushSync(() =>
         root.render(
-          <PermissionsContext.Provider value={administratorPermissions}>
+          <AccessContext.Provider value={adminAccess}>
             <QueryClientProvider client={client}>
               <RouterProvider router={router} />
             </QueryClientProvider>
-          </PermissionsContext.Provider>,
+          </AccessContext.Provider>,
         ),
       );
       for (const theme of ["dark", "light"]) {

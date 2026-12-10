@@ -1,6 +1,7 @@
+import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
+import { PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { ConfigurationView } from "@usine/api/configuration";
 import { ReadyOverview } from "@usine/api/overview";
@@ -21,7 +22,7 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { attentionQuery, overviewQuery } from "~/lib/overview";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
 import type { EntityWrite, LoopFlowStore } from "./browser-fixture";
 import "~/index.css";
@@ -117,7 +118,7 @@ const store = (
   shown: ShownConfiguration = configuration,
 ): LoopFlowStore => ({
   configuration: JSON.stringify(shown),
-  permissions: JSON.stringify(administratorPermissions),
+  permissions: JSON.stringify(adminGrants),
   loops: Object.fromEntries(
     dogfoodLoopNames.map((name) => [
       name,
@@ -162,7 +163,7 @@ afterEach(() => {
 
 const mount = async (
   flowStore: LoopFlowStore = store(),
-  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  permissions: ReadonlyArray<PermissionGrant> = adminGrants,
   width = 1440,
   webPages: "all" | "essential" = "all",
 ) => {
@@ -175,7 +176,7 @@ const mount = async (
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(overviewQuery().queryKey, overview);
   client.setQueryData(attentionQuery().queryKey, overview);
-  client.setQueryData(sessionQuery().queryKey, { permissions });
+  client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
   client.setQueryData(
     configurationQuery().queryKey,
     Schema.decodeUnknownSync(ConfigurationView)(JSON.parse(flowStore.configuration)),
@@ -188,18 +189,18 @@ const mount = async (
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={permissions}>
+      <AccessContext.Provider value={accessOf(permissions)}>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(page.getByRole("button", { name: /^review-pr/ })).toBeVisible();
 };
 
 it("shows the Flow view and the loop form with the essential pages, without the link to the agent page", async () => {
-  await mount(store(), administratorPermissions, 1440, "essential");
+  await mount(store(), adminGrants, 1440, "essential");
   expect(page.getByText("Page not shown", { exact: true }).elements()).toEqual([]);
   await page.getByRole("button", { name: /^review-pr/ }).click();
   const drawer = page.getByRole("complementary", { name: "review-pr" });
@@ -575,7 +576,7 @@ it("reads top to bottom, and opens at zoom 1 when the flow fits the canvas's wid
 });
 
 it("opens fitted to the canvas width when the flow is wider", async () => {
-  await mount(store(), administratorPermissions, 800);
+  await mount(store(), adminGrants, 800);
   const loops = ["start-dev", "review-pr", "act-on-findings", "rebase-pr"];
   const across = (element: Element) => {
     const box = element.getBoundingClientRect();

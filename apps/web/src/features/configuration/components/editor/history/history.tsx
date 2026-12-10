@@ -1,4 +1,3 @@
-import { useCan } from "~/lib/permissions";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type {
@@ -43,20 +42,7 @@ const RevisionDetail = ({ number, entity, project }: RevisionDetailProps) => {
   const shown =
     entity === undefined ? changes : changes.filter(({ key }) => key.key === entity.key);
   const current = useQuery(configurationHeadQuery());
-  const admin = useCan("admin");
-  const maintain = useCan(
-    "maintain",
-    entity?.kind === "project"
-      ? entity.identifier
-      : entity?.kind === "loop"
-        ? entity.identifier.split("/")[0]
-        : undefined,
-  );
-  const canRevert =
-    admin ||
-    (maintain &&
-      entity !== undefined &&
-      revision.data?.entities.every((key) => key.key === entity.key));
+  const canRevert = revision.data?.can.revertConfigurationRevision.allowed === true;
   const [confirm, setConfirm] = useState(false);
   const [message, setMessage] = useState("");
   const write = useConfigurationWrite();

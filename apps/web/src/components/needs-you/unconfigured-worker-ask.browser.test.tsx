@@ -1,8 +1,8 @@
+import { adminAccess } from "~/lib/testing/access";
 import { allowed, refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
-import { administratorPermissions } from "@usine/core/access";
 import { completion } from "~/lib/needs-you/fixture";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkerName } from "@usine/core/worker";
 import { UnconfiguredWorkerNeed } from "@usine/api/needs";
@@ -57,13 +57,13 @@ const removedWorker = (running: number) => {
 const renderNeeds = (need: UnconfiguredWorkerNeed) =>
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <NeedsYou needs={[need]} />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 

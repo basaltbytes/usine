@@ -1,9 +1,9 @@
+import { adminAccess, adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { projectQuery } from "~/features/projects/queries";
 import { completion } from "~/lib/needs-you/fixture";
 import { projectTasksQuery } from "~/lib/tasks/queries";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { AgentSessionId, ParentSession, TextOutput } from "@usine/core/agent/session";
 import { SessionEvent } from "@usine/core/attempt/channel";
 import { TranscriptSequence, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
@@ -249,7 +249,7 @@ it("resolves a failure from Needs attention while retaining unrelated attention,
     attemptId,
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -270,11 +270,11 @@ it("resolves a failure from Needs attention while retaining unrelated attention,
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={queryClient}>
             <RouterProvider router={router} />
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     await page
@@ -379,7 +379,7 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
   );
   await commands.failureResolutionResponses(overview, overview, detail, detail, attemptId);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -400,11 +400,11 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={queryClient}>
             <RouterProvider router={router} />
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     const drawer = page.getByRole("dialog");
@@ -530,7 +530,7 @@ it("refreshes an open queued run during machine preparation and quota backoff", 
   };
   await serve(detail);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -552,11 +552,11 @@ it("refreshes an open queued run during machine preparation and quota backoff", 
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={queryClient}>
             <RouterProvider router={router} />
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     const drawer = page.getByRole("dialog");
@@ -665,7 +665,7 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
     DeskView.make({ running: [], notMoving: [], lastOutcomes: [], workers: [], polls: [] }),
   );
   const options = runDetailQuery(queryClient, id);
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -689,11 +689,11 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
     ).toEqual([3, 4]);
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={queryClient}>
             <RouterProvider router={router} />
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     const drawer = page.getByRole("dialog");
@@ -788,7 +788,7 @@ it("links the tasks that a run's outcome and transcript name, in the drawer and 
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   queryClient.setQueryData(overviewQuery().queryKey, overview);
   queryClient.setQueryData(attentionQuery().queryKey, overview);
   queryClient.setQueryData(
@@ -833,11 +833,11 @@ it("links the tasks that a run's outcome and transcript name, in the drawer and 
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={queryClient}>
             <RouterProvider router={router} />
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     const drawer = page.getByRole("dialog");
@@ -906,10 +906,7 @@ const openDrawer = async (view: RunView, member: typeof ada | null = null) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  queryClient.setQueryData(sessionQuery().queryKey, {
-    permissions: administratorPermissions,
-    member,
-  });
+  queryClient.setQueryData(sessionQuery().queryKey, sessionOf(adminGrants, member));
   queryClient.setQueryData(overviewQuery().queryKey, overview);
   queryClient.setQueryData(attentionQuery().queryKey, overview);
   queryClient.setQueryData(
@@ -961,11 +958,11 @@ const openDrawer = async (view: RunView, member: typeof ada | null = null) => {
   const root = createRoot(host);
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   return {
@@ -1065,8 +1062,7 @@ it("starts a conversation anchored to the run from the message box and opens it"
   answer = async (input, init) => {
     const { pathname } = new URL(String(input), globalThis.location.href);
     // The page reads the session again, so the member is served as well as cached.
-    if (pathname === "/api/auth/session")
-      return Response.json({ permissions: administratorPermissions, member: ada });
+    if (pathname === "/api/auth/session") return Response.json(sessionOf(adminGrants, ada));
     if (pathname !== "/api/conversations" || init?.method !== "POST")
       return fake.fetch(input, init);
     started.push(await new Response(init.body).json());
@@ -1181,7 +1177,7 @@ it("shows the push refusal on the run page and in Needs attention alongside reta
     attemptId,
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -1202,11 +1198,11 @@ it("shows the push refusal on the run page and in Needs attention alongside reta
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={queryClient}>
             <RouterProvider router={router} />
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     await page.getByRole("button", { name: "Needs attention (1)", exact: true }).click();

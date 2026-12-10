@@ -1,5 +1,6 @@
+import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
-import { administratorPermissions, type PermissionGrant } from "@usine/core/access";
+import { type PermissionGrant } from "@usine/core/access";
 import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { allowed, type Can } from "@usine/core/can";
@@ -25,7 +26,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach } from "vitest";
 import { page } from "vitest/browser";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { overviewQuery } from "~/lib/overview";
 import { fullTask, quietTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import { routeTree } from "~/route-tree.gen";
@@ -397,10 +398,10 @@ export const mount = async (
   number: number | string,
   width = 1280,
   repository = taskRepository,
-  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  permissions: ReadonlyArray<PermissionGrant> = adminGrants,
 ) => {
   await page.viewport(width, 900);
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions });
+  queryClient.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
   router = createRouter({
     routeTree,
     history: createMemoryHistory({
@@ -413,11 +414,11 @@ export const mount = async (
   const loaded = router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={permissions}>
+      <AccessContext.Provider value={accessOf(permissions)}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await loaded;

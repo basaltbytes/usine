@@ -1,5 +1,5 @@
-import { permits, ProjectScope } from "@usine/core/access";
-import { useCan, usePermissions } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
+import { overviewQuery, projectId } from "~/lib/overview";
 import { ProjectId } from "@usine/core/project";
 import { NativeSelect } from "~/components/ui/native-select";
 import { projectCopy } from "~/features/configuration/strings";
@@ -45,7 +45,7 @@ export const CreationForm = ({
 }: CreationFormProps) => {
   const members = useQuery({ ...membersQuery(), enabled: kind === "binding" });
   const selectedMember = members.data?.find(({ login }) => login === initialMember);
-  const grants = usePermissions();
+  const creatable = useCreatableProjects("loop");
   const [project, setProject] = useState(initialProject ?? "");
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -125,9 +125,7 @@ export const CreationForm = ({
               >
                 <option value="">{projectCopy.chooseProject}</option>
                 {configuration.data?.projects
-                  .filter(({ id }) =>
-                    permits(grants, "maintain", ProjectScope.make({ project: id })),
-                  )
+                  .filter(({ id }) => creatable.has(id))
                   .map((project) => (
                     <option key={project.id} value={project.id}>
                       {project.name}
@@ -203,6 +201,18 @@ export const CreationForm = ({
   );
 };
 
+/** Returns the IDs of the projects in which the member may create a `kind` now. */
+const useCreatableProjects = (kind: "loop" | "label"): ReadonlySet<string> =>
+  new Set(
+    useQuery({
+      ...overviewQuery(),
+      select: (overview) =>
+        overview.projects.flatMap((project) =>
+          project.can.createEntity[kind].allowed ? [projectId(project)] : [],
+        ),
+    }).data ?? [],
+  );
+
 type Creation = {
   readonly kind: ConfigurationEntityKind;
   readonly creating: boolean;
@@ -216,12 +226,13 @@ type NewEntityButtonProps = { readonly className?: string };
 /** Renders the button that opens the creation form of the page's `CreationContext`. */
 export const NewEntityButton = ({ className }: NewEntityButtonProps) => {
   const creation = useContext(CreationContext);
-  const admin = useCan("admin");
-  const grants = usePermissions();
+  const can = useInstanceCan();
+  const kind = creation?.kind ?? "loop";
+  const projects = useCreatableProjects(kind === "label" ? "label" : "loop");
   if (creation === null) return null;
+  // A loop or a label can be created in a project that the member maintains.
   const allowed =
-    admin ||
-    (creation.kind === "loop" && grants.some(({ permission }) => permission === "maintain"));
+    can.createEntity[kind].allowed || ((kind === "loop" || kind === "label") && projects.size > 0);
   if (!allowed) return null;
   const label = editorCopy.create(creation.kind);
   return (

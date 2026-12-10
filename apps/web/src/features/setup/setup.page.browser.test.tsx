@@ -1,6 +1,6 @@
-import { administratorPermissions } from "@usine/core/access";
+import { adminAccess } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -214,7 +214,7 @@ const mount = () => {
   const root = createRoot(host);
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <TextTooltipProvider>
             <Suspense fallback={null}>
@@ -222,7 +222,7 @@ const mount = () => {
             </Suspense>
           </TextTooltipProvider>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   unmount = () => {

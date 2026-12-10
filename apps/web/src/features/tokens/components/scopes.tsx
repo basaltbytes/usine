@@ -1,11 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  PermissionGrant,
-  ProjectScope,
-  administratorPermissions,
-  permits,
-  InstanceScope,
-} from "@usine/core/access";
+import { useQueryClient } from "@tanstack/react-query";
+import { PermissionGrant } from "@usine/core/access";
 import { CreateToken, TokenScopes as TokenScopesPayload } from "@usine/api/auth";
 import type { TokenId } from "@usine/core/access";
 import { Effect, Schema } from "effect";
@@ -15,8 +9,7 @@ import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { ErrorAlert } from "~/components/error-alert";
-import { usePermissions, sessionQuery } from "~/lib/permissions";
-import { configurationQuery } from "~/lib/configuration/queries";
+import { useGrantable, sessionQuery } from "~/lib/permissions";
 import { tokensQuery } from "~/features/tokens/queries";
 import { scopeCopy } from "~/features/tokens/strings";
 import { authApi, rejectionMessage } from "~/lib/api";
@@ -47,6 +40,13 @@ type ScopeEdit = {
   readonly scopes: ReadonlyArray<typeof PermissionGrant.Encoded>;
   operations?: ReadonlyArray<string> | null;
 };
+/** Returns whether two grants give the same permission on the same scope. */
+const sameGrant = (a: PermissionGrant, b: PermissionGrant) =>
+  a.permission === b.permission &&
+  a.scope._tag === b.scope._tag &&
+  (a.scope._tag === "Instance" ||
+    (b.scope._tag === "Project" && a.scope.project === b.scope.project));
+
 /** Splits the operation field into operation IDs, such as `operator.approve`. */
 const operationList = (text: string) =>
   text
@@ -54,12 +54,11 @@ const operationList = (text: string) =>
     .map((operation) => operation.trim())
     .filter((operation) => operation !== "");
 export const TokenScopes = ({ token, close }: TokenScopesProps) => {
-  const permissions = usePermissions();
-  const configuration = useQuery(configurationQuery());
+  const choices = useGrantable();
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<ReadonlyArray<PermissionGrant>>(
-    token?.scopes.filter((grant) => permits(permissions, grant.permission, grant.scope)) ?? [],
+    token?.scopes.filter((grant) => choices.some((choice) => sameGrant(choice, grant))) ?? [],
   );
   const initialOperations = token?.operations?.join(", ") ?? "";
   const [operations, setOperations] = useState(initialOperations);
@@ -68,19 +67,6 @@ export const TokenScopes = ({ token, close }: TokenScopesProps) => {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const operationsHintId = useId();
-  const choices = permits(permissions, "admin", InstanceScope.make())
-    ? [
-        ...administratorPermissions,
-        ...(configuration.data?.projects ?? []).flatMap((project) => {
-          const id = project.id;
-          return id === undefined
-            ? []
-            : (["read", "operate", "maintain"] as const).map((permission) =>
-                PermissionGrant.make({ permission, scope: ProjectScope.make({ project: id }) }),
-              );
-        }),
-      ]
-    : permissions;
   const save = async () => {
     setPending(true);
     setError("");

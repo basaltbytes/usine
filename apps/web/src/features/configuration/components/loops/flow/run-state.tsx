@@ -5,7 +5,8 @@ import type { PauseLoop } from "~/features/configuration/components/loops/list";
 import { ResumeLoop } from "~/features/configuration/components/loops/resume";
 import { LoopState } from "~/features/configuration/components/loops/state";
 import { flowCopy } from "~/features/configuration/strings";
-import { useCanOperateLoop } from "~/lib/permissions";
+import { useQuery } from "@tanstack/react-query";
+import { overviewQuery } from "~/lib/overview";
 
 type RunStateProps = {
   readonly loop: LoopName;
@@ -19,7 +20,11 @@ type RunStateProps = {
  * at once; Resume asks first, with the items the loop matches now. Neither waits for Save.
  */
 export const RunState = ({ loop, paused, pause }: RunStateProps) => {
-  const permitted = useCanOperateLoop(loop);
+  const can = useQuery({
+    ...overviewQuery(),
+    select: (overview) => overview.loops.find(({ name }) => name === loop)?.can,
+  }).data;
+  const permitted = (paused ? can?.unpause : can?.pause)?.allowed === true;
   const [resuming, setResuming] = useState(false);
   return (
     <span className="flex shrink-0 items-center gap-2 text-xs">

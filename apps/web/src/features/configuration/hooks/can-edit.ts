@@ -1,16 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import type { ConfigurationEntityKey } from "@usine/core/configuration";
-import { useCan } from "~/lib/permissions";
+import { entityQuery } from "~/features/configuration/queries";
 
-/**
- * Returns whether the member can change `entity`: a maintainer of its project for a project or a
- * loop, an instance admin for any other entity.
- */
+/** Returns whether the member may replace `entity` now, as the entity's read answers; false while it loads. */
 export const useCanEditEntity = (entity: ConfigurationEntityKey) =>
-  useCan(
-    entity.kind === "loop" || entity.kind === "project" ? "maintain" : "admin",
-    entity.kind === "project"
-      ? entity.identifier
-      : entity.kind === "loop"
-        ? entity.identifier.split("/")[0]
-        : undefined,
-  );
+  useQuery({
+    ...entityQuery(entity),
+    select: ({ can }) => can.replaceConfigurationEntity.allowed,
+  }).data === true;

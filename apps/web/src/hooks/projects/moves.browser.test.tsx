@@ -1,8 +1,8 @@
+import { adminAccess } from "~/lib/testing/access";
 import { cardRuns } from "~/lib/testing/card";
 import { invalidateChanges } from "~/lib/changes";
 import { ChangeNotice } from "@usine/api/changes";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
 import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
@@ -146,13 +146,13 @@ beforeEach(async () => {
   root = createRoot(host);
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <Board />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(taskIn("Backlog")).toBeVisible();
@@ -235,13 +235,13 @@ it("finishes an in-flight move in its original project after navigating to anoth
   await expectMovable(2, false);
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <Board selected={other} />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(page.getByRole("heading", { name: other })).toBeVisible();
@@ -250,13 +250,13 @@ it("finishes an in-flight move in its original project after navigating to anoth
   await expect.poll(() => queryClient.isMutating()).toBe(0);
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <Board />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(taskIn("Ready")).toBeVisible();
@@ -304,13 +304,13 @@ it("keeps a saved destination when the project is reopened before GitHub is obse
   flushSync(() => root.render(null));
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <Board />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(taskIn("Ready")).toBeVisible();

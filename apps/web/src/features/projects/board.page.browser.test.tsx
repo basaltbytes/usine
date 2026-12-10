@@ -1,8 +1,8 @@
+import { adminAccess, adminSession } from "~/lib/testing/access";
 import { cardRuns } from "~/lib/testing/card";
 import { projectQuery } from "~/features/projects/queries";
 import { projectId } from "~/lib/overview";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { Schema } from "effect";
@@ -113,7 +113,7 @@ afterEach(() => {
 
 const mountBoard = async (width: number) => {
   await page.viewport(width, 800);
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const view = queryClient.getQueryData(overviewQuery().queryKey)?.projects[0];
   if (view !== undefined) queryClient.setQueryData(projectQuery(projectId(view)).queryKey, view);
   queryClient.setQueryData(
@@ -128,11 +128,11 @@ const mountBoard = async (width: number) => {
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(page.getByText("Backlog", { exact: true })).toBeVisible();
