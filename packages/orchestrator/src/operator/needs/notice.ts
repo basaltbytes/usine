@@ -30,7 +30,7 @@ const TRAILING_PUNCTUATION = /[.,;:!?)\]]+$/u;
  * poll failure, named after the address's host. Punctuation right after an address isn't part of
  * it.
  */
-export const addressActions = (text: string): ReadonlyArray<Action> =>
+const addressActions = (text: string): ReadonlyArray<Action> =>
   [...text.matchAll(HTTPS_ADDRESS)].flatMap(([match]) => {
     const address = match.replace(TRAILING_PUNCTUATION, "");
     return Option.match(Option.liftThrowable(() => new URL(address))(), {

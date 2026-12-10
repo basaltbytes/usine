@@ -46,7 +46,6 @@ const GitHubAccessAnswer = Schema.Struct({
 
 // Each entry of the answer is `{ problem, notice }`; the CLI writes the problem's text itself.
 const decodeEntry = Schema.decodeUnknownOption(Schema.Struct({ problem: AccessProblem }));
-const decodeProblem = (entry: unknown) => Option.map(decodeEntry(entry), ({ problem }) => problem);
 
 /** The latest GitHub access check of a running instance. */
 export interface ListedGitHubAccess {
@@ -150,7 +149,9 @@ export const readGitHubAccess = Effect.fn("Instance.readGitHubAccess")(function*
   directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
 ) {
   const answer = yield* getJson(port, "/api/github/access", GitHubAccessAnswer, directory);
-  const decoded = answer.problems.map((problem) => decodeProblem(problem));
+  const decoded = answer.problems.map((entry) =>
+    Option.map(decodeEntry(entry), ({ problem }) => problem),
+  );
   const problems = decoded.flatMap(Option.toArray);
   const access: ListedGitHubAccess = {
     checkedAt: Option.fromNullOr(answer.checkedAt),

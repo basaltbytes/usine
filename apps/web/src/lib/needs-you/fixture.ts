@@ -17,15 +17,7 @@ export interface NoticeText {
  * Returns the fields that the server adds to a need, with literal values: an attention key whose
  * revision is `id`, the projects `projects`, and a notice of `text`.
  */
-export const completion = (
-  id: string,
-  text: NoticeText,
-  projects: ReadonlyArray<string> = [],
-): {
-  readonly attention: AttentionKey;
-  readonly projects: ReadonlyArray<ProjectId>;
-  readonly notice: Notice;
-} => ({
+export const completion = (id: string, text: NoticeText, projects: ReadonlyArray<string> = []) => ({
   attention: AttentionKey.make({ id, revision: AttentionRevision.make(id) }),
   projects: projects.map((project) => ProjectId.make(project)),
   notice: Notice.make({
