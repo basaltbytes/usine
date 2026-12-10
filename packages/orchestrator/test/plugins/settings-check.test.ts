@@ -122,9 +122,15 @@ describe("The supervisor's settings check", () => {
   it.effect("doesn't start a plugin whose check finds a problem, until the setting changes", () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<string>();
+      const runs = yield* Ref.make(0);
       const current = yield* SubscriptionRef.make<Schema.JsonObject>({ project: "missing" });
+      const counted = tunedPlugin(started, {
+        checkSettings: Option.some(
+          Ref.update(runs, (count) => count + 1).pipe(Effect.andThen(refusesMissing)),
+        ),
+      });
       yield* supervised(
-        [tunedPlugin(started)],
+        [counted],
         current,
         Effect.gen(function* () {
           const shown = yield* failuresOf;
@@ -137,10 +143,17 @@ describe("The supervisor's settings check", () => {
           ]);
           const early = yield* Deferred.isDone(started);
           assert.isFalse(early);
+          // The same settings again don't run the check again.
+          yield* SubscriptionRef.set(current, { project: "missing" });
+          yield* settle;
+          const once = yield* Ref.get(runs);
+          assert.strictEqual(once, 1);
 
           yield* SubscriptionRef.set(current, { project: "demo" });
           const project = yield* Deferred.await(started);
           assert.strictEqual(project, "demo");
+          const twice = yield* Ref.get(runs);
+          assert.strictEqual(twice, 2);
           const cleared = yield* failuresOf;
           assert.deepStrictEqual(cleared, []);
         }),
@@ -271,7 +284,11 @@ describe("PluginSettingsChecks.run", () => {
                 withCheck(readsPagerFacts),
                 withCheck(readsPagerFacts, ["pager"]),
               ],
-              (plugin) => checks.run(plugin, candidate),
+              // The ambient facts say that nobody is paged: a check reads only the candidate's.
+              (plugin) =>
+                checks
+                  .run(plugin, candidate)
+                  .pipe(Effect.provideService(PagerFacts, { paging: false })),
             );
             assert.deepStrictEqual([timedOut, ...results].map(reasonOf), [
               "timeout",
