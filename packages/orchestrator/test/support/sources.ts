@@ -4,7 +4,7 @@ import { InvalidItemLabelsError } from "@usine/core/label";
 import type { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { ChangedIssue, ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
 import type { TriggerSource } from "@usine/plugin/source";
-import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Schema, Stream } from "effect";
 import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
 import { pullRequestStream } from "../../src/plugins/bundled/github/streams.ts";
 import type { PollCycle } from "../../src/plugins/bundled/github/polling/cycle.ts";
@@ -115,6 +115,8 @@ const sourcesWith = (
       ? gitHubApproval("app")(loop, policy, payload)
       : { required: Option.none(), notes: [] },
   handlers: () => ({ labels: Option.none(), approval: Option.none() }),
+  attached: Effect.succeed(new Set<PluginName>()),
+  attachedChanges: Stream.make(new Set<PluginName>()),
 });
 
 /**

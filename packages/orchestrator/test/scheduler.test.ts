@@ -61,7 +61,14 @@ import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
-import { celWithSources } from "./support/sources.ts";
+import { attachedSourcesLayer, celWithSources } from "./support/sources.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { RunningSources } from "../src/plugins/supervisor.ts";
+import { gitHubPlugin } from "../src/plugins/bundled/github/plugin.ts";
+import { gitHubLabels } from "../src/plugins/bundled/github/labels.ts";
+import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
+import { schedulePlugin } from "../src/plugins/bundled/schedule/plugin.ts";
+import type { TriggerSource } from "@usine/plugin/source";
 
 const unused = () => Effect.die("unused");
 
@@ -636,6 +643,16 @@ const logsIn = (lines: Array<ReadonlyArray<unknown>>) =>
 const logged = (lines: ReadonlyArray<ReadonlyArray<unknown>>, message: string) =>
   lines.filter(([first]) => first === message).map(([, fields]) => fields);
 
+/** The GitHub source with only its `labels` handler, which a Run's position reads. */
+const gitHubLabelsSource: TriggerSource = {
+  streams: gitHubSourceStreams,
+  run: () => Effect.never,
+  current: Option.some(() => Effect.die("unused")),
+  labels: Option.some(gitHubLabels),
+  approval: Option.none(),
+  refresh: () => Effect.void,
+};
+
 const local = WorkerName.make("local");
 const spare = WorkerName.make("spare");
 
@@ -923,6 +940,89 @@ describe("Worker scheduler lease order", () => {
             passed: 0,
           },
         ]);
+      }).pipe(Effect.scoped),
+    ),
+  );
+  it.live("reads a queued Run's lane again once the plugin of its stream starts", () =>
+    withInstance(pipelineFiles, () =>
+      Effect.gen(function* () {
+        const lines: Array<ReadonlyArray<unknown>> = [];
+        const { config, agents } = yield* (yield* CurrentInstance).get;
+        const context = yield* Layer.build(
+          stepExecutorLayer(
+            config,
+            agents.map(({ agent }) => agent.brain),
+          ).pipe(
+            Layer.provideMerge(
+              Layer.merge(celWithStreams, attachedSourcesLayer([gitHubPlugin, schedulePlugin], [])),
+            ),
+            Layer.provide(recordingExecutor([], {})),
+            Layer.provide(testAppLayer),
+          ),
+        ).pipe(Effect.withLogger(logsIn(lines)));
+        const scheduler = Context.get(context, StepExecutor);
+        const status = Context.get(context, WorkerStatus);
+        const running = Context.get(context, RunningSources);
+        const agent = yield* developer;
+        const reserve = (n: number, loop: string, label: string) =>
+          scheduler
+            .reserve(runOf(n), submission(agent, n, loop, [label]), Option.none())
+            .pipe(Effect.withLogger(logsIn(lines)));
+        const first = yield* reserve(1, "start-dev", "ready-for-agent");
+        const second = yield* reserve(2, "start-dev", "ready-for-agent");
+        const ready = yield* Effect.forkChild(reserve(3, "start-dev", "ready-for-agent"));
+        const review = yield* Effect.forkChild(reserve(4, "review-pr", "ready-for-review"));
+        yield* assertWaiting(review, "both slots are leased");
+        const lanes = status.queue.pipe(
+          Effect.map((queue) =>
+            queue.map(
+              ({ runId, position }) =>
+                [
+                  runId,
+                  Option.getOrNull(Option.map(position.lane, ({ name }): string => name)),
+                ] as const,
+            ),
+          ),
+        );
+        const unread = yield* lanes;
+        assert.deepStrictEqual(unread, [
+          [runOf(3), null],
+          [runOf(4), null],
+        ]);
+
+        yield* running.attach(gitHubPlugin, Option.some(gitHubLabelsSource));
+
+        const repositioned = yield* lanes.pipe(
+          Effect.repeat({ until: (queue) => queue.every(([, lane]) => lane !== null) }),
+          Effect.timeout("5 seconds"),
+        );
+        assert.deepStrictEqual(repositioned, [
+          [runOf(4), "Review"],
+          [runOf(3), "Ready"],
+        ]);
+        assert.includeDeepMembers(
+          logged(
+            lines,
+            "The plugin of a queued Run's stream runs; the Run waits with the position it now reads",
+          ),
+          [
+            {
+              runId: runOf(4),
+              loop: "review-pr",
+              itemKey: "basaltbytes/usine#4",
+              plugin: gitHubPlugin.name,
+              priority: 0,
+              positionSource: "lane",
+              position: 2,
+              lane: "Review",
+            },
+          ],
+        );
+        yield* first.release;
+        assert.strictEqual((yield* leaseOf(review)).worker, local);
+        yield* assertWaiting(ready, "the review-pr Run took the freed slot");
+        yield* second.release;
+        assert.strictEqual((yield* leaseOf(ready)).worker, local);
       }).pipe(Effect.scoped),
     ),
   );

@@ -11,6 +11,14 @@ import { pipelinePosition, type PipelinePosition } from "../lease-order.ts";
 import { StreamCatalog } from "@usine/config/stream";
 import { streamEnvironment } from "../stream-environment.ts";
 import type { TriggerSources } from "../plugins/supervisor.ts";
+import type { PluginName } from "@usine/core/plugin";
+
+/** A queued Run's position, and the plugin whose labels it waits for. */
+export interface RunPosition {
+  readonly position: PipelinePosition;
+  /** The plugin of the Run's stream, when it wasn't running to read the Run's labels. */
+  readonly awaits: Option.Option<PluginName>;
+}
 
 export const positionFields = (position: PipelinePosition) => ({
   priority: position.priority,
@@ -58,26 +66,36 @@ export const positionFor = (
           );
     const lanes = repository?.lanes ?? [];
     const stream = loop?.trigger.on;
+    const unread = (awaits: Option.Option<PluginName>): RunPosition => ({
+      position: pipelinePosition(priority, lanes, []),
+      awaits,
+    });
     // Lanes order the items by their labels, so a Run on a stream without labels has no position.
     if (
       lanes.length === 0 ||
       stream === undefined ||
       !Option.exists(streams.get(stream), ({ labels }) => labels)
     )
-      return pipelinePosition(priority, lanes, []);
-    const labels = yield* sources.labels(stream, submission.event.payload).pipe(
+      return unread(Option.none());
+    const fields = { runId, loop: submission.loop, eventId: submission.event.id };
+    return yield* sources.labels(stream, submission.event.payload).pipe(
+      Effect.map((labels): RunPosition => ({
+        position: pipelinePosition(priority, lanes, labels),
+        awaits: Option.none(),
+      })),
+      Effect.catchTag("SourceHandlerError", (error) =>
+        error.reason === "unavailable" && Option.isSome(error.plugin)
+          ? Effect.logWarning(
+              "The plugin of the Run's stream isn't running; the Run waits for a worker slot without a lane position until the plugin starts",
+              { ...fields, plugin: error.plugin.value, message: error.message },
+            ).pipe(Effect.as(unread(error.plugin)))
+          : Effect.fail(error),
+      ),
       Effect.catch((error) =>
         Effect.logWarning(
           "The Run's Event has no labels to read; the Run waits for a worker slot without a lane position",
-          {
-            runId,
-            loop: submission.loop,
-            eventId: submission.event.id,
-            errorTag: error._tag,
-            message: error.message,
-          },
-        ).pipe(Effect.as([])),
+          { ...fields, errorTag: error._tag, message: error.message },
+        ).pipe(Effect.as(unread(Option.none()))),
       ),
     );
-    return pipelinePosition(priority, lanes, labels);
   });

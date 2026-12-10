@@ -171,36 +171,43 @@ const ticketSubmission = (payload: Schema.Json) =>
   });
 
 describe("WorkerScheduler.position", () => {
-  it.effect("places a Run in the lane that its plugin's labels handler reads", () =>
-    Effect.gen(function* () {
-      const config = yield* Schema.decodeEffect(UsineConfig)({
-        version: 1,
-        repos: [
-          {
-            name: repository,
-            lanes: [
-              { name: "Triage", sources: [{ label: "triage" }] },
-              { name: "Ready", sources: [{ label: "ready" }] },
-            ],
-          },
-        ],
-      });
-      const loaded = yield* instanceWith([pongLoop(ticketStream)]);
-      const instance = LoadedInstance.make({ ...loaded, config });
-      const { layer } = supervisedRuntime([ticketPlugin], instance);
-      yield* Effect.gen(function* () {
-        yield* Effect.forkScoped((yield* PluginSupervisor).run);
-        yield* settle;
-        const instances = yield* CurrentInstance;
-        const expressions = yield* ExpressionEngine;
-        const streams = yield* StreamCatalog;
-        const sources = yield* TriggerSources;
-        const position = positionFor(instances, expressions, streams, sources);
-        const ready = yield* position(RunId.make("run-1"), ticketSubmission({ tags: ["ready"] }));
-        assert.deepStrictEqual(ready.lane, Option.some({ name: "Ready", number: 2 }));
-        const unread = yield* position(RunId.make("run-2"), ticketSubmission({ tags: 3 }));
-        assert.deepStrictEqual(unread.lane, Option.none());
-      }).pipe(Effect.provide([layer, fixedInstanceLayer(instance), MarcbachmannCelLayer]));
-    }).pipe(Effect.scoped),
+  it.effect(
+    "places a Run in the lane that its plugin's labels handler reads, and waits for a plugin that isn't running",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* Schema.decodeEffect(UsineConfig)({
+          version: 1,
+          repos: [
+            {
+              name: repository,
+              lanes: [
+                { name: "Triage", sources: [{ label: "triage" }] },
+                { name: "Ready", sources: [{ label: "ready" }] },
+              ],
+            },
+          ],
+        });
+        const loaded = yield* instanceWith([pongLoop(ticketStream)]);
+        const instance = LoadedInstance.make({ ...loaded, config });
+        const { layer } = supervisedRuntime([ticketPlugin], instance);
+        yield* Effect.gen(function* () {
+          const instances = yield* CurrentInstance;
+          const expressions = yield* ExpressionEngine;
+          const streams = yield* StreamCatalog;
+          const sources = yield* TriggerSources;
+          const position = positionFor(instances, expressions, streams, sources);
+          const early = yield* position(RunId.make("run-0"), ticketSubmission({ tags: ["ready"] }));
+          assert.deepStrictEqual(early.position.lane, Option.none());
+          assert.deepStrictEqual(early.awaits, Option.some(ticketPlugin.name));
+          yield* Effect.forkScoped((yield* PluginSupervisor).run);
+          yield* settle;
+          const ready = yield* position(RunId.make("run-1"), ticketSubmission({ tags: ["ready"] }));
+          assert.deepStrictEqual(ready.position.lane, Option.some({ name: "Ready", number: 2 }));
+          assert.deepStrictEqual(ready.awaits, Option.none());
+          const unread = yield* position(RunId.make("run-2"), ticketSubmission({ tags: 3 }));
+          assert.deepStrictEqual(unread.position.lane, Option.none());
+          assert.deepStrictEqual(unread.awaits, Option.none());
+        }).pipe(Effect.provide([layer, fixedInstanceLayer(instance), MarcbachmannCelLayer]));
+      }).pipe(Effect.scoped),
   );
 });

@@ -35,6 +35,8 @@ import {
   Result,
   Schema,
   Scope,
+  Stream,
+  SubscriptionRef,
 } from "effect";
 import { HttpClient } from "effect/http";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
@@ -217,6 +219,7 @@ const makeSources = Effect.gen(function* () {
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
   const running = new Map<PluginName, RunningPlugin>();
+  const attached = yield* SubscriptionRef.make<ReadonlySet<PluginName>>(new Set());
   const handlerOutcomes = yield* Queue.unbounded<HandlerOutcome>();
   // The plugins whose approval handler failed and hasn't answered since.
   const failedApprovals = new Set<PluginName>();
@@ -469,12 +472,16 @@ const makeSources = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
+  const publishAttached = Effect.suspend(() =>
+    SubscriptionRef.set(attached, new Set(running.keys())),
+  );
+
   const attach = (plugin: AnyPlugin, source: Option.Option<TriggerSource>) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         running.set(plugin.name, { plugin, source });
-      }),
-      () => Effect.sync(() => running.delete(plugin.name)),
+      }).pipe(Effect.andThen(publishAttached)),
+      () => Effect.sync(() => running.delete(plugin.name)).pipe(Effect.andThen(publishAttached)),
     ).pipe(Effect.asVoid);
 
   return Context.make(
@@ -488,6 +495,8 @@ const makeSources = Effect.gen(function* () {
       labels,
       approval,
       handlers,
+      attached: SubscriptionRef.get(attached),
+      attachedChanges: SubscriptionRef.changes(attached),
     }),
   ).pipe(Context.add(RunningSources, RunningSources.of({ attach })));
 });
@@ -751,6 +760,10 @@ export class TriggerSources extends Context.Service<
     ) => ApprovalNotes;
     /** The `labels` and `approval` handlers of `plugin`'s running source, for its intake. */
     readonly handlers: (plugin: PluginName) => SourceHandlers;
+    /** The plugins whose sources are attached. */
+    readonly attached: Effect.Effect<ReadonlySet<PluginName>>;
+    /** The plugins whose sources are attached now, then after each attach or detach. */
+    readonly attachedChanges: Stream.Stream<ReadonlySet<PluginName>>;
   }
 >()("@usine/orchestrator/plugins/supervisor/TriggerSources") {
   /**
@@ -802,6 +815,8 @@ export class TriggerSources extends Context.Service<
       ),
     approval: () => ({ required: Option.none(), notes: [] }),
     handlers: () => ({ labels: Option.none(), approval: Option.none() }),
+    attached: Effect.succeed(new Set<PluginName>()),
+    attachedChanges: Stream.make(new Set<PluginName>()),
   });
 }
 
