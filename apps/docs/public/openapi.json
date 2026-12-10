@@ -1041,7 +1041,15 @@
         },
         "description": "Returns the running release, available release, and upgrade progress.",
         "summary": "Read upgrade status",
-        "x-usine-permission": "admin"
+        "x-usine-permission": "admin",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "configuration"
+            }
+          ],
+          "utcDayRollover": false
+        }
       },
       "delete": {
         "tags": [
@@ -4202,7 +4210,8 @@
         },
         "description": "Public health check that returns the running release string.",
         "summary": "Read the running release",
-        "x-usine-permission": "public"
+        "x-usine-permission": "public",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/ready": {
@@ -5244,7 +5253,8 @@
         },
         "description": "Public readiness check. Returns 503 with Retry-After during startup recovery and 200 after runtime routes are installed.",
         "summary": "Check startup readiness",
-        "x-usine-permission": "public"
+        "x-usine-permission": "public",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/changes": {
@@ -6282,7 +6292,8 @@
         },
         "description": "Streams authorized entity identifiers and monotonic revisions. Resumes from Last-Event-ID or requests a cache reset.",
         "summary": "Subscribe to entity change notices",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/workers": {
@@ -7339,7 +7350,18 @@
         },
         "description": "Returns configured and removed workers with current slot usage.",
         "summary": "Read workers and slot usage",
-        "x-usine-permission": "admin"
+        "x-usine-permission": "admin",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "configuration"
+            },
+            {
+              "kind": "worker"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/github": {
@@ -8449,7 +8471,8 @@
         },
         "description": "Returns how the instance acts on GitHub: `app` with the App's slug and bot account, or `personal` with the operator's login and where usine reads the token (`gh` or `environment` for `USINE_GITHUB_TOKEN`). It never returns a token. Returns 503 `BackendUnavailableError` in setup mode and when GitHub can't be read.",
         "summary": "Read the GitHub identity",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/github/access": {
@@ -9487,7 +9510,8 @@
         },
         "description": "Returns the latest check of the GitHub App, its installation, and each repository in the registry, without checking again: when it ended and the problems found. `checkedAt` is null before the first check ends, and with a personal identity, which has no App to check. Returns 503 `BackendUnavailableError` in setup mode.",
         "summary": "Read GitHub access",
-        "x-usine-permission": "admin"
+        "x-usine-permission": "admin",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/overview": {
@@ -10532,7 +10556,45 @@
         },
         "description": "Returns each project with its lanes and their card counts, the loops, the attention items, and whether the instance is set up. It has no cards, and no project runs or labels: read a lane's cards with boardLaneItems, a task with task, and the running attempts with desk. `X-Usine-View: full` returns every card, run, and label.",
         "summary": "Read the instance overview",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "views": {
+            "shell": {
+              "on": [
+                {
+                  "kind": "navigation"
+                },
+                {
+                  "kind": "configuration"
+                }
+              ],
+              "utcDayRollover": false
+            },
+            "attention": {
+              "on": [
+                {
+                  "kind": "attention"
+                }
+              ],
+              "utcDayRollover": false
+            },
+            "full": {
+              "on": [
+                {
+                  "kind": "project"
+                },
+                {
+                  "kind": "configuration"
+                },
+                {
+                  "kind": "navigation"
+                }
+              ],
+              "utcDayRollover": false
+            }
+          },
+          "withoutView": "full"
+        }
       }
     },
     "/api/attention/dismiss": {
@@ -13744,7 +13806,15 @@
         },
         "description": "Returns the names of saved agent definitions available for runs.",
         "summary": "List agents",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "configuration"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/runs/{runId}/edit-and-retry": {
@@ -20275,7 +20345,19 @@
         },
         "description": "Returns the run's brief: its state, waits, and attempts with their outcomes and failure messages, the beginnings of its task prompt, result message, and newest kept report, and its duration and usage, without the event payload or the transcript. Read an attempt's transcript with runTranscript, newest entry first, and the whole task prompt, result message, report, or event payload with runText. `X-Usine-View: full` returns the run with its prompts, event payload, and the latest transcript page; with it, use after for updates, or before and attempt together for earlier messages.",
         "summary": "Read a run",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "run",
+              "param": "runId"
+            },
+            {
+              "kind": "configuration"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/runs/{runId}/transcript": {
@@ -21353,7 +21435,8 @@
         },
         "description": "Returns an attempt's transcript entries newest first, each with its kind, such as `ToolFinished` or `Failed`, its session, and its payload as JSON text. A page ends before 20 KB of JSON and can end inside a long entry. Pass `next.attempt`, `next.before`, and `next.offset` to read the older entries, until `next` is null at the attempt's first entry.",
         "summary": "Read a page of an attempt's transcript",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/runs/{runId}/text/{part}": {
@@ -22435,7 +22518,16 @@
         },
         "description": "Returns a page of one text of the run: `task`, its effective task prompt; `result`, its result message; `report`, the final report that a failed attempt kept; or `event`, the JSON text of the event that opened it. A page ends before 20 KB of JSON; pass `nextOffset` as `offset` to read on, until it is null. For an issue or pull request, item reads the current body and comments.",
         "summary": "Read a page of a run's text",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "run",
+              "param": "runId"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/runs/{runId}/outputs/{name}": {
@@ -23490,7 +23582,8 @@
         },
         "description": "Returns the JSON content of output `name` that the run's succeeded attempt stored, gzip-encoded, with an `ETag` of the SHA-256 of its JSON text. The content never changes, so the response may be cached. A task read lists the task's outputs, without their content, in `outputs`. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read. Returns 410 `StepOutputPrunedError` when `settings.output_retention_days` deleted the content after the run's item closed; the task read still lists the output, with `prunedAt`.",
         "summary": "Read a step output",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/runs/{runId}/github-changes": {
@@ -24538,7 +24631,16 @@
         },
         "description": "Returns GitHub writes grouped by attempt window.",
         "summary": "Read GitHub changes for a run",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "run",
+              "param": "runId"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/runs/{runId}/approve": {
@@ -32161,7 +32263,19 @@
         },
         "description": "Returns the project with its lanes and their card counts across member repositories, without cards, runs, or labels. Read a lane's cards with boardLaneItems. `X-Usine-View: full` returns every card, run, and label, and `X-Usine-View: board` returns the cards of every lane except the lanes of closed and merged items, which have their counts.",
         "summary": "Read a project board",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "project",
+              "param": "project"
+            },
+            {
+              "kind": "configuration"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/projects/{project}/lanes/{lane}/items": {
@@ -33259,7 +33373,19 @@
         },
         "description": "Returns the lane's cards from `offset`: up to 50, and no more than fit 20 KB of JSON. `total` counts the lane's cards, and `nextOffset` is the offset of the next page, or null after the last card.",
         "summary": "Read a page of a lane's cards",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "project",
+              "param": "project"
+            },
+            {
+              "kind": "configuration"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/projects/{project}/pull-requests/{repository}/{item}/files": {
@@ -34369,7 +34495,8 @@
         },
         "description": "Returns commit-pinned files for a whole pull request or a comparison from an attempt checkout base to its pushed head, from `offset`: the files and patches that fit 20 KB of JSON, with `total` and the `nextOffset` of the next page, which is null after the last file. A patch that alone doesn't fit the page is cut and marked truncated; read the file in the repository instead. Reports missing patches and truncated file lists. `X-Usine-View: full` returns every file with its whole patch. Requires read access to the repository's project.",
         "summary": "Read pull request or attempt changes",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/projects/{project}/{repository}/blobs/{sha}": {
@@ -35435,7 +35562,8 @@
         },
         "description": "Returns the text of the blob `sha` of the repository, the content of one version of a file, as a walkthrough references it. A blob never changes, so the response may be cached. Returns 400 `SchemaError` for a SHA that isn't 40 or 64 lowercase hex digits, 404 `BlobNotFoundError` when the repository has no such blob, 413 `BlobTooLargeError` for a blob over 8 MiB, and 415 `BlobNotTextError` for one that isn't UTF-8 text. When GitHub limits the request rate, returns 503 `GitHubRateLimitError` with `Retry-After`. Requires read access to the repository's project.",
         "summary": "Read a file version by blob SHA",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/projects/{project}/tasks/{item}": {
@@ -36500,7 +36628,8 @@
         },
         "description": "Reads a task of a project repository. Returns the task's items, its lane, whether it needs the operator, `runsTotal`, and its newest runs that fit 10 KB of JSON, without task prompts or result text. Read the other runs with taskRuns from offset `runs.length`, a run's prompt and transcript with detail, and an item's body and comments with item. `X-Usine-View: task` returns the first 25 runs with the comments and commit ranges of every run, and `X-Usine-View: full` returns every run with them.",
         "summary": "Read a project task",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/projects/{project}/items/{item}/lane": {
@@ -42003,7 +42132,19 @@
         },
         "description": "Reads the pull request on GitHub and returns whether usine would merge it now, with the merge method, or the reason that it refuses: the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, or a run of its task is queued or running. usine's own check runs, such as a walkthrough, don't count.",
         "summary": "Check a pull request merge",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "item",
+              "repository": [
+                "owner",
+                "repository"
+              ]
+            }
+          ],
+          "utcDayRollover": false
+        }
       },
       "post": {
         "tags": [
@@ -49602,7 +49743,19 @@
         },
         "description": "Returns the task's runs from `offset`, newest first: up to 25, and no more than fit 20 KB of JSON. A run here has no task prompt or result text; read them with the run's detail. `total` counts the task's runs, and `nextOffset` is the offset of the next page, or null after the last run.",
         "summary": "Read a page of task runs",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "item",
+              "repository": [
+                "owner",
+                "repository"
+              ]
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/projects/{owner}/{repository}/tasks/{item}": {
@@ -50667,7 +50820,19 @@
         },
         "description": "Reads the task that contains the item. Returns the task's items, its lane, whether it needs the operator, `runsTotal`, and its newest runs that fit 10 KB of JSON, without task prompts or result text. Read the other runs with taskRuns from offset `runs.length`, a run's prompt and transcript with detail, and an item's body and comments with item. `X-Usine-View: task` returns the first 25 runs with the comments and commit ranges of every run, and `X-Usine-View: full` returns every run with them.",
         "summary": "Read a repository task",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "item",
+              "repository": [
+                "owner",
+                "repository"
+              ]
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/projects/{owner}/{repository}/items/{item}": {
@@ -51752,7 +51917,19 @@
         },
         "description": "Returns an issue or pull request of a board task as polling last stored it, with a page of its entries: the body, then the comments and reviews by time, then the review comments by thread. A page holds no more than fit 20 KB of JSON and cuts a long entry; pass `next.entry` and `next.offset` as `entry` and `offset` to read on, until `next` is null. `omitted` counts the comments and reviews that polling doesn't store; read them on GitHub at `url`.",
         "summary": "Read an item's body and comments",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "item",
+              "repository": [
+                "owner",
+                "repository"
+              ]
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/configuration/loops/check": {
@@ -55062,7 +55239,8 @@
         },
         "description": "Returns the revision number used to detect stale configuration writes.",
         "summary": "Read the current configuration revision",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/configuration/writes": {
@@ -56129,7 +56307,15 @@
         },
         "description": "Returns each configuration save that runs now, by the `save` ID that its client sent with the write and the revision it expects, with the step it runs: `wait` while another configuration change runs, then `read`, `parse`, `restart`, `worker-preflight`, `store`, and `apply`.",
         "summary": "List running configuration saves",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "configuration"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/configuration/capabilities": {
@@ -57218,7 +57404,8 @@
         },
         "description": "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
         "summary": "List configuration capabilities",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/configuration/repositories": {
@@ -58260,7 +58447,8 @@
         },
         "description": "Returns repositories available to the instance GitHub App installation.",
         "summary": "List installation repositories",
-        "x-usine-permission": "admin"
+        "x-usine-permission": "admin",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/configuration/labels/{repository}": {
@@ -59311,7 +59499,8 @@
         },
         "description": "Reads live GitHub labels. Encode the repository slash in the path segment.",
         "summary": "List repository labels",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/configuration/revisions": {
@@ -60496,7 +60685,15 @@
         },
         "description": "Returns a page of revisions, newest first. Pass nextBefore as before for the next page; the default limit is 50. A page ends before 20 KB of JSON, so it can have fewer revisions than the limit. kind and identifier list the revisions that changed that entity. project lists the revisions that changed the project, one of its loops or labels, a role binding scoped to it before or after the change, or a repository that it had at that revision; with kind or identifier, the entity is one of those.",
         "summary": "List configuration revisions",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "configuration"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/configuration/revisions/{number}": {
@@ -61569,7 +61766,8 @@
         },
         "description": "Returns each changed entity with its values before and after the revision.",
         "summary": "Read a configuration revision",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/configuration/entities/{kind}/{identifier}": {
@@ -62651,7 +62849,15 @@
         },
         "description": "Returns the current JSON value, export-format text, and revision number.",
         "summary": "Read a configuration entity",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "configuration"
+            }
+          ],
+          "utcDayRollover": false
+        }
       },
       "put": {
         "tags": [
@@ -67093,7 +67299,18 @@
         },
         "description": "Returns the configuration entities by kind: projects, repositories, loops with their trigger stream and pause state, agents with their harness and model, workers with their slots, label names, and settings. Prompts, personas, lanes, and preflight results are left out; read one entity with configurationEntity, with the entity's kind and its name as identifier. `X-Usine-View: full` returns the configuration as the configuration editor shows it.",
         "summary": "Read instance configuration",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "configuration"
+            },
+            {
+              "kind": "worker"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/desk": {
@@ -68131,7 +68348,18 @@
         },
         "description": "Returns attention items, active attempts, recent runs, and worker slots. The running attempts, then the items not moving, then the last outcomes fill 20 KB of JSON; `omitted` counts the entries of each list left out. `X-Usine-View: full` returns every entry.",
         "summary": "Read overview attention and activity",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "worker"
+            },
+            {
+              "kind": "activity"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/statistics": {
@@ -69194,7 +69422,18 @@
         },
         "description": "Aggregates task outcomes and worker utilization for the requested window, defaulting to 30d.",
         "summary": "Read task statistics",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "run"
+            },
+            {
+              "kind": "activity"
+            }
+          ],
+          "utcDayRollover": true
+        }
       }
     },
     "/api/statistics/runs": {
@@ -70257,7 +70496,18 @@
         },
         "description": "Aggregates runs, attempts, retries, and durations for the requested window, defaulting to 30d.",
         "summary": "Read run statistics",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "run"
+            },
+            {
+              "kind": "activity"
+            }
+          ],
+          "utcDayRollover": true
+        }
       }
     },
     "/api/conversations/status": {
@@ -71361,7 +71611,15 @@
         },
         "description": "Returns `ready`, or `setup-required` with the reason, such as a harness that isn't signed in or a host without a container runtime. `placement` says where the supervisor runs: `host`, on the orchestrator host as local attempts run, or `container`, in the read-only supervisor sandbox. `tools` says which of the harness's own tools its turns keep: `all` on `host`, `read` in the `container`. `refusal` says why the caller can't post there, such as a member who isn't an instance admin on `host`, or is null.",
         "summary": "Read the supervisor's status",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "configuration"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/conversations": {
@@ -72539,7 +72797,15 @@
         },
         "description": "Lists the conversations that the caller can read, latest activity first. Each has its latest turn, a preview of its latest message, and, for a member, whether it has activity they haven't read. `anchor` selects those with that anchor key: the lowercase hex SHA-256 of the JSON array `[kind, reference]`.",
         "summary": "List conversations",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "conversation"
+            }
+          ],
+          "utcDayRollover": false
+        }
       },
       "post": {
         "tags": [
@@ -75161,7 +75427,16 @@
         },
         "description": "Returns the conversation with its messages, its turns, and its turns' permission requests, each with whether the caller can answer it.",
         "summary": "Read a conversation",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "conversation",
+              "param": "conversation"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/conversations/{conversation}/events": {
@@ -76262,7 +76537,16 @@
         },
         "description": "Returns up to 200 session events of the conversation's turns after the sequence `after`, in order. Pass the returned `next` to read on.",
         "summary": "Read turn events",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "conversation",
+              "param": "conversation"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/conversations/{conversation}/messages": {
@@ -82033,7 +82317,15 @@
         },
         "description": "Lists the standing grants that aren't revoked, in projects that the caller can read, oldest first. Each says whether it applies now, and whether the caller can revoke it.",
         "summary": "List standing grants",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "permission"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/supervisor/grants/{grant}": {
@@ -84342,7 +84634,15 @@
         },
         "description": "Lists up to 100 calls that members allowed or standing grants covered, in conversations that the caller can read, latest answer first, each with the member who allowed it, the grant if any, and its outcome.",
         "summary": "List the calls that supervisor turns ran",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "permission"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/runs/{runId}/outputs/{name}/review": {
@@ -85473,7 +85773,8 @@
         },
         "description": "Returns the calling member's review marks on output `name` of the run, in the balade viewer's review state format, or null when they saved none. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read.",
         "summary": "Read your review marks on a walkthrough",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       },
       "put": {
         "tags": [
@@ -86713,7 +87014,8 @@
         },
         "description": "Public liveness check with the SQLite reader state; does not require instance setup.",
         "summary": "Check server health",
-        "x-usine-permission": "public"
+        "x-usine-permission": "public",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/auth/info": {
@@ -86773,7 +87075,8 @@
         },
         "description": "Reports whether GitHub sign-in is configured.",
         "summary": "Read sign-in availability",
-        "x-usine-permission": "public"
+        "x-usine-permission": "public",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/auth/session": {
@@ -87081,7 +87384,11 @@
         },
         "description": "Returns the signed-in member, effective permissions, the device token's operation ceiling, and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
         "summary": "Read the current session",
-        "x-usine-permission": "session"
+        "x-usine-permission": "session",
+        "x-usine-stale-on": {
+          "on": [],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/auth/link": {
@@ -87940,7 +88247,8 @@
         },
         "description": "Redirects to GitHub and sets a short-lived state cookie. First enrollment requires a setup session.",
         "summary": "Start GitHub web sign-in",
-        "x-usine-permission": "public"
+        "x-usine-permission": "public",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/auth/callback": {
@@ -88001,7 +88309,8 @@
         },
         "description": "Verifies state against the browser cookie, sets a session, and redirects to the UI. Failed sign-ins redirect to the sign-in page.",
         "summary": "Complete GitHub web sign-in",
-        "x-usine-permission": "public"
+        "x-usine-permission": "public",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/auth/device": {
@@ -89198,7 +89507,8 @@
         },
         "description": "Returns enrolled members. Requires a member session or token.",
         "summary": "List members",
-        "x-usine-permission": "admin"
+        "x-usine-permission": "admin",
+        "x-usine-stale-on": "never"
       },
       "post": {
         "tags": [
@@ -90231,7 +90541,8 @@
         },
         "description": "Returns the current member devices and browser sessions, excluding expired credentials and token secrets.",
         "summary": "List member tokens",
-        "x-usine-permission": "tokens"
+        "x-usine-permission": "tokens",
+        "x-usine-stale-on": "never"
       },
       "post": {
         "tags": [
@@ -91959,7 +92270,8 @@
         },
         "description": "Checks App credentials, the installation, each repository in the registry, sign-in, and registry state, and returns each access problem with its cause. Without App credentials, returns the registry repositories, whether GitHub knows each owner as a user or an organization, and whether usine can act as the account of the operator's token instead. With a personal identity, returns why usine can't use the token, or the account to sign in.",
         "summary": "Read setup progress",
-        "x-usine-permission": "setup"
+        "x-usine-permission": "setup",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/setup/identity": {
@@ -92739,7 +93051,8 @@
         },
         "description": "Verifies the single-use state and browser cookie, exchanges GitHub's code, and saves credentials. Redirects to setup on success or failure.",
         "summary": "Complete GitHub App creation",
-        "x-usine-permission": "public"
+        "x-usine-permission": "public",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/setup/restore": {
@@ -93953,7 +94266,8 @@
         },
         "description": "Returns true when the instance serves the active runtime.",
         "summary": "Check runtime readiness",
-        "x-usine-permission": "setup"
+        "x-usine-permission": "setup",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/providers": {
@@ -95573,7 +95887,18 @@
         },
         "description": "Returns the providers of configured gateways or local harnesses, each with its ID, display name, the credentials it accepts, and credential metadata, and pending authorization prompts. Requires instance admin or setup access.",
         "summary": "Read provider connections",
-        "x-usine-permission": "setup"
+        "x-usine-permission": "setup",
+        "x-usine-stale-on": {
+          "on": [
+            {
+              "kind": "configuration"
+            },
+            {
+              "kind": "worker"
+            }
+          ],
+          "utcDayRollover": false
+        }
       }
     },
     "/api/providers/login": {
@@ -97367,7 +97692,8 @@
         },
         "description": "Public OpenAPI 3.1 document generated from the registered API contracts.",
         "summary": "Read the API schema",
-        "x-usine-permission": "public"
+        "x-usine-permission": "public",
+        "x-usine-stale-on": "never"
       }
     }
   },

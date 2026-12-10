@@ -84,7 +84,9 @@ interface Read {
   readonly annotation: Option.Option<Staleness | ViewStaleness>;
 }
 
-const reads = (api: HttpApi.Top): ReadonlyArray<Read> => {
+const reads = <Id extends string, Groups extends HttpApiGroup.Constraint>(
+  api: HttpApi.HttpApi<Id, Groups>,
+): ReadonlyArray<Read> => {
   const found: Array<Read> = [];
   HttpApi.reflect(api, {
     onGroup: () => undefined,
@@ -100,8 +102,23 @@ const reads = (api: HttpApi.Top): ReadonlyArray<Read> => {
 };
 
 /** Returns the OpenAPI operation ID of each GET endpoint of `api` that has no `StaleOn`. */
-export const unannotatedReads = (api: HttpApi.Top): ReadonlyArray<string> =>
+export const unannotatedReads = <Id extends string, Groups extends HttpApiGroup.Constraint>(
+  api: HttpApi.HttpApi<Id, Groups>,
+): ReadonlyArray<string> =>
   reads(api).flatMap(({ id, annotation }) => (Option.isNone(annotation) ? [id] : []));
+
+/**
+ * Returns the `StaleOn` annotation of each GET endpoint of `api` that has one, by OpenAPI
+ * operation ID, as the OpenAPI document publishes it in `x-usine-stale-on`.
+ */
+export const declaredStaleness = <Id extends string, Groups extends HttpApiGroup.Constraint>(
+  api: HttpApi.HttpApi<Id, Groups>,
+): ReadonlyMap<string, Staleness | ViewStaleness> =>
+  new Map(
+    reads(api).flatMap(({ id, annotation }) =>
+      Option.match(annotation, { onNone: () => [], onSome: (entry) => [[id, entry] as const] }),
+    ),
+  );
 
 const entries = (
   id: string,
@@ -120,14 +137,12 @@ const entries = (
  * its view has one entry per view, keyed `<operation ID>:<view>`, and one under its operation ID
  * for a request without the header. A GET endpoint without `StaleOn` has no entry.
  */
-export const staleness = <Api extends HttpApi.Top>(
-  api: Api,
-): ReadonlyMap<ReadKey<Api>, Staleness> =>
+export const staleness = <Id extends string, Groups extends HttpApiGroup.Constraint>(
+  api: HttpApi.HttpApi<Id, Groups>,
+): ReadonlyMap<ReadKey<HttpApi.HttpApi<Id, Groups>>, Staleness> =>
   new Map(
-    reads(api).flatMap(({ id, annotation }) =>
-      Option.match(annotation, { onNone: () => [], onSome: (entry) => entries(id, entry) }),
-    ),
-  ) as ReadonlyMap<ReadKey<Api>, Staleness>;
+    [...declaredStaleness(api)].flatMap(([id, entry]) => entries(id, entry)),
+  ) as ReadonlyMap<ReadKey<HttpApi.HttpApi<Id, Groups>>, Staleness>;
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 const decodeRepository = Schema.decodeUnknownOption(RepositoryName);

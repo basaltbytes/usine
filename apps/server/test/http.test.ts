@@ -20,7 +20,7 @@ import { Setup } from "../src/setup/control.ts";
 import { AuthApi } from "@usine/api/auth";
 import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
-import { operationPermission, operatorOpenApi } from "../src/openapi.ts";
+import { operationPermission, operatorOpenApi, STALE_ON_EXTENSION } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
 import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";
@@ -603,6 +603,8 @@ it.live(
           assert.property(operation, "summary", `${method} ${path}`);
           assert.property(operation, "description", `${method} ${path}`);
           assert.isTrue(Option.isSome(operationPermission(operation)), `${method} ${path}`);
+          if (method === "get") assert.property(operation, STALE_ON_EXTENSION, `${method} ${path}`);
+          else assert.notProperty(operation, STALE_ON_EXTENSION, `${method} ${path}`);
           return [`${method.toUpperCase()} ${path}`];
         }),
       );
@@ -618,6 +620,18 @@ it.live(
       const createToken = generated.paths["/api/tokens"]?.post;
       assert.deepEqual(approve && operationPermission(approve), Option.some("operate"));
       assert.deepEqual(createToken && operationPermission(createToken), Option.some("tokens"));
+      assert.deepEqual(generated.paths["/api/runs/{runId}"]?.get?.[STALE_ON_EXTENSION], {
+        on: [{ kind: "run", param: "runId" }, { kind: "configuration" }],
+        utcDayRollover: false,
+      });
+      assert.deepEqual(generated.paths["/api/auth/session"]?.get?.[STALE_ON_EXTENSION], {
+        on: [],
+        utcDayRollover: false,
+      });
+      assert.deepEqual(
+        Object.keys(generated.paths["/api/overview"]?.get?.[STALE_ON_EXTENSION]?.views ?? {}),
+        ["shell", "attention", "full"],
+      );
       assert.deepEqual(generated.paths["/api/overview"]?.get?.security, [
         { bearer: [] },
         { session: [] },
