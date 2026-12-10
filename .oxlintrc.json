@@ -119,6 +119,31 @@
       }
     },
     {
+      "files": ["packages/plugin/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@usine/engine",
+                  "@usine/engine/**",
+                  "@usine/orchestrator",
+                  "@usine/orchestrator/**",
+                  "@usine/config",
+                  "@usine/config/**",
+                  "@usine/expression",
+                  "@usine/expression/**"
+                ],
+                "message": "@usine/plugin depends on @usine/core alone; move what a plugin names to @usine/core."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["tooling/oxlint/**"],
       "rules": {
         "usine/no-chained-type-assertions": "off",
