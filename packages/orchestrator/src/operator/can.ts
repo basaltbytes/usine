@@ -79,16 +79,6 @@ export interface RunFacts {
 
 const stateData = (state: RunState.RunState) => ({ state: state._tag });
 
-/** Returns what a need's dismissal state allows: dismissing it, or undoing its dismissal. */
-export const dismissalCan = (dismissed: boolean) => ({
-  dismissNeed: dismissed
-    ? refused(message("attention.dismissed", {}, "This need is already dismissed."))
-    : allowed,
-  undoDismissNeed: dismissed
-    ? allowed
-    : refused(message("attention.not_dismissed", {}, "This need isn't dismissed.")),
-});
-
 /**
  * Returns what a run's state allows, by operation ID, before any member's permission. Every
  * member reads the same entries; {@link personalize} adds the member's permission.

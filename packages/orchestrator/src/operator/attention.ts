@@ -25,9 +25,14 @@ import type { RunSummaryView } from "@usine/api/run";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import { ProjectId, repositoryProjectSlug } from "@usine/core/project";
-import { completeNeed, NeedFact, PoolLimitFact, RunFailureFact } from "./needs/fact.ts";
+import {
+  completeNeed,
+  dismissalCan,
+  NeedFact,
+  PoolLimitFact,
+  RunFailureFact,
+} from "./needs/fact.ts";
 import { needNotice } from "./needs/notice.ts";
-import { dismissalCan } from "./can.ts";
 
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off

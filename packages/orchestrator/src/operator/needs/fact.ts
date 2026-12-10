@@ -121,6 +121,28 @@ export type NeedCompletion = Pick<NeedView, "attention" | "projects" | "notice">
   readonly can: Pick<NeedView["can"], "dismissNeed" | "undoDismissNeed">;
 };
 
+/** Returns what a need's dismissal state allows: dismissing it, or undoing its dismissal. */
+export const dismissalCan = (dismissed: boolean) => ({
+  dismissNeed: dismissed
+    ? refused(
+        Message.make({
+          code: MessageCode.make("attention.dismissed"),
+          data: {},
+          message: "This need is already dismissed.",
+        }),
+      )
+    : allowed,
+  undoDismissNeed: dismissed
+    ? allowed
+    : refused(
+        Message.make({
+          code: MessageCode.make("attention.not_dismissed"),
+          data: {},
+          message: "This need isn't dismissed.",
+        }),
+      ),
+});
+
 /** The entry of an operation that a run failure's kind doesn't offer. */
 const notOffered = (operation: "applyCiLabels" | "pickOutcome") =>
   refused(
