@@ -26,7 +26,7 @@ Each cycle reads the source's subscriptions, creates the labels that the instanc
 
 ## Webhooks
 
-With `webhooks: deliveries`, the source reads the App's delivery summaries through `PluginGitHub.app.deliveries` and re-reads each repository they name. With `webhooks: endpoint`, the server verifies each delivery with the `webhook_secret` secret and hands it to the `delivered` handler. A personal identity has no App: the settings check returns the problem `github.webhooks_need_app` at `webhooks.mode` for any mode other than `off`.
+With `webhooks: deliveries`, the source reads the App's delivery summaries through `PluginGitHub.app.deliveries` and re-reads each repository they name. With `webhooks: endpoint`, the server verifies each delivery with the `webhook_secret` secret and hands it to the `delivered` handler. Until #1639 maps plugin secrets, the server reads that secret from `USINE_GITHUB_WEBHOOK_SECRET` and sets the App's webhook URL itself when the endpoint starts, because only the server knows whether the secret is set. A personal identity has no App: the settings check returns the problem `github.webhooks_need_app` at `webhooks.mode` for any mode other than `off`.
 
 ## Failures
 
