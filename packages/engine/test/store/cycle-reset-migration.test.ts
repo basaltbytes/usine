@@ -68,7 +68,8 @@ describe("Cycle reset CI migration", () => {
         const [seen] = yield* budgets.pendingResets;
         assert.strictEqual(seen?.ciSeen, true);
         yield* budgets.acknowledgeReset(pending);
-        assert.deepStrictEqual(yield* budgets.pendingResets, []);
+        const remaining = yield* budgets.pendingResets;
+        assert.deepStrictEqual(remaining, []);
       }).pipe(Effect.provide(CycleBudgets.layer.pipe(Layer.provide(localSqliteLayer(directory)))));
     }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );

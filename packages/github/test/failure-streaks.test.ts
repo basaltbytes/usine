@@ -67,9 +67,11 @@ it("counts the GitHub failures of a completed observation and keeps the others o
   const first = advance(new Map(), [repository, repository], [observed]);
   assert.deepStrictEqual(first.decisions, [{ _tag: "Counting", repository, consecutive: 1 }]);
   assert.deepStrictEqual(first.failures, [configFailure]);
-  const third = advance(advance(first.streaks, [repository], [observed]).streaks, [repository], [
-    observed,
-  ]);
+  const third = advance(
+    advance(first.streaks, [repository], [observed]).streaks,
+    [repository],
+    [observed],
+  );
   assert.deepStrictEqual(third.failures, [configFailure, githubFailure, githubFailure]);
   const recovered = advance(third.streaks, [repository], [{ ...observed, failures: [] }]);
   assert.deepStrictEqual(recovered.failures, []);
