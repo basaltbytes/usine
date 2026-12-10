@@ -226,11 +226,7 @@ import {
   SessionIntervention,
   UnconfirmedStopView,
 } from "@usine/api/run";
-import {
-  LabelFinding,
-  type PollCycle,
-  PollFailure,
-} from "@usine/plugin-github/polling/cycle";
+import { LabelFinding, type PollCycle, PollFailure } from "@usine/plugin-github/polling/cycle";
 
 /** Returns `cycle`, a poll cycle of the GitHub plugin. */
 const pollCycle = (cycle: PollCycle): PollCycle => cycle;

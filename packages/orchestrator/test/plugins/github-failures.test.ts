@@ -4,11 +4,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { Effect, Option } from "effect";
 import { pollCycleReports } from "@usine/plugin-github/failures";
 import { gitHubPlugin } from "@usine/plugin-github";
-import {
-  LabelFinding,
-  type PollCycle,
-  PollFailure,
-} from "@usine/plugin-github/polling/cycle";
+import { LabelFinding, type PollCycle, PollFailure } from "@usine/plugin-github/polling/cycle";
 import { pluginFailures } from "../../src/plugins/host/host.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 

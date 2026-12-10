@@ -136,7 +136,8 @@ describe("PluginSupervisor", () => {
         assert.deepStrictEqual(others, []);
         assert.strictEqual(failure?.code, "usine.plugin_failed");
         assert.include(failure?.message ?? "", CursorStore.key);
-        assert.deepStrictEqual(yield* failuresOf("steady"), []);
+        const steadyFailures = yield* failuresOf("steady");
+        assert.deepStrictEqual(steadyFailures, []);
       }).pipe(
         // The server's context has the core's cursor store, as it has every service of the core.
         Effect.provide(layer.pipe(Layer.provideMerge(cursorStoreLayer))),

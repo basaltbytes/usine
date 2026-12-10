@@ -28,23 +28,20 @@ export const shippedStreamCatalog: Layer.Layer<StreamCatalog> = StreamCatalog.ma
  * plugin settings: `github` takes `settings.poll_interval` and `webhooks.mode`, and every other
  * plugin the empty object.
  */
-export const configuredPluginSettings: Layer.Layer<
-  PluginSettingsSource,
-  never,
-  CurrentInstance
-> = Layer.effect(
-  PluginSettingsSource,
-  Effect.map(CurrentInstance, (instances) => {
-    const settingsOf = (plugin: string) => (instance: LoadedInstance) =>
-      plugin === gitHubPlugin.name
-        ? {
-            poll_interval: instance.config.settings.pollInterval,
-            webhooks: instance.config.webhooks.mode,
-          }
-        : {};
-    return {
-      settings: (plugin) => Effect.map(instances.get, settingsOf(plugin)),
-      changes: (plugin) => Stream.map(instances.changes, settingsOf(plugin)),
-    };
-  }),
-);
+export const configuredPluginSettings: Layer.Layer<PluginSettingsSource, never, CurrentInstance> =
+  Layer.effect(
+    PluginSettingsSource,
+    Effect.map(CurrentInstance, (instances) => {
+      const settingsOf = (plugin: string) => (instance: LoadedInstance) =>
+        plugin === gitHubPlugin.name
+          ? {
+              poll_interval: instance.config.settings.pollInterval,
+              webhooks: instance.config.webhooks.mode,
+            }
+          : {};
+      return {
+        settings: (plugin) => Effect.map(instances.get, settingsOf(plugin)),
+        changes: (plugin) => Stream.map(instances.changes, settingsOf(plugin)),
+      };
+    }),
+  );
