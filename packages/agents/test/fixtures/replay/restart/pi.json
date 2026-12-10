@@ -1,6 +1,6 @@
 {
   "protocol": "pi-provider-stream",
-  "harnessVersion": "1.7.0",
+  "harnessVersion": "1.8.0",
   "model": "openai/gpt-5.6-luna",
   "scenario": "restart",
   "environment": { "HOME": "$HOME", "PATH": "$PATH" },
