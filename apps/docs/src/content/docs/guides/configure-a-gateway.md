@@ -39,7 +39,7 @@ Deploy a gateway so real GitHub and model credentials stay off private SSH worke
 4. Install the pinned harnesses on the orchestrator so usine can run their login commands:
 
    ```sh
-   npm install --global @anthropic-ai/claude-code@2.1.332 @openai/codex@0.172.0
+   npm install --global @anthropic-ai/claude-code@2.1.335 @openai/codex@0.172.0
    ```
 
    Linux also requires `script` (from `util-linux`) and `curl` on the gateway.
