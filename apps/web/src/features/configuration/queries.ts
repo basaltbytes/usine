@@ -5,8 +5,6 @@ import {
   type ConfigurationEntityKey,
   type ConfigurationRevisionNumber,
 } from "@usine/core/configuration";
-import { ConfigurationEntity } from "@usine/config/configuration";
-import { formatRevisionEntity } from "@usine/config/folder-codec";
 import {
   type ConfigurationReplacement,
   ConfigurationSaveId,
@@ -15,7 +13,7 @@ import {
   ConfigurationWrite,
 } from "@usine/api/configuration";
 import { OperatorHttpError } from "@usine/api/operator";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { agentsQuery } from "~/lib/configuration/queries";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailKeys } from "~/lib/runs/queries";
@@ -94,34 +92,20 @@ export const latestRevisionQuery = (key: ConfigurationEntityKey) =>
     queryFn: () => api((client) => client.configurationRevisions({ query: { ...key, limit: 1 } })),
   });
 
-export const revisionQuery = (number: ConfigurationRevisionNumber) =>
+/**
+ * A revision with the text of each change, or with `project`, its changes to that project, or
+ * every change when none is to it.
+ */
+export const revisionQuery = (number: ConfigurationRevisionNumber, project?: ProjectId) =>
   queryOptions({
-    queryKey: [...configurationEditorKeys, "revision", number],
-    queryFn: async () => {
-      const revision = await api((client) => client.configurationRevision({ params: { number } }));
-      const changes = await Promise.all(
-        revision.changes.map(async (change) => ({
-          ...change,
-          beforeText:
-            change.before === null
-              ? ""
-              : await Effect.runPromise(
-                  formatRevisionEntity(
-                    ConfigurationEntity.make({ key: change.key, value: change.before }),
-                  ),
-                ),
-          afterText:
-            change.after === null
-              ? ""
-              : await Effect.runPromise(
-                  formatRevisionEntity(
-                    ConfigurationEntity.make({ key: change.key, value: change.after }),
-                  ),
-                ),
-        })),
-      );
-      return { ...revision, changes };
-    },
+    queryKey: [...configurationEditorKeys, "revision", number, project],
+    queryFn: () =>
+      api((client) =>
+        client.configurationRevision({
+          params: { number },
+          query: project === undefined ? {} : { project },
+        }),
+      ),
   });
 
 type ConfigurationAction =

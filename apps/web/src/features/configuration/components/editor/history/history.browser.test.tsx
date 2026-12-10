@@ -231,6 +231,9 @@ const projectRevision = (entities: "project" | "project-and-worker") =>
           key: { kind: "project", identifier: "usine" },
           before: { id: "usine", name: "Usine", repositories: [], lanes: [] },
           after: { id: "usine", name: "Factory", repositories: [], lanes: [] },
+          beforeText: "id: usine\nname: Usine\nrepositories: []\nlanes: []\n",
+          afterText: "id: usine\nname: Factory\nrepositories: []\nlanes: []\n",
+          projects: ["usine"],
         },
         ...(entities === "project-and-worker"
           ? [
@@ -238,6 +241,8 @@ const projectRevision = (entities: "project" | "project-and-worker") =>
                 key: { kind: "worker", identifier: "local" },
                 before: { name: "local", kind: "local", max_concurrent_attempts: 1 },
                 after: { name: "local", kind: "local", max_concurrent_attempts: 2 },
+                beforeText: "name: local\nkind: local\nmax_concurrent_attempts: 1\n",
+                afterText: "name: local\nkind: local\nmax_concurrent_attempts: 2\n",
               },
             ]
           : []),
@@ -323,9 +328,14 @@ it("shows and reverts a revision whose stored loop the current rules reject", as
         changes: [
           {
             key: { kind: "loop", identifier: "start-dev" },
-            // An earlier version stored the loop with outcome labels, which the rules reject.
+            // An earlier version stored the loop with outcome labels, which the rules reject, so
+            // the server writes its stored JSON as YAML.
             before: { ...storedLoop, outcomeLabels: ["Ready"] },
             after: storedLoop,
+            beforeText:
+              "name: start-dev\ntrigger:\n  on: issue\n  if: \"true\"\noutcomeLabels:\n  - Ready\nbody: |\n  Start the work.\n",
+            afterText:
+              "---\ntrigger:\n  on: issue\n  if: \"true\"\nagent: developer\nmax_cycles: 3\n---\nStart the work.\n",
           },
         ],
       },
@@ -349,11 +359,17 @@ const projectLog = (count: number) =>
                 key: { kind: "binding", identifier: "reader" },
                 before: { ...reader, scope: { _tag: "Project", project: "usine" } },
                 after: null,
+                beforeText: "name: reader\nmember: 7\nrole: viewer\n",
+                afterText: "",
+                // A binding is to the project that its scope names before or after the change.
+                projects: ["usine"],
               },
               {
                 key: { kind: "worker", identifier: "local" },
                 before: { name: "local", kind: "local", max_concurrent_attempts: 1 },
                 after: { name: "local", kind: "local", max_concurrent_attempts: 2 },
+                beforeText: "name: local\nkind: local\nmax_concurrent_attempts: 1\n",
+                afterText: "name: local\nkind: local\nmax_concurrent_attempts: 2\n",
               },
             ]
           : [
@@ -361,6 +377,9 @@ const projectLog = (count: number) =>
                 key: { kind: "loop", identifier: loop },
                 before: { ...storedLoop, name: loop, maxCycles: number },
                 after: { ...storedLoop, name: loop, maxCycles: number + 1 },
+                beforeText: `max_cycles: ${number}\n`,
+                afterText: `max_cycles: ${number + 1}\n`,
+                projects: [loop.split("/")[0]],
               },
             ];
       return {
