@@ -224,7 +224,7 @@ The web app keeps one authenticated server-sent events connection to `GET /api/c
 - Writes publish to one in-process change bus after they commit (`packages/core/src/changes.ts`). An engine transaction collects its targets and publishes them once after commit; a failed transaction publishes nothing (`packages/engine/src/store/changes.ts`).
 - The bus keeps the latest 256 notices. A reconnecting browser sends `Last-Event-ID` and receives the notices after it. A missing, expired, or future cursor, or a gap after a slow subscriber drops notices, gets a reset notice, which refreshes every active read.
 - The server filters each notice by the subscriber's permissions before it sends identifiers, and checks the subscriber's credentials before each delivery and at a heartbeat every 15 seconds (`apps/server/src/changes/`).
-- Each query declares the targets that refresh it in its TanStack Query `meta` (`apps/web/src/lib/query-changes.ts`). Statistics queries also refresh at each UTC midnight.
+- Each GET endpoint of the contract declares which notices make it stale, with the `StaleOn` annotation (`packages/api/src/changes.ts`); the OpenAPI document publishes the table as `x-usine-stale-on`. Each web query names the read it makes and its path parameters in its TanStack Query `meta`, and `invalidateChanges` applies the table. Statistics reads also refresh at each UTC midnight.
 - While the stream is disconnected, the app refreshes active reads every 60 seconds and the refresh indicator shows the disconnection (`apps/web/src/lib/changes.ts`).
 - Successful JSON reads carry private ETags, so an unchanged read returns 304 without a body.
 

@@ -111,6 +111,8 @@ Once every request in a turn has an answer, usine posts the outcomes as a `usine
 
 `GET /api/changes` streams `text/event-stream` notices (`{revision, reset, changes}` containing entity kinds and IDs) with a 15-second heartbeat and 256-notice replay buffer via `Last-Event-ID`; stale cursors or restarts emit `reset: true`.
 
+Each GET operation's `x-usine-stale-on` extension declares which notices make its answer stale: `"never"` for a read that no notice refreshes, or `{on, utcDayRollover}`, where each rule in `on` is a change `kind`, a `kind` whose ID is the path parameter `param`, or an `item` of the repository that the two path parameters in `repository` name. A read whose `on` is empty is refreshed by a reset only, and `utcDayRollover` also refreshes it when the UTC day changes. `/api/overview` declares `{views, withoutView}`: one entry per `X-Usine-View` value, and the view whose entry a request without the header uses. A notice with `reset: true` makes every read stale except the `"never"` ones.
+
 Operator JSON reads return weak `ETag` headers for `If-None-Match` (HTTP 304) and compress responses ≥ 1,024 bytes with Brotli or gzip (`Vary: Accept-Encoding`); auth, setup, and SSE responses use `Cache-Control: no-store` uncompressed.
 
 `X-Usine-View` selects alternative response shapes:
