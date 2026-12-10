@@ -240,7 +240,16 @@ import {
 } from "../src/plugins/bundled/schedule/triggers.ts";
 import { GitHubPollReports } from "../src/plugins/bundled/github/reports.ts";
 import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
-import { refreshingSourcesLayer, sourceReportsLayer } from "./support/sources.ts";
+import { MessageCode, MessageTemplate } from "@usine/core/message";
+import { SourceFailureReport } from "@usine/plugin/host";
+import { pluginFailures } from "../src/plugins/host.ts";
+import { SourceFailures } from "../src/plugins/source-failures.ts";
+import { testPlugin, unreachableMessage } from "./plugins/support.ts";
+import {
+  cycleFailuresLayer,
+  refreshingSourcesLayer,
+  sourceReportsLayer,
+} from "./support/sources.ts";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { noCycleBudgets } from "./support/polling.ts";
@@ -572,6 +581,8 @@ const testLayer = (
   triggerCycles: {
     readonly poll?: GitHubPollReports["Service"]["latest"];
     readonly schedule?: ScheduleReports["Service"]["latest"];
+    /** The failures of other plugins than the bundled ones. */
+    readonly failures?: SourceFailures["Service"]["current"];
   } = {},
   workerStatus: Layer.Layer<WorkerStatus> = WorkerStatus.idle,
   upgradeDrain: Effect.Effect<Option.Option<UpgradeDrain>> = Effect.succeedNone,
@@ -754,7 +765,8 @@ const testLayer = (
       ),
     ),
   );
-  const reports = sourceReportsLayer({
+  const cycles = {
+    failures: triggerCycles.failures,
     poll:
       triggerCycles.poll ??
       Effect.succeedSome(
@@ -794,7 +806,8 @@ const testLayer = (
           nextTickAt: Option.none(),
         }),
       ),
-  });
+  };
+  const reports = Layer.merge(sourceReportsLayer(cycles), cycleFailuresLayer(cycles));
   const history = Layer.succeed(GitHubItemHistory)({
     writerChanges: () => Effect.die("unused"),
   });
@@ -1594,9 +1607,10 @@ describe("Operator", () => {
             ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
-        const need = overview.needsYou.find((entry) => entry._tag === "PollFailureNeed");
-        assert(need !== undefined && need._tag === "PollFailureNeed");
-        assert.strictEqual(need.failure.message, failure.message);
+        const need = overview.needsYou.find((entry) => entry._tag === "SourceFailureNeed");
+        assert(need !== undefined && need._tag === "SourceFailureNeed");
+        assert.strictEqual(need.failure.code, "github.poll_failed");
+        assert.strictEqual(need.failure.data["message"], failure.message);
       }),
   );
 
@@ -1668,20 +1682,14 @@ describe("Operator", () => {
         const operator = yield* Operator;
 
         const before = yield* operator.overview;
-        const failures = before.needsYou.filter(
-          (need) =>
-            need._tag === "PollFailureNeed" ||
-            need._tag === "ScheduleFailureNeed" ||
-            need._tag === "PreflightFindingNeed",
-        );
+        const failures = before.needsYou.filter((need) => need._tag === "SourceFailureNeed");
         assert.strictEqual(failures.length, 7);
         assert.strictEqual(new Set(failures.map(({ id }) => id)).size, 7);
-        const dismissed = failures.filter((need) =>
-          need._tag === "PollFailureNeed"
-            ? need.failure.message === pollB.message
-            : need._tag === "PreflightFindingNeed" ||
-              need.failure._tag !== "ScheduleTickFailure" ||
-              need.failure.repository === scheduleB.repository,
+        const dismissed = failures.filter(({ failure }) =>
+          failure.code === "github.poll_failed"
+            ? failure.data["message"] === pollB.message
+            : failure.code !== "schedule.tick_failed" ||
+              Option.contains(failure.repository, scheduleB.repository),
         );
         for (const need of dismissed) {
           yield* operator.dismissNeed(attentionKey(need));
@@ -1696,10 +1704,8 @@ describe("Operator", () => {
           yield* Ref.set(latestSchedule, scheduleReport);
           for (let refresh = 0; refresh < 2; refresh++) {
             const starting = yield* operator.overview;
-            const expected = dismissed.filter((need) =>
-              need._tag === "ScheduleFailureNeed"
-                ? Option.isSome(scheduleReport)
-                : Option.isSome(pollReport),
+            const expected = dismissed.filter(({ source }) =>
+              source === "schedule" ? Option.isSome(scheduleReport) : Option.isSome(pollReport),
             );
             assert.deepStrictEqual(new Set(starting.dismissedNeeds), new Set(expected));
             assert(!starting.needsYou.some((need) => dismissed.some(({ id }) => id === need.id)));
@@ -1753,12 +1759,7 @@ describe("Operator", () => {
         const changed = yield* operator.overview;
         assert.deepStrictEqual(changed.dismissedNeeds, []);
         assert.strictEqual(
-          changed.needsYou.filter(
-            (need) =>
-              need._tag === "PollFailureNeed" ||
-              need._tag === "ScheduleFailureNeed" ||
-              need._tag === "PreflightFindingNeed",
-          ).length,
+          changed.needsYou.filter((need) => need._tag === "SourceFailureNeed").length,
           2,
         );
         yield* Ref.set(latestPoll, Option.some(poll));
@@ -1767,12 +1768,7 @@ describe("Operator", () => {
         const recurring = yield* operator.overview;
         assert.deepStrictEqual(recurring.dismissedNeeds, []);
         assert.deepStrictEqual(
-          recurring.needsYou.filter(
-            (need) =>
-              need._tag === "PollFailureNeed" ||
-              need._tag === "ScheduleFailureNeed" ||
-              need._tag === "PreflightFindingNeed",
-          ),
+          recurring.needsYou.filter((need) => need._tag === "SourceFailureNeed"),
           failures,
         );
 
@@ -2270,7 +2266,7 @@ describe("Operator", () => {
             overview.needsYou
               .filter((need) => need._tag !== "RunFailureNeed")
               .map((need) => need._tag),
-            ["BoardProjectionNeed", "PollFailureNeed", "PreflightFindingNeed"],
+            ["BoardProjectionNeed", "SourceFailureNeed", "SourceFailureNeed"],
           );
           const card = overview.projects[0]?.board.lanes
             .flatMap((lane) => lane.items)
@@ -3201,7 +3197,7 @@ describe("Operator", () => {
           // operator; the Run does not.
           assert.deepStrictEqual(
             overview.needsYou.map((need) => need._tag),
-            ["BoardProjectionNeed", "PollFailureNeed", "PreflightFindingNeed"],
+            ["BoardProjectionNeed", "SourceFailureNeed", "SourceFailureNeed"],
           );
         }).pipe(
           Effect.provide(
@@ -3263,7 +3259,7 @@ describe("Operator", () => {
         );
         assert.deepStrictEqual(
           overview.needsYou.map(({ _tag }) => _tag),
-          ["ApprovalNeed", "BoardProjectionNeed", "PollFailureNeed", "PreflightFindingNeed"],
+          ["ApprovalNeed", "BoardProjectionNeed", "SourceFailureNeed", "SourceFailureNeed"],
         );
         // The approval links the Item its Run works on, as the card shows it.
         const approval = overview.needsYou[0];
@@ -4505,11 +4501,10 @@ describe("GitHub access in Needs attention", () => {
   const tags = (needs: ReadonlyArray<NeedView>) =>
     needs.flatMap((need) =>
       Match.value(need).pipe(
-        Match.tag("PollFailureNeed", ({ failure }) => [
-          `poll ${failure.repository} ${failure.errorTag} ${failure.status ?? "-"}`,
-        ]),
-        Match.tag("PreflightFindingNeed", ({ finding: found }) => [
-          `finding ${found.repository} ${found.status ?? "-"}`,
+        Match.tag("SourceFailureNeed", ({ failure: { code, data } }) => [
+          code === "github.label_not_created"
+            ? `finding ${String(data["repository"])} ${String(data["status"] ?? "-")}`
+            : `poll ${String(data["repository"])} ${String(data["errorTag"])} ${String(data["status"] ?? "-")}`,
         ]),
         Match.tag("GitHubAccessNeed", ({ id }) => [id]),
         Match.tag("GitHubAccessCheckFailedNeed", ({ failures }) => [`failing ${failures}`]),
@@ -4806,7 +4801,7 @@ describe("GitHub access in Needs attention", () => {
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
         const shown = yield* operator.overview;
-        const need = shown.needsYou.find(({ _tag }) => _tag === "PollFailureNeed");
+        const need = shown.needsYou.find(({ _tag }) => _tag === "SourceFailureNeed");
         assert(need !== undefined);
         yield* operator.dismissNeed(attentionKey(need));
         const dismissedTags = (view: FactoryOverview) => tags(view.dismissedNeeds);
@@ -4977,6 +4972,129 @@ describe("GitHub access in Needs attention", () => {
       );
       assert.strictEqual(refused._tag, "BackendUnavailableError");
     }),
+  );
+});
+
+describe("Source failures in Needs attention", () => {
+  const plugin = testPlugin("test", {
+    messages: [
+      unreachableMessage("test.unreachable"),
+      {
+        code: MessageCode.make("test.read_failed"),
+        data: Schema.Struct({ item: Schema.String }),
+        title: Option.some(MessageTemplate.make("Reading {item} failed")),
+        template: MessageTemplate.make("usine couldn't read {item}."),
+      },
+    ],
+  });
+  const report = (
+    key: string,
+    fields: Pick<SourceFailureReport, "code" | "data" | "severity" | "cause">,
+  ) =>
+    SourceFailureReport.make({
+      key,
+      ...fields,
+      repository: Option.some(repository),
+      loop: Option.none(),
+      repairs: [],
+    });
+  const unreachable = report("reach:pager.example", {
+    code: "test.unreachable",
+    data: { host: "pager.example", attempts: 3 },
+    severity: "warning",
+    cause: Option.none(),
+  });
+  const reads = [1, 2, 3, 4, 5].map((item) =>
+    report(`read:${item}`, {
+      code: "test.read_failed",
+      data: { item: `ping-${item}` },
+      severity: "information",
+      cause: Option.some({ _tag: "Failure", key: unreachable.key }),
+    }),
+  );
+  const failureKeys = (needs: ReadonlyArray<NeedView>) =>
+    needs.flatMap((need) => (need._tag === "SourceFailureNeed" ? [need.failure.key] : []));
+  const alphaMember = projectBinding("alpha");
+
+  it.effect(
+    "shows the failure that explains the others alone, shown or dismissed, and each failure once nothing explains it",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* Effect.provide(SourceFailures, SourceFailures.layer);
+        const failures = pluginFailures(plugin, store);
+        const fixtureInstance = yield* instance;
+        const config = yield* Schema.decodeEffect(UsineConfig)({
+          version: 2,
+          repos: [{ name: repository }],
+          projects: [{ id: "alpha", name: "Alpha", repositories: [repository] }],
+        });
+        const loaded = LoadedInstance.make({ ...fixtureInstance, config, loops: [] });
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const overviewReads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        yield* Effect.gen(function* () {
+          const operator = yield* Operator;
+          const asMember = operator.overview.pipe(
+            Effect.provideService(RequestPermissions, alphaMember),
+          );
+
+          yield* failures.replace([unreachable, ...reads]);
+          const explained = yield* asMember;
+          assert.deepStrictEqual(failureKeys(explained.needsYou), [unreachable.key]);
+          const entry = explained.needsYou.find((need) => need._tag === "SourceFailureNeed");
+          assert(entry?._tag === "SourceFailureNeed");
+          assert.strictEqual(entry.id, `source-failure:test:${unreachable.key}`);
+          assert.strictEqual(entry.source, plugin.name);
+          assert.strictEqual(entry.failure.title, "pager.example is unreachable");
+          assert.strictEqual(
+            entry.failure.message,
+            "usine couldn't reach pager.example after 3 attempts.",
+          );
+          assert.strictEqual(entry.failure.severity, "warning");
+          // The explained failures still mark their project.
+          assert.strictEqual(explained.projects[0]?.status, "needs-you");
+
+          // Dismissed, the explaining entry still leaves out the failures it explains.
+          yield* operator.dismissNeed(attentionKey(entry));
+          const dismissed = yield* asMember;
+          assert.deepStrictEqual(failureKeys(dismissed.needsYou), []);
+          assert.deepStrictEqual(failureKeys(dismissed.dismissedNeeds), [unreachable.key]);
+
+          // Once the plugin's list no longer holds it, the cause explains nothing.
+          yield* failures.replace(reads);
+          const unexplained = yield* asMember;
+          assert.deepStrictEqual(
+            failureKeys(unexplained.needsYou),
+            reads.map(({ key }) => key),
+          );
+          assert.deepStrictEqual(
+            unexplained.needsYou.flatMap((need) =>
+              need._tag === "SourceFailureNeed"
+                ? [[need.failure.title, need.failure.severity]]
+                : [],
+            ),
+            reads.map((_, index) => [`Reading ping-${index + 1} failed`, "information"]),
+          );
+        }).pipe(
+          Effect.provide(
+            testLayer(
+              approved,
+              moved,
+              overviewReads,
+              revision,
+              snapshot,
+              noCycleBudgets,
+              undefined,
+              [],
+              [],
+              [],
+              Effect.succeed([]),
+              { poll: Effect.succeedNone, schedule: Effect.succeedNone, failures: store.current },
+            ).pipe(Layer.provide(fixedInstanceLayer(loaded))),
+          ),
+        );
+      }),
   );
 });
 

@@ -18,7 +18,7 @@ import { StepName } from "@usine/core/step";
 import { Claimed, type Submission } from "@usine/engine/engine";
 import type { ItemProjection } from "@usine/engine/item-projection";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { sourceFailureNeeds } from "../src/operator/overview/overview.ts";
+import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
 import {
   gitHubHandlers,
@@ -210,8 +210,8 @@ describe("TriggerIntake", () => {
           needs.map(({ id }) => id),
           [`source-failure:github:${key}`],
         );
-        assert.strictEqual(needs[0]?.failure.repository, repository);
-        assert.strictEqual(needs[0]?.failure.errorTag, "ExpressionEvaluationError");
+        assert.deepStrictEqual(needs[0]?.failure.repository, Option.some(repository));
+        assert.strictEqual(needs[0]?.failure.data["errorTag"], "ExpressionEvaluationError");
         assert.match(
           needs[0]?.failure.message ?? "",
           /^Loop "plan": if: failed on issue \\#28: No such key: title/u,

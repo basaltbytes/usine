@@ -1,4 +1,5 @@
 import { GitHubItemKey } from "@usine/core/item";
+import type { PluginName, SourceFailure } from "@usine/core/plugin";
 import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
@@ -9,6 +10,12 @@ import { GitHubPollReports } from "../../src/plugins/bundled/github/reports.ts";
 import { ScheduleReports } from "../../src/plugins/bundled/schedule/reports.ts";
 import type { ScheduleCycle } from "../../src/plugins/bundled/schedule/triggers.ts";
 import { TriggerSources } from "../../src/plugins/supervisor.ts";
+import { pollCycleReports } from "../../src/plugins/bundled/github/failures.ts";
+import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
+import { scheduleCycleReports } from "../../src/plugins/bundled/schedule/failures.ts";
+import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
+import { pluginFailures } from "../../src/plugins/host.ts";
+import { type PluginSourceFailure, SourceFailures } from "../../src/plugins/source-failures.ts";
 
 /** What the stubbed reports of the bundled sources return. */
 export interface SourceReports {
@@ -32,6 +39,47 @@ export const sourceReportsLayer = ({ poll, lastHint, schedule }: SourceReports =
       completed: () => Effect.void,
     }),
   );
+
+/** What the stubbed source failures return beside the bundled plugins' cycles. */
+export interface CycleFailures extends SourceReports {
+  /** The failures of other plugins, after those of the cycles. */
+  readonly failures?: Effect.Effect<ReadonlyArray<PluginSourceFailure>> | undefined;
+}
+
+/**
+ * Provides the source failures that the GitHub and schedule plugins report at the end of the
+ * cycles that `poll` and `schedule` return, then `failures`, read again at each `current`. Only
+ * `current` is implemented.
+ */
+export const cycleFailuresLayer = ({ poll, schedule, failures: others }: CycleFailures = {}) =>
+  Layer.succeed(SourceFailures)({
+    replace: () => Effect.die("unused"),
+    report: () => Effect.die("unused"),
+    clear: () => Effect.die("unused"),
+    current: Effect.gen(function* () {
+      const reported = new Map<PluginName, ReadonlyArray<SourceFailure>>();
+      const store: SourceFailures["Service"] = {
+        replace: (plugin, failures) => Effect.sync(() => void reported.set(plugin, failures)),
+        report: () => Effect.die("unused"),
+        clear: () => Effect.die("unused"),
+        current: Effect.die("unused"),
+      };
+      const pollCycle = yield* poll ?? Effect.succeedNone;
+      if (Option.isSome(pollCycle))
+        yield* pluginFailures(gitHubPlugin, store).replace(pollCycleReports(pollCycle.value));
+      const scheduleCycle = yield* schedule ?? Effect.succeedNone;
+      if (Option.isSome(scheduleCycle))
+        yield* pluginFailures(schedulePlugin, store).replace(
+          scheduleCycleReports(scheduleCycle.value),
+        );
+      return [
+        ...[...reported].flatMap(([plugin, failures]) =>
+          failures.map((failure) => ({ plugin, failure })),
+        ),
+        ...(yield* others ?? Effect.succeed([])),
+      ];
+    }).pipe(Effect.orDie),
+  });
 
 const sourcesWith = (
   refresh: TriggerSources["Service"]["refreshStream"],

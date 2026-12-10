@@ -30,6 +30,9 @@ const stored = (plugin: string) =>
     ),
   );
 
+const sso =
+  "list issues: GitHub returned HTTP status 403: the organization requires SAML single sign-on for this token. Open https://github.com/orgs/acme/sso?authorization_request=a_b to authorize it; the link expires after one hour.";
+
 describe("The bundled plugins' failures", () => {
   it.effect("report a poll cycle's failures with the github catalog and their refusal", () =>
     Effect.gen(function* () {
@@ -43,7 +46,7 @@ describe("The bundled plugins' failures", () => {
           RepositoryPollFailure.make({
             repository,
             errorTag: "GitHubApiError",
-            message: "list issues: GitHub returned HTTP status 403",
+            message: sso,
             status: 403,
           }),
           RepositoryPollFailure.make({
@@ -66,7 +69,13 @@ describe("The bundled plugins' failures", () => {
       yield* pluginFailures(gitHubPlugin, store).replace(pollCycleReports(cycle));
       const failures = yield* stored("github");
       assert.deepStrictEqual(
-        failures.map(({ code, title, severity, cause }) => ({ code, title, severity, cause })),
+        failures.map(({ code, title, severity, cause, repairs }) => ({
+          code,
+          title,
+          severity,
+          cause,
+          repairs: repairs.map(({ label, url }) => [label, url.href]),
+        })),
         [
           {
             code: "github.poll_failed",
@@ -77,22 +86,34 @@ describe("The bundled plugins' failures", () => {
               errorTag: "GitHubApiError",
               status: Option.some(403),
             }),
+            repairs: [
+              [
+                "github.com/orgs/acme/sso",
+                "https://github.com/orgs/acme/sso?authorization_request=a_b",
+              ],
+            ],
           },
           {
             code: "github.poll_failed",
             title: "Polling acme/api failed",
             severity: "error",
             cause: Option.none(),
+            repairs: [],
           },
           {
             code: "github.label_not_created",
             title: "Label ready not created in acme/api",
             severity: "warning",
             cause: Option.none(),
+            repairs: [["Labels", "https://github.com/acme/api/labels"]],
           },
         ],
       );
-      assert.strictEqual(failures[0]?.message, "list issues: GitHub returned HTTP status 403");
+      // The address stays text that GFM links as written, without the escapes' backslashes.
+      assert.strictEqual(
+        failures[0]?.message,
+        "list issues: GitHub returned HTTP status 403: the organization requires SAML single sign-on for this token. Open https\\://github.com/orgs/acme/sso?authorization\\_request=a\\_b to authorize it; the link expires after one hour.",
+      );
     }).pipe(Effect.provide(SourceFailures.layer)),
   );
 

@@ -37,7 +37,7 @@ import {
 import { GitHubApiError } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Logger, Option, Schema } from "effect";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
-import { sourceFailureNeeds } from "../src/operator/overview/overview.ts";
+import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
 import { SourceFailures } from "../src/plugins/source-failures.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import {
@@ -305,7 +305,7 @@ describe("Loop evaluation failures", () => {
             needs[0]?.id,
             `source-failure:github:evaluation:milestone:${gitHubItemKey(repository, 28)}`,
           );
-          assert.strictEqual(needs[0]?.failure.errorTag, "ExpressionEvaluationError");
+          assert.strictEqual(needs[0]?.failure.data["errorTag"], "ExpressionEvaluationError");
           assert.match(
             needs[0]?.failure.message ?? "",
             /^Loop "milestone": if: failed on issue \\#28: No such key: title/u,

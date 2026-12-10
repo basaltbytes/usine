@@ -130,16 +130,11 @@ export class ScheduleCronFailure extends Schema.TaggedClass<
  * A schedule evaluation failure affecting one loop or one selected repository; sibling evaluations
  * continue.
  */
-export const ScheduleFailure = Schema.Union([
+const ScheduleFailure = Schema.Union([
   ScheduleAgentFailure,
   ScheduleCronFailure,
   ScheduleTickFailure,
 ]);
-/**
- * A schedule evaluation failure affecting one loop or one selected repository; sibling evaluations
- * continue.
- */
-export type ScheduleFailure = typeof ScheduleFailure.Type;
 
 /** The result of evaluating every schedule loop at one instant. */
 export class ScheduleCycle extends Schema.Class<

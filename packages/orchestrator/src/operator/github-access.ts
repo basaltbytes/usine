@@ -12,13 +12,8 @@ import {
   type RefusalFacts,
 } from "../github-access/github-access.ts";
 export { currentReport } from "../github-access/github-access.ts";
-import type { LabelPreflightFinding } from "../label-reconciler.ts";
-import {
-  isTokenUnavailable,
-  type RepositoryPollFailure,
-} from "../plugins/bundled/github/polling/cycle.ts";
+import { isTokenUnavailable } from "../plugins/bundled/github/polling/cycle.ts";
 import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "./need.ts";
-import { ReadyOverview } from "./overview/view.ts";
 
 /** The failed checks in a row after which Needs attention says that checks fail. */
 const FAILING_AFTER = 3;
@@ -168,65 +163,41 @@ const blocksEveryRepository = (problem: AccessProblem): boolean =>
   });
 
 /**
- * Whether one of `problems` explains a failure on `repository`: GitHub refused the request with
- * 401, 403, or 404, or the App's installation or permissions refused it, and a problem names the
- * repository or stops every request of the App.
+ * Whether one of `problems` explains `refusal` of a request on `repository`: GitHub refused the
+ * request with 401, 403, or 404, or the App's installation or permissions refused it, and a
+ * problem names the repository or stops every request of the App.
  */
 const explainsRefusal = (
   problems: ReadonlyArray<AccessProblem>,
-  failure: RefusalFacts & Pick<RepositoryPollFailure | LabelPreflightFinding, "repository">,
+  refusal: RefusalFacts,
+  repository: Option.Option<RepositoryName>,
 ): boolean =>
-  isAccessRefusal(failure) &&
+  isAccessRefusal(refusal) &&
   problems.some(
     (problem) =>
       blocksEveryRepository(problem) ||
-      problemRepositories(problem).some(
-        (name) => canonicalRepositoryName(name) === canonicalRepositoryName(failure.repository),
+      Option.exists(repository, (refused) =>
+        problemRepositories(problem).some(
+          (name) => canonicalRepositoryName(name) === canonicalRepositoryName(refused),
+        ),
       ),
   );
 
 /**
- * Returns whether an entry among `needs` explains a poll failure or label finding: a GitHub access
- * problem explains the refusals that it names, and the GitHub token entry explains every failure
- * of the token. `None` when no entry explains anything.
+ * Returns whether the entries among `needs` explain a request's refusal on a repository: a
+ * GitHub access problem explains the refusals that it names, and the GitHub token entry explains
+ * every refusal of the token. `None` when `needs` has neither entry.
  */
-const explainedBy = (
+export const refusalsExplainedBy = (
   needs: ReadonlyArray<NeedView>,
-): Option.Option<(need: NeedView) => boolean> => {
+): Option.Option<(refusal: RefusalFacts, repository: Option.Option<RepositoryName>) => boolean> => {
   const problems = needs.flatMap((need) =>
     need._tag === "GitHubAccessNeed" ? [need.problem] : [],
   );
   const token = needs.some(({ _tag }) => _tag === "GitHubTokenNeed");
   if (problems.length === 0 && !token) return Option.none();
-  const explains = (
-    failure: RefusalFacts & Pick<RepositoryPollFailure | LabelPreflightFinding, "repository">,
-  ) => (token && isTokenUnavailable(failure)) || explainsRefusal(problems, failure);
   return Option.some(
-    (need) =>
-      (need._tag === "PollFailureNeed" && explains(need.failure)) ||
-      (need._tag === "PreflightFindingNeed" && explains(need.finding)),
+    (refusal, repository) =>
+      (token && isTokenUnavailable(refusal)) || explainsRefusal(problems, refusal, repository),
   );
 };
-
-/**
- * Leaves out of `view` the poll failures and label findings that a GitHub access or GitHub token
- * entry of `view` explains, shown or dismissed. Run it on a member's view, so that a member who
- * can't see the entry still sees the failures.
- */
-export const withoutExplainedRefusals = (view: ReadyOverview): ReadyOverview =>
-  Option.match(explainedBy([...view.needsYou, ...view.dismissedNeeds]), {
-    onNone: () => view,
-    onSome: (explained) =>
-      ReadyOverview.make({
-        ...view,
-        needsYou: view.needsYou.filter((need) => !explained(need)),
-        dismissedNeeds: view.dismissedNeeds.filter((need) => !explained(need)),
-      }),
-  });
-
-/** Counts the needs among `needs` that the GitHub access and token entries among them explain. */
-export const explainedRefusals = (needs: ReadonlyArray<NeedView>): number =>
-  Option.match(explainedBy(needs), {
-    onNone: () => 0,
-    onSome: (explained) => needs.filter(explained).length,
-  });
