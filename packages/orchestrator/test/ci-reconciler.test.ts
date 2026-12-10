@@ -178,23 +178,39 @@ describe("CiReconciler", () => {
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator;
           const failures = yield* SourceFailures;
+          const status = yield* SourceStatus;
+          const died = [[PluginName.make("usine"), "ci", "usine.ci_reconcile_died"]];
+          const reportedFailures = failures.current.pipe(
+            Effect.map((current) =>
+              current.map(({ plugin, failure }) => [plugin, failure.key, failure.code]),
+            ),
+          );
           yield* Ref.set(answer, { nextPollAt: Option.none(), dies: true });
           const fiber = yield* Effect.forkChild(orchestrator.run);
           yield* TestClock.adjust("1 millis");
-          const reported = yield* failures.current;
-          assert.deepStrictEqual(
-            reported.map(({ plugin, failure }) => [plugin, failure.key, failure.code]),
-            [[PluginName.make("usine"), "ci", "usine.ci_reconcile_died"]],
-          );
+          const reported = yield* reportedFailures;
+          assert.deepStrictEqual(reported, died);
 
-          yield* TestClock.adjust("600 seconds");
-          const recorded = yield* Ref.get(calls);
-          assert.deepStrictEqual(
-            recorded.map(([, at]) => at),
-            Array.from({ length: 11 }, (_, index) => index * 60_000),
-          );
+          // A hinted reconcile of one repository completes, but leaves the failure reported.
+          yield* status.signal(github, repository);
+          yield* TestClock.adjust("1 millis");
+          const afterHint = yield* reportedFailures;
+          assert.deepStrictEqual(afterHint, died);
+
+          yield* TestClock.adjust("60 seconds");
           const cleared = yield* failures.current;
           assert.deepStrictEqual(cleared, []);
+
+          yield* TestClock.adjust("540 seconds");
+          const recorded = yield* Ref.get(calls);
+          assert.deepStrictEqual(recorded, [
+            [Option.none(), 0],
+            [Option.some(repository), 1],
+            ...Array.from(
+              { length: 10 },
+              (_, index) => [Option.none(), (index + 1) * 60_000] as const,
+            ),
+          ]);
           yield* Fiber.interrupt(fiber);
         }).pipe(
           Effect.provide(Orchestrator.layer.pipe(Layer.provideMerge(Layer.merge(layer, stopped)))),

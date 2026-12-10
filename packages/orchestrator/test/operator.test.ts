@@ -834,9 +834,10 @@ const testLayer = (
   };
   const reports = Layer.merge(sourceReportsLayer(cycles), cycleFailuresLayer(cycles));
   // The shipped source plugins, none of them attached, and the core's CI reconcile, which the
-  // overview waits for before it prunes dismissals.
+  // overview waits for before it prunes dismissals. The `tools` plugin declares no stream, so it
+  // runs no source and never reports: the overview must not wait for it.
   const registry = Layer.succeed(PluginRegistry)({
-    plugins: shippedPlugins,
+    plugins: [...shippedPlugins, testPlugin("tools", { streams: [] })],
     owner: () => Option.none(),
     get: () => Option.none(),
   });
