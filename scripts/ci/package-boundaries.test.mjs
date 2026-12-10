@@ -15,7 +15,6 @@ const problems = (packages, options = {}) =>
   boundaryProblems({
     packages: [tooling, ...packages],
     changesets: { fixed: [["@usine/server", "create-usine"]] },
-    clientExceptions: {},
     ...options,
   });
 
@@ -47,7 +46,7 @@ test("refuses a contract package that depends on a server package", () => {
   );
 });
 
-test("refuses a client package that names an internal package outside its exceptions", () => {
+test("refuses a client package that names an internal package", () => {
   const web = pkg("apps/web", {
     dependencies: { "@usine/api": "workspace:*", "@usine/orchestrator": "workspace:*" },
   });
@@ -55,21 +54,8 @@ test("refuses a client package that names an internal package outside its except
     "apps/web names @usine/orchestrator; a client names only @usine/core and @usine/api",
   ]);
   assert.deepEqual(
-    problems([web], { clientExceptions: { "apps/web": ["@usine/orchestrator"] } }),
-    [],
-  );
-  assert.deepEqual(
     problems([pkg("apps/desktop", { devDependencies: { "@usine/server": "workspace:*" } })]),
     ["apps/desktop names @usine/server; a client names only @usine/core and @usine/api"],
-  );
-});
-
-test("refuses an exception for a package that the client no longer names", () => {
-  assert.deepEqual(
-    problems([pkg("apps/web", { dependencies: {} })], {
-      clientExceptions: { "apps/web": ["@usine/engine"] },
-    }),
-    ["apps/web no longer names @usine/engine; remove it from CLIENT_EXCEPTIONS"],
   );
 });
 

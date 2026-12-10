@@ -9,7 +9,9 @@ import {
   TurnSource,
 } from "@usine/core/conversation";
 import { CommitSha } from "@usine/core/repository";
-import { FactoryOverview } from "@usine/api/overview";
+import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
+import { refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 import { ChangeNotice } from "@usine/api/changes";
 import { PostedView } from "@usine/api/conversation";
 import { Schema } from "effect";
@@ -59,7 +61,31 @@ const viewer: ReadonlyArray<PermissionGrant> = [
   Grant.make({ permission: "read", scope: conversationProject }),
 ];
 
+/** The overview that the server answers, whose projects say whether the member may converse. */
+let overview = taskOverview();
+
+/** Returns the task overview as a member with `permissions` reads it. */
+const overviewOf = (permissions: ReadonlyArray<PermissionGrant>) => {
+  const fixture = taskOverview();
+  if (permissions !== viewer) return fixture;
+  const denied = refused(
+    Message.make({
+      code: MessageCode.make("access.denied"),
+      data: { needs: "operate" },
+      message: "You need the operate permission.",
+    }),
+  );
+  return ReadyOverview.make({
+    ...fixture,
+    projects: fixture.projects.map((project) =>
+      ProjectView.make({ ...project, can: { ...project.can, converse: denied } }),
+    ),
+  });
+};
+
 const mount = async (path: string, permissions = operator) => {
+  overview = overviewOf(permissions);
+  queryClient.setQueryData(overviewQuery().queryKey, overview);
   queryClient.setQueryData(sessionQuery().queryKey, sessionOf(permissions, ada));
   const router = createRouter({
     routeTree,
@@ -102,7 +128,7 @@ beforeEach(async () => {
   await page.viewport(1280, 900);
   const fake = conversationServer(async (url) =>
     url.pathname === "/api/overview"
-      ? encodedResponse(FactoryOverview, taskOverview())
+      ? encodedResponse(FactoryOverview, overview)
       : encodedResponse(Schema.Array(Schema.Never), []),
   );
   server = fake.server;

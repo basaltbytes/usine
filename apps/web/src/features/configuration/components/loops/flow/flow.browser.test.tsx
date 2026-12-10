@@ -1,4 +1,4 @@
-import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
+import { accessOf, adminGrants, sessionJsonOf, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { PermissionGrant, ProjectScope } from "@usine/core/access";
@@ -118,7 +118,7 @@ const store = (
   shown: ShownConfiguration = configuration,
 ): LoopFlowStore => ({
   configuration: JSON.stringify(shown),
-  permissions: JSON.stringify(adminGrants),
+  session: sessionJsonOf(JSON.stringify(adminGrants)),
   loops: Object.fromEntries(
     dogfoodLoopNames.map((name) => [
       name,
@@ -171,7 +171,10 @@ const mount = async (
   // The pointer stays where the last test left it. Park it in the corner, off the canvas, so that
   // no node or line is hovered when the canvas mounts.
   await userEvent.hover(page.elementLocator(document.body), { position: { x: 0, y: 0 } });
-  await commands.loopFlowResponses({ ...flowStore, permissions: JSON.stringify(permissions) });
+  await commands.loopFlowResponses({
+    ...flowStore,
+    session: sessionJsonOf(JSON.stringify(permissions)),
+  });
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(overviewQuery().queryKey, overview);

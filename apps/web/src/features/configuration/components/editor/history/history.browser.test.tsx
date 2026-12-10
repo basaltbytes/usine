@@ -1,4 +1,4 @@
-import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
+import { accessOf, adminGrants, sessionJsonOf, sessionOf } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -74,7 +74,7 @@ const mount = async (
   permissions: readonly PermissionGrant[] = adminGrants,
   revisions?: string,
 ) => {
-  await commands.accessResponses(configurationJson, JSON.stringify(permissions));
+  await commands.accessResponses(configurationJson, sessionJsonOf(JSON.stringify(permissions)));
   await commands.configurationEditorResponses([], configurationJson);
   if (revisions !== undefined) await commands.configurationHistoryResponses(revisions);
   client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));

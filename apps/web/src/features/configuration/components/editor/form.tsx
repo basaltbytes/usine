@@ -136,7 +136,9 @@ const EditorForm = ({
           );
         else changeDraft({ mode: "form", value: answer.value });
       },
-      (error: unknown) => setSwitching(rejectionMessage(error)),
+      (cause: unknown) => {
+        setSwitching(rejectionMessage(cause));
+      },
     );
   };
   const stale = Schema.is(StaleRevisionRefusal)(write.error);

@@ -459,7 +459,7 @@ Provisioned machines on Overview and Instance > Workers show their assigned atte
 
 ## Access control
 
-The session permissions control action visibility. Project viewers read data, operators act on runs and boards, and maintainers edit loops and lanes. Instance admins manage role bindings under Configuration. Tokens shows and edits permission ceilings and displays a new token secret once.
+Each button reads the `can` entry of the action it calls, on the object it draws: a run, a card, a stalled item, a need, a loop, a project, a configuration entity or revision, or the merge check. A page or a menu entry that only some members see reads the session's instance entry of the read it loads (`useInstanceCan` in `lib/permissions.tsx`), and token scopes come from the session's `grantable`. The web checks no permission itself. Project viewers read data, operators act on runs and boards, and maintainers edit loops and lanes. Instance admins manage role bindings under Configuration. Tokens shows and edits permission ceilings and displays a new token secret once.
 
 Members without role bindings can still open Tokens and sign out. Other pages explain that an instance admin must grant access.
 

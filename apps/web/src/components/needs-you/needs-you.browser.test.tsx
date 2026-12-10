@@ -1,3 +1,5 @@
+import { Message, MessageCode } from "@usine/core/message";
+import { allowed, refused } from "@usine/core/can";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { projectQuery } from "~/features/projects/queries";
@@ -597,16 +599,30 @@ it.each([
       running > 0
         ? "usine-worker-2 is not in Instance > Workers. 2 attempts still running on it. Discard the leftovers after they end."
         : "usine-worker-2 is not in Instance > Workers. Startup does not reconcile the 3 recorded attempts on it. Add the worker back and restart usine up, or discard the leftovers.";
+    const completed = completion("unconfigured-worker:usine-worker-2", {
+      title: "Worker not configured",
+      message: diagnostic,
+    });
     await replaceNeeds([
       UnconfiguredWorkerNeed.make({
         id: "unconfigured-worker:usine-worker-2",
         worker,
         attempts: 3,
         running,
-        ...completion("unconfigured-worker:usine-worker-2", {
-          title: "Worker not configured",
-          message: diagnostic,
-        }),
+        ...completed,
+        can: {
+          ...completed.can,
+          discardLeftovers:
+            running === 0
+              ? allowed
+              : refused(
+                  Message.make({
+                    code: MessageCode.make("worker.attempts_running"),
+                    data: {},
+                    message: "Attempts still run on worker usine-worker-2.",
+                  }),
+                ),
+        },
       }),
     ]);
     for (const surface of [needs, tray()]) {

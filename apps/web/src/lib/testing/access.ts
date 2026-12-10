@@ -105,3 +105,18 @@ export const sessionOf = (
   grants: ReadonlyArray<PermissionGrant>,
   member: Session["member"] = null,
 ): Session => ({ ...accessOf(grants), member });
+
+/**
+ * Returns the JSON body of a session read, without a member, for the grants in `permissions`, a
+ * JSON array of grants: an instance admin's `can` when they hold admin, else a member's.
+ */
+export const sessionJsonOf = (permissions: string): string => {
+  const grants: ReadonlyArray<{ readonly permission: string }> = JSON.parse(permissions);
+  const admin = grants.some(({ permission }) => permission === "admin");
+  const can = admin ? adminCan : memberAccess([]).can;
+  return `{"member":null,"csrf":"","permissions":${permissions},"grantable":${permissions},"can":${JSON.stringify(can)}}`;
+};
+
+/** The JSON body of an instance admin's session read, without a member. */
+export const adminSessionJson = () =>
+  sessionJsonOf('[{"permission":"admin","scope":{"_tag":"Instance"}}]');

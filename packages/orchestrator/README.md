@@ -141,6 +141,10 @@ The overview and run detail show a waiting-for-stop reason when an unconfirmed p
 
 `Operator.resolveFailure(runId, attemptId)` clears attention for the current failed attempt, at `POST /api/runs/:runId/resolve-failure` with `{ "attemptId": "..." }`. The resolution records its time and the instance's configured operator login. The failure stays in history with retry available; Needs attention, project status, and board attention reflect it, and a later failure asks again. For a question (`QuestionFailureView`) or blocker (`BlockedFailureView`), it lifts the loop's suppression of the item and gives the newest queued event its turn.
 
+## What a member can do
+
+`operator/can.ts` builds every `can` entry. The views carry the entries that an object's state gives (`runStateCan` for a run, `dismissalCan` and the completion of a need for a need, `mergeRefusalReason` for the merge check), and `personalize` rebuilds each entry of a response for the caller: a missing permission refuses it with `access.denied` before the state does, and a token's operation ceiling refuses it too. The server calls `Operator.personalize` from its operator HTTP policy on every response, so a cached overview is shared by every member and personalized per request. `entryFor`, `createEntityEntry`, and `converseEntry` give the same entries for the session's instance `can`.
+
 ## Operator HTTP
 
 The HTTP contract is in `@usine/api`: `OperatorApi`, `OperatorHttpPolicy`, the wire errors, and the view schemas that the `Operator` service returns. A client calls it with Effect's `HttpApiClient.make` and an `HttpClient` layer; `apps/server` implements its groups with `HttpApiBuilder.group` and provides `OperatorHttpPolicy` for origin checks and failure translation.

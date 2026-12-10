@@ -131,8 +131,12 @@ export class LoopFileView extends Schema.Class<
   labels: Schema.NullOr(LoopLabelsView),
   /** Labels that the loop's `labels` changes and the loop's project doesn't declare. */
   undeclaredLabelChanges: Schema.Array(GitHubLabelName),
-  /** Whether this member may pause or resume the loop now. */
+  /**
+   * Whether this member may pause or resume the loop now. Absent from an older server's answer,
+   * where both are allowed and the server refuses what it doesn't allow.
+   */
   can: Schema.Struct({ pause: Can, unpause: Can }).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ pause: allowed, unpause: allowed })),
     Schema.withConstructorDefault(Effect.succeed({ pause: allowed, unpause: allowed })),
   ),
 }) {}

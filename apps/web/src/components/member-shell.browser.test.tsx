@@ -27,11 +27,7 @@ it("opens access granted while the No project access page stays focused", async 
     if (new URL(String(input), location.href).pathname !== "/api/auth/session")
       return originalFetch(input, init);
     reads += 1;
-    return Response.json({
-      member: null,
-      csrf: "",
-      permissions: granted ? adminGrants : [],
-    });
+    return Response.json({ ...sessionOf(granted ? adminGrants : []), csrf: "" });
   };
   const router = memoryRouter(() => (
     <MemberShell>
@@ -81,9 +77,9 @@ it("shows why a personal identity refuses the member, with sign-out and no token
     requests.push(`${init?.method ?? "GET"} ${path}`);
     if (path === "/api/auth/session")
       return Response.json({
+        ...sessionOf([]),
         member: { id: 2, login: "bob", addedAt: 0, addedBy: "octocat" },
         csrf: "",
-        permissions: [],
         refusal,
       });
     if (path === "/api/auth/sign-out")
@@ -170,7 +166,7 @@ for (const [permission, initial] of [
       const path = new URL(String(input), location.href).pathname;
       requests.push(`${init?.method ?? "GET"} ${path}`);
       if (path === "/api/auth/session")
-        return Response.json({ member: null, csrf: "", permissions });
+        return Response.json({ ...sessionOf(permissions), csrf: "" });
       if (path === "/api/tokens") return Response.json(tokens);
       if (path === "/api/tokens/device" && init?.method === "DELETE") {
         tokens = [];

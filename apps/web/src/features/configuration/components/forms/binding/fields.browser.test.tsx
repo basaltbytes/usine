@@ -1,4 +1,4 @@
-import { adminGrants } from "~/lib/testing/access";
+import { adminGrants, sessionJsonOf } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -83,7 +83,7 @@ it.each([390])(
     };
     try {
       await commands.configurationEditorResponses([], configuration);
-      await commands.accessResponses(configuration, JSON.stringify(adminGrants));
+      await commands.accessResponses(configuration, sessionJsonOf(JSON.stringify(adminGrants)));
       await commands.bindingEditorResponses(configuration);
       await router.load();
       flushSync(() =>
@@ -209,7 +209,7 @@ it("starts a binding from the instance Access page with an explicit member choic
     Schema.encodeSync(ConfigurationView)(configurationFixture()),
   );
   await commands.configurationEditorResponses([], configuration);
-  await commands.accessResponses(configuration, JSON.stringify(adminGrants));
+  await commands.accessResponses(configuration, sessionJsonOf(JSON.stringify(adminGrants)));
   await commands.bindingEditorResponses(configuration);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },

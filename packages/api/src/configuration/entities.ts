@@ -83,8 +83,14 @@ export class ConfigurationEntityView extends Schema.Class<
    * replaces it. Absent for an entity that loads.
    */
   quarantine: Schema.optionalKey(ConfigFileError),
-  /** Whether this member may replace or delete the entity now. */
+  /**
+   * Whether this member may replace or delete the entity now. Absent from an older server's answer,
+   * where both are allowed and the server refuses what it doesn't allow.
+   */
   can: Schema.Struct({ replaceConfigurationEntity: Can, deleteConfigurationEntity: Can }).pipe(
+    Schema.withDecodingDefaultKey(
+      Effect.succeed({ replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed }),
+    ),
     Schema.withConstructorDefault(
       Effect.succeed({ replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed }),
     ),
@@ -190,8 +196,12 @@ export class ConfigurationRevisionDetailView extends Schema.Class<
       afterText: Schema.String,
     }),
   ),
-  /** Whether this member may revert the revision now: they maintain every entity it changed. */
+  /**
+   * Whether this member may revert the revision now: they maintain every entity it changed. Absent
+   * from an older server's answer, where it is allowed and the server refuses what it doesn't.
+   */
   can: Schema.Struct({ revertConfigurationRevision: Can }).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ revertConfigurationRevision: allowed })),
     Schema.withConstructorDefault(Effect.succeed({ revertConfigurationRevision: allowed })),
   ),
 }) {}

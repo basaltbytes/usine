@@ -160,11 +160,9 @@ export default mergeConfig(
                 accessResponses,
                 bindingEditorResponses,
                 sessionPermissions: async ({ page }) => {
-                  const { administratorPermissions } = await import("@usine/core/access");
+                  const { adminSessionJson } = await import("./src/lib/testing/access.ts");
                   await page.route("**/api/auth/session", (route) =>
-                    route.fulfill({
-                      json: { member: null, csrf: "", permissions: administratorPermissions },
-                    }),
+                    route.fulfill({ contentType: "application/json", body: adminSessionJson() }),
                   );
                 },
                 workerPreflightResponses,

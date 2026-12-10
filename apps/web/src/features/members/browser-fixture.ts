@@ -3,12 +3,13 @@ import type { Page } from "playwright";
 export const accessResponses = async (
   { page }: { readonly page: Page },
   configuration: string,
-  permissions: string,
+  /** The JSON body of the session read. */
+  session: string,
 ) => {
   await page.route("**/api/auth/session", (route) =>
     route.fulfill({
       contentType: "application/json",
-      body: `{"member":null,"csrf":"","permissions":${permissions}}`,
+      body: session,
     }),
   );
   await page.route("**/api/members", (route) =>

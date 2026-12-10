@@ -5,8 +5,8 @@ import type { Page } from "playwright";
 export type LoopFlowStore = {
   /** The configuration view JSON that `GET /api/configuration` returns. */
   readonly configuration: string;
-  /** The JSON of the signed-in member's permission grants. */
-  readonly permissions: string;
+  /** The JSON body of the signed-in member's session read. */
+  readonly session: string;
   /** Each loop's form JSON and text, by loop name. */
   readonly loops: Readonly<Record<string, { readonly value: unknown; readonly text: string }>>;
   /**
@@ -198,7 +198,7 @@ export const loopFlowResponses = async (
   await page.route("**/api/auth/session", (route) =>
     route.fulfill({
       contentType: "application/json",
-      body: `{"member":null,"csrf":"","permissions":${store.permissions}}`,
+      body: store.session,
     }),
   );
   await page.route("**/api/overview", (route) =>

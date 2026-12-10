@@ -64,6 +64,7 @@ export const useMember = (): TurnMember | undefined => {
  */
 export const useReadOnlyReason = (scope: AccessScope): string | undefined => {
   const can = useInstanceCan();
+  const member = useMember();
   const project = scope._tag === "Project" ? scope.project : undefined;
   const { data: projectCan } = useQuery({
     ...overviewQuery(),
@@ -72,5 +73,6 @@ export const useReadOnlyReason = (scope: AccessScope): string | undefined => {
   });
   const name = useScopeName(scope);
   const entry = scope._tag === "Instance" ? can.converse : projectCan;
-  return entry?.allowed === true ? undefined : readOnlyNote(name);
+  // Posting needs a signed-in member, whom the reply names, as well as the converse entry.
+  return member !== undefined && entry?.allowed === true ? undefined : readOnlyNote(name);
 };

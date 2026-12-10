@@ -295,15 +295,9 @@ importers:
       '@usine/api':
         specifier: workspace:*
         version: link:../../packages/api
-      '@usine/config':
-        specifier: workspace:*
-        version: link:../../packages/config
       '@usine/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@usine/orchestrator':
-        specifier: workspace:*
-        version: link:../../packages/orchestrator
       '@xyflow/react':
         specifier: ^13.0.3
         version: 13.0.3(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(immer@11.2.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
@@ -395,9 +389,6 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.3)
-      '@usine/agents':
-        specifier: workspace:*
-        version: link:../../packages/agents
       '@usine/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig
