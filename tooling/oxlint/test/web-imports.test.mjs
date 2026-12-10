@@ -1,23 +1,6 @@
-import { writeFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-
-const root = fileURLToPath(new URL("../../../", import.meta.url));
-const lint = (filename, source) => {
-  const probe = join(root, filename.replace("example.ts", `web-import-probe-${process.pid}.ts`));
-  writeFileSync(probe, source, { flag: "wx" });
-  try {
-    return spawnSync("corepack", ["pnpm", "exec", "oxlint", probe], {
-      cwd: root,
-      encoding: "utf8",
-    });
-  } finally {
-    rmSync(probe);
-  }
-};
+import { lint } from "./lint.mjs";
 
 for (const [name, filename, source, rule] of [
   [
@@ -67,7 +50,7 @@ for (const [name, filename, source, rule] of [
   ["UI default exports", "components/ui/example.ts", "export default 1;", "no-default-export"],
 ]) {
   test(`rejects ${name}`, () => {
-    const result = lint(`apps/web/src/${filename}`, source);
+    const result = lint(filename, source);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout + result.stderr, new RegExp(rule));
   });
@@ -84,7 +67,7 @@ for (const [filename, source] of [
   ["components/ai-elements/example.ts", "export default 1;"],
 ]) {
   test(`allows ${source} in ${filename}`, () => {
-    const result = lint(`apps/web/src/${filename}`, source);
+    const result = lint(filename, source);
     assert.equal(result.status, 0, result.stdout + result.stderr);
   });
 }
