@@ -146,11 +146,11 @@ const run = (
   });
 
 /** The labels of the billing pools that the fixture's runs use, as the harness catalog gives them. */
-const poolLabels: Readonly<Record<string, string>> = {
-  apiKeys: "API keys",
-  chatgptPlan: "ChatGPT plan",
-  claudePlan: "Claude plan",
-};
+const poolLabels = new Map([
+  ["apiKeys", "API keys"],
+  ["chatgptPlan", "ChatGPT plan"],
+  ["claudePlan", "Claude plan"],
+]);
 
 /** Returns one billing pool's tokens, priced dollars, and whether some usage has no price. */
 const pool = (
@@ -161,7 +161,7 @@ const pool = (
 ): TaskPoolUsageView =>
   TaskPoolUsageView.make({
     pool: BillingPool.make(name),
-    label: poolLabels[name] ?? name,
+    label: poolLabels.get(name) ?? name,
     tokens: TokenCount.make(tokens),
     cost:
       usd === null
