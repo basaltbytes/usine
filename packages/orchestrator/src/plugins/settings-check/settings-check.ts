@@ -16,7 +16,7 @@ import {
 import { HttpClient } from "effect/http";
 import { answerWithin, missingService, reasonOf } from "../bound.ts";
 import { coreFailure, settingsCheckFailed } from "../core-messages.ts";
-import { candidateContext } from "../host/host.ts";
+import { candidateContext, runtimeReferences } from "../host/host.ts";
 import { HostServices } from "../host/services.ts";
 import type { AnyPlugin } from "../registry.ts";
 import { SourceFailures } from "../source/failures.ts";
@@ -119,14 +119,13 @@ const make = Effect.gen(function* () {
       (merged, provided) => Context.merge(merged, provided),
       candidateContext(plugin, settings.value, candidate.secrets, http),
     );
-    const withoutUnlisted = Context.omit(...unlisted.map(({ tag }) => tag));
     // SAFETY: the context below provides the candidate's host services and the facts of the
     // services that the plugin lists, which are all that `definePlugin` lets its check require.
     // @effect-diagnostics-next-line anyUnknownInErrorContext:off
     const unprovided = plugin.checkSettings.value as Effect.Effect<ReadonlyArray<SettingsProblem>>;
     const check = unprovided.pipe(
       Effect.updateContext((ambient: Context.Context<never>) =>
-        Context.merge(withoutUnlisted(ambient), context),
+        Context.merge(runtimeReferences(ambient), context),
       ),
     );
     const exit = yield* Effect.exit(answerWithin(check, CHECK_TIMEOUT));

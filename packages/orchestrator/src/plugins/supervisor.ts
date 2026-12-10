@@ -46,7 +46,7 @@ import {
   pluginRefused,
   pluginServiceUndeclared,
 } from "./core-messages.ts";
-import { hostContext, PluginSettingsSource } from "./host/host.ts";
+import { hostContext, PluginSettingsSource, runtimeReferences } from "./host/host.ts";
 import { type HostServiceEntry, HostServices } from "./host/services.ts";
 import { type SourceHandlers, TriggerIntakes } from "./intake/intake.ts";
 import { type AnyPlugin, PluginRegistry } from "./registry.ts";
@@ -537,10 +537,6 @@ const makeSupervisor = Effect.gen(function* () {
   const sources = yield* TriggerSources;
   const checks = yield* PluginSettingsChecks;
   const { attach } = yield* RunningSources;
-  // A plugin's layer is built with the services this layer was built with, so that a bundled
-  // plugin reaches the orchestrator's own services through its access service.
-  const ambientAtBuild = yield* Effect.context<never>();
-  const captured = Context.omit(Scope.Scope)(ambientAtBuild);
 
   /** What the core gives `plugin`'s source: its subscriptions and its intake. */
   const sourceContext = (plugin: AnyPlugin, source: TriggerSource) =>
@@ -558,15 +554,15 @@ const makeSupervisor = Effect.gen(function* () {
         (context, entry) => Context.merge(context, entry.context),
         hostContext(plugin, settings, { cursors, failures, http }),
       );
-    const withoutUnlisted = Context.omit(...unlisted.map(({ tag }) => tag));
-    // The plugin's layer reads its requirements from the context below, which `lent` completes.
+    // The plugin's layer reads its requirements from `lent` only, beside the runtime's references:
+    // no service of the core reaches it.
     // SAFETY: the context below provides the host services of every plugin and the optional
     // services that this plugin lists, which are all that `definePlugin` lets its layer require.
     // @effect-diagnostics-next-line anyUnknownInErrorContext:off
     const layer = plugin.layer as Layer.Layer<PluginHandlers, PluginError>;
     return Layer.buildWithScope(layer, scope).pipe(
       Effect.updateContext((ambient: Context.Context<never>) =>
-        Context.merge(withoutUnlisted(Context.merge(ambient, captured)), lent),
+        Context.merge(runtimeReferences(ambient), lent),
       ),
       Effect.exit,
       Effect.map((exit) => ({ exit, unlisted })),

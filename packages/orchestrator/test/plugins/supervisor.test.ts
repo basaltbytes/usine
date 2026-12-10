@@ -16,12 +16,14 @@ import {
   Schema,
   SubscriptionRef,
 } from "effect";
+import { CursorStore } from "@usine/engine/cursor";
 import { PluginSettings } from "@usine/plugin/host";
 import { PluginSettingsSource } from "../../src/plugins/host/host.ts";
 import { TestClock } from "effect/testing";
 import { hostService } from "../../src/plugins/host/services.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
+import { memoryCursorStore } from "../support/polling.ts";
 import { lastHintAt, SourceStatus } from "../../src/plugins/source/status.ts";
 import {
   instanceWith,
@@ -39,6 +41,8 @@ class Pager extends Context.Service<Pager, { readonly page: string }>()(
 ) {}
 
 const pager = hostService("pager", Pager, { page: "on-call" });
+
+const cursorStoreLayer = Layer.succeed(CursorStore)(memoryCursorStore().store);
 
 const failuresOf = (plugin: string) =>
   SourceFailures.use(({ current }) => current).pipe(
@@ -103,6 +107,41 @@ describe("PluginSupervisor", () => {
           Effect.provide(layer.pipe(Layer.provideMerge(Layer.succeed(Pager)({ page: "server" })))),
         );
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("builds a plugin's layer without the core's services, and starts the others", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      // The cast stands for a plugin that reads a service of the core that no manifest can list.
+      const reaching = testPlugin<CursorStore>("reaching", {
+        layer: Layer.effect(
+          Sources,
+          Effect.gen(function* () {
+            yield* CursorStore;
+            return { source: Option.none() };
+          }),
+        ),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime(
+        [reaching, startingPlugin("steady", started)],
+        instance,
+        [],
+      );
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* Deferred.await(started);
+        yield* settle;
+        const [failure, ...others] = yield* failuresOf("reaching");
+        assert.deepStrictEqual(others, []);
+        assert.strictEqual(failure?.code, "usine.plugin_failed");
+        assert.include(failure?.message ?? "", CursorStore.key);
+        assert.deepStrictEqual(yield* failuresOf("steady"), []);
+      }).pipe(
+        // The server's context has the core's cursor store, as it has every service of the core.
+        Effect.provide(layer.pipe(Layer.provideMerge(cursorStoreLayer))),
+      );
+    }).pipe(Effect.scoped),
   );
 
   it.effect("lends a plugin the optional service it lists", () =>
