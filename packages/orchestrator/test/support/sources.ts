@@ -35,7 +35,7 @@ export interface SourceReports {
   readonly poll?: Effect.Effect<Option.Option<PollCycle>>;
   readonly schedule?: Effect.Effect<Option.Option<ScheduleCycle>>;
   /** The record of the personal identity's GitHub token. */
-  readonly token?: Effect.Effect<Option.Option<TokenUnavailability>>;
+  readonly token?: Effect.Effect<Option.Option<TokenUnavailability>> | undefined;
 }
 
 /**
