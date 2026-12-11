@@ -1,0 +1,164 @@
+---
+title: Plugins
+description: The plugins table, the bundled github and schedule plugins, the GitHub plugin's settings, loading, compatibility, settings checks, preflight, webhooks, and trust.
+---
+
+A plugin contributes the streams that loops trigger on, such as `github.issue` or `schedule`. It can also check its settings, run a preflight, and receive webhook deliveries from its tool. usine ships with the `github` and `schedule` plugins and loads other plugins from the instance folder. To install a plugin, see [Install a plugin](/guides/install-a-plugin/).
+
+## Plugins table
+
+`plugins` in `usine.yaml` is a table keyed by plugin name. Each entry is a configuration entity of kind `plugin`, whose identifier is the plugin's name.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `package` | npm package name | none | Package installed in the instance folder that holds the plugin. Required for a plugin that doesn't ship with usine, and refused for `github` and `schedule`. |
+| `secrets` | map of secret ID to environment variable name | `{}` | Environment variable that holds each secret of the plugin. usine reads the value from the environment over the instance `.env`. Configuration holds the variable's name, never its value. |
+| Any other key | defined by the plugin | defined by the plugin | One of the plugin's settings, written directly under the plugin's name. |
+
+```yaml title="usine.yaml"
+plugins:
+  github:
+    secrets: { webhook_secret: USINE_GITHUB_WEBHOOK_SECRET }
+    poll_interval: 60
+    webhooks:
+      mode: endpoint
+      public_url: https://usine.example.com/webhooks/github
+  echo:
+    package: usine-plugin-echo
+    secrets: { webhook_secret: ECHO_WEBHOOK_SECRET }
+    greeting: hello
+```
+
+A save or an import checks each entry against the plugin's manifest and refuses it with the field path:
+
+- A setting that the plugin's schema doesn't decode, or a key that the plugin doesn't declare, is refused at `plugins.<name>.<key>`. For example, `enabled: false` under `github` is refused at `plugins.github.enabled`.
+- A required secret that the entry doesn't map, or a secret that the plugin doesn't declare, is refused at `plugins.<name>.secrets.<id>`.
+- A `package` on a bundled plugin, or an entry without `package` for a plugin that doesn't ship with usine, is refused at `plugins.<name>.package`.
+
+An entry for a plugin that isn't loaded, such as one added since the last start, is saved as written. usine checks it when it loads the plugin at the next start, and a problem then is the plugin's need in **Needs attention**. A loop on a stream of a plugin that isn't loaded is quarantined, and the rest of the configuration loads.
+
+Only instance admins can change plugin entries. To change an entry, run `usine config edit plugin <name>`, such as `usine config edit plugin github`. To add or remove an entry, export the configuration, edit `plugins` in `usine.yaml`, and import it. See [`usine config`](/reference/configuration/config/).
+
+### When a change applies
+
+| Change | When it applies |
+| --- | --- |
+| Add or remove an entry that names a `package`, or change its `package` | At the next start. The web UI refuses the change; save it with `usine config`, then run `usine restart`. |
+| A setting or a `secrets` mapping | On reload. usine runs the plugin's settings check and preflight again and rebuilds that plugin only. |
+| The value of a secret's variable in `.env` | At the next start. |
+
+## Bundled plugins
+
+The `github` and `schedule` plugins ship with usine and are always loaded, whether or not `plugins` has an entry for them. You can't turn them off. An entry for a bundled plugin has no `package` and holds only its settings and secrets. Removing the entry puts its settings back to their defaults.
+
+| Plugin | Streams | Settings |
+| --- | --- | --- |
+| `github` | `github.issue`, `github.pr` | See [GitHub plugin](#github-plugin). |
+| `schedule` | `schedule` | None. |
+
+## GitHub plugin
+
+The `github` plugin polls the registered repositories and, with a GitHub App, takes webhook hints that make it read a repository sooner. Polling detects every GitHub change; webhook hints reduce latency. The interval of CI reads is [`settings.ci_poll_interval`](/reference/configuration/settings/#instance-settings), a core setting.
+
+| Field in `plugins.github` | Type | Default | Description |
+| --- | --- | --- | --- |
+| `poll_interval` | integer ≥ 1 | `60` | Seconds between GitHub poll cycle starts (longer under rate-limit backoff). |
+| `webhooks.mode` | `off`, `deliveries`, or `endpoint` | `off` | Source of GitHub webhook hints. |
+| `webhooks.public_url` | URL | required for `endpoint` | URL that GitHub delivers to: the instance's public HTTPS origin followed by `/webhooks/github`. Allowed only in `endpoint` mode. |
+| `secrets.webhook_secret` | environment variable name | unset | Variable that holds the GitHub App's webhook secret, which verifies each delivery in `endpoint` mode. |
+
+```yaml
+plugins:
+  github:
+    secrets: { webhook_secret: USINE_GITHUB_WEBHOOK_SECRET }
+    webhooks:
+      mode: endpoint
+      public_url: https://usine.example.com/webhooks/github
+```
+
+### Webhook hints
+
+- **`deliveries`** reads the GitHub App's delivery summaries about every ten seconds and reads each registered repository that they name. The App webhook must be active, but it doesn't need a reachable endpoint.
+- **`endpoint`** receives signed deliveries at `POST /webhooks/github`. It needs the variable that `secrets.webhook_secret` names, set to the App's webhook secret, an HTTPS address (see [Expose an instance over HTTPS](/guides/expose-an-instance/)), and an active App webhook subscribed to the issue, pull request, comment, review, push, and check events that your loops use. When the plugin starts in this mode, and after its settings change, it sets the App's webhook URL to `public_url`. If no verified delivery arrives within ten minutes, **Needs attention** shows **No webhook delivery received** (`github.webhook_silent`) until one arrives. Without the secret, the endpoint answers 503 and polling continues.
+
+Both modes need a GitHub App. With a [personal identity](/reference/configuration/settings/#github-identity), the GitHub plugin's settings check refuses a save or an import whose `webhooks.mode` isn't `off`, at `plugins.github.webhooks.mode`, whichever of the two settings the save changes:
+
+```text
+github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.
+```
+
+### Moved keys
+
+The GitHub plugin's settings belong to its entry. A saved or imported configuration that sets `settings.poll_interval` or a top-level `webhooks` is refused with a message that names their place:
+
+| Key | Place |
+| --- | --- |
+| `settings.poll_interval` | `plugins.github.poll_interval` for GitHub polling, and `settings.ci_poll_interval` for CI reads. |
+| `webhooks` | `plugins.github.webhooks`, with the same `mode` and `public_url`. |
+| The `USINE_GITHUB_WEBHOOK_SECRET` variable | `plugins.github.secrets.webhook_secret`, which names the variable. usine reads the webhook secret only from the variable that this key names. |
+
+When usine opens a stored configuration that holds `settings.poll_interval` or `webhooks`, it rewrites the configuration once, in one revision: it copies `settings.poll_interval` to `plugins.github.poll_interval` and `settings.ci_poll_interval`, moves `webhooks` to `plugins.github.webhooks`, and, in `endpoint` mode, maps `webhook_secret` to `USINE_GITHUB_WEBHOOK_SECRET`. An instance that set neither key gets no `github` entry and runs with the defaults.
+
+## Loading
+
+`usine up` loads the bundled plugins from its own dependencies and the declared plugins from the instance folder. It reads the declared plugins from the stored configuration, or from `usine.yaml` before the first import. Before any plugin code runs, usine refuses a plugin when:
+
+- Its package isn't in the dependencies of the instance's `package.json`.
+- Its package isn't installed in the instance folder.
+- Its `package.json` declares no peer range on `@usine/plugin`, or a range that the server doesn't serve. See [Compatibility](#compatibility).
+- It would load a second copy of `effect`, `@usine/plugin`, or `@usine/github`, beside the server's.
+
+usine then imports the package and takes its default export. The plugin fails when its import throws, or when its manifest doesn't match its package and its entry:
+
+- The manifest's name differs from the plugin's name under `plugins`.
+- The manifest lists a host service in `uses` that the server doesn't provide, or its `package.json` names `@usine/github` without listing `github` in `uses`, or the reverse.
+- Its settings schema declares a setting named `package` or `secrets`.
+- Its entry's settings or secrets don't match its manifest.
+- It contributes a name that another plugin or the core already holds.
+
+A refused or failed plugin shows an entry in **Needs attention**, such as **Plugin echo not loaded**, with the package and the reason. usine runs without it. Fix the package or the entry, then restart.
+
+## Compatibility
+
+The version of `@usine/plugin` that the server ships is the plugin contract's level: its minor during 0.x, and its major from 1.0.0. A plugin declares the levels that it supports as its peer range on `@usine/plugin`. npm checks the range when you install the plugin, and usine reads it from the plugin's `package.json` before it imports anything.
+
+- **During 0.x**, usine loads a plugin only when its range accepts the server's `@usine/plugin` version. A caret range accepts one minor: `^0.4.0` accepts 0.4.x only.
+- **From 1.0.0**, a server at major N also loads a plugin whose range accepts only N−1. It runs the plugin through the adapter for N−1 that ships in the server, and shows an entry such as **Plugin echo needs an update** in **Needs attention**. A plugin for N−2 or older is refused.
+
+`usine upgrade` checks the declared plugins against the target release before it installs. See [Upgrade an instance that declares plugins](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
+
+## Settings checks
+
+A plugin can check its settings against the instance, such as the GitHub plugin's check of webhooks against the GitHub identity. A save and an import run the check of each plugin whose entry changes, or whose instance facts change, such as `github.identity` for the GitHub plugin.
+
+- A problem that the check returns refuses the save at `plugins.<name>.<path>`, with the plugin's sentence.
+- A check that fails, doesn't answer within 10 seconds, or returns something invalid refuses a save that adds or changes that plugin's entry, with the problem `plugin.settings_check_failed` at `plugins.<name>`, such as `The plugin sentry couldn't check these settings: it didn't answer within 10s`. A save that leaves the entry as it is isn't refused for that reason.
+- A save that removes the entry runs no check, so you can always remove a plugin's entry.
+
+At startup, a stored entry whose check returns a problem leaves the plugin stopped, with the problem in **Needs attention**, until its settings change.
+
+## Preflight
+
+A plugin can declare a preflight, which checks that it can reach its tool with its settings and secrets. usine runs it for at most 60 seconds before it starts the plugin, which includes each restart after a change of its settings or secrets.
+
+| Result | Effect |
+| --- | --- |
+| Passed | The plugin starts. |
+| Degraded | The plugin starts, and **Needs attention** shows an entry such as **Plugin echo: preflight found problems** with the findings. |
+| Failed, or no answer within 60 seconds | The plugin stays stopped, and **Needs attention** shows an entry such as **Plugin echo: preflight failed** with the findings. usine runs the preflight again after a delay that doubles from one second up to five minutes, and at once when the plugin's entry changes. |
+
+## Webhooks
+
+Each plugin that declares a webhook receives deliveries at `POST /webhooks/<plugin>`, such as `/webhooks/github` or `/webhooks/echo`. The route needs no operator token. usine verifies each delivery's signature over the raw request body with the secret that the plugin's entry maps under `secrets`, read for each delivery, and hands the delivery to the plugin within two seconds.
+
+| Status | Meaning |
+| --- | --- |
+| `204` | The plugin took the delivery. |
+| `400` | The body is over the plugin's size limit (at most 25 MiB), wasn't read within ten seconds, or isn't a delivery that the plugin accepts. |
+| `401` | The signature is missing or invalid. |
+| `404` | No loaded plugin has that name, the plugin declares no webhook, or the running plugin takes no deliveries, such as `github` outside `endpoint` mode. |
+| `503` | The entry maps no variable for the secret or the variable isn't set, the plugin isn't running, or it didn't take the delivery in time. |
+
+## Trust
+
+Plugin code runs in the usine server process, with the orchestrator's authority: it can read every environment variable, `.usine/github-app.json`, and `.usine/runtime.sqlite`, and reach any host. What a plugin declares, such as its secrets, egress hosts, and host services, is wiring and audit, not containment. usine bounds each call into a plugin with a time limit and turns its failures into needs, but it can't stop code that blocks the process or ends it. Install a plugin only when you trust its author as much as usine.

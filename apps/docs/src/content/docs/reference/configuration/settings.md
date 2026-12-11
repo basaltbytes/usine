@@ -1,9 +1,9 @@
 ---
 title: Settings
-description: Instance settings, supervisor configuration, web pages, GitHub identity, webhook hints, browser origins, trusted proxies, and tracing.
+description: Instance settings, supervisor configuration, web pages, GitHub identity, browser origins, trusted proxies, and tracing.
 ---
 
-Edit stored instance settings in **Instance > Settings** or with `usine config edit settings instance`. The settings document contains `version`, `settings`, `operator`, `github`, `webhooks`, `auth`, and `tracing`. Secrets come from `.env` and stay outside configuration revisions.
+Edit stored instance settings in **Instance > Settings** or with `usine config edit settings instance`. The settings document contains `version`, `settings`, `operator`, `github`, `auth`, and `tracing`. Secrets come from `.env` and stay outside configuration revisions. Plugin settings, such as the GitHub poll interval and webhook hints, are in each plugin's entry under `plugins`; see [Plugins](/reference/configuration/plugins/).
 
 ## Instance settings
 
@@ -11,7 +11,7 @@ Fields in this table belong to `settings`.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `poll_interval` | integer ≥ 1 | `60` | Seconds between GitHub poll cycle starts, and between the reads of CI for the pull requests that wait for it (subject to rate-limit backoff). |
+| `ci_poll_interval` | integer ≥ 1 | `60` | Seconds between the reads of CI for the pull requests that wait for it (subject to rate-limit backoff). The GitHub poll interval is [`plugins.github.poll_interval`](/reference/configuration/plugins/#github-plugin). |
 | `max_children` | integer ≥ 1 | `4` | Maximum child sessions one attempt can start over its lifetime. |
 | `max_attempt_minutes` | integer ≥ 1 | unlimited | Wall-clock limit per attempt in minutes (excluding operator holds and orchestrator downtime). |
 | `max_attempt_tokens` | integer ≥ 1 | unlimited | Token limit per attempt across all sessions. |
@@ -30,7 +30,7 @@ usine ignores obsolete `coordinator`, `parent_model`, and `parent_effort` keys i
 ```yaml
 version: 2
 settings:
-  poll_interval: 30
+  ci_poll_interval: 30
   max_children: 4
   max_attempt_minutes: 120
   max_attempt_tokens: 5000000
@@ -197,29 +197,15 @@ github:
   identity: personal
 ```
 
-With `identity: personal`, every worker must have `kind: local` and `webhooks.mode` must be `off`. Saving, importing, or starting a configuration that breaks either rule fails with one of these messages:
+With `identity: personal`, every worker must have `kind: local`. Saving, importing, or starting a configuration that breaks this rule fails with this message:
 
 - `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.`
+
+Webhook hints need a GitHub App, so with `identity: personal`, [`plugins.github.webhooks.mode`](/reference/configuration/plugins/#webhook-hints) must be `off`. The GitHub plugin's settings check refuses a save or an import that breaks this rule at `plugins.github.webhooks.mode`, whichever of the two settings the save changes:
+
 - `github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.`
 
 Before the runtime starts, setup saves this field when you choose **Use my GitHub login** or **Create a GitHub App**. A change to `github` applies at the next start, so the web UI rejects it while the runtime runs. Run `usine config edit settings instance`, then `usine restart`. See [Use your GitHub login](/guides/use-your-github-login/) for the token, sign-in, and what attempts can access.
-
-## Webhook hints
-
-Fields in this table belong to `webhooks`. Polling still detects every GitHub change; webhook hints reduce latency.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `mode` | `off`, `deliveries`, or `endpoint` | `off` | Source of GitHub webhook hints. |
-| `public_url` | URL | required for `endpoint` | Public HTTPS URL ending in `/webhooks/github` (only allowed in `endpoint` mode). |
-
-```yaml
-webhooks:
-  mode: endpoint
-  public_url: https://usine.example.com/webhooks/github
-```
-
-`deliveries` polls the GitHub App's delivery summaries roughly every ten seconds. `endpoint` receives signed webhook deliveries directly on the orchestrator (requires `USINE_GITHUB_WEBHOOK_SECRET` in `.env`, HTTPS exposure, and an active App webhook; **Instance > Settings** shows the active mode and last hint, warning in **Needs attention** after ten minutes without a verified delivery). Both modes need a GitHub App, so a [personal identity](#github-identity) requires `mode: off`.
 
 ## Browser origins
 

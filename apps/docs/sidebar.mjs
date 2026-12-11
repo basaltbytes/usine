@@ -17,6 +17,7 @@ export const guideGroups = [
       { slug: "guides/expose-an-instance" },
       { slug: "guides/open-the-web-ui" },
       { slug: "guides/upgrade-an-instance" },
+      { slug: "guides/install-a-plugin" },
       { slug: "guides/back-up-instance-state" },
       { slug: "guides/restore-instance-state" },
       { slug: "guides/move-an-instance" },

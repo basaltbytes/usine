@@ -258,7 +258,8 @@ See [`usine config`](/reference/configuration/config/) for `export`, `import`, `
 | `USINE_GITHUB_PRIVATE_KEY` | PEM string | App secrets file | GitHub App RSA private key (PEM). |
 | `USINE_GITHUB_CLIENT_ID` | string | App secrets file | GitHub App OAuth client ID. |
 | `USINE_GITHUB_CLIENT_SECRET` | secret string | App secrets file | GitHub App OAuth client secret. |
-| `USINE_GITHUB_WEBHOOK_SECRET` | secret string | App secrets file | Signature secret for GitHub webhook hints. |
+| `USINE_GITHUB_WEBHOOK_SECRET` | secret string | none | Conventional variable for the GitHub App's webhook secret. usine reads it when [`plugins.github.secrets.webhook_secret`](/reference/configuration/plugins/#github-plugin) names it. |
+| Plugin secret variables | secret strings | required when mapped | Variables that a plugin entry's `secrets` names. See [Plugins](/reference/configuration/plugins/). |
 | `USINE_GITHUB_TOKEN` | secret string | none | GitHub token of a [personal identity](/guides/use-your-github-login/); when unset, usine runs `gh auth token`. |
 | `CLAUDE_CONFIG_DIR` | path | `~/.claude` | Configuration and credential directory for local Claude Code sessions. |
 | `CODEX_HOME` | path | `~/.codex` | Configuration and credential directory for local Codex sessions. |

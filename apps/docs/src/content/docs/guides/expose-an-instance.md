@@ -41,7 +41,20 @@ Publish the loopback listener over HTTPS at a canonical instance URL.
 
    See [Trusted proxies](/reference/configuration/settings/#trusted-proxies).
 
-5. If you use webhook hints, expose `/webhooks/github` with signature headers and the raw request body unchanged, and configure the public URL and secret under [Webhook hints](/reference/configuration/settings/#webhook-hints). Each plugin that declares a webhook receives its deliveries at `/webhooks/<plugin name>` in the same way; `github` is the only bundled plugin that has one.
+5. If you use webhook hints, expose `/webhooks/github` with signature headers and the raw request body unchanged. In the `github` entry under `plugins`, set `webhooks.mode` to `endpoint` and `webhooks.public_url` to your public URL followed by `/webhooks/github`, and map `secrets.webhook_secret` to the variable that holds the App's webhook secret:
+
+   ```yaml
+   plugins:
+     github:
+       secrets: { webhook_secret: USINE_GITHUB_WEBHOOK_SECRET }
+       webhooks:
+         mode: endpoint
+         public_url: https://usine.example.com/webhooks/github
+   ```
+
+   Edit an existing entry with `usine config edit plugin github`, or add the entry with `usine config export` and `usine config import`. Set the variable in `.env` and restart. See [Webhook hints](/reference/configuration/plugins/#webhook-hints).
+
+   Each plugin that declares a webhook receives its deliveries at `/webhooks/<plugin name>` in the same way, verified with the secret that its entry maps; `github` is the only bundled plugin that has one. See [Webhooks](/reference/configuration/plugins/#webhooks).
 
 ## Check the result
 
