@@ -16,6 +16,7 @@ import { labelIdentifier } from "./entities.ts";
 import {
   ConfigurationChange,
   type ConfigurationEntity,
+  ConfigurationEntityId,
   ConfigurationEntityKey,
   type ConfigurationEntityKind,
 } from "./model.ts";
@@ -163,40 +164,136 @@ export const withoutRemovedKeys = (
 /**
  * Returns the upgrades for stored agent and settings values that still have the coordinator,
  * parent model, or parent effort keys of earlier versions, and for stored loops that still have
- * the empty `outcomeLabels` that earlier versions wrote.
+ * the empty `outcomeLabels` that earlier versions wrote. A stored `settings.poll_interval` and a
+ * top-level `webhooks` move to the `github` plugin's entry, with `settings.ci_poll_interval` set
+ * to the same interval and the webhook secret mapped to `USINE_GITHUB_WEBHOOK_SECRET` in
+ * `endpoint` mode.
  */
 export const removedKeyUpgrades = (
   entities: ReadonlyArray<ConfigurationEntity>,
-): ReadonlyArray<StoredUpgrade> =>
-  entities.flatMap((entity) =>
+): ReadonlyArray<StoredUpgrade> => {
+  const removed = entities.flatMap((entity) =>
     Option.match(removeKeys(entity.key.kind, entity.value), {
       onNone: () => [],
-      onSome: ({ value, removed }) => [
+      onSome: ({ value, removed: keys }) => [
         {
           change: ConfigurationChange.make({
             key: entity.key,
             before: Option.some(entity.value),
             after: Option.some(value),
           }),
-          removed,
+          removed: keys,
         },
       ],
     }),
   );
+  const settings = entities.find(({ key }) => key.kind === "settings");
+  if (settings === undefined) return removed;
+  const current = removed.find(({ change }) => change.key.kind === "settings");
+  const value = Option.getOrElse(
+    Option.flatMap(Option.fromUndefinedOr(current?.change.after), (after) => after),
+    () => settings.value,
+  );
+  const moved = movedGitHubSettings(value);
+  if (Option.isNone(moved)) return removed;
+  const github = ConfigurationEntityKey.make({
+    kind: "plugin",
+    identifier: ConfigurationEntityId.make("github"),
+  });
+  const stored = Option.fromUndefinedOr(entities.find(({ key }) => key.key === github.key));
+  const entry = {
+    ...Option.getOrElse(
+      Option.flatMap(stored, ({ value: entryValue }) => jsonObject(entryValue)),
+      (): Schema.JsonObject => ({}),
+    ),
+    ...moved.value.entry,
+  };
+  return [
+    ...removed.filter(({ change }) => change.key.kind !== "settings"),
+    {
+      change: ConfigurationChange.make({
+        key: settings.key,
+        before: Option.some(settings.value),
+        after: Option.some(moved.value.settings),
+      }),
+      removed: [...(current?.removed ?? []), ...moved.value.removed],
+    },
+    {
+      change: ConfigurationChange.make({
+        key: github,
+        before: Option.map(stored, ({ value: entryValue }) => entryValue),
+        after: Option.some(entry),
+      }),
+      removed: [],
+    },
+  ];
+};
+
+/** The stored keys that moved to the `github` plugin's entry. */
+const MOVED_KEYS = ["settings.poll_interval", "webhooks"] as const;
+
+/**
+ * Returns the settings value `value` without `settings.poll_interval` and the top-level
+ * `webhooks`, with `settings.ci_poll_interval`, and the fields of the `github` plugin's entry
+ * that they become; `None` when `value` has neither key.
+ */
+const movedGitHubSettings = (value: Schema.Json) =>
+  Option.flatMap(jsonObject(value), (fields) => {
+    const settings = Option.getOrElse(jsonObject(fields.settings), (): Schema.JsonObject => ({}));
+    const interval = Option.fromUndefinedOr(settings.poll_interval);
+    const webhooks = Option.flatMap(Option.fromUndefinedOr(fields.webhooks), jsonObject);
+    if (Option.isNone(interval) && !Object.hasOwn(fields, "webhooks")) return Option.none();
+    const { webhooks: _webhooks, ...rest } = fields;
+    const { poll_interval: _interval, ...otherSettings } = settings;
+    const endpoint = Option.exists(webhooks, ({ mode }) => mode === "endpoint");
+    return Option.some({
+      settings: {
+        ...rest,
+        settings: Option.match(interval, {
+          onNone: () => otherSettings,
+          onSome: (seconds) => ({ ...otherSettings, ci_poll_interval: seconds }),
+        }),
+      },
+      entry: {
+        ...Option.match(interval, {
+          onNone: () => ({}),
+          onSome: (seconds) => ({ poll_interval: seconds }),
+        }),
+        ...Option.match(webhooks, { onNone: () => ({}), onSome: (hooks) => ({ webhooks: hooks }) }),
+        ...(endpoint ? { secrets: { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" } } : {}),
+      } satisfies Schema.JsonObject,
+      removed: MOVED_KEYS.filter((key) =>
+        key === "webhooks" ? Option.isSome(webhooks) : Option.isSome(interval),
+      ),
+    });
+  });
 
 /** Returns the message of the revision that records `upgrades`. */
 export const upgradeMessage = (upgrades: ReadonlyArray<StoredUpgrade>): string => {
+  const removedKeys = new Set(upgrades.flatMap(({ removed }) => removed));
+  const movedKeys = new Set<string>(MOVED_KEYS);
   const removed = [
-    ...(upgrades.some(({ change }) => change.key.kind !== "loop")
+    ...(upgrades.some(
+      ({ change, removed: keys }) =>
+        change.key.kind !== "loop" && keys.some((key) => !movedKeys.has(key)),
+    )
       ? ["coordinator", "parent_model", "parent_effort"]
       : []),
     ...(upgrades.some(({ change }) => change.key.kind === "loop") ? ["empty outcome_labels"] : []),
   ];
+  const moved = MOVED_KEYS.filter((key) => removedKeys.has(key));
   const listed =
     removed.length <= 2
       ? removed.join(" and ")
       : `${removed.slice(0, -1).join(", ")}, and ${removed.at(-1)}`;
-  return `Removed ${listed}, which usine ignores`;
+  return [
+    ...(removed.length === 0 ? [] : [`Removed ${listed}, which usine ignores`]),
+    ...(moved.length === 0
+      ? []
+      : [
+          `Moved ${moved.join(" and ")} to the github plugin's entry, and copied the interval to settings.ci_poll_interval`,
+        ]),
+  ].join(". ");
 };
 
 /** The move of the instance labels of an earlier version into projects. */

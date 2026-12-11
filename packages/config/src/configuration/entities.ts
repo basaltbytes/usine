@@ -29,18 +29,21 @@ export const labelIdentifier = (project: ProjectId, name: GitHubLabelName): Conf
 /**
  * Encodes `instance` as configuration entities with defaults applied. Worker order preserves
  * scheduling preference; settings use the singleton identifier `instance`. A project's labels are
- * `label` entities named `project/label`, and its `project` entity has no `labels`.
+ * `label` entities named `project/label`, and its `project` entity has no `labels`. Each plugin's
+ * entry is a `plugin` entity named after the plugin, with its settings beside `package` and
+ * `secrets`.
  */
 export const configurationEntities = (
   instance: LoadedInstance,
 ): ReadonlyArray<ConfigurationEntity> => {
   // The value is already validated.
   // @effect-diagnostics-next-line schemaSync:off
-  const { workers, repos, projects, bindings, ...settings } = Schema.encodeSync(UsineConfig)(
-    instance.config,
-  );
+  const { workers, repos, projects, bindings, plugins, ...settings } = Schema.encodeSync(
+    UsineConfig,
+  )(instance.config);
   return [
     entity("settings", "instance", settings),
+    ...Object.entries(plugins ?? {}).map(([name, value]) => entity("plugin", name, value)),
     ...(bindings ?? []).map((value) => entity("binding", value.name, value)),
     ...(workers ?? []).map((value) => entity("worker", value.name, value)),
     ...repos.map(({ lanes, ...value }) =>

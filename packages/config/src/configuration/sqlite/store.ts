@@ -111,14 +111,23 @@ export const sqliteConfigurationLayer = Layer.effect(
       if (upgrades.length === 0 && instanceLabels.length === 0) return;
       const upgraded = new Map(upgrades.map(({ change }) => [change.key.key, change.after]));
       const retired = retiredLoops(entities, parser);
-      const withoutLabels = retired.kept
-        .filter(({ key, value }) => !isInstanceLabel(key, value))
-        .map((entity) =>
-          Option.match(upgraded.get(entity.key.key) ?? Option.none(), {
-            onNone: () => entity,
-            onSome: (value) => ConfigurationEntity.make({ key: entity.key, value }),
-          }),
-        );
+      // An upgrade can add an entity, such as the `github` plugin's entry.
+      const added = upgrades.flatMap(({ change }) =>
+        Option.isNone(change.before) && Option.isSome(change.after)
+          ? [ConfigurationEntity.make({ key: change.key, value: change.after.value })]
+          : [],
+      );
+      const withoutLabels = [
+        ...retired.kept
+          .filter(({ key, value }) => !isInstanceLabel(key, value))
+          .map((entity) =>
+            Option.match(upgraded.get(entity.key.key) ?? Option.none(), {
+              onNone: () => entity,
+              onSome: (value) => ConfigurationEntity.make({ key: entity.key, value }),
+            }),
+          ),
+        ...added,
+      ];
       // The labels of an earlier version belong to no project, so validation reads the
       // configuration without them, and then with their copies in the projects.
       const moved = yield* Effect.gen(function* () {
@@ -419,4 +428,31 @@ export const sqliteConfigurationLayer = Layer.effect(
       changes: (number) => watchRevisions(number, revisionsAfter),
     });
   }),
+);
+
+/**
+ * Reads the stored `plugin` entities without validating the configuration, for the plugin loader,
+ * which runs before the parser that validates it exists. Returns `None` while the store holds no
+ * revision, such as before the first import.
+ */
+export const storedPluginEntities = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables =
+    yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${revisionTable}`;
+  if (tables.length === 0) return Option.none<ReadonlyArray<ConfigurationEntity>>();
+  const revisions = yield* sql`SELECT number FROM ${sql(revisionTable)} LIMIT 1`;
+  if (revisions.length === 0) return Option.none<ReadonlyArray<ConfigurationEntity>>();
+  const rows =
+    yield* sql`SELECT value FROM ${sql(entityTable)} WHERE key LIKE 'plugin:%' ORDER BY position`;
+  const entities = yield* Effect.forEach(rows, (row) =>
+    Schema.decodeUnknownEffect(Row)(row).pipe(
+      Effect.flatMap(({ value }) => Schema.decodeEffect(EntityJson)(value)),
+    ),
+  );
+  return Option.some<ReadonlyArray<ConfigurationEntity>>(entities);
+}).pipe(
+  Effect.mapError((cause) =>
+    ConfigurationStoreError.make({ operation: "read stored plugin entries", cause }),
+  ),
+  Effect.withSpan("ConfigurationStore.storedPluginEntities"),
 );

@@ -1,5 +1,6 @@
 import { type Brand, Match, Option, Schema, SchemaIssue } from "effect";
 import { Source } from "./expression.ts";
+import { MessageCode } from "./message.ts";
 
 /** The configuration entity categories that can change in a revision. */
 export const ConfigurationEntityKind = Schema.Literals([
@@ -11,6 +12,7 @@ export const ConfigurationEntityKind = Schema.Literals([
   "loop",
   "agent",
   "binding",
+  "plugin",
 ]);
 export type ConfigurationEntityKind = typeof ConfigurationEntityKind.Type;
 
@@ -72,6 +74,13 @@ export const ConfigProblem = Schema.Struct({
   expression: Schema.optionalKey(Source),
   /** Zero-based offset in the expression. */
   position: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /**
+   * The catalog code of a problem that a plugin's settings check found, such as
+   * `github.webhooks_need_app`, or of one that the core raised about a check, when available.
+   */
+  code: Schema.optionalKey(MessageCode),
+  /** The data of `code`'s entry, from which `message` was built. */
+  data: Schema.optionalKey(Schema.JsonObject),
 });
 
 /**
