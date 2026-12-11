@@ -39,7 +39,7 @@ const recheck = OperationName.make("tool.recheck");
 const hang = OperationName.make("tool.hang");
 const refuse = OperationName.make("tool.refuse");
 const stray = OperationName.make("tool.stray");
-const coreRecheck = OperationName.make("usine.recheck_access");
+const coreRecheck = OperationName.make("usine.check_github_access");
 
 /** A catalog entry without data: an object without keys. */
 const NoData = Schema.Record(Schema.String, Schema.Never);
@@ -401,7 +401,7 @@ describe("PluginOperations", () => {
                 operation: recheck,
                 login: "octocat",
                 token: "laptop",
-                code: "plugin.operation_invalid_parameters",
+                code: "operation.parameters_invalid",
               },
             ],
             [
@@ -410,7 +410,7 @@ describe("PluginOperations", () => {
                 operation: recheck,
                 login: "octocat",
                 token: "laptop",
-                code: "plugin.operation_repository_unknown",
+                code: "operation.parameters_invalid",
               },
             ],
             [
@@ -419,7 +419,7 @@ describe("PluginOperations", () => {
                 operation: "tool.missing",
                 login: "octocat",
                 token: "laptop",
-                code: "plugin.operation_unknown",
+                code: "operation.unknown",
               },
             ],
             [
@@ -437,33 +437,96 @@ describe("PluginOperations", () => {
     ),
   );
 
-  it.effect("refuses parameters that don't decode and a repository that isn't registered", () =>
-    withTool((calls) =>
-      Effect.gen(function* () {
-        const operations = yield* PluginOperations;
-        const invalid = yield* Effect.flip(
-          operations.call(recheck, { scope: "org" }, Option.some(repository), caller),
-        );
-        const unregistered = yield* Effect.flip(
-          operations.call(recheck, { scope: "token" }, Option.none(), caller),
-        );
-        const unknown = yield* Effect.flip(
-          operations.call(OperationName.make("tool.missing"), {}, Option.none(), caller),
-        );
-        assert.deepStrictEqual(
-          [invalid, unregistered, unknown].map((error) =>
-            error._tag === "OperationCallRefused" ? error.code : error._tag,
-          ),
-          [
-            "plugin.operation_invalid_parameters",
-            "plugin.operation_repository_unknown",
-            "plugin.operation_unknown",
-          ],
-        );
-        const received = yield* Ref.get(calls);
-        assert.deepStrictEqual(received, []);
-      }),
-    ),
+  it.effect(
+    "refuses parameters that don't decode, a missing or unregistered repository, and an unknown name",
+    () =>
+      withTool((calls) =>
+        Effect.gen(function* () {
+          const operations = yield* PluginOperations;
+          const refusals = yield* Effect.forEach(
+            [
+              operations.call(recheck, { scope: "org" }, Option.some(repository), caller),
+              operations.call(recheck, { scope: "token" }, Option.none(), caller),
+              operations.call(recheck, { scope: "token" }, Option.some(otherRepository), caller),
+              operations.call(
+                recheck,
+                { scope: "token" },
+                Option.some(RepositoryName.make("acme/unknown")),
+                caller,
+              ),
+              operations.call(OperationName.make("tool.missing"), {}, Option.none(), caller),
+            ],
+            (effect) =>
+              Effect.flip(effect).pipe(
+                Effect.provideService(RequestPermissions, grants("operate")),
+              ),
+          );
+          const [undecoded, ...others] = refusals;
+          assert(undecoded?._tag === "OperationCallRefused");
+          assert.strictEqual(undecoded.code, "operation.parameters_invalid");
+          assert.match(undecoded.message, /^The parameters of tool\.recheck aren't valid: /u);
+          assert.deepStrictEqual(
+            others.map((error) =>
+              error._tag === "OperationCallRefused" ? [error.code, error.data] : error._tag,
+            ),
+            [
+              [
+                "operation.parameters_invalid",
+                {
+                  operation: recheck,
+                  issues: "it runs on a repository, and the call names none",
+                },
+              ],
+              // A registered repository of another project: the right check refuses it.
+              "AccessDenied",
+              [
+                "operation.parameters_invalid",
+                { operation: recheck, issues: "acme/unknown isn't a registered repository" },
+              ],
+              ["operation.unknown", { operation: "tool.missing" }],
+            ],
+          );
+          const received = yield* Ref.get(calls);
+          assert.deepStrictEqual(received, []);
+        }),
+      ),
+  );
+
+  it.effect(
+    "runs one call of an operation with the same parameters at a time, and refuses the other",
+    () =>
+      withTool((calls) =>
+        Effect.gen(function* () {
+          const first = yield* call(hang).pipe(Effect.forkChild);
+          yield* Ref.get(calls).pipe(
+            Effect.tap(() => Effect.yieldNow),
+            Effect.repeat({ until: (made) => made.length === 1 }),
+          );
+          const second = yield* Effect.flip(call(hang));
+          assert.strictEqual(codeOf(second), "operation.in_progress");
+          // Another repository is another call, which runs beside the first.
+          const beside = yield* call(hang, "operate", RepositoryName.make("ACME/demo")).pipe(
+            Effect.flip,
+            Effect.timeoutOption("10 millis"),
+            Effect.forkChild,
+          );
+          yield* TestClock.adjust("10 millis");
+          const besideCode = yield* Fiber.join(beside);
+          assert.deepStrictEqual(
+            Option.map(besideCode, codeOf),
+            Option.some("operation.in_progress"),
+            "the canonical name of the same repository is the same call",
+          );
+          assert.strictEqual((yield* Ref.get(calls)).length, 1);
+          yield* Fiber.interrupt(first);
+          const again = yield* call(hang).pipe(Effect.forkChild);
+          yield* Ref.get(calls).pipe(
+            Effect.tap(() => Effect.yieldNow),
+            Effect.repeat({ until: (made) => made.length === 2 }),
+          );
+          yield* Fiber.interrupt(again);
+        }),
+      ),
   );
 
   it.effect(
@@ -520,15 +583,14 @@ describe("PluginOperations", () => {
                 authorize: Option.none(),
                 run: () =>
                   Ref.update(ran, (count) => count + 1).pipe(
-                    Effect.as({ code: MessageCode.make("usine.access_rechecked"), data: {} }),
+                    Effect.as({
+                      code: MessageCode.make("operation.completed"),
+                      data: { operation: coreRecheck },
+                    }),
                   ),
               },
             ],
           ]),
-          [
-            entry(coreRecheck, "Check the GitHub access again", NoData),
-            entry("usine.access_rechecked", "usine checked the GitHub access again.", NoData),
-          ],
         );
         const listed = yield* operations.descriptors;
         assert.deepStrictEqual(
@@ -546,11 +608,11 @@ describe("PluginOperations", () => {
               PermissionGrant.make({ permission: "operate", scope: InstanceScope.make() }),
             ]),
           );
-        assert.strictEqual(answer.message, "usine checked the GitHub access again.");
+        assert.strictEqual(answer.message, "usine ran usine.check\\_github\\_access.");
         const count = yield* Ref.get(ran);
         assert.strictEqual(count, 1);
         const outside = yield* Effect.flip(
-          operations.register("usine", [descriptor(recheck)], new Map(), []),
+          operations.register("usine", [descriptor(recheck)], new Map()),
         );
         assert.match(outside.message, /doesn't start with usine\./u);
       }),
@@ -575,12 +637,14 @@ describe("PluginOperations", () => {
                 ),
                 run: () =>
                   Ref.update(ran, (count) => count + 1).pipe(
-                    Effect.as({ code: MessageCode.make("usine.retried"), data: {} }),
+                    Effect.as({
+                      code: MessageCode.make("operation.completed"),
+                      data: { operation: retry },
+                    }),
                   ),
               },
             ],
           ]),
-          [entry(retry, "Retry", NoData), entry("usine.retried", "usine retried.", NoData)],
         );
         const denied = yield* Effect.flip(
           operations.call(retry, { scope: "app" }, Option.none(), caller),

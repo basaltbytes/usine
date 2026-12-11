@@ -23,6 +23,11 @@ import {
   CycleBudgetResetRejected,
   FactoryConfigRefusal,
   GrantNotFound,
+  OperationInProgress,
+  OperationParametersInvalid,
+  OperationUnknown,
+  PluginNotRunning,
+  PluginOperationFailed,
   IdentityUnreadable,
   InstallationUnusable,
   ItemNotFound,
@@ -359,6 +364,26 @@ export const errorEntries = {
     "This operation is outside a project, so a standing grant can't cover it. Allow it once or deny it.",
   ),
   "conversation.grant_not_found": error(GrantNotFound, "Standing grant {grant} was not found."),
+  "operation.unknown": error(
+    OperationUnknown,
+    "Neither usine nor a loaded plugin declares the operation {operation}.",
+  ),
+  "operation.parameters_invalid": error(
+    OperationParametersInvalid,
+    "The parameters of {operation} aren't valid: {issues}",
+  ),
+  "operation.in_progress": error(
+    OperationInProgress,
+    "{operation} is already running with these parameters. Wait for its answer.",
+  ),
+  "plugin.not_running": error(
+    PluginNotRunning,
+    "The {plugin} plugin isn't running, so {operation} can't run. Try again once it runs.",
+  ),
+  "plugin.operation_failed": error(
+    PluginOperationFailed,
+    "The operation {operation} failed. usine shows the failure on its plugin.",
+  ),
   "auth.unknown_operations": error(
     UnknownOperations,
     "{count, plural, one {The operation {operations} doesn't exist.} other {These operations don't exist: {operations}.}}",

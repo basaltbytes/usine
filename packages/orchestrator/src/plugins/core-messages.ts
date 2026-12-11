@@ -29,13 +29,16 @@ export const operationFailed = catalog["plugin.operation_failed"];
 export const operationNotRunning = catalog["plugin.not_running"];
 
 /** An operation that no loaded plugin, and not the core, declares. */
-export const operationUnknown = catalog["plugin.operation_unknown"];
+export const operationUnknown = catalog["operation.unknown"];
 
-/** An operation called with parameters that its schema doesn't decode. */
-export const operationInvalidParameters = catalog["plugin.operation_invalid_parameters"];
+/**
+ * An operation called with parameters that its schema doesn't decode, or with a repository that
+ * its scope doesn't take or that isn't registered.
+ */
+export const operationParametersInvalid = catalog["operation.parameters_invalid"];
 
-/** A repository operation called without a registered repository. */
-export const operationRepositoryUnknown = catalog["plugin.operation_repository_unknown"];
+/** An operation called while a call with the same parameters and repository runs. */
+export const operationInProgress = catalog["operation.in_progress"];
 
 /** A plugin's settings check that has no result: it timed out, died, or answered out of its catalog. */
 export const settingsCheckFailed = catalog["plugin.settings_check_failed"];

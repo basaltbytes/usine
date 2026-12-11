@@ -35,6 +35,10 @@
       "types": "./dist/operator/operator.d.ts",
       "default": "./dist/operator/operator.js"
     },
+    "./operations": {
+      "types": "./dist/operations.d.ts",
+      "default": "./dist/operations.js"
+    },
     "./overview": {
       "types": "./dist/overview.d.ts",
       "default": "./dist/overview.js"

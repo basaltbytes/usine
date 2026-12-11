@@ -28,6 +28,7 @@ import {
 import { type AccessProblemCode, accessProblemData, accessProblemEntries } from "./access.ts";
 import { errorEntries } from "./errors.ts";
 import { type NeedCode, needData, needEntries } from "./needs.ts";
+import { type OperationMessageCode, operationData, operationEntries } from "./operations.ts";
 import { type ReasonCode, reasonData, reasonEntries } from "./reasons.ts";
 
 export {
@@ -37,14 +38,21 @@ export {
   accessProblemMessage,
 } from "./access.ts";
 export { type NeedCode, needData, RunFailureData } from "./needs.ts";
+export { type OperationMessageCode, operationData } from "./operations.ts";
 export { type ReasonCode, reasonData } from "./reasons.ts";
 
 /**
  * Every code that the core emits: the API errors, which include `access.denied` and the `merge.*`
  * refusals, the notices of the core's needs and of GitHub access problems, the failures that the
- * core reports about plugins, and the reasons of refused `can` entries.
+ * core reports about plugins, the reasons of refused `can` entries, and the outcome and the labels
+ * of the core's operations.
  */
-export type CoreMessageCode = ApiErrorCode | NeedCode | AccessProblemCode | ReasonCode;
+export type CoreMessageCode =
+  | ApiErrorCode
+  | NeedCode
+  | AccessProblemCode
+  | ReasonCode
+  | OperationMessageCode;
 
 /** The decoded data of the core's code `Code`. */
 export type CoreMessageData<Code extends CoreMessageCode> = Code extends ApiErrorCode
@@ -55,7 +63,9 @@ export type CoreMessageData<Code extends CoreMessageCode> = Code extends ApiErro
       ? (typeof accessProblemData)[Code]["Type"]
       : Code extends ReasonCode
         ? (typeof reasonData)[Code]["Type"]
-        : never;
+        : Code extends OperationMessageCode
+          ? (typeof operationData)[Code]["Type"]
+          : never;
 
 /** The entry of each core code, whose data is the code's. */
 export type CoreCatalog = {
@@ -71,6 +81,7 @@ export const catalog: CoreCatalog = {
   ...needEntries,
   ...accessProblemEntries,
   ...reasonEntries,
+  ...operationEntries,
 };
 
 /** The catalog's entries, as a list. */
@@ -123,6 +134,17 @@ export const coreMessage = <Code extends CoreMessageCode>(
     message: rendered.message,
   });
 };
+
+/**
+ * Returns the message of an API error value: its code, its encoded data, and the sentence that the
+ * code's catalog entry builds from it. A core operation answers its typed endpoint's error with it.
+ */
+export const apiErrorMessage = <Code extends ApiErrorCode>(error: {
+  readonly code: Code;
+  readonly data: ApiErrorData<Code>;
+}): Message =>
+  // SAFETY: the data of an API error's code is the data of its catalog entry.
+  coreMessage(error.code, error.data as CoreMessageData<Code>);
 
 /**
  * Returns the API error `type` with `data`, and the sentence that the catalog entry of its code

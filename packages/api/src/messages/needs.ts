@@ -191,17 +191,6 @@ export const needData = {
     ...PluginFailureData.fields,
     handler: Schema.String,
   }),
-  "plugin.operation_failed": Schema.Struct({ operation: Schema.String }),
-  "plugin.not_running": Schema.Struct({ operation: Schema.String, plugin: Schema.String }),
-  "plugin.operation_unknown": Schema.Struct({ operation: Schema.String }),
-  "plugin.operation_invalid_parameters": Schema.Struct({
-    operation: Schema.String,
-    reason: Schema.String,
-  }),
-  "plugin.operation_repository_unknown": Schema.Struct({
-    operation: Schema.String,
-    repository: Schema.String,
-  }),
   "plugin.settings_check_failed": Schema.Struct({
     plugin: Schema.String,
     reason: Schema.Literals(["timeout", "failed", "invalid"]),
@@ -334,28 +323,6 @@ export const needEntries: {
   "usine.plugin_handler_failed": {
     title: "Plugin {plugin}: {handler} failed",
     template: "The {handler} handler of the {plugin} plugin failed: {reason}.",
-  },
-  "plugin.operation_failed": {
-    title: "Operation {operation} failed",
-    template: "The operation {operation} failed. usine shows the failure on its plugin.",
-  },
-  "plugin.not_running": {
-    title: "Plugin {plugin} isn't running",
-    template:
-      "The {plugin} plugin isn't running, so {operation} can't run. Try again once it runs.",
-  },
-  "plugin.operation_unknown": {
-    title: "Unknown operation {operation}",
-    template: "No loaded plugin declares the operation {operation}.",
-  },
-  "plugin.operation_invalid_parameters": {
-    title: "Invalid parameters for {operation}",
-    template: "The parameters of {operation} aren't valid: {reason}",
-  },
-  "plugin.operation_repository_unknown": {
-    title: "Unknown repository for {operation}",
-    template:
-      "The operation {operation} runs on a registered repository, and {repository} isn't one.",
   },
   "plugin.settings_check_failed": {
     title: "Plugin {plugin}: settings not checked",

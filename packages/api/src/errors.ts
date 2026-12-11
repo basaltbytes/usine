@@ -10,6 +10,7 @@ import {
 } from "@usine/core/configuration";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { LoopName, OutcomeName } from "@usine/core/loop";
+import { MessageCode } from "@usine/core/message";
 import {
   AttemptRunning,
   HeadMoved,
@@ -17,11 +18,12 @@ import {
   PullRequestNotOpen,
   ReleasePullRequest,
 } from "@usine/core/merge";
+import { OperationName } from "@usine/core/plugin";
 import { BlobSha, CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { ExecutorOperation, WorkerCapability, WorkerName } from "@usine/core/worker";
-import { type Cause, Predicate, Schema } from "effect";
+import { type Brand, type Cause, Predicate, Schema } from "effect";
 import { RestartBlock } from "./configuration/instance.ts";
 
 /** The wire fields of an API error whose code is `Code` and whose data has `Fields`. */
@@ -651,6 +653,73 @@ export class GrantNotFound extends ApiError<GrantNotFound>()("conversation.grant
   grant: Schema.String,
 }) {}
 
+// operation: the route that calls a declared operation of a plugin or of the core.
+
+/** No loaded plugin declares the operation, and the core doesn't either. */
+export class OperationUnknown extends ApiError<OperationUnknown>()("operation.unknown", 404, {
+  operation: OperationName,
+}) {}
+
+/**
+ * The parameters don't decode with the operation's schema, or the repository is missing for an
+ * operation whose scope is a repository, given for another operation, or not registered.
+ */
+export class OperationParametersInvalid extends ApiError<OperationParametersInvalid>()(
+  "operation.parameters_invalid",
+  400,
+  {
+    operation: OperationName,
+    /** What the decoder or the repository check refused. */
+    issues: Schema.String,
+  },
+) {}
+
+/** A call of the operation with the same parameters and repository is still running. */
+export class OperationInProgress extends ApiError<OperationInProgress>()(
+  "operation.in_progress",
+  409,
+  { operation: OperationName },
+) {}
+
+/**
+ * The operation refused the call: a plugin's refusal, or the error that the typed endpoint of a
+ * core operation answers, such as `run.operation_rejected`. Unlike the other API errors, its code,
+ * data, and sentence are the operation's own, so its code is any code of the core's catalog or of
+ * the plugin's.
+ */
+export class OperationRefused extends Schema.Error<
+  OperationRefused,
+  Brand.Brand<"@usine/api/errors/OperationRefused">
+>("OperationRefused")(
+  {
+    code: MessageCode,
+    data: Schema.JsonObject,
+    message: Schema.String.annotate({
+      description:
+        "The sentence, as Markdown, that the catalog entry of `code` builds from `data`.",
+    }),
+  },
+  { httpApiStatus: 409, title: "OperationRefused" },
+) {}
+
+// plugin
+
+/** The layer of the plugin that declares the operation isn't running. */
+export class PluginNotRunning extends ApiError<PluginNotRunning>()("plugin.not_running", 503, {
+  operation: OperationName,
+  plugin: Schema.String,
+}) {}
+
+/**
+ * The operation's handler timed out, failed with anything but a refusal, died, or answered a code
+ * outside its catalog. usine reports the failure on its plugin.
+ */
+export class PluginOperationFailed extends ApiError<PluginOperationFailed>()(
+  "plugin.operation_failed",
+  502,
+  { operation: OperationName },
+) {}
+
 // auth: sign-in, sessions, tokens, and members.
 
 /** Operation IDs of a token's ceiling that the published API doesn't have, comma-separated. */
@@ -985,6 +1054,16 @@ export const authErrors = [
   NoPersonalIdentity,
 ] as const;
 
+/** The errors that the operations route answers beside the shared ones. */
+export const operationErrors = [
+  OperationUnknown,
+  OperationParametersInvalid,
+  OperationInProgress,
+  OperationRefused,
+  PluginNotRunning,
+  PluginOperationFailed,
+] as const;
+
 /** The errors of setup. */
 export const setupErrors = [
   SetupUnavailable,
@@ -1022,7 +1101,10 @@ export const sharedErrors = [
   CrossSiteRequest,
 ] as const;
 
-/** Every API error class. Each code has an entry in the core's catalog. */
+/**
+ * Every API error class whose code is its own, which is every class but `OperationRefused`. Each
+ * code has an entry in the core's catalog.
+ */
 export const apiErrors = [
   ...sharedErrors,
   Unavailable,
@@ -1081,6 +1163,11 @@ export const apiErrors = [
   RequestAnswered,
   NotGrantable,
   GrantNotFound,
+  OperationUnknown,
+  OperationParametersInvalid,
+  OperationInProgress,
+  PluginNotRunning,
+  PluginOperationFailed,
   ...authErrors,
   ...setupErrors,
   ...providerErrors,
