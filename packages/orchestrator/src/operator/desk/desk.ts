@@ -41,6 +41,8 @@ import { WorkerSlotsView } from "@usine/api/configuration";
 import { checkView } from "../configuration/projection.ts";
 import { declaredWorkers, readEngineWaits, runSummaryView } from "../projection.ts";
 import { RunSummaryView, UnconfirmedStopView } from "@usine/api/run";
+import { allowed } from "@usine/core/can";
+import { stallAction } from "../core-operations/actions.ts";
 
 import {
   AwaitingApprovalView,
@@ -539,6 +541,8 @@ const makeDesk = Effect.gen(function* () {
           loop: loop.name,
           item: link,
           reason: reason.value,
+          // The reader's permission comes in when the desk is personalized.
+          action: stallAction(loop.name, reason.value, allowed),
         }),
       );
     }

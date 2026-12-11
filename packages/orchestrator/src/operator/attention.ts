@@ -33,6 +33,8 @@ import {
   RunFailureFact,
 } from "./needs/fact.ts";
 import { needNotice } from "./needs/notice.ts";
+import { withNeedActions } from "./core-operations/actions.ts";
+import { allowed } from "@usine/core/can";
 
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off
@@ -199,12 +201,17 @@ export const partitionNeeds = (
   for (const fact of needs) {
     const attention = attentionKey(fact);
     const isDismissed = dismissed.has(jsonKey([attention.id, attention.revision]));
-    const need = completeNeed(fact, {
-      attention,
-      projects: needProjects(fact, projects),
-      notice: needNotice(fact),
-      can: dismissalCan(isDismissed),
-    });
+    // The reader's permission comes in when the overview is personalized.
+    const need = withNeedActions(
+      completeNeed(fact, {
+        attention,
+        projects: needProjects(fact, projects),
+        notice: needNotice(fact),
+        can: dismissalCan(isDismissed),
+      }),
+      allowed,
+      allowed,
+    );
     (isDismissed ? dismissedNeeds : needsYou).push(need);
   }
   return { needsYou, dismissedNeeds };

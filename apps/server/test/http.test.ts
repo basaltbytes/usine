@@ -26,13 +26,14 @@ import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
 import { operationPermission, operatorOpenApi, STALE_ON_EXTENSION } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
-import { Notice } from "@usine/core/display";
+import { OperationName } from "@usine/core/plugin";
+import { type Action, Notice, OperationAction } from "@usine/core/display";
 import { coreMessage } from "@usine/api/messages";
 import { MessageCode } from "@usine/core/message";
 import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";
-import { RequestCredentialKind, RequestOperations } from "../src/auth/request.ts";
-import { authFixture, localSecret } from "./auth/fixture.ts";
+import { RequestCredentialKind, RequestMember, RequestOperations } from "../src/auth/request.ts";
+import { alice, authFixture, localSecret } from "./auth/fixture.ts";
 import { UpgradeView } from "@usine/api/upgrade";
 import { ServerUpgrades } from "../src/upgrade/control.ts";
 import {
@@ -367,7 +368,25 @@ const overview = ReadyOverview.make({
         severity: "information",
         title: `${loopName}: approval needed`,
         message: "Open the run for the task text",
-        actions: [],
+        // The button that the server draws for a caller without a member.
+        actions: [
+          OperationAction.make({
+            label: "Approve",
+            operation: OperationName.make("usine.approve"),
+            parameters: { runId },
+            repository: Option.none(),
+            confirm: false,
+            can: refused(
+              coreMessage("access.denied", {
+                reason: "member_required",
+                permission: "read",
+                operation: "operations.callOperation",
+                scope: "any",
+                project: "",
+              }),
+            ),
+          }),
+        ],
       }),
     }),
   ],
@@ -2582,12 +2601,13 @@ describe("what the operator HTTP API answers for the caller", () => {
    * Serves the operator routes for a caller with `grants` and the operation ceiling `ceiling`,
    * over a backend whose repository is in the `workspace` project, whose board holds a
    * pull-request card, and whose merge refuses a moved head. Each merge check that the backend
-   * answers is recorded in `mergeChecks`.
+   * answers is recorded in `mergeChecks`. The caller is a member when `member` is set.
    */
   const callerApp = (
     grants: ReadonlyArray<PermissionGrant>,
     ceiling: Option.Option<ReadonlyArray<OperationId>>,
     mergeChecks: Array<ItemNumber> = [],
+    member = false,
   ) =>
     HttpRouter.toWebHandler(
       operatorRoutes.pipe(
@@ -2624,11 +2644,21 @@ describe("what the operator HTTP API answers for the caller", () => {
             editor,
             Layer.succeed(RequestPermissions, grants),
             Layer.succeed(RequestOperations, ceiling),
+            Layer.succeed(RequestMember, member ? Option.some(alice) : Option.none()),
           ),
         ),
       ),
       { disableLogger: true },
     );
+
+  /** Returns the entry of the button of the core's operation `operation` among `actions`. */
+  const buttonCan = (actions: ReadonlyArray<Action> | undefined, operation: string) => {
+    const found = actions?.find(
+      (action): action is OperationAction =>
+        action._tag === "Operation" && action.operation === operation,
+    );
+    return found?.can;
+  };
 
   const read = <A>(
     handler: (request: Request) => Promise<Response>,
@@ -2684,6 +2714,15 @@ describe("what the operator HTTP API answers for the caller", () => {
         "the unconfigured worker's discardLeftovers",
       );
       deniedAccess(needOf("WorkerPausedNeed").can.dismissNeed, "the paused worker's dismissNeed");
+      deniedAccess(buttonCan(need.notice.actions, "usine.approve"), "the need's Approve button");
+      deniedAccess(
+        buttonCan(needOf("CycleBudgetNeed").notice.actions, "usine.reset_cycle_budget"),
+        "the cycle budget's Reset button",
+      );
+      deniedAccess(
+        buttonCan(needOf("UnconfiguredWorkerNeed").notice.actions, "usine.discard_leftovers"),
+        "the unconfigured worker's Discard button",
+      );
       deniedAccess(
         full.dismissedNeeds[0]?.can.undoDismissNeed,
         "the dismissed need's undoDismissNeed",
@@ -2730,6 +2769,9 @@ describe("what the operator HTTP API answers for the caller", () => {
       const stall = deskRead.notMoving[0]?.reason;
       assert(stall?._tag === "LoopPaused");
       deniedAccess(stall.can.unpause, "the stalled item's unpause");
+      const stallButton = deskRead.notMoving[0]?.action;
+      assert(stallButton?._tag === "Operation" && stallButton.operation === "usine.unpause");
+      deniedAccess(stallButton.can, "the stalled item's Resume button");
       const budget = deskRead.notMoving[1]?.reason;
       assert(budget?._tag === "CycleBudgetUsedUp");
       deniedAccess(budget.can.resetCycleBudget, "the used-up budget's reset");
@@ -2795,6 +2837,13 @@ describe("what the operator HTTP API answers for the caller", () => {
         notGranted("moveProjectItem"),
       );
       assert.deepStrictEqual(full.loops[0]?.can.unpause, notGranted("unpause"));
+      // A button calls the operations route, which a credential without a member can't call.
+      const approveButton = buttonCan(full.needsYou[0]?.notice.actions, "usine.approve");
+      assert.strictEqual(approveButton?.allowed, false);
+      assert.strictEqual(
+        approveButton?.allowed === false ? approveButton.reason.data.reason : undefined,
+        "member_required",
+      );
 
       const check = yield* read(
         token.handler,
@@ -2823,6 +2872,42 @@ describe("what the operator HTTP API answers for the caller", () => {
         notGranted("runWorkerPreflight"),
       );
     }),
+  );
+
+  it.live(
+    "allows a button only to a member whose token may call the operations route and the endpoint",
+    () =>
+      Effect.gen(function* () {
+        const reads = [
+          ...Object.entries(operatorPermissions).flatMap(([operation, permission]) =>
+            permission === "read" ? [OperationId.make(`operator.${operation}`)] : [],
+          ),
+          ...Object.keys(viewsPermissions).map((view) => OperationId.make(`views.${view}`)),
+        ];
+        const approve = OperationId.make("operator.approve");
+        const route = OperationId.make("operations.callOperation");
+        const approveButton = (ceiling: Option.Option<ReadonlyArray<OperationId>>) =>
+          Effect.gen(function* () {
+            const app = callerApp(administratorPermissions, ceiling, [], true);
+            yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
+            const full = yield* read(app.handler, "/api/views/overview", ReadyOverview);
+            return buttonCan(full.needsYou[0]?.notice.actions, "usine.approve");
+          });
+        const session = yield* approveButton(Option.none());
+        assert.deepStrictEqual(session, allowed);
+        const both = yield* approveButton(Option.some([...reads, approve, route]));
+        assert.deepStrictEqual(both, allowed);
+        const withoutRoute = yield* approveButton(Option.some([...reads, approve]));
+        assert.deepStrictEqual(
+          withoutRoute,
+          refused(operationNotGranted("operations.callOperation", "read")),
+        );
+        const withoutEndpoint = yield* approveButton(Option.some([...reads, route]));
+        assert.deepStrictEqual(
+          withoutEndpoint,
+          refused(operationNotGranted("operator.approve", "operate")),
+        );
+      }),
   );
 
   it.live("answers each entry on the scope of its object", () =>

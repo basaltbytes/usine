@@ -20,6 +20,7 @@ import {
   PluginOperations,
 } from "../../plugins/operations/operations.ts";
 import { toApiError } from "../api-errors.ts";
+import { type CoreOperationName, confirms } from "./actions.ts";
 import {
   writeDeclarations,
   type WriteOperation,
@@ -55,10 +56,9 @@ const completed = (operation: OperationName) => ({
  * answers, with its code and data.
  */
 const coreOperation = <Parameters>(spec: {
-  readonly name: string;
+  readonly name: CoreOperationName;
   readonly endpoint: WriteOperation;
   readonly parameters: Schema.Codec<Parameters, Schema.JsonObject>;
-  readonly confirm?: boolean;
   readonly request: (parameters: Parameters) => WriteRequest;
   readonly run: (
     operator: Operator["Service"],
@@ -86,7 +86,7 @@ const coreOperation = <Parameters>(spec: {
       parameters: spec.parameters,
       permission: writeDeclarations[spec.endpoint].permission,
       scope: "target",
-      confirm: spec.confirm ?? false,
+      confirm: confirms(spec.name),
     },
     handler: (operator) => ({
       authorize: Option.some((call) =>
@@ -205,8 +205,6 @@ export const coreOperations: ReadonlyArray<CoreOperation> = [
     name: "usine.discard_leftovers",
     endpoint: "discardLeftovers",
     parameters: Schema.Struct({ worker: WorkerName }),
-    // The web asked twice before it discarded a Worker's leftovers; a client confirms first.
-    confirm: true,
     request: ({ worker }) => ({ operation: "discardLeftovers", input: worker }),
     run: (operator, { worker }) => operator.discardLeftovers(worker),
   }),

@@ -24,7 +24,7 @@ import {
 import type { NoticeSeverity } from "@usine/core/display";
 import { ItemKey } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { type MessageEntry, MessageCode, renderMessageResult } from "@usine/core/message";
 import { catalog } from "@usine/api/messages";
 import { assertCatalogReason } from "../support/can.ts";
@@ -41,7 +41,7 @@ import type { NeedView } from "@usine/api/needs";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { AgentFailureView, ConfigurationFailureView, QuestionFailureView } from "@usine/api/run";
 import { CiFixRun } from "@usine/core/run";
-import { LabelChangeFailureView } from "@usine/api/needs";
+import { LabelChangeFailureView, OutcomePickView } from "@usine/api/needs";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { AppId } from "@usine/github/github-app";
 import { AppCredentialsRejected, AppRepositoryNotSelected } from "@usine/github/diagnosis";
@@ -453,7 +453,7 @@ describe("needNotice", () => {
     );
   });
 
-  it("opens the fix of an access problem and the repairs of a source failure that open an address", () => {
+  it("opens the fix of an access problem and the repairs of a source failure that open an address, after the buttons of the core's operations", () => {
     const needs = complete(everyKind());
     const actions = (tag: NeedView["_tag"]) =>
       needs
@@ -468,15 +468,109 @@ describe("needNotice", () => {
       ["Open github.com", "https://github.com/orgs/acme/sso"],
     ]);
     assert.deepStrictEqual(actions("CycleBudgetNeed"), [
+      ["Reset cycle budget", "usine.reset_cycle_budget"],
       ["Open item", "https://github.com/acme/alpha/issues/7"],
     ]);
     assert.deepStrictEqual(actions("GitHubAccessNeed"), [
+      ["Check GitHub access again", "usine.check_github_access"],
       ["Open guide", "https://docs.usine.dev/guides/fix-github-access/#rejected-app-credentials"],
     ]);
     assert.strictEqual(
       needs.find(({ _tag }) => _tag === "GitHubAccessNeed")?.notice.code,
       "code_host.app_credentials_rejected",
     );
+  });
+});
+
+describe("the buttons of the core's operations", () => {
+  it("gives each need kind of the table its operations, with identifiers as parameters", () => {
+    const attemptId = AttemptId.make("attempt-2");
+    const needs = complete([
+      ...everyKind(),
+      RunFailureFact.make({
+        id: "outcome-pick",
+        repository: alphaRepository,
+        runId,
+        loop,
+        failure: AgentFailureView.make({ message: "The report named no outcome." }),
+        unfinishedCiAttemptId: attemptId,
+        outcomePick: OutcomePickView.make({
+          attemptId,
+          outcomes: [OutcomeName.make("merged"), OutcomeName.make("closed")],
+        }),
+      }),
+    ]);
+    const buttons = needs.flatMap((need) =>
+      need.notice.actions.flatMap((action) =>
+        action._tag === "Operation"
+          ? [
+              {
+                need: need._tag,
+                label: action.label,
+                operation: action.operation,
+                parameters: action.parameters,
+                repository: Option.getOrNull(action.repository),
+                confirm: action.confirm,
+                can: action.can,
+              },
+            ]
+          : [],
+      ),
+    );
+    const button = (
+      need: NeedView["_tag"],
+      label: string,
+      operation: string,
+      parameters: Schema.JsonObject,
+      confirm = false,
+    ) => ({
+      need,
+      label,
+      operation,
+      parameters,
+      repository: null,
+      confirm,
+      can: { allowed: true },
+    });
+    const check = "Check GitHub access again";
+    assert.deepStrictEqual(buttons, [
+      button("GitHubAccessNeed", check, "usine.check_github_access", {}),
+      button("GitHubAccessCheckFailedNeed", check, "usine.check_github_access", {}),
+      button("GitHubTokenNeed", check, "usine.check_github_access", {}),
+      button("CycleBudgetNeed", "Reset cycle budget", "usine.reset_cycle_budget", {
+        askId: "ask",
+      }),
+      button("ApprovalNeed", "Approve", "usine.approve", { runId }),
+      button(
+        "UnconfiguredWorkerNeed",
+        "Discard leftovers",
+        "usine.discard_leftovers",
+        { worker },
+        true,
+      ),
+      button("RunFailureNeed", "Apply CI labels", "usine.apply_ci_labels", { runId, attemptId }),
+      button("RunFailureNeed", "Pick merged", "usine.pick_outcome", {
+        runId,
+        attemptId,
+        outcome: "merged",
+      }),
+      button("RunFailureNeed", "Pick closed", "usine.pick_outcome", {
+        runId,
+        attemptId,
+        outcome: "closed",
+      }),
+    ]);
+  });
+
+  it("refuses the button that the need's state refuses, with the same reason", () => {
+    const [need] = complete([
+      UnconfiguredWorkerFact.make({ id: "busy", worker, attempts: 2, running: 1 }),
+    ]);
+    assert(need?._tag === "UnconfiguredWorkerNeed");
+    const [discard] = need.notice.actions;
+    assert(discard?._tag === "Operation");
+    assert.deepStrictEqual(discard.can, need.can.discardLeftovers);
+    assert.isFalse(discard.can.allowed);
   });
 });
 

@@ -78,7 +78,8 @@ import {
 } from "@usine/api/configuration";
 import type { WorkerName } from "@usine/core/worker";
 import type { ProjectId } from "@usine/core/project";
-import { conversationPermissions } from "./http.ts";
+import { conversationPermissions, operationsPermissions } from "./http.ts";
+import { stallAction, withNeedActions } from "./core-operations/actions.ts";
 import type { LoadedInstance } from "@usine/config/instance";
 import { Match, Option, Record } from "effect";
 import {
@@ -172,6 +173,28 @@ export const instanceEntry = (
     InstanceScope.make(),
     allowed,
   );
+
+const callOperation = "operations.callOperation";
+
+/**
+ * Returns whether `viewer` may call the operations route, through which the button of a core's
+ * operation calls it: refused for a credential without a member, and for a token whose operation
+ * ceiling leaves the route out.
+ */
+export const operationsRouteEntry = (viewer: Pick<Viewer, "admits" | "member">): Can =>
+  !viewer.member
+    ? refused(
+        coreMessage("access.denied", {
+          reason: "member_required",
+          permission: operationsPermissions.callOperation,
+          operation: callOperation,
+          scope: "any",
+          project: "",
+        }),
+      )
+    : viewer.admits(callOperation)
+      ? allowed
+      : refused(operationNotGranted(callOperation, operationsPermissions.callOperation));
 
 /**
  * Returns whether `who` may create a configuration entity of `kind` now: a loop or a label needs
@@ -353,7 +376,11 @@ const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView 
       QueuedForWorkerView.make({ ...reason, run: personalRun(viewer, reason.run) }),
     AwaitingPoll: (reason) => reason,
   });
-  return StalledItemView.make({ ...stall, reason: next });
+  return StalledItemView.make({
+    ...stall,
+    reason: next,
+    action: stallAction(stall.loop, next, operationsRouteEntry(viewer)),
+  });
 };
 
 /**
@@ -388,9 +415,18 @@ const loopCan = (viewer: Viewer, loop: Pick<LoopView, "name" | "paused">) =>
 
 /**
  * Returns a need with its `can` for `viewer`: its dismissal on the instance, and the operations on
- * its run or cycle-budget ask on the scope of their repository.
+ * its run or cycle-budget ask on the scope of their repository; and with the buttons of the core's
+ * operations in its notice, each with its entry for `viewer`.
  */
-const personalNeed = (viewer: Viewer, need: NeedView): NeedView => {
+const personalNeed = (viewer: Viewer, need: NeedView): NeedView =>
+  withNeedActions(
+    needCan(viewer, need),
+    instanceEntry(viewer, "checkGitHubAccess"),
+    operationsRouteEntry(viewer),
+  );
+
+/** Returns a need with its `can` for `viewer`. */
+const needCan = (viewer: Viewer, need: NeedView): NeedView => {
   const onSubject =
     (subject: AccessScope) =>
     (operation: WriteOperation): AccessScope =>

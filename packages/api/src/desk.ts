@@ -7,6 +7,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Schema } from "effect";
 import { allowed, Can } from "@usine/core/can";
+import { Action } from "@usine/core/display";
 import { MachineView, ProvisioningPauseView } from "./workers.ts";
 import { AttemptSummaryView } from "./run/attempt.ts";
 import { BoardItemLink } from "./board.ts";
@@ -240,6 +241,11 @@ export class StalledItemView extends Schema.Class<
   item: BoardItemLink,
   /** The lifecycle, approval, capacity, or configuration condition preventing progress. */
   reason: StallReasonView,
+  /**
+   * The action that unblocks the item, such as the retry of its failed run, with whether the
+   * member who read it may take it now; null when the item waits on the factory, not on a person.
+   */
+  action: Schema.NullOr(Action).pipe(Schema.withConstructorDefault(Effect.succeed(null))),
 }) {}
 
 /** A closed Run with its Item and close time. */
