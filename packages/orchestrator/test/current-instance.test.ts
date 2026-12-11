@@ -6,6 +6,7 @@ import { AgentName } from "@usine/core/agent";
 import { InstanceDirectory } from "@usine/core/instance";
 import { WorkerName } from "@usine/core/worker";
 import { LoopName } from "@usine/core/loop";
+import { SecretId } from "@usine/plugin/host";
 import { Executor, WorkerCapabilityError, fullPreflight } from "@usine/executor";
 import {
   ConfigurationChange,
@@ -19,6 +20,7 @@ import {
 } from "@usine/config/configuration";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { LoadedInstance } from "@usine/config/instance";
+import { SecretVariable } from "@usine/config/plugin";
 import { InstanceFolder } from "@usine/config/instance-folder";
 import { QuarantinedStoredLoop } from "@usine/config/loop";
 import { ConfigParser, RETIRED_OUTCOME_LABELS_MESSAGE } from "@usine/config/parser";
@@ -277,6 +279,78 @@ describe("CurrentInstance", () => {
         assert.strictEqual((yield* instances.get).config.github.identity, "personal");
       }),
     ),
+  );
+
+  it.live(
+    "requires a restart to add, remove, or repackage a plugin, but not to change its entry",
+    () => {
+      const entry = (name: string, pkg: string, project: string, variable: string) =>
+        `  ${name}:\n    package: ${pkg}\n    secrets:\n      token: ${variable}\n    project: ${project}\n`;
+      const tickets = entry("tickets", "usine-plugin-tickets", "api", "TICKETS_TOKEN");
+      const withPlugins = (...entries: ReadonlyArray<string>) =>
+        `${usineYaml()}plugins:\n${entries.join("")}`;
+      return withFolder(
+        (root) =>
+          Effect.gen(function* () {
+            const instances = yield* CurrentInstance;
+            const running = yield* instances.get;
+            /** Reloads `yaml` and returns the refusal's blocks, fields, and message. */
+            const refusal = (yaml: string) =>
+              Effect.gen(function* () {
+                yield* writeInstanceFiles(root, [["usine.yaml", yaml]]);
+                const failure = yield* Effect.flip(instances.reload);
+                assert(failure._tag === "RestartRequiredError", failure._tag);
+                const current = yield* instances.get;
+                assert.strictEqual(current, running);
+                return { blocks: failure.blocks, fields: failure.fields, message: failure.message };
+              });
+
+            const added = yield* refusal(
+              withPlugins(tickets, entry("alerts", "usine-plugin-alerts", "ops", "ALERTS_TOKEN")),
+            );
+            assert.deepStrictEqual(added.blocks, ["plugins"]);
+            assert.deepStrictEqual(added.fields, ["plugins.alerts.package"]);
+            assert.include(added.message, "the plugin alerts was added");
+
+            const removed = yield* refusal(`${usineYaml()}plugins: {}\n`);
+            assert.deepStrictEqual(removed.blocks, ["plugins"]);
+            assert.deepStrictEqual(removed.fields, ["plugins.tickets.package"]);
+            assert.include(removed.message, "the plugin tickets was removed");
+
+            const repackaged = yield* refusal(
+              withPlugins(entry("tickets", "usine-plugin-tickets-next", "api", "TICKETS_TOKEN")),
+            );
+            assert.deepStrictEqual(repackaged.blocks, ["plugins"]);
+            assert.deepStrictEqual(repackaged.fields, ["plugins.tickets.package"]);
+            assert.include(repackaged.message, "the package of the plugin tickets changed");
+
+            // A change of the entry's settings and secrets applies on reload.
+            yield* writeInstanceFiles(root, [
+              [
+                "usine.yaml",
+                withPlugins(entry("tickets", "usine-plugin-tickets", "web", "TICKETS_TOKEN_NEXT")),
+              ],
+            ]);
+            yield* instances.reload;
+            const { plugins } = (yield* instances.get).config;
+            assert.deepStrictEqual(
+              Object.entries(plugins).map(([name, { settings, secrets }]) => ({
+                name,
+                settings,
+                secrets,
+              })),
+              [
+                {
+                  name: "tickets",
+                  settings: { project: "web" },
+                  secrets: { [SecretId.make("token")]: SecretVariable.make("TICKETS_TOKEN_NEXT") },
+                },
+              ],
+            );
+          }),
+        [["usine.yaml", withPlugins(tickets)], ...initialFiles.slice(1)],
+      );
+    },
   );
 
   it.live("preflights on every Worker only the brains a reload adds", () =>
