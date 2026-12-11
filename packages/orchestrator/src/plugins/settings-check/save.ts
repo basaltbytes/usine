@@ -11,17 +11,10 @@ import { ConfigFileError, InstancePath } from "@usine/core/configuration";
 import { jsonKey } from "@usine/core/json-key";
 import { settingsCheckFailed } from "../core-messages.ts";
 import { Array as Arr, Context, DateTime, Effect, Layer, Option } from "effect";
-import { secretValues } from "../host/host.ts";
+import { pluginEntry, secretValues, unconfigured } from "../host/host.ts";
 import { HostServices } from "../host/services.ts";
 import { type AnyPlugin, PluginRegistry } from "../registry.ts";
 import { PluginSettingsChecks, type SettingsCheckResult } from "./settings-check.ts";
-
-/** The encoded entry of `plugin` in `config`, or `None` when the configuration has none. */
-const entryOf = (config: UsineConfig, plugin: AnyPlugin) =>
-  Option.map(Option.fromUndefinedOr(config.plugins[plugin.name]), ({ settings, secrets }) => ({
-    settings,
-    secrets,
-  }));
 
 /** Returns the problems of a save that the result of `plugin`'s settings check gives. */
 const saveProblems = (
@@ -99,8 +92,8 @@ const make = Effect.gen(function* () {
     candidate: UsineConfig,
   ) {
     yield* Effect.annotateCurrentSpan({ plugin: plugin.name });
-    const after = entryOf(candidate, plugin);
-    const before = Option.flatMap(current, (config) => entryOf(config, plugin));
+    const after = pluginEntry(candidate, plugin.name);
+    const before = Option.flatMap(current, (config) => pluginEntry(config, plugin.name));
     if (Option.isNone(after) && Option.isSome(before)) {
       yield* Effect.logDebug("The save removes a plugin's entry; its settings aren't checked", {
         plugin: plugin.name,
@@ -113,7 +106,7 @@ const make = Effect.gen(function* () {
       ? yield* factsChanged(plugin, current.value, candidate)
       : true;
     if (!entryChanged && !changedFacts) return [];
-    const entry = Option.getOrElse(after, () => ({ settings: {}, secrets: {} }));
+    const entry = Option.getOrElse(after, () => unconfigured);
     const secrets = yield* secretValues(plugin.name, entry.secrets);
     const result = yield* checks.run(plugin, {
       settings: entry.settings,

@@ -143,6 +143,10 @@
       "types": "./dist/plugins/adapters/adapters.d.ts",
       "default": "./dist/plugins/adapters/adapters.js"
     },
+    "./plugins/host": {
+      "types": "./dist/plugins/host/host.d.ts",
+      "default": "./dist/plugins/host/host.js"
+    },
     "./plugins/loaded": {
       "types": "./dist/plugins/loaded/loaded.d.ts",
       "default": "./dist/plugins/loaded/loaded.js"

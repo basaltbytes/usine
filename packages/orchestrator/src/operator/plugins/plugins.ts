@@ -12,7 +12,7 @@ import {
 } from "@usine/api/configuration";
 import { Context, DateTime, Effect, Layer, Option } from "effect";
 import { CurrentInstance } from "../../current-instance/current-instance.ts";
-import { secretValues } from "../../plugins/host/host.ts";
+import { pluginEntry, secretValues, unconfigured } from "../../plugins/host/host.ts";
 import { LoadedPlugins, type PluginLoad } from "../../plugins/loaded/loaded.ts";
 import { PluginPreflights, type PreflightResult } from "../../plugins/preflight/preflight.ts";
 import type { AnyPlugin } from "../../plugins/registry.ts";
@@ -67,16 +67,19 @@ const manifestView = Effect.fn("Operator.pluginManifest")(function* (
     });
     return Option.none<PluginManifestView>();
   }
-  const variables: Readonly<Record<string, string>> =
-    instance.config.plugins[plugin.name]?.secrets ?? {};
-  const set = yield* secretValues(plugin.name, variables);
+  const { secrets } = Option.getOrElse(
+    pluginEntry(instance.config, plugin.name),
+    () => unconfigured,
+  );
+  const variables = new Map(Object.entries(secrets));
+  const set = yield* secretValues(plugin.name, secrets);
   const manifest: PluginManifestView = {
     settings: json.value.settings,
     secrets: plugin.secrets.map(({ id, description, required }) => ({
       id,
       description,
       required,
-      variable: variables[id] ?? null,
+      variable: variables.get(id) ?? null,
       set: set.has(id),
     })),
     egress: json.value.egress,

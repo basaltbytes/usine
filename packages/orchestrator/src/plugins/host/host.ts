@@ -18,6 +18,7 @@ import {
 } from "@usine/plugin/host";
 import type { OperationDescriptor } from "@usine/plugin/operation";
 import type { CandidateHost } from "@usine/plugin/settings-check";
+import type { UsineConfig } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import {
   Clock,
@@ -30,7 +31,7 @@ import {
   Random,
   type Redacted,
   References,
-  type Schema,
+  Schema,
   Scheduler,
   Stream,
   Tracer,
@@ -49,17 +50,26 @@ export interface ConfiguredPlugin {
   readonly secrets: Readonly<Record<string, string>>;
 }
 
+const Secret = Schema.Redacted(Schema.NonEmptyString);
+
 /** The entry of a plugin that the configuration doesn't name: its defaults and no secret. */
-const unconfigured: ConfiguredPlugin = { settings: {}, secrets: {} };
+export const unconfigured: ConfiguredPlugin = { settings: {}, secrets: {} };
+
+/** Returns the entry of `plugin` under `plugins` in `config`, or `None` when it has none. */
+export const pluginEntry = (
+  config: UsineConfig,
+  plugin: PluginName,
+): Option.Option<ConfiguredPlugin> =>
+  Option.map(
+    Option.fromUndefinedOr(new Map(Object.entries(config.plugins)).get(plugin)),
+    ({ settings, secrets }) => ({ settings, secrets }),
+  );
 
 /** Returns the entry of `plugin` in `instance`'s configuration, or the empty entry. */
 const configuredIn =
   (plugin: PluginName) =>
   (instance: LoadedInstance): ConfiguredPlugin =>
-    Option.match(Option.fromUndefinedOr(instance.config.plugins[plugin]), {
-      onNone: () => unconfigured,
-      onSome: ({ settings, secrets }) => ({ settings, secrets }),
-    });
+    Option.getOrElse(pluginEntry(instance.config, plugin), () => unconfigured);
 
 /** The entry of each plugin in the configuration. */
 export class PluginSettingsSource extends Context.Service<
@@ -92,7 +102,8 @@ export class PluginSettingsSource extends Context.Service<
 
 /**
  * Reads the value of each secret that `secrets` maps to a variable, from the environment over the
- * instance's `.env`. A variable that isn't set leaves its secret out.
+ * instance's `.env`. A variable that isn't set leaves its secret out, and so does an empty one,
+ * with a warning.
  */
 export const secretValues = Effect.fn("PluginSecrets.values")(function* (
   plugin: PluginName,
@@ -100,7 +111,7 @@ export const secretValues = Effect.fn("PluginSecrets.values")(function* (
 ) {
   const values = new Map<string, Redacted.Redacted>();
   for (const [id, variable] of Object.entries(secrets)) {
-    const value = yield* Config.option(Config.Redacted(variable)).pipe(
+    const value = yield* Config.option(Config.schema(Secret, variable)).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not read a plugin's secret; it is left unset", {
           plugin,

@@ -1,5 +1,6 @@
 import { PluginName } from "@usine/core/plugin";
 import type { CurrentInstance } from "@usine/orchestrator/current-instance";
+import { pluginEntry, secretValues, unconfigured } from "@usine/orchestrator/plugins/host";
 import type { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import type { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
 import {
@@ -11,7 +12,6 @@ import type { SecretId } from "@usine/plugin/host";
 import {
   type Brand,
   ByteSize,
-  Config,
   DateTime,
   Effect,
   Layer,
@@ -28,8 +28,6 @@ class WebhookRequestError extends Schema.TaggedError<
   status: Schema.Literals([400, 401, 404, 503]),
   message: Schema.String,
 }) {}
-
-const Secret = Schema.Redacted(Schema.NonEmptyString);
 
 type WebhookHandler = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
@@ -134,7 +132,7 @@ const answered = (
 /**
  * Returns the value of `plugin`'s secret `id`: the variable that the plugin's entry under
  * `plugins` maps it to, read from the environment over the instance's `.env`. `None` when the
- * entry maps no variable or the variable isn't set.
+ * entry maps no variable or the variable is unset or empty.
  */
 const pluginSecret = Effect.fn("Server.pluginWebhookSecret")(function* (
   services: WebhookServices,
@@ -142,21 +140,9 @@ const pluginSecret = Effect.fn("Server.pluginWebhookSecret")(function* (
   id: SecretId,
 ) {
   const { config } = yield* services.instances.get;
-  const entry = new Map(Object.entries(config.plugins)).get(plugin);
-  const variable = Option.flatMap(Option.fromUndefinedOr(entry), ({ secrets }) =>
-    Option.fromUndefinedOr(new Map(Object.entries(secrets)).get(id)),
-  );
-  if (Option.isNone(variable)) return Option.none<Redacted.Redacted>();
-  return yield* Config.option(Config.schema(Secret, variable.value)).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("Could not read a plugin's webhook secret", {
-        plugin,
-        secret: id,
-        variable: variable.value,
-        message: error.message,
-      }).pipe(Effect.as(Option.none<Redacted.Redacted>())),
-    ),
-  );
+  const { secrets } = Option.getOrElse(pluginEntry(config, plugin), () => unconfigured);
+  const values = yield* secretValues(plugin, secrets);
+  return Option.fromUndefinedOr(values.get(id));
 });
 
 /**
