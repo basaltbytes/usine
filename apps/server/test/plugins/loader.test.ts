@@ -21,7 +21,8 @@ import { LoadedPlugins, type PluginLoad, reportLoads } from "@usine/orchestrator
 import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
 import { hostServicePackages } from "@usine/orchestrator/runtime";
 import { jsonKey } from "@usine/core/json-key";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Fiber, Layer, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { type DeclaredPlugin, loadPlugins } from "../../src/plugins/loader.ts";
 import { bundledPluginPackages } from "../../src/plugins/plugins.ts";
 
@@ -68,6 +69,8 @@ interface FixtureOptions {
   readonly uses?: string;
   /** JavaScript that runs when the package is imported, before its default export. */
   readonly prelude?: string;
+  /** The fields of the manifest to leave out of the default export. */
+  readonly without?: ReadonlyArray<string>;
 }
 
 /** Writes the plugin package `name` into the instance's `node_modules`, and lists it. */
@@ -92,7 +95,7 @@ import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
 import { Layer, Option, Schema } from "effect";
 ${options.prelude ?? ""}
-export default definePlugin({
+const manifest = {
   name: ${jsonKey(options.name ?? "echo")},
   settings: Schema.Struct({ ${options.settings ?? "greeting: Schema.optionalKey(Schema.String)"} }),
   secrets: [],
@@ -105,7 +108,9 @@ export default definePlugin({
   operations: [],
   checkSettings: Option.none(),
   layer: Layer.merge(Sources.none, Operations.none),
-});
+};
+for (const field of ${jsonKey(options.without ?? [])}) delete manifest[field];
+export default definePlugin(manifest);
 `,
   );
   return folder;
@@ -206,6 +211,73 @@ describe("The plugin loader", () => {
       );
       assert.include(outcomes(loads)[1]?.[2], "boom");
     }),
+  );
+
+  it.effect(
+    "fails a plugin whose default export lacks fields of a manifest, and loads the others",
+    () =>
+      Effect.gen(function* () {
+        fixture("usine-plugin-echo");
+        fixture("usine-plugin-partial", {
+          name: "partial",
+          without: ["uses", "secrets", "messages", "operations"],
+        });
+        instancePackage(["usine-plugin-echo", "usine-plugin-partial"]);
+        const loads = yield* load([
+          { name: "partial", entry: { package: "usine-plugin-partial" } },
+          echo(),
+        ]);
+        assert.deepStrictEqual(outcomes(loads), [
+          [
+            "partial",
+            "Failed",
+            "its default export isn't a plugin: it lacks a valid secrets, uses, messages, operations",
+          ],
+          ["echo", "Loaded", ""],
+        ]);
+      }),
+  );
+
+  it.effect("skips a key under plugins that isn't a plugin name, and loads the others", () =>
+    Effect.gen(function* () {
+      fixture("usine-plugin-echo");
+      instancePackage(["usine-plugin-echo"]);
+      const loads = yield* load([
+        { name: "my_plugin", entry: { package: "usine-plugin-echo" } },
+        { name: "Sentry", entry: { package: "usine-plugin-echo" } },
+        echo(),
+      ]);
+      assert.deepStrictEqual(outcomes(loads), [["echo", "Loaded", ""]]);
+    }),
+  );
+
+  it.effect(
+    "fails a plugin whose import doesn't settle within 30 seconds, and loads the others",
+    () =>
+      Effect.gen(function* () {
+        fixture("usine-plugin-echo");
+        fixture("usine-plugin-stuck", {
+          name: "stuck",
+          prelude: "await new Promise(() => {});",
+        });
+        instancePackage(["usine-plugin-echo", "usine-plugin-stuck"]);
+        const fiber = yield* load([
+          { name: "stuck", entry: { package: "usine-plugin-stuck" } },
+          echo(),
+        ]).pipe(Effect.forkChild);
+        // The import reads files outside the test clock: let it start before the clock moves.
+        for (let tick = 0; tick < 100 && fiber.pollUnsafe() === undefined; tick++) {
+          yield* TestClock.withLive(Effect.sleep("20 millis"));
+          yield* TestClock.adjust("29 seconds");
+          if (tick === 0) assert.isUndefined(fiber.pollUnsafe());
+          yield* TestClock.adjust("1 second");
+        }
+        const loads = yield* Fiber.join(fiber);
+        assert.deepStrictEqual(outcomes(loads), [
+          ["stuck", "Failed", "its import didn't settle within 30 seconds"],
+          ["echo", "Loaded", ""],
+        ]);
+      }),
   );
 
   // Each plugin would load without the check: the GitHub one names the host service that it uses.

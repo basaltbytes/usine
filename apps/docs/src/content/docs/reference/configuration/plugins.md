@@ -114,13 +114,16 @@ When usine opens a stored configuration that holds `settings.poll_interval` or `
 - Its `package.json` declares no peer range on `@usine/plugin`, or a range that the server doesn't serve. See [Compatibility](#compatibility).
 - It would load a second copy of `effect`, `@usine/plugin`, or `@usine/github`, beside the server's.
 
-usine then imports the package and takes its default export. The plugin fails when its import throws, or when its manifest doesn't match its package and its entry:
+usine then imports the package and takes its default export. The plugin fails when its import throws or doesn't finish within 30 seconds, when its load stops on an error in the plugin's code, or when its manifest doesn't match its package and its entry:
 
+- The default export lacks a field of a manifest, such as `uses` or `operations`, or holds a value of the wrong kind there.
 - The manifest's name differs from the plugin's name under `plugins`.
 - The manifest lists a host service in `uses` that the server doesn't provide, or its `package.json` names `@usine/github` without listing `github` in `uses`, or the reverse.
 - Its settings schema declares a setting named `package` or `secrets`.
 - Its entry's settings or secrets don't match its manifest.
 - It contributes a name that another plugin or the core already holds.
+
+A key under `plugins` that isn't a plugin name, such as `my_plugin` or `Sentry`, loads no plugin, and the import refuses it at `plugins.<key>`. A plugin name has lowercase letters, digits, and dashes, and starts with a letter.
 
 A refused or failed plugin shows an entry in **Needs attention**, such as **Plugin echo not loaded**, with the package and the reason. usine runs without it. Fix the package or the entry, then restart.
 

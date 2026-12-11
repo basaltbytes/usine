@@ -12,7 +12,7 @@ import { FIRST_ADAPTING_MAJOR, type PluginAdapter } from "@usine/orchestrator/pl
 import type { PluginLoad, PluginOrigin } from "@usine/orchestrator/plugins/loaded";
 import { admitPlugins, type AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import { manifestJson } from "@usine/plugin/manifest";
-import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { Cause, Duration, Effect, Layer, Option, Predicate, Result, Schema } from "effect";
 import { resolve as resolveImport } from "import-meta-resolve";
 import semver from "semver";
 
@@ -290,17 +290,46 @@ const checkPlugin = Effect.fn("PluginLoader.checkPlugin")(function* (
   );
 });
 
+/** Each field that a plugin's manifest holds, with the check of its kind. */
+const PLUGIN_FIELDS: ReadonlyArray<readonly [string, Predicate.Predicate<unknown>]> = [
+  ["name", Predicate.isString],
+  ["settings", Schema.isSchema],
+  ...(
+    ["secrets", "egress", "uses", "streams", "factoryEvents", "messages", "operations"] as const
+  ).map((field) => [field, Array.isArray] as const),
+  ...(["webhook", "checkSettings"] as const).map((field) => [field, Option.isOption] as const),
+  ["layer", Layer.isLayer],
+];
+
 /**
- * Whether a package's default export holds the fields that every plugin has, so that the
- * registry's checks and `manifestJson` can check it as one.
+ * Returns the fields of a package's default export that a plugin needs and that are missing or
+ * of the wrong kind, so that the registry's checks and `manifestJson` read only plugins.
  */
 // oxlint-disable-next-line usine/no-unknown-parameters -- an import's default export, parsed here
-const isPluginExport = (value: unknown): value is AnyPlugin =>
-  Predicate.hasProperty(value, "name") &&
-  Predicate.hasProperty(value, "settings") &&
-  Predicate.hasProperty(value, "layer") &&
-  Predicate.hasProperty(value, "streams") &&
-  Array.isArray(value.streams);
+const exportProblems = (value: unknown): ReadonlyArray<string> =>
+  Predicate.isObject(value)
+    ? PLUGIN_FIELDS.filter(
+        ([field, holds]) => !(Predicate.hasProperty(value, field) && holds(value[field])),
+      ).map(([field]) => field)
+    : ["default export"];
+
+/** Returns a package's default export as a plugin, or why it isn't one. */
+// oxlint-disable-next-line usine/no-unknown-parameters -- an import's default export, parsed here
+const pluginExport = (value: unknown): Result.Result<AnyPlugin, string> => {
+  const problems = exportProblems(value);
+  if (problems.length > 0) {
+    return Result.fail(
+      `its default export isn't a plugin: it lacks a valid ${problems.join(", ")}`,
+    );
+  }
+  // SAFETY: `exportProblems` checked the kind of each field of a plugin; the registry's checks and
+  // `manifestJson` check their contents.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- checked field by field above
+  return Result.succeed(value as AnyPlugin);
+};
+
+/** How long a plugin's import may take before the loader fails the plugin. */
+const IMPORT_TIMEOUT = Duration.seconds(30);
 
 /**
  * Loads one plugin, resolved from the module at the URL `parent`: finds its package, checks its
@@ -328,24 +357,30 @@ const loadOne = Effect.fn("PluginLoader.loadOne")(function* (
   }
   const served = compatibility(range.value, input.contract, input.adapters);
   if (served._tag === "Incompatible") return refused(located, served.reason);
+  // A module that never settles keeps running beside the server: `import()` can't be cancelled.
   const imported = yield* Effect.tryPromise({
     // SAFETY: a module namespace of code that the loader doesn't know; its default export is
     // checked before it is used.
     try: () => import(found.success.entry) as Promise<unknown>,
-    catch: (error) => String(error),
-  }).pipe(Effect.result);
-  if (Result.isFailure(imported)) {
-    return failed(located, `its import failed: ${imported.failure}`);
-  }
+    catch: (error) => `its import failed: ${String(error)}`,
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: IMPORT_TIMEOUT,
+      orElse: () =>
+        Effect.fail(
+          `its import didn't settle within ${Duration.toSeconds(IMPORT_TIMEOUT)} seconds`,
+        ),
+    }),
+    Effect.result,
+  );
+  if (Result.isFailure(imported)) return failed(located, imported.failure);
   const exported = Predicate.hasProperty(imported.success, "default")
     ? imported.success.default
     : undefined;
   const adapted =
     served._tag === "Adapted"
       ? yield* served.adapter.adapt(exported).pipe(Effect.result)
-      : isPluginExport(exported)
-        ? Result.succeed(exported)
-        : Result.fail("its default export isn't a plugin");
+      : pluginExport(exported);
   if (Result.isFailure(adapted)) return failed(located, adapted.failure);
   const plugin = adapted.success;
   const problem = yield* checkPlugin(located, plugin, found.success, entry, input.hostServices);
@@ -360,12 +395,29 @@ const loadOne = Effect.fn("PluginLoader.loadOne")(function* (
 });
 
 /** The origin of a plugin, before its package is read. */
-const originOf = (name: string, bundled: boolean, packageName: string): PluginOrigin => ({
-  name: PluginName.make(name),
+const originOf = (name: PluginName, bundled: boolean, packageName: string): PluginOrigin => ({
+  name,
   bundled,
   package: packageName,
   version: Option.none(),
 });
+
+/**
+ * Loads one plugin with {@link loadOne}, and fails that plugin, with the reason, when its load
+ * dies, such as on a default export whose fields hold values of the wrong kind.
+ */
+const loadIsolated = (
+  origin: PluginOrigin,
+  parent: string,
+  entry: Schema.Json,
+  input: LoaderInput,
+): Effect.Effect<PluginLoad> =>
+  loadOne(origin, parent, entry, input).pipe(
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      (cause) => Effect.succeed(failed(origin, `its load failed: ${String(Cause.squash(cause))}`)),
+    ),
+  );
 
 /** Returns the name of the plugin that the bundled package `packageName` ships. */
 export const bundledPluginName = (packageName: string): string =>
@@ -402,18 +454,29 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
     const folder = packageDirectory(serverRequire, bundledPackage);
     // A bundled plugin's name comes from its manifest; its package's last segment names it until
     // then.
-    const name = bundledPluginName(bundledPackage);
+    const name = PluginName.make(bundledPluginName(bundledPackage));
     const origin = originOf(name, true, bundledPackage);
     if (Option.isNone(folder)) {
       loads.push(refused(origin, `${bundledPackage} isn't installed beside the server`));
       continue;
     }
-    const load = yield* loadOne(origin, input.server, entries.get(name) ?? {}, input);
+    const load = yield* loadIsolated(origin, input.server, entries.get(name) ?? {}, input);
     loads.push(load);
   }
   const bundledNames = new Set(loads.map(({ origin }) => origin.name));
-  for (const { name, entry } of input.declared) {
-    if (bundledNames.has(PluginName.make(name))) continue;
+  for (const { name: key, entry } of input.declared) {
+    // A key that isn't a plugin name names no plugin; the configuration's parser refuses it at
+    // `plugins.<key>`.
+    const decodedName = Schema.decodeResult(PluginName)(key);
+    if (Result.isFailure(decodedName)) {
+      yield* Effect.logError("A key under plugins isn't a plugin name; no plugin loads from it", {
+        key,
+        reason: decodedName.failure.message,
+      });
+      continue;
+    }
+    const name = decodedName.success;
+    if (bundledNames.has(name)) continue;
     const packageName = declaredPackage(entry);
     if (Option.isNone(packageName)) {
       loads.push(
@@ -434,7 +497,7 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
       );
       continue;
     }
-    const load = yield* loadOne(origin, instanceParent, entry, input);
+    const load = yield* loadIsolated(origin, instanceParent, entry, input);
     loads.push(load);
   }
   // The registry's checks: names, contributions, and streams that another plugin declares.
