@@ -20,7 +20,7 @@ import {
   accessRevisionRepositories,
   problemRepositories,
 } from "./github-access/projection.ts";
-import { type NeedView, POOL_LIMIT_WARNING_PERCENT } from "@usine/api/needs";
+import { type KnownNeedView, type NeedView, POOL_LIMIT_WARNING_PERCENT } from "@usine/api/needs";
 import type { RunSummaryView } from "@usine/api/run";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { canonicalRepositoryName } from "@usine/core/repository";
@@ -107,7 +107,7 @@ export const taskNeedsAttention = (
     readonly items: ReadonlyArray<Pick<BoardTaskView["items"][number], "itemKey">>;
     readonly runs: ReadonlyArray<Pick<RunSummaryView, "id">>;
   },
-  needs: ReadonlyArray<NeedFact>,
+  needs: ReadonlyArray<NeedFact | NeedView>,
 ): boolean =>
   needs.some((need) => {
     if (need._tag === "UnresponsiveWorkerNeed")
@@ -199,8 +199,8 @@ export const partitionNeeds = (
   pluginOperations: ReadonlyMap<OperationName, LoadedPluginOperation> = new Map(),
 ) => {
   const dismissed = new Set(acknowledgements.map(({ id, revision }) => jsonKey([id, revision])));
-  const needsYou: Array<NeedView> = [];
-  const dismissedNeeds: Array<NeedView> = [];
+  const needsYou: Array<KnownNeedView> = [];
+  const dismissedNeeds: Array<KnownNeedView> = [];
   for (const fact of needs) {
     const attention = attentionKey(fact);
     const isDismissed = dismissed.has(jsonKey([attention.id, attention.revision]));

@@ -21,7 +21,7 @@ import {
   WorkerPreflightNeed,
   WorkerQuotaNeed,
   needCompletionKeys,
-  type NeedView,
+  type KnownNeedView,
 } from "@usine/api/needs";
 import { Match, Schema, Struct } from "effect";
 import { allowed, refused } from "@usine/core/can";
@@ -109,8 +109,8 @@ export const NeedFact = Schema.Union([
 export type NeedFact = typeof NeedFact.Type;
 
 /** The fields that complete a need; `can` holds the entries of its dismissal. */
-export type NeedCompletion = Pick<NeedView, "attention" | "projects" | "notice"> & {
-  readonly can: Pick<NeedView["can"], "dismissNeed" | "undoDismissNeed">;
+export type NeedCompletion = Pick<KnownNeedView, "attention" | "projects" | "notice"> & {
+  readonly can: Pick<KnownNeedView["can"], "dismissNeed" | "undoDismissNeed">;
 };
 
 /** Returns what a need's dismissal state allows: dismissing it, or undoing its dismissal. */
@@ -129,7 +129,7 @@ const notOffered = (operation: "applyCiLabels" | "pickOutcome") =>
   );
 
 /** Returns the need of `fact` with `completion`. */
-export const completeNeed = (fact: NeedFact, completion: NeedCompletion): NeedView =>
+export const completeNeed = (fact: NeedFact, completion: NeedCompletion): KnownNeedView =>
   Match.valueTags(fact, {
     GitHubAccessNeed: (need) => GitHubAccessNeed.make({ ...need, ...completion }),
     GitHubAccessCheckFailedNeed: (need) =>

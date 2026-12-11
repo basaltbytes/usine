@@ -21,6 +21,7 @@ import { RunView } from "../run/view.ts";
 import { Can } from "@usine/core/can";
 import { FailureView } from "../run/attempt.ts";
 import { BoardItemLink, BoardProjectionError } from "../board.ts";
+import { openUnion } from "../open-union.ts";
 
 /**
  * The fields that the server adds to every need, so that a client draws and counts it without a
@@ -513,8 +514,11 @@ export class ProviderCapacityNeed extends Schema.TaggedClass<
   ...completion,
 }) {}
 
-/** One reason the overview asks for operator attention. */
-export const NeedView = Schema.Union([
+/**
+ * One reason the overview asks for operator attention, of a kind that this revision of the
+ * contract defines. The server builds and serves only these.
+ */
+export const KnownNeedView = Schema.Union([
   GitHubAccessNeed,
   GitHubAccessCheckFailedNeed,
   GitHubTokenNeed,
@@ -537,7 +541,26 @@ export const NeedView = Schema.Union([
   WorkerPausedNeed,
   PoolLimitNeed,
 ]);
-/** One reason the overview asks for operator attention. */
+/**
+ * One reason the overview asks for operator attention, of a kind that this revision of the
+ * contract defines.
+ */
+export type KnownNeedView = typeof KnownNeedView.Type;
+
+/**
+ * One reason the overview asks for operator attention. A need of a kind that a later revision or a
+ * plugin adds decodes to `{ _tag: "Unknown", tag, ...}` with the fields that every need has: its
+ * `id`, `attention`, `projects`, `notice`, and the dismissal entries of its `can`. A client draws
+ * it from its notice.
+ */
+export const NeedView = openUnion(KnownNeedView.members, {
+  id: Schema.String,
+  attention: completion.attention,
+  projects: completion.projects,
+  notice: completion.notice,
+  can: Schema.Struct(dismissal),
+});
+/** One reason the overview asks for operator attention, or a need of a kind it doesn't know. */
 export type NeedView = typeof NeedView.Type;
 
 export { LabelPreflightFinding } from "./label-preflight.ts";

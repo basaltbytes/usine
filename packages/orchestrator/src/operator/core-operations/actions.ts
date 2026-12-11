@@ -11,7 +11,7 @@ import {
   GitHubAccessCheckFailedNeed,
   GitHubAccessNeed,
   GitHubTokenNeed,
-  type NeedView,
+  type KnownNeedView,
   RunFailureNeed,
   UnconfiguredWorkerNeed,
 } from "@usine/api/needs";
@@ -162,7 +162,11 @@ const withActions = (notice: Notice, actions: ReadonlyArray<OperationAction>): N
  * check. `route` is the reader's entry of the operations route. A need of another kind comes back
  * as it is.
  */
-export const withNeedActions = (need: NeedView, checkGitHubAccess: Can, route: Can): NeedView => {
+export const withNeedActions = (
+  need: KnownNeedView,
+  checkGitHubAccess: Can,
+  route: Can,
+): KnownNeedView => {
   switch (need._tag) {
     case "ApprovalNeed":
       return ApprovalNeed.make({

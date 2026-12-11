@@ -71,4 +71,8 @@ export const needRow = (need: NeedView): NeedRow =>
     UpgradeDrainNeed: () => ({}),
     BoardProjectionNeed: () => ({}),
     ConfigFileNeed: () => ({}),
+    Unknown: ({ notice }) => ({
+      heading: notice.title,
+      icon: <SeverityIcon severity={notice.severity} />,
+    }),
   });

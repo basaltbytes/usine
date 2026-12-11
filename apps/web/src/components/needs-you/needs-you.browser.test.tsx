@@ -49,7 +49,9 @@ import {
 } from "@usine/api/needs";
 import { BoardItemLink, BoardView } from "@usine/api/board";
 import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
-import { Schema } from "effect";
+import { OperationAction } from "@usine/core/display";
+import { OperationName } from "@usine/core/plugin";
+import { Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -622,6 +624,51 @@ it("resets a cycle budget through the operations route and shows the outcome in 
       payload: { parameters: { askId: "replayed" }, repository: null },
     },
   ]);
+});
+
+// A need of a kind that a later release or a plugin adds, which this client was built without.
+const sentryNeed: NeedView = {
+  _tag: "Unknown",
+  tag: "SentryIssueNeed",
+  id: "sentry:ABC-1",
+  ...completion("sentry:ABC-1", {
+    severity: "warning",
+    code: "sentry.issue_spike",
+    title: "Sentry issue ABC-1 spikes",
+    message: "Issue ABC-1 had 40 events in the last hour.",
+    operations: [
+      OperationAction.make({
+        label: "Resolve issue",
+        operation: OperationName.make("sentry.resolve_issue"),
+        parameters: { issue: "ABC-1" },
+        repository: Option.none(),
+        confirm: false,
+        can: allowed,
+      }),
+    ],
+    actions: [["Open in Sentry", "https://sentry.example.com/issues/ABC-1"]],
+  }),
+};
+
+it("draws a need of a kind it doesn't know from its notice, with its buttons and its dismissal", async () => {
+  await replaceNeeds([sentryNeed]);
+  await expect.element(needs.getByRole("region", { name: "Other (1)" })).toBeVisible();
+  const row = entry("Sentry issue ABC-1 spikes");
+  await expect.element(row).toBeVisible();
+  await expect
+    .element(row.getByRole("button", { name: "Resolve issue", exact: true }))
+    .toBeVisible();
+  await expect.element(row.getByRole("link", { name: /Open in Sentry/ })).toBeVisible();
+  await row.getByRole("button", { name: /^Actions for/ }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Dismiss", exact: true })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Explanation", exact: true }).click();
+  await expect
+    .element(
+      page
+        .getByRole("dialog", { name: "Sentry issue ABC-1 spikes" })
+        .getByText("Issue ABC-1 had 40 events in the last hour.", { exact: true }),
+    )
+    .toBeVisible();
 });
 
 it.each([

@@ -4,7 +4,7 @@ import { type Can, allowed, refused } from "@usine/core/can";
 import { Message, MessageCode, type MessageEntry, renderMessageResult } from "@usine/core/message";
 import { Result, Schema } from "effect";
 import type { RunCan } from "@usine/api/run";
-import type { NeedView } from "@usine/api/needs";
+import type { KnownNeedView, NeedView } from "@usine/api/needs";
 
 const notAllowed = refused(
   Message.make({
@@ -30,6 +30,12 @@ export const runCan = (allows: ReadonlyArray<keyof RunCan>): RunCan => {
     runAgain: entry("runAgain"),
     intervene: entry("intervene"),
   };
+};
+
+/** Returns `need`, which the server built, as a need of a kind of its contract. */
+export const known = (need: NeedView): KnownNeedView => {
+  assert(need._tag !== "Unknown", `the server built a need of an unknown kind: ${need.id}`);
+  return need;
 };
 
 /** Returns a need's fields without `can`, which its dismissal changes. */

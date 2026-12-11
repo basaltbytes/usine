@@ -1,4 +1,4 @@
-import { byId, withoutCan } from "./support/can.ts";
+import { byId, known, withoutCan } from "./support/can.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
@@ -1491,7 +1491,7 @@ describe("Operator", () => {
 
           const before = yield* operator.overview;
           for (const need of before.needsYou) {
-            yield* operator.dismissNeed(attentionKey(need));
+            yield* operator.dismissNeed(attentionKey(known(need)));
           }
 
           const dismissed = yield* operator.overview;
@@ -3230,8 +3230,8 @@ describe("Operator", () => {
         assert(changedNeed !== undefined);
         assert(!changed.dismissedNeeds.some((entry) => entry.id === need.id));
 
-        yield* operator.dismissNeed(attentionKey(changedNeed));
-        yield* operator.undoDismissNeed(attentionKey(changedNeed));
+        yield* operator.dismissNeed(attentionKey(known(changedNeed)));
+        yield* operator.undoDismissNeed(attentionKey(known(changedNeed)));
 
         const decodedValue30 = yield* operator.overview;
         assert(decodedValue30.needsYou.some((entry) => entry.id === need.id));
@@ -5056,7 +5056,7 @@ describe("GitHub access in Needs attention", () => {
           const shown = yield* operator.overview;
           const need = shown.needsYou.find(({ _tag }) => _tag === "GitHubTokenNeed");
           assert(need !== undefined);
-          yield* operator.dismissNeed(attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(known(need)));
 
           // The reason changes while the polls keep failing: the entry stays dismissed, with the
           // newest reason, and the dismissed entry still leaves out the poll failures.
@@ -5119,7 +5119,7 @@ describe("GitHub access in Needs attention", () => {
         const shown = yield* operator.overview;
         const need = shown.needsYou.find(({ _tag }) => _tag === "SourceFailureNeed");
         assert(need !== undefined);
-        yield* operator.dismissNeed(attentionKey(need));
+        yield* operator.dismissNeed(attentionKey(known(need)));
         const dismissedTags = (view: FactoryOverview) => tags(view.dismissedNeeds);
 
         // The failure clears while no check has reported: its dismissal stays.
@@ -5182,7 +5182,7 @@ describe("GitHub access in Needs attention", () => {
         const operator = yield* Operator;
         const before = yield* operator.overview;
         for (const need of before.needsYou.filter(({ _tag }) => _tag === "GitHubAccessNeed"))
-          yield* operator.dismissNeed(attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(known(need)));
 
         // A later check finds the same problems; GitHub now names neither who suspended the
         // installation nor the same time.

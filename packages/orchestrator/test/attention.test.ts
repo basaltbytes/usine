@@ -18,7 +18,7 @@ import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
 import { capacityNeeds } from "../src/operator/capacity.ts";
-import type { NeedView } from "@usine/api/needs";
+import type { KnownNeedView } from "@usine/api/needs";
 import {
   type GitHubAccessFact,
   NeedFact,
@@ -51,7 +51,7 @@ const encodeFact = Schema.encodeSync(NeedFact);
 const decodeFact = Schema.decodeSync(NeedFact);
 
 /** Returns the fact of each of `needs`: the need without the fields that complete it. */
-const facts = (needs: ReadonlyArray<NeedView>): ReadonlyArray<NeedFact> =>
+const facts = (needs: ReadonlyArray<KnownNeedView>): ReadonlyArray<NeedFact> =>
   needs.map((need) => decodeFact(encodeFact(need)));
 
 /** Returns the facts of the needs that `partitionNeeds` shows and those that it dismisses. */

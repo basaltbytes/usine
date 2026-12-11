@@ -1,4 +1,4 @@
-import { withoutCan } from "./support/can.ts";
+import { known, withoutCan } from "./support/can.ts";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { OperatorLogin } from "@usine/core/operator";
@@ -55,7 +55,7 @@ it.effect(
         saved,
         warning.needsYou.map((need) =>
           AttentionAcknowledgement.make({
-            ...attentionKey(need),
+            ...attentionKey(known(need)),
             dismissedBy: Option.some(OperatorLogin.make("operator")),
             dismissedAt: health.startedAt,
           }),

@@ -46,6 +46,7 @@ import {
   GitHubAccessCheckFailedNeed,
   GitHubAccessNeed,
   GitHubTokenNeed,
+  type KnownNeedView,
   type NeedView,
   PoolLimitNeed,
   ProviderCapacityNeed,
@@ -429,6 +430,8 @@ const loopCan = (viewer: Viewer, loop: Pick<LoopView, "name" | "paused">) =>
  * operations in its notice, each with its entry for `viewer`.
  */
 const personalNeed = (viewer: Viewer, need: NeedView): NeedView => {
+  // The server builds only the needs of its own contract, so it never has an unknown one.
+  if (need._tag === "Unknown") return need;
   const route = operationsRouteEntry(viewer);
   return personalRepairs(
     viewer,
@@ -463,7 +466,7 @@ const pluginOperationEntry = (viewer: Viewer, action: OperationAction, route: Ca
  * Returns a source failure's need with the `can` of each button of its plugin's operations for
  * `viewer`; a need of another kind comes back as it is.
  */
-const personalRepairs = (viewer: Viewer, need: NeedView, route: Can): NeedView =>
+const personalRepairs = (viewer: Viewer, need: KnownNeedView, route: Can): KnownNeedView =>
   need._tag === "SourceFailureNeed"
     ? SourceFailureNeed.make({
         ...need,
@@ -482,7 +485,7 @@ const personalRepairs = (viewer: Viewer, need: NeedView, route: Can): NeedView =
     : need;
 
 /** Returns a need with its `can` for `viewer`. */
-const needCan = (viewer: Viewer, need: NeedView): NeedView => {
+const needCan = (viewer: Viewer, need: KnownNeedView): KnownNeedView => {
   const onSubject =
     (subject: AccessScope) =>
     (operation: WriteOperation): AccessScope =>

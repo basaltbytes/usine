@@ -58,6 +58,7 @@ export const needKindLabel = {
   SourceFailureNeed: "Source failed",
   ConfigFileNeed: "Configuration file not loaded",
   UnconfirmedStopNeed: "Parent task not stopped",
+  Unknown: "Other",
 } satisfies Record<NeedView["_tag"], string>;
 
 export const needDetailsLabel = "Details";

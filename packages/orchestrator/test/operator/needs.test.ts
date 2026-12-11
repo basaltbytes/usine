@@ -38,7 +38,7 @@ import { BotLogin, WorkerCredentialHolder, WorkerName } from "@usine/core/worker
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { BoardProjectionError, BoardView } from "@usine/api/board";
-import type { NeedView } from "@usine/api/needs";
+import type { KnownNeedView, NeedView } from "@usine/api/needs";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { AgentFailureView, ConfigurationFailureView, QuestionFailureView } from "@usine/api/run";
 import { CiFixRun } from "@usine/core/run";
@@ -245,7 +245,7 @@ const severities = {
   UpgradeDrainNeed: "warning",
   ApprovalNeed: "information",
   CycleBudgetNeed: "information",
-} satisfies Record<NeedView["_tag"], NoticeSeverity>;
+} satisfies Record<KnownNeedView["_tag"], NoticeSeverity>;
 
 const runId = RunId.make("run-1");
 const loop = LoopName.make("alpha/implement");
@@ -456,7 +456,7 @@ describe("needNotice", () => {
 
   it("opens the fix of an access problem and the repairs of a source failure that open an address, after the buttons of the core's operations", () => {
     const needs = complete(everyKind());
-    const actions = (tag: NeedView["_tag"]) =>
+    const actions = (tag: KnownNeedView["_tag"]) =>
       needs
         .filter((need) => need._tag === tag)
         .flatMap(({ notice }) =>
@@ -529,7 +529,7 @@ describe("the buttons of the core's operations", () => {
       ),
     );
     const button = (
-      need: NeedView["_tag"],
+      need: KnownNeedView["_tag"],
       label: string,
       operation: string,
       parameters: Schema.JsonObject,
