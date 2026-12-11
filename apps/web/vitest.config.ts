@@ -173,6 +173,35 @@ export default mergeConfig(
                   requestRecorders.delete(page);
                   return stop === undefined ? [] : stop();
                 },
+                // Answers `GET /api/versions` for an instance at `release`, before v1.
+                versionsResponse: async ({ page }, release: string) => {
+                  await page.unroute("**/api/versions");
+                  await page.route("**/api/versions", (route) =>
+                    route.fulfill({
+                      json: {
+                        release,
+                        api: "0.1.0",
+                        major: null,
+                        revision: null,
+                        minimumClientRevision: null,
+                      },
+                    }),
+                  );
+                },
+                // Refuses every views read as an instance at `server` refuses a client at `client`.
+                versionMismatchResponses: async ({ page }, server: string, client: string) => {
+                  await page.unroute("**/api/views/**");
+                  await page.route("**/api/views/**", (route) =>
+                    route.fulfill({
+                      status: 426,
+                      json: {
+                        code: "api.version_mismatch",
+                        data: { server, client },
+                        message: `This app (${client}) and this instance (usine ${server}) must have the same version.`,
+                      },
+                    }),
+                  );
+                },
                 accessResponses,
                 bindingEditorResponses,
                 sessionPermissions: async ({ page }) => {

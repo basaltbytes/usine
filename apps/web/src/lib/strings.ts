@@ -152,3 +152,23 @@ export const pageNotShownCopy = {
 
 /** Returns a loop's name without its project, such as `review-pr` for `usine/review-pr`. */
 export const loopShortName = (loop: string): string => loop.slice(loop.indexOf("/") + 1);
+
+/** The heading of the screen that a web UI shows to an instance of another release. */
+export const versionMismatchTitle = "Version mismatch";
+
+/**
+ * Returns the sentence of the version-mismatch screen, which names the instance's release `server`
+ * and the UI's `client`, and says what loads the matching UI: a reload in a browser tab, and the
+ * app of the instance's release on the desktop.
+ */
+export const versionMismatchCopy = (
+  server: string,
+  client: string,
+  app: "browser" | "desktop",
+): string =>
+  app === "browser"
+    ? `This page is usine ${client}, and this instance runs usine ${server}. They must have the same version. Reload to load the page that the instance serves now.`
+    : `This app is usine ${client}, and this instance runs usine ${server}. They must have the same version. Install the usine app ${server} to connect to this instance.`;
+
+/** The button of the version-mismatch screen that loads the page that the instance serves. */
+export const reloadLabel = "Reload";

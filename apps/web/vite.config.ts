@@ -4,10 +4,20 @@ import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
 import { compilerOptions } from "./react-compiler.ts";
 import { precompress } from "./precompress.ts";
+// Vite reads its configuration synchronously, before any Effect runtime exists.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { Schema } from "effect";
 import { defineConfig } from "vite";
 
+// The web UI is released as part of @usine/server, so its version is the server package's.
+const { version: release } = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ version: Schema.NonEmptyString })),
+)(readFileSync(new URL("../server/package.json", import.meta.url), "utf8"));
+
 export default defineConfig({
+  define: { "import.meta.env.USINE_RELEASE": JSON.stringify(release) },
   optimizeDeps: {
     // Pre-bundle this local CommonJS package; Vite otherwise serves it unbundled in development.
     include: ["ansi-to-react-component"],

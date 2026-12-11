@@ -13,6 +13,7 @@ import { assert, it } from "@effect/vitest";
 import { authenticatedRoutes } from "../src/auth/http.ts";
 import { staticRoutes } from "../src/http.ts";
 import { securityMiddleware } from "../src/security.ts";
+import { versionRoutes } from "../src/versions.ts";
 import { authFixture, localSecret } from "./auth/fixture.ts";
 
 it.live(
@@ -250,6 +251,8 @@ it.live(
       yield* Layer.mergeAll(
         authenticatedRoutes(services).routes,
         staticRoutes(fileURLToPath(new URL("../../web/dist", import.meta.url))),
+        // The page reads the instance's versions before any other request.
+        versionRoutes.pipe(Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
         securityMiddleware({ origin: url, origins: [url] }),
       ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(context)), Layer.build);
       const browser = yield* Effect.acquireRelease(

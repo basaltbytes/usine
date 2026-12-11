@@ -1,6 +1,8 @@
 import { csrfToken } from "./auth";
 import { UsineApi } from "@usine/api";
-import { apiErrors, OperationRefused } from "@usine/api/errors";
+import { apiErrors, isApiError, OperationRefused } from "@usine/api/errors";
+import { ApiVersionHeader, type ApiVersions } from "@usine/api/versions";
+import { versionHandshake, webRelease } from "./version";
 import { plainText } from "@usine/core/message";
 import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -22,7 +24,10 @@ const makeClient = () =>
     transformClient: (client) =>
       client.pipe(
         HttpClient.mapRequest((request) =>
-          HttpClientRequest.setHeader(request, "x-usine-csrf", csrfToken()),
+          HttpClientRequest.setHeaders(request, {
+            "x-usine-csrf": csrfToken(),
+            [ApiVersionHeader]: webRelease,
+          }),
         ),
         HttpClient.tap((response) =>
           Effect.sync(() => {
@@ -54,7 +59,10 @@ const plainApiError = <E>(error: E): E | Error =>
     ? Object.assign(new Error(plainText(error.message)), { code: error.code, data: error.data })
     : error;
 
-/** Runs `request`, until `signal` aborts, and rejects with its failure, through `plainApiError`. */
+/**
+ * Runs `request`, until `signal` aborts, and rejects with its failure, through `plainApiError`. A
+ * refusal of this UI's version switches the page to the version-mismatch screen.
+ */
 const run = <A, E>(
   request: Effect.Effect<A, E, HttpClient.HttpClient>,
   signal?: AbortSignal,
@@ -62,6 +70,12 @@ const run = <A, E>(
   Effect.runPromise(
     request.pipe(
       Effect.mapError(plainApiError),
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (isApiError(error, "api.version_mismatch"))
+            versionHandshake.mismatch(error.data.server);
+        }),
+      ),
       // No exporter sees the browser's spans, so a trace header would give each request span a
       // parent that no collector has.
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
@@ -130,6 +144,10 @@ export const providersApi = <A, E>(
 export const operationsApi = <A, E>(
   request: (client: Clients["operations"]) => Effect.Effect<A, E>,
 ): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.operations)));
+
+/** Reads the versions of the instance, which the page does before any other request. */
+export const readVersions = (): Promise<ApiVersions> =>
+  run(Effect.flatMap(makeClient(), (client) => client.versions.read()));
 
 /** Returns the message of the value an `api` request rejected with. */
 export const rejectionMessage = (cause: unknown): string =>
