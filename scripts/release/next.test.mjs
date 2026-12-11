@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { publishNext } from "./next.mjs";
 
@@ -16,6 +16,10 @@ const stagedConflict = {
   code: 1,
   output: '[E409] Cannot publish over previously staged version "1.0.1"',
 };
+const logUnavailable = {
+  code: 1,
+  output: "[TLOG_CREATE_ENTRY_ERROR] error creating tlog entry - (500) internal server error",
+};
 const success = { code: 0, output: "Published", lag: 0 };
 const lagging = { code: 0, output: "Published", lag: 4 };
 const neverPublic = { code: 0, output: "Published", lag: Infinity };
@@ -26,15 +30,19 @@ function events(t) {
   return logged;
 }
 
-async function fixture(t, outcomes) {
+const twoPackages = [
+  ["@usine-test/core", "1.0.0"],
+  ["@usine-test/app", "2.3.4"],
+];
+const threePackages = [...twoPackages, ["@usine-test/cli", "0.4.0"]];
+
+async function fixture(t, outcomes, members = twoPackages) {
   const directory = await mkdtemp(join(tmpdir(), "usine-next-test-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const packages = [];
-  for (const [name, version] of [
-    ["@usine-test/core", "1.0.0"],
-    ["@usine-test/app", "2.3.4"],
-  ]) {
-    const file = join(directory, `${name.split("/")[1]}.json`);
+  for (const [name, version] of members) {
+    const file = join(directory, name.split("/")[1], "package.json");
+    await mkdir(dirname(file));
     const manifest = { name, version };
     await writeFile(file, JSON.stringify(manifest));
     packages.push({ file, manifest });
@@ -63,23 +71,21 @@ async function fixture(t, outcomes) {
   const warnings = [];
   const manifests = () =>
     Promise.all(packages.map(async ({ file }) => JSON.parse(await readFile(file, "utf8"))));
-  const command = async (args) => {
+  const command = async (args, options) => {
     const current = await manifests();
     if (args[0] === "build") {
       builds.push(current);
       return success;
     }
-    assert.deepEqual(args, ["-r", "publish", "--tag", "next", "--no-git-checks", "--provenance"]);
-    publishes.push(current);
-    if (current.some(({ name, version }) => staged.has(`${name}@${version}`)))
-      return stagedConflict;
+    assert.deepEqual(args, ["publish", "--tag", "next", "--no-git-checks", "--provenance"]);
+    const { name, version } =
+      current[packages.findIndex(({ file }) => dirname(file) === options.cwd)];
+    publishes.push({ name, version });
+    if (staged.has(`${name}@${version}`)) return stagedConflict;
     const outcome = outcomes.shift() ?? success;
-    if (outcome.code !== 0) {
-      const [first] = current;
-      staged.add(`${first.name}@${first.version}`);
-    }
+    if (outcome.code !== 0 && outcome !== logUnavailable) staged.add(`${name}@${version}`);
     if (outcome.code === 0) {
-      unrevealed = current;
+      unrevealed.push({ name, version });
       lag = outcome.lag;
       if (lag === 0) reveal();
     }
@@ -103,36 +109,32 @@ for (const [label, failure] of [
   ["staged version", stagedConflict],
 ]) {
   test(`recovers from a ${label} conflict with a rebuilt, complete snapshot`, async (t) => {
-    const f = await fixture(t, [failure, success]);
+    const f = await fixture(t, [failure]);
     await publishNext(f.input, f.services);
-    assert.equal(f.publishes.length, 2);
-    assert.deepEqual(f.builds, f.publishes);
+    assert.equal(f.builds.length, 2);
     assert.deepEqual(f.delays, [15_000]);
     assert.deepEqual(
-      f.publishes.map((packages) => packages.map(({ version }) => version)),
-      [
-        ["1.0.1-next.312.g1a2b3c4.1.1", "2.3.5-next.312.g1a2b3c4.1.1"],
-        ["1.0.1-next.312.g1a2b3c4.1.2", "2.3.5-next.312.g1a2b3c4.1.2"],
-      ],
+      f.publishes.map(({ version }) => version),
+      ["1.0.1-next.312.g1a2b3c4.1.1", "1.0.1-next.312.g1a2b3c4.1.2", "2.3.5-next.312.g1a2b3c4.1.2"],
     );
     assert.equal(f.visible.size, 2);
   });
 }
 
 test("rebuilds fresh versions when a TLOG retry encounters another staged conflict", async (t) => {
-  const f = await fixture(t, [tlogConflict, stagedConflict, success]);
+  const f = await fixture(t, [tlogConflict, stagedConflict]);
   await publishNext(f.input, f.services);
-  assert.equal(f.publishes.length, 3);
+  assert.equal(f.publishes.length, 4);
   assert.deepEqual(f.delays, [15_000, 30_000]);
-  assert.equal(new Set(f.publishes.flat().map(({ version }) => version)).size, 6);
+  assert.equal(new Set(f.publishes.map(({ version }) => version)).size, 4);
   assert.equal(f.visible.size, 2);
 });
 
 test("a GitHub job rerun uses new versions without changing the next patch", async (t) => {
-  const f = await fixture(t, [success, success]);
+  const f = await fixture(t, []);
   await publishNext(f.input, f.services);
   await publishNext({ ...f.input, runAttempt: "2" }, f.services);
-  assert.equal(f.publishes[1][0].version, "1.0.1-next.312.g1a2b3c4.2.1");
+  assert.equal(f.publishes[2].version, "1.0.1-next.312.g1a2b3c4.2.1");
 });
 
 test("stops after three transient failures", async (t) => {
@@ -143,16 +145,55 @@ test("stops after three transient failures", async (t) => {
 });
 
 test("does not retry authorization errors, unrelated conflicts, or other Sigstore failures", async (t) => {
-  for (const output of [
-    "[E403] Forbidden",
-    "[E409] Version exists",
-    "[TLOG_CREATE_ENTRY_ERROR] (500) unavailable",
-  ]) {
+  for (const output of ["[E403] Forbidden", "[E409] Version exists"]) {
     const f = await fixture(t, [{ code: 1, output }]);
     await assert.rejects(publishNext(f.input, f.services), /Snapshot publish failed/);
     assert.equal(f.publishes.length, 1);
     assert.deepEqual(f.delays, []);
   }
+});
+
+test("republishes only the package whose transparency log upload got a 500", async (t) => {
+  const f = await fixture(t, [success, success, logUnavailable], threePackages);
+  const logged = events(t);
+  await publishNext(f.input, f.services);
+  assert.equal(f.builds.length, 1);
+  assert.deepEqual(
+    f.publishes.map(({ name, version }) => `${name}@${version}`),
+    [
+      "@usine-test/core@1.0.1-next.312.g1a2b3c4.1.1",
+      "@usine-test/app@2.3.5-next.312.g1a2b3c4.1.1",
+      "@usine-test/cli@0.4.1-next.312.g1a2b3c4.1.1",
+      "@usine-test/cli@0.4.1-next.312.g1a2b3c4.1.1",
+    ],
+  );
+  assert.deepEqual(f.delays, [15_000]);
+  assert.equal(f.visible.size, 3);
+  assert.deepEqual(
+    logged.filter(({ event }) => event === "next_publish_upload_retry"),
+    [
+      {
+        event: "next_publish_upload_retry",
+        package: "@usine-test/cli@0.4.1-next.312.g1a2b3c4.1.1",
+        try: 1,
+        delayMs: 15_000,
+      },
+    ],
+  );
+});
+
+test("fails and names the package after eight transparency log 500s in a row", async (t) => {
+  const f = await fixture(t, [success, ...Array(8).fill(logUnavailable)]);
+  events(t);
+  await assert.rejects(
+    publishNext(f.input, f.services),
+    new Error(
+      "Snapshot publish failed for @usine-test/app@2.3.5-next.312.g1a2b3c4.1.1 after 8 transparency log uploads; already published: @usine-test/core@1.0.1-next.312.g1a2b3c4.1.1",
+    ),
+  );
+  assert.equal(f.builds.length, 1);
+  assert.equal(f.publishes.length, 9);
+  assert.deepEqual(f.delays, Array(7).fill(15_000));
 });
 
 test("a build failure stops before publishing", async (t) => {
@@ -168,10 +209,10 @@ test("a build failure stops before publishing", async (t) => {
 });
 
 test("waits for a successful upload to become public without republishing", async (t) => {
-  const f = await fixture(t, [lagging]);
+  const f = await fixture(t, [lagging, lagging]);
   const logged = events(t);
   await publishNext(f.input, f.services);
-  assert.equal(f.publishes.length, 1);
+  assert.equal(f.publishes.length, 2);
   assert.deepEqual(f.delays, [10_000, 15_000, 20_000, 25_000]);
   assert.equal(f.visible.size, 2);
   assert.ok(!logged.some(({ event }) => event === "next_publish_retry"));
@@ -185,10 +226,10 @@ test("waits for a successful upload to become public without republishing", asyn
 });
 
 test("warns without failing or republishing when a successful upload stays private for ten minutes", async (t) => {
-  const f = await fixture(t, [neverPublic]);
+  const f = await fixture(t, [neverPublic, neverPublic]);
   const logged = events(t);
   await publishNext(f.input, f.services);
-  assert.equal(f.publishes.length, 1);
+  assert.equal(f.publishes.length, 2);
   assert.deepEqual(f.delays.slice(0, 6), [10_000, 15_000, 20_000, 25_000, 30_000, 30_000]);
   assert.equal(
     f.delays.reduce((total, ms) => total + ms, 0),
@@ -217,7 +258,7 @@ test("warns without failing or republishing when a successful upload stays priva
 });
 
 test("names only the versions that are still private", async (t) => {
-  const f = await fixture(t, [neverPublic]);
+  const f = await fixture(t, [neverPublic, neverPublic]);
   events(t);
   const [core] = f.input.packages;
   f.visible.set("/@usine-test/core/1.0.1-next.312.g1a2b3c4.1.1", {
@@ -235,7 +276,7 @@ test("names only the versions that are still private", async (t) => {
 });
 
 test("a successful snapshot that becomes public raises no warning", async (t) => {
-  const f = await fixture(t, [lagging]);
+  const f = await fixture(t, [lagging, lagging]);
   events(t);
   await publishNext(f.input, f.services);
   assert.deepEqual(f.warnings, []);
