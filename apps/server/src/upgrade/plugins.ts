@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { runtimeStoreReaderLayer } from "@usine/engine/local-sqlite";
+import { FIRST_ADAPTING_MAJOR } from "@usine/orchestrator/plugins/adapters";
 import {
   type Brand,
   Context,
@@ -237,12 +238,9 @@ const declaredPackages = Effect.fn("Upgrade.declaredPackages")(function* (
   );
 });
 
-/** The first major of `@usine/plugin` whose release ships an adapter: 2 adapts the plugins of 1. */
-const FIRST_ADAPTING_MAJOR = 2;
-
 /**
  * Returns the adapters that a release that ships `@usine/plugin` `contract` has, by major: the
- * adapter of the previous major, from contract 2.0.0. The adapters of the running server don't
+ * adapter of the previous major, from `FIRST_ADAPTING_MAJOR`. The adapters of the running server don't
  * tell, because `usine upgrade` runs the release that the instance leaves.
  */
 export const releaseAdapters = (contract: string): ReadonlyArray<{ readonly major: number }> => {

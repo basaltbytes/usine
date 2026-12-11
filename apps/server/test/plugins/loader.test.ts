@@ -380,6 +380,17 @@ describe("The plugin loader", () => {
       const unadapted = yield* load([echo()], { contract: "2.0.0" });
       assert.strictEqual(unadapted[0]?._tag, "Refused");
 
+      // Adaptation starts at 2.0.0: a server at 1.0.0 refuses a 0.x plugin, even with an adapter.
+      const early = yield* load([{ name: "late", entry: { package: "usine-plugin-late" } }], {
+        contract: "1.0.0",
+        adapters: [{ ...adapter, major: 0 }],
+      });
+      assert.deepStrictEqual(
+        early.map((loaded) => loaded._tag),
+        ["Refused"],
+      );
+      assert.deepStrictEqual(adapted, ["echo"]);
+
       // The loads become needs: an update for the adapted plugin, the reason for the refused one.
       const failures = yield* Effect.gen(function* () {
         yield* reportLoads();

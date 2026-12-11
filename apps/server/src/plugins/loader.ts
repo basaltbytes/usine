@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PluginEntryFromYaml, type KnownPlugin, pluginEntryProblems } from "@usine/config/plugin";
 import { PluginName } from "@usine/core/plugin";
-import type { PluginAdapter } from "@usine/orchestrator/plugins/adapters";
+import { FIRST_ADAPTING_MAJOR, type PluginAdapter } from "@usine/orchestrator/plugins/adapters";
 import type { PluginLoad, PluginOrigin } from "@usine/orchestrator/plugins/loaded";
 import { admitPlugins, type AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import { manifestJson } from "@usine/plugin/manifest";
@@ -122,7 +122,7 @@ export type Compatibility<Adapter> =
 
 /**
  * Returns how a server that ships `contract` serves a plugin whose range on `@usine/plugin` is
- * `range`. During 0.x the range must accept `contract`. From 1.0.0, a range that accepts only
+ * `range`. Below 2.0.0 the range must accept `contract`. From 2.0.0, a range that accepts only
  * the previous major is served through that major's adapter, when the server has one. A
  * `workspace:` range, which only a plugin of this repository's workspace has, is current.
  */
@@ -141,7 +141,7 @@ export const compatibility = <Adapter extends Pick<PluginAdapter, "major">>(
   const previous = server.major - 1;
   const adapter = adapters.find(({ major }) => major === previous);
   if (
-    server.major >= 1 &&
+    server.major >= FIRST_ADAPTING_MAJOR &&
     adapter !== undefined &&
     semver.validRange(range) !== null &&
     semver.intersects(range, `>=${previous}.0.0 <${server.major}.0.0`)

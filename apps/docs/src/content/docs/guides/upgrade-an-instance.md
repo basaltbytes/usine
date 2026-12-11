@@ -46,8 +46,8 @@ When the instance's `package.json` pins `@usine/server`, `usine upgrade` checks 
 
 For each declared plugin, the command reads the plugin's peer range on `@usine/plugin` from the package installed in the instance's `node_modules`. When the package isn't installed yet, it reads the range from the npm registry, at the version that `package.json` lists, or at `latest`. It compares each range with the `@usine/plugin` version that the target `@usine/server` release depends on.
 
-- **During 0.x**, a plugin must accept the release's `@usine/plugin` version. If a declared plugin doesn't, `usine upgrade` changes nothing and names the plugin and the range it accepts. Update the plugin to a version that accepts the release, remove it from `plugins`, or upgrade to a release that it accepts.
-- **From 1.0.0**, a release at major N also serves a plugin whose range accepts only N−1, through the adapter that ships in the server. `usine upgrade` goes ahead and says which plugins run through the adapter. A plugin for N−2 or older is refused like a 0.x plugin that doesn't accept the release.
+- **During 0.x and 1.x**, a plugin must accept the release's `@usine/plugin` version. A release at 1.x serves no plugin for 0.x. If a declared plugin doesn't, `usine upgrade` changes nothing and names the plugin and the range it accepts. Update the plugin to a version that accepts the release, remove it from `plugins`, or upgrade to a release that it accepts.
+- **From 2.0.0**, a release at major N also serves a plugin whose range accepts only N−1, through the adapter that ships in the server. `usine upgrade` goes ahead and says which plugins run through the adapter. A plugin for N−2 or older is refused like a plugin that doesn't accept the release during 0.x.
 
 npm reports a plugin of the previous major as a peer conflict, because its range excludes the installed `@usine/plugin`. For each plugin that the adapter serves, `usine upgrade` writes an entry in the `overrides` of the instance's `package.json` that pins the plugin's `@usine/plugin` peer to the version that the release ships, then installs:
 

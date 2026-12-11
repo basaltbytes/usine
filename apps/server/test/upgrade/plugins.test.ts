@@ -252,6 +252,28 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
       }),
   );
 
+  it.live("refuses, at 1.0.0, a declared plugin that accepts only 0.x, with no adapter", () =>
+    Effect.gen(function* () {
+      const manifest = { name: "factory", dependencies: { "@usine/server": "0.9.0" } };
+      const directory = instance(manifest, { fixture: "fixture-plugin" });
+      installFixture(directory, "^0.9.0");
+
+      const refused = yield* upgrade(directory, upgradeTo("1.0.0")).pipe(
+        Effect.flip,
+        Effect.provide(sources("1.0.0")),
+      );
+
+      assert(refused._tag === "PluginRefusedError");
+      assert.strictEqual(refused.contract, "1.0.0");
+      assert.deepEqual(
+        refused.plugins.map(({ name }) => name),
+        ["fixture"],
+      );
+      assert.strictEqual(overridesOf(directory), undefined);
+      assert.strictEqual(git(directory, "log", "--format=%s"), "Create the instance");
+    }),
+  );
+
   it.live(
     "writes the overrides entry of a plugin that an adapter serves, and removes it once the plugin accepts the release",
     () =>
