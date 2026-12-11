@@ -1,5 +1,6 @@
 import { Message, MessageCode, plainText } from "@usine/core/message";
 import { allowed, refused } from "@usine/core/can";
+import { coreMessage } from "@usine/api/messages";
 import { completedOutcome, coreAction, outcomeBody } from "~/lib/display/fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
@@ -235,7 +236,7 @@ const needs = page.getByRole("region", { name: "Needs attention", includeHidden:
 const entry = (title: string) =>
   needs.getByRole("listitem", { includeHidden: true }).filter({ hasText: title });
 
-it("drops the Run's approval from Needs attention when the drawer's approve returns, before the slow overview refresh", async () => {
+it("holds the Run's approval in Needs attention while the drawer approves it, and drops it when the approve returns, before the slow overview refresh", async () => {
   const held = entry("#367 Keep Needs attention current");
   await expect.element(held.getByText(approvalReason, { exact: true })).toBeVisible();
   // The row draws the notice's operation buttons; the item's address is its title's link.
@@ -248,6 +249,9 @@ it("drops the Run's approval from Needs attention when the drawer's approve retu
     .element(page.getByRole("dialog").getByText(approvalReason, { exact: true }))
     .toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
+  await expect
+    .element(held.getByRole("button", { name: "Approve", exact: true, includeHidden: true }))
+    .toBeDisabled();
   await expect
     .element(
       entry("#12 Wait for the operator").getByRole("button", {
@@ -612,13 +616,18 @@ const replayNeed = CycleBudgetNeed.make({
   }),
 });
 
-it("resets a cycle budget through the operations route and shows the outcome in a toast", async () => {
+it("resets a cycle budget through the operations route and reports the CI fixes it replayed in a toast", async () => {
   await replaceNeeds([replayNeed]);
-  const outcome = completedOutcome("usine.reset_cycle_budget", {});
+  const outcome = coreMessage("operation.cycle_budget_reset", {
+    replayedCiFixEventIds: ["blocked-ci-fix"],
+    replayedCiFixes: 1,
+  });
   await commands.operationResponses(200, outcomeBody(outcome), false);
   const row = needs.getByRole("listitem").filter({ hasText: replayNeed.itemLabel });
   await row.getByRole("button", { name: "Reset cycle budget" }).click();
-  await expect.element(page.getByText("Done: Reset cycle budget.", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByText("Done: Reset cycle budget. Replayed 1 CI fix.", { exact: true }))
+    .toBeVisible();
   expect(await commands.recordedOperations()).toEqual([
     {
       operation: "usine.reset_cycle_budget",
@@ -796,7 +805,7 @@ it("opens with Enter and Space, tabs through row actions, and returns focus to t
   await expect.element(bell(2)).toHaveFocus();
 });
 
-it("approves in the dropdown through the operations route, disabled until the answer, and shows the outcome", async () => {
+it("approves in the dropdown through the operations route, shows the outcome, and updates both counts before the slow refresh", async () => {
   const outcome = completedOutcome("usine.approve", {});
   await commands.operationResponses(200, outcomeBody(outcome), true);
   await bell(2).click();
@@ -822,11 +831,28 @@ it("approves in the dropdown through the operations route, disabled until the an
     ]);
   await commands.releaseOperations();
   await expect.element(page.getByText(plainText(outcome.message), { exact: true })).toBeVisible();
-  // The need leaves when the change notices of the approve refresh Needs attention.
-  await expect.element(approve).toBeEnabled();
+  // No change notice arrives: the web reads the views again after the outcome.
+  await expect.element(row, { timeout: 2_000 }).not.toBeInTheDocument();
+  await expect.element(bell(1)).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        page.getByRole("link", { name: "Overview", exact: true }).first().element().closest("li")
+          ?.textContent,
+    )
+    .toContain("1 need attention");
+  await expect.element(tray().getByRole("region", { name: "Approval needed (1)" })).toBeVisible();
+  await expect
+    .poll(() => queryClient.getQueryState(overviewQuery().queryKey)?.fetchStatus, {
+      timeout: 10_000,
+    })
+    .toBe("idle");
+  expect(await commands.lateOverviewRequests()).toBeGreaterThan(0);
+  expect(await commands.recordedOperations()).toHaveLength(1);
 });
 
-it("confirms cancellation from the row menu", async () => {
+it("confirms cancellation from the row menu and disables cancellation during approval", async () => {
+  await commands.operationResponses(200, outcomeBody(completedOutcome("usine.approve", {})), true);
   await bell(2).click();
   const row = tray().getByRole("listitem").filter({ hasText: "#367" });
   const actions = row.getByRole("button", { name: /^Actions for/ });
@@ -835,8 +861,19 @@ it("confirms cancellation from the row menu", async () => {
   const confirmation = page.getByRole("alertdialog");
   await expect.element(confirmation).toBeVisible();
   await confirmation.getByRole("button", { name: "Keep running" }).click();
-  await expect.element(confirmation).not.toBeInTheDocument();
-  await expect.element(row).toBeInTheDocument();
+  await row.getByRole("button", { name: "Approve", exact: true }).click();
+  await actions.click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Cancel run", exact: true }))
+    .toBeDisabled();
+  await userEvent.keyboard("{Escape}");
+  await commands.releaseOperations();
+  await expect.element(row, { timeout: 2_000 }).not.toBeInTheDocument();
+  await expect
+    .poll(() => queryClient.getQueryState(overviewQuery().queryKey)?.fetchStatus, {
+      timeout: 10_000,
+    })
+    .toBe("idle");
 });
 
 it("updates the open tray to an empty line and removes the bell badge", async () => {

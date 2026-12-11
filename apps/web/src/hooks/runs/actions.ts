@@ -1,13 +1,15 @@
 import {
   type MutationKey,
   type MutationState,
+  type QueryClient,
   useMutation,
   useMutationState,
   useQueryClient,
 } from "@tanstack/react-query";
 import { type AttemptId, AttemptTask } from "@usine/core/attempt";
 import type { OutcomeName } from "@usine/core/loop";
-import type { RunId } from "@usine/core/run";
+import { RunId } from "@usine/core/run";
+import { Option, Schema } from "effect";
 import { ColdTranscriptRequest } from "@usine/api/transcript";
 import { EditAndRetry, type RunView } from "@usine/api/run";
 import { AttentionView } from "@usine/api/overview";
@@ -38,11 +40,30 @@ interface RunActionVariables {
 // The mutation key of all Run actions, so any screen can see one in flight.
 const runActionKey = ["run-action"] as const;
 
+/** The mutation key of all operation calls, so any screen can see one on a Run in flight. */
+export const operationCallKey = ["operation-call"] as const;
+
+const decodeRunParameters = Schema.decodeUnknownOption(Schema.Struct({ runId: RunId }));
+
+/** Returns the Run that an operation's `parameters` name in `runId`, as the core's operations do. */
+export const operationRun = (parameters: Schema.JsonObject): RunId | undefined =>
+  Option.getOrUndefined(Option.map(decodeRunParameters(parameters), ({ runId }) => runId));
+
 const withoutRunNeeds = (attention: AttentionView, runId: RunId): AttentionView =>
   AttentionView.make({
     ...attention,
     needsYou: attention.needsYou.filter((need) => !("runId" in need) || need.runId !== runId),
   });
+
+/**
+ * Removes the Run's Needs you entries from the cached attention after an action on it succeeded:
+ * the attention refetch can take seconds, and until then Needs you would still offer the action.
+ * The refetch cancels attention requests in flight, so an older response cannot restore them.
+ */
+export const dropRunNeeds = (queryClient: QueryClient, runId: RunId) =>
+  queryClient.setQueryData<AttentionView>(attentionQuery().queryKey, (attention) =>
+    attention === undefined ? attention : withoutRunNeeds(attention, runId),
+  );
 
 /**
  * Returns whether the server rejected a Run action because the Run's state no longer allows it, for
@@ -87,11 +108,7 @@ export const useRunAction = () => {
           : client[request.action]({ params: { runId } });
       }),
     onSuccess: (_, { runId }) => {
-      // The attention refetch can take seconds; until then Needs you would still offer the action.
-      // The refetch cancels attention requests in flight, so an older response cannot restore them.
-      queryClient.setQueryData<AttentionView>(attentionQuery().queryKey, (attention) =>
-        attention === undefined ? attention : withoutRunNeeds(attention, runId),
-      );
+      dropRunNeeds(queryClient, runId);
       return refresh(runId);
     },
     onError: (error, { runId }) => (isRunOperationRejected(error) ? refresh(runId) : undefined),
@@ -101,16 +118,32 @@ export const useRunAction = () => {
 export type RunActions = ReturnType<typeof useRunAction>;
 
 /**
- * Returns the action that any screen is sending on `runId`, until its refetch ends, or `undefined`.
- * If several are pending, returns the latest.
+ * Returns the action that any screen is sending on `runId`, until its refetch ends, or `undefined`
+ * for none or an undefined `runId`: a Run action, or `operation` for an operation call whose
+ * parameters name the Run. If several Run actions are pending, returns the latest.
  */
-export const usePendingRunAction = (runId: RunId): RunActionRequest["action"] | undefined =>
-  useMutationState<MutationState<unknown, Error, RunActionVariables>>({
+export const usePendingRunAction = (
+  runId: RunId | undefined,
+): RunActionRequest["action"] | "operation" | undefined => {
+  const action = useMutationState<MutationState<unknown, Error, RunActionVariables>>({
     filters: { mutationKey: runActionKey, status: "pending" },
     select: ({ state }) => state,
   })
-    .filter(({ variables }) => variables?.runId === runId)
+    .filter(({ variables }) => runId !== undefined && variables?.runId === runId)
     .at(-1)?.variables?.request.action;
+  const operations = useMutationState<
+    MutationState<unknown, Error, { readonly parameters: Schema.JsonObject }>
+  >({
+    filters: { mutationKey: operationCallKey, status: "pending" },
+    select: ({ state }) => state,
+  }).filter(
+    ({ variables }) =>
+      runId !== undefined &&
+      variables !== undefined &&
+      operationRun(variables.parameters) === runId,
+  );
+  return action ?? (operations.length > 0 ? "operation" : undefined);
+};
 
 export const unchangedRunAgain = (run: RunView) => ({
   runId: run.id,

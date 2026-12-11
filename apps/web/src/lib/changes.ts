@@ -72,6 +72,19 @@ export const invalidateChanges = (client: QueryClient, notice: ChangeNotice) =>
     },
   });
 
+/**
+ * Reads again every active query whose contract read a change can make stale, and marks the
+ * inactive ones stale; resolves when the reads end. For an action whose effects the client can't
+ * name, such as an operation's.
+ */
+export const refreshReads = (client: QueryClient) =>
+  client.invalidateQueries({
+    predicate: (query) => {
+      const entry = stalenessOf(query.meta?.read);
+      return entry !== undefined && entry !== "never";
+    },
+  });
+
 type ChangeSource = Pick<EventTarget, "addEventListener"> & {
   onopen: ((event: Event) => void) | null;
   onerror: ((event: Event) => void) | null;

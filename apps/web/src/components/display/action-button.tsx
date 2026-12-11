@@ -18,7 +18,8 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
-import type { CallOperation } from "~/hooks/use-call-operation";
+import { operationCallKey, operationRun, usePendingRunAction } from "~/hooks/runs/actions";
+import type { CallOperation, OperationCall } from "~/hooks/use-call-operation";
 import { rejectionMessage } from "~/lib/api";
 import {
   confirmOperationDescription,
@@ -62,27 +63,32 @@ type OperationButtonProps = {
 /**
  * A button that calls the action's operation with its parameters and repository, after the person
  * confirms when the action asks to. It is disabled, with the reason's sentence beside it, when the
- * member may not call the operation, and from the click until the answer.
+ * member may not call the operation, and from the click until `call` resolves. An operation whose
+ * parameters name a Run is that Run's pending action meanwhile, and its button is disabled while
+ * any screen sends an action on the Run.
  */
 const OperationButton = ({ action, variant, size, call, command }: OperationButtonProps) => {
   const reasonId = useId();
   const [confirming, setConfirming] = useState(false);
   const mutation = useMutation({
-    mutationFn: () =>
-      call({
-        operation: action.operation,
-        parameters: action.parameters,
-        repository: action.repository,
-      }),
+    mutationKey: operationCallKey,
+    mutationFn: (sent: OperationCall) => call(sent),
   });
+  const runBusy = usePendingRunAction(operationRun(action.parameters)) !== undefined;
+  const send = () =>
+    mutation.mutate({
+      operation: action.operation,
+      parameters: action.parameters,
+      repository: action.repository,
+    });
   const refused = refusal(action.can);
   // The reason's sentence is Markdown; a line beside a button shows it as plain text.
   const reason = refused === undefined ? undefined : plainText(refused);
-  const start = () => (action.confirm ? setConfirming(true) : mutation.mutate());
+  const start = () => (action.confirm ? setConfirming(true) : send());
   const button = {
     variant,
     size,
-    disabled: reason !== undefined || mutation.isPending,
+    disabled: reason !== undefined || mutation.isPending || runBusy,
     "aria-describedby": reason === undefined ? undefined : reasonId,
     onClick: start,
     children: (
@@ -121,7 +127,7 @@ const OperationButton = ({ action, variant, size, call, command }: OperationButt
               <AlertDialogAction
                 onClick={() => {
                   setConfirming(false);
-                  mutation.mutate();
+                  send();
                 }}
               >
                 {action.label}

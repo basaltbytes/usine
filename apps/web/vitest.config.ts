@@ -65,6 +65,16 @@ interface OperationExchange {
   readonly body: string;
 }
 const operationExchanges = new WeakMap<Page, OperationExchange>();
+
+/**
+ * Answers an operation call with `status` and `body`. A successful call answers the approval that
+ * `approvalResponses` stubs too, so the reads after it serve the approved state.
+ */
+const answerOperation = async (page: Page, route: Route, status: number, body: string) => {
+  const approval = approvals.get(page);
+  if (approval !== undefined && status < 300) approval.answered = true;
+  await route.fulfill({ status, contentType: "application/json", body });
+};
 /** The `window` of each task and run statistics request, in arrival order. */
 interface StatisticsRequests {
   readonly tasks: Array<string | null>;
@@ -500,7 +510,7 @@ export default mergeConfig(
                       payload: route.request().postDataJSON(),
                     });
                     if (hold) exchange.held.push(route);
-                    else await route.fulfill({ status, contentType: "application/json", body });
+                    else await answerOperation(page, route, status, body);
                   });
                 },
                 // Answers the calls that `operationResponses` holds.
@@ -508,11 +518,7 @@ export default mergeConfig(
                   const exchange = operationExchanges.get(page);
                   if (exchange === undefined) throw new Error("No operation stubbed");
                   for (const route of exchange.held.splice(0))
-                    await route.fulfill({
-                      status: exchange.status,
-                      contentType: "application/json",
-                      body: exchange.body,
-                    });
+                    await answerOperation(page, route, exchange.status, exchange.body);
                 },
                 // Returns the operation and payload of each call, in arrival order.
                 recordedOperations: async ({ page }) => operationExchanges.get(page)?.calls ?? [],
