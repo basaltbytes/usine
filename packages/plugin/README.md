@@ -2,15 +2,15 @@
 
 The plugin contract of [usine](https://github.com/basaltbytes/usine). A plugin has two parts. Its manifest is data: its name, the schema of its settings, its secrets, the hosts it may reach, the optional host services it uses, the streams of trigger events it declares, the catalog of the messages it emits, its webhook entry point, and the operations that a signed-in person can ask it to do. The server reads the manifest, sends it to a client, or stores it without running plugin code. Its behaviour is its layer, an Effect `Layer` that provides its handlers, built against the host services that the server lends it, and its settings check.
 
-0.x APIs change without notice. The package depends on `@usine/core` and on no other `@usine` package. Supply the peer dependency `effect` at the pinned version.
+0.x APIs change without notice. The package depends on `@usine/core` and on no other `@usine` package, and re-exports what a plugin names from it, so a plugin can import `@usine/plugin` alone. Supply the peer dependency `effect` at the pinned version. `examples/plugins/echo` in the repository is a plugin built outside the workspace, and a template for plugin authors.
 
 ## Subpaths
 
 | Subpath | Exports |
 | --- | --- |
 | `@usine/plugin` | `Plugin`, `definePlugin`, `PluginError`, `PluginHandlers`, `SecretDeclaration`; `PluginName`, `StreamName`, `HostServiceName`, and `SourceFailure`, re-exported from `@usine/core/plugin` |
-| `@usine/plugin/stream` | `StreamDescriptor`, a stream's declaration, with its `SettingField`s, `StreamCondition`, `StreamSubject`, and `LoopKey`s |
-| `@usine/plugin/source` | `TriggerSource`, with its `delivered` handler of webhook deliveries, and its `Sources` handler service; what the core gives a source (`SourceContext`, `Subscriptions` with each `SubscribedLoop` and `SubscribedRepository`, `TriggerIntake`) and what it returns (`IntakeResult`, `LoopEvaluationFailure`); `Observation`, `PendingReset`, `ObservedItem`, `CurrentItem`, `ApprovalNotes`, `RefreshHint`, and `RevokeScope` |
+| `@usine/plugin/stream` | `StreamDescriptor`, a stream's declaration, with its `SettingField`s, `StreamCondition`, `StreamSubject`, and `LoopKey`s; the CEL environment of a loop's `if` and prompt (`Environment`, `ObjectType`, `ObjectField`, `TypeReference`, and `Variable`), re-exported from `@usine/core/expression` |
+| `@usine/plugin/source` | `TriggerSource`, with its `delivered` handler of webhook deliveries, and its `Sources` handler service; what the core gives a source (`SourceContext`, `Subscriptions` with each `SubscribedLoop` and `SubscribedRepository`, `TriggerIntake`) and what it returns (`IntakeResult`, `LoopEvaluationFailure`); `Observation`, `PendingReset`, `ObservedItem`, `CurrentItem`, `ApprovalNotes`, `RefreshHint`, and `RevokeScope`; `ItemKey` and `RepositoryName`, re-exported from `@usine/core` |
 | `@usine/plugin/host` | The host services of `Host<Settings>`: `PluginSettings`, `PluginSecrets`, `PluginHttp`, `PluginCursors`, and `PluginFailures` with its `SourceFailureReport`; `HostPattern`, `allowsHost`, and `restrictEgress`; `SecretId`; `checkFailureReport` and `checkRepairs` |
 | `@usine/plugin/webhook` | `WebhookDeclaration` with its `WebhookSignature`, `MAX_WEBHOOK_BODY`, `WebhookDelivery`, and `DeliveryRefused` |
 | `@usine/plugin/operation` | `OperationDescriptor`, the `Operations` handler service with each `OperationHandler`, `OperationCall` with its `OperationCaller`, `OperationOutcome`, and `OperationRefusal`; `OperationName` and `OperationScope`, re-exported from `@usine/core/plugin` |

@@ -33,6 +33,13 @@ type PackageManifest = typeof PackageManifest.Type;
 
 const decodeManifest = Schema.decodeUnknownResult(Schema.fromJsonString(PackageManifest));
 
+/** The field of the instance's `package.json` that the loader reads; the scaffold writes no name. */
+const InstanceManifest = Schema.Struct({
+  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+});
+
+const decodeInstanceManifest = Schema.decodeUnknownResult(Schema.fromJsonString(InstanceManifest));
+
 /** A plugin that the instance declares under `plugins`, with its entry as it is written. */
 export interface DeclaredPlugin {
   readonly name: string;
@@ -146,17 +153,23 @@ export const compatibility = (
   };
 };
 
-const readPackage = (folder: string): Result.Result<PackageManifest, string> =>
+const readJson = <A>(
+  folder: string,
+  decode: (text: string) => Result.Result<A, Schema.SchemaError>,
+): Result.Result<A, string> =>
   Result.mapError(
     Result.flatMap(
       Result.try({
         try: () => readFileSync(join(folder, "package.json"), "utf8"),
         catch: (error) => String(error),
       }),
-      (text) => Result.mapError(decodeManifest(text), (error) => error.message),
+      (text) => Result.mapError(decode(text), (error) => error.message),
     ),
     (message) => `its package.json can't be read: ${message}`,
   );
+
+const readPackage = (folder: string): Result.Result<PackageManifest, string> =>
+  readJson(folder, decodeManifest);
 
 /**
  * Finds the package `name` with `require`, and checks it before any of its code runs: it is
@@ -357,7 +370,7 @@ export const bundledPluginName = (packageName: string): string =>
 
 /** Whether the instance's `package.json` lists `name` among its dependencies. */
 const instanceDeclares = (directory: string, name: string): boolean =>
-  Result.match(readPackage(directory), {
+  Result.match(readJson(directory, decodeInstanceManifest), {
     onFailure: () => false,
     onSuccess: ({ dependencies = {} }) => Object.hasOwn(dependencies, name),
   });

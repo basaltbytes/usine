@@ -198,6 +198,22 @@
       }
     },
     {
+      "files": ["examples/plugins/*/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@usine/*", "@usine/*/**", "!@usine/plugin", "!@usine/plugin/**"],
+                "message": "An example plugin is built outside the workspace, as a plugin of any author is: it imports only @usine/plugin and effect."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["packages/plugin-*/src/**"],
       "rules": {
         "no-restricted-imports": [
