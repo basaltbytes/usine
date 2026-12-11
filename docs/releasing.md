@@ -15,6 +15,7 @@ On every pull request and push to `main`, the `static` job of CI runs `node scri
 - A packed tarball without either file fails the check.
 - When the latest version on npm ships neither file, as the versions published before the check did, the check passes with a warning: there is nothing to compare with until a version that ships them is published.
 - When the registry can't be read after three attempts, the check fails. Run the job again. A pass would let a contract change merge without its bump, unseen.
+- When the registry answers HTTP 404 for `@usine/api`, the check fails too: npm publishes the package, so the registry or its mirror is at fault. Check `npm_config_registry`, or run the job again.
 
 When the check fails, it lists the differences and names the bump that they need. If the change of the contract is intended, add a changeset:
 

@@ -256,6 +256,12 @@ const Packument = Schema.Struct({
 export class RegistryUnreachable extends Error {}
 
 /**
+ * The registry answered HTTP 404 for the package's metadata. npm has `@usine/api`, so the registry
+ * or its mirror is at fault.
+ */
+export class PackageNotFound extends Error {}
+
+/**
  * Fetches `url`, and tries again after each delay of `delays` (ms) when the request fails or the
  * registry answers 5xx or 429. Throws `RegistryUnreachable` after the last attempt.
  */
@@ -275,21 +281,19 @@ const fetchWithRetries = async (url, { fetch, delays }) => {
 };
 
 /**
- * Reads the latest published version of `name` from `registry`: `{ status: "unpublished" }` when
- * the registry has no such package, or `{ status: "published", version, document, catalog }`,
- * where a file that the tarball doesn't hold is `null`. Throws `RegistryUnreachable` when the
- * registry can't be read, and an error when its answer is unexpected or the tarball's integrity
- * doesn't match.
+ * Reads the latest published version of `name` from `registry`:
+ * `{ status: "published", version, document, catalog }`, where a file that the tarball doesn't
+ * hold is `null`. Throws `RegistryUnreachable` when the registry can't be read, `PackageNotFound`
+ * when it has no such package, and an error when its answer is unexpected or the tarball's
+ * integrity doesn't match.
  */
 export const fetchPublished = async (
   name,
   { registry, fetch = globalThis.fetch, delays = [2_000, 10_000] },
 ) => {
-  const packument = await fetchWithRetries(new URL(encodeURIComponent(name), registry), {
-    fetch,
-    delays,
-  });
-  if (packument.status === 404) return { status: "unpublished" };
+  const url = new URL(encodeURIComponent(name), registry);
+  const packument = await fetchWithRetries(url, { fetch, delays });
+  if (packument.status === 404) throw new PackageNotFound(`${url}: HTTP 404`);
   if (!packument.ok) throw new Error(`The registry answered HTTP ${packument.status} for ${name}`);
   const metadata = Schema.decodeUnknownSync(Packument)(await packument.json());
   const version = metadata["dist-tags"].latest;
@@ -328,8 +332,8 @@ const listed = (lines) =>
  * `{ outcome, lines }`, where `outcome` is `pass`, `warn`, or `fail`, and the last line is the verdict.
  *
  * - A packed tarball without the document or the catalog fails: npm would get it without them.
- * - A package that npm doesn't have, or whose latest tarball holds neither file, passes with a
- *   warning: there is nothing to compare with until a version that ships them is published.
+ * - A package whose latest tarball holds neither file passes with a warning: there is nothing to
+ *   compare with until a version that ships them is published.
  * - Otherwise each difference needs its bump, from a pending changeset of `@usine/api` or from the
  *   version in this tree, which `changeset version` raised in a release pull request.
  */
@@ -344,11 +348,6 @@ export const evaluate = ({ generated, published, localVersion, changesets }) => 
       lines: [
         `The packed ${PACKAGE} has no ${missing.join(" and no ")}. Build it with pnpm build, and check the files list of packages/api/package.json.`,
       ],
-    };
-  if (published.status === "unpublished")
-    return {
-      outcome: "warn",
-      lines: [`npm has no ${PACKAGE}, so there is nothing to compare the contract with.`],
     };
   const absent = [
     published.document === null ? DOCUMENT : null,
@@ -402,22 +401,37 @@ export const evaluate = ({ generated, published, localVersion, changesets }) => 
   };
 };
 
-const main = async () => {
-  const root = fileURLToPath(new URL("../../", import.meta.url));
-  const directory = join(root, "packages/api");
-  const generated = packed(directory);
-  const registry = process.env.npm_config_registry ?? "https://registry.npmjs.org/";
+/**
+ * Runs the check on the package in `root`, against `registry`, prints its lines, and returns the
+ * exit status: 1 when the check fails or the registry can't be read or has no `@usine/api`, and 0
+ * otherwise. `pack`, `fetch`, and `delays` replace the packing and the requests in tests.
+ */
+export const main = async ({
+  root = fileURLToPath(new URL("../../", import.meta.url)),
+  registry = process.env.npm_config_registry ?? "https://registry.npmjs.org/",
+  pack = packed,
+  fetch,
+  delays,
+} = {}) => {
+  const generated = pack(join(root, "packages/api"));
   let published;
   try {
-    published = await fetchPublished(PACKAGE, { registry });
+    published = await fetchPublished(PACKAGE, { registry, fetch, delays });
   } catch (error) {
-    if (!(error instanceof RegistryUnreachable)) throw error;
     // A pass would let a contract change merge without its bump, unseen; a run again costs little.
-    console.error(
-      `::error::The registry ${registry} is unreachable, so the contract can't be compared with the published one (${error.message}). Run the job again.`,
-    );
-    process.exitCode = 1;
-    return;
+    if (error instanceof RegistryUnreachable) {
+      console.error(
+        `::error::The registry ${registry} is unreachable, so the contract can't be compared with the published one (${error.message}). Run the job again.`,
+      );
+      return 1;
+    }
+    if (error instanceof PackageNotFound) {
+      console.error(
+        `::error::The registry ${registry} has no ${PACKAGE}, which npm publishes, so the registry or its mirror is at fault and the contract can't be compared with the published one (${error.message}). Check npm_config_registry, or run the job again.`,
+      );
+      return 1;
+    }
+    throw error;
   }
   const { outcome, lines } = evaluate({
     generated,
@@ -428,7 +442,7 @@ const main = async () => {
   const annotation = { pass: "", warn: "::warning::", fail: "::error::" }[outcome];
   for (const line of lines.slice(0, -1)) console.log(line);
   (outcome === "fail" ? console.error : console.log)(`${annotation}${lines.at(-1)}`);
-  if (outcome === "fail") process.exitCode = 1;
+  return outcome === "fail" ? 1 : 0;
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main();

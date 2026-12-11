@@ -13,6 +13,8 @@ import {
   documentDifferences,
   evaluate,
   fetchPublished,
+  main,
+  PackageNotFound,
   pendingBump,
   readChangesets,
   readTarball,
@@ -132,13 +134,6 @@ test("a tarball that npm has without the files passes with a warning", () => {
   });
   assert.equal(nothing.outcome, "warn");
   assert.match(nothing.lines.at(-1), /ships no openapi\.json and no messages\/en\.json/u);
-  const unpublished = evaluate({
-    generated: generated(),
-    published: { status: "unpublished" },
-    localVersion: "0.1.0",
-    changesets: [],
-  });
-  assert.equal(unpublished.outcome, "warn");
   // With one file published, the check compares it, and still warns about the other.
   const documentOnly = evaluate({
     generated: generated(removeCode),
@@ -315,7 +310,20 @@ test("a tarball's document and catalog are read, and a missing one is null", (t)
   assert.deepEqual(readTarball(bare), { version: "0.1.0", document: null, catalog: null });
 });
 
-test("the latest published tarball is read from the registry, and an outage throws", async (t) => {
+/** Serves `replies` by path, and HTTP 404 for any other path, until the test ends. */
+const registryServer = async (t, replies) => {
+  const server = createServer((request, response) => {
+    const reply = replies.get(decodeURIComponent(request.url)) ?? { status: 404, body: "{}" };
+    response.writeHead(reply.status);
+    response.end(reply.body);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}/`;
+};
+
+test("the latest published tarball is read from the registry, and an outage or a 404 throws", async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), "api-compatibility-registry-"));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
   const bytes = readFileSync(
@@ -327,15 +335,7 @@ test("the latest published tarball is read from the registry, and an outage thro
   );
   const integrity = `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
   const replies = new Map();
-  const server = createServer((request, response) => {
-    const reply = replies.get(decodeURIComponent(request.url)) ?? { status: 404, body: "{}" };
-    response.writeHead(reply.status);
-    response.end(reply.body);
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  const registry = `http://127.0.0.1:${server.address().port}/`;
+  const registry = await registryServer(t, replies);
   const packument = (digest) =>
     JSON.stringify({
       "dist-tags": { latest: "0.2.0" },
@@ -343,7 +343,10 @@ test("the latest published tarball is read from the registry, and an outage thro
     });
   const options = { registry, delays: [] };
 
-  assert.deepEqual(await fetchPublished("@usine/api", options), { status: "unpublished" });
+  await assert.rejects(
+    fetchPublished("@usine/api", options),
+    (error) => error instanceof PackageNotFound && /HTTP 404/u.test(error.message),
+  );
   replies.set("/api-0.2.0.tgz", { status: 200, body: bytes });
   replies.set("/@usine/api", { status: 200, body: packument(integrity) });
   assert.deepEqual(await fetchPublished("@usine/api", options), published());
@@ -362,6 +365,70 @@ test("the latest published tarball is read from the registry, and an outage thro
     }),
     (error) => error instanceof RegistryUnreachable && /ENOTFOUND/u.test(error.message),
   );
+});
+
+/** Runs `main` on the fixtures against `registry`, and returns its status and what it printed. */
+const runMain = async (t, registry) => {
+  const root = mkdtempSync(join(tmpdir(), "api-compatibility-main-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, ".changeset"));
+  const printed = [];
+  t.mock.method(console, "log", (line) => printed.push(line));
+  t.mock.method(console, "error", (line) => printed.push(line));
+  const status = await main({ root, registry, pack: () => generated(), delays: [] });
+  t.mock.restoreAll();
+  return { status, printed };
+};
+
+test("the check fails when the registry answers 404 for @usine/api, a registry fault", async (t) => {
+  const registry = await registryServer(t, new Map());
+  const { status, printed } = await runMain(t, registry);
+  assert.equal(status, 1);
+  assert.equal(printed.length, 1);
+  assert.match(
+    printed[0],
+    /^::error::The registry http:\/\/127\.0\.0\.1:\d+\/ has no @usine\/api, which npm publishes, so the registry or its mirror is at fault/u,
+  );
+});
+
+test("the check fails when the registry is unreachable", async (t) => {
+  // Nothing listens on the port once the server closes.
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const unreachable = `http://127.0.0.1:${server.address().port}/`;
+  await new Promise((resolve) => server.close(resolve));
+  const { status, printed } = await runMain(t, unreachable);
+  assert.equal(status, 1);
+  assert.equal(printed.length, 1);
+  assert.match(
+    printed[0],
+    /^::error::The registry http:\/\/127\.0\.0\.1:\d+\/ is unreachable, .+ Run the job again\.$/u,
+  );
+});
+
+test("the check passes on a contract that npm already has", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "api-compatibility-main-registry-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const bytes = readFileSync(
+    tarball(scratch, {
+      "package.json": { version: "0.2.0" },
+      "openapi.json": fixture("openapi.json"),
+      "messages/en.json": fixture("en.json"),
+    }),
+  );
+  const replies = new Map([["/api-0.2.0.tgz", { status: 200, body: bytes }]]);
+  const registry = await registryServer(t, replies);
+  replies.set("/@usine/api", {
+    status: 200,
+    body: JSON.stringify({
+      "dist-tags": { latest: "0.2.0" },
+      versions: { "0.2.0": { dist: { tarball: `${registry}api-0.2.0.tgz` } } },
+    }),
+  });
+  const { status, printed } = await runMain(t, registry);
+  assert.equal(status, 0);
+  assert.equal(printed.at(-1), "The contract is the one of @usine/api@0.2.0.");
 });
 
 test("CI runs the check after the build, on pull requests", () => {
