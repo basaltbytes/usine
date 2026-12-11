@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ConfigurationInvalidRefusal } from "@usine/api/operator";
-import { Schema } from "effect";
+import { isApiError } from "@usine/api/errors";
 import { type Ref, useState } from "react";
 import {
   type SupervisorDraft,
@@ -45,7 +44,7 @@ export const SupervisorForm = ({ initial, saved, cancel, harnessRef }: Superviso
       saved();
     },
   });
-  const invalid = Schema.is(ConfigurationInvalidRefusal)(save.error) ? save.error : undefined;
+  const invalid = isApiError(save.error, "configuration.invalid") ? save.error.data : undefined;
   const refused = supervisorProblems(invalid?.problems ?? []);
   const problems: ReadonlyArray<SupervisorProblem> = unchosen
     ? [{ field: "harness", message: supervisorCopy.chooseHarness }]

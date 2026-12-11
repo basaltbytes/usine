@@ -1,13 +1,14 @@
+import { seedViews } from "~/features/projects/views-fixture";
+import { overviewViewAnswer } from "~/lib/testing/views";
 import { adminSession, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { InstanceScope, PermissionGrant } from "@usine/core/access";
 import type { WebPages } from "@usine/core/configuration";
 import { ReleaseVersion } from "@usine/core/upgrade";
-import { FactoryOverview, ReadyOverview } from "@usine/api/overview";
+import { ReadyOverview } from "@usine/api/overview";
 import { type ConversationStatusView } from "@usine/api/conversation";
 import { UpgradeView } from "@usine/api/upgrade";
-import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
@@ -17,7 +18,6 @@ import { configurationFixture } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { deskFixture } from "~/lib/desk/fixture";
 import { deskQuery } from "~/lib/desk/queries";
-import { attentionQuery, overviewQuery } from "~/lib/overview";
 import { sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
@@ -74,8 +74,9 @@ const serverFetch = async (input: RequestInfo | URL) => {
   );
   server.requests.push(url.pathname);
   switch (url.pathname) {
-    case "/api/overview":
-      return Response.json(Schema.encodeSync(FactoryOverview)(overviewWith(server.webPages)));
+    case "/api/views/navigation":
+    case "/api/views/attention":
+      return Response.json(overviewViewAnswer(overviewWith(server.webPages), url.pathname));
     case "/api/conversations/status":
       return server.status === "failing"
         ? Response.json({ message: "The status read failed" }, { status: 500 })
@@ -114,8 +115,7 @@ describe("each page that the essential pages hide", () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
     client.setQueryData(sessionQuery().queryKey, adminSession);
-    client.setQueryData(overviewQuery().queryKey, overviewWith(webPages));
-    client.setQueryData(attentionQuery().queryKey, overviewWith(webPages));
+    seedViews(client, overviewWith(webPages));
     client.setQueryData(deskQuery().queryKey, empty);
     const router = createRouter({
       routeTree,
@@ -360,8 +360,7 @@ it("shows Page not shown at a hidden URL and the page once the setting changes",
     sessionQuery().queryKey,
     sessionOf([PermissionGrant.make({ permission: "read", scope: InstanceScope.make() })]),
   );
-  client.setQueryData(overviewQuery().queryKey, overviewWith(server.webPages));
-  client.setQueryData(attentionQuery().queryKey, overviewWith(server.webPages));
+  seedViews(client, overviewWith(server.webPages));
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
   client.setQueryData(
     upgradeQuery().queryKey,

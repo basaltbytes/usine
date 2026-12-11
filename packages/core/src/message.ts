@@ -19,13 +19,15 @@ import {
   type JsonSchema,
   Option,
   Predicate,
+  Record as Rec,
   Result,
   Schema,
+  SchemaAST,
 } from "effect";
 
 /**
  * The code of a message, such as `code_host.token_expired`: dot-separated lowercase segments,
- * whose first segment is a plugin's name or one of {@link coreNamespaces}.
+ * whose first segment is a plugin's name or a namespace of the core's catalog, such as `run`.
  */
 export const MessageCode = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_]*)+$/u, {
@@ -70,22 +72,14 @@ export interface MessageEntry<Data = unknown> {
 }
 
 /**
- * The first segments of the core's message codes. The plugin registry refuses a plugin whose name
- * is one of them. #1633 computes the set from the core's catalog; until that catalog exists, it
- * is this constant.
+ * Returns the first segments of the codes of `entries`, such as `run` for `run.not_found`. The
+ * core's namespaces are those of its catalog, which `@usine/api/messages` computes with this
+ * function; a plugin can't take one of them as its name.
  */
-export const coreNamespaces: ReadonlySet<string> = new Set([
-  "usine",
-  "api",
-  "auth",
-  "access",
-  "request",
-  "operation",
-  "plugin",
-  "run",
-  "merge",
-  "code_host",
-]);
+export const messageNamespaces = (
+  entries: Iterable<{ readonly code: MessageCode }>,
+): ReadonlySet<string> =>
+  new Set(Arr.map(Arr.fromIterable(entries), ({ code }) => code.slice(0, code.indexOf("."))));
 
 /** A catalog entry whose template or title doesn't parse, or names a value its data can't give. */
 export class MessageEntryError extends Schema.TaggedError<
@@ -250,28 +244,36 @@ const scalarOfSchema = (
 const dataKeys = (
   data: Schema.Codec<unknown, Schema.JsonObject>,
 ): Result.Result<ReadonlyMap<string, Option.Option<ScalarKind>>, string> =>
-  Result.try({
-    try: () => Schema.toJsonSchemaDocument(data),
-    catch: (error) => `has a data schema with no JSON Schema: ${String(error)}`,
-  }).pipe(
-    Result.flatMap((document) => {
-      const reference = document.schema.$ref;
-      const root = readObject(
-        Predicate.isString(reference)
-          ? document.definitions[reference.replace(DEFINITION, "")]
-          : document.schema,
+  // An empty struct's JSON Schema accepts any value that isn't null, so it isn't an object's.
+  SchemaAST.isObjects(data.ast) &&
+  data.ast.propertySignatures.length === 0 &&
+  data.ast.indexSignatures.length === 0
+    ? Result.succeed(new Map())
+    : Result.try({
+        try: () => Schema.toJsonSchemaDocument(data),
+        catch: (error) => `has a data schema with no JSON Schema: ${String(error)}`,
+      }).pipe(
+        Result.flatMap((document) => {
+          const reference = document.schema.$ref;
+          const root = readObject(
+            Predicate.isString(reference)
+              ? document.definitions[reference.replace(DEFINITION, "")]
+              : document.schema,
+          );
+          if (Option.isNone(root)) return Result.fail("has a data schema that isn't an object");
+          const required = new Set(root.value.required ?? []);
+          return Result.succeed(
+            new Map(
+              Object.entries(root.value.properties ?? {})
+                .filter(([key]) => required.has(key))
+                .map(([key, schema]) => [
+                  key,
+                  scalarOfSchema(schema, document.definitions, new Set()),
+                ]),
+            ),
+          );
+        }),
       );
-      if (Option.isNone(root)) return Result.fail("has a data schema that isn't an object");
-      const required = new Set(root.value.required ?? []);
-      return Result.succeed(
-        new Map(
-          Object.entries(root.value.properties ?? {})
-            .filter(([key]) => required.has(key))
-            .map(([key, schema]) => [key, scalarOfSchema(schema, document.definitions, new Set())]),
-        ),
-      );
-    }),
-  );
 
 const ARGUMENT_KINDS = {
   plain: new Set<ScalarKind>(["string", "integer", "boolean"]),
@@ -323,6 +325,36 @@ const escapeMarkdown = (text: string): string =>
     .replaceAll(/[\\`*_~[\]()<>!|#&]/gu, "\\$&")
     .replaceAll(/(?<=\bhttps?):(?=\/\/)|(?<=\bwww)\./giu, "\\$&");
 
+/**
+ * Returns `message` without the backslashes that escape its Markdown, for a place that shows plain
+ * text, such as a terminal, a log, or a client that doesn't render Markdown yet.
+ */
+export const plainText = (message: string): string =>
+  message.replaceAll(/\\([\\`*_~[\]()<>!|#&:.])/gu, "$1");
+
+/** The name under which a plain argument's escaped value is passed to the formatter. */
+const escapedName = (name: string) => `${name}\u0000markdown`;
+
+/**
+ * Returns `elements` with each plain argument renamed to `escapedName` of its name, so that the
+ * text that a sentence shows is escaped while a `select` or `plural` still reads the raw value.
+ */
+const escapePlainArguments = (
+  elements: ReadonlyArray<MessageFormatElement>,
+): Array<MessageFormatElement> =>
+  elements.map((element) => {
+    if (isArgumentElement(element)) return { ...element, value: escapedName(element.value) };
+    if (isSelectElement(element) || isPluralElement(element))
+      return {
+        ...element,
+        options: Rec.map(element.options, (option) => ({
+          ...option,
+          value: escapePlainArguments(option.value),
+        })),
+      };
+    return element;
+  });
+
 const format = (
   entry: MessageEntry,
   pattern: MessageTemplate,
@@ -332,14 +364,19 @@ const format = (
   parsePattern(pattern).pipe(
     Result.flatMap(({ elements, arguments: used }) => {
       const values: Record<string, string | number | boolean> = {};
-      for (const { name } of used) {
+      for (const { name, use } of used) {
         const value = data[name];
-        if (Predicate.isString(value)) values[name] = escape ? escapeMarkdown(value) : value;
-        else if (Predicate.isNumber(value) || Predicate.isBoolean(value)) values[name] = value;
-        else return Result.fail(`\`${name}\` isn't a string, a number, or a boolean`);
+        if (Predicate.isString(value)) {
+          if (escape && use === "plain") values[escapedName(name)] = escapeMarkdown(value);
+          else values[name] = value;
+        } else if (Predicate.isNumber(value) || Predicate.isBoolean(value)) {
+          values[name] = value;
+          if (escape) values[escapedName(name)] = value;
+        } else return Result.fail(`\`${name}\` isn't a string, a number, or a boolean`);
       }
+      const formatted = escape ? escapePlainArguments(elements) : [...elements];
       return Result.try({
-        try: () => new IntlMessageFormat([...elements], "en").format(values),
+        try: () => new IntlMessageFormat(formatted, "en").format(values),
         catch: (error) => String(error),
       });
     }),
@@ -349,6 +386,40 @@ const format = (
         : Result.fail(`The ${entry.code} template didn't format to text`),
     ),
   );
+
+/** A sentence, and the title when its entry has one, built from an entry and its data. */
+export interface RenderedMessage {
+  readonly message: string;
+  readonly title: Option.Option<string>;
+}
+
+/**
+ * Builds the sentence, and the title when the entry has one, from an entry and its encoded data,
+ * as {@link renderMessage} does, without an effect. Fails when `data` doesn't decode with the
+ * entry's schema or a template doesn't render.
+ */
+export const renderMessageResult = (
+  entry: MessageEntry,
+  data: Schema.JsonObject,
+): Result.Result<RenderedMessage, MessageRenderError> => {
+  const refuse = (message: string) => MessageRenderError.make({ code: entry.code, message });
+  const decoded = Schema.decodeResult(entry.data)(data);
+  if (Result.isFailure(decoded)) {
+    return Result.fail(
+      refuse(`The data of ${entry.code} doesn't decode: ${decoded.failure.message}`),
+    );
+  }
+  const message = format(entry, entry.template, data, true);
+  if (Result.isFailure(message)) return Result.fail(refuse(message.failure));
+  const title = Option.map(entry.title, (pattern) => format(entry, pattern, data, false));
+  if (Option.isSome(title) && Result.isFailure(title.value)) {
+    return Result.fail(refuse(title.value.failure));
+  }
+  return Result.succeed({
+    message: message.success,
+    title: Option.flatMap(title, Result.getSuccess),
+  });
+};
 
 /**
  * Builds the sentence, and the title when the entry has one, from an entry and its encoded data,
@@ -360,22 +431,7 @@ export const renderMessage = Effect.fn("renderMessage")(function* <Data>(
   data: Schema.JsonObject,
 ) {
   yield* Effect.annotateCurrentSpan({ code: entry.code });
-  const refuse = (message: string) => MessageRenderError.make({ code: entry.code, message });
-  yield* Schema.decodeEffect(entry.data)(data).pipe(
-    Effect.mapError((error) =>
-      refuse(`The data of ${entry.code} doesn't decode: ${error.message}`),
-    ),
-  );
-  const message = format(entry, entry.template, data, true);
-  if (Result.isFailure(message)) return yield* refuse(message.failure);
-  const title = Option.map(entry.title, (pattern) => format(entry, pattern, data, false));
-  if (Option.isSome(title) && Result.isFailure(title.value)) {
-    return yield* refuse(title.value.failure);
-  }
-  return {
-    message: message.success,
-    title: Option.flatMap(title, Result.getSuccess),
-  };
+  return yield* Effect.fromResult(renderMessageResult(entry, data));
 });
 
 /**

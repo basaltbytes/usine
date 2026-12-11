@@ -1,3 +1,5 @@
+import { seedViews } from "~/features/projects/views-fixture";
+import { encodeTaskPage, overviewViewAnswer } from "~/lib/testing/views";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -5,7 +7,6 @@ import { ItemNumber } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
-import { FactoryOverview, ProjectView } from "@usine/api/overview";
 import { TaskOutputView, TaskView } from "@usine/api/task";
 import { AttemptId } from "@usine/core/attempt";
 import { Option, Schema } from "effect";
@@ -13,7 +14,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { overviewQuery } from "~/lib/overview";
 import { timestampLabel } from "~/lib/strings";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
@@ -92,11 +92,26 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     // As the server does, refuse marks that aren't stamped with the walkthrough's commit.
     const pin = Option.map(decodePin(outputs.get(key)), ({ payload }) => payload.commit);
     const stamp = Option.map(decodeStamp(saved), ({ stamp }) => stamp);
-    if (Option.isNone(pin) || !Option.contains(stamp, pin.value))
+    if (Option.isNone(pin) || !Option.contains(stamp, pin.value)) {
+      const [, runId, name] = review;
+      const stamped = Option.getOrElse(stamp, () => "");
       return json(
-        JSON.stringify({ error: "WalkthroughStampMismatchError", message: "Another commit" }),
+        JSON.stringify({
+          code: "run.walkthrough_stamp_mismatch",
+          data: {
+            runId,
+            output: name,
+            stamp: stamped,
+            pinned: Option.isSome(pin),
+            commit: Option.getOrNull(pin),
+          },
+          message: Option.isSome(pin)
+            ? `These review marks are for commit ${stamped}, but the walkthrough in output ${name} of run ${runId} is pinned to another commit.`
+            : `The content of output ${name} of run ${runId} names no commit, so review marks can't be saved on it.`,
+        }),
         409,
       );
+    }
     reviewSaves.push(saved);
     reviews.set(key, saved);
     return json(JSON.stringify({ ok: true }));
@@ -112,28 +127,38 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       new Response(readerText, { headers: { "content-type": "text/plain; charset=utf-8" } })
     );
   }
-  if (url.pathname === "/api/overview")
-    return json(JSON.stringify(Schema.encodeSync(FactoryOverview)(taskOverview())));
-  if (/^\/api\/projects\/[^/]+$/u.test(url.pathname)) {
-    const project = taskOverview().projects[0];
-    return project === undefined
-      ? json("{}", 404)
-      : json(JSON.stringify(Schema.encodeSync(ProjectView)(project)));
-  }
+  const read = overviewViewAnswer(taskOverview(), url.pathname);
+  if (read !== undefined) return json(JSON.stringify(read));
   const output = /^\/api\/runs\/([^/]+)\/outputs\/([^/]+)$/u.exec(url.pathname);
   if (output !== null) {
     const key = `${output[1]}/${output[2]}`;
     outputRequests.push(key);
     const content = outputs.get(key);
     return content === undefined
-      ? json(JSON.stringify({ error: "StepOutputNotFoundError", message: "No output" }), 404)
+      ? json(
+          JSON.stringify({
+            code: "run.output_not_found",
+            data: { runId: output[1], output: output[2] },
+            message: `Run ${output[1]} has no output named ${output[2]}.`,
+          }),
+          404,
+        )
       : json(JSON.stringify(content));
   }
-  if (url.pathname.endsWith("/tasks/40"))
+  if (url.pathname === `/api/views/tasks/${taskRepository}/40`)
+    return json(JSON.stringify(encodeTaskPage(task)));
+  if (url.pathname === `/api/views/tasks/${taskRepository}/40/history`)
     return json(JSON.stringify(Schema.encodeSync(TaskView)(task)));
   if (url.pathname.endsWith("/tasks/40/runs"))
     return json(JSON.stringify({ runs: [], total: 0, nextOffset: null }));
-  return json(JSON.stringify({ error: "BoardItemNotFoundError", message: "Not stubbed" }), 404);
+  return json(
+    JSON.stringify({
+      code: "usine.item_not_found",
+      data: { repository: taskRepository, item: 40 },
+      message: `Item ${taskRepository}#40 isn't on the board.`,
+    }),
+    404,
+  );
 };
 
 const mount = async (search = "") => {
@@ -217,7 +242,7 @@ beforeEach(() => {
   saveGate = Promise.resolve();
   task = walkthroughTask([newest, older, coverage]);
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(overviewQuery().queryKey, taskOverview());
+  seedViews(queryClient, taskOverview());
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -493,7 +518,14 @@ it("shows the hunks of a file the walkthrough references, and loads the file onc
 
 it("keeps a file's hunks and says why when the file can't be loaded", async () => {
   blobFailure = () =>
-    json(JSON.stringify({ error: "BlobTooLargeError", message: "The file is too large." }), 413);
+    json(
+      JSON.stringify({
+        code: "code_host.blob_too_large",
+        data: { repository: taskRepository, sha: readerBlob },
+        message: `File ${readerBlob} of ${taskRepository} is too large to show.`,
+      }),
+      413,
+    );
   task = walkthroughTask([referenced]);
   await mount();
   await readerRow().click();

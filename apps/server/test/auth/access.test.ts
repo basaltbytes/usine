@@ -82,7 +82,7 @@ for (const existing of [true, false])
 
         assert.equal((yield* access.permissions(bob.id))[0]?.permission, "admin");
       } else {
-        assert.equal((yield* access.enroll(bob).pipe(Effect.flip)).status, 409);
+        assert.equal((yield* access.enroll(bob).pipe(Effect.flip)).code, "auth.setup_completed");
         const updatedPermissions = yield* access.permissions(bob.id);
         assert.deepEqual(updatedPermissions, []);
       }
@@ -128,7 +128,7 @@ it.live("refuses to remove the only instance admin while another member remains"
     assert.deepEqual(bobPermissions, []);
 
     const refused = yield* access.remove(alice.id).pipe(Effect.flip);
-    assert.equal(refused.status, 409);
+    assert.equal(refused.code, "auth.last_admin");
     assert.include(refused.message, "before removing the last admin");
     const alicePermissions = yield* access.permissions(alice.id);
     assert.equal(alicePermissions[0]?.permission, "admin");

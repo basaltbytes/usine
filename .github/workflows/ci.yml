@@ -116,6 +116,8 @@ jobs:
         env:
           TURBO_CONCURRENCY: ${{ runner.environment == 'self-hosted' && '8' || '1' }}
       - run: node scripts/ci/turbo-cache.mjs verify
+      # Compares the packed @usine/api's openapi.json and messages/en.json with the latest on npm.
+      - run: node scripts/ci/api-compatibility.mjs
       - run: pnpm test:scripts
       - name: Keep this commit's builds in the turbo cache
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

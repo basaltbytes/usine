@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { catalog } from "@usine/api/messages";
 import { InstancePath } from "@usine/config/file";
 import { ConfigParser } from "@usine/config/parser";
 import { PluginCatalog } from "@usine/config/plugin";
@@ -379,5 +380,17 @@ describe("The bundled plugins", () => {
         configurationPluginRegistry.pipe(Layer.provide(loadedBundled(shippedPlugins))),
       ),
     ),
+  );
+
+  it.effect("have names that start no code of the core's catalog", () =>
+    Effect.gen(function* () {
+      const registry = yield* PluginRegistry;
+      const names = registry.plugins.map(({ name }) => name);
+      assert.deepStrictEqual(names, ["github", "schedule"]);
+      for (const code of Object.keys(catalog)) {
+        const namespace = code.slice(0, code.indexOf("."));
+        assert.notInclude(names, namespace, `${code} starts with a bundled plugin's name`);
+      }
+    }).pipe(Effect.provide(bundledRegistry(shippedPlugins))),
   );
 });

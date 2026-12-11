@@ -253,11 +253,12 @@ export const harness = (
     yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
     const request = (method: string, path: string, body?: Schema.Json) =>
       Effect.gen(function* () {
-        // These tests read the configuration as the configuration editor does.
-        const options: RequestInit = { method, headers: { "x-usine-view": "full" } };
+        // These tests read the configuration as the configuration editor does: from its view.
+        const options: RequestInit = { method };
         if (body !== undefined) options.body = jsonKey(body);
+        const base = path === "" ? "/api/views/configuration" : "/api/configuration";
         const response = yield* Effect.promise(() =>
-          app.handler(new Request(`http://localhost/api/configuration${path}`, options)),
+          app.handler(new Request(`http://localhost${base}${path}`, options)),
         );
         const value: unknown = yield* Effect.promise(() => response.json());
         return { status: response.status, body: value };

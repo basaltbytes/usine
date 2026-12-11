@@ -7,19 +7,35 @@ import { supervisorHarnesses } from "@usine/config/instance";
 import { formKinds, streamView, workerKinds } from "@usine/orchestrator/operator";
 import { ItemEntryCursor } from "@usine/api/task";
 import { fileChangesPage, revisionPage } from "./changes/reads.ts";
-import { fromOperator, invalidRequest, operatorFailure } from "./operator/failure.ts";
 import {
+  CurrentOperation,
+  failWithApiError,
+  fromOperator,
+  invalidRequest,
+  isRequestDecodingError,
+  requestInvalid,
+} from "./operator/failure.ts";
+import {
+  attentionRead,
   configurationRead,
   deskRead,
   entityRead,
+  fullConfigurationRead,
+  fullDeskRead,
+  fullOverviewRead,
+  fullProjectRead,
   laneItemsRead,
   mergeCheckRead,
+  navigationRead,
   overviewRead,
+  projectBoardRead,
   pluginsRead,
   projectRead,
-  requestedView,
   revisionRead,
+  runDetailRead,
   runRead,
+  taskHistoryRead,
+  taskPageRead,
   taskRead,
   taskRunsRead,
   workersRead,
@@ -32,9 +48,11 @@ import { blobResponse } from "./blob.ts";
 import type { StartupListener } from "./listener.ts";
 import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
 import { DocumentationApi } from "@usine/api";
-import { operationPermissions, operatorOpenApi } from "./openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
+import { operationPermissions } from "@usine/api/permissions";
 import { Setup } from "./setup/control.ts";
 import { securityMiddleware } from "./security.ts";
+import { installedApiVersion, versionRoutes } from "./versions.ts";
 import { ProjectId } from "@usine/core/project";
 import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
 import { RequestCredentialKind, RequestOperations } from "./auth/request.ts";
@@ -43,15 +61,17 @@ import { mcpRoutes } from "./mcp/http.ts";
 import { EFFORTS } from "@usine/core/agent/brain";
 import { BillingPools } from "@usine/core/agent/pool";
 import { StreamCatalog } from "@usine/config/stream";
-import { GitHubIdentity } from "@usine/github/identity";
+import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
 import { GitHubPolling } from "@usine/github/polling";
 import { configurationRepositories, configurationLabels } from "./configuration/catalog.ts";
 import { fromConfiguration, fromConfigurationRevision } from "./configuration/http.ts";
 import { type UpgradeError, ServerUpgrades } from "./upgrade/control.ts";
 import { NodeHttpServer } from "@effect/platform-node";
-import { RepositoryName } from "@usine/core/repository";
+import { type CommitSha, RepositoryName } from "@usine/core/repository";
+import type { ItemNumber } from "@usine/core/item";
 import { type ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import {
+  type ApiErrorOf,
   gitHubIdentityView,
   MinimumPermission,
   needsMoreThanRead,
@@ -67,13 +87,27 @@ import {
   ConfigurationEntityRequest,
   ConfigurationRevisionQuery,
 } from "@usine/api/configuration";
-import { OperatorApi, OperatorHttpError, OperatorHttpPolicy } from "@usine/api/operator";
-import { MergeRefusedRefusal } from "@usine/api/task";
-import { mergeRefusalMessage, mergeRefusalReason } from "@usine/core/merge";
+import {
+  AccessDenied,
+  ChangesNotFound,
+  CodeHostResponseInvalid,
+  IdentityUnreadable,
+  PullRequestFilesChanged,
+  RepositoryNotInProject,
+  RepositoryUnreachable,
+  Unavailable,
+  UpgradeRefused,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import { OperatorApi, OperatorHttpPolicy } from "@usine/api/operator";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
 import { conversationHandlers } from "./supervisor/conversations-http.ts";
-import { ByteSize, Effect, Layer, Option, Path, Schema, type Types } from "effect";
+import { catalogHandlers } from "./operator/catalog.ts";
+import { operationsHandlers } from "./operator/operations.ts";
+import type { PluginOperations } from "@usine/orchestrator/plugins/operations";
+import type { PluginRegistry } from "@usine/orchestrator/plugins/registry";
+import { ByteSize, Effect, Layer, Option, Path, Schema } from "effect";
 import {
   Headers,
   HttpPlatform,
@@ -89,12 +123,7 @@ const requireProjectRepository = (project: ProjectId, repository: RepositoryName
       const member = configuration.projects.find(({ id }) => id === project);
       return member?.includes(repository) === true
         ? Effect.void
-        : Effect.fail(
-            OperatorHttpError.make({
-              error: "BoardProjectNotFoundError",
-              message: `Repository ${repository} does not belong to project ${project}.`,
-            }),
-          );
+        : Effect.fail(apiError(RepositoryNotInProject, { project, repository }));
     }),
   );
 
@@ -102,6 +131,7 @@ const requireProjectRepository = (project: ProjectId, repository: RepositoryName
 const memberGroups: ReadonlySet<string> = new Set([
   OperatorApi.groups.conversation.identifier,
   OperatorApi.groups.walkthrough.identifier,
+  OperatorApi.groups.operations.identifier,
 ]);
 
 const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) =>
@@ -113,10 +143,23 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
         Schema.is(MinimumPermission),
       ),
     );
+    // An operation without a declared permission is refused as if it needed the strongest one.
+    const permission =
+      requirement === undefined ? "admin" : requirement === "public" ? "read" : requirement;
+    const params = yield* HttpRouter.params;
+    const project = Schema.decodeUnknownOption(ProjectId)(params.project);
+    const denied = (reason: AccessDenied["data"]["reason"]) =>
+      apiError(AccessDenied, {
+        reason,
+        permission,
+        operation,
+        ...Option.match(project, {
+          onNone: () => ({ scope: "any" as const, project: "" }),
+          onSome: (id) => ({ scope: "project" as const, project: id }),
+        }),
+      });
     if (requirement !== "public") {
       const grants = yield* RequestPermissions;
-      const params = yield* HttpRouter.params;
-      const project = Schema.decodeUnknownOption(ProjectId)(params.project);
       const allowed =
         requirement !== undefined &&
         (Option.isSome(project)
@@ -127,10 +170,7 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
           route: endpoint.identifier,
           permission: requirement,
         });
-        return yield* OperatorHttpError.make({
-          error: "AccessDenied",
-          message: "You do not have permission for this operation.",
-        });
+        return yield* denied("permission");
       }
     }
     // A supervisor turn is read-only, and must not start conversations, queue more turns, or
@@ -143,20 +183,14 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
         needsMoreThanRead(requirement))
     ) {
       yield* Effect.logWarning("Operation refused for a supervisor turn", { operation });
-      return yield* OperatorHttpError.make({
-        error: "AccessDenied",
-        message: `A supervisor turn can only read; it cannot call ${operation}.`,
-      });
+      return yield* denied("supervisor_turn");
     }
     const ceiling = yield* RequestOperations;
     if (requirement !== "public" && !ceilingAdmits(ceiling, operation)) {
       yield* Effect.logWarning("Operator route refused by the token's operation ceiling", {
         route: endpoint.identifier,
       });
-      return yield* OperatorHttpError.make({
-        error: "AccessDenied",
-        message: `This token cannot call ${operation}.`,
-      });
+      return yield* denied("token_ceiling");
     }
     const request = yield* HttpServerRequest.HttpServerRequest;
     const decoded =
@@ -171,25 +205,96 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
             ),
           );
     return yield* decoded.pipe(
-      Effect.catch((error): Effect.Effect<never, OperatorHttpError | Types.unhandled> => {
-        if (!HttpApiError.HttpApiSchemaError.is(error)) return Effect.fail(error);
-        const responseEncoding = error.kind === "Body" || error.kind === "ResponseHeaders";
-        return Effect.fail(
-          OperatorHttpError.make({
-            error: responseEncoding
-              ? "HttpBodyError"
-              : error.kind === "Payload"
-                ? "InvalidRequestError"
-                : "SchemaError",
-            message: responseEncoding
-              ? "The server could not encode its response."
-              : `Invalid request: ${error.cause.message}`,
-          }),
-        );
-      }),
+      Effect.provideService(CurrentOperation, operation),
+      // A response that doesn't encode is answered with an empty 500 and reported: it is the
+      // server's fault, not a code that a client handles.
+      Effect.catchIf(
+        (error): error is typeof error & HttpApiError.HttpApiSchemaError =>
+          isRequestDecodingError(error),
+        (error) => error.pipe(requestInvalid, Effect.fail),
+      ),
     );
   }),
 );
+
+/**
+ * Reads every changed file of the pull request or commit range that `query` selects, after it
+ * checks that the repository belongs to the project.
+ */
+const pullRequestFiles = Effect.fn("Http.pullRequestFiles")(function* (
+  params: {
+    readonly project: ProjectId;
+    readonly repository: RepositoryName;
+    readonly item: ItemNumber;
+  },
+  query: {
+    readonly _tag: (PullRequestFilesQuery | CommitRangeFilesQuery)["_tag"];
+    readonly base: CommitSha;
+    readonly head: CommitSha;
+  },
+) {
+  yield* Effect.annotateCurrentSpan({
+    project: params.project,
+    repository: params.repository,
+    item: params.item,
+    scope: query._tag,
+  });
+  yield* requireProjectRepository(params.project, params.repository);
+  const files = yield* Effect.serviceOption(GitHubFiles);
+  if (Option.isNone(files)) return yield* apiError(Unavailable, { feature: "pull_request_files" });
+  const selection =
+    query._tag === "PullRequestFiles"
+      ? PullRequestFilesQuery.make({ base: query.base, head: query.head })
+      : CommitRangeFilesQuery.make({ base: query.base, head: query.head });
+  return yield* files.value.read(params.repository, params.item, selection).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("Pull request files could not be read", {
+        repository: params.repository,
+        item: params.item,
+        errorTag: error._tag,
+      }),
+    ),
+    Effect.catch(
+      (
+        error,
+      ): Effect.Effect<
+        never,
+        PullRequestFilesChanged | RepositoryUnreachable | ChangesNotFound | ApiErrorOf<GitHubError>
+      > => {
+        switch (error._tag) {
+          case "PullRequestFilesChangedError":
+            return Effect.fail(apiError(PullRequestFilesChanged, {}));
+          case "RepositoryUnreachableError":
+            return Effect.fail(
+              apiError(RepositoryUnreachable, {
+                repository: error.repository,
+                reason: error.reason.replaceAll("-", "_"),
+                detail: error.message,
+              }),
+            );
+          case "GitHubApiError":
+            if (Option.exists(error.status, (status) => status === 404 || status === 422))
+              return Effect.fail(
+                apiError(ChangesNotFound, {
+                  scope: query._tag === "PullRequestFiles" ? "pull_request" : "commit_range",
+                }),
+              );
+            return failWithApiError(error);
+          // Of the operator reads, this one alone quotes GitHub's unreadable answer.
+          case "InvalidGitHubResponseError":
+            return Effect.fail(
+              apiError(CodeHostResponseInvalid, {
+                operation: error.operation,
+                detail: error.detail,
+              }),
+            );
+          default:
+            return failWithApiError(error);
+        }
+      },
+    ),
+  );
+});
 
 const acknowledge = <E, R>(effect: Effect.Effect<void, E, R>) =>
   Effect.as(effect, { ok: true } as const);
@@ -202,26 +307,18 @@ const fromUpgrades = <A>(
 ) =>
   Effect.gen(function* () {
     const upgrades = yield* Effect.serviceOption(ServerUpgrades);
-    if (Option.isNone(upgrades))
-      return yield* OperatorHttpError.make({
-        error: "UpgradeError",
-        message: "Upgrades are unavailable until the factory is running.",
-      });
+    if (Option.isNone(upgrades)) return yield* apiError(Unavailable, { feature: "upgrades" });
     return yield* use(upgrades.value).pipe(
-      Effect.mapError((error) =>
-        OperatorHttpError.make({ error: "UpgradeError", message: error.message }),
-      ),
+      Effect.mapError((error) => apiError(UpgradeRefused, { detail: error.message })),
     );
   });
 
 /** Serves `GET /api/github`: how the instance acts on GitHub, from the runtime's identity. */
 const gitHubIdentityRead = Effect.fn("Http.gitHubIdentity")(function* () {
-  const unavailable = (message: string) =>
-    OperatorHttpError.make({ error: "BackendUnavailableError", message });
   const identity = yield* Effect.serviceOption(GitHubIdentity);
   if (Option.isNone(identity)) {
     yield* Effect.logInfo("The GitHub identity is unavailable in setup mode");
-    return yield* unavailable("The GitHub identity is unavailable until setup connects GitHub.");
+    return yield* apiError(Unavailable, { feature: "github_identity" });
   }
   return yield* gitHubIdentityView(identity.value).pipe(
     Effect.tapError((error) =>
@@ -230,7 +327,7 @@ const gitHubIdentityRead = Effect.fn("Http.gitHubIdentity")(function* () {
         message: error.message,
       }),
     ),
-    Effect.mapError((error) => unavailable(`Could not read the GitHub identity: ${error.message}`)),
+    Effect.mapError((error) => apiError(IdentityUnreadable, { detail: error.message })),
   );
 });
 
@@ -267,62 +364,8 @@ const handlers = HttpApiBuilder.group(
         laneItemsRead(params.project, params.lane, query.offset ?? 0),
       )
       .handle("pullRequestFiles", ({ params, query }) =>
-        requireProjectRepository(params.project, params.repository).pipe(
-          Effect.andThen(
-            Effect.gen(function* () {
-              const files = yield* Effect.serviceOption(GitHubFiles);
-              if (Option.isNone(files))
-                return yield* OperatorHttpError.make({
-                  error: "BackendUnavailableError",
-                  message:
-                    "Pull request changes are unavailable. Check the GitHub App credentials.",
-                });
-              const selection =
-                query._tag === "PullRequestFiles"
-                  ? PullRequestFilesQuery.make({ base: query.base, head: query.head })
-                  : CommitRangeFilesQuery.make({ base: query.base, head: query.head });
-              const view = yield* requestedView;
-              return yield* files.value.read(params.repository, params.item, selection).pipe(
-                Effect.map((changes) =>
-                  view === "full" ? changes : fileChangesPage(changes, query.offset ?? 0),
-                ),
-                Effect.tapError((error) =>
-                  Effect.logWarning("Pull request files could not be read", {
-                    repository: params.repository,
-                    item: params.item,
-                    errorTag: error._tag,
-                  }),
-                ),
-                Effect.mapError((error) => {
-                  if (error._tag === "PullRequestFilesChangedError")
-                    return OperatorHttpError.make({ error: error._tag, message: error.message });
-                  // The envelope keeps the tag that the operator API documents.
-                  if (error._tag === "RepositoryUnreachableError")
-                    return OperatorHttpError.make({
-                      error: "ProjectNotInstalledError",
-                      message:
-                        error.reason === "not-installed"
-                          ? `The GitHub App has lost access to ${error.repository}. Grant the App installation access to the repository, then retry.`
-                          : error.message,
-                    });
-                  if (
-                    error._tag === "GitHubApiError" &&
-                    Option.exists(error.status, (status) => status === 404 || status === 422)
-                  )
-                    return OperatorHttpError.make({
-                      error: "FileChangesNotFoundError",
-                      message:
-                        query._tag === "PullRequestFiles"
-                          ? "The pull request or its selected commits are unavailable on GitHub. Refresh the task to load the latest selection."
-                          : "The selected commit comparison is unavailable on GitHub. A commit may be unknown or no longer retained after a force push.",
-                    });
-                  return error._tag === "InvalidGitHubResponseError"
-                    ? OperatorHttpError.make({ error: error._tag, message: error.detail })
-                    : operatorFailure(error);
-                }),
-              );
-            }),
-          ),
+        Effect.map(pullRequestFiles(params, query), (changes) =>
+          fileChangesPage(changes, query.offset ?? 0),
         ),
       )
       .handleRaw("projectBlob", ({ params }) =>
@@ -373,7 +416,7 @@ const handlers = HttpApiBuilder.group(
       .handle("resetCycleBudget", ({ payload }) =>
         fromOperator((operator) => operator.resetCycleBudget(payload.askId)),
       )
-      .handle("detail", ({ params, query }) => runRead(params.runId, query))
+      .handle("detail", ({ params }) => runRead(params.runId))
       .handle("runTranscript", ({ params, query }) =>
         fromOperator((operator) =>
           operator.transcriptPage(
@@ -397,7 +440,7 @@ const handlers = HttpApiBuilder.group(
       .handleRaw("runOutput", ({ params, request }) =>
         fromOperator((operator) => operator.runOutput(params.runId, params.name)).pipe(
           Effect.flatMap((stored) =>
-            stepOutputResponse(request, stored).pipe(Effect.mapError(operatorFailure)),
+            stepOutputResponse(request, stored).pipe(Effect.catch(failWithApiError)),
           ),
         ),
       )
@@ -467,19 +510,7 @@ const handlers = HttpApiBuilder.group(
             item: merge.pullRequest,
             head: merge.head,
           });
-          return yield* Effect.flatMap(Operator, (operator) =>
-            operator.mergePullRequest(merge),
-          ).pipe(
-            Effect.mapError((error) =>
-              error._tag === "MergeRefusedError"
-                ? MergeRefusedRefusal.make({
-                    error: "MergeRefused",
-                    message: mergeRefusalMessage(error.refusal),
-                    reason: mergeRefusalReason(error.refusal),
-                  })
-                : operatorFailure(error),
-            ),
-          );
+          return yield* fromOperator((operator) => operator.mergePullRequest(merge));
         }),
       )
       .handle("pause", ({ params }) =>
@@ -558,9 +589,12 @@ const handlers = HttpApiBuilder.group(
               ({ name }) => name.toLowerCase() === params.repository.toLowerCase(),
             )
           )
-            return yield* OperatorHttpError.make({
-              error: "AccessDenied",
-              message: "You do not have access to this repository.",
+            return yield* apiError(AccessDenied, {
+              reason: "permission",
+              permission: "read",
+              operation: yield* CurrentOperation,
+              scope: "any",
+              project: "",
             });
           return yield* configurationLabels(params.repository);
         }),
@@ -620,21 +654,62 @@ const walkthroughHandlers = HttpApiBuilder.group(OperatorApi, "walkthrough", (ro
     ),
 );
 
+/** Reads the task of the item that `params` name with `read`, in a span named `span`. */
+const repositoryTask =
+  <A, E, R>(
+    span: string,
+    read: (repository: RepositoryName, item: ItemNumber) => Effect.Effect<A, E, R>,
+  ) =>
+  (params: { readonly owner: string; readonly repository: string; readonly item: ItemNumber }) =>
+    Effect.gen(function* () {
+      const repository = yield* projectRepository(params);
+      yield* Effect.annotateCurrentSpan({ repository, item: params.item });
+      return yield* read(repository, params.item);
+    }).pipe(Effect.withSpan(span));
+
+/** The handlers of the operator API's `views` group: one screen of a client each. */
+const viewsHandlers = HttpApiBuilder.group(OperatorApi, "views", (routes) =>
+  routes
+    .handle("navigation", () => navigationRead)
+    .handle("attention", () => attentionRead)
+    .handle("overview", () => fullOverviewRead)
+    .handle("projectBoard", ({ params }) => projectBoardRead(params.project))
+    .handle("project", ({ params }) => fullProjectRead(params.project))
+    .handle("taskPage", ({ params }) => repositoryTask("Http.taskPage", taskPageRead)(params))
+    .handle("taskHistory", ({ params }) =>
+      repositoryTask("Http.taskHistory", taskHistoryRead)(params),
+    )
+    .handle("pullRequestFiles", ({ params, query }) => pullRequestFiles(params, query))
+    .handle("run", ({ params, query }) => runDetailRead(params.runId, query))
+    .handle("configuration", () => fullConfigurationRead)
+    .handle("desk", () => fullDeskRead),
+);
+
+/**
+ * The public `GET /api/openapi.json`: the OpenAPI document of the installed `@usine/api`, the one
+ * that the package ships, built once when the routes are built.
+ */
+const documentationRoute = Layer.unwrap(
+  Effect.map(installedApiVersion(), (version) =>
+    HttpRouter.add(
+      DocumentationApi.endpoints.openapi.method,
+      DocumentationApi.endpoints.openapi.path,
+      HttpServerResponse.jsonUnsafe(operatorOpenApi(version)),
+    ),
+  ),
+);
+
 /**
  * Returns the operator API routes.
  */
-export const apiRoutes = Layer.mergeAll(
-  HttpApiBuilder.layer(OperatorApi),
-  HttpRouter.add(
-    DocumentationApi.endpoints.openapi.method,
-    DocumentationApi.endpoints.openapi.path,
-    HttpServerResponse.jsonUnsafe(operatorOpenApi()),
-  ),
-).pipe(
+export const apiRoutes = Layer.mergeAll(HttpApiBuilder.layer(OperatorApi), documentationRoute).pipe(
   Layer.provide(conditionalReads.layer),
   Layer.provide(handlers),
   Layer.provide(conversationHandlers),
   Layer.provide(walkthroughHandlers),
+  Layer.provide(viewsHandlers),
+  Layer.provide(operationsHandlers),
+  Layer.provide(catalogHandlers),
   Layer.provide(Changes.layer),
   Layer.provide(policy),
   Layer.provide(NodeHttpServer.layerHttpServices),
@@ -727,6 +802,8 @@ export const serverLayer = (
         | GitHubFiles
         | GitHubBlobs
         | ProviderLogins
+        | PluginOperations
+        | PluginRegistry
       >
     | Layer.Layer<never> = Layer.empty,
   webhooks: Layer.Layer<never, never, HttpRouter.HttpRouter> = Layer.empty,
@@ -745,6 +822,7 @@ export const serverLayer = (
     staticRoutes(webRoot),
     authenticated.routes,
     webhooks,
+    versionRoutes,
     securityMiddleware(auth.authentication),
     responseCompression,
     requestBodyLimit,

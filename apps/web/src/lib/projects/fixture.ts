@@ -1,4 +1,5 @@
 import { runCan } from "~/lib/testing/run-can";
+import { coreAction } from "~/lib/display/fixture";
 import { cardRuns } from "~/lib/testing/card";
 import { BillingPool } from "@usine/core/agent/pool";
 import {
@@ -30,7 +31,9 @@ import {
   TaskUsageView,
   UsageCostView,
   LocalWorkerAccess,
+  type RunStateTag,
 } from "@usine/api/run";
+import { runState } from "~/lib/testing/run-state";
 import {
   AwaitingApprovalView,
   ClosedUnchangedView,
@@ -102,7 +105,7 @@ const attempt = (
     salvage: null,
   });
 
-const isClosed = (state: RunView["state"]) =>
+const isClosed = (state: RunStateTag) =>
   state === "Succeeded" || state === "Failed" || state === "Canceled";
 
 /** Returns a Run opened `minutes` ago; a closed Run closed when its last Attempt ended, else when it opened. */
@@ -110,7 +113,7 @@ const run = (
   id: string,
   item: BoardItemLink,
   loop: string,
-  state: RunView["state"],
+  state: RunStateTag,
   minutes: number,
   attempts: ReadonlyArray<AttemptView>,
 ) =>
@@ -125,7 +128,7 @@ const run = (
     loop: LoopName.make(loop),
     repository: boardRepository,
     agent: AgentName.make(loop === "review" ? "reviewer" : "developer"),
-    state,
+    state: runState(state),
     loopPaused: loop === "review",
     openedAt: minutesAgo(minutes),
     closedAt: isClosed(state) ? (attempts.at(-1)?.endedAt ?? minutesAgo(minutes)) : null,
@@ -263,6 +266,7 @@ const writable = (name: string, label: string, items: ReadonlyArray<BoardTaskVie
     labels: [GitHubLabelName.make(label)],
     origin: "authored",
     items,
+    totalItems: items.length,
   });
 
 const redesign = link(9, "issue", "Redesign the Board columns and cards");
@@ -392,6 +396,7 @@ const boardProject = () =>
             task([bump], []),
             task([node], [], [run("run-node", node, "rebase", "Queued", 2, [])]),
           ],
+          totalItems: 2,
         }),
         ReadOnlyBoardLaneView.make({
           id: BoardLaneId.make("authored:done"),
@@ -413,6 +418,7 @@ const boardProject = () =>
               { state: "pr-merged", pools: [pool("claudePlan", 48000, 3.1)] },
             ),
           ],
+          totalItems: 1,
         }),
         ReadOnlyBoardLaneView.make({
           id: BoardLaneId.make("fallback:unmapped"),
@@ -420,6 +426,7 @@ const boardProject = () =>
           sources: [],
           origin: "fallback",
           items: [task([backlog], [])],
+          totalItems: 1,
         }),
       ],
     }),
@@ -600,7 +607,11 @@ export const boardOverviewReviewing = () => {
           lanes: project.board.lanes.map((lane) => {
             const card = added.get(lane.name);
             return lane._tag === "WritableBoardLane" && card !== undefined
-              ? WritableBoardLaneView.make({ ...lane, items: [card, ...lane.items] })
+              ? WritableBoardLaneView.make({
+                  ...lane,
+                  items: [card, ...lane.items],
+                  totalItems: lane.totalItems + 1,
+                })
               : lane;
           }),
         }),
@@ -609,21 +620,38 @@ export const boardOverviewReviewing = () => {
   });
 };
 
-const stalled = (loopName: string, item: BoardItemLink, reason: StalledItemView["reason"]) =>
+const stalled = (
+  loopName: string,
+  item: BoardItemLink,
+  reason: StalledItemView["reason"],
+  action: StalledItemView["action"],
+) =>
   StalledItemView.make({
     repository: boardRepository,
     loop: LoopName.make(loopName),
     item,
     reason,
+    action,
   });
 
-/** Returns the desk's stalled Items for the Board's Items, in desk order. */
+/** Returns the desk's stalled Items for the Board's Items, in desk order, with their buttons. */
 export const boardStalled = () => [
-  stalled("implement", salvage, AwaitingApprovalView.make({ run: salvageRun })),
+  stalled(
+    "implement",
+    salvage,
+    AwaitingApprovalView.make({ run: salvageRun }),
+    coreAction("usine.approve", { runId: salvageRun.id }, {}),
+  ),
   stalled(
     "review",
     pinned,
     RunFailedView.make({ run: pinnedRun, agentChangedSinceConfigurationFailure: false }),
+    coreAction("usine.retry", { runId: pinnedRun.id }, {}),
   ),
-  stalled("implement", dropped, ClosedUnchangedView.make({ run: droppedRun })),
+  stalled(
+    "implement",
+    dropped,
+    ClosedUnchangedView.make({ run: droppedRun }),
+    coreAction("usine.run_again", { runId: droppedRun.id }, {}),
+  ),
 ];

@@ -3,7 +3,7 @@ import type { Page } from "playwright";
 
 /** What the store does with the loops of a Flow view test, beyond keeping each saved value. */
 export type LoopFlowStore = {
-  /** The configuration view JSON that `GET /api/configuration` returns. */
+  /** The configuration view JSON that `GET /api/views/configuration` returns. */
   readonly configuration: string;
   /** The JSON body of the signed-in member's session read. */
   readonly session: string;
@@ -164,15 +164,18 @@ export const loopFlowResponses = async (
   const stale = (expected: number) => ({
     status: 409,
     json: {
-      error: "StaleRevision",
-      message: "The configuration changed since this editor read it.",
-      expected,
-      current: head,
+      code: "configuration.stale_revision",
+      data: { expected, current: head },
+      message: "The configuration changed. Read it again before saving.",
     },
   });
   const notFound = {
     status: 404,
-    json: { error: "ConfigurationNotFound", message: "Entity not found" },
+    json: {
+      code: "configuration.not_found",
+      data: { detail: "Entity not found" },
+      message: 'Not found: "Entity not found"',
+    },
   };
   /** Serves the reads and writes of the labels or projects in `entities`, by identifier. */
   const entityRoutes = (kind: "label" | "project", entities: Map<string, unknown>) =>
@@ -246,12 +249,15 @@ export const loopFlowResponses = async (
       body: store.session,
     }),
   );
-  await page.route("**/api/overview", (route) =>
+  await page.route("**/api/views/navigation", (route) =>
     route.fulfill({
-      json: { _tag: "Ready", projects: [], loops: [], needsYou: [], dismissedNeeds: [] },
+      json: { _tag: "Ready", identities: [], projects: [], loops: [], webPages: "all" },
     }),
   );
-  await page.route("**/api/configuration", (route) =>
+  await page.route("**/api/views/attention", (route) =>
+    route.fulfill({ json: { needsYou: [], dismissedNeeds: [] } }),
+  );
+  await page.route("**/api/views/configuration", (route) =>
     route.fulfill({ contentType: "application/json", body: configuration() }),
   );
   await page.route("**/api/configuration/head", (route) =>
@@ -282,7 +288,12 @@ export const loopFlowResponses = async (
             }
           : {
               status: answer.status,
-              json: { error: "InternalError", message: "The server couldn't check the draft." },
+              json: {
+                code: "usine.store_failed",
+                data: { store: "configuration", operation: "check draft" },
+                message:
+                  "usine couldn't use its configuration store. Try again; the server log has the cause.",
+              },
             },
       )
       // The page cancels the request of a draft that changed since.
@@ -300,11 +311,7 @@ export const loopFlowResponses = async (
     const loop = decodeURIComponent(new URL(request.url()).pathname.split("/").at(-1) ?? "");
     if (request.method() === "GET") {
       const found = entity(loop);
-      await route.fulfill(
-        found === null
-          ? { status: 404, json: { error: "ConfigurationNotFound", message: "Entity not found" } }
-          : { json: found },
-      );
+      await route.fulfill(found === null ? notFound : { json: found });
       return;
     }
     const { value, expected } = Schema.decodeUnknownSync(Replacement)(request.postDataJSON());
@@ -322,13 +329,15 @@ export const loopFlowResponses = async (
       await route.fulfill({
         status: 422,
         json: {
-          error: "ConfigurationInvalid",
+          code: "configuration.invalid",
+          data: {
+            problems: problems.map((problem) => ({
+              entity: { kind: "loop", identifier: problem.loop ?? loop },
+              path: problem.path,
+              message: problem.message,
+            })),
+          },
           message: "The configuration is invalid.",
-          problems: problems.map((problem) => ({
-            entity: { kind: "loop", identifier: problem.loop ?? loop },
-            path: problem.path,
-            message: problem.message,
-          })),
         },
       });
       return;

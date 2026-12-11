@@ -1,3 +1,4 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { Message, MessageCode } from "@usine/core/message";
 import { refused } from "@usine/core/can";
 import { accessOf, adminGrants, sessionJsonOf, sessionOf } from "~/lib/testing/access";
@@ -23,7 +24,6 @@ import {
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { attentionQuery, overviewQuery } from "~/lib/overview";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { entityQuery } from "~/features/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
@@ -186,8 +186,7 @@ const mount = async (
   });
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
-  client.setQueryData(overviewQuery().queryKey, overview);
-  client.setQueryData(attentionQuery().queryKey, overview);
+  seedViews(client, overview);
   client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
   const configuration = Schema.decodeUnknownSync(ConfigurationView)(
     JSON.parse(flowStore.configuration),

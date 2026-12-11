@@ -15,7 +15,7 @@ import { entityQuery, pluginEntryQuery, pluginsQuery } from "~/features/configur
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { attentionQuery, overviewQuery } from "~/lib/overview";
+import { seedViews } from "~/features/projects/views-fixture";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { routeTree } from "~/route-tree.gen";
@@ -179,8 +179,7 @@ beforeEach(() => {
   });
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
   queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
-  queryClient.setQueryData(overviewQuery().queryKey, overview);
-  queryClient.setQueryData(attentionQuery().queryKey, overview);
+  seedViews(queryClient, overview);
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   queryClient.setQueryData(pluginsQuery().queryKey, view);
@@ -237,7 +236,12 @@ const interceptRequests = () => {
     if (path === "/api/configuration/entities/plugin/sentry" && request.method === "PUT") {
       sent.push({ method: request.method, path, body: await request.clone().json() });
       return Response.json(
-        { error: "ConfigurationStoreError", message: "The store is read-only" },
+        {
+          code: "usine.store_failed",
+          data: { store: "configuration", operation: "save entity" },
+          message:
+            "usine couldn't use its configuration store. Try again; the server log has the cause.",
+        },
         { status: 500 },
       );
     }
@@ -350,7 +354,11 @@ const interceptHub = ({ save }: HubAnswers) => {
     const path = new URL(request.url, location.origin).pathname;
     if (path === "/api/configuration/entities/plugin/hub" && request.method === "GET")
       return Response.json(
-        { error: "ConfigurationNotFound", message: "No plugin entity named hub" },
+        {
+          code: "configuration.not_found",
+          data: { detail: "plugin/hub" },
+          message: 'Not found: "plugin/hub"',
+        },
         { status: 404 },
       );
     if (path === "/api/configuration/head") return Response.json({ number: 7 });
@@ -377,15 +385,17 @@ it("keeps the typed value and shows the problem at its field when the server ref
     save: () =>
       Response.json(
         {
-          error: "ConfigurationInvalid",
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              {
+                entity: { kind: "plugin", identifier: "hub" },
+                path: ["poll_interval"],
+                message: tooLow,
+              },
+            ],
+          },
           message: "The configuration is invalid.",
-          problems: [
-            {
-              entity: { kind: "plugin", identifier: "hub" },
-              path: ["poll_interval"],
-              message: tooLow,
-            },
-          ],
         },
         { status: 422 },
       ),
@@ -413,7 +423,12 @@ it("shows the defaults of unset settings, and offers Add entry, which opens a ne
   const sent = interceptHub({
     save: () =>
       Response.json(
-        { error: "ConfigurationStoreError", message: "The store is read-only" },
+        {
+          code: "usine.store_failed",
+          data: { store: "configuration", operation: "save entity" },
+          message:
+            "usine couldn't use its configuration store. Try again; the server log has the cause.",
+        },
         { status: 500 },
       ),
   });

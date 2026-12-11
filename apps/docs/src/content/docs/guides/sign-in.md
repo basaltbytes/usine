@@ -32,7 +32,7 @@ Confirm that the sidebar lists the projects permitted by your role bindings (the
 
 When the instance acts on GitHub as your own account ([`github.identity: personal`](/guides/use-your-github-login/)), GitHub sign-in is off and the sign-in page shows only the `usine sign-in-link` instruction. Run `usine sign-in-link` in the instance folder and open the printed link: it signs you in as the GitHub account of the token, which usine enrolls as an instance admin at startup.
 
-Only that account can sign in. Device tokens of other members are refused with `This instance acts on GitHub as octocat, so only octocat can sign in.` Their browser shows **Sign-in not allowed** with that message and **Sign out**. usine keeps their membership, role bindings, and tokens, and they work again after you switch the instance back to a GitHub App.
+Only that account can sign in. Device tokens of other members are refused with HTTP 403 `access.denied` and `This instance acts on GitHub as the account of its personal identity, and only that account can sign in. You can read your session and sign out.` Their browser shows **Sign-in not allowed** with `This instance acts on GitHub as octocat, so only octocat can sign in.` and **Sign out**. usine keeps their membership, role bindings, and tokens, and they work again after you switch the instance back to a GitHub App.
 
 ## Session lifetime
 

@@ -118,4 +118,4 @@ export const settledItemState = Effect.fn("settledItemState")(function* (itemKey
 export const runNeedsAttention = (
   run: Pick<RunSummaryView, "state" | "failureUnresolved">,
   itemSettled: boolean,
-): boolean => run.state === "Waiting" || (run.failureUnresolved && !itemSettled);
+): boolean => run.state._tag === "Waiting" || (run.failureUnresolved && !itemSettled);

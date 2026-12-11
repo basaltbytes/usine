@@ -7,6 +7,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Schema } from "effect";
 import { allowed, Can } from "@usine/core/can";
+import { Action } from "@usine/core/display";
 import { MachineView, ProvisioningPauseView } from "./workers.ts";
 import { AttemptSummaryView } from "./run/attempt.ts";
 import { BoardItemLink } from "./board.ts";
@@ -240,6 +241,11 @@ export class StalledItemView extends Schema.Class<
   item: BoardItemLink,
   /** The lifecycle, approval, capacity, or configuration condition preventing progress. */
   reason: StallReasonView,
+  /**
+   * The action that unblocks the item, such as the retry of its failed run, with whether the
+   * member who read it may take it now; null when the item waits on the factory, not on a person.
+   */
+  action: Schema.NullOr(Action).pipe(Schema.withConstructorDefault(Effect.succeed(null))),
 }) {}
 
 /** A closed Run with its Item and close time. */
@@ -305,13 +311,7 @@ export class RepositoryPollView extends Schema.Class<
   polledAt: Schema.NullOr(Schema.String),
 }) {}
 
-/**
- * The operator's desk: running Attempts, stalled matched Items, recently closed Runs, Worker slots,
- * and poll times. Needs you comes from the overview.
- */
-export class DeskView extends Schema.Class<DeskView, Brand.Brand<"@usine/api/desk/DeskView">>(
-  "@usine/orchestrator/DeskView",
-)({
+const deskFields = {
   /** The attempts currently running, with run and item context. */
   running: Schema.Array(RunningAttemptView),
   /** Matched items whose loops cannot advance, with the reason for each. */
@@ -322,11 +322,24 @@ export class DeskView extends Schema.Class<DeskView, Brand.Brand<"@usine/api/des
   workers: Schema.Array(WorkerView),
   /** The last completed poll time for each managed repository. */
   polls: Schema.Array(RepositoryPollView),
-  /**
-   * The entries of each list that a bounded representation leaves out to fit one page; absent
-   * from the full representation.
-   */
-  omitted: Schema.optionalKey(
-    Schema.Struct({ running: Schema.Int, notMoving: Schema.Int, lastOutcomes: Schema.Int }),
-  ),
+};
+
+/**
+ * The operator's desk: running Attempts, stalled matched Items, recently closed Runs, Worker slots,
+ * and poll times. Needs you comes from the overview.
+ */
+export class DeskView extends Schema.Class<DeskView, Brand.Brand<"@usine/api/desk/DeskView">>(
+  "@usine/orchestrator/DeskView",
+)(deskFields) {}
+
+/**
+ * The desk in one page: the running attempts, then the items not moving, then the last outcomes,
+ * as many as fit 20 KB of JSON, and the number of entries of each list that it leaves out.
+ */
+export class DeskPage extends Schema.Class<DeskPage, Brand.Brand<"@usine/api/desk/DeskPage">>(
+  "@usine/api/DeskPage",
+)({
+  ...deskFields,
+  /** The entries of each list that the page leaves out. */
+  omitted: Schema.Struct({ running: Schema.Int, notMoving: Schema.Int, lastOutcomes: Schema.Int }),
 }) {}

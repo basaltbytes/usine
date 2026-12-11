@@ -1,3 +1,5 @@
+import { StoreFailed } from "../errors/errors.ts";
+import { laneErrors, taskErrors } from "./errors.ts";
 import { StaleOn, staleOn, type Staleness } from "../changes.ts";
 import { ItemNumber } from "@usine/core/item";
 import { ProjectId } from "@usine/core/project";
@@ -51,6 +53,7 @@ export const changesRead = HttpApiEndpoint.get("changes", "/api/changes", {
   );
 
 export const workersRead = HttpApiEndpoint.get("workers", "/api/workers", {
+  error: [StoreFailed],
   success: Schema.Struct({
     workers: ConfigurationView.fields.workers,
     removedWorkers: ConfigurationView.fields.removedWorkers,
@@ -64,6 +67,7 @@ export const boardLaneItemsRead = HttpApiEndpoint.get(
   "boardLaneItems",
   "/api/projects/:project/lanes/:lane/items",
   {
+    error: laneErrors,
     params: { project: ProjectId, lane: BoardLaneId },
     query: { offset },
     success: Schema.Struct({
@@ -85,6 +89,7 @@ export const taskRunsRead = HttpApiEndpoint.get(
   "taskRuns",
   "/api/projects/:owner/:repository/tasks/:item/runs",
   {
+    error: taskErrors,
     params: {
       owner: repositoryPart,
       repository: repositoryPart,

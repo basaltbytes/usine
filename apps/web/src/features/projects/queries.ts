@@ -6,17 +6,17 @@ import {
 } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
 import type { BoardLaneId, BoardTaskView } from "@usine/api/board";
-import { api } from "~/lib/api";
+import { api, viewsApi } from "~/lib/api";
 
 export const projectQuery = (project: ProjectId) =>
   queryOptions({
     queryKey: ["project", project, "board"] as const,
-    queryFn: () => api((client) => client.project({ params: { project } }), "board"),
+    queryFn: () => viewsApi((client) => client.projectBoard({ params: { project } })),
     staleTime: 30_000,
     meta: {
       refreshLabel: "Board",
       projectId: project,
-      read: { operation: "operator.project", params: { project } },
+      read: { operation: "views.projectBoard", params: { project } },
     },
   });
 

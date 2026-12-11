@@ -3,7 +3,7 @@ import type { LoopName } from "@usine/core/loop";
 import { Match, Option } from "effect";
 import type { ReactNode } from "react";
 import { messageText, nextTryLabel, resetsLabel } from "~/lib/needs-you/strings";
-import { SeverityIcon } from "./severity-icon";
+import { SeverityIcon } from "~/components/display/severity-icon";
 
 /** What a need's row shows from the need's own fields, in Needs attention and among the dismissed. */
 interface NeedRow {
@@ -70,4 +70,8 @@ export const needRow = (need: NeedView): NeedRow =>
     UpgradeDrainNeed: () => ({}),
     BoardProjectionNeed: () => ({}),
     ConfigFileNeed: () => ({}),
+    Unknown: ({ notice }) => ({
+      heading: notice.title,
+      icon: <SeverityIcon severity={notice.severity} />,
+    }),
   });

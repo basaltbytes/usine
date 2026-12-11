@@ -1,5 +1,7 @@
+import { isApiError } from "@usine/api/errors";
+import { ItemNumber } from "@usine/core/item";
 import { expect, it, vi } from "vitest";
-import { authApi, redirectsToSignIn } from "./api";
+import { authApi, redirectsToSignIn, viewsApi } from "./api";
 
 const answer401 = (redirects: Array<string>) => {
   vi.stubGlobal("location", { origin: "http://localhost" });
@@ -7,7 +9,7 @@ const answer401 = (redirects: Array<string>) => {
   vi.stubGlobal("document", { cookie: "" });
   vi.stubGlobal("fetch", async () =>
     Response.json(
-      { error: "AuthenticationError", message: "Sign in to continue." },
+      { code: "auth.unauthenticated", data: {}, message: "Sign in to continue." },
       { status: 401 },
     ),
   );
@@ -32,6 +34,36 @@ it("keeps the sign-in page when a sign-in step is refused", async () => {
       authApi((client) => client.consumeLink({ payload: { token: "expired" } })),
     ).rejects.toThrow("Sign in to continue.");
     expect(redirects).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("rejects an API error with its code, its data, and the plain text of its message", async () => {
+  vi.stubGlobal("location", { origin: "http://localhost" });
+  vi.stubGlobal("document", { cookie: "" });
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      {
+        code: "usine.item_not_found",
+        data: { repository: "acme/my_repo", item: 7 },
+        message: "Item acme/my\\_repo#7 isn't on the board.",
+      },
+      { status: 404 },
+    ),
+  );
+  try {
+    const error = await viewsApi((client) =>
+      client.taskPage({
+        params: { owner: "acme", repository: "my_repo", item: ItemNumber.make(7) },
+      }),
+    ).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(Error);
+    expect(isApiError(error, "usine.item_not_found")).toBe(true);
+    expect(error).toMatchObject({
+      message: "Item acme/my_repo#7 isn't on the board.",
+      data: { repository: "acme/my_repo", item: 7 },
+    });
   } finally {
     vi.unstubAllGlobals();
   }

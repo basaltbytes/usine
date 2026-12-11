@@ -15,6 +15,7 @@ import { LoadedPlugins, type PluginLoad } from "../../src/plugins/loaded/loaded.
 import { PluginPreflights } from "../../src/plugins/preflight/preflight.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { OperatorPlugins } from "../../src/operator/plugins/plugins.ts";
+import { toApiError } from "../../src/operator/api-errors.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
 
 /** The value of the token's variable, which no answer may hold. */
@@ -289,7 +290,10 @@ describe("OperatorPlugins", () => {
     Effect.gen(function* () {
       const plugins = yield* OperatorPlugins;
       const refused = yield* Effect.flip(plugins.preflight(sentry.name));
-      assert.strictEqual(refused._tag, "BackendUnavailableError");
+      assert(refused._tag === "BackendUnavailableError", refused._tag);
+      const answer = toApiError(refused, "operator.runPluginPreflight");
+      assert.deepStrictEqual(answer.data, { feature: "plugins" });
+      assert.strictEqual(answer.message, "No plugin runs until the server's runtime starts.");
       const view = yield* plugins.view;
       assert.deepStrictEqual(
         view.plugins.map(({ running, preflight }) => [running, preflight]),

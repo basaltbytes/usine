@@ -9,7 +9,7 @@ import { missingProjectDescription, ProjectNotFound } from "~/components/project
 import { deskQuery } from "~/lib/desk/queries";
 import { overviewQuery, projectId, projectForRepository } from "~/lib/overview";
 import { TaskList } from "~/features/tasks/list.page";
-import { OperatorHttpError } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 
 const TasksRoute = () => {
   const { project: slug } = Route.useParams();
@@ -17,7 +17,7 @@ const TasksRoute = () => {
   const { repository } = Route.useSearch();
   const navigate = Route.useNavigate();
   const desk = useSuspenseQuery(deskQuery());
-  if (Schema.is(OperatorHttpError)(error) && error.error === "BoardProjectNotFoundError")
+  if (isApiError(error, "usine.project_not_found"))
     return <ProjectNotFound description={missingProjectDescription(slug)} />;
   return (
     <TaskList

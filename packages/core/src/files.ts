@@ -45,8 +45,16 @@ export class FileChanges extends Schema.Class<
   head: CommitSha,
   files: Schema.Array(ChangedFile),
   filesTruncated: Schema.Boolean,
-  /** The number of files in all pages, when `files` is one page of them. */
-  total: Schema.optionalKey(Count),
-  /** The offset of the next page of files, or null after the last; absent when unpaged. */
-  nextOffset: Count.pipe(Schema.NullOr, Schema.optionalKey),
+}) {}
+
+/** One page of the files of a {@link FileChanges}, from an offset. */
+export class FileChangesPage extends Schema.Class<
+  FileChangesPage,
+  Brand.Brand<"@usine/core/files/FileChangesPage">
+>("FileChangesPage")({
+  ...FileChanges.fields,
+  /** The number of files in all pages. */
+  total: Count,
+  /** The offset of the next page of files, or null after the last. */
+  nextOffset: Schema.NullOr(Count),
 }) {}

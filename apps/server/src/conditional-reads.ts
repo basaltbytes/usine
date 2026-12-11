@@ -34,9 +34,7 @@ export const conditionalReads = HttpRouter.middleware((handler) =>
         const tag = validator.etag.replace(/^W\//u, "");
         const headers = {
           ...validator,
-          vary: [response.headers.vary, "Cookie", "Authorization", "x-usine-view"]
-            .filter(Boolean)
-            .join(", "),
+          vary: [response.headers.vary, "Cookie", "Authorization"].filter(Boolean).join(", "),
         };
         const matches = request.headers["if-none-match"]
           ?.split(",")

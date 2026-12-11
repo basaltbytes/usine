@@ -59,6 +59,7 @@ import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
 import { labelPreflightFindings } from "../label-findings.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source/failures.ts";
+import { loadedOperations, PluginOperations } from "../../plugins/operations/operations.ts";
 import { GitHubTokenRecord, type TokenUnavailability } from "../../github-client/token.ts";
 import type { PluginName } from "@usine/core/plugin";
 import { CORE_SOURCE, CiReconciler } from "../../ci/reconciler.ts";
@@ -202,6 +203,9 @@ const makeOverviewReader = Effect.gen(function* () {
       ),
   });
   const loopMatches = yield* LoopMatches;
+  // Without plugins' operations, as in setup mode, a repair that names one gets no button.
+  const plugins = yield* Effect.serviceOption(PluginOperations);
+  const pluginOperations = loadedOperations(plugins);
   const cache = yield* SynchronizedRef.make(Option.none<CachedOverview>());
   const usageReader = yield* RunUsageReader;
   const stops = yield* UnconfirmedStops;
@@ -372,7 +376,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const managedRuns: Array<(typeof views)[number]> = [];
     for (const run of allRuns.values()) {
       if (managed.has(canonicalRepositoryName(run.repository))) managedRuns.push(run);
-      else if (run.state === "Waiting" || run.failureUnresolved)
+      else if (run.state._tag === "Waiting" || run.failureUnresolved)
         yield* Effect.logDebug(
           "Run's repository is not in usine.yaml; left out of Needs attention",
           { runId: run.id, repository: run.repository, state: run.state },
@@ -380,7 +384,7 @@ const makeOverviewReader = Effect.gen(function* () {
     }
     const failedItems = new Set(
       managedRuns.flatMap((run) =>
-        run.state !== "Waiting" && run.failureUnresolved ? [run.itemKey] : [],
+        run.state._tag !== "Waiting" && run.failureUnresolved ? [run.itemKey] : [],
       ),
     );
     // The Items of failed Runs that are closed, merged, or gone, with their state.
@@ -486,7 +490,7 @@ const makeOverviewReader = Effect.gen(function* () {
       ),
     );
     for (const run of managedRuns) {
-      if (run.state === "Waiting") {
+      if (run.state._tag === "Waiting") {
         needsYou.push(
           ApprovalFact.make({
             id: `approval:${run.id}`,
@@ -612,7 +616,12 @@ const makeOverviewReader = Effect.gen(function* () {
       );
     }
     const saved = yield* acknowledgements.list;
-    const { needsYou: visible, dismissedNeeds } = partitionNeeds(needsYou, saved, projects);
+    const { needsYou: visible, dismissedNeeds } = partitionNeeds(
+      needsYou,
+      saved,
+      projects,
+      pluginOperations,
+    );
     const overview = ReadyOverview.make({
       projects: projectAttention(projects, visible),
       loops,
@@ -627,7 +636,11 @@ const makeOverviewReader = Effect.gen(function* () {
       dismissedNeeds: dismissedNeeds.length,
       runsAtWork: usage.working.length,
     });
-    return { overview, usage, running: views.filter((run) => run.state === "Running") } as const;
+    return {
+      overview,
+      usage,
+      running: views.filter((run) => run.state._tag === "Running"),
+    } as const;
   });
 
   // Each session keeps its highest report, so a Run's usage changes only with more tokens or

@@ -13,7 +13,6 @@ import {
 } from "@phosphor-icons/react";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
 import { RepositoryName } from "@usine/core/repository";
-import type { ProjectView } from "@usine/api/overview";
 import { Schema } from "effect";
 import type { ReactElement } from "react";
 import { RepositoryMark } from "~/components/repository-mark";
@@ -26,7 +25,7 @@ import {
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { useShowsView } from "~/hooks/use-web-pages";
 import { navigationCopy } from "~/lib/configuration/strings";
-import { projectId, projectName } from "~/lib/overview";
+import { projectId, projectName, type ProjectIdentity } from "~/lib/overview";
 import { membersLabel } from "~/lib/strings";
 
 /**
@@ -298,7 +297,7 @@ export const InstanceCrumbs = () => {
   );
 };
 
-type ProjectPageCrumbsProps = { readonly project: ProjectView | undefined };
+type ProjectPageCrumbsProps = { readonly project: ProjectIdentity | undefined };
 
 /**
  * Renders a breadcrumb such as `usine › Loops`, followed by the open entry. Without a project, the

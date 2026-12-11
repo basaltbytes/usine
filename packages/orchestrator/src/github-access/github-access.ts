@@ -11,7 +11,6 @@ import {
   AppOwnedByOtherAccount,
   GitHubAccessInspector,
   accessProblemKey,
-  accessProblemText,
   problemRepositories,
 } from "@usine/github/diagnosis";
 import type { RepositoryUnreachableError } from "@usine/github/identity";
@@ -33,6 +32,7 @@ import {
   Schema,
 } from "effect";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
+import { accessProblemText } from "./explanation.ts";
 
 /** The wait before the next check while the latest report has no problem. */
 const CLEAR_INTERVAL = Duration.minutes(15);

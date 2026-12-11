@@ -44,7 +44,7 @@ import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
 import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
-import { operatorOpenApi } from "../../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { memberOperatorToolkit } from "../../src/supervisor/toolkit.ts";
 import { turnAccessLayer } from "../../src/supervisor/turns.ts";
 import { alice, authFixture } from "../auth/fixture.ts";
@@ -405,7 +405,7 @@ describe("a supervisor turn's credential", () => {
       const refused = yield* services.authentication
         .authenticate(Redacted.value(secret))
         .pipe(Effect.flip);
-      assert.strictEqual(refused.status, 403);
+      assert.strictEqual(refused.code, "auth.posting_credential_revoked");
       const call = yield* request(secret)({
         method: "GET",
         url: "/api/overview",
@@ -468,7 +468,7 @@ describe("a supervisor turn's credential", () => {
           .pipe(Effect.map(Redacted.value)),
       );
       const refused = yield* services.authentication.authenticate(secret).pipe(Effect.flip);
-      assert.strictEqual(refused.status, 401);
+      assert.strictEqual(refused.code, "auth.unauthenticated");
     }).pipe(Effect.scoped),
   );
 });

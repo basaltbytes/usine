@@ -1,3 +1,4 @@
+import type { ApiErrorCode, ApiErrorData } from "@usine/api/errors";
 import { GitHubUserId, ProjectScope } from "@usine/core/access";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
@@ -306,13 +307,13 @@ export const encodedResponse = <T, E>(schema: Schema.Codec<T, E>, value: T, stat
     headers: { "content-type": "application/json" },
   });
 
-/** Returns an operator API error envelope. */
-export const errorResponse = (error: string, message: string, status: number) =>
-  encodedResponse(
-    Schema.Struct({ error: Schema.String, message: Schema.String }),
-    { error, message },
-    status,
-  );
+/** Returns the operator API error `code` with `data` and `message`, answered with `status`. */
+export const errorResponse = <Code extends ApiErrorCode>(
+  code: Code,
+  data: ApiErrorData<Code>,
+  message: string,
+  status: number,
+) => Response.json({ code, data, message }, { status });
 
 /** What the fake server answers; tests change it between steps. */
 export interface ConversationServer {
@@ -374,7 +375,15 @@ export const conversationServer = (
     status: readyStatus,
     conversations: new Map(),
     events: new Map(),
-    post: () => Promise.resolve(errorResponse("ConversationNotFound", "Not found", 404)),
+    post: (conversation) =>
+      Promise.resolve(
+        errorResponse(
+          "conversation.not_found",
+          { conversation },
+          `Conversation ${conversation} was not found.`,
+          404,
+        ),
+      ),
     reads: new Map(),
     requests: [],
   };
@@ -401,7 +410,12 @@ export const conversationServer = (
     const [, , , id, part] = url.pathname.split("/");
     const record = id === undefined ? undefined : server.conversations.get(id);
     if (id === undefined || record === undefined)
-      return errorResponse("ConversationNotFound", `Conversation ${id} was not found.`, 404);
+      return errorResponse(
+        "conversation.not_found",
+        { conversation: String(id) },
+        `Conversation ${id} was not found.`,
+        404,
+      );
     if (part === "events") {
       const after = Number(url.searchParams.get("after") ?? "0");
       const events = (server.events.get(id) ?? []).filter(({ sequence }) => sequence > after);

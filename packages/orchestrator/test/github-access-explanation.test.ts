@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { RepositoryName } from "@usine/core/repository";
 import { DateTime, Option } from "effect";
-import { GitHubAccount } from "../../src/account.ts";
-import { AppId } from "../../src/credentials.ts";
+import { plainText } from "@usine/core/message";
+import { GitHubAccount } from "@usine/github/account";
 import {
   type AccessProblem,
   AppCredentialsRejected,
@@ -18,10 +18,13 @@ import {
   InstallationSummary,
   RepositoryNotFound,
   RepositoryRenamed,
-  accessProblemCopy,
+} from "@usine/github/diagnosis";
+import { AppId, AppSlug } from "@usine/github/github-app";
+import {
+  accessProblemNotice,
   accessProblemText,
-} from "../../src/diagnosis/diagnosis.ts";
-import { AppSlug } from "../../src/installation.ts";
+  accessProblemView,
+} from "../src/github-access/explanation.ts";
 
 const andril = GitHubAccount.make({ login: "andril-huco", type: "User" });
 const humans = GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" });
@@ -38,9 +41,18 @@ const app = AppIdentity.make({
   installUrl: "https://github.com/apps/usine-andril/installations/new",
 });
 
+// The notice's title, its sentence without Markdown escapes, and its button.
 const copyOf = (problem: AccessProblem) => {
-  const { title, detail, link } = accessProblemCopy(problem);
-  return { title, detail, link: Option.getOrNull(link) };
+  const { title, message, actions } = accessProblemNotice(accessProblemView(problem));
+  const [action] = actions;
+  return {
+    title,
+    detail: plainText(message),
+    link:
+      action === undefined
+        ? null
+        : { label: action.label, url: action._tag === "Open" ? action.url.href : null },
+  };
 };
 
 describe("accessProblemText", () => {
@@ -55,7 +67,19 @@ describe("accessProblemText", () => {
   });
 });
 
-describe("accessProblemCopy", () => {
+describe("accessProblemNotice", () => {
+  it("escapes the Markdown of a name in the sentence, not in the title", () => {
+    const { title, message, code } = accessProblemNotice(
+      accessProblemView(RepositoryNotFound.make({ repository: odoo, ownerMissing: false })),
+    );
+    assert.strictEqual(code, "code_host.repository_not_found");
+    assert.strictEqual(title, "Humans-Connexion/OSports_Odoo not found");
+    assert.match(
+      message,
+      /^GitHub returns no repository named Humans-Connexion\/OSports\\_Odoo to usine\./u,
+    );
+  });
+
   it("quotes GitHub's reason for rejecting the App credentials", () => {
     assert.deepStrictEqual(
       copyOf(
@@ -130,7 +154,7 @@ describe("accessProblemCopy", () => {
     );
   });
 
-  it("names the member who requested the installation and the date", () => {
+  it("names the member who requested the installation", () => {
     assert.deepStrictEqual(
       copyOf(
         AppInstallationRequested.make({
@@ -144,7 +168,7 @@ describe("accessProblemCopy", () => {
       {
         title: "Waiting for an owner of Humans-Connexion to install the GitHub App",
         detail:
-          "andril-huco requested the installation on 2026-12-06, and GitHub emailed the owners of Humans-Connexion. An owner installs the App from the installation page.",
+          "andril-huco requested the installation, and GitHub emailed the owners of Humans-Connexion. An owner installs the App from the installation page.",
         link: {
           label: "Open installation page",
           url: "https://github.com/apps/usine-andril/installations/new",
@@ -220,7 +244,7 @@ describe("accessProblemCopy", () => {
     );
   });
 
-  it("says who suspended the installation and when", () => {
+  it("says who suspended the installation", () => {
     const suspended = (suspendedBy: Option.Option<string>) =>
       copyOf(
         AppInstallationSuspended.make({
@@ -233,13 +257,12 @@ describe("accessProblemCopy", () => {
       );
     assert.deepStrictEqual(suspended(Option.some("octocat")), {
       title: "GitHub App suspended on Humans-Connexion",
-      detail:
-        "octocat suspended the installation on 2026-12-01. Select Unsuspend in the installation settings.",
+      detail: "octocat suspended the installation. Select Unsuspend in the installation settings.",
       link: { label: "Open installation", url: installationUrl },
     });
     assert.strictEqual(
       suspended(Option.none()).detail,
-      "The installation was suspended on 2026-12-01. Select Unsuspend in the installation settings.",
+      "The installation was suspended. Select Unsuspend in the installation settings.",
     );
   });
 

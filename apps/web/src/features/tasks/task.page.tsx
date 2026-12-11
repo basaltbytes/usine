@@ -1,12 +1,14 @@
 import { Array as EffectArray, Schema } from "effect";
 import { ProjectId } from "@usine/core/project";
+import { BoardView } from "@usine/api/board";
+import { ProjectView } from "@usine/api/overview";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { RepositoryFilter } from "~/components/repository-filter";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import type { ItemNumber } from "@usine/core/item";
 import type { RepositoryName } from "@usine/core/repository";
-import { OperatorHttpError } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 import { type ReactNode, useState } from "react";
 import { TaskNotFound } from "~/features/tasks/components/not-found";
 import { ErrorAlert } from "~/components/error-alert";
@@ -66,12 +68,21 @@ export const TaskPage = ({
     summary === undefined ? ProjectId.make("missing") : projectId(summary),
   );
   const full = useQuery({ ...projectOptions, enabled: summary !== undefined });
-  const project = full.data ?? summary;
+  // Until the project loads, the header shows the task without the project's lanes and labels.
+  const project =
+    full.data ??
+    (summary === undefined
+      ? undefined
+      : ProjectView.make({
+          ...summary,
+          board: BoardView.make({ lanes: [], failures: [] }),
+          labels: [],
+        }));
   const navigate = useNavigate();
   const openRun = useOpenRun();
   const task = useSuspenseQuery(taskQuery(repository, number));
   const [pickedWalkthrough, setPickedWalkthrough] = useState<string | undefined>(undefined);
-  if (Schema.is(OperatorHttpError)(task.error) && task.error.error === "BoardItemNotFoundError")
+  if (isApiError(task.error, "usine.item_not_found"))
     return <TaskNotFound repository={repository} number={String(number)} />;
   const failure = task.isError && (
     <ErrorAlert

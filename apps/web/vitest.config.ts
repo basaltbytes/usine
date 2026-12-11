@@ -41,8 +41,6 @@ const EXTERNAL = /^(?!https?:\/\/(localhost|127\.0\.0\.1)[:/])/u;
 const boardHistoryRequests = new WeakMap<Page, Array<string>>();
 const delayedMoves = new WeakMap<Page, Promise<Route>>();
 const delayedRunAgains = new WeakMap<Page, Promise<Route>>();
-/** The method of each GitHub access check request that `githubAccessCheckResponses` answered. */
-const accessChecks = new WeakMap<Page, Array<string>>();
 const interventionRequests = new WeakMap<
   Page,
   Array<{ url: string; body: unknown; headers: Array<string> }>
@@ -57,8 +55,26 @@ interface ApprovalExchange {
   lateOverviews: number;
 }
 const approvals = new WeakMap<Page, ApprovalExchange>();
-/** The bodies of the apply CI labels requests on Run `approval-run`, in arrival order. */
-const ciLabelRequests = new WeakMap<Page, Array<unknown>>();
+/** The calls of the operations route that `operationResponses` answers. */
+interface OperationExchange {
+  /** The operation and payload of each call, in arrival order. */
+  readonly calls: Array<{ readonly operation: string; readonly payload: unknown }>;
+  /** The calls that wait for `releaseOperations`. */
+  readonly held: Array<Route>;
+  readonly status: number;
+  readonly body: string;
+}
+const operationExchanges = new WeakMap<Page, OperationExchange>();
+
+/**
+ * Answers an operation call with `status` and `body`. A successful call answers the approval that
+ * `approvalResponses` stubs too, so the reads after it serve the approved state.
+ */
+const answerOperation = async (page: Page, route: Route, status: number, body: string) => {
+  const approval = approvals.get(page);
+  if (approval !== undefined && status < 300) approval.answered = true;
+  await route.fulfill({ status, contentType: "application/json", body });
+};
 /** The `window` of each task and run statistics request, in arrival order. */
 interface StatisticsRequests {
   readonly tasks: Array<string | null>;
@@ -75,28 +91,38 @@ const statisticsWindows = new WeakMap<Page, StatisticsRequests>();
 // The overview response delay after approval, as on a busy instance (#463).
 const SLOW_OVERVIEW_MS = 5_000;
 
-const projectResponses = async (page: Page, overview: () => string) => {
-  const { FactoryOverview, ProjectView } = await import("@usine/api/overview");
+/** The views group's reads of navigation, the attention entries, and the whole overview. */
+const OVERVIEW_READS = "**/api/views/{navigation,attention,overview}";
+
+/**
+ * Answers a views group read with the view that the server derives from `overview`, the JSON of a
+ * `FactoryOverview`, or answers 404 for a project that it doesn't have.
+ */
+const overviewAnswer = async (route: Route, overview: string) => {
+  const { FactoryOverview } = await import("@usine/api/overview");
+  const { overviewViewAnswer } = await import("./src/lib/testing/views.ts");
   const { Schema } = await import("effect");
-  await page.unroute("**/api/projects/*");
-  await page.route("**/api/projects/*", (route) => {
-    const id = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1) ?? "");
-    const view = Schema.decodeSync(Schema.fromJsonString(FactoryOverview))(overview());
-    const project = view.projects.find(
-      (project) =>
-        (project.id ??
-          project.repository
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/gu, "-")
-            .replace(/^-|-$/gu, "")) === id,
-    );
-    return project === undefined
-      ? route.fulfill({
-          status: 404,
-          json: { error: "BoardProjectNotFoundError", message: "No project" },
-        })
-      : route.fulfill({ json: Schema.encodeSync(ProjectView)(project) });
+  const view = Schema.decodeSync(Schema.fromJsonString(FactoryOverview))(overview);
+  const path = new URL(route.request().url()).pathname;
+  const answer = overviewViewAnswer(view, path);
+  if (answer !== undefined) return route.fulfill({ json: answer });
+  const project = path.split("/")[4];
+  return route.fulfill({
+    status: 404,
+    json: {
+      code: "usine.project_not_found",
+      data: { project },
+      message: `Project ${project} was not found.`,
+    },
   });
+};
+
+/** Answers each project's board page and whole project from the overview that `overview` returns. */
+const projectResponses = async (page: Page, overview: () => string) => {
+  await page.unroute("**/api/views/projects/*");
+  await page.unroute("**/api/views/projects/*/board");
+  await page.route("**/api/views/projects/*", (route) => overviewAnswer(route, overview()));
+  await page.route("**/api/views/projects/*/board", (route) => overviewAnswer(route, overview()));
 };
 
 export default mergeConfig(
@@ -157,6 +183,35 @@ export default mergeConfig(
                   requestRecorders.delete(page);
                   return stop === undefined ? [] : stop();
                 },
+                // Answers `GET /api/versions` for an instance at `release`, before v1.
+                versionsResponse: async ({ page }, release: string) => {
+                  await page.unroute("**/api/versions");
+                  await page.route("**/api/versions", (route) =>
+                    route.fulfill({
+                      json: {
+                        release,
+                        api: "0.1.0",
+                        major: null,
+                        revision: null,
+                        minimumClientRevision: null,
+                      },
+                    }),
+                  );
+                },
+                // Refuses every views read as an instance at `server` refuses a client at `client`.
+                versionMismatchResponses: async ({ page }, server: string, client: string) => {
+                  await page.unroute("**/api/views/**");
+                  await page.route("**/api/views/**", (route) =>
+                    route.fulfill({
+                      status: 426,
+                      json: {
+                        code: "api.version_mismatch",
+                        data: { server, client },
+                        message: `This app (${client}) and this instance (usine ${server}) must have the same version.`,
+                      },
+                    }),
+                  );
+                },
                 accessResponses,
                 bindingEditorResponses,
                 sessionPermissions: async ({ page }) => {
@@ -197,11 +252,8 @@ export default mergeConfig(
                 },
                 attentionResponses: async ({ page }, before: string, after: string) => {
                   let dismissed = false;
-                  await page.route("**/api/overview", (route) =>
-                    route.fulfill({
-                      contentType: "application/json",
-                      body: dismissed ? after : before,
-                    }),
+                  await page.route(OVERVIEW_READS, (route) =>
+                    overviewAnswer(route, dismissed ? after : before),
                   );
                   await page.route("**/api/attention/*", (route) => {
                     dismissed = route.request().url().endsWith("/dismiss");
@@ -226,7 +278,7 @@ export default mergeConfig(
                   await page.route("**/api/runs/loader-run/github-changes", (route) =>
                     route.fulfill({ contentType: "application/json", body: '{"attempts":[]}' }),
                   );
-                  await page.route("**/api/runs/loader-run?*", async (route) => {
+                  await page.route("**/api/views/runs/loader-run?*", async (route) => {
                     const url = new URL(route.request().url());
                     const after = url.searchParams.get("after");
                     const before = url.searchParams.get("before");
@@ -240,7 +292,7 @@ export default mergeConfig(
                       before === "2" ? bodies.oldest : after === "4" ? bodies.tail : bodies.empty;
                     await route.fulfill({ contentType: "application/json", body });
                   });
-                  await page.route("**/api/runs/loader-run", (route) => {
+                  await page.route("**/api/views/runs/loader-run", (route) => {
                     exchange.requests.push({ after: null, before: null, attempt: null });
                     return route.fulfill({ contentType: "application/json", body: bodies.cold });
                   });
@@ -267,19 +319,16 @@ export default mergeConfig(
                 ) => {
                   let resolved = false;
                   await projectResponses(page, () => (resolved ? after : before));
-                  await page.route("**/api/desk", (route) =>
+                  await page.route("**/api/views/desk", (route) =>
                     route.fulfill({
                       contentType: "application/json",
                       body: '{"running":[],"notMoving":[],"lastOutcomes":[],"workers":[],"polls":[]}',
                     }),
                   );
-                  await page.route("**/api/overview", (route) =>
-                    route.fulfill({
-                      contentType: "application/json",
-                      body: resolved ? after : before,
-                    }),
+                  await page.route(OVERVIEW_READS, (route) =>
+                    overviewAnswer(route, resolved ? after : before),
                   );
-                  await page.route("**/api/runs/resolution-run", (route) =>
+                  await page.route("**/api/views/runs/resolution-run", (route) =>
                     route.fulfill({
                       contentType: "application/json",
                       body: resolved ? detailAfter : detailBefore,
@@ -291,11 +340,15 @@ export default mergeConfig(
                     resolved = true;
                     return route.fulfill({ contentType: "application/json", body: '{"ok":true}' });
                   });
-                  await page.route("**/api/projects/resolution/project/tasks/*", (route) =>
+                  await page.route("**/api/views/tasks/resolution/project/**", (route) =>
                     route.fulfill({
                       status: 404,
                       contentType: "application/json",
-                      body: '{"error":"BoardItemNotFoundError","message":"Task not found"}',
+                      body: JSON.stringify({
+                        code: "usine.item_not_found",
+                        data: { repository: "resolution/project", item: 1 },
+                        message: "Item resolution/project#1 isn't on the board.",
+                      }),
                     }),
                   );
                   await page.route("**/api/runs/resolution-run/retry", (route) =>
@@ -303,9 +356,10 @@ export default mergeConfig(
                       status: 409,
                       contentType: "application/json",
                       body: JSON.stringify({
-                        error: "RunRetryBlockedError",
+                        code: "run.retry_blocked",
+                        data: { runId: "resolution-run", openRunId: "newer-run" },
                         message:
-                          'Cannot retry run resolution-run: run newer-run of loop "implement" is open on the same item. Cancel run newer-run, or try again after it closes.',
+                          "Run resolution-run can't run again while run newer-run of its loop is open on the same item. Cancel run newer-run, or try again after it closes.",
                       }),
                     }),
                   );
@@ -333,8 +387,9 @@ export default mergeConfig(
                       body: accepted
                         ? '{"ok":true}'
                         : JSON.stringify({
-                            error: "UpgradeError",
-                            message: rejection || "Unexpected upgrade timing",
+                            code: "usine.upgrade_refused",
+                            data: { detail: rejection || "Unexpected upgrade timing" },
+                            message: `usine refused the upgrade request: "${rejection || "Unexpected upgrade timing"}"`,
                           }),
                     });
                   });
@@ -361,7 +416,12 @@ export default mergeConfig(
                       body: JSON.stringify(
                         status === 200
                           ? { ok: true }
-                          : { error: "BackendUnavailableError", message: "Worker is disconnected" },
+                          : {
+                              code: "usine.unavailable",
+                              data: { feature: "operator_actions" },
+                              message:
+                                "GitHub isn't connected. Finish setup to use operator actions.",
+                            },
                       ),
                     });
                   });
@@ -399,24 +459,23 @@ export default mergeConfig(
                   };
                   approvals.set(page, exchange);
                   await projectResponses(page, () => (exchange.answered ? after : before));
-                  await page.unroute("**/api/desk");
-                  await page.unroute("**/api/overview");
-                  await page.unroute("**/api/runs/approval-run");
+                  await page.unroute("**/api/views/desk");
+                  await page.unroute(OVERVIEW_READS);
+                  await page.unroute("**/api/views/runs/approval-run");
                   await page.unroute("**/api/runs/approval-run/approve");
-                  await page.route("**/api/desk", (route) =>
+                  await page.route("**/api/views/desk", (route) =>
                     route.fulfill({
                       contentType: "application/json",
                       body: '{"running":[],"notMoving":[],"lastOutcomes":[],"workers":[],"polls":[]}',
                     }),
                   );
-                  await page.route("**/api/overview", async (route) => {
-                    if (!exchange.answered)
-                      return route.fulfill({ contentType: "application/json", body: before });
+                  await page.route(OVERVIEW_READS, async (route) => {
+                    if (!exchange.answered) return overviewAnswer(route, before);
                     exchange.lateOverviews += 1;
                     await new Promise((resolve) => setTimeout(resolve, SLOW_OVERVIEW_MS));
-                    return route.fulfill({ contentType: "application/json", body: after });
+                    return overviewAnswer(route, after);
                   });
-                  await page.route("**/api/runs/approval-run", (route) =>
+                  await page.route("**/api/views/runs/approval-run", (route) =>
                     route.fulfill({
                       contentType: "application/json",
                       body: exchange.answered ? detailAfter : detailBefore,
@@ -433,23 +492,36 @@ export default mergeConfig(
                   await route.fulfill({ status, contentType: "application/json", body });
                 },
                 lateOverviewRequests: async ({ page }) => approvals.get(page)?.lateOverviews ?? 0,
-                // Answers apply CI labels requests on Run `approval-run` with `status` and `body`.
-                ciLabelsResponse: async ({ page }, status: 200 | 409, body: string) => {
-                  ciLabelRequests.set(page, []);
-                  await page.unroute("**/api/runs/approval-run/apply-ci-labels");
-                  await page.route("**/api/runs/approval-run/apply-ci-labels", (route) => {
-                    ciLabelRequests.get(page)?.push(route.request().postDataJSON());
-                    return route.fulfill({ status, contentType: "application/json", body });
+                // Answers each call of the operations route with `status` and `body`, after
+                // `releaseOperations` when `hold` is set, and records its operation and payload.
+                operationResponses: async (
+                  { page },
+                  status: number,
+                  body: string,
+                  hold: boolean,
+                ) => {
+                  const exchange: OperationExchange = { calls: [], held: [], status, body };
+                  operationExchanges.set(page, exchange);
+                  await page.unroute("**/api/operations/*");
+                  await page.route("**/api/operations/*", async (route) => {
+                    const path = new URL(route.request().url()).pathname;
+                    exchange.calls.push({
+                      operation: decodeURIComponent(path.slice(path.lastIndexOf("/") + 1)),
+                      payload: route.request().postDataJSON(),
+                    });
+                    if (hold) exchange.held.push(route);
+                    else await answerOperation(page, route, status, body);
                   });
                 },
-                recordedCiLabels: async ({ page }) => ciLabelRequests.get(page) ?? [],
-                // Answers every cycle budget reset with `body`.
-                cycleResetResponse: async ({ page }, body: string) => {
-                  await page.unroute("**/api/cycle-budgets/reset");
-                  await page.route("**/api/cycle-budgets/reset", (route) =>
-                    route.fulfill({ contentType: "application/json", body }),
-                  );
+                // Answers the calls that `operationResponses` holds.
+                releaseOperations: async ({ page }) => {
+                  const exchange = operationExchanges.get(page);
+                  if (exchange === undefined) throw new Error("No operation stubbed");
+                  for (const route of exchange.held.splice(0))
+                    await answerOperation(page, route, exchange.status, exchange.body);
                 },
+                // Returns the operation and payload of each call, in arrival order.
+                recordedOperations: async ({ page }) => operationExchanges.get(page)?.calls ?? [],
                 githubChangesResponse: async ({ page }, body: string) => {
                   await page.unroute("**/api/runs/*/github-changes");
                   await page.route("**/api/runs/*/github-changes", (route) =>
@@ -476,8 +548,8 @@ export default mergeConfig(
                 },
                 // Delays the next Run again request of any Run until `releaseRunAgain`.
                 delayRunAgain: async ({ page }, detail: string) => {
-                  await page.unroute("**/api/runs/run-dropped");
-                  await page.route("**/api/runs/run-dropped", (route) =>
+                  await page.unroute("**/api/views/runs/run-dropped");
+                  await page.route("**/api/views/runs/run-dropped", (route) =>
                     route.fulfill({ contentType: "application/json", body: detail }),
                   );
                   let receive: (route: Route) => void;
@@ -501,25 +573,6 @@ export default mergeConfig(
                     body: route.request().postDataJSON(),
                   };
                 },
-                // Answers every GitHub access check with `status` and `body`, and counts them.
-                githubAccessCheckResponses: async ({ page }, status: number, body: string) => {
-                  const requests: Array<string> = [];
-                  accessChecks.set(page, requests);
-                  await page.unroute("**/api/github/access/check");
-                  await page.route("**/api/github/access/check", (route) => {
-                    requests.push(route.request().method());
-                    return route.fulfill({ status, contentType: "application/json", body });
-                  });
-                },
-                // Returns the method of each GitHub access check request, in arrival order.
-                githubAccessCheckRequests: async ({ page }) => accessChecks.get(page) ?? [],
-                // Answers every Discard leftovers request with the error `body`.
-                refuseDiscardLeftovers: async ({ page }, body: string) => {
-                  await page.unroute("**/api/workers/*/discard-leftovers");
-                  await page.route("**/api/workers/*/discard-leftovers", (route) =>
-                    route.fulfill({ status: 409, contentType: "application/json", body }),
-                  );
-                },
                 // Serves the overview, the desk, and the task and run statistics of each window,
                 // and records the `window` of each statistics request.
                 statisticsResponses: async (
@@ -531,14 +584,12 @@ export default mergeConfig(
                 ) => {
                   const requests: StatisticsRequests = { tasks: [], runs: [] };
                   statisticsWindows.set(page, requests);
-                  await page.unroute("**/api/overview");
-                  await page.unroute("**/api/desk");
+                  await page.unroute(OVERVIEW_READS);
+                  await page.unroute("**/api/views/desk");
                   await page.unroute("**/api/statistics*");
                   await page.unroute("**/api/statistics/runs*");
-                  await page.route("**/api/overview", (route) =>
-                    route.fulfill({ contentType: "application/json", body: overview }),
-                  );
-                  await page.route("**/api/desk", (route) =>
+                  await page.route(OVERVIEW_READS, (route) => overviewAnswer(route, overview));
+                  await page.route("**/api/views/desk", (route) =>
                     route.fulfill({ contentType: "application/json", body: desk }),
                   );
                   const serve =
@@ -581,7 +632,7 @@ export default mergeConfig(
                 boardRunHistoryResponse: async ({ page }, body: string) => {
                   const requests: Array<string> = [];
                   boardHistoryRequests.set(page, requests);
-                  await page.route("**/api/projects/board-test/*/tasks/*", (route) => {
+                  await page.route("**/api/views/tasks/board-test/*/*/history", (route) => {
                     requests.push(new URL(route.request().url()).pathname);
                     return route.fulfill({ contentType: "application/json", body });
                   });
@@ -589,11 +640,9 @@ export default mergeConfig(
                 boardRunHistoryRequests: async ({ page }) => boardHistoryRequests.get(page) ?? [],
                 boardResponses: async ({ page }, overview: string, moveStatus: 200 | 503) => {
                   await projectResponses(page, () => overview);
-                  await page.unroute("**/api/overview");
+                  await page.unroute(OVERVIEW_READS);
                   await page.unroute("**/api/projects/board-test/*/items/*/lane");
-                  await page.route("**/api/overview", (route) =>
-                    route.fulfill({ contentType: "application/json", body: overview }),
-                  );
+                  await page.route(OVERVIEW_READS, (route) => overviewAnswer(route, overview));
                   const requests: Array<{ url: string; body: unknown }> = [];
                   boardMoveRequests.set(page, requests);
                   await page.route("**/api/projects/board-test/*/items/*/lane", (route) => {
@@ -607,7 +656,12 @@ export default mergeConfig(
                       body: JSON.stringify(
                         moveStatus === 200
                           ? { ok: true }
-                          : { error: "BackendUnavailableError", message: "GitHub is unavailable" },
+                          : {
+                              code: "usine.unavailable",
+                              data: { feature: "operator_actions" },
+                              message:
+                                "GitHub isn't connected. Finish setup to use operator actions.",
+                            },
                       ),
                     });
                   });

@@ -186,16 +186,22 @@ export const configurationEditorResponses = async (
   rejections: readonly { readonly status: number; readonly body: string }[],
   configuration: string,
 ) => {
-  await page.route("**/api/overview", (route) =>
+  await page.route("**/api/views/navigation", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
         _tag: "Ready",
+        identities: [],
         projects: [],
         loops: [],
-        needsYou: [],
-        dismissedNeeds: [],
+        webPages: "all",
       }),
+    }),
+  );
+  await page.route("**/api/views/attention", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ needsYou: [], dismissedNeeds: [] }),
     }),
   );
   await page.route("**/api/upgrade", (route) =>
@@ -259,7 +265,7 @@ export const configurationEditorResponses = async (
     ["label", 'name: ready\ncolor: "0e8a16"\ndescription: Ready for work\n'],
     ["agent", "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement.\n"],
   ]);
-  await page.route("**/api/configuration", (route) =>
+  await page.route("**/api/views/configuration", (route) =>
     route.fulfill({ contentType: "application/json", body: configuration }),
   );
   await page.route("**/api/workers", (route) =>
@@ -430,7 +436,11 @@ export const configurationEditorResponses = async (
       await route.fulfill({
         status: 404,
         contentType: "application/json",
-        body: JSON.stringify({ error: "ConfigurationNotFound", message: "Entity not found" }),
+        body: JSON.stringify({
+          code: "configuration.not_found",
+          data: { detail: "Entity not found" },
+          message: 'Not found: "Entity not found"',
+        }),
       });
       return;
     }

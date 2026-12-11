@@ -1,15 +1,16 @@
 // A stand-in for `usine up` that holds the instance like the real one: it parses its arguments as
 // `usine up` does, writes the instance record, listens with HTTP 503 for every request until it
-// has started, drains on the first SIGTERM, and then answers GET /api/version, /api/overview, and
-// /api/configuration. It reads the runs to list from `fixture-runs.json` in its working directory,
-// and a gateway admin token variable from `fixture-gateway-env`. If `fixture-drain` contains
-// `never`, only a second signal ends its drain. If `fixture-close` contains `never`, its runtime
+// has started, drains on the first SIGTERM, and then answers GET /api/version,
+// /api/views/navigation, and /api/views/configuration. It reads the runs to list from
+// `fixture-runs.json` in its working directory, and a gateway admin token variable from
+// `fixture-gateway-env`. If `fixture-drain` contains `never`, only a second signal ends its drain. If `fixture-close` contains `never`, its runtime
 // scope never closes, so only SIGKILL stops it. If `fixture-startup` contains
 // `<lines> <milliseconds>`, it logs that many lines at that interval before it starts; if it
 // contains `never`, it never starts; if it contains `fail`, it answers a request with HTTP 503,
 // then exits with status 1 a second later, before it writes the admin token, as a failed migration
 // does. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
+// If `fixture-older` exists, it answers HTTP 404 for the views, as a release from before them does.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -63,8 +64,13 @@ const workers = () =>
     : [{ gateway: null }];
 
 const responses = {
-  "/api/overview": () => ({ _tag: "Ready", projects: [{ runs: runs() }], loops: [], needsYou: [] }),
-  "/api/configuration": () => ({ workers: workers() }),
+  "/api/views/navigation": () => ({
+    _tag: "Ready",
+    projects: [{ runs: runs() }],
+    loops: [],
+    needsYou: [],
+  }),
+  "/api/views/configuration": () => ({ workers: workers() }),
 };
 
 const listen = (port, started, answered) =>
@@ -85,7 +91,7 @@ const listen = (port, started, answered) =>
           response.writeHead(401).end();
           return;
         }
-        const body = responses[request.url];
+        const body = existsSync(fixtureFile("fixture-older")) ? undefined : responses[request.url];
         if (body === undefined) {
           response.writeHead(404).end();
           return;

@@ -89,6 +89,20 @@ export class MissingEnvironmentError extends Schema.TaggedError<
 }) {}
 
 /**
+ * Says that the instance runs a release older than this CLI's, so `command` skipped what
+ * `consequence` names.
+ */
+const olderInstance = (command: LifecycleCommandName, port: Port, consequence: string) =>
+  Effect.logInfo("The instance runs an older release without the views; skipping a check", {
+    command,
+    port,
+  }).pipe(
+    Effect.andThen(
+      Console.log(`The running usine is older than this CLI's release, so ${consequence}`),
+    ),
+  );
+
+/**
  * Fails with `MissingEnvironmentError` if the current `ConfigProvider` lacks a gateway admin token
  * variable of the instance that listens on `port`. The new `usine up` inherits this process's
  * environment and reads the instance folder's `.env`, and doesn't start without them.
@@ -99,12 +113,19 @@ export const refuseMissingEnvironment = Effect.fn("Cli.refuseMissingEnvironment"
   directory: InstanceDirectory,
 ) {
   const names = yield* gatewayTokenVariables(port, directory).pipe(
-    Effect.catchTag("OperatorApiError", (error) =>
-      Effect.logWarning("Could not read the gateway token variables of the instance", {
-        url: error.url,
-        reason: error.reason,
-      }).pipe(Effect.as<ReadonlyArray<string>>([])),
-    ),
+    Effect.catchTags({
+      OperatorApiError: (error) =>
+        Effect.logWarning("Could not read the gateway token variables of the instance", {
+          url: error.url,
+          reason: error.reason,
+        }).pipe(Effect.as<ReadonlyArray<string>>([])),
+      OlderInstanceError: () =>
+        olderInstance(
+          command,
+          port,
+          `usine ${command} didn't check that the next start has the gateway variables it needs.`,
+        ).pipe(Effect.as<ReadonlyArray<string>>([])),
+    }),
   );
   const missing: Array<string> = [];
   for (const name of names) {
@@ -121,16 +142,24 @@ export const refuseMissingEnvironment = Effect.fn("Cli.refuseMissingEnvironment"
   return yield* MissingEnvironmentError.make({ command, variables: missing });
 });
 
-/** Returns the Runs with a live Attempt, or none if the operator API doesn't answer. */
+/**
+ * Returns the Runs with a live Attempt, none if the operator API doesn't answer, or `None` if the
+ * instance runs an older release, which doesn't list them.
+ */
 const liveRuns = (port: Port, directory: InstanceDirectory) =>
   listRuns(port, directory).pipe(
-    Effect.map((runs) => runs.filter(hasLiveAttempt).map(({ id }) => id)),
-    Effect.catchTag("OperatorApiError", (error) =>
-      Effect.logWarning("Could not list the running runs; the drain still waits for them", {
-        url: error.url,
-        reason: error.reason,
-      }).pipe(Effect.as<ReadonlyArray<RunId>>([])),
-    ),
+    Effect.map((runs) => Option.some(runs.filter(hasLiveAttempt).map(({ id }) => id))),
+    Effect.catchTags({
+      OperatorApiError: (error) =>
+        Effect.logWarning("Could not list the running runs; the drain still waits for them", {
+          url: error.url,
+          reason: error.reason,
+        }).pipe(Effect.as(Option.some<ReadonlyArray<RunId>>([]))),
+      OlderInstanceError: (error) =>
+        Effect.logDebug("The instance doesn't list its runs", { url: error.url }).pipe(
+          Effect.as(Option.none<ReadonlyArray<RunId>>()),
+        ),
+    }),
   );
 
 /**
@@ -144,7 +173,14 @@ export const refuseLiveAttempts = Effect.fn("Cli.refuseLiveAttempts")(function* 
   directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
 ) {
   if (force) return;
-  const runs = yield* liveRuns(port, directory);
+  const listed = yield* liveRuns(port, directory);
+  if (Option.isNone(listed))
+    return yield* olderInstance(
+      command,
+      port,
+      `usine ${command} didn't check for running attempts.`,
+    );
+  const runs = listed.value;
   if (runs.length === 0) return;
   yield* Effect.logInfo("Refusing to stop the instance while runs have live attempts", {
     command,
@@ -205,7 +241,18 @@ export const stopProcess = Effect.fn("Cli.stopProcess")(function* (
   });
   if (Option.isNone(record)) yield* readAdminToken(directory);
   const stopping = Option.exists(record, ({ stoppingSince }) => stoppingSince !== undefined);
-  const runs = Option.isSome(record) ? yield* liveRuns(record.value.launch.port, directory) : [];
+  const port = Option.map(record, ({ launch }) => launch.port);
+  const listed = Option.isSome(port)
+    ? yield* liveRuns(port.value, directory)
+    : Option.some<ReadonlyArray<RunId>>([]);
+  // A forced stop doesn't wait for the running attempts.
+  if (Option.isNone(listed) && Option.isSome(port) && !options.force)
+    yield* olderInstance(
+      command,
+      port.value,
+      `usine ${command} can't list its running attempts. The drain still waits for them to end.`,
+    );
+  const runs = Option.getOrElse(listed, (): ReadonlyArray<RunId> => []);
   if (stopping) {
     yield* Console.log(`usine (pid ${pid}) is already stopping. Waiting for it to exit.`);
   } else if (Option.isSome(unit)) {

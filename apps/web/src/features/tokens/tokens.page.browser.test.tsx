@@ -4,7 +4,7 @@ import { PermissionGrant } from "@usine/core/access";
 import { Schema } from "effect";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ReadyOverview } from "@usine/api/overview";
+import { ReadyNavigationView } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
@@ -13,7 +13,8 @@ import { PageCommandsProvider } from "~/components/command-palette/context";
 import { CommandPalette } from "~/components/command-palette/palette";
 import { WithRouter } from "~/lib/testing/memory-router";
 import { TokensPage } from "./tokens.page";
-import { tokensQuery } from "./queries";
+import { pluginOperationsQuery, tokensQuery } from "./queries";
+import { recheckOperation } from "./fixture";
 import "~/index.css";
 
 const decodeTokens = Schema.decodeUnknownSync(Schema.Array(TokenView));
@@ -31,10 +32,12 @@ it("distinguishes tokens with the same name and confirms revocation through the 
       lastUsedAt: 0,
       kind: id === "first" ? "session" : "device",
       scopes: encodedAdministrator,
+      pluginOperations: [],
       expiresAt: null,
     })),
   );
   client.setQueryData(tokensQuery().queryKey, tokens);
+  client.setQueryData(pluginOperationsQuery().queryKey, []);
   const requests: string[] = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -54,10 +57,10 @@ it("distinguishes tokens with the same name and confirms revocation through the 
             <WithRouter>
               <PageCommandsProvider>
                 <CommandPalette
-                  overview={ReadyOverview.make({
+                  overview={ReadyNavigationView.make({
+                    identities: [],
                     projects: [],
                     loops: [],
-                    needsYou: [],
                     webPages: "all",
                   })}
                 />
@@ -104,11 +107,12 @@ it("distinguishes tokens with the same name and confirms revocation through the 
   }
 });
 
-it("shows a device token's operation ceiling, its unknown operations, and expiry", async () => {
+it("shows a device token's operation ceiling, its unknown operations, its plugin operations, and expiry", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   const expiresAt = Date.UTC(2027, 0, 2, 3, 4);
+  client.setQueryData(pluginOperationsQuery().queryKey, [recheckOperation]);
   client.setQueryData(
     tokensQuery().queryKey,
     decodeTokens([
@@ -121,6 +125,7 @@ it("shows a device token's operation ceiling, its unknown operations, and expiry
         scopes: encodedAdministrator,
         operations: ["operator.overview", "operator.approve", "operator.renamed"],
         unknownOperations: ["operator.renamed"],
+        pluginOperations: ["tool.recheck", "tool.removed"],
         expiresAt,
       },
     ]),
@@ -147,6 +152,13 @@ it("shows a device token's operation ceiling, its unknown operations, and expiry
       .toBeVisible();
     await expect
       .element(page.getByText("Unknown operations: operator.renamed.", { exact: false }))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Plugin operations: Check again (tool.recheck), tool.removed (no loaded plugin declares it)",
+        ),
+      )
       .toBeVisible();
     await expect
       .element(page.getByText(`Expires ${new Date(expiresAt).toLocaleString()}`, { exact: false }))

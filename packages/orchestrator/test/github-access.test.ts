@@ -7,11 +7,11 @@ import {
   AccessReport,
   AppOwnedByOtherAccount,
   GitHubAccessInspector,
-  accessProblemText,
 } from "@usine/github/diagnosis";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import { Context, DateTime, Duration, Effect, Fiber, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
+import { accessProblemText } from "../src/github-access/explanation.ts";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { ownedByOtherAccount } from "./support/github-access.ts";

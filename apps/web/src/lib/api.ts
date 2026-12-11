@@ -1,14 +1,12 @@
 import { csrfToken } from "./auth";
 import { UsineApi } from "@usine/api";
-import { Effect } from "effect";
+import { apiErrors, isApiError, OperationRefused } from "@usine/api/errors";
+import { ApiVersionHeader, type ApiVersions } from "@usine/api/versions";
+import { versionHandshake, webRelease } from "./version";
+import { plainText } from "@usine/core/message";
+import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
-
-/**
- * A representation that a read names in `X-Usine-View`. Without one, the overview, a project,
- * and a task are summaries.
- */
-type View = "shell" | "board" | "task" | "attention" | "full";
 
 /**
  * Whether a 401 answer to the absolute `url` sends the browser to sign-in: for the session read and
@@ -20,18 +18,16 @@ export const redirectsToSignIn = (url: string) => {
   return path === "/api/auth/session" || !path.startsWith("/api/auth/");
 };
 
-const makeClient = (view?: View) =>
+const makeClient = () =>
   HttpApiClient.make(UsineApi, {
     baseUrl: globalThis.location.origin,
     transformClient: (client) =>
       client.pipe(
         HttpClient.mapRequest((request) =>
-          HttpClientRequest.setHeaders(
-            request,
-            view === undefined
-              ? { "x-usine-csrf": csrfToken() }
-              : { "x-usine-csrf": csrfToken(), "x-usine-view": view },
-          ),
+          HttpClientRequest.setHeaders(request, {
+            "x-usine-csrf": csrfToken(),
+            [ApiVersionHeader]: webRelease,
+          }),
         ),
         HttpClient.tap((response) =>
           Effect.sync(() => {
@@ -45,13 +41,41 @@ const makeClient = (view?: View) =>
 type Clients = Effect.Success<ReturnType<typeof makeClient>>;
 /** The operator group of the operator API client. */
 export type Client = Clients["operator"];
+/** The views group of the operator API client: one screen each. */
+export type ViewsClient = Clients["views"];
 
+/**
+ * Whether a value is an operator API error that the client decoded, or an operation's own refusal,
+ * which carries the operation's code.
+ */
+const isDecodedApiError = Schema.is(Schema.Union([...apiErrors, OperationRefused]));
+
+/**
+ * Returns the operator API error `error` as an `Error` that keeps its `code` and `data`, with the
+ * plain text of its sentence as `message`. Returns any other failure as it is.
+ */
+const plainApiError = <E>(error: E): E | Error =>
+  isDecodedApiError(error)
+    ? Object.assign(new Error(plainText(error.message)), { code: error.code, data: error.data })
+    : error;
+
+/**
+ * Runs `request`, until `signal` aborts, and rejects with its failure, through `plainApiError`. A
+ * refusal of this UI's version switches the page to the version-mismatch screen.
+ */
 const run = <A, E>(
   request: Effect.Effect<A, E, HttpClient.HttpClient>,
   signal?: AbortSignal,
 ): Promise<A> =>
   Effect.runPromise(
     request.pipe(
+      Effect.mapError(plainApiError),
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (isApiError(error, "api.version_mismatch"))
+            versionHandshake.mismatch(error.data.server);
+        }),
+      ),
       // No exporter sees the browser's spans, so a trace header would give each request span a
       // parent that no collector has.
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
@@ -65,15 +89,24 @@ const run = <A, E>(
 
 /**
  * Runs an operator API request, until `signal` aborts, and returns a Promise that rejects with the
- * decoded API error.
+ * API error as an `Error` that keeps its `code` and `data`, which `isApiError` checks.
  */
 export const api = <A, E>(
   request: (client: Client) => Effect.Effect<A, E>,
-  view?: View,
   signal?: AbortSignal,
 ): Promise<A> =>
   run(
-    Effect.flatMap(makeClient(view), (client) => request(client.operator)),
+    Effect.flatMap(makeClient(), (client) => request(client.operator)),
+    signal,
+  );
+
+/** Runs a request of the operator API's views group, as `api` does, until `signal` aborts. */
+export const viewsApi = <A, E>(
+  request: (client: ViewsClient) => Effect.Effect<A, E>,
+  signal?: AbortSignal,
+): Promise<A> =>
+  run(
+    Effect.flatMap(makeClient(), (client) => request(client.views)),
     signal,
   );
 
@@ -106,6 +139,15 @@ export const setupApi = <A, E>(
 export const providersApi = <A, E>(
   request: (client: Clients["providers"]) => Effect.Effect<A, E>,
 ): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.providers)));
+
+/** Runs a request of the operations group, as `api` does. */
+export const operationsApi = <A, E>(
+  request: (client: Clients["operations"]) => Effect.Effect<A, E>,
+): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.operations)));
+
+/** Reads the versions of the instance, which the page does before any other request. */
+export const readVersions = (): Promise<ApiVersions> =>
+  run(Effect.flatMap(makeClient(), (client) => client.versions.read()));
 
 /** Returns the message of the value an `api` request rejected with. */
 export const rejectionMessage = (cause: unknown): string =>

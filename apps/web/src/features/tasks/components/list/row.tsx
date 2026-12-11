@@ -21,6 +21,7 @@ import { tokensLabel } from "~/lib/strings";
 import { taskNumber, type TaskRow } from "~/lib/tasks/model";
 import { cn } from "~/lib/utils";
 import { TextTooltip } from "~/components/text-tooltip";
+import { runStateName } from "~/lib/runs/strings";
 
 // Column visibility uses container queries on the table width, because the sidebar can leave less
 // room than the viewport suggests. Elapsed time is always shown; Tokens and Estimated cost need
@@ -42,9 +43,9 @@ const Runs = ({ task }: RunsProps) => {
           {loops.map(({ loop, state }, index) => (
             <Fragment key={loop}>
               {index > 0 && <span className="text-muted-foreground"> · </span>}
-              <StateMark state={state} className="mr-2 ml-0.75 align-middle" />
+              <StateMark state={state._tag} className="mr-2 ml-0.75 align-middle" />
               {loop}
-              <span className="sr-only"> {state}</span>
+              <span className="sr-only"> {runStateName(state)}</span>
             </Fragment>
           ))}
         </span>

@@ -10,7 +10,8 @@ import {
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { BLOB_BYTES, GitHubBlobs } from "@usine/github/blobs";
-import { GitHubIdentity } from "@usine/github/identity";
+import { InvalidGitHubResponseError } from "@usine/github/github-app";
+import { GitHubIdentity, type GitHubError } from "@usine/github/identity";
 import { Operator } from "@usine/orchestrator/operator";
 import { ConfigurationView, SettingsView } from "@usine/api/configuration";
 import { Clock, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
@@ -47,22 +48,20 @@ const configuration = ConfigurationView.make({
   }),
 });
 
-const ErrorBody = Schema.Struct({ error: Schema.String, message: Schema.String });
+const ErrorBody = Schema.Struct({ code: Schema.String, message: Schema.String });
 
 const fixture = Effect.fn(function* (
   respond: (url: URL) => Response,
   permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  token: Effect.Effect<{ readonly value: Redacted.Redacted }, GitHubError> = Effect.succeed({
+    value: Redacted.make("blobs-token"),
+  }),
 ) {
   const fs = yield* FileSystem.FileSystem;
   const directory = yield* fs.makeTempDirectoryScoped();
   const requests: Array<{ readonly url: string; readonly accept: string | undefined }> = [];
   const github = GitHubBlobs.layer({ directory }).pipe(
-    Layer.provide(
-      Layer.mock(GitHubIdentity)({
-        kind: "app",
-        token: Effect.succeed({ value: Redacted.make("blobs-token") }),
-      }),
-    ),
+    Layer.provide(Layer.mock(GitHubIdentity)({ kind: "app", token })),
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,
@@ -104,11 +103,11 @@ const fixture = Effect.fn(function* (
 
 const text = (body: string | Uint8Array<ArrayBuffer>) => new Response(body, { status: 200 });
 
-/** Returns the operator error tag of a failed response. */
+/** Returns the API error code of a failed response. */
 const errorOf = Effect.fn(function* (response: Response) {
   const body = yield* Effect.promise(() => response.json());
-  const { error } = yield* Schema.decodeUnknownEffect(ErrorBody)(body);
-  return error;
+  const { code } = yield* Schema.decodeUnknownEffect(ErrorBody)(body);
+  return code;
 });
 
 const bodyOf = (response: Response) => Effect.promise(() => response.text());
@@ -173,7 +172,7 @@ it.live("answers a rate-limited GitHub read with 503 and Retry-After, without re
     assert.isAtLeast(retryAfter, 59);
     assert.isAtMost(retryAfter, 60);
     const error = yield* errorOf(response);
-    assert.strictEqual(error, "GitHubRateLimitError");
+    assert.strictEqual(error, "code_host.rate_limited");
     assert.isNull(response.headers.get("cache-control"));
     assert.lengthOf(app.requests, 1);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -208,11 +207,11 @@ it.live("answers 413 for a blob over 8 MiB and 415 for one that isn't UTF-8", ()
     const tooLarge = yield* app.read(large);
     assert.strictEqual(tooLarge.status, 413);
     const tooLargeError = yield* errorOf(tooLarge);
-    assert.strictEqual(tooLargeError, "BlobTooLargeError");
+    assert.strictEqual(tooLargeError, "code_host.blob_too_large");
     const notText = yield* app.read(binary);
     assert.strictEqual(notText.status, 415);
     const notTextError = yield* errorOf(notText);
-    assert.strictEqual(notTextError, "BlobNotTextError");
+    assert.strictEqual(notTextError, "code_host.blob_not_text");
     // Neither is cached: a second read asks GitHub again.
     yield* app.read(large);
     assert.lengthOf(app.requests, 3);
@@ -225,6 +224,31 @@ it.live("answers 404 when GitHub has no such blob", () =>
     const response = yield* app.read();
     assert.strictEqual(response.status, 404);
     const responseError = yield* errorOf(response);
-    assert.strictEqual(responseError, "BlobNotFoundError");
+    assert.strictEqual(responseError, "code_host.blob_not_found");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("answers an unreadable GitHub answer without quoting it", () =>
+  Effect.gen(function* () {
+    const detail = 'Expected string, got {"token":"ghs_secret"} at ["token"]';
+    const app = yield* fixture(
+      () => text("never\n"),
+      administratorPermissions,
+      Effect.fail(
+        InvalidGitHubResponseError.make({
+          operation: "mint-installation-token",
+          message: "GitHub returned a response in an unexpected format",
+          detail,
+        }),
+      ),
+    );
+    const response = yield* app.read();
+    assert.strictEqual(response.status, 502);
+    const body = yield* bodyOf(response);
+    const error = yield* Schema.decodeEffect(Schema.fromJsonString(ErrorBody))(body);
+    assert.strictEqual(error.code, "code_host.response_invalid");
+    assert.notInclude(body, "ghs_secret");
+    assert.notInclude(body, "Expected string");
+    assert.lengthOf(app.requests, 0);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

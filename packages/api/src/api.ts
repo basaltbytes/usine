@@ -5,6 +5,7 @@ import { AuthApi } from "./auth.ts";
 import { OperatorApi } from "./operator/operator.ts";
 import { ProviderApi } from "./providers.ts";
 import { SetupApi } from "./setup.ts";
+import { VersionsApi } from "./versions.ts";
 
 /** The OpenAPI document of the instance API. */
 export const DocumentationApi = HttpApiGroup.make("documentation").add(
@@ -29,4 +30,10 @@ export const DocumentationApi = HttpApiGroup.make("documentation").add(
 export const AccountApi = HttpApi.make("AccountApi").add(AuthApi, SetupApi, ProviderApi);
 
 /** The whole instance API: what a client builds its client from, and what the OpenAPI document describes. */
-export const UsineApi = OperatorApi.add(AuthApi, SetupApi, ProviderApi, DocumentationApi);
+export const UsineApi = OperatorApi.add(
+  AuthApi,
+  SetupApi,
+  ProviderApi,
+  DocumentationApi,
+  VersionsApi,
+);

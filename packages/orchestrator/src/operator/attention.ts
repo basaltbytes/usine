@@ -20,7 +20,7 @@ import {
   accessRevisionRepositories,
   problemRepositories,
 } from "./github-access/projection.ts";
-import { type NeedView, POOL_LIMIT_WARNING_PERCENT } from "@usine/api/needs";
+import { type KnownNeedView, type NeedView, POOL_LIMIT_WARNING_PERCENT } from "@usine/api/needs";
 import type { RunSummaryView } from "@usine/api/run";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { canonicalRepositoryName } from "@usine/core/repository";
@@ -33,6 +33,10 @@ import {
   RunFailureFact,
 } from "./needs/fact.ts";
 import { needNotice } from "./needs/notice.ts";
+import { withNeedActions } from "./core-operations/actions.ts";
+import { allowed } from "@usine/core/can";
+import type { OperationName } from "@usine/core/plugin";
+import type { LoadedPluginOperation } from "../plugins/operations/operations.ts";
 
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off
@@ -102,7 +106,7 @@ export const taskNeedsAttention = (
     readonly items: ReadonlyArray<Pick<BoardTaskView["items"][number], "itemKey">>;
     readonly runs: ReadonlyArray<Pick<RunSummaryView, "id">>;
   },
-  needs: ReadonlyArray<NeedFact>,
+  needs: ReadonlyArray<NeedFact | NeedView>,
 ): boolean =>
   needs.some((need) => {
     if (need._tag === "UnresponsiveWorkerNeed")
@@ -158,7 +162,7 @@ export const projectAttention = (
       ...project,
       status: marked.has(projectIdOf(project))
         ? "needs-you"
-        : (project.runs ?? []).some(({ state }) => isOpenTag(state))
+        : project.runs.some(({ state }) => isOpenTag(state._tag))
           ? "active"
           : "clear",
       board: BoardView.make({
@@ -184,26 +188,32 @@ export const projectAttention = (
 
 /**
  * Completes each of `needs` with its attention key, the projects among `projects` that it affects,
- * and its notice, and splits them into those that need you and those that `acknowledgements`
- * dismissed.
+ * and its notice, in which a source failure's repairs call operations of `pluginOperations`, and
+ * splits them into those that need you and those that `acknowledgements` dismissed.
  */
 export const partitionNeeds = (
   needs: ReadonlyArray<NeedFact>,
   acknowledgements: ReadonlyArray<Pick<AttentionKey, "id" | "revision">>,
   projects: ReadonlyArray<ProjectView>,
+  pluginOperations: ReadonlyMap<OperationName, LoadedPluginOperation> = new Map(),
 ) => {
   const dismissed = new Set(acknowledgements.map(({ id, revision }) => jsonKey([id, revision])));
-  const needsYou: Array<NeedView> = [];
-  const dismissedNeeds: Array<NeedView> = [];
+  const needsYou: Array<KnownNeedView> = [];
+  const dismissedNeeds: Array<KnownNeedView> = [];
   for (const fact of needs) {
     const attention = attentionKey(fact);
     const isDismissed = dismissed.has(jsonKey([attention.id, attention.revision]));
-    const need = completeNeed(fact, {
-      attention,
-      projects: needProjects(fact, projects),
-      notice: needNotice(fact),
-      can: dismissalCan(isDismissed),
-    });
+    // The reader's permission comes in when the overview is personalized.
+    const need = withNeedActions(
+      completeNeed(fact, {
+        attention,
+        projects: needProjects(fact, projects),
+        notice: needNotice(fact, pluginOperations),
+        can: dismissalCan(isDismissed),
+      }),
+      allowed,
+      allowed,
+    );
     (isDismissed ? dismissedNeeds : needsYou).push(need);
   }
   return { needsYou, dismissedNeeds };

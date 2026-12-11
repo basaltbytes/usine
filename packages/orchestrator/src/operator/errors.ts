@@ -2,7 +2,9 @@ import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
 import { BoardLaneId } from "@usine/api/board";
-import { MergeRefusal, mergeRefusalMessage } from "@usine/core/merge";
+import { mergeRefusalError } from "@usine/api/messages";
+import { MergeRefusal } from "@usine/core/merge";
+import { plainText } from "@usine/core/message";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { AgentName } from "@usine/core/agent";
@@ -79,7 +81,7 @@ export class MergeRefusedError extends Schema.TaggedError<
   refusal: MergeRefusal,
 }) {
   override get message() {
-    return `usine can't merge ${this.repository}#${this.pullRequest}: ${mergeRefusalMessage(this.refusal)}`;
+    return `usine can't merge ${this.repository}#${this.pullRequest}: ${plainText(mergeRefusalError(this.refusal).message)}`;
   }
 }
 

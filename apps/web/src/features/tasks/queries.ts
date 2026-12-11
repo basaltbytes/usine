@@ -6,10 +6,10 @@ import type { ProjectId } from "@usine/core/project";
 import type { RunId } from "@usine/core/run";
 import type { StepOutputName } from "@usine/core/step/output";
 import { splitRepositoryName } from "@usine/core/repository";
-import type { TaskView } from "@usine/api/task";
-import { api } from "~/lib/api";
+import type { TaskPageView } from "@usine/api/task";
+import { api, viewsApi } from "~/lib/api";
 
-export const taskRunsQuery = (task: TaskView) => {
+export const taskRunsQuery = (task: TaskPageView) => {
   const { owner, name: repository } = splitRepositoryName(task.repository);
   return infiniteQueryOptions({
     queryKey: ["task", task.repository, task.number, "runs"] as const,
@@ -26,11 +26,8 @@ export const taskRunsQuery = (task: TaskView) => {
       pages: [
         {
           runs: task.runs,
-          total: task.runsTotal ?? task.runs.length,
-          nextOffset:
-            task.runsTotal !== undefined && task.runsTotal > task.runs.length
-              ? task.runs.length
-              : null,
+          total: task.runsTotal,
+          nextOffset: task.runsTotal > task.runs.length ? task.runs.length : null,
         },
       ],
       pageParams: [0],
@@ -63,10 +60,8 @@ export const pullRequestFilesQuery = (
   queryOptions({
     queryKey: ["pull-request-files", project, repository, item, selection] as const,
     queryFn: () =>
-      api(
-        (client) =>
-          client.pullRequestFiles({ params: { project, repository, item }, query: selection }),
-        "full",
+      viewsApi((client) =>
+        client.pullRequestFiles({ params: { project, repository, item }, query: selection }),
       ),
     staleTime: "static",
     gcTime: Infinity,

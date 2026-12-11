@@ -5,7 +5,6 @@ export type MessageDeclaration<Data = unknown> = MessageEntry<Data>;
 
 export {
   checkEntry,
-  coreNamespaces,
   MessageCode,
   type MessageEntry,
   MessageEntryError,

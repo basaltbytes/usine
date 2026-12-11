@@ -1,8 +1,18 @@
 import type { BlobSha, RepositoryName } from "@usine/core/repository";
 import { GitHubBlobs } from "@usine/github/blobs";
-import { OperatorHttpError } from "@usine/api/operator";
+import {
+  BlobNotFound,
+  BlobNotText,
+  BlobTooLarge,
+  CodeHostRateLimited,
+  Unavailable,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { Clock, DateTime, Effect, Option } from "effect";
 import { HttpServerResponse } from "effect/http";
+import type { GitHubError } from "@usine/github/identity";
+import type { ApiErrorOf } from "@usine/orchestrator/operator/http";
+import { failWithApiError } from "./operator/failure.ts";
 
 /** A blob never changes, and only the browser of the caller who read it caches it. */
 const CACHE_CONTROL = "private, max-age=31536000, immutable";
@@ -18,11 +28,7 @@ export const blobResponse = Effect.fn("Http.blobResponse")(function* (
 ) {
   yield* Effect.annotateCurrentSpan({ repository, sha });
   const blobs = yield* Effect.serviceOption(GitHubBlobs);
-  if (Option.isNone(blobs))
-    return yield* OperatorHttpError.make({
-      error: "BackendUnavailableError",
-      message: "File contents are unavailable. Check the GitHub App credentials.",
-    });
+  if (Option.isNone(blobs)) return yield* apiError(Unavailable, { feature: "file_contents" });
   return yield* blobs.value.read(repository, sha).pipe(
     Effect.map((text) =>
       HttpServerResponse.text(text, {
@@ -42,14 +48,33 @@ export const blobResponse = Effect.fn("Http.blobResponse")(function* (
           sha,
           retryAfterSeconds: seconds,
         });
-        return yield* HttpServerResponse.schemaJson(OperatorHttpError)(
-          OperatorHttpError.make({ error: error._tag, message: error.message }),
-          { status: 503, headers: { "retry-after": String(seconds) } },
+        return yield* HttpServerResponse.schemaJson(CodeHostRateLimited)(
+          apiError(CodeHostRateLimited, {
+            operation: error.operation,
+            retryAt: DateTime.formatIso(error.retryAt),
+          }),
+          { status: CodeHostRateLimited.status, headers: { "retry-after": String(seconds) } },
         ).pipe(Effect.orDie);
       }),
     ),
-    Effect.mapError((error) =>
-      OperatorHttpError.make({ error: error._tag, message: error.message }),
+    Effect.catch(
+      (
+        error,
+      ): Effect.Effect<
+        never,
+        BlobNotFound | BlobTooLarge | BlobNotText | ApiErrorOf<GitHubError>
+      > => {
+        switch (error._tag) {
+          case "BlobNotFoundError":
+            return Effect.fail(apiError(BlobNotFound, { repository, sha }));
+          case "BlobTooLargeError":
+            return Effect.fail(apiError(BlobTooLarge, { repository, sha }));
+          case "BlobNotTextError":
+            return Effect.fail(apiError(BlobNotText, { repository, sha }));
+          default:
+            return failWithApiError(error);
+        }
+      },
     ),
   );
 });

@@ -1,0 +1,35 @@
+{
+  "locale": "en",
+  "messages": {
+    "code_host.token_expired": {
+      "message": "The GitHub token of {account} has expired.",
+      "title": "The GitHub token has expired",
+      "data": {
+        "type": "object",
+        "properties": { "account": { "type": "string" } },
+        "required": ["account"]
+      }
+    },
+    "run.not_found": {
+      "message": "Run {runId} doesn't exist.",
+      "data": {
+        "type": "object",
+        "properties": { "runId": { "$ref": "#/$defs/RunId" } },
+        "required": ["runId"],
+        "$defs": { "RunId": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "run.operation_rejected": {
+      "message": "This run can't be {operation, select, retry {retried} cancel {canceled} other {changed}} while it is {state}.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "runId": { "type": "string" },
+          "operation": { "type": "string" },
+          "state": { "type": "string" }
+        },
+        "required": ["runId", "operation", "state"]
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@ import { overviewQuery } from "~/lib/overview";
 import { AccessContext } from "~/lib/permissions";
 import { deskFixture } from "~/lib/desk/fixture";
 import { routeTree } from "~/route-tree.gen";
+import { navigationView } from "~/lib/testing/views";
 
 const { overview } = deskFixture(Date.parse("2026-10-20T10:00:00.000Z"));
 
@@ -23,7 +24,10 @@ const links = (
   status: "ready" | "setup-required" = "setup-required",
 ) => {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(overviewQuery().queryKey, ReadyOverview.make({ ...overview, webPages }));
+  queryClient.setQueryData(
+    overviewQuery().queryKey,
+    navigationView(ReadyOverview.make({ ...overview, webPages })),
+  );
   queryClient.setQueryData(
     conversationStatusQuery().queryKey,
     status === "ready"

@@ -153,7 +153,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
       return Response.json({ targets: [], logins: [] });
     case "GET /api/configuration/capabilities":
       return Response.json(capabilitiesJson);
-    case "GET /api/configuration":
+    case "GET /api/views/configuration":
       return Response.json({
         ...configurationJson,
         agents: instance.agents,
@@ -818,7 +818,15 @@ describe("GitHub App access", () => {
     const refusal =
       "USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY set this instance's App. Unset them to create another App.";
     const replaced = answerReplace(() =>
-      Response.json({ error: "AuthenticationError", message: refusal }, { status: 409 }),
+      Response.json(
+        {
+          code: "setup.app_in_environment",
+          data: { variables: "USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY", count: 2 },
+          message:
+            "USINE\\_GITHUB\\_APP\\_ID and USINE\\_GITHUB\\_PRIVATE\\_KEY set this instance's App. Unset them to create another App.",
+        },
+        { status: 409 },
+      ),
     );
     mount();
     await page.getByRole("button", { name: "Create another App" }).click();
@@ -951,15 +959,17 @@ describe("the Supervisor section", () => {
     ready({
       refusal: Response.json(
         {
-          error: "ConfigurationInvalid",
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              {
+                entity: { kind: "settings", identifier: "instance" },
+                path: ["settings", "supervisor", "harness"],
+                message: "settings.supervisor: codex cannot run as supervisor at orchestrator",
+              },
+            ],
+          },
           message: "The configuration is invalid.",
-          problems: [
-            {
-              entity: { kind: "settings", identifier: "instance" },
-              path: ["settings", "supervisor", "harness"],
-              message: "settings.supervisor: codex cannot run as supervisor at orchestrator",
-            },
-          ],
         },
         { status: 422 },
       ),
@@ -977,7 +987,7 @@ describe("the Supervisor section", () => {
       request.url.endsWith("/api/setup/activate")
         ? Promise.resolve(
             Response.json(
-              { error: "AuthenticationError", message: "Activation refused by the test." },
+              { code: "setup.unavailable", data: {}, message: "Activation refused by the test." },
               { status: 503 },
             ),
           )
@@ -989,10 +999,10 @@ describe("the Supervisor section", () => {
 
   it("shows a refusal that names no field, and expects the newer revision at the next save", async () => {
     await page.viewport(1280, 900);
-    const stale = "The configuration changed since you read it. Read it again.";
+    const stale = "The configuration changed. Read it again before saving.";
     ready({
       refusal: Response.json(
-        { error: "StaleRevision", message: stale, expected: 4, current: 5 },
+        { code: "configuration.stale_revision", data: { expected: 4, current: 5 }, message: stale },
         { status: 409 },
       ),
     });

@@ -62,9 +62,7 @@ const LaneRail = ({ lane, open }: LaneRailProps) => (
           <span className="max-h-60 truncate text-sm font-semibold [writing-mode:vertical-rl]">
             {lane.name}
           </span>{" "}
-          <span className="text-sm text-muted-foreground tabular-nums">
-            {lane.totalItems ?? lane.items.length}
-          </span>
+          <span className="text-sm text-muted-foreground tabular-nums">{lane.totalItems}</span>
         </span>
       </button>
     </TextTooltip>
@@ -75,6 +73,8 @@ type BoardColumnProps = {
   readonly project?: ProjectId | undefined;
   readonly showRepository?: boolean | undefined;
   readonly lane: BoardLaneView;
+  /** Whether the board read counted the lane, so the column reads its cards page by page. */
+  readonly paged: boolean;
   readonly lanes: ReadonlyArray<BoardLaneView>;
   readonly flow: LaneFlow | undefined;
   readonly catalog: LabelCatalog;
@@ -92,6 +92,7 @@ export const BoardColumn = ({
   project,
   showRepository,
   lane,
+  paged,
   lanes,
   flow,
   catalog,
@@ -112,10 +113,10 @@ export const BoardColumn = ({
   );
   const history = useInfiniteQuery({
     ...laneItemsQuery(project ?? ProjectId.make("missing"), lane.id),
-    enabled: project !== undefined && lane.totalItems !== undefined && !folded,
+    enabled: project !== undefined && paged && !folded,
   });
   const items = lane.items;
-  const count = lane.totalItems ?? items.length;
+  const count = lane.totalItems;
   const scroll = useRef<HTMLDivElement | null>(null);
   const virtual = useVirtualizer({
     count: items.length,

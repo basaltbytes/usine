@@ -1,10 +1,33 @@
 import { instanceFiles, readRecord } from "../instance/record.ts";
 import type { InstanceDirectory } from "@usine/core/instance";
-import { Clock, Console, Effect, Option, Redacted, Schema } from "effect";
+import { plainText } from "@usine/core/message";
+import { type Brand, Clock, Console, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import type { SignInCommand } from "../cli.ts";
-import { AuthError, authFailure } from "./model.ts";
+import { packageVersion, type SignInCommand } from "../cli.ts";
+import { ApiVersionHeader } from "@usine/api/versions";
 import { readAdminToken } from "./local.ts";
+
+/**
+ * `usine sign-in` failed: the instance record is unreadable, the instance refused a request with
+ * the API error `code`, GitHub asks to slow down, the instance can't be reached, or the device
+ * sign-in expired.
+ */
+export class SignInError extends Schema.TaggedError<
+  SignInError,
+  Brand.Brand<"@usine/server/auth/cli/SignInError">
+>("@usine/server/SignInError")("SignInError", {
+  reason: Schema.Literals(["record_unreadable", "refused", "slow_down", "unreachable", "expired"]),
+  /** The code of the instance's refusal, or `None` for another reason or an older instance. */
+  code: Schema.Option(Schema.String),
+  /** What to tell the operator. */
+  message: Schema.String,
+}) {}
+
+// A refusal of the instance is `{ code, data, message }`; an older instance answered
+// `{ error, message }`.
+const decodeRefusal = Schema.decodeUnknownEffect(
+  Schema.Struct({ code: Schema.optional(Schema.String), message: Schema.String }),
+);
 
 export const signIn = Effect.fn("Cli.signIn")(function* (
   directory: InstanceDirectory,
@@ -14,7 +37,11 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
     command.action === "link"
       ? yield* readRecord(instanceFiles(directory)).pipe(
           Effect.mapError(() =>
-            authFailure("Could not read the running instance record. Restart usine up.", 503),
+            SignInError.make({
+              reason: "record_unreadable",
+              code: Option.none(),
+              message: "Could not read the running instance record. Restart usine up.",
+            }),
           ),
         )
       : Option.none();
@@ -23,41 +50,65 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
     onSome: ({ launch }) => `http://127.0.0.1:${launch.port}`,
   });
   const client = yield* HttpClient.HttpClient;
+  const release = yield* packageVersion();
+  const refused = (response: HttpClientResponse.HttpClientResponse) =>
+    response.status === 429
+      ? Effect.fail(
+          SignInError.make({
+            reason: "slow_down",
+            code: Option.none(),
+            message: "Wait before checking device sign-in again.",
+          }),
+        )
+      : response.json.pipe(
+          Effect.flatMap(decodeRefusal),
+          Effect.flatMap(({ code, message }) =>
+            SignInError.make({
+              reason: "refused",
+              code: Option.fromUndefinedOr(code),
+              message: plainText(message),
+            }),
+          ),
+        );
   const request = <A, I>(
     path: string,
     payload: Readonly<Record<string, string>>,
     schema: Schema.Codec<A, I>,
     token?: Redacted.Redacted<string>,
-  ) =>
-    client
+  ) => {
+    const outgoing = HttpClientRequest.post(`${origin}${path}`).pipe(
+      HttpClientRequest.bodyJsonUnsafe(payload),
+      HttpClientRequest.setHeader(ApiVersionHeader, release),
+    );
+    return client
       .execute(
-        HttpClientRequest.post(`${origin}${path}`).pipe(
-          HttpClientRequest.bodyJsonUnsafe(payload),
-          HttpClientRequest.setHeaders(
-            token === undefined ? {} : { authorization: `Bearer ${Redacted.value(token)}` },
-          ),
-        ),
+        token === undefined
+          ? outgoing
+          : HttpClientRequest.setHeader(
+              outgoing,
+              "authorization",
+              `Bearer ${Redacted.value(token)}`,
+            ),
       )
       .pipe(
         Effect.flatMap((response) =>
-          response.status === 429
-            ? Effect.fail(authFailure("Wait before checking device sign-in again.", 429))
-            : response.status >= 400
-              ? HttpClientResponse.schemaBodyJson(Schema.Struct({ message: Schema.String }))(
-                  response,
-                ).pipe(Effect.flatMap(({ message }) => authFailure(message, 403)))
-              : HttpClientResponse.schemaBodyJson(schema)(response),
+          response.status >= 400
+            ? refused(response)
+            : HttpClientResponse.schemaBodyJson(schema)(response),
         ),
         Effect.timeout("20 seconds"),
         Effect.mapError((error) =>
-          Schema.is(AuthError)(error)
+          Schema.is(SignInError)(error)
             ? error
-            : authFailure(
-                "Sign-in failed. Check the instance URL and GitHub App user authorization settings.",
-                503,
-              ),
+            : SignInError.make({
+                reason: "unreachable",
+                code: Option.none(),
+                message:
+                  "Sign-in failed. Check the instance URL and GitHub App user authorization settings.",
+              }),
         ),
       );
+  };
   if (command.action === "link") {
     const token = yield* readAdminToken(directory);
     const { url } = yield* request(
@@ -91,13 +142,15 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
         Schema.Struct({ token: Schema.String }),
       ]),
     ).pipe(
-      Effect.catchTag("AuthError", (error) => {
-        if (error.status !== 429) return Effect.fail(error);
-        interval += 5;
-        return Effect.logInfo("GitHub device polling slowed", { interval }).pipe(
-          Effect.as({ pending: true } as const),
-        );
-      }),
+      Effect.catchIf(
+        (error) => error.reason === "slow_down",
+        () => {
+          interval += 5;
+          return Effect.logInfo("GitHub device polling slowed", { interval }).pipe(
+            Effect.as({ pending: true } as const),
+          );
+        },
+      ),
     );
     if ("pending" in response) continue;
     yield* Console.log(
@@ -105,5 +158,9 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
     );
     return;
   }
-  return yield* authFailure("Device sign-in expired. Run usine sign-in again.", 401);
+  return yield* SignInError.make({
+    reason: "expired",
+    code: Option.none(),
+    message: "Device sign-in expired. Run usine sign-in again.",
+  });
 });

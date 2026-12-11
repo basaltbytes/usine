@@ -16,7 +16,7 @@ export const fetchRunDetail = async (
   let page = await read(request);
   if (request._tag === "ColdTranscriptRequest") return page;
   let transcript = page.transcript;
-  while (!isOpenTag(page.run.state)) {
+  while (!isOpenTag(page.run.state._tag)) {
     const last = page.transcript.at(-1);
     if (last === undefined) break;
     page = await read(TailTranscriptRequest.make({ after: last.sequence }));

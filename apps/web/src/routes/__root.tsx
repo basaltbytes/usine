@@ -40,7 +40,7 @@ import {
 } from "@tanstack/react-router";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import type { FactoryOverview, ProjectView } from "@usine/api/overview";
+import type { NavigationProjectView, NavigationView } from "@usine/api/overview";
 import { Schema } from "effect";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { runDetailQuery } from "~/lib/runs/queries";
@@ -181,13 +181,8 @@ const Unreachable = ({ error }: UnreachableProps) => {
 };
 
 /** Returns the name of the Task with the item `number`: its originating item, else the item. */
-const taskCrumb = (overview: FactoryOverview, repository: RepositoryName, number: string) => {
-  const card = [
-    ...overview.identities,
-    ...(projectForRepository(overview.projects, repository)?.board.lanes.flatMap(
-      ({ items }) => items,
-    ) ?? []),
-  ].find(
+const taskCrumb = (overview: NavigationView, repository: RepositoryName, number: string) => {
+  const card = overview.identities.find(
     (card) =>
       canonicalRepositoryName(card.repository) === canonicalRepositoryName(repository) &&
       card.items.some((member) => String(member.number) === number),
@@ -199,9 +194,9 @@ const taskCrumb = (overview: FactoryOverview, repository: RepositoryName, number
 
 type CrumbsProps = {
   readonly view: OperatorView;
-  readonly project: ProjectView | undefined;
+  readonly project: NavigationProjectView | undefined;
   readonly runId: RunId | undefined;
-  readonly overview: FactoryOverview;
+  readonly overview: NavigationView;
   /** The open Task page's originating item, such as `Issue #481`. */
   readonly task: string | undefined;
 };
@@ -345,7 +340,7 @@ const Shell = () => {
           runningTotal={
             new Set(
               data.projects.flatMap(({ runs }) =>
-                (runs ?? []).filter(({ state }) => state === "Running").map(({ id }) => id),
+                runs.filter(({ state }) => state._tag === "Running").map(({ id }) => id),
               ),
             ).size
           }

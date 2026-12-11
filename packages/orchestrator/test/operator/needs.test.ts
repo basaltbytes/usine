@@ -24,8 +24,11 @@ import {
 import type { NoticeSeverity } from "@usine/core/display";
 import { ItemKey } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopName } from "@usine/core/loop";
-import { MessageCode } from "@usine/core/message";
+import { LoopName, OutcomeName } from "@usine/core/loop";
+import { type MessageEntry, MessageCode, renderMessageResult } from "@usine/core/message";
+import { catalog } from "@usine/api/messages";
+import { allowed, type Can } from "@usine/core/can";
+import { assertCatalogReason } from "../support/can.ts";
 import { OperationName, PluginName, SourceFailure } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
@@ -35,12 +38,12 @@ import { BotLogin, WorkerCredentialHolder, WorkerName } from "@usine/core/worker
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { BoardProjectionError, BoardView } from "@usine/api/board";
-import type { NeedView } from "@usine/api/needs";
+import type { KnownNeedView, NeedView } from "@usine/api/needs";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { AgentFailureView, ConfigurationFailureView, QuestionFailureView } from "@usine/api/run";
 import { CiFixRun } from "@usine/core/run";
-import { LabelChangeFailureView } from "@usine/api/needs";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { LabelChangeFailureView, OutcomePickView } from "@usine/api/needs";
+import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { AppId } from "@usine/github/github-app";
 import { AppCredentialsRejected, AppRepositoryNotSelected } from "@usine/github/diagnosis";
 import { GitHubAccount } from "@usine/github/account";
@@ -68,6 +71,7 @@ import {
   WorkerPreflightFact,
   WorkerQuotaFact,
 } from "../../src/operator/needs/fact.ts";
+import { needNotice } from "../../src/operator/needs/notice.ts";
 import { accessReport, personalApp } from "../support/github-access.ts";
 
 const alphaRepository = RepositoryName.make("acme/alpha");
@@ -84,6 +88,7 @@ const project = (id: ProjectId, repository: RepositoryName) =>
     status: "clear",
     runs: [],
     board: BoardView.make({ failures: [], lanes: [] }),
+    labels: [],
     preflightFindings: [],
   });
 const projects = [project(alpha, alphaRepository), project(beta, betaRepository)];
@@ -239,7 +244,7 @@ const severities = {
   UpgradeDrainNeed: "warning",
   ApprovalNeed: "information",
   CycleBudgetNeed: "information",
-} satisfies Record<NeedView["_tag"], NoticeSeverity>;
+} satisfies Record<KnownNeedView["_tag"], NoticeSeverity>;
 
 const runId = RunId.make("run-1");
 const loop = LoopName.make("alpha/implement");
@@ -411,25 +416,174 @@ describe("needNotice", () => {
     }
   });
 
-  it("opens the fix of an access problem and the repairs of a source failure that open an address", () => {
+  it("builds each title and sentence from the catalog entry of its code and its data", () => {
+    for (const need of complete(everyKind())) {
+      if (need._tag === "SourceFailureNeed") continue;
+      const { code, data, title, message } = need.notice;
+      assert.isTrue(Object.hasOwn(catalog, code), `${need._tag}: ${code} is in the core's catalog`);
+      // SAFETY: the assertion above checks that the code is in the catalog, and the test renders the
+      // entry with the data that the notice carries, whatever its type.
+      const entry = catalog[code as keyof typeof catalog] as MessageEntry;
+      const rendered = renderMessageResult(entry, data);
+      assert.isTrue(Result.isSuccess(rendered), code);
+      if (Result.isSuccess(rendered)) {
+        assert.strictEqual(message, rendered.success.message, code);
+        assert.strictEqual(title, Option.getOrUndefined(rendered.success.title), code);
+      }
+    }
+  });
+
+  it("refuses an action with the reason that the catalog renders from its code and data", () => {
+    const busy = UnconfiguredWorkerFact.make({ id: "busy", worker, attempts: 2, running: 1 });
+    const given = new Set(
+      complete([...everyKind(), busy]).flatMap((need) =>
+        Object.values(need.can).map(assertCatalogReason),
+      ),
+    );
+    for (const code of ["usine.worker_attempts_running", "usine.need_not_dismissed"])
+      assert.isTrue(given.has(code), `a need's action is refused with ${code}`);
+    assert.isTrue(
+      given.has("run.ci_not_unfinished") || given.has("run.no_outcome_to_pick"),
+      "a run failure's action that its kind doesn't offer is refused",
+    );
+  });
+
+  it("opens the fix of an access problem and the repairs of a source failure that open an address, after the buttons of the core's operations", () => {
     const needs = complete(everyKind());
-    const actions = (tag: NeedView["_tag"]) =>
+    const actions = (tag: KnownNeedView["_tag"]) =>
       needs
         .filter((need) => need._tag === tag)
-        .flatMap(({ notice }) => notice.actions.map(({ label, url }) => [label, url.href]));
+        .flatMap(({ notice }) =>
+          notice.actions.map((action) => [
+            action.label,
+            action._tag === "Open" ? action.url.href : action.operation,
+          ]),
+        );
     assert.deepStrictEqual(actions("SourceFailureNeed"), [
       ["Open github.com", "https://github.com/orgs/acme/sso"],
     ]);
     assert.deepStrictEqual(actions("CycleBudgetNeed"), [
+      ["Reset cycle budget", "usine.reset_cycle_budget"],
       ["Open item", "https://github.com/acme/alpha/issues/7"],
     ]);
     assert.deepStrictEqual(actions("GitHubAccessNeed"), [
+      ["Check GitHub access again", "usine.check_github_access"],
       ["Open guide", "https://docs.usine.dev/guides/fix-github-access/#rejected-app-credentials"],
     ]);
     assert.strictEqual(
       needs.find(({ _tag }) => _tag === "GitHubAccessNeed")?.notice.code,
       "code_host.app_credentials_rejected",
     );
+  });
+});
+
+describe("the buttons of the core's operations", () => {
+  it("gives each need kind of the table its operations, with identifiers as parameters", () => {
+    const attemptId = AttemptId.make("attempt-2");
+    const needs = complete([
+      ...everyKind(),
+      RunFailureFact.make({
+        id: "outcome-pick",
+        repository: alphaRepository,
+        runId,
+        loop,
+        failure: AgentFailureView.make({ message: "The report named no outcome." }),
+        unfinishedCiAttemptId: attemptId,
+        outcomePick: OutcomePickView.make({
+          attemptId,
+          outcomes: [OutcomeName.make("merged"), OutcomeName.make("closed")],
+        }),
+      }),
+    ]);
+    /** A button as the test compares it. */
+    interface Button {
+      readonly need: string;
+      readonly label: string;
+      readonly operation: string;
+      readonly parameters: Schema.JsonObject;
+      readonly repository: string | null;
+      readonly confirm: boolean;
+      readonly can: Can;
+    }
+    const buttons = needs.flatMap((need) =>
+      need.notice.actions.flatMap((action): ReadonlyArray<Button> =>
+        action._tag === "Operation"
+          ? [
+              {
+                need: need._tag,
+                label: action.label,
+                operation: action.operation,
+                parameters: action.parameters,
+                repository: Option.getOrNull(action.repository),
+                confirm: action.confirm,
+                can: action.can,
+              },
+            ]
+          : [],
+      ),
+    );
+    const button = (
+      need: KnownNeedView["_tag"],
+      label: string,
+      operation: string,
+      parameters: Schema.JsonObject,
+      confirm = false,
+    ): Button => ({
+      need,
+      label,
+      operation,
+      parameters,
+      repository: null,
+      confirm,
+      can: allowed,
+    });
+    const check = "Check GitHub access again";
+    assert.deepStrictEqual(buttons, [
+      button("GitHubAccessNeed", check, "usine.check_github_access", {}),
+      button("GitHubAccessCheckFailedNeed", check, "usine.check_github_access", {}),
+      button("CycleBudgetNeed", "Reset cycle budget", "usine.reset_cycle_budget", {
+        askId: "ask",
+      }),
+      button("ApprovalNeed", "Approve", "usine.approve", { runId }),
+      button(
+        "UnconfiguredWorkerNeed",
+        "Discard leftovers",
+        "usine.discard_leftovers",
+        { worker },
+        true,
+      ),
+      button("RunFailureNeed", "Apply CI labels", "usine.apply_ci_labels", { runId, attemptId }),
+      button("RunFailureNeed", "Pick merged", "usine.pick_outcome", {
+        runId,
+        attemptId,
+        outcome: "merged",
+      }),
+      button("RunFailureNeed", "Pick closed", "usine.pick_outcome", {
+        runId,
+        attemptId,
+        outcome: "closed",
+      }),
+    ]);
+  });
+
+  it("offers no GitHub access check for an unavailable GitHub token, which exists only without an App", () => {
+    const [need] = complete([token]);
+    assert.strictEqual(need?._tag, "GitHubTokenNeed");
+    assert.deepStrictEqual(
+      need?.notice.actions.flatMap((action) => (action._tag === "Operation" ? [action] : [])),
+      [],
+    );
+  });
+
+  it("refuses the button that the need's state refuses, with the same reason", () => {
+    const [need] = complete([
+      UnconfiguredWorkerFact.make({ id: "busy", worker, attempts: 2, running: 1 }),
+    ]);
+    assert(need?._tag === "UnconfiguredWorkerNeed");
+    const [discard] = need.notice.actions;
+    assert(discard?._tag === "Operation");
+    assert.deepStrictEqual(discard.can, need.can.discardLeftovers);
+    assert.isFalse(discard.can.allowed);
   });
 });
 
@@ -475,6 +629,64 @@ describe("the notice of a source failure", () => {
       },
     );
     assert.deepStrictEqual(need?.projects, [alpha]);
+  });
+
+  it("offers a repair that runs on a repository only for a failure that names one", () => {
+    const loaded = (name: string, scope: "instance" | "repository") => {
+      const operation = OperationName.make(name);
+      return [
+        operation,
+        {
+          plugin: PluginName.make("tool"),
+          label: `Label of ${name}`,
+          descriptor: {
+            name: operation,
+            label: MessageCode.make(`${name}_label`),
+            parameters: Schema.Struct({}),
+            permission: "operate" as const,
+            scope,
+            confirm: false,
+          },
+        },
+      ] as const;
+    };
+    const operations = new Map([
+      loaded("tool.recheck_repository", "repository"),
+      loaded("tool.recheck_instance", "instance"),
+    ]);
+    const buttons = (repository: Option.Option<RepositoryName>) =>
+      needNotice(
+        SourceFailureFact.make({
+          id: "source-failure:tool:poll",
+          source: PluginName.make("tool"),
+          failure: SourceFailure.make({
+            key: "poll",
+            code: "tool.unreachable",
+            data: {},
+            severity: "error",
+            title: "The tool is unreachable",
+            message: "usine couldn't reach the tool.",
+            repository,
+            loop: Option.none(),
+            repairs: [...operations.keys()].map((operation) => ({
+              _tag: "Operation" as const,
+              operation,
+              parameters: {},
+            })),
+            cause: Option.none(),
+          }),
+        }),
+        operations,
+      ).actions.map((action) =>
+        action._tag === "Operation"
+          ? [action.operation, Option.getOrNull(action.repository)]
+          : [action.label, null],
+      );
+    assert.deepStrictEqual(buttons(Option.none()), [["tool.recheck_instance", null]]);
+    assert.deepStrictEqual(buttons(Option.some(alphaRepository)), [
+      ["tool.recheck_repository", alphaRepository],
+      ["tool.recheck_instance", null],
+    ]);
   });
 
   it("lists no project for a failure that names no repository", () => {

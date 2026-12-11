@@ -58,7 +58,7 @@ import type { PluginName } from "@usine/core/plugin";
 import { TriggerSources } from "../src/plugins/supervisor.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { reloadRefusal } from "../src/operator/http.ts";
-import { ReloadPreflightRefusal } from "@usine/api/operator";
+import { ReloadPreflightRefusal } from "@usine/api/errors";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { CloudflareWorkers, type CloudflareWorkerAddress } from "@usine/executor/cloudflare";
 import { cloudflareStepExecutorLayer } from "../src/cloudflare.ts";
@@ -2072,10 +2072,10 @@ describe("SSH Workers on reload", () => {
             failure.cause.message,
             'The gateway admin token for SSH worker "build-2" is missing: USINE_TEST_GATEWAY_TWO_TOKEN is not set in the orchestrator\'s environment. usine up reads only the variables that were set when it started. Set USINE_TEST_GATEWAY_TWO_TOKEN and restart usine up, or set admin_token_env to a variable that usine up already has.',
           );
-          const refusal = reloadRefusal(failure, failure.message);
+          const refusal = reloadRefusal(failure);
           const matchesRefusal = Schema.is(ReloadPreflightRefusal)(refusal);
           assert(matchesRefusal);
-          assert.deepStrictEqual(refusal.cause, {
+          assert.deepStrictEqual(refusal.data.cause, {
             _tag: "WorkerCapabilityError",
             worker: build2,
             capability: "gateway",

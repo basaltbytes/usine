@@ -3,9 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ItemNumber } from "@usine/core/item";
 import type { ProjectId } from "@usine/core/project";
 import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
-import type { TaskAttemptChangesView, TaskItemView, TaskView } from "@usine/api/task";
-import { OperatorHttpError } from "@usine/api/operator";
-import { Schema } from "effect";
+import type { TaskAttemptChangesView, TaskItemView, TaskPageView } from "@usine/api/task";
+import { isApiError } from "@usine/api/errors";
 import { lazy, Suspense, useId, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
@@ -44,7 +43,7 @@ const LoadingChanges = () => (
 
 type PullRequestFilesProps = {
   readonly project: ProjectId;
-  readonly task: TaskView;
+  readonly task: TaskPageView;
   readonly number: ItemNumber;
   readonly state: NonNullable<TaskItemView["pullRequest"]>;
   readonly attempts: ReadonlyArray<TaskAttemptChangesView>;
@@ -64,10 +63,7 @@ const PullRequestFiles = ({ project, task, number, state, attempts }: PullReques
   const files = useQuery(pullRequestFilesQuery(project, repository, number, selection));
   // A changed PR answers 409 until the task supplies its new base and head.
   const retry = async () => {
-    if (
-      Schema.is(OperatorHttpError)(files.error) &&
-      files.error.error === "PullRequestFilesChangedError"
-    )
+    if (isApiError(files.error, "code_host.pull_request_files_changed"))
       await queryClient.invalidateQueries({
         queryKey: taskQuery(task.repository, task.number).queryKey,
         exact: true,
@@ -156,7 +152,7 @@ const PullRequestFiles = ({ project, task, number, state, attempts }: PullReques
 
 type PullRequestChangesProps = {
   readonly project: ProjectId;
-  readonly task: TaskView;
+  readonly task: TaskPageView;
   readonly pullRequest: TaskItemView;
 };
 
@@ -184,7 +180,7 @@ export const PullRequestChanges = ({ project, task, pullRequest }: PullRequestCh
               task={task}
               number={pullRequest.number}
               state={pullRequest.pullRequest}
-              attempts={(task.attemptChanges ?? []).filter(
+              attempts={task.attemptChanges.filter(
                 (attempt) => attempt.pullRequest === pullRequest.number,
               )}
             />

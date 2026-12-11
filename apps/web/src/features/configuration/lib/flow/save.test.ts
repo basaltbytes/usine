@@ -1,5 +1,6 @@
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
-import { StaleRevisionRefusal } from "@usine/api/operator";
+import { StaleRevisionRefusal } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import type { Schema } from "effect";
 import { expect, it } from "vitest";
 import { entityKey } from "~/features/configuration/lib/entities";
@@ -16,9 +17,7 @@ const memoryStore = (values: Map<string, Schema.Json>, head: number) => {
   const writes: Array<string> = [];
   const expect = (expected: number) => {
     if (expected !== revision)
-      throw StaleRevisionRefusal.make({
-        error: "StaleRevision",
-        message: "The configuration changed.",
+      throw apiError(StaleRevisionRefusal, {
         expected: ConfigurationRevisionNumber.make(expected),
         current: ConfigurationRevisionNumber.make(revision),
       });

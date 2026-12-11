@@ -35,7 +35,7 @@ export const stallSentence = (
       return `Failed ${agoLabel(runActivityAt(run), now)}${why}`;
     },
     ClosedUnchanged: ({ run }) =>
-      `${run.state === "Succeeded" ? "Succeeded" : "Canceled"} ${agoLabel(runActivityAt(run), now)}, unchanged since`,
+      `${run.state._tag === "Succeeded" ? "Succeeded" : "Canceled"} ${agoLabel(runActivityAt(run), now)}, unchanged since`,
     LoopPaused: () => `${loop} paused`,
     WaitingForStop: ({ run, stop }) => stopWaitLine(run.id, stop),
     WaitingForUpgrade: ({ wait }) => upgradeWaitLine(wait),

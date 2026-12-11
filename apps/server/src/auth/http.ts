@@ -3,34 +3,51 @@ import type { SqliteReader } from "@usine/engine/local-sqlite";
 import { ChangeAccess, PermissionsChanged } from "../changes/access.ts";
 import { grantableScopes, instanceCan } from "./session-can.ts";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
-import { appCreationRedirect, setupHandlers, UNVERIFIED_APP_CREATION } from "../setup/http.ts";
+import { appCreationRedirect, setupHandlers } from "../setup/http.ts";
 import { providerHandlers } from "../providers/http.ts";
 import { AccountApi } from "@usine/api";
-import { AuthApi, AuthenticationError, AuthenticationHttpPolicy } from "@usine/api/auth";
+import { AuthApi, AuthenticationHttpPolicy } from "@usine/api/auth";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
+import {
+  AccessDenied,
+  AppCreationUnverified,
+  CrossSiteRequest,
+  PersonalIdentityMembers,
+  PersonalIdentityOnly,
+  PostingCredentialRevoked,
+  type RequestInvalid,
+  SignInUnverified,
+  StoreFailed,
+  Unauthenticated,
+  UnknownOperations,
+} from "@usine/api/errors";
+import { plainText } from "@usine/core/message";
+import { apiError } from "@usine/api/messages";
+import { OperatorApi } from "@usine/api/operator";
 import { permits, InstanceScope, RequestPermissions } from "@usine/core/access";
 import { ActingMember, localActor } from "@usine/core/operator";
 import { KeptAdministrator } from "@usine/orchestrator/operator";
 import { NodeHttpServer } from "@effect/platform-node";
-import { Clock, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, Effect, Layer, Option, Predicate, Redacted, Schema } from "effect";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import type { Access, Authentication } from "./authentication.ts";
+import type { DeclaredPluginOperations } from "./tokens/tokens.ts";
+import { loadedOperations, PluginOperations } from "@usine/orchestrator/plugins/operations";
 import type { GitHubSignIn } from "./github.ts";
 import {
-  AuthError,
-  authFailure,
   ceilingAdmits,
   CredentialId,
   Member,
   NO_EXPIRY,
   OperationCeilingChange,
   type OperationId,
+  PluginOperationsChange,
   type TokenId,
 } from "./model.ts";
-import { publicAuthPaths } from "./permissions.ts";
-import { operationPermissions, publicOperatorPaths } from "../openapi.ts";
+import { operationPermissions, publicAuthPaths, publicOperatorPaths } from "@usine/api/permissions";
+import { isRequestDecodingError, requestInvalid } from "../operator/failure.ts";
 import type { AuthStore } from "./store.ts";
 import {
   CSRF_COOKIE,
@@ -46,6 +63,7 @@ import {
   RequestCredentialKind,
   RequestMember,
   RequestOperations,
+  RequestPluginOperations,
   RequestToken,
 } from "./request.ts";
 
@@ -65,10 +83,23 @@ const knownOperations = (operations: ReadonlyArray<OperationId>) => {
     ? Effect.succeed(operations)
     : Effect.logWarning("Token operations refused: unknown operation IDs", {
         unknown: unknown.join(", "),
-      }).pipe(Effect.andThen(authFailure(`Unknown operations: ${unknown.join(", ")}.`, 400)));
+      }).pipe(
+        Effect.andThen(
+          apiError(UnknownOperations, { operations: unknown.join(", "), count: unknown.length }),
+        ),
+      );
 };
 // The groups whose operations this guard checks; the operator route policy checks the operator group.
 const guardedGroups = [AuthApi, SetupApi, ProviderApi];
+// The operation ID of each route of the operator API and of the guarded groups, by method and path.
+const routeOperations: ReadonlyMap<string, string> = new Map(
+  [...Object.values(OperatorApi.groups), ...guardedGroups].flatMap((group) =>
+    Object.values(group.endpoints).map(
+      ({ identifier, method, path }) =>
+        [`${method} ${path}`, `${group.identifier}.${identifier}`] as const,
+    ),
+  ),
+);
 // Every credential may read its own session and sign itself out.
 const ceilingExempt: ReadonlySet<string> = new Set([
   `${AuthApi.identifier}.session`,
@@ -87,17 +118,54 @@ const refusedRoutes: ReadonlySet<string> = new Set([
 const streamAccess = (
   opened: Access,
   current: Access,
-): Effect.Effect<void, AuthError | PermissionsChanged> => {
+): Effect.Effect<void, AccessDenied | PermissionsChanged> => {
   if (!ceilingAdmits(current.operations, "operator.changes"))
-    return Effect.fail(authFailure("Permissions changed. Reconnect to continue.", 403));
+    return Effect.fail(
+      apiError(AccessDenied, {
+        reason: "token_ceiling",
+        permission: "read",
+        operation: "operator.changes",
+        scope: "any",
+        project: "",
+      }),
+    );
   const unchanged =
     jsonKey(current.permissions) === jsonKey(opened.permissions) &&
     current.operations.pipe(Option.getOrNull, jsonKey) ===
-      opened.operations.pipe(Option.getOrNull, jsonKey);
+      opened.operations.pipe(Option.getOrNull, jsonKey) &&
+    current.pluginOperations.pipe(Option.getOrNull, jsonKey) ===
+      opened.pluginOperations.pipe(Option.getOrNull, jsonKey);
   return unchanged ? Effect.void : Effect.fail(PermissionsChanged.make({}));
 };
 const accessEffect = Effect.flatMap(RequestAccess, (access) =>
-  Effect.fromOption(access, () => authFailure("Sign in to continue.")),
+  Effect.fromOption(access, () => apiError(Unauthenticated, {})),
+);
+/** Returns the member of the request, and refuses `operation` to a credential without one. */
+const memberOf = (operation: keyof typeof AuthApi.endpoints) =>
+  Effect.flatMap(accessEffect, (access) =>
+    Effect.fromOption(access.member, () =>
+      apiError(AccessDenied, {
+        reason: "member_required",
+        permission: "read",
+        operation: `${AuthApi.identifier}.${operation}`,
+        scope: "any",
+        project: "",
+      }),
+    ),
+  );
+/**
+ * The permission of each operation that a loaded plugin declares, which a token can list; none
+ * without plugins, as in setup.
+ */
+const declaredPluginOperations: Effect.Effect<DeclaredPluginOperations> = Effect.map(
+  Effect.serviceOption(PluginOperations),
+  (operations) =>
+    new Map(
+      [...loadedOperations(operations).values()].map(({ descriptor }) => [
+        descriptor.name,
+        descriptor.permission,
+      ]),
+    ),
 );
 /** The configured projects' IDs; none before the instance runs, as in setup. */
 const configuredProjects = Effect.flatMap(Effect.serviceOption(CurrentInstance), (instances) =>
@@ -107,46 +175,48 @@ const configuredProjects = Effect.flatMap(Effect.serviceOption(CurrentInstance),
   }),
 );
 const STATE_COOKIE = "usine_sign_in_state";
-const UNVERIFIED_SIGN_IN = "GitHub sign-in could not be verified. Start sign-in again.";
 const sensitive = HttpServerResponse.setHeaders({
   "cache-control": "no-store",
 });
 const acknowledged = { ok: true } as const;
 
-/** Answers `error` with its status and an `AuthenticationError` body. */
-const refusal = (error: AuthError) =>
-  HttpServerResponse.schemaJson(AuthenticationError)(
-    AuthenticationError.make({ error: "AuthenticationError", message: error.message }),
-    { status: error.status },
-  ).pipe(Effect.orDie);
+/** The refusals of the guard, which it answers before any handler runs. */
+const guardRefusals = [
+  Unauthenticated,
+  AccessDenied,
+  CrossSiteRequest,
+  StoreFailed,
+  PersonalIdentityOnly,
+  PostingCredentialRevoked,
+] as const;
+const GuardRefusal = Schema.Union(guardRefusals);
+type GuardRefusal = typeof GuardRefusal.Type;
+
+/** Answers the guard's refusal `error` with its status and its code, data, and sentence. */
+const refusalResponse = (error: GuardRefusal) =>
+  HttpServerResponse.schemaJson(GuardRefusal)(error, {
+    status: guardRefusals.find(({ code }) => code === error.code)?.status ?? 500,
+  }).pipe(Effect.orDie);
 
 /** Redirects a refused GitHub sign-in to the sign-in page, which shows `message`. */
 const signInRefused = (message: string) =>
-  HttpServerResponse.redirect(`/sign-in?error=${encodeURIComponent(message)}`);
+  HttpServerResponse.redirect(`/sign-in?error=${encodeURIComponent(plainText(message))}`);
 
-// The message of a request whose body doesn't decode, by group.
-const invalidBody: ReadonlyMap<string, string> = new Map([
-  [AuthApi.identifier, "Invalid request."],
-  [SetupApi.identifier, "Invalid setup request."],
-  [ProviderApi.identifier, "Invalid provider connection request."],
-]);
-// The message of a request whose path parameters don't decode, by operation.
-const invalidParams: ReadonlyMap<string, string> = new Map([
-  [`${AuthApi.identifier}.removeMember`, "Invalid member ID."],
-  [`${AuthApi.identifier}.setScopes`, "Invalid token ID."],
-  [`${AuthApi.identifier}.revokeToken`, "Invalid token ID."],
-]);
-
-/** Answers a request to `operation` of `group` whose parameters, query, or body don't decode. */
-const undecodedRequest = (group: string, operation: string, part: string) => {
+/**
+ * Answers a request to `operation` whose parameters, query, or body don't decode: a GitHub
+ * callback with the redirect of a refused callback, and any other request with `request.invalid`.
+ */
+const undecodedRequest = (
+  operation: string,
+  invalid: RequestInvalid,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, RequestInvalid> => {
   if (operation === `${AuthApi.identifier}.callback`)
-    return Effect.succeed(signInRefused(UNVERIFIED_SIGN_IN));
+    return Effect.succeed(signInRefused(apiError(SignInUnverified, {}).message));
   if (operation === `${SetupApi.identifier}.callback`)
-    return Effect.succeed(Option.some(UNVERIFIED_APP_CREATION).pipe(appCreationRedirect));
-  const message =
-    (part === "Params" ? invalidParams.get(operation) : invalidBody.get(group)) ??
-    "Invalid request.";
-  return refusal(authFailure(message, 400));
+    return Effect.succeed(
+      Option.some(apiError(AppCreationUnverified, {}).message).pipe(appCreationRedirect),
+    );
+  return Effect.fail(invalid);
 };
 
 /**
@@ -170,25 +240,23 @@ const policy = Layer.succeed(AuthenticationHttpPolicy)((handler, { endpoint, gro
           );
     return yield* decoded.pipe(
       Effect.tapError((error) =>
-        Schema.is(AuthError)(error)
+        Predicate.hasProperty(error, "code")
           ? Effect.logWarning(
               publicAuthPaths.has(endpoint.path)
                 ? "Sign-in request refused"
                 : "Authentication request refused",
-              { operation, status: error.status },
+              { operation, code: String(error.code) },
             )
           : Effect.void,
       ),
       Effect.catchIf(
         (error): error is typeof error & HttpApiError.HttpApiSchemaError =>
-          HttpApiError.HttpApiSchemaError.is(error) &&
-          error.kind !== "Body" &&
-          error.kind !== "ResponseHeaders",
+          isRequestDecodingError(error),
         (error) =>
           Effect.logWarning("Request refused because it doesn't decode", {
             operation,
             part: error.kind,
-          }).pipe(Effect.andThen(undecodedRequest(group.identifier, operation, error.kind))),
+          }).pipe(Effect.andThen(undecodedRequest(operation, requestInvalid(error)))),
       ),
     );
   }),
@@ -198,11 +266,6 @@ const policy = Layer.succeed(AuthenticationHttpPolicy)((handler, { endpoint, gro
 const authHandlers = (services: AuthServices) => {
   const { authentication: auth, store, github } = services;
   const secure = auth.origin.startsWith("https:");
-  const member = Effect.flatMap(accessEffect, (access) =>
-    Effect.fromOption(access.member, () =>
-      authFailure("Complete GitHub sign-in to add the first member.", 409),
-    ),
-  );
   return HttpApiBuilder.group(AccountApi, "authentication", (routes) =>
     routes
       .handle("health", () =>
@@ -227,9 +290,14 @@ const authHandlers = (services: AuthServices) => {
             onNone: () => ({}),
             onSome: (operations) => ({ operations }),
           }),
+          // A device token lists plugin operations; another credential has no list to show.
+          ...Option.match(access.pluginOperations, {
+            onNone: () => ({}),
+            onSome: (pluginOperations) => ({ pluginOperations }),
+          }),
           ...Option.match(access.refusal, {
             onNone: () => ({}),
-            onSome: (refusal) => ({ refusal }),
+            onSome: (refusal) => ({ refusal: plainText(refusal.message) }),
           }),
         })),
       )
@@ -237,7 +305,13 @@ const authHandlers = (services: AuthServices) => {
         Effect.gen(function* () {
           const access = yield* accessEffect;
           if (access.credential !== "local")
-            return yield* authFailure("Run usine sign-in-link on the instance machine.", 403);
+            return yield* apiError(AccessDenied, {
+              reason: "local",
+              permission: "admin",
+              operation: `${AuthApi.identifier}.link`,
+              scope: "instance",
+              project: "",
+            });
           return { url: yield* auth.link };
         }),
       )
@@ -268,7 +342,7 @@ const authHandlers = (services: AuthServices) => {
       .handleRaw("callback", ({ query, request }) =>
         Effect.gen(function* () {
           if (request.cookies[STATE_COOKIE] !== query.state)
-            return yield* authFailure(UNVERIFIED_SIGN_IN);
+            return yield* apiError(SignInUnverified, {});
           const firstSignIn = (yield* store.members).length === 0;
           const issued = yield* auth.finishWeb(query.state, query.code);
           return HttpServerResponse.redirect(firstSignIn ? "/setup" : "/").pipe(
@@ -276,8 +350,8 @@ const authHandlers = (services: AuthServices) => {
             HttpServerResponse.expireCookieUnsafe(STATE_COOKIE, { path: "/api/auth" }),
           );
         }).pipe(
-          Effect.catchTag("AuthError", (error) =>
-            Effect.logWarning("GitHub sign-in refused", { status: error.status }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("GitHub sign-in refused", { code: error.code }).pipe(
               Effect.as(signInRefused(error.message)),
             ),
           ),
@@ -316,17 +390,17 @@ const authHandlers = (services: AuthServices) => {
           const actor =
             access.credential === "local"
               ? localActor
-              : yield* Effect.map(member, ({ login }) => login);
+              : yield* Effect.map(memberOf("addMember"), ({ login }) => login);
           const only = yield* auth.soleMember;
           if (Option.isSome(only)) {
             yield* Effect.logWarning(
               "Refused to add a member while the instance acts as a personal identity",
               { login: only.value.login },
             );
-            return yield* authFailure(
-              `Members can't be added while this instance acts on GitHub as ${only.value.login}. Create a GitHub App to add members.`,
-              409,
-            );
+            return yield* apiError(PersonalIdentityMembers, {
+              login: only.value.login,
+              action: "add",
+            });
           }
           const identity = yield* github.lookup(payload.login);
           yield* store.add(
@@ -343,16 +417,27 @@ const authHandlers = (services: AuthServices) => {
       .handle("removeMember", ({ params }) => Effect.as(auth.removeMember(params.id), acknowledged))
       .handle("tokens", () =>
         Effect.gen(function* () {
-          const actor = yield* member;
+          const actor = yield* memberOf("tokens");
           const tokens = yield* store.tokens(actor.id);
           return tokens.map(
-            ({ id, name, createdAt, lastUsedAt, kind, scopes, operations, expiresAt }) => ({
+            ({
               id,
               name,
               createdAt,
               lastUsedAt,
               kind,
               scopes,
+              operations,
+              pluginOperations,
+              expiresAt,
+            }) => ({
+              id,
+              name,
+              createdAt,
+              lastUsedAt,
+              kind,
+              scopes,
+              pluginOperations,
               ...Option.match(operations, {
                 onNone: () => ({}),
                 onSome: (allowed) => {
@@ -369,20 +454,27 @@ const authHandlers = (services: AuthServices) => {
       )
       .handle("createToken", ({ payload, request }) =>
         Effect.gen(function* () {
-          const issued = yield* auth.createToken(secretOf(request), {
-            name: payload.name,
-            scopes: payload.scopes,
-            operations: yield* Effect.transposeOption(
-              Option.map(Option.fromUndefinedOr(payload.operations), knownOperations),
-            ),
-            expiresAt: Option.fromUndefinedOr(payload.expiresAt),
-          });
+          const operations = yield* Effect.transposeOption(
+            Option.map(Option.fromUndefinedOr(payload.operations), knownOperations),
+          );
+          const declared = yield* declaredPluginOperations;
+          const issued = yield* auth.createToken(
+            secretOf(request),
+            {
+              name: payload.name,
+              scopes: payload.scopes,
+              operations,
+              pluginOperations: payload.pluginOperations ?? [],
+              expiresAt: Option.fromUndefinedOr(payload.expiresAt),
+            },
+            declared,
+          );
           return { token: Redacted.value(issued.secret) };
         }),
       )
       .handle("setScopes", ({ params, payload, request }) =>
         Effect.gen(function* () {
-          const { scopes, operations } = payload;
+          const { scopes, operations, pluginOperations } = payload;
           const change =
             operations === undefined
               ? OperationCeilingChange.Keep()
@@ -391,13 +483,23 @@ const authHandlers = (services: AuthServices) => {
                 : OperationCeilingChange.Replace({
                     operations: yield* knownOperations(operations),
                   });
-          yield* auth.setScopes(secretOf(request), params.id, scopes, change);
+          const declared = yield* declaredPluginOperations;
+          yield* auth.setScopes(
+            secretOf(request),
+            params.id,
+            scopes,
+            change,
+            pluginOperations === undefined
+              ? PluginOperationsChange.Keep()
+              : PluginOperationsChange.Replace({ operations: pluginOperations }),
+            declared,
+          );
           return acknowledged;
         }),
       )
       .handle("revokeToken", ({ params }) =>
         Effect.gen(function* () {
-          const actor = yield* member;
+          const actor = yield* memberOf("revokeToken");
           yield* store.revoke(actor.id, params.id);
           return acknowledged;
         }),
@@ -426,7 +528,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
       unknown: unknown.join(", "),
     });
   };
-  const guard = HttpRouter.middleware<{ handles: AuthError }>()((handler) =>
+  const guard = HttpRouter.middleware<{ handles: GuardRefusal }>()((handler) =>
     Effect.gen(function* () {
       const { route } = yield* HttpRouter.RouteContext;
       // The public sign-in routes authenticate nothing; their handlers check what they receive.
@@ -437,18 +539,26 @@ export const authenticatedRoutes = (services: AuthServices) => {
       }
       const request = yield* HttpServerRequest.HttpServerRequest;
       const access = yield* auth.identify(secretOf(request));
+      const routeOperation = routeOperations.get(`${route.method} ${route.path}`);
+      // The operation of a guarded group, whose credential and permission the guard checks.
+      const operation = guardedGroups.some(({ identifier }) =>
+        routeOperation?.startsWith(`${identifier}.`),
+      )
+        ? routeOperation
+        : undefined;
+      const requirement = operation === undefined ? undefined : operationPermissions.get(operation);
+      const denied = (reason: AccessDenied["data"]["reason"]) =>
+        apiError(AccessDenied, {
+          reason,
+          permission: requirement === "admin" || requirement === "setup" ? "admin" : "read",
+          operation: routeOperation ?? `${route.method} ${route.path}`,
+          scope: requirement === "admin" || requirement === "setup" ? "instance" : "any",
+          project: "",
+        });
       // A member whom a personal identity refuses reads why and signs out, and nothing else.
       if (Option.isSome(access.refusal) && !refusedRoutes.has(route.path))
-        return yield* authFailure(access.refusal.value, 403);
+        return yield* denied("personal_identity");
       yield* logStaleCeiling(access);
-      const operation = guardedGroups
-        .flatMap((group) =>
-          Object.values(group.endpoints)
-            .filter((endpoint) => endpoint.method === route.method && endpoint.path === route.path)
-            .map((endpoint) => `${group.identifier}.${endpoint.identifier}`),
-        )
-        .at(0);
-      const requirement = operation === undefined ? undefined : operationPermissions.get(operation);
       if (
         operation !== undefined &&
         !ceilingExempt.has(operation) &&
@@ -457,7 +567,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
         yield* Effect.logWarning("Operation refused by the token's operation ceiling", {
           operation,
         });
-        return yield* authFailure(`This token cannot call ${operation}.`, 403);
+        return yield* denied("token_ceiling");
       }
       if (
         (access.credential === "turn" || access.credential === "call") &&
@@ -467,39 +577,41 @@ export const authenticatedRoutes = (services: AuthServices) => {
           operation,
           credential: access.credential,
         });
-        return yield* authFailure("A supervisor turn can call only the operator API.", 403);
+        return yield* denied("operator_api_only");
       }
-      if (requirement === "local" && access.credential !== "local")
-        return yield* authFailure("Run usine sign-in-link on the instance machine.", 403);
+      if (requirement === "local" && access.credential !== "local") return yield* denied("local");
       if (requirement === "admin" && !permits(access.permissions, "admin", InstanceScope.make()))
-        return yield* authFailure("Instance admin access is required.", 403);
+        return yield* denied("permission");
       if (
         requirement === "setup" &&
         access.credential !== "bootstrap" &&
         !permits(access.permissions, "admin", InstanceScope.make())
       )
-        return yield* authFailure("Instance admin access is required.", 403);
+        return yield* denied("permission");
       if (
         access.credential === "bootstrap" &&
         requirement !== "setup" &&
         route.path !== "/api/auth/session" &&
         route.path !== "/api/auth/sign-out"
-      )
-        return yield* authFailure("Complete setup before using the operator API.", 403);
+      ) {
+        yield* Effect.logWarning("Setup session refused outside setup", {
+          route: route.path,
+        });
+        return yield* denied("setup_incomplete");
+      }
       if (
         requirement === "tokens" &&
         Option.isSome(access.token) &&
         access.token.value.kind === "device" &&
         !permits(access.permissions, "admin", InstanceScope.make())
       )
-        return yield* authFailure("Sign in with a browser session to manage tokens.", 403);
+        return yield* denied("browser_session_required");
       const sole = yield* auth.soleMember;
       const bearer = request.headers.authorization?.startsWith("Bearer ") === true;
-      if (!bearer && request.method !== "GET" && request.headers["x-usine-csrf"] !== access.csrf)
-        return yield* authFailure(
-          "The session could not verify this request. Refresh the page and try again.",
-          403,
-        );
+      if (!bearer && request.method !== "GET" && request.headers["x-usine-csrf"] !== access.csrf) {
+        yield* Effect.logWarning("Session write refused without its CSRF token");
+        return yield* apiError(CrossSiteRequest, { reason: "csrf" });
+      }
       return yield* handler.pipe(
         Effect.provideService(RequestPermissions, access.permissions),
         Effect.provideService(
@@ -510,6 +622,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
           })),
         ),
         Effect.provideService(RequestOperations, access.operations),
+        Effect.provideService(RequestPluginOperations, access.pluginOperations),
         Effect.provideService(
           ChangeAccess,
           auth
@@ -536,9 +649,9 @@ export const authenticatedRoutes = (services: AuthServices) => {
         ),
       );
     }).pipe(
-      Effect.catchTag("AuthError", (error) =>
-        Effect.logWarning("Authentication request refused", { status: error.status }).pipe(
-          Effect.andThen(refusal(error)),
+      Effect.catchIf(Schema.is(GuardRefusal), (error) =>
+        Effect.logWarning("Authentication request refused", { code: error.code }).pipe(
+          Effect.andThen(refusalResponse(error)),
         ),
       ),
       Effect.map(sensitive),

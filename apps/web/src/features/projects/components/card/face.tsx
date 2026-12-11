@@ -81,7 +81,10 @@ export const CardFace = ({
         : retryButton;
   // Waiting and Failed Runs explain why the card needs the operator; a blocked Item does not.
   const unexplained =
-    item.needsYou && run?.state !== "Waiting" && run?.failureUnresolved !== true && stall === null;
+    item.needsYou &&
+    run?.state._tag !== "Waiting" &&
+    run?.failureUnresolved !== true &&
+    stall === null;
   return (
     <div className="flex min-w-0 flex-col gap-1.5 px-3">
       <p className="flex flex-wrap items-baseline gap-x-2.5 pr-6">

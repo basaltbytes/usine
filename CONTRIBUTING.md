@@ -1,6 +1,6 @@
 # Contributing
 
-Issues and pull requests are in [GitHub Issues](https://github.com/basaltbytes/usine/issues). Coding and writing conventions are in [AGENTS.md](./AGENTS.md). Add a [changeset](https://github.com/changesets/changesets) for each user-visible change; [docs/releasing.md](./docs/releasing.md) describes the release procedure.
+Issues and pull requests are in [GitHub Issues](https://github.com/basaltbytes/usine/issues). Coding and writing conventions are in [AGENTS.md](./AGENTS.md). Add a [changeset](https://github.com/changesets/changesets) for each user-visible change; [docs/releasing.md](./docs/releasing.md) describes the release procedure. A change to the API contract also needs a changeset that bumps `@usine/api`, which CI checks; see [API compatibility](./docs/releasing.md#api-compatibility).
 
 ## Development
 
@@ -23,7 +23,7 @@ Published libraries declare `effect` as a peer dependency at the version in the 
 
 The workspace resolves one `@types/node`, at the version in the `catalog`. Most packages don't declare it and get Node's types from the copy that pnpm hoists, so an override in `pnpm-workspace.yaml` applies the catalog version to every dependency. A package that declares `@types/node` references it as `catalog:`.
 
-API contract changes require regenerating and staging `apps/docs/public/openapi.json` before `pnpm check`. See the [docs README](apps/docs/README.md#operator-http-api-reference) for generation commands.
+The `@usine/api` build writes the OpenAPI document to `packages/api/openapi.json`, and the docs build copies it to `apps/docs/public/openapi.json`; neither file is committed. After an API contract change, rebuild `@usine/api` before you build or run the docs. See the [docs README](apps/docs/README.md#openapi).
 
 SQLite storage fixtures use `tooling/test/sqlite.mts` to select writable `/dev/shm` on Linux when it is mounted as tmpfs. On other hosts, they use the OS temporary directory. Fixtures that execute binaries or Git hooks keep using the OS temporary directory because shared memory can be mounted with `noexec`.
 

@@ -9,10 +9,10 @@ import {
   BranchPattern,
   type MergeMethod,
   MergeMethodNotAllowed,
-  mergeRefusalReason,
   NoMethod,
   ReleasePullRequest,
 } from "@usine/core/merge";
+import { mergeRefusalReason } from "@usine/api/messages";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -48,7 +48,7 @@ import { noStepOutputs } from "./support/step-outputs.ts";
 import {
   attempt,
   instance,
-  readTask,
+  readTaskSummary,
   repository,
   runs,
   summary,
@@ -308,7 +308,7 @@ describe("PullRequestMerger", () => {
         (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
       );
       assert.strictEqual(result._tag, "MergeRefusedError");
-      assert.include(result.message, "The head moved from aaaaaaa to ccccccc.");
+      assert.include(result.message, `The head moved from ${"a".repeat(40)} to ${"c".repeat(40)}.`);
       assert.deepStrictEqual(merges, []);
       assert.deepStrictEqual(records, []);
     }),
@@ -322,7 +322,7 @@ describe("PullRequestMerger", () => {
         (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
       );
       assert.strictEqual(result._tag, "MergeRefusedError");
-      assert.include(result.message, "The head moved from aaaaaaa to ccccccc.");
+      assert.include(result.message, `The head moved from ${"a".repeat(40)} to ${"c".repeat(40)}.`);
       assert.deepStrictEqual(merges, []);
       assert.deepStrictEqual(deleted, []);
     }),
@@ -450,6 +450,11 @@ describe("PullRequestMerger", () => {
             pattern: BranchPattern.make("changeset-release/*"),
           }),
         );
+        // The log's text, without the sentence's Markdown escapes.
+        assert.include(
+          release.result.message,
+          "matches the release branch pattern changeset-release/*, which usine never merges.",
+        );
         assert.deepStrictEqual(release.merges, []);
       }),
   );
@@ -503,7 +508,13 @@ describe("PullRequestMerger", () => {
         assert.strictEqual(result.can.merge.reason.code, "access.denied");
         assert.deepStrictEqual(
           result.can.merge,
-          refused(accessDenied("maintain", repositoryScope(loaded, repository))),
+          refused(
+            accessDenied(
+              "maintain",
+              repositoryScope(loaded, repository),
+              "operator.mergePullRequest",
+            ),
+          ),
         );
       }),
   );
@@ -586,7 +597,7 @@ describe("Task merges", () => {
       const loaded = yield* instance;
       const task = yield* Effect.gen(function* () {
         const tasks = yield* TaskReader;
-        return yield* tasks.read(loaded, repository, ItemNumber.make(40), "summary");
+        return yield* tasks.summary(loaded, repository, ItemNumber.make(40));
       }).pipe(
         Effect.provide(
           TaskReader.layer.pipe(
@@ -605,7 +616,7 @@ describe("Task merges", () => {
         task.items.find(({ number }) => number === pullRequest)?.state,
         "pr-merged",
       );
-      const unmerged = yield* readTask(40, repository, [], undefined, "summary");
+      const unmerged = yield* readTaskSummary(40);
       assert.strictEqual(
         unmerged.task.items.find(({ number }) => number === pullRequest)?.state,
         "pr-open",

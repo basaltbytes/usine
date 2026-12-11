@@ -45,13 +45,16 @@ const operatorPort = Effect.fn("Cli.operatorPort")(function* (
   const port = yield* Effect.findFirst(ports, (port) =>
     listRuns(port, directory).pipe(
       Effect.as(true),
-      Effect.catchTag("OperatorApiError", (error) =>
-        Effect.logDebug("A port of the instance process doesn't answer the operator API", {
-          pid,
-          port,
-          reason: error.reason,
-        }).pipe(Effect.as(false)),
-      ),
+      Effect.catchTags({
+        OperatorApiError: (error) =>
+          Effect.logDebug("A port of the instance process doesn't answer the operator API", {
+            pid,
+            port,
+            reason: error.reason,
+          }).pipe(Effect.as(false)),
+        // The operator API of an older release answers there, without the view.
+        OlderInstanceError: () => Effect.succeed(true),
+      }),
     ),
   );
   yield* Effect.annotateCurrentSpan({ pid, ports, port: Option.getOrUndefined(port) });

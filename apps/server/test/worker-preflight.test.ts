@@ -224,11 +224,11 @@ it.live(
             const busy = yield* client.post(`/api/workers/${healthyWorker}/preflight`);
             assert.strictEqual(busy.status, 409);
             const currentText = yield* busy.text;
-            assert.include(currentText, "WorkerPreflightRejectedError");
+            assert.include(currentText, '"code":"usine.worker_preflight_rejected"');
             const missing = yield* client.post("/api/workers/missing/preflight");
             assert.strictEqual(missing.status, 409);
             const nextText = yield* missing.text;
-            assert.include(nextText, "not configured");
+            assert.include(nextText, "isn't configured");
             const failed = yield* client.post(`/api/workers/${failedWorker}/preflight`).pipe(
               Effect.tap((response) => Effect.sync(() => assert.strictEqual(response.status, 200))),
               Effect.flatMap((response) => response.text),
@@ -252,14 +252,10 @@ it.live(
             assert.strictEqual(duplicate.status, 409);
             const updatedText = yield* duplicate.text;
             assert.include(updatedText, "already running");
-            const during = yield* client
-              .get("/api/configuration", { headers: { "x-usine-view": "full" } })
-              .pipe(
-                Effect.flatMap((response) => response.text),
-                Effect.flatMap(
-                  Schema.decodeUnknownEffect(Schema.fromJsonString(ConfigurationView)),
-                ),
-              );
+            const during = yield* client.get("/api/views/configuration").pipe(
+              Effect.flatMap((response) => response.text),
+              Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ConfigurationView))),
+            );
             assert.strictEqual(
               during.workers.find(({ name }) => name === failedWorker)?.preflightRunning,
               true,

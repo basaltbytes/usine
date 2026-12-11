@@ -19,7 +19,7 @@ import { ConfigProvider, DateTime, Effect, Layer, Option, Schema, Stream } from 
 import { HttpRouter } from "effect/http";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
 import { apiRoutes } from "../src/http.ts";
-import { operationPermission, operatorOpenApi } from "../src/openapi.ts";
+import { operationPermission, operatorOpenApi } from "@usine/api/openapi";
 
 /** The variable that the fixture plugin's entry maps its token to, set only in this test. */
 const TOKEN_VARIABLE = "USINE_TEST_PLUGINS_HTTP_TOKEN";
@@ -90,7 +90,7 @@ const backend = Layer.unwrap(
           viewer: (caller) =>
             Effect.gen(function* () {
               const grants = yield* RequestPermissions;
-              return { ...caller, grants, instance: loaded };
+              return { ...caller, grants, instance: loaded, pluginOperations: new Map() };
             }),
         });
       }),

@@ -35,7 +35,11 @@ it("consumes a link opened while the sign-in page is already mounted and removes
     await expect.element(page.getByRole("heading", { name: "Sign in to usine" })).toBeVisible();
     window.location.hash = "link=expired-link";
     await expect
-      .element(page.getByText("This sign-in link expired. Run usine sign-in-link for a new link."))
+      .element(
+        page.getByText(
+          "This sign-in link expired or was already used. Run usine sign-in-link for a new link.",
+        ),
+      )
       .toBeVisible();
     expect(window.location.hash).toBe("");
   } finally {

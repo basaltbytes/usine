@@ -11,7 +11,7 @@ import {
 import { type ConfigurationView } from "@usine/api/configuration";
 import { type ProjectView } from "@usine/api/overview";
 import { type RunSummaryView } from "@usine/api/run";
-import { projectForRepository, projectId } from "~/lib/overview";
+import { projectForRepository, projectId, type ProjectIdentity } from "~/lib/overview";
 import type { Reference } from "~/lib/references/syntax";
 
 /** Where usine text shows, which decides what its references name. */
@@ -63,7 +63,7 @@ const sameRepository = (left: RepositoryName, right: RepositoryName) =>
 export const referenceProject = (
   reference: Reference,
   scope: ReferenceScope,
-  projects: ReadonlyArray<ProjectView>,
+  projects: ReadonlyArray<ProjectIdentity>,
 ): ProjectId | undefined => {
   if (reference._tag === "Source") return undefined;
   if (reference._tag === "Task" && reference.repository !== null) {
@@ -114,7 +114,7 @@ const resolveTask = (
 };
 
 const boardRun = (board: ProjectView, id: string): RunSummaryView | undefined =>
-  [...(board.runs ?? []), ...boardTasks(board).flatMap(boardTaskRuns)].find((run) => run.id === id);
+  [...board.runs, ...boardTasks(board).flatMap(boardTaskRuns)].find((run) => run.id === id);
 
 const configurationEntry = (
   configuration: ConfigurationView,
@@ -187,7 +187,7 @@ export const resolveReference = (reference: Reference, data: ReferenceData): Res
         : { _tag: "Run", project: projectId(board), run };
     }
     case "Name": {
-      const label = board.labels?.find((candidate) => candidate.name === reference.name);
+      const label = board.labels.find((candidate) => candidate.name === reference.name);
       if (label !== undefined) return { _tag: "Label", label };
       const run = boardRun(board, reference.name);
       return run === undefined ? { _tag: "Text" } : { _tag: "Run", project: projectId(board), run };

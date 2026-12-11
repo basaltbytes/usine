@@ -1,19 +1,15 @@
 import { type UiOrigin } from "@usine/config/factory";
 import { CONTENT_SECURITY_POLICY } from "./content-security-policy.ts";
-import { Effect, Schema } from "effect";
+import { CrossSiteRequest } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import { Effect } from "effect";
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-
-export const CrossSiteRequestError = Schema.Struct({
-  error: Schema.Literal("CrossSiteRequestError"),
-  message: Schema.String,
-});
 
 const METHODS = ["GET", "POST", "PUT", "DELETE"];
 const REQUEST_HEADERS = [
   "authorization",
   "content-type",
   "x-usine-csrf",
-  "x-usine-view",
   "if-none-match",
   "last-event-id",
 ];
@@ -58,15 +54,14 @@ export const securityMiddleware = (options: {
               : secured,
           );
         });
-        const refuse = Effect.fn("Http.refuseOrigin")(function* (reason: string) {
+        const refuse = Effect.fn("Http.refuseOrigin")(function* (
+          reason: CrossSiteRequest["data"]["reason"],
+        ) {
           yield* Effect.logWarning("Browser request refused", { reason, method: request.method });
-          return HttpServerResponse.jsonUnsafe(
-            CrossSiteRequestError.make({
-              error: "CrossSiteRequestError",
-              message: "Cross-site request is not allowed.",
-            }),
-            { status: 403 },
-          );
+          return yield* HttpServerResponse.schemaJson(CrossSiteRequest)(
+            apiError(CrossSiteRequest, { reason }),
+            { status: CrossSiteRequest.status },
+          ).pipe(Effect.orDie);
         });
         if (origin !== undefined && !allowed) return yield* refuse("origin");
         if (preflight) {

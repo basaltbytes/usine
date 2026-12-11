@@ -119,7 +119,7 @@ describe("Step outputs", () => {
         yield* storeOutput("run-split", 40, splitWalkthrough);
         yield* TestClock.adjust("1 minute");
         yield* storeOutput("run-plan", 40, planWalkthrough);
-        const task = yield* operator.task(repository, ItemNumber.make(40), "results");
+        const task = yield* operator.task(repository, ItemNumber.make(40));
         assert.deepStrictEqual(
           (task.outputs ?? []).map(({ runId, item, pullRequest, commit, stale }) => ({
             runId: String(runId),
@@ -150,8 +150,8 @@ describe("Step outputs", () => {
           ],
         );
         assert.strictEqual(task.outputs?.[2]?.size, reviewWalkthrough.size);
-        const read = yield* operator.task(repository, ItemNumber.make(40), "summary");
-        assert.isUndefined(read.outputs);
+        const read = yield* operator.taskSummary(repository, ItemNumber.make(40));
+        assert.notProperty(read, "outputs");
 
         // A larger output adds no bytes to the task, apart from the digits of its size.
         const size = 100_002;
@@ -160,7 +160,7 @@ describe("Step outputs", () => {
           41,
           StepOutput.make({ ...reviewWalkthrough, content: "x".repeat(100_000), size }),
         );
-        const grown = yield* operator.task(repository, ItemNumber.make(40), "results");
+        const grown = yield* operator.task(repository, ItemNumber.make(40));
         assert.strictEqual(
           jsonKey(grown).length - jsonKey(task).length,
           String(size).length - String(reviewWalkthrough.size).length,
@@ -259,7 +259,7 @@ describe("Step outputs", () => {
         assert.strictEqual(save._tag, "StepOutputPrunedError");
         const saved = yield* operator.walkthroughReview(runId, name).pipe(asAda);
         assert.deepStrictEqual(saved, Option.some(marks));
-        const task = yield* operator.task(repository, ItemNumber.make(40), "results");
+        const task = yield* operator.task(repository, ItemNumber.make(40));
         assert.deepStrictEqual(
           (task.outputs ?? []).map(({ runId, prunedAt }) => [String(runId), prunedAt]),
           [

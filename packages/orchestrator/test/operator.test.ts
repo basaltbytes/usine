@@ -1,4 +1,4 @@
-import { byId, withoutCan } from "./support/can.ts";
+import { byId, known, withoutCan } from "./support/can.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
@@ -201,7 +201,8 @@ import {
   AppOwnedByOtherAccount,
 } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
-import { accessProblemEntry, accessProblemView } from "../src/operator/github-access/projection.ts";
+import { accessProblemView } from "../src/github-access/explanation.ts";
+import { accessProblemEntry } from "../src/operator/github-access/projection.ts";
 import {
   accessReport,
   fixedGitHubAccess,
@@ -1290,7 +1291,7 @@ describe("Operator", () => {
           const decodedValue6 = yield* operator.detail(current.run.id);
           assert.strictEqual(decodedValue6.run.machineWait?.message, refusal.message);
 
-          const task = yield* operator.task(repository, ItemNumber.make(31), "results");
+          const task = yield* operator.task(repository, ItemNumber.make(31));
           assert.strictEqual(
             task.runs.find(({ id }) => id === current.run.id)?.machineWait?.message,
             refusal.message,
@@ -1465,7 +1466,7 @@ describe("Operator", () => {
 
           const before = yield* operator.overview;
           for (const need of before.needsYou) {
-            yield* operator.dismissNeed(attentionKey(need));
+            yield* operator.dismissNeed(attentionKey(known(need)));
           }
 
           const dismissed = yield* operator.overview;
@@ -1487,7 +1488,7 @@ describe("Operator", () => {
           assert.deepStrictEqual(decodedValue15.needsYou, []);
 
           const detail = yield* operator.detail(runId);
-          assert.strictEqual(detail.run.state, "Waiting");
+          assert.strictEqual(detail.run.state._tag, "Waiting");
           assert.strictEqual(detail.run.can.approve.allowed, true);
           const approvedState = yield* Ref.get(approved);
           assert.deepStrictEqual(approvedState, []);
@@ -2261,7 +2262,7 @@ describe("Operator", () => {
           const detail = yield* operator.detail(runId);
           assert.strictEqual(detail.run.can.resolveFailure.allowed, needsAttention);
           assert.strictEqual(detail.run.can.retry.allowed, true);
-          assert.strictEqual(detail.run.state, "Failed");
+          assert.strictEqual(detail.run.state._tag, "Failed");
           const failureNeed = overview.needsYou.find((need) => need._tag === "RunFailureNeed");
           if (failureNeed !== undefined) {
             assert(failureNeed.failure._tag === "GitHubPushFailure");
@@ -3187,8 +3188,8 @@ describe("Operator", () => {
         assert(changedNeed !== undefined);
         assert(!changed.dismissedNeeds.some((entry) => entry.id === need.id));
 
-        yield* operator.dismissNeed(attentionKey(changedNeed));
-        yield* operator.undoDismissNeed(attentionKey(changedNeed));
+        yield* operator.dismissNeed(attentionKey(known(changedNeed)));
+        yield* operator.undoDismissNeed(attentionKey(known(changedNeed)));
 
         const decodedValue30 = yield* operator.overview;
         assert(decodedValue30.needsYou.some((entry) => entry.id === need.id));
@@ -3243,7 +3244,7 @@ describe("Operator", () => {
           assert(overview._tag === "Ready");
           const run = overview.projects[0]?.runs?.[0];
           assert(run !== undefined);
-          assert.strictEqual(run.state, "Queued");
+          assert.strictEqual(run.state._tag, "Queued");
           assert.strictEqual(run.can.approve.allowed, false);
           assert.strictEqual(run.can.cancel.allowed, true);
           // The overview and the detail both show who approved, when, and from where.
@@ -4363,16 +4364,24 @@ describe("what a member can do with a run", () => {
       const viewer = (grants: ReadonlyArray<PermissionGrant>) => ({
         grants,
         admits: () => true,
+        lists: () => true,
         member: true,
         instance,
+        pluginOperations: new Map(),
       });
       const maintained = personalRun(viewer(grantsOf("read", "maintain")));
       assert.deepStrictEqual(maintained.can.cancel, {
         allowed: false,
         reason: Message.make({
           code: MessageCode.make("access.denied"),
-          data: { needs: "operate", project: "alpha" },
-          message: "You need the operate permission on alpha.",
+          data: {
+            reason: "permission",
+            permission: "operate",
+            operation: "operator.cancel",
+            scope: "project",
+            project: "alpha",
+          },
+          message: "You need the operate permission on alpha to call operator.cancel.",
         }),
       });
       assert.instanceOf(maintained, RunSummaryView);
@@ -4396,7 +4405,7 @@ describe("what a member can do with a run", () => {
         const operator = yield* Operator;
         const read = (grants: ReadonlyArray<PermissionGrant>) =>
           operator
-            .viewer({ admits: () => true, member: true })
+            .viewer({ admits: () => true, lists: () => true, member: true })
             .pipe(Effect.map(personalRun), Effect.provideService(RequestPermissions, grants));
         const bound = yield* read(grantsOf("read", "operate"));
         assert.deepStrictEqual(bound.can.cancel, { allowed: true });
@@ -4437,8 +4446,10 @@ describe("what a member can do with a run", () => {
       const run = personalRun({
         grants: grantsOf("read", "operate"),
         admits: (id) => id !== "operator.cancel",
+        lists: () => true,
         member: true,
         instance,
+        pluginOperations: new Map(),
       });
       assert(!run.can.cancel.allowed);
       assert.strictEqual(run.can.cancel.reason.message, "This token can't call operator.cancel.");
@@ -4994,7 +5005,7 @@ describe("GitHub access in Needs attention", () => {
           const shown = yield* operator.overview;
           const need = shown.needsYou.find(({ _tag }) => _tag === "GitHubTokenNeed");
           assert(need !== undefined);
-          yield* operator.dismissNeed(attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(known(need)));
 
           // The reason changes while the polls keep failing: the entry stays dismissed, with the
           // newest reason, and the dismissed entry still leaves out the poll failures.
@@ -5060,7 +5071,7 @@ describe("GitHub access in Needs attention", () => {
         const shown = yield* operator.overview;
         const need = shown.needsYou.find(({ _tag }) => _tag === "SourceFailureNeed");
         assert(need !== undefined);
-        yield* operator.dismissNeed(attentionKey(need));
+        yield* operator.dismissNeed(attentionKey(known(need)));
         const dismissedTags = (view: FactoryOverview) => tags(view.dismissedNeeds);
 
         // The failure clears while no check has reported: its dismissal stays.
@@ -5123,7 +5134,7 @@ describe("GitHub access in Needs attention", () => {
         const operator = yield* Operator;
         const before = yield* operator.overview;
         for (const need of before.needsYou.filter(({ _tag }) => _tag === "GitHubAccessNeed"))
-          yield* operator.dismissNeed(attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(known(need)));
 
         // A later check finds the same problems; GitHub now names neither who suspended the
         // installation nor the same time.

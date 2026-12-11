@@ -51,6 +51,7 @@ import {
   isGroupOpen,
   TranscriptDisclosureProvider,
 } from "~/components/runs/transcript/grouping/disclosure";
+import { runState } from "~/lib/testing/run-state";
 
 const renderMarkup = (element: ReactNode): string => {
   const client = new QueryClient();
@@ -560,7 +561,7 @@ it("renders a held child from session state when its activity is outside the loa
     loop: LoopName.make("implement"),
     repository: RepositoryName.make("basaltbytes/usine"),
     agent: parent.agent,
-    state: "Running",
+    state: runState("Running"),
     loopPaused: false,
     openedAt: "2026-09-12",
     closedAt: null,

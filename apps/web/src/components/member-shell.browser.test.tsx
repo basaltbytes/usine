@@ -1,6 +1,5 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
-import { projectQuery } from "~/features/projects/queries";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { PermissionGrant, ProjectScope } from "@usine/core/access";
@@ -10,12 +9,21 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
+
+/** Matches a request for the overview's navigation, attention entries, or whole overview. */
+const overviewRead = /\/api\/views\/(navigation|attention|overview)$/u;
 import { memoryRouter } from "~/lib/testing/memory-router";
 import { MemberShell } from "./member-shell";
 import "~/index.css";
+
+/** The test's refused sign-out, whose sentence the page shows. */
+const signOutFailure = {
+  code: "usine.store_failed",
+  data: { store: "member", operation: "sign out" },
+  message: "Sign-out test response",
+};
 
 it("opens access granted while the No project access page stays focused", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -82,12 +90,21 @@ it("shows why a personal identity refuses the member, with sign-out and no token
         csrf: "",
         refusal,
       });
-    if (path === "/api/auth/sign-out")
-      return Response.json(
-        { error: "AuthenticationError", message: "Sign-out test response" },
-        { status: 503 },
-      );
-    return Response.json({ error: "AuthenticationError", message: refusal }, { status: 403 });
+    if (path === "/api/auth/sign-out") return Response.json(signOutFailure, { status: 500 });
+    return Response.json(
+      {
+        code: "access.denied",
+        data: {
+          reason: "personal_identity",
+          permission: "read",
+          operation: `${init?.method ?? "GET"} ${path}`,
+          scope: "any",
+          project: "",
+        },
+        message: refusal,
+      },
+      { status: 403 },
+    );
   };
   const router = createRouter({
     routeTree,
@@ -114,7 +131,7 @@ it("shows why a personal identity refuses the member, with sign-out and no token
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect.element(page.getByText("Sign-out test response", { exact: true })).toBeVisible();
     expect(requests).toContain("POST /api/auth/sign-out");
-    expect(requests.some((request) => request.endsWith("/api/overview"))).toBe(false);
+    expect(requests.filter((request) => overviewRead.test(request))).toEqual([]);
   } finally {
     flushSync(() => root.unmount());
     client.clear();
@@ -144,8 +161,8 @@ for (const [permission, initial] of [
     });
     if (initial === "revoked") {
       client.setQueryData(sessionQuery().queryKey, adminSession);
-      client.setQueryData(
-        overviewQuery().queryKey,
+      seedViews(
+        client,
         ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
       );
     }
@@ -158,6 +175,7 @@ for (const [permission, initial] of [
         lastUsedAt: 0,
         kind: "device",
         scopes: [],
+        pluginOperations: [],
         expiresAt: null,
       },
     ];
@@ -172,13 +190,19 @@ for (const [permission, initial] of [
         tokens = [];
         return Response.json({ ok: true });
       }
-      if (path === "/api/auth/sign-out")
-        return Response.json(
-          { error: "AuthenticationError", message: "Sign-out test response" },
-          { status: 503 },
-        );
+      if (path === "/api/auth/sign-out") return Response.json(signOutFailure, { status: 500 });
       return Response.json(
-        { error: "AuthenticationError", message: "Access denied" },
+        {
+          code: "access.denied",
+          data: {
+            reason: "permission",
+            permission: "read",
+            operation: `${init?.method ?? "GET"} ${path}`,
+            scope: "any",
+            project: "",
+          },
+          message: "Access denied",
+        },
         { status: 403 },
       );
     };
@@ -193,13 +217,6 @@ for (const [permission, initial] of [
     document.body.append(host);
     const root = createRoot(host);
     try {
-      const cachedOverview = client.getQueryData(overviewQuery().queryKey);
-      if (cachedOverview !== undefined)
-        client.setQueryData(attentionQuery().queryKey, cachedOverview);
-      for (const project of cachedOverview?.projects ?? []) {
-        client.setQueryData(projectQuery(projectId(project)).queryKey, project);
-        client.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-      }
       await router.load();
       flushSync(() =>
         root.render(
@@ -226,7 +243,7 @@ for (const [permission, initial] of [
       await expect.element(page.getByText("Sign-out test response", { exact: true })).toBeVisible();
       expect(requests).toContain("DELETE /api/tokens/device");
       expect(requests).toContain("POST /api/auth/sign-out");
-      expect(requests.some((request) => request.endsWith("/api/overview"))).toBe(false);
+      expect(requests.filter((request) => overviewRead.test(request))).toEqual([]);
     } finally {
       flushSync(() => root.unmount());
       client.clear();

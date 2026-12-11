@@ -45,7 +45,6 @@ import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-
 import { RunEvent, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { OperatorObservation } from "../../src/operator/operator.ts";
-import type { TaskReadDepth } from "@usine/api/task";
 import { gitHubItemKey } from "@usine/github/items";
 import { celWithSources, sourceReportsLayer } from "./sources.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
@@ -539,26 +538,41 @@ export const observation = (
     Layer.provideMerge(outputs),
   );
 
-export const readTask = (
-  number: number,
-  project: RepositoryName = repository,
-  runEvents: ReadonlyArray<RunEvent> = [],
-  loaded?: LoadedInstance,
-  depth: TaskReadDepth = "results",
-) =>
-  Effect.gen(function* () {
-    const fixtureInstance = loaded ?? (yield* instance);
-    const requested = yield* Ref.make<ReadonlyArray<string>>([]);
-    const inspected = yield* Ref.make(0);
-    const task = yield* Effect.gen(function* () {
-      const operator = yield* OperatorObservation;
-      return yield* operator.task(project, ItemNumber.make(number), depth);
-    }).pipe(
-      Effect.provide(
-        observation(requested, runEvents, inspected).pipe(
-          Layer.provide(fixedInstanceLayer(fixtureInstance)),
+const readTaskWith =
+  <A, E>(
+    read: (
+      operator: OperatorObservation["Service"],
+      project: RepositoryName,
+      item: ItemNumber,
+    ) => Effect.Effect<A, E>,
+  ) =>
+  (
+    number: number,
+    project: RepositoryName = repository,
+    runEvents: ReadonlyArray<RunEvent> = [],
+    loaded?: LoadedInstance,
+  ) =>
+    Effect.gen(function* () {
+      const fixtureInstance = loaded ?? (yield* instance);
+      const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+      const inspected = yield* Ref.make(0);
+      const task = yield* Effect.gen(function* () {
+        const operator = yield* OperatorObservation;
+        return yield* read(operator, project, ItemNumber.make(number));
+      }).pipe(
+        Effect.provide(
+          observation(requested, runEvents, inspected).pipe(
+            Layer.provide(fixedInstanceLayer(fixtureInstance)),
+          ),
         ),
-      ),
-    );
-    return { task, requested: yield* Ref.get(requested), inspected: yield* Ref.get(inspected) };
-  });
+      );
+      return { task, requested: yield* Ref.get(requested), inspected: yield* Ref.get(inspected) };
+    });
+
+/** Reads the task of item `number` with every run's results. */
+export const readTask = readTaskWith((operator, project, item) => operator.task(project, item));
+
+/** Reads the summary of the task of item `number`. */
+export const readTaskSummary = readTaskWith((operator, project, item) =>
+  operator.taskSummary(project, item),
+);

@@ -187,7 +187,7 @@ labels:
 Each outcome has a unique kebab-case key, a required `when` description, and optional `add` / `remove` lists. usine appends the outcome list to the prompt; the agent begins its final report with `[usine:outcome <name>]` (`[usine:question]`, `[usine:blocked]`, and `[usine:failed]` take precedence).
 
 - A valid outcome marker applies its label changes and succeeds the run.
-- A missing or undeclared outcome marker (or a GitHub label write error) fails the run in **Needs attention**, where an operator can select the outcome under **Pick the outcome** (or `POST /api/runs/{runId}/pick-outcome`).
+- A missing or undeclared outcome marker (or a GitHub label write error) fails the run in **Needs attention**, where an operator can select **Pick \<outcome\>** for one of the loop's outcomes (or `POST /api/runs/{runId}/pick-outcome`).
 - A loop with exactly one outcome and no `ci` policy applies that outcome automatically without requiring a marker.
 
 #### Outcomes on a loop with a CI policy

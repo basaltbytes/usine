@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PluginJsonSchemaView } from "@usine/api/configuration";
-import { ConfigurationInvalidRefusal } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 import type { PluginName } from "@usine/core/plugin";
 import type { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { Schema } from "effect";
@@ -141,8 +141,8 @@ const SettingsForm = ({
   const [message, setMessage] = useState("");
   const write = useConfigurationWrite();
   const changed = !sameJson(value, initial);
-  const problems = Schema.is(ConfigurationInvalidRefusal)(write.error)
-    ? write.error.problems.filter((problem) => problem.entity.key === key.key)
+  const problems = isApiError(write.error, "configuration.invalid")
+    ? write.error.data.problems.filter((problem) => problem.entity.key === key.key)
     : [];
   const change = (next: Schema.JsonObject) => {
     setValue(next);

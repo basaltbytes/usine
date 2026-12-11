@@ -46,6 +46,8 @@ const visibleNeed = (
   need: NeedView,
 ) => {
   if (permits(grants, "admin", InstanceScope.make())) return true;
+  // The server builds only the needs of its own contract, so it never has an unknown one.
+  if (need._tag === "Unknown") return false;
   const repositories = needRepositories(need);
   return (
     repositories.length > 0 &&

@@ -13,6 +13,7 @@ import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
+import { FileChangesPage } from "@usine/core/files";
 import { InstanceDirectory } from "@usine/core/instance";
 import { GitHubItemKey, ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
@@ -47,8 +48,8 @@ import { Operator, OperatorObservation, PAGE_BYTES } from "@usine/orchestrator/o
 import { BoardTaskView } from "@usine/api/board";
 import { ConfigurationSummaryView } from "@usine/api/configuration";
 import { DeskView } from "@usine/api/desk";
-import { FactoryOverview } from "@usine/api/overview";
-import { ItemView, TaskView } from "@usine/api/task";
+import { FactoryOverview, OverviewSummaryView } from "@usine/api/overview";
+import { ItemView, TaskSummaryView, TaskView } from "@usine/api/task";
 import {
   RunBriefView,
   RunTextPageView,
@@ -77,7 +78,7 @@ import { apiRoutes } from "../../src/http.ts";
 import { type OperatorCall, OperatorUnavailableError } from "../../src/mcp/server.ts";
 import { loadOperatorTools, MAX_RESULT_BYTES, PublishedApi } from "../../src/mcp/tools.ts";
 import { memoryWalkthroughReviewStoreLayer } from "@usine/orchestrator/walkthrough-review/memory";
-import { operatorOpenApi } from "../../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { operatorToolkit } from "../../src/supervisor/toolkit.ts";
 import { apiCatalogs, celWithStreams } from "../streams.ts";
 
@@ -320,7 +321,17 @@ const timed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 const decodeOverview = Schema.decodeUnknownEffect(Schema.fromJsonString(FactoryOverview));
 const decodeDesk = Schema.decodeUnknownEffect(Schema.fromJsonString(DeskView));
+const decodeOverviewSummary = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OverviewSummaryView),
+);
 const decodeTask = Schema.decodeUnknownEffect(Schema.fromJsonString(TaskView));
+const decodeTaskSummary = Schema.decodeUnknownEffect(Schema.fromJsonString(TaskSummaryView));
+/** Decodes the JSON keys of a summary, to check that it leaves out what the full view holds. */
+const JsonObject = Schema.Record(Schema.String, Schema.Unknown);
+const decodeObject = Schema.decodeUnknownEffect(Schema.fromJsonString(JsonObject));
+const decodeProjects = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ projects: Schema.Array(JsonObject) })),
+);
 const decodeItem = Schema.decodeUnknownEffect(Schema.fromJsonString(ItemView));
 const decodeLanePage = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -340,7 +351,7 @@ const decodeTextPage = Schema.decodeUnknownEffect(Schema.fromJsonString(RunTextP
 const decodeConfigurationSummary = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ConfigurationSummaryView),
 );
-const decodeFiles = Schema.decodeUnknownEffect(Schema.fromJsonString(FileChanges));
+const decodeFiles = Schema.decodeUnknownEffect(Schema.fromJsonString(FileChangesPage));
 const decodeAgents = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(AgentName)));
 const encodeCursor = Schema.encodeEffect(RunTranscriptCursor);
 const bytes = (value: string) => new TextEncoder().encode(value).length;
@@ -461,12 +472,13 @@ const checkToolResults = Effect.fn("test.checkToolResults")(function* (
   };
 
   const overviewText = yield* succeeded("overview", {});
-  const summary = yield* decodeOverview(overviewText);
+  const summary = yield* decodeOverviewSummary(overviewText);
   sizes.overviewFull = bytes(full.overviewText);
   sizes.overviewSummary = bytes(overviewText);
   const [fullProject] = full.overview.projects;
   assert(fullProject !== undefined);
-  assert.isUndefined(summary.projects[0]?.runs);
+  const summaryKeys = yield* decodeProjects(overviewText);
+  assert.notProperty(summaryKeys.projects[0], "runs");
   assert.deepStrictEqual(
     summary.projects[0]?.board.lanes.map(({ id, items, totalItems }) => [id, items, totalItems]),
     fullProject.board.lanes.map(({ id, items }) => [id, [], items.length]),
@@ -496,10 +508,11 @@ const checkToolResults = Effect.fn("test.checkToolResults")(function* (
   sizes.taskFull = bytes(full.taskText);
   const taskText = yield* succeeded("task", task);
   sizes.taskSummary = bytes(taskText);
-  const taskSummary = yield* decodeTask(taskText);
+  const taskSummary = yield* decodeTaskSummary(taskText);
   assert.strictEqual(taskSummary.runsTotal, BUSY_RUNS);
   assert.isBelow(taskSummary.runs.length, BUSY_RUNS);
-  assert.isUndefined(taskSummary.comments);
+  const taskKeys = yield* decodeObject(taskText);
+  assert.notProperty(taskKeys, "comments");
   yield* succeeded("projectTask", { project, item: BUSY_ITEM, repository });
   const runIds = taskSummary.runs.map(({ id }) => id);
   let runOffset: number | null = runIds.length;
@@ -601,7 +614,7 @@ const checkToolResults = Effect.fn("test.checkToolResults")(function* (
 
   // The fixture's Runs store no output, so the read answers with a short not-found error.
   const outputText: string = yield* read("runOutput", { runId, name: "walkthrough" });
-  assert.include(outputText, "StepOutputNotFoundError");
+  assert.include(outputText, "run.output_not_found");
 
   sizes.configurationFull = bytes(full.configurationText);
   const configurationText = yield* succeeded("configuration", {});
@@ -753,12 +766,8 @@ export const checkReads = ({
       return yield* Effect.gen(function* () {
         const client = yield* HttpClient.HttpClient;
         // Measured until the response body has arrived, as the web UI waits for it.
-        const read = (path: string, view?: string) =>
-          timed(
-            client
-              .get(path, { headers: view === undefined ? {} : { "x-usine-view": view } })
-              .pipe(Effect.flatMap((response) => response.text)),
-          );
+        const read = (path: string) =>
+          timed(client.get(path).pipe(Effect.flatMap((response) => response.text)));
         for (let number = 1; number <= initialItems; number += 1)
           yield* items.upsert(issue(number));
         yield* runs.submit(started(1));
@@ -797,7 +806,7 @@ export const checkReads = ({
           );
         }
 
-        const response = yield* read("/api/overview", "full");
+        const response = yield* read("/api/views/overview");
         const overview = yield* decodeOverview(response.value);
         const bytes = (value: string) => new TextEncoder().encode(value).length;
         const responseBytes = bytes(response.value);
@@ -873,24 +882,24 @@ export const checkReads = ({
         yield* Effect.logInfo("Overview response size", measurement);
         const firstRun = overview.projects
           .flatMap(({ runs }) => runs ?? [])
-          .find(({ state }) => state === "Running");
+          .find(({ state }) => state._tag === "Running");
         assert(firstRun !== undefined);
-        const detailResponse = yield* read(`/api/runs/${firstRun.id}`, "full");
+        const detailResponse = yield* read(`/api/views/runs/${firstRun.id}`);
         const detail = yield* Schema.decodeEffect(Schema.fromJsonString(RunDetailView))(
           detailResponse.value,
         );
         assert.strictEqual(detail.run.task, longTask);
         assert.strictEqual(detail.run.attempts[0]?.task, longTask);
         assert.deepStrictEqual(detail.eventPayload, issue(1).payload);
-        const taskResponse = yield* read(`/api/projects/basaltbytes/usine/tasks/1`, "full");
+        const taskResponse = yield* read("/api/views/tasks/basaltbytes/usine/1/history");
         const task = yield* Schema.decodeEffect(Schema.fromJsonString(TaskView))(
           taskResponse.value,
         );
         assert.strictEqual(task.runs[0]?.id, firstRun.id);
         assert.deepStrictEqual(task.comments, []);
         if (history) {
-          const busy = yield* read(`/api/projects/basaltbytes/usine/tasks/${BUSY_ITEM}`, "full");
-          const configurationRead = yield* read("/api/configuration", "full");
+          const busy = yield* read(`/api/views/tasks/basaltbytes/usine/${BUSY_ITEM}/history`);
+          const configurationRead = yield* read("/api/views/configuration");
           yield* checkToolResults(
             {
               overview,
@@ -919,7 +928,7 @@ export const checkReads = ({
             }),
           );
           const [overview, desk] = yield* Effect.all(
-            [read("/api/overview", "full"), read("/api/desk")],
+            [read("/api/views/overview"), read("/api/views/desk")],
             { concurrency: "unbounded" },
           );
           rounds.push({ overview, desk });

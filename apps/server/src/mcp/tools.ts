@@ -1,9 +1,12 @@
 import type { PermissionGrant } from "@usine/core/access";
 import { MinimumPermission, permitsSomewhere } from "@usine/orchestrator/operator/http";
-import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import { McpSchema } from "effect/ai";
+import type { PluginOperationView } from "@usine/api/operations";
+import { jsonKey } from "@usine/core/json-key";
 import { ceilingAdmits, type OperationId } from "../auth/model.ts";
-import { OperationPermission, PERMISSION_EXTENSION } from "../openapi.ts";
+import { PERMISSION_EXTENSION } from "@usine/api/openapi";
+import { OperationPermission } from "@usine/api/permissions";
 
 /** The OpenAPI group whose operations become tools. */
 const TOOL_GROUP = "operator";
@@ -67,8 +70,8 @@ export const PublishedApi = Schema.Struct({
 });
 export type PublishedApi = typeof PublishedApi.Type;
 
-/** One operator operation exposed as an MCP tool. */
-export interface OperatorTool {
+/** What every operator tool holds: the route it calls and how the model sees it. */
+interface ToolFields {
   readonly name: string;
   readonly operationId: OperationId | string;
   readonly method: (typeof HTTP_METHODS)[Method];
@@ -80,6 +83,21 @@ export interface OperatorTool {
   readonly permission: MinimumPermission;
   readonly descriptor: McpSchema.Tool;
 }
+
+/**
+ * One operator operation exposed as an MCP tool: an `Endpoint`, generated from an operation of the
+ * `operator` group, whose body argument is `body`; or `CallOperation`, the tool of the operations
+ * route, with `listed`, the plugin operations that the token lists. `CallOperation` refuses any
+ * other operation with `operation.not_listed` before it calls the route, and takes `parameters`
+ * and `repository` as arguments, which it sends as the route's body.
+ */
+export type OperatorTool = Data.TaggedEnum<{
+  Endpoint: ToolFields;
+  CallOperation: ToolFields & { readonly listed: ReadonlyArray<string> };
+}>;
+export const OperatorTool = Data.taggedEnum<OperatorTool>();
+/** The tool `callOperation`. */
+export type CallOperationTool = Data.TaggedEnum.Value<OperatorTool, "CallOperation">;
 
 const COMPONENT_PREFIX = "#/components/schemas/";
 
@@ -262,7 +280,7 @@ const tool = (
       ? parametersSchema
       : ({ ...parametersSchema, required } satisfies JsonSchema);
   const readOnly = method === "get";
-  return {
+  return OperatorTool.Endpoint({
     name,
     operationId: operation.operationId,
     method: HTTP_METHODS[method],
@@ -284,7 +302,7 @@ const tool = (
         openWorldHint: false,
       },
     }),
-  };
+  });
 };
 
 /** The tools of a published document. */
@@ -379,6 +397,107 @@ export const visibleTools = (
       ceilingAdmits(ceiling, operationId) && permitsSomewhere(grants, permission),
   );
 
+/** The OpenAPI operation ID of the operations route, from which `callOperation` is built. */
+export const CALL_OPERATION = "operations.callOperation";
+
+/** The name of the tool that calls a plugin's operation. */
+export const CALL_OPERATION_TOOL = "callOperation";
+
+/** Returns the description of each operation of `operations`, as the tool `callOperation` lists it. */
+const describeOperations = (operations: ReadonlyArray<PluginOperationView>) =>
+  operations.map(
+    ({ name, label, permission, scope, parameters }) =>
+      `- ${name}: ${label}. Requires ${permission} permission${
+        scope === "repository"
+          ? " on the repository's project; pass the repository"
+          : "; pass null as the repository"
+      }. Its parameters' JSON Schema: ${jsonKey(parameters)}`,
+  );
+
+/**
+ * Returns the tool `callOperation`, built from the operations route of `document`, for a token
+ * that lists `listed`: its description names each operation of `operations` that the token lists,
+ * with its label and the JSON Schema of its parameters. For the `supervisor`, `listed` holds the
+ * operations that a turn may request. Returns `None` when the document has no operations route.
+ */
+export const operationTool = (
+  document: PublishedApi,
+  operations: ReadonlyArray<PluginOperationView>,
+  listed: ReadonlyArray<string>,
+  audience: "token" | "supervisor" = "token",
+): Option.Option<OperatorTool> =>
+  Option.firstSomeOf(
+    Object.entries(document.paths).map(([path, item]) =>
+      Option.filter(
+        Option.fromUndefinedOr(item.post),
+        ({ operationId }) => operationId === CALL_OPERATION,
+      ).pipe(Option.map((operation) => ({ path, operation }))),
+    ),
+  ).pipe(
+    Option.map(({ path, operation }): OperatorTool => {
+      const described = operations.filter(({ name }) => listed.includes(name));
+      const description = [
+        "Calls an operation of a loaded plugin, such as a repair of a failure that the plugin reports, with the caller's rights.",
+        audience === "token"
+          ? "It runs only the operations that the token lists; a member lists them on the tokens page."
+          : "It runs only the operations below.",
+        ...(described.length === 0
+          ? []
+          : [
+              audience === "token"
+                ? "The token lists these operations:"
+                : "The operations of the loaded plugins:",
+              ...describeOperations(described),
+            ]),
+        "The result is the operation's outcome as JSON: a code, its data, and a sentence.",
+      ].join("\n");
+      const title = operation.summary ?? "Call an operation";
+      return OperatorTool.CallOperation({
+        listed,
+        name: CALL_OPERATION_TOOL,
+        operationId: CALL_OPERATION,
+        method: "POST",
+        path,
+        pathParameters: ["operation"],
+        queryParameters: [],
+        hasBody: true,
+        permission: "read",
+        descriptor: McpSchema.Tool.make({
+          name: CALL_OPERATION_TOOL,
+          title,
+          description,
+          inputSchema: {
+            type: "object",
+            properties: {
+              operation: {
+                type: "string",
+                description: "The operation's name, such as sentry.recheck.",
+              },
+              parameters: {
+                type: "object",
+                description: "The operation's parameters, which its JSON Schema describes.",
+              },
+              repository: {
+                type: ["string", "null"],
+                description:
+                  "The repository, such as acme/web, of an operation that runs on a repository, and null for any other one.",
+              },
+            },
+            required: ["operation", "parameters"],
+            additionalProperties: false,
+          },
+          annotations: {
+            title,
+            readOnlyHint: false,
+            destructiveHint: described.some(({ confirm }) => confirm),
+            idempotentHint: false,
+            openWorldHint: true,
+          },
+        }),
+      });
+    }),
+  );
+
 /** An HTTP request that a tool call makes to the operator API. */
 export interface OperatorRequest {
   readonly method: OperatorTool["method"];
@@ -404,10 +523,11 @@ export const operatorRequest = (
   tool: OperatorTool,
   args: ToolArguments,
 ): Result.Result<OperatorRequest, string> => {
+  const call = tool._tag === "CallOperation";
   const known = new Set([
     ...tool.pathParameters,
     ...tool.queryParameters,
-    ...(tool.hasBody ? ["body"] : []),
+    ...(call ? ["parameters", "repository"] : tool.hasBody ? ["body"] : []),
   ]);
   const unknown = Object.keys(args).filter((key) => !known.has(key));
   if (unknown.length > 0) return Result.fail(`Unknown arguments: ${unknown.join(", ")}.`);
@@ -433,7 +553,11 @@ export const operatorRequest = (
   return Result.succeed({
     method: tool.method,
     url: search === "" ? path : `${path}?${search}`,
-    body: tool.hasBody ? Option.fromUndefinedOr(args.body) : Option.none(),
+    body: call
+      ? Option.some({ parameters: args.parameters ?? {}, repository: args.repository ?? null })
+      : tool.hasBody
+        ? Option.fromUndefinedOr(args.body)
+        : Option.none(),
   });
 };
 
@@ -443,7 +567,10 @@ const narrower = new Map([
   ["project", "Read a lane's cards with boardLaneItems."],
   ["projectTask", "Read the task's runs with taskRuns and an item's text with item."],
   ["task", "Read the task's runs with taskRuns and an item's text with item."],
-  ["detail", "Call detail with the before and attempt cursors, or call githubChanges."],
+  [
+    "detail",
+    "Read the transcript with runTranscript and a whole text with runText, or call githubChanges.",
+  ],
   ["configuration", "Read one entity with configurationEntity."],
   ["configurationRevisions", "Call configurationRevisions with a smaller limit."],
   ["statistics", "Call statistics with a shorter window."],
@@ -460,6 +587,18 @@ const rest = (tool: OperatorTool) =>
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+// An error of the operator API is `{ code, data, message }`.
+const decodeApiError = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ code: Schema.String, message: Schema.String })),
+);
+
+/** Returns `HTTP <status> <code>: <message>` for an API error, or `HTTP <status>` for another body. */
+const errorLine = (response: OperatorResponse): string =>
+  Option.match(decodeApiError(response.text), {
+    onNone: () => `HTTP ${response.status}`,
+    onSome: ({ code, message }) => `HTTP ${response.status} ${code}: ${message}`,
+  });
+
 /**
  * Returns the tool result for a response: its text, cut at `MAX_RESULT_BYTES`, or at
  * `MAX_ERROR_BYTES` for an error, with a note that says how to read the rest.
@@ -469,7 +608,7 @@ export const toolResult = (
   response: OperatorResponse,
 ): McpSchema.CallToolResult => {
   const isError = response.status < 200 || response.status >= 300;
-  const text = isError ? `HTTP ${response.status}\n${response.text}` : response.text;
+  const text = isError ? `${errorLine(response)}\n${response.text}` : response.text;
   const limit = isError ? MAX_ERROR_BYTES : MAX_RESULT_BYTES;
   const bytes = encoder.encode(text);
   if (bytes.length <= limit)

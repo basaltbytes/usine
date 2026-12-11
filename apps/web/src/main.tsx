@@ -3,6 +3,9 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { routeTree } from "~/route-tree.gen";
+import { VersionGate } from "~/components/version-gate";
+import { readVersions } from "~/lib/api";
+import { versionHandshake } from "~/lib/version";
 import "~/index.css";
 
 const queryClient = new QueryClient({
@@ -27,12 +30,18 @@ declare module "react" {
   }
 }
 
+// The page reads the instance's versions before any other request, and renders the app, which
+// sends the others, only when they match.
+void versionHandshake.check(readVersions);
+
 const root = document.getElementById("root");
 if (root === null) throw new Error("Missing #root mount point");
 createRoot(root).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <VersionGate>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </VersionGate>
   </StrictMode>,
 );

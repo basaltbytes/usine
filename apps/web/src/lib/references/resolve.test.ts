@@ -110,7 +110,7 @@ it("keeps a task as text until the member can read its project's board", () => {
 it("finds a run on the board by its ID", () => {
   const resolution = resolveReference({ _tag: "Run", run: RunId.make("run-again") }, data());
   assert(resolution._tag === "Run");
-  expect([resolution.project, resolution.run.loop, resolution.run.state]).toEqual([
+  expect([resolution.project, resolution.run.loop, resolution.run.state._tag]).toEqual([
     project,
     "fix-ci",
     "Running",
@@ -164,7 +164,7 @@ it("looks a name up as a loop, an agent, a worker, a label, then a run", () => {
     _tag: "Label",
     label: { name: "ready-for-review", color: "d93f0b" },
   });
-  expect(name("run-approve")).toMatchObject({ _tag: "Run", run: { state: "Waiting" } });
+  expect(name("run-approve")).toMatchObject({ _tag: "Run", run: { state: { _tag: "Waiting" } } });
   expect(name("ghost")).toEqual({ _tag: "Text" });
   expect(
     resolveReference({ _tag: "Name", name: "review-pr" }, data({ configuration: undefined })),

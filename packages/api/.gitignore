@@ -1,0 +1,3 @@
+# Build outputs that the package ships: see scripts/artifacts.mjs.
+/openapi.json
+/messages/

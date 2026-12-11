@@ -15,17 +15,46 @@ import {
 import { requestActor, localActor, OperatorLogin } from "@usine/core/operator";
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 
+import {
+  ConfigurationMissing,
+  LastAdmin,
+  LoginTaken,
+  MemberExists,
+  NotAMember,
+  SetupCompleted,
+  StoreFailed,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { AuthStore } from "./store.ts";
-import { AuthError, authFailure, GitHubUser, Member } from "./model.ts";
+import { GitHubUser, Member } from "./model.ts";
+
+/** Whether `error` is a refusal or a logged failure, which `MemberAccess` answers as it is. */
+const refusals = Schema.Union([
+  StoreFailed,
+  ConfigurationMissing,
+  LastAdmin,
+  LoginTaken,
+  MemberExists,
+  NotAMember,
+  SetupCompleted,
+]);
+const isRefusal = Schema.is(refusals);
+
+/** Whether `error` is a failure of the store underneath, not a refusal or a logged failure. */
+const isUnderlying = <E>(error: E): error is Exclude<E, typeof refusals.Type> => !isRefusal(error);
 
 export class MemberAccess extends Context.Service<
   MemberAccess,
   {
     readonly permissions: (
       member: GitHubUserId,
-    ) => Effect.Effect<ReadonlyArray<PermissionGrant>, AuthError>;
-    readonly remove: (member: GitHubUserId) => Effect.Effect<void, AuthError>;
-    readonly enroll: (member: Member) => Effect.Effect<void, AuthError>;
+    ) => Effect.Effect<ReadonlyArray<PermissionGrant>, StoreFailed>;
+    /** Removes `member` and its role bindings. Fails with `auth.last_admin` for the last admin. */
+    readonly remove: (member: GitHubUserId) => Effect.Effect<void, StoreFailed | LastAdmin>;
+    /** Enrolls the first member, with instance admin access. */
+    readonly enroll: (
+      member: Member,
+    ) => Effect.Effect<void, StoreFailed | MemberExists | SetupCompleted | ConfigurationMissing>;
     /**
      * Makes `user`, the account of a personal identity, a member with instance admin access. It
      * enrolls the account if it isn't a member, updates a changed login, and adds an admin binding
@@ -33,13 +62,18 @@ export class MemberAccess extends Context.Service<
      * `releasePersonalIdentity` removes them. Another member with the same login, whose account
      * was renamed on GitHub, is renamed `former-<id>` until it signs in again. Returns the member.
      */
-    readonly admitPersonalIdentity: (user: GitHubUser) => Effect.Effect<Member, AuthError>;
+    readonly admitPersonalIdentity: (
+      user: GitHubUser,
+    ) => Effect.Effect<
+      Member,
+      StoreFailed | MemberExists | SetupCompleted | NotAMember | LoginTaken | ConfigurationMissing
+    >;
     /**
      * Removes what `admitPersonalIdentity` added, for an instance that acts as its GitHub App
      * again: the members that it enrolled, with their tokens and role bindings, and the admin
      * bindings that it added to members who already existed.
      */
-    readonly releasePersonalIdentity: Effect.Effect<void, AuthError>;
+    readonly releasePersonalIdentity: Effect.Effect<void, StoreFailed>;
   }
 >()("@usine/server/auth/access/MemberAccess") {}
 
@@ -81,8 +115,7 @@ const grantAdministrators = Effect.fn("MemberAccess.grantAdministrators")(functi
 ) {
   const store = yield* ConfigurationStore;
   const snapshot = yield* store.read;
-  if (Option.isNone(snapshot.instance))
-    return yield* authFailure("Initialize configuration before enrolling members.", 503);
+  if (Option.isNone(snapshot.instance)) return yield* apiError(ConfigurationMissing, {});
   const bindings = snapshot.instance.value.config.bindings;
   const changes = yield* Effect.forEach(
     members.filter(
@@ -121,9 +154,10 @@ const grantAdministrators = Effect.fn("MemberAccess.grantAdministrators")(functi
   });
 });
 
-const unavailable = (cause: unknown) =>
-  Effect.logError("Role binding operation failed", { cause }).pipe(
-    Effect.andThen(authFailure("Role bindings are unavailable.", 500)),
+/** Logs a failure of the role bindings' configuration store, and fails with `usine.store_failed`. */
+const unavailable = (operation: string) => (cause: unknown) =>
+  Effect.logError("Role binding operation failed", { operation, cause }).pipe(
+    Effect.andThen(apiError(StoreFailed, { store: "configuration", operation })),
   );
 
 export const memberAccessLayer = Layer.effect(
@@ -139,11 +173,13 @@ export const memberAccessLayer = Layer.effect(
           Effect.provideService(ConfigurationStore, configuration),
         ),
       }),
-    }).pipe(Effect.catch(unavailable));
+    }).pipe(Effect.catch(unavailable("migrate role bindings")));
     return MemberAccess.of({
       permissions: Effect.fn("MemberAccess.permissions")(function* (member) {
         yield* Effect.annotateCurrentSpan({ memberId: member });
-        const snapshot = yield* configuration.read.pipe(Effect.catch(unavailable));
+        const snapshot = yield* configuration.read.pipe(
+          Effect.catch(unavailable("read role bindings")),
+        );
         return Option.match(snapshot.instance, {
           onNone: () => [],
           onSome: ({ config }) =>
@@ -170,11 +206,7 @@ export const memberAccessLayer = Layer.effect(
               InstanceScope.make(),
             ),
           );
-          if (admins.length === 1 && admins[0]?.id === id)
-            return yield* authFailure(
-              "Grant another member instance admin access before removing the last admin.",
-              409,
-            );
+          if (admins.length === 1 && admins[0]?.id === id) return yield* apiError(LastAdmin, {});
           const changes = yield* Effect.forEach(
             bindings.filter((binding) => binding.member === id),
             bindingRemoval,
@@ -191,9 +223,8 @@ export const memberAccessLayer = Layer.effect(
         }).pipe(
           sql.withTransaction,
           Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
-          Effect.catchIf(
-            (error) => !Schema.is(AuthError)(error),
-            (error) => unavailable(error),
+          Effect.catchIf(isUnderlying, (error) =>
+            unavailable("remove member role bindings")(error),
           ),
         ),
       ),
@@ -206,10 +237,7 @@ export const memberAccessLayer = Layer.effect(
           Effect.provideService(ConfigurationStore, configuration),
           sql.withTransaction,
           Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
-          Effect.catchIf(
-            (error) => !Schema.is(AuthError)(error),
-            (error) => unavailable(error),
-          ),
+          Effect.catchIf(isUnderlying, (error) => unavailable("enroll member")(error)),
         ),
       ),
       admitPersonalIdentity: Effect.fn("MemberAccess.admitPersonalIdentity")((user) =>
@@ -249,9 +277,8 @@ export const memberAccessLayer = Layer.effect(
           Effect.provideService(ConfigurationStore, configuration),
           sql.withTransaction,
           Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
-          Effect.catchIf(
-            (error) => !Schema.is(AuthError)(error),
-            (error) => unavailable(error),
+          Effect.catchIf(isUnderlying, (error) =>
+            unavailable("admit the personal identity")(error),
           ),
         ),
       ),
@@ -289,9 +316,8 @@ export const memberAccessLayer = Layer.effect(
         Effect.withSpan("MemberAccess.releasePersonalIdentity"),
         sql.withTransaction,
         Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
-        Effect.catchIf(
-          (error) => !Schema.is(AuthError)(error),
-          (error) => unavailable(error),
+        Effect.catchIf(isUnderlying, (error) =>
+          unavailable("release the personal identity")(error),
         ),
       ),
     });

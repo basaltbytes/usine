@@ -1,4 +1,5 @@
 import { adminAccess } from "~/lib/testing/access";
+import { coreAction } from "~/lib/display/fixture";
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { CardFrame } from "./frame";
@@ -11,6 +12,7 @@ import { AttemptNumber, AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
 import { ItemKey, ItemNumber, GitHubItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
+import { Message, MessageCode } from "@usine/core/message";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -30,12 +32,14 @@ import {
   RunSummaryView,
   SucceededAttemptView,
   LocalWorkerAccess,
+  type RunStateTag,
 } from "@usine/api/run";
 import {
   BoardTaskView,
   BoardItemLink,
   BoardLaneId,
   BoardView,
+  PagedBoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
   boardTaskRuns,
@@ -48,7 +52,8 @@ import {
   StalledItemView,
   RunFailedView,
 } from "@usine/api/desk";
-import { LoopView, ProjectView } from "@usine/api/overview";
+import { LoopView, ProjectBoardView, ProjectView } from "@usine/api/overview";
+import { projectBoardView } from "~/lib/testing/views";
 import { Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
@@ -66,6 +71,7 @@ import { WithRouter } from "~/lib/testing/memory-router";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { boardOverview, taskUsageOf } from "~/lib/projects/fixture";
+import { runState } from "~/lib/testing/run-state";
 
 // @ts-expect-error needsYou controls the attention ring
 void (<CardFrame needsYou={false} tone="attention" />);
@@ -117,7 +123,7 @@ const runOnItem = (state: "Failed" | "Succeeded", attempts: ReadonlyArray<Attemp
     loop: LoopName.make("review"),
     repository,
     agent: AgentName.make("developer"),
-    state,
+    state: runState(state),
     loopPaused: false,
     openedAt: "2026-09-01T12:00:00.000Z",
     closedAt: attempts.at(-1)?.endedAt ?? "2026-09-01T12:00:00.000Z",
@@ -229,6 +235,30 @@ describe("Board Run failure copy", () => {
   });
 });
 
+describe("The card's Run", () => {
+  it("keeps a Run in a state that this client doesn't know while it is open", () => {
+    const card = itemWithRun("Succeeded", [attempt(1, null)]);
+    const withState = (closedAt: string | null) => {
+      const run = RunSummaryView.make({
+        ...runOnItem("Succeeded", [attempt(1, null)]),
+        state: {
+          _tag: "Unknown",
+          tag: "Paused",
+          label: Message.make({
+            code: MessageCode.make("run.state.paused"),
+            data: {},
+            message: "paused",
+          }),
+        },
+        closedAt,
+      });
+      return BoardTaskView.make({ ...card, ...cardRuns([run], run), run });
+    };
+    assert.strictEqual(currentRun(withState(null))?.id, RunId.make("run-33"));
+    assert.isNull(currentRun(withState("2026-09-01T12:30:01.000Z")));
+  });
+});
+
 describe("Runs without a Board card", () => {
   it("lists only the Runs whose Item has no card", () => {
     const carded = itemWithRun("Succeeded", [attempt(1, null)]);
@@ -239,7 +269,7 @@ describe("Runs without a Board card", () => {
       id: RunId.make("run-schedule"),
       itemKey: ItemKey.make('["github","basaltbytes/usine"]'),
       loop: LoopName.make("nightly"),
-      state: "Running",
+      state: runState("Running"),
       can: runCan({ cancel: true }, cardedRun.can),
     });
     const project = ProjectView.make({
@@ -257,17 +287,18 @@ describe("Runs without a Board card", () => {
             sources: [],
             origin: "fallback",
             items: [carded],
+            totalItems: 1,
           }),
         ],
       }),
     });
     assert.deepStrictEqual(
-      runsWithoutCard(project).map(({ id }) => id),
+      runsWithoutCard(projectBoardView(project)).map(({ id }) => id),
       [scheduled.id],
     );
-    const paginated = ProjectView.make({
+    const paginated = ProjectBoardView.make({
       ...project,
-      board: BoardView.make({
+      board: PagedBoardView.make({
         ...project.board,
         cardedItemKeys: carded.items.map(({ itemKey }) => itemKey),
         lanes: project.board.lanes.map((lane) => ({ ...lane, items: [], totalItems: 1 })),
@@ -292,6 +323,7 @@ describe("Board lane order", () => {
       sources: states.map((state) => StateLaneSource.make({ state })),
       origin,
       items: [],
+      totalItems: 0,
     });
   const writable = (id: string) =>
     WritableBoardLaneView.make({
@@ -301,6 +333,7 @@ describe("Board lane order", () => {
       labels: [GitHubLabelName.make(id)],
       origin: "authored",
       items: [],
+      totalItems: 0,
     });
 
   it("puts the lanes that accept moves first, then the read-only lanes, and the fallback lane last", () => {
@@ -320,7 +353,11 @@ describe("Board lane order", () => {
     const lanes = boardOverview().projects.flatMap(({ board }) => board.lanes);
     const itemsOf = (name: string) => lanes.find((lane) => lane.name === name)?.items ?? [];
     const unmapped = (items: ReadonlyArray<BoardTaskView>) =>
-      ReadOnlyBoardLaneView.make({ ...readOnly("unmapped", "fallback"), items });
+      ReadOnlyBoardLaneView.make({
+        ...readOnly("unmapped", "fallback"),
+        items,
+        totalItems: items.length,
+      });
     assert.isFalse(foldsByDefault(unmapped(itemsOf("Unmapped"))));
     assert.isFalse(foldsByDefault(unmapped([...itemsOf("Done"), ...itemsOf("Pull requests")])));
     assert.isTrue(foldsByDefault(unmapped(itemsOf("Done"))));
@@ -348,7 +385,7 @@ describe("Board flow arrows", () => {
   const card = itemWithRun("Succeeded", [attempt(1, null)]);
   const waiting = RunSummaryView.make({
     ...runOnItem("Succeeded", []),
-    state: "Waiting",
+    state: runState("Waiting"),
     loop: LoopName.make("start-dev"),
   });
   const lane = (name: string, items: ReadonlyArray<BoardTaskView>) =>
@@ -359,6 +396,7 @@ describe("Board flow arrows", () => {
       labels: [GitHubLabelName.make(name)],
       origin: "authored",
       items,
+      totalItems: items.length,
     });
   const loop = (name: string, paused: boolean) =>
     LoopView.make({
@@ -417,7 +455,7 @@ describe("Board card stall note", () => {
     id: RunId.make("run-18"),
     itemKey: canceledLink.itemKey,
     loop: LoopName.make("start-dev"),
-    state: "Canceled",
+    state: runState("Canceled"),
     can: runCan({ runAgain: true }, runOnItem("Succeeded", [attempt(1, null)]).can),
   });
   const canceled = BoardTaskView.make({
@@ -470,18 +508,25 @@ describe("Board card stall note", () => {
       loop: LoopName.make("review"),
       item: issueLink(33, "Board lanes"),
       reason: SuppressedForOperatorView.make({ run: suppressingRun }),
+      action: coreAction(
+        "usine.resolve_failure",
+        { runId: suppressingRun.id, attemptId: suppressingRun.attempts.at(-1)?.id ?? "missing" },
+        { question: true },
+      ),
     }),
     StalledItemView.make({
       repository,
       loop: LoopName.make("start-dev"),
       item: canceledLink,
       reason: ClosedUnchangedView.make({ run: canceledRun }),
+      action: coreAction("usine.run_again", { runId: canceledRun.id }, {}),
     }),
     StalledItemView.make({
       repository,
       loop: LoopName.make("review-fix"),
       item: pausedLink,
       reason: LoopPausedView.make(),
+      action: coreAction("usine.unpause", { loop: "review-fix" }, {}),
     }),
   ];
   const render = (
@@ -496,25 +541,28 @@ describe("Board card stall note", () => {
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <ProjectBoard
-              project={ProjectView.make({
-                repository,
-                status: "needs-you",
-                runs: [],
-                labels: [],
-                preflightFindings: [],
-                board: BoardView.make({
-                  failures: [],
-                  lanes: [
-                    ReadOnlyBoardLaneView.make({
-                      id: BoardLaneId.make("authored:Backlog"),
-                      name: LaneName.make("Backlog"),
-                      sources: [],
-                      origin: "authored",
-                      items,
-                    }),
-                  ],
+              project={projectBoardView(
+                ProjectView.make({
+                  repository,
+                  status: "needs-you",
+                  runs: [],
+                  labels: [],
+                  preflightFindings: [],
+                  board: BoardView.make({
+                    failures: [],
+                    lanes: [
+                      ReadOnlyBoardLaneView.make({
+                        id: BoardLaneId.make("authored:Backlog"),
+                        name: LaneName.make("Backlog"),
+                        sources: [],
+                        origin: "authored",
+                        items,
+                        totalItems: items.length,
+                      }),
+                    ],
+                  }),
                 }),
-              })}
+              )}
               loops={[]}
               stalled={stalled}
               disabled={disabled}
@@ -544,6 +592,10 @@ describe("Board card stall note", () => {
       loop: LoopName.make("start-dev"),
       item: heldLink,
       reason,
+      action:
+        reason._tag === "RunFailed" && reason.agentChangedSinceConfigurationFailure
+          ? coreAction("usine.retry_with_current_agent", { runId: heldRun.id }, {})
+          : coreAction("usine.retry", { runId: heldRun.id }, {}),
     }),
   ];
 
@@ -598,6 +650,7 @@ describe("Board drag targets", () => {
               name: LaneName.make(name),
               sources: [LabelLaneSource.make({ label })],
               items: index === 0 ? [card] : [],
+              totalItems: index === 0 ? 1 : 0,
             };
             return origin === "authored"
               ? WritableBoardLaneView.make({ ...fields, origin: "authored", labels: [label] })
@@ -610,7 +663,7 @@ describe("Board drag targets", () => {
           <QueryClientProvider client={new QueryClient()}>
             <WithRouter>
               <ProjectBoard
-                project={project}
+                project={projectBoardView(project)}
                 loops={[]}
                 stalled={[]}
                 disabled={false}
@@ -641,6 +694,7 @@ describe("Board drag targets", () => {
       sources: [],
       origin: "authored",
       items,
+      totalItems: items.length,
     });
 
   it("routes a drop on a card to that card's lane, and a drop on a lane to the lane itself", () => {
@@ -669,18 +723,18 @@ describe("Board card Run line", () => {
 
   it("shows an open Run or a failure that still needs the operator, and no closed Run", () => {
     const card = itemWithRun("Failed", [failed]);
-    const shown = (state: RunSummaryView["state"], unresolved = false) =>
+    const shown = (state: RunStateTag, unresolved = false) =>
       currentRun(
         BoardTaskView.make({
           ...card,
           run: RunSummaryView.make({
             ...runOnItem("Failed", [failed]),
-            state,
+            state: runState(state),
             failureUnresolved: unresolved,
             can: runCan({ resolveFailure: unresolved }, runOnItem("Failed", [failed]).can),
           }),
         }),
-      )?.state ?? null;
+      )?.state._tag ?? null;
     assert.strictEqual(shown("Failed", true), "Failed");
     assert.strictEqual(shown("Failed"), null);
     assert.strictEqual(shown("Waiting"), "Waiting");
@@ -694,16 +748,21 @@ describe("Board card Run line", () => {
     const run = runOnItem("Failed", [failed]);
     const live = AttemptSummaryView.make({ ...attempt(2, null), outcome: null, endedAt: null });
     assert.strictEqual(
-      runLineSince(RunSummaryView.make({ ...run, state: "Waiting" })),
+      runLineSince(RunSummaryView.make({ ...run, state: runState("Waiting") })),
       run.openedAt,
     );
     assert.strictEqual(
-      runLineSince(RunSummaryView.make({ ...run, state: "Running", attempts: [failed, live] })),
+      runLineSince(
+        RunSummaryView.make({ ...run, state: runState("Running"), attempts: [failed, live] }),
+      ),
       live.startedAt,
     );
     assert.strictEqual(runLineSince(run), failed.endedAt);
     // A retried Run is Running before its next Attempt starts.
-    assert.strictEqual(runLineSince(RunSummaryView.make({ ...run, state: "Running" })), null);
+    assert.strictEqual(
+      runLineSince(RunSummaryView.make({ ...run, state: runState("Running") })),
+      null,
+    );
     // Attempts that ended before end times were recorded have no end time.
     const unrecorded = AttemptSummaryView.make({ ...failed, endedAt: null });
     assert.strictEqual(runLineSince(RunSummaryView.make({ ...run, attempts: [unrecorded] })), null);
@@ -713,7 +772,7 @@ describe("Board card Run line", () => {
 it("links the waiting board run to its pushed pull request checks", () => {
   const run = RunSummaryView.make({
     ...runOnItem("Succeeded", [attempt(1, null)]),
-    state: "AwaitingCi",
+    state: runState("AwaitingCi"),
     closedAt: null,
     ciWait: CiHandoff.make({
       pullRequest: ItemNumber.make(815),

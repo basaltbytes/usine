@@ -24,6 +24,7 @@ import {
   changeTasks,
 } from "~/lib/projects/fixture";
 import { fullTask } from "~/lib/tasks/fixture";
+import { runState } from "~/lib/testing/run-state";
 
 const runOf = (id: string) => {
   const run = fullTask().runs.find((candidate) => candidate.id === id);
@@ -112,8 +113,8 @@ describe("Tasks list model", () => {
     ]);
     assert.strictEqual(taskCounts(rows), "4 in flight, 1 done");
     assert.deepStrictEqual(rows[0] && rows[0].task.loopStates, [
-      { loop: LoopName.make("plan"), state: "Succeeded" },
-      { loop: LoopName.make("implement"), state: "Running" },
+      { loop: LoopName.make("plan"), state: runState("Succeeded") },
+      { loop: LoopName.make("implement"), state: runState("Running") },
     ]);
   });
 
@@ -151,7 +152,7 @@ describe("Tasks list model", () => {
       [6, "Done"],
     ]);
     const failed = ended[3]?.status;
-    assert.strictEqual(failed?._tag === "Ended" && failed.run.state, "Failed");
+    assert.strictEqual(failed?._tag === "Ended" && failed.run.state._tag, "Failed");
     assert.strictEqual(taskCounts(ended), "3 in flight, 1 done");
   });
 
@@ -286,10 +287,10 @@ describe("Tasks list model", () => {
             ...task,
             ...cardRuns(
               boardTaskRuns(task).map((run) =>
-                run.state === "Running"
+                run.state._tag === "Running"
                   ? RunSummaryView.make({
                       ...run,
-                      state: "Queued",
+                      state: runState("Queued"),
                       attempts: [],
                       can: runCan({ cancel: true }, run.can),
                     })
@@ -309,7 +310,7 @@ describe("Tasks list model", () => {
       id: RunId.make("older-plan"),
       itemKey: issue.itemKey,
       loop: LoopName.make("plan"),
-      state: "Succeeded",
+      state: runState("Succeeded"),
       can: runCan({ cancel: false, runAgain: true }, implement.can),
     });
     const stall = (loop: string, item: typeof issue, reason: StalledItemView["reason"]) =>

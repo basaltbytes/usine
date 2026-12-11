@@ -10,6 +10,7 @@ import { expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { taskQuery } from "~/lib/tasks/queries";
 import { overviewQuery } from "~/lib/overview";
+import { navigationView, taskPageView } from "~/lib/testing/views";
 import { fullTask, taskRepository } from "~/lib/tasks/fixture";
 import {
   app,
@@ -112,17 +113,19 @@ it("closes the confirmation when the head moves, and says so", async () => {
   const task = taskWithChanges();
   app.queryClient.setQueryData(
     taskQuery(taskRepository, ItemNumber.make(40)).queryKey,
-    TaskView.make({
-      ...task,
-      items: EffectArray.map(task.items, (item) =>
-        item.pullRequest === null
-          ? item
-          : TaskItemView.make({
-              ...item,
-              pullRequest: TaskPullRequestState.make({ ...item.pullRequest, head: pushed }),
-            }),
-      ),
-    }),
+    taskPageView(
+      TaskView.make({
+        ...task,
+        items: EffectArray.map(task.items, (item) =>
+          item.pullRequest === null
+            ? item
+            : TaskItemView.make({
+                ...item,
+                pullRequest: TaskPullRequestState.make({ ...item.pullRequest, head: pushed }),
+              }),
+        ),
+      }),
+    ),
   );
   await expect.element(dialog).not.toBeInTheDocument();
   await expect
@@ -137,12 +140,16 @@ it("closes the confirmation when the head moves, and says so", async () => {
 
 it("shows why a merge failed", async () => {
   fake.tasks.set("40", taskWithChanges());
-  fake.mergeRejection = "usine can't merge basaltbytes/usine#42: A check on the head failed.";
+  fake.mergeRejection = {
+    code: "merge.checks_failed",
+    data: {},
+    message: "A check on the head failed.",
+  };
   await mount(40);
   await mergeButton().click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Merge", exact: true }).click();
   await expect.element(page.getByText("Could not merge the pull request")).toBeVisible();
-  await expect.element(page.getByText(fake.mergeRejection)).toBeVisible();
+  await expect.element(page.getByText("A check on the head failed.")).toBeVisible();
   await expect.element(mergeButton()).toBeVisible();
 });
 
@@ -184,7 +191,7 @@ it("turns Merge off while the check loads, when it fails, and without a recorded
 
   flushSync(() => app.root.render(null));
   app.queryClient.clear();
-  app.queryClient.setQueryData(overviewQuery().queryKey, fake.overview);
+  app.queryClient.setQueryData(overviewQuery().queryKey, navigationView(fake.overview));
   fake.mergeChecks = [];
   fake.tasks.set("40", fullTask());
   await mount(40);

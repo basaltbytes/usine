@@ -268,12 +268,14 @@ export const projectBoard = Effect.fn("Board.project")(
         lanes: [
           ...lanes.map((definition) => {
             const labels = labelSources(definition.lane.sources);
+            const items = sortItems(grouped.get(laneId(definition)) ?? []);
             const fields = {
               id: laneId(definition),
               name: definition.lane.name,
               sources: definition.lane.sources,
               origin: definition.origin,
-              items: sortItems(grouped.get(laneId(definition)) ?? []),
+              items,
+              totalItems: items.length,
             } as const;
             return definition.origin === "authored" && labels.length > 0
               ? WritableBoardLaneView.make({ ...fields, origin: definition.origin, labels })
@@ -285,6 +287,7 @@ export const projectBoard = Effect.fn("Board.project")(
             sources: [],
             origin: "fallback",
             items: sortItems(unmatched),
+            totalItems: unmatched.length,
           }),
         ],
       });

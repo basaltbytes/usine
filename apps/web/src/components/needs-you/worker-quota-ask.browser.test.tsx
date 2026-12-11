@@ -24,6 +24,7 @@ import { emptyStatisticsFixture, emptyRunStatisticsFixture } from "~/lib/desk/fi
 import { completion } from "~/lib/needs-you/fixture";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 const fixture = () => {
   const [project] = boardOverview().projects;
@@ -54,7 +55,7 @@ const fixture = () => {
   const run = RunSummaryView.make({
     ...previousRun,
     id: RunId.make("approval-run"),
-    state: "Running",
+    state: runState("Running"),
     machineWait: MachineQuotaWait.make({ worker: need.worker, message: need.message }),
     can: runCan({ approve: false }, previousRun.can),
   });

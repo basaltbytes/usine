@@ -1,7 +1,7 @@
 import { GitMergeIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { CommitSha } from "@usine/core/repository";
-import type { TaskItemView, TaskView } from "@usine/api/task";
+import type { TaskItemView, TaskPageView } from "@usine/api/task";
 import { useId, useState } from "react";
 import { CommandButton } from "~/components/command-palette/button";
 import { TextTooltip } from "~/components/text-tooltip";
@@ -34,7 +34,7 @@ import {
 } from "~/features/tasks/strings";
 
 type MergeButtonProps = {
-  readonly task: TaskView;
+  readonly task: TaskPageView;
   /** An open pull request of the task. */
   readonly item: TaskItemView;
   /** Whether the task has other open pull requests, so the label names this one. */

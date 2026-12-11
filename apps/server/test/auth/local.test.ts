@@ -3,6 +3,7 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { Effect, FileSystem, Option, Redacted } from "effect";
 import { assert, it } from "@effect/vitest";
 import { readAdminToken, writeAdminToken } from "../../src/auth/local.ts";
+import { failureMessage } from "../../src/failure-message.ts";
 
 it.live("reads an owned admin token and rejects a different or unknown owner", () =>
   Effect.gen(function* () {
@@ -21,10 +22,11 @@ it.live("reads an owned admin token and rejects a different or unknown owner", (
         }),
         Effect.flip,
       );
-      assert.equal(error.status, 503);
-      assert.include(error.message, `${directory}/.usine/admin-token`);
-      assert.include(error.message, `uid ${process.getuid?.()}`);
-      assert.include(error.message, "0600");
+      assert.equal(error.problem, "unsafe");
+      const message = failureMessage(error);
+      assert.include(message, `${directory}/.usine/admin-token`);
+      assert.include(message, `uid ${process.getuid?.()}`);
+      assert.include(message, "0600");
     }
   }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
 );

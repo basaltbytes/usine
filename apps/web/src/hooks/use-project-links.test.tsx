@@ -11,6 +11,7 @@ import { expect, it } from "vitest";
 import { overviewQuery } from "~/lib/overview";
 import { boardOverview } from "~/lib/projects/fixture";
 import { WithRouter } from "~/lib/testing/memory-router";
+import { navigationView } from "~/lib/testing/views";
 import { useProjectLinks } from "./use-project-links";
 
 const repository = RepositoryName.make("Other/API");
@@ -32,16 +33,18 @@ it("links a second repository directly to its project and keeps its task identit
   const client = new QueryClient();
   client.setQueryData(
     overviewQuery().queryKey,
-    ReadyOverview.make({
-      ...boardOverview(),
-      projects: [
-        ProjectView.make({
-          ...original,
-          id: ProjectId.make("product"),
-          repositories: [original.repository, RepositoryName.make("other/api")],
-        }),
-      ],
-    }),
+    navigationView(
+      ReadyOverview.make({
+        ...boardOverview(),
+        projects: [
+          ProjectView.make({
+            ...original,
+            id: ProjectId.make("product"),
+            repositories: [original.repository, RepositoryName.make("other/api")],
+          }),
+        ],
+      }),
+    ),
   );
   const html = renderToStaticMarkup(
     <AccessContext.Provider value={adminAccess}>

@@ -10,6 +10,7 @@ import {
   machineWaitLine,
   messageDeliveryLabel,
   queuedMessageLabel,
+  runStateName,
 } from "~/lib/runs/strings";
 import { CurrentActivity } from "~/components/runs/transcript/activity";
 import { readerDocument, type AttemptEnd } from "~/lib/runs/transcript/document/model";
@@ -82,14 +83,14 @@ const finalEnd = (run: RunDetailView["run"]): Option.Option<AttemptEnd> => {
   const outcome = Option.fromNullishOr(
     ended?._tag === "Succeeded" || ended?._tag === "Failed" ? ended.outcome : null,
   );
-  if (run.state === "Succeeded")
+  if (run.state._tag === "Succeeded")
     return Option.some({
       _tag: "Succeeded",
       message: Option.fromNullishOr(run.resultMessage),
       outcome,
     });
-  if (run.state === "Canceled") return Option.some({ _tag: "Canceled", salvage });
-  if (run.state === "Failed" && attempt?.outcome?._tag === "Failed")
+  if (run.state._tag === "Canceled") return Option.some({ _tag: "Canceled", salvage });
+  if (run.state._tag === "Failed" && attempt?.outcome?._tag === "Failed")
     return Option.some({
       _tag: "Failed",
       failure: attempt.outcome.failure,
@@ -115,7 +116,7 @@ export const RunSummary = ({ detail }: RunSummaryProps) => {
     return <p className="text-muted-foreground">{upgradeWaitLine(run.upgradeWait)}</p>;
   if (run.machineWait !== null)
     return <p className="text-muted-foreground">{machineWaitLine(run.machineWait)}</p>;
-  switch (run.state) {
+  switch (run.state._tag) {
     case "Pending":
       return <p className="text-muted-foreground">Opened, not scheduled yet</p>;
     case "Waiting":
@@ -141,5 +142,7 @@ export const RunSummary = ({ detail }: RunSummaryProps) => {
           <Outcome end={end} outOfMemory={run.attempts.at(-1)?.outOfMemory ?? null} />
         ),
       });
+    case "Unknown":
+      return <p className="text-muted-foreground">{runStateName(run.state)}</p>;
   }
 };

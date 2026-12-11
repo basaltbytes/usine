@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CycleBudgetNeed } from "@usine/api/needs";
 import { Option } from "effect";
+import { NoticeActions } from "~/components/display/notice-actions";
 import { taskCard, useOverview } from "~/components/item/identity";
 import { DropdownMenuItem, DropdownMenuLinkItem } from "~/components/ui/dropdown-menu";
 import {
@@ -11,11 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { CommandButton } from "~/components/command-palette/button";
-import { api } from "~/lib/api";
-import { toast } from "~/components/ui/toast";
-import { needDetailsLabel, needOpenItemLabel, replayedCiFixes } from "~/lib/needs-you/strings";
-import { overviewQuery } from "~/lib/overview";
+import { needDetailsLabel, needOpenItemLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "~/components/needs-you/need-item";
 
 type CycleBudgetAskProps = {
@@ -23,19 +19,12 @@ type CycleBudgetAskProps = {
   readonly dismiss?: ReactNode;
 };
 
-/** Renders the cycle budget Ask of an Item; resetting the budget does not create a Run. */
+/**
+ * Renders the cycle budget Ask of an Item with the buttons of its notice, such as Reset cycle
+ * budget; resetting the budget does not create a Run.
+ */
 export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
   const [showDetails, setShowDetails] = useState(false);
-  const queries = useQueryClient();
-  const reset = useMutation({
-    mutationFn: () => api((client) => client.resetCycleBudget({ payload: { askId: need.ask.id } })),
-    onSuccess: ({ replayedCiFixEventIds }) => {
-      // The ask leaves Needs attention on success, so a toast reports the replayed CI fixes.
-      if (replayedCiFixEventIds.length > 0)
-        toast.add({ type: "success", title: replayedCiFixes(replayedCiFixEventIds.length) });
-      return queries.invalidateQueries({ queryKey: overviewQuery().queryKey });
-    },
-  });
   const item = Option.flatMap(taskCard(useOverview(), need.ask.itemKey), ({ items }) =>
     Option.fromNullishOr(items.find(({ itemKey }) => itemKey === need.ask.itemKey)),
   );
@@ -46,7 +35,6 @@ export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
         need={need}
         item={Option.getOrUndefined(item)}
         dismiss={dismiss}
-        error={reset.isError ? reset.error.message : null}
         menu={
           <>
             <DropdownMenuItem onClick={() => setShowDetails(true)}>
@@ -60,16 +48,14 @@ export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
           </>
         }
         actions={
-          need.can.resetCycleBudget.allowed && (
-            <CommandButton
-              command={`Reset cycle budget · ${need.itemLabel}`}
+          notice.actions.some(({ _tag }) => _tag === "Operation") ? (
+            <NoticeActions
+              notice={notice}
               variant="outline"
-              disabled={reset.isPending}
-              onClick={() => reset.mutate()}
-            >
-              {reset.isPending ? "Resetting…" : "Reset cycle budget"}
-            </CommandButton>
-          )
+              command={need.itemLabel}
+              operationsOnly
+            />
+          ) : undefined
         }
       />
       <Dialog open={showDetails} onOpenChange={setShowDetails}>

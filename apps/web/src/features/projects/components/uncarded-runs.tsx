@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table";
+import { runStateName } from "~/lib/runs/strings";
 
 type UncardedRunsProps = {
   readonly runs: ReadonlyArray<RunSummaryView>;
@@ -47,7 +48,7 @@ export const UncardedRuns = ({ runs, openRun }: UncardedRunsProps) => (
                 {run.itemKey}
               </TableCell>
               <TableCell>
-                <StatusBadge state={run.state} />
+                <StatusBadge state={run.state._tag} label={runStateName(run.state)} />
               </TableCell>
               <TableCell className="text-right">
                 <Button

@@ -10,7 +10,6 @@ import {
 import { conversationsTitle } from "~/lib/conversations/strings";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import type { ProjectId } from "@usine/core/project";
-import type { ProjectView } from "@usine/api/overview";
 import { RepositoryMark } from "~/components/repository-mark";
 import {
   Sidebar,
@@ -40,7 +39,7 @@ import {
 import { TextTooltip } from "~/components/text-tooltip";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { useInstanceCan } from "~/lib/permissions";
-import { projectId, projectName } from "~/lib/overview";
+import { projectId, projectName, type ProjectIdentity } from "~/lib/overview";
 import { repositoryCountLabel } from "~/lib/strings";
 import { useShowsView } from "~/hooks/use-web-pages";
 
@@ -90,7 +89,7 @@ const AttentionCount = ({ count }: AttentionCountProps) => (
 );
 
 type AppSidebarProps = {
-  readonly projects: ReadonlyArray<ProjectView>;
+  readonly projects: ReadonlyArray<ProjectIdentity>;
   readonly view: OperatorView;
   readonly project: ProjectId | undefined;
   /** Needs you entry count per Project. */

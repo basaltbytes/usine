@@ -279,7 +279,12 @@ export const permissionServer = (
       const id = decodeURIComponent(url.pathname.split("/")[4] ?? "");
       const grant = server.grants.find((entry) => entry.id === id);
       if (grant === undefined)
-        return errorResponse("GrantNotFound", `Standing grant ${id} was not found.`, 404);
+        return errorResponse(
+          "conversation.grant_not_found",
+          { grant: id },
+          `Standing grant ${id} was not found.`,
+          404,
+        );
       server.grants.splice(server.grants.indexOf(grant), 1);
       return encodedResponse(StandingGrantView, {
         ...grant,
@@ -292,7 +297,12 @@ export const permissionServer = (
       const record = conversations.conversations.get(id);
       const current = record?.requests.find((entry) => entry.id === request);
       if (record === undefined || current === undefined)
-        return errorResponse("PermissionRequestNotFound", "Not found", 404);
+        return errorResponse(
+          "conversation.request_not_found",
+          { request: String(request) },
+          `Permission request ${request} was not found in this conversation.`,
+          404,
+        );
       const { answer } = Schema.decodeUnknownSync(Answer)(await new Response(init?.body).json());
       server.answers.push(`${current.id} ${answer}`);
       const answered: PermissionRequest = {

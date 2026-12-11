@@ -1,10 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
-import { api } from "~/lib/api";
+import { viewsApi } from "~/lib/api";
 
 export const deskQuery = () =>
   queryOptions({
     queryKey: ["desk"] as const,
-    queryFn: () => api((client) => client.desk(), "full"),
+    queryFn: () => viewsApi((client) => client.desk()),
     staleTime: 30_000,
-    meta: { refreshLabel: "Activity", read: { operation: "operator.desk" } },
+    meta: { refreshLabel: "Activity", read: { operation: "views.desk" } },
   });

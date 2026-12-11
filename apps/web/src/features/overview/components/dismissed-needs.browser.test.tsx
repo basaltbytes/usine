@@ -1,6 +1,7 @@
 import { adminAccess } from "~/lib/testing/access";
 import { BillingPool } from "@usine/core/agent/pool";
 import { completion } from "~/lib/needs-you/fixture";
+import { coreAction } from "~/lib/display/fixture";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
@@ -20,7 +21,7 @@ import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
-import { DateTime, Option, Schema } from "effect";
+import { DateTime, Option } from "effect";
 import { PoolLogin } from "@usine/core/agent/session";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -28,7 +29,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 import { DeskNeedsYou } from "~/features/overview/overview.page";
 import { nextTryLabel, resetsLabel } from "~/lib/needs-you/strings";
-import { overviewQuery } from "~/lib/overview";
+import { attentionQuery } from "~/lib/overview";
+import { attentionView, encodeAttention, encodeOverview } from "~/lib/testing/views";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -41,7 +43,7 @@ declare module "vitest/browser" {
 type State = "active" | "dismissed";
 
 const Attention = () => {
-  const { data } = useSuspenseQuery(overviewQuery());
+  const { data } = useSuspenseQuery(attentionQuery());
   return (
     <DeskNeedsYou
       needs={data.needsYou}
@@ -52,8 +54,7 @@ const Attention = () => {
   );
 };
 
-const encode = (overview: FactoryOverview) =>
-  JSON.stringify(Schema.encodeSync(FactoryOverview)(overview));
+const encode = (overview: FactoryOverview) => JSON.stringify(encodeOverview(overview));
 
 const overviewOf = (needsYou: ReadonlyArray<NeedView>, dismissedNeeds: ReadonlyArray<NeedView>) =>
   ReadyOverview.make({ projects: [], loops: [], needsYou, dismissedNeeds, webPages: "all" });
@@ -102,6 +103,7 @@ const approval = (state: State) =>
         severity: "information",
         title: "implement: approval needed",
         message: "Open the run for the task text",
+        operations: [coreAction("usine.approve", { runId: RunId.make("run") }, {})],
       },
       [],
       state,
@@ -141,7 +143,7 @@ it.each([
   const after = overviewOf([], [need("dismissed")]);
   await commands.attentionResponses(encode(before), encode(after));
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await queries.ensureQueryData(overviewQuery());
+  await queries.ensureQueryData(attentionQuery());
   const { unmount } = mount(queries);
   try {
     if (need === poolLimit) {
@@ -161,20 +163,16 @@ it.each([
     await disclosure.click();
     await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
     await expect.element(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
-    await queries.invalidateQueries({ queryKey: overviewQuery().queryKey });
-    expect(queries.getQueryData<FactoryOverview>(overviewQuery().queryKey)?.needsYou).toHaveLength(
-      0,
-    );
+    await queries.invalidateQueries({ queryKey: attentionQuery().queryKey });
+    expect(queries.getQueryData(attentionQuery().queryKey)?.needsYou).toHaveLength(0);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.element(page.getByRole("button", { name: /^Actions for/ })).toBeVisible();
     if (need === approval)
       await expect
         .element(page.getByRole("button", { name: "Approve", exact: true }))
         .toBeEnabled();
-    await queries.invalidateQueries({ queryKey: overviewQuery().queryKey });
-    expect(queries.getQueryData<FactoryOverview>(overviewQuery().queryKey)?.needsYou).toHaveLength(
-      1,
-    );
+    await queries.invalidateQueries({ queryKey: attentionQuery().queryKey });
+    expect(queries.getQueryData(attentionQuery().queryKey)?.needsYou).toHaveLength(1);
     await expect.element(page.getByText("Dismissed (1)")).not.toBeInTheDocument();
   } finally {
     unmount();
@@ -192,15 +190,13 @@ it("says that a dismissal is saved when the overview read after it fails", async
         dismissed = true;
         return Response.json({ ok: true });
       }
-      if (path === "/api/overview" && !dismissed)
-        return new Response(encode(overviewOf([approval("active")], [])), {
-          headers: { "content-type": "application/json" },
-        });
+      if (path === "/api/views/attention" && !dismissed)
+        return Response.json(encodeAttention(overviewOf([approval("active")], [])));
       return Response.json({ message: "Unavailable" }, { status: 503 });
     }),
   );
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await queries.ensureQueryData(overviewQuery());
+  await queries.ensureQueryData(attentionQuery());
   const { unmount } = mount(queries);
   try {
     await page.getByRole("button", { name: /^Actions for/ }).click();
@@ -244,7 +240,7 @@ const sourceFailure = SourceFailureNeed.make({
 
 it("renders a dismissed source failure's Markdown as text", async () => {
   const queries = new QueryClient();
-  queries.setQueryData(overviewQuery().queryKey, overviewOf([], [sourceFailure]));
+  queries.setQueryData(attentionQuery().queryKey, attentionView(overviewOf([], [sourceFailure])));
   const { host, unmount } = mount(queries);
   try {
     await page.getByRole("button", { name: "Dismissed (1)" }).click();
@@ -300,7 +296,7 @@ it.each([
   },
 ])("shows the times of a dismissed $kind", async ({ need, since, description }) => {
   const queries = new QueryClient();
-  queries.setQueryData(overviewQuery().queryKey, overviewOf([], [need]));
+  queries.setQueryData(attentionQuery().queryKey, attentionView(overviewOf([], [need])));
   const { host, unmount } = mount(queries);
   try {
     await page.getByRole("button", { name: "Dismissed (1)" }).click();

@@ -5,7 +5,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { GitHubLabelName } from "@usine/core/label";
 import { type Brand, Effect, Schema } from "effect";
 import { allowed, Can } from "@usine/core/can";
-import { RunStateTag, RunSummaryView } from "./run/view.ts";
+import { RunStateView, RunSummaryView } from "./run/view.ts";
 import { TaskUsageView } from "./run/usage.ts";
 
 /** The ID of a lane on a Project's Board. */
@@ -91,7 +91,7 @@ export class BoardTaskView extends Schema.Class<
   /** Additional runs needed for current actions, latest activity, and CI handoffs. */
   runContext: Schema.Array(RunSummaryView),
   /** Each loop in first-run order, with its latest state. */
-  loopStates: Schema.Array(Schema.Struct({ loop: LoopName, state: RunStateTag })),
+  loopStates: Schema.Array(Schema.Struct({ loop: LoopName, state: RunStateView })),
   /**
    * The newest Run that needs the operator, else the open Run, else the newest Run, or null if
    * there are no Runs. A failed Run on a closed or merged Item doesn't need the operator.
@@ -130,9 +130,10 @@ const BoardLaneViewFields = {
   name: LaneName,
   sources: Schema.Array(LaneSource),
   origin: BoardLaneOrigin,
+  /** The lane's cards: all of them, or none when the read counts the lane instead. */
   items: Schema.Array(BoardTaskView),
-  /** Total cards when a lane is read in pages. */
-  totalItems: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** The number of the lane's cards, which a read of the lane's items returns page by page. */
+  totalItems: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 } as const;
 
 /**
@@ -194,8 +195,22 @@ export class BoardView extends Schema.Class<BoardView, Brand.Brand<"@usine/api/b
 )({
   /** The configured or proposed lanes, including the unmapped lane when needed. */
   lanes: Schema.Array(BoardLaneView),
-  /** All linked item keys with cards, including cards omitted from paginated lanes. */
-  cardedItemKeys: ItemKey.pipe(Schema.Array, Schema.optionalKey),
+  /** Items excluded from projection because their stored data could not be decoded. */
+  failures: Schema.Array(BoardProjectionError),
+}) {}
+
+/**
+ * A project's board as its page shows it: the lanes of closed and merged items are counted, and
+ * every other lane has its cards.
+ */
+export class PagedBoardView extends Schema.Class<
+  PagedBoardView,
+  Brand.Brand<"@usine/api/board/PagedBoardView">
+>("@usine/api/PagedBoardView")({
+  /** The lanes; a counted lane has no cards and its `totalItems`. */
+  lanes: Schema.Array(BoardLaneView),
+  /** The item keys of every card, including the cards of the counted lanes. */
+  cardedItemKeys: Schema.Array(ItemKey),
   /** Items excluded from projection because their stored data could not be decoded. */
   failures: Schema.Array(BoardProjectionError),
 }) {}

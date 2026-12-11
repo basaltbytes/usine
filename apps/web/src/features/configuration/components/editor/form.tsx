@@ -5,7 +5,7 @@ import type {
   ConfigurationRevisionNumber,
 } from "@usine/core/configuration";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
-import { ConfigurationInvalidRefusal, StaleRevisionRefusal } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 import { Schema } from "effect";
 import { CommandButton } from "~/components/command-palette/button";
 import { ErrorAlert } from "~/components/error-alert";
@@ -116,7 +116,7 @@ const EditorForm = ({
   const changeDraft = (next: EditorDraft) => {
     setEditor(next);
     setSwitchProblems([]);
-    if (Schema.is(ConfigurationInvalidRefusal)(write.error)) write.reset();
+    if (isApiError(write.error, "configuration.invalid")) write.reset();
     onEdit?.();
   };
   const readDraft = (from: EditorDraft) =>
@@ -138,9 +138,9 @@ const EditorForm = ({
       else changeDraft({ mode: "form", value: answer.value });
     }, failDraft);
   };
-  const stale = Schema.is(StaleRevisionRefusal)(write.error);
-  const refused = Schema.is(ConfigurationInvalidRefusal)(write.error)
-    ? write.error.problems.filter((problem) => problem.entity.key === entity.key)
+  const stale = isApiError(write.error, "configuration.stale_revision");
+  const refused = isApiError(write.error, "configuration.invalid")
+    ? write.error.data.problems.filter((problem) => problem.entity.key === entity.key)
     : [];
   const problems = [...switchProblems, ...typed.problems];
   return (
@@ -197,11 +197,11 @@ const EditorForm = ({
         )}
       </fieldset>
       {write.isError &&
-        (Schema.is(StaleRevisionRefusal)(write.error) ? (
+        (isApiError(write.error, "configuration.stale_revision") ? (
           <Conflict
             entity={entity}
             before={base.text}
-            number={write.error.current}
+            number={write.error.data.current}
             reload={(current) => {
               const next = {
                 ...current,

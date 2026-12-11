@@ -3,19 +3,42 @@ import { PermissionGrant } from "@usine/core/access";
 import { Clock, Effect, Layer, Option, Schema } from "effect";
 
 import {
-  AuthError,
-  authFailure,
+  LastAdmin,
+  LoginTaken,
+  MemberExists,
+  NotAMember,
+  SetupCompleted,
+  StoreFailed,
+  TokenNotFound,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import {
   type GitHubUserId,
   InstanceToken,
   Member,
   OperationCeilingChange,
   OperationId,
 } from "./model.ts";
+import { OperationName } from "@usine/core/plugin";
 import { AuthStore } from "./store.ts";
 
 const MemberJson = Schema.fromJsonString(Member);
 const TokenJson = Schema.fromJsonString(InstanceToken);
 const Row = Schema.Struct({ value: Schema.String });
+/** Whether `error` is a refusal or a logged failure of the store, which it answers as it is. */
+const refusals = Schema.Union([
+  StoreFailed,
+  MemberExists,
+  SetupCompleted,
+  NotAMember,
+  LoginTaken,
+  LastAdmin,
+  TokenNotFound,
+]);
+const isRefusal = Schema.is(refusals);
+
+/** Whether `error` is a failure of the store underneath, not a refusal or a logged failure. */
+const isUnderlying = <E>(error: E): error is Exclude<E, typeof refusals.Type> => !isRefusal(error);
 const decodeRows = <A, I>(schema: Schema.Codec<A, I>, rows: ReadonlyArray<unknown>) =>
   Effect.forEach(rows, (row) =>
     Schema.decodeUnknownEffect(Row)(row).pipe(
@@ -29,7 +52,7 @@ export const sqliteAuthLayer = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const failure = (operation: string) => (cause: unknown) =>
       Effect.logError("Member store operation failed", { operation, cause }).pipe(
-        Effect.andThen(authFailure("The member store is unavailable.", 500)),
+        Effect.andThen(apiError(StoreFailed, { store: "member", operation })),
       );
     yield* Migrator.make({})({
       table: "usine_auth_migrations",
@@ -61,23 +84,20 @@ export const sqliteAuthLayer = Layer.effect(
       add: Effect.fn("AuthStore.add")((member, onlyIfEmpty) =>
         Effect.gen(function* () {
           const current = yield* members;
+          if (onlyIfEmpty && current.length > 0) return yield* apiError(SetupCompleted, {});
           if (
-            (onlyIfEmpty && current.length > 0) ||
             current.some(
               (entry) =>
                 entry.id === member.id || entry.login.toLowerCase() === member.login.toLowerCase(),
             )
           )
-            return yield* authFailure("This member already exists or setup has completed.", 409);
+            return yield* apiError(MemberExists, { login: member.login });
           const value = yield* Schema.encodeEffect(MemberJson)(member);
           yield* sql`INSERT INTO usine_members (id, login, value) VALUES (${member.id}, ${member.login}, ${value})`;
           yield* Effect.logInfo("Member added", { memberId: member.id, actor: member.addedBy });
         }).pipe(
           transaction,
-          Effect.catchIf(
-            (error) => !Schema.is(AuthError)(error),
-            (error) => failure("add member")(error),
-          ),
+          Effect.catchIf(isUnderlying, (error) => failure("add member")(error)),
         ),
       ),
       rename: Effect.fn("AuthStore.rename")((identity) =>
@@ -85,8 +105,7 @@ export const sqliteAuthLayer = Layer.effect(
           yield* Effect.annotateCurrentSpan({ memberId: identity.id });
           const current = yield* members;
           const member = current.find((entry) => entry.id === identity.id);
-          if (member === undefined)
-            return yield* authFailure("This GitHub login is not a member.", 403);
+          if (member === undefined) return yield* apiError(NotAMember, {});
           if (member.login === identity.login) return member;
           if (
             current.some(
@@ -95,7 +114,7 @@ export const sqliteAuthLayer = Layer.effect(
                 entry.login.toLowerCase() === identity.login.toLowerCase(),
             )
           )
-            return yield* authFailure("This GitHub login belongs to another member.", 409);
+            return yield* apiError(LoginTaken, { login: identity.login });
           const renamed = Member.make({ ...member, login: identity.login });
           const value = yield* Schema.encodeEffect(MemberJson)(renamed);
           yield* sql`UPDATE usine_members SET login = ${identity.login}, value = ${value} WHERE id = ${identity.id}`;
@@ -106,24 +125,18 @@ export const sqliteAuthLayer = Layer.effect(
           return renamed;
         }).pipe(
           transaction,
-          Effect.catchIf(
-            (error) => !Schema.is(AuthError)(error),
-            (error) => failure("rename member")(error),
-          ),
+          Effect.catchIf(isUnderlying, (error) => failure("rename member")(error)),
         ),
       ),
       remove: Effect.fn("AuthStore.remove")((id) =>
         Effect.gen(function* () {
           const current = yield* members;
           if (current.length === 1 && current.some((entry) => entry.id === id))
-            return yield* authFailure("Add another member before removing the last admin.", 409);
+            return yield* apiError(LastAdmin, {});
           yield* removeMember(id);
         }).pipe(
           transaction,
-          Effect.catchIf(
-            (error) => !Schema.is(AuthError)(error),
-            (error) => failure("remove member")(error),
-          ),
+          Effect.catchIf(isUnderlying, (error) => failure("remove member")(error)),
         ),
       ),
       release: Effect.fn("AuthStore.release")((id) =>
@@ -132,15 +145,12 @@ export const sqliteAuthLayer = Layer.effect(
       issue: Effect.fn("AuthStore.issue")((token) =>
         Effect.gen(function* () {
           if (!(yield* members).some((member) => member.id === token.memberId))
-            return yield* authFailure("This GitHub login is not a member.", 403);
+            return yield* apiError(NotAMember, {});
           const value = yield* Schema.encodeEffect(TokenJson)(token);
           yield* sql`INSERT INTO usine_instance_tokens (id, member_id, hash, expires_at, value) VALUES (${token.id}, ${token.memberId}, ${token.hash}, ${token.expiresAt}, ${value})`;
         }).pipe(
           transaction,
-          Effect.catchIf(
-            (error) => !Schema.is(AuthError)(error),
-            (error) => failure("issue token")(error),
-          ),
+          Effect.catchIf(isUnderlying, (error) => failure("issue token")(error)),
         ),
       ),
       authenticate: Effect.fn("AuthStore.authenticate")((hash, now) =>
@@ -183,7 +193,7 @@ export const sqliteAuthLayer = Layer.effect(
           );
         }).pipe(Effect.catch(failure("list tokens"))),
       ),
-      setScopes: Effect.fn("AuthStore.setScopes")((member, id, scopes, change) =>
+      setScopes: Effect.fn("AuthStore.setScopes")((member, id, scopes, change, pluginChange) =>
         Effect.gen(function* () {
           const encoded = yield* Schema.encodeEffect(
             PermissionGrant.pipe(Schema.Array, Schema.fromJsonString),
@@ -203,17 +213,22 @@ export const sqliteAuthLayer = Layer.effect(
                 ),
               ),
           });
-          if (rows.length === 0) return yield* authFailure("Token not found.", 403);
+          if (rows.length === 0) return yield* apiError(TokenNotFound, { token: id });
+          if (pluginChange !== undefined && pluginChange._tag === "Replace") {
+            const listed = yield* Schema.encodeEffect(
+              OperationName.pipe(Schema.Array, Schema.fromJsonString),
+            )(pluginChange.operations);
+            yield* sql`UPDATE usine_instance_tokens SET value = json_set(value, '$.pluginOperations', json(${listed})) WHERE id = ${id} AND member_id = ${member}`;
+          }
           yield* Effect.logInfo("Token scopes changed", {
             memberId: member,
             tokenId: id,
             operationCeiling: change._tag,
+            pluginOperations: pluginChange?._tag ?? "Keep",
           });
         }).pipe(
-          Effect.catchIf(
-            (error) => !Schema.is(AuthError)(error),
-            (error) => failure("set token scopes")(error),
-          ),
+          transaction,
+          Effect.catchIf(isUnderlying, (error) => failure("set token scopes")(error)),
         ),
       ),
       revoke: Effect.fn("AuthStore.revoke")((member, id) =>

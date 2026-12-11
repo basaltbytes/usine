@@ -10,7 +10,9 @@
   },
   "files": [
     "dist",
-    "!dist/tsconfig.tsbuildinfo"
+    "!dist/tsconfig.tsbuildinfo",
+    "openapi.json",
+    "messages"
   ],
   "type": "module",
   "sideEffects": false,
@@ -23,9 +25,33 @@
       "types": "./dist/changes.d.ts",
       "default": "./dist/changes.js"
     },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "default": "./dist/catalog.js"
+    },
+    "./errors": {
+      "types": "./dist/errors/errors.d.ts",
+      "default": "./dist/errors/errors.js"
+    },
+    "./messages": {
+      "types": "./dist/messages/messages.d.ts",
+      "default": "./dist/messages/messages.js"
+    },
+    "./open-union": {
+      "types": "./dist/open-union.d.ts",
+      "default": "./dist/open-union.js"
+    },
+    "./openapi": {
+      "types": "./dist/openapi.d.ts",
+      "default": "./dist/openapi.js"
+    },
     "./operator": {
       "types": "./dist/operator/operator.d.ts",
       "default": "./dist/operator/operator.js"
+    },
+    "./operations": {
+      "types": "./dist/operations.d.ts",
+      "default": "./dist/operations.js"
     },
     "./overview": {
       "types": "./dist/overview.d.ts",
@@ -90,13 +116,23 @@
     "./providers": {
       "types": "./dist/providers.d.ts",
       "default": "./dist/providers.js"
-    }
+    },
+    "./versions": {
+      "types": "./dist/versions.d.ts",
+      "default": "./dist/versions.js"
+    },
+    "./permissions": {
+      "types": "./dist/permissions.d.ts",
+      "default": "./dist/permissions.js"
+    },
+    "./openapi.json": "./openapi.json",
+    "./messages/en.json": "./messages/en.json"
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node scripts/artifacts.mjs",
     "check": "effect-tsgo tsc -p tsconfig.check.json",
     "test": "vitest run"
   },

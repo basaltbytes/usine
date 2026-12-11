@@ -429,10 +429,10 @@ describe("Items no Loop acts on", () => {
           assert(cards.some(({ number }) => number === 195));
           assert(!cards.some(({ number }) => number === 202));
           for (const number of [182, 195]) {
-            const task = yield* operator.task(repository, ItemNumber.make(number), "results");
+            const task = yield* operator.task(repository, ItemNumber.make(number));
             assert.strictEqual(task.number, number);
             assert.strictEqual(task.lane.name, "Ready");
-            assert.strictEqual(task.runs[0]?.state, "Waiting");
+            assert.strictEqual(task.runs[0]?.state._tag, "Waiting");
           }
           yield* operator.moveBoardItem(
             BoardMove.make({
@@ -475,9 +475,9 @@ describe("Items no Loop acts on", () => {
               },
             }),
           );
-          const relabeled = yield* operator.task(repository, ItemNumber.make(182), "results");
+          const relabeled = yield* operator.task(repository, ItemNumber.make(182));
           assert.strictEqual(relabeled.lane.name, "Triage");
-          assert.strictEqual(relabeled.runs[0]?.state, "Waiting");
+          assert.strictEqual(relabeled.runs[0]?.state._tag, "Waiting");
           yield* writer.upsert(
             ItemProjection.make({
               itemKey: gitHubItemKey(repository, 702),
@@ -514,7 +514,7 @@ describe("Items no Loop acts on", () => {
               },
             }),
           );
-          const linked = yield* operator.task(repository, ItemNumber.make(702), "results");
+          const linked = yield* operator.task(repository, ItemNumber.make(702));
           assert.deepStrictEqual(
             linked.items.map(({ number }) => number),
             [182, 702],
@@ -555,9 +555,7 @@ describe("Items no Loop acts on", () => {
               board.lanes.some(({ items }) => items.some(({ number }) => number === 195)),
             ),
           );
-          const missing = yield* operator
-            .task(repository, ItemNumber.make(195), "results")
-            .pipe(Effect.flip);
+          const missing = yield* operator.task(repository, ItemNumber.make(195)).pipe(Effect.flip);
           assert.strictEqual(missing._tag, "BoardItemNotFoundError");
         }),
       );

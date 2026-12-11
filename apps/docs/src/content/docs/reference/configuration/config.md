@@ -97,7 +97,7 @@ These changes require an orchestrator restart:
 | Any `workers` change in setup mode | Requires runtime executor initialization. |
 | Credentials, `.env`, port, canonical origin, or log level | Process startup inputs outside configuration revisions. |
 
-The web UI rejects revisions that require a restart or fail preflight (long-running saves show their active pipeline step, such as `worker-preflight`). CLI commands can write revisions that need a restart; restart the orchestrator or send `SIGHUP` to reread stored configuration.
+The web UI rejects revisions that require a restart or fail preflight, and saves nothing (long-running saves show their active pipeline step, such as `worker-preflight`). A revision that requires a restart is refused with `configuration.restart_required`, which lists the changed `usine.yaml` fields in `data.fields`; the editor shows them under the refusal. CLI commands can write revisions that need a restart; restart the orchestrator or send `SIGHUP` to reread stored configuration.
 
 ## Stored configuration
 

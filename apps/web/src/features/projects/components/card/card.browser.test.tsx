@@ -10,7 +10,7 @@ import {
 } from "@usine/core/cycle-budget";
 import { EventId } from "@usine/core/event";
 import { AttemptTask } from "@usine/core/attempt";
-import { LaneName } from "@usine/core/project";
+import { LaneName, ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { Claimed, CycleBlocked } from "@usine/core/run/submission";
@@ -31,6 +31,9 @@ import { ProjectBoard } from "~/features/projects/board.page";
 import { timestampLabel } from "~/lib/strings";
 import { runAgainBlocked, runAgainProgress } from "~/lib/runs/strings";
 import { overviewQuery } from "~/lib/overview";
+import { projectQuery } from "~/features/projects/queries";
+import { taskView } from "~/lib/tasks/fixture";
+import { seedViews } from "~/features/projects/views-fixture";
 import {
   boardOverview,
   boardOverviewReviewing,
@@ -41,6 +44,7 @@ import { memoryRouter } from "~/lib/testing/memory-router";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { runLineTimeTitle } from "~/features/projects/strings";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -62,10 +66,12 @@ let opened: Array<RunId>;
 let overview: ReadyOverview;
 let router: ReturnType<typeof memoryRouter>;
 
+/** The ID of the fixture's project, which has no configured ID. */
+const boardProject = ProjectId.make("board-test-repo");
+
 const Board = () => {
   const { data } = useSuspenseQuery(overviewQuery());
-  const project = data.projects[0];
-  if (project === undefined) return null;
+  const { data: project } = useSuspenseQuery(projectQuery(boardProject));
   return (
     <ProjectBoard
       project={project}
@@ -121,7 +127,7 @@ beforeEach(async () => {
   await commands.boardResponses(JSON.stringify(Schema.encodeSync(FactoryOverview)(overview)), 200);
   opened = [];
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(overviewQuery().queryKey, overview);
+  seedViews(queryClient, overview);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -266,8 +272,10 @@ it("times a running Run from its current Attempt, on one line with the running m
   const startedAt = runOf("run-redesign").attempts[1]?.startedAt ?? "";
   const time = row.querySelector("time");
   expect(time?.dateTime).toBe(startedAt);
-  expect(runLineTimeTitle("Running", startedAt)).toBe(`Running since ${timestampLabel(startedAt)}`);
-  expect(runLineTimeTitle("Running", startedAt)).toMatch(
+  expect(runLineTimeTitle(runState("Running"), startedAt)).toBe(
+    `Running since ${timestampLabel(startedAt)}`,
+  );
+  expect(runLineTimeTitle(runState("Running"), startedAt)).toMatch(
     /^Running since \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u,
   );
   // Earlier Attempts and their failures are shown only in the Run drawer.
@@ -292,7 +300,7 @@ it("times a waiting Run from its opening and a failed one from its failure, with
 it("shows a card whose running Run's Loop removed its lane label in that lane, counted, with its Run line", async () => {
   overview = boardOverviewReviewing();
   await commands.boardResponses(JSON.stringify(Schema.encodeSync(FactoryOverview)(overview)), 200);
-  flushSync(() => queryClient.setQueryData(overviewQuery().queryKey, overview));
+  flushSync(() => seedViews(queryClient, overview));
   const review = lane("Review");
   await expect.element(review.getByRole("heading", { name: "Review 2" })).toBeVisible();
   const card = cardOf(/^Keep a running card/u);
@@ -404,11 +412,15 @@ it("keeps a card's Run again through a move to another lane and opens the new Ru
 it("says on the card why Run again opened no Run: a refusal, then a used-up cycle budget", async () => {
   const card = page.elementLocator(cardOf(/^Cache the label catalog/u));
   const refusal =
-    "Cannot run Run run-dropped again: Run run-newer of Loop implement is open on the same Item. Cancel Run run-newer, or try again after it closes.";
+    "Run run-dropped can't run again while run run-newer of its loop is open on the same item. Cancel run run-newer, or try again after it closes.";
   await runDroppedAgain();
   await commands.releaseRunAgain(
     409,
-    JSON.stringify({ error: "RunRetryBlockedError", message: refusal }),
+    JSON.stringify({
+      code: "run.retry_blocked",
+      data: { runId: "run-dropped", openRunId: "run-newer" },
+      message: refusal,
+    }),
   );
   await expect.element(card.getByText(refusal, { exact: true })).toBeVisible();
 
@@ -512,7 +524,7 @@ it("keeps board links available while hiding the moves and runs that the server 
       can: { move: denied },
     }),
   );
-  flushSync(() => queryClient.setQueryData(overviewQuery().queryKey, viewer));
+  flushSync(() => seedViews(queryClient, viewer));
   await expect
     .element(page.getByRole("button", { name: "Retry", exact: true }))
     .not.toBeInTheDocument();
@@ -545,7 +557,7 @@ it("loads older runs only when Run history opens and opens the selected run", as
     TaskItemView.make({ ...item, labels: [], conflicting: false }),
   );
   if (first === undefined) throw new Error("Missing task item");
-  const detail = TaskView.make({
+  const detail = taskView({
     repository: task.repository,
     number: task.number,
     title: task.title,
@@ -566,7 +578,7 @@ it("loads older runs only when Run history opens and opens the selected run", as
   const historical = page.getByRole("menuitem", { name: /older-loop/u });
   await expect.element(historical).toBeVisible();
   expect(await commands.boardRunHistoryRequests()).toEqual([
-    "/api/projects/board-test/repo/tasks/18",
+    "/api/views/tasks/board-test/repo/18/history",
   ]);
   await historical.click();
   expect(opened).toEqual([older.id]);

@@ -1,10 +1,10 @@
-import { Message, MessageCode } from "@usine/core/message";
+import { Message, MessageCode, plainText } from "@usine/core/message";
 import { allowed, refused } from "@usine/core/can";
+import { coreMessage } from "@usine/api/messages";
+import { completedOutcome, coreAction, outcomeBody } from "~/lib/display/fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
-import { projectQuery } from "~/features/projects/queries";
 import { completion } from "~/lib/needs-you/fixture";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -50,15 +50,18 @@ import {
 } from "@usine/api/needs";
 import { BoardItemLink, BoardView } from "@usine/api/board";
 import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
-import { Schema } from "effect";
+import { OperationAction } from "@usine/core/display";
+import { OperationName } from "@usine/core/plugin";
+import { Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
+import { overviewQuery } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
 import { NotificationTray } from "./notification-tray";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -70,9 +73,11 @@ declare module "vitest/browser" {
     ) => Promise<void>;
     answerApproval: (status: 200 | 409, body: string) => Promise<void>;
     lateOverviewRequests: () => Promise<number>;
-    ciLabelsResponse: (status: 200 | 409, body: string) => Promise<void>;
-    recordedCiLabels: () => Promise<Array<unknown>>;
-    cycleResetResponse: (body: string) => Promise<void>;
+    operationResponses: (status: number, body: string, hold: boolean) => Promise<void>;
+    releaseOperations: () => Promise<void>;
+    recordedOperations: () => Promise<
+      Array<{ readonly operation: string; readonly payload: unknown }>
+    >;
   }
 }
 
@@ -92,7 +97,7 @@ const waiting = RunView.make({
   repository,
   loop,
   agent: AgentName.make("developer"),
-  state: "Waiting",
+  state: runState("Waiting"),
   loopPaused: false,
   openedAt: "2026-10-21T14:40:00Z",
   closedAt: null,
@@ -116,7 +121,7 @@ const waiting = RunView.make({
 });
 const running = RunView.make({
   ...waiting,
-  state: "Running",
+  state: runState("Running"),
   can: runCan({ approve: false }, waiting.can),
 });
 const approvalOf = (id: RunId, number: number, title: string) =>
@@ -138,6 +143,8 @@ const approvalOf = (id: RunId, number: number, title: string) =>
       severity: "information",
       title: `${loop}: approval needed`,
       message: approvalReason,
+      operations: [coreAction("usine.approve", { runId: id }, {})],
+      actions: [["Open item", `https://github.com/approval/project/issues/${number}`]],
     }),
   });
 const approval = approvalOf(runId, 367, "Keep Needs attention current");
@@ -206,13 +213,6 @@ beforeEach(async () => {
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
 
-  const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined)
-    queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   flushSync(() =>
     root.render(
@@ -239,6 +239,10 @@ const entry = (title: string) =>
 it("holds the Run's approval in Needs attention while the drawer approves it, and drops it when the approve returns, before the slow overview refresh", async () => {
   const held = entry("#367 Keep Needs attention current");
   await expect.element(held.getByText(approvalReason, { exact: true })).toBeVisible();
+  // The row draws the notice's operation buttons; the item's address is its title's link.
+  await expect
+    .element(held.getByRole("link", { name: /Open item/, includeHidden: true }))
+    .not.toBeInTheDocument();
   await held.getByRole("button", { name: /^Actions for/ }).click();
   await page.getByRole("menuitem", { name: "Open run", exact: true }).click();
   await expect
@@ -246,7 +250,7 @@ it("holds the Run's approval in Needs attention while the drawer approves it, an
     .toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
   await expect
-    .element(held.getByRole("button", { name: "Approving…", includeHidden: true }))
+    .element(held.getByRole("button", { name: "Approve", exact: true, includeHidden: true }))
     .toBeDisabled();
   await expect
     .element(
@@ -274,8 +278,9 @@ it("holds the Run's approval in Needs attention while the drawer approves it, an
 
 // Server response when the Run was already approved elsewhere.
 const rejection = JSON.stringify({
-  error: "RunOperationRejectedError",
-  message: "Cannot approve Run approval-run while it is Running.",
+  code: "run.operation_rejected",
+  data: { runId: "approval-run", operation: "approve", state: "Running" },
+  message: "Run approval-run can't be approved while it is running.",
 });
 
 it("explains in the drawer an approve refused because the Run was approved elsewhere", async () => {
@@ -287,7 +292,7 @@ it("explains in the drawer an approve refused because the Run was approved elsew
   await drawer.getByRole("button", { name: "Approve", exact: true }).click();
   await commands.answerApproval(409, rejection);
   await expect
-    .element(drawer.getByText("Cannot approve Run approval-run while it is Running."), {
+    .element(drawer.getByText("Run approval-run can't be approved while it is running."), {
       timeout: 10_000,
     })
     .toBeVisible();
@@ -383,6 +388,9 @@ it("applies the CI labels of a stalled CI wait and shows why CI hasn't passed ye
       title: `${loop}: infrastructure failure`,
       message:
         "CI did not settle within 1800 seconds because GitHub Actions didn't finish these workflow runs.",
+      operations: [
+        coreAction("usine.apply_ci_labels", { runId, attemptId: AttemptId.make("attempt-1") }, {}),
+      ],
     }),
   });
   await commands.approvalResponses(
@@ -391,16 +399,29 @@ it("applies the CI labels of a stalled CI wait and shows why CI hasn't passed ye
     detail(running),
     detail(running),
   );
-  const pending = `CI on head ${"a".repeat(40)} is still pending. usine applied no completion labels.`;
-  await commands.ciLabelsResponse(
+  const head = "a".repeat(40);
+  const unsettled = "1 check is still pending.";
+  const pending = `CI on head ${head} hasn't passed in full, so usine applied no completion labels: "${unsettled}"`;
+  // The operation's own refusal, which the route passes on with its code, data, and sentence.
+  await commands.operationResponses(
     409,
-    JSON.stringify({ error: "CiNotPassedError", message: pending }),
+    JSON.stringify({
+      code: "run.ci_not_passed",
+      data: { runId: "approval-run", head, detail: unsettled },
+      message: pending,
+    }),
+    false,
   );
   await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
   const held = entry("start-dev");
   await held.getByRole("button", { name: "Apply CI labels" }).click();
   await expect.element(held.getByRole("alert")).toHaveTextContent(pending);
-  expect(await commands.recordedCiLabels()).toEqual([{ attemptId: "attempt-1" }]);
+  expect(await commands.recordedOperations()).toEqual([
+    {
+      operation: "usine.apply_ci_labels",
+      payload: { parameters: { runId: "approval-run", attemptId: "attempt-1" }, repository: null },
+    },
+  ]);
   await held.getByRole("button", { name: /^Actions for/ }).click();
   await expect.element(page.getByRole("menuitem", { name: "Open run" })).toBeVisible();
 });
@@ -421,6 +442,13 @@ it("offers the loop's outcomes for a report that named none", async () => {
     ...completion("run-failure:approval-run:attempt-1", {
       title: `${loop}: agent failure`,
       message: "The final report has no outcome marker, so usine applied no outcome.",
+      operations: ["passed", "findings"].map((outcome) =>
+        coreAction(
+          "usine.pick_outcome",
+          { runId, attemptId: AttemptId.make("attempt-1"), outcome },
+          { outcome },
+        ),
+      ),
     }),
   });
   await commands.approvalResponses(
@@ -431,9 +459,12 @@ it("offers the loop's outcomes for a report that named none", async () => {
   );
   await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
   const held = entry("start-dev");
-  await expect.element(held.getByText("Pick the outcome:")).toBeVisible();
-  await expect.element(held.getByRole("button", { name: "passed", exact: true })).toBeVisible();
-  await expect.element(held.getByRole("button", { name: "findings", exact: true })).toBeVisible();
+  await expect
+    .element(held.getByRole("button", { name: "Pick passed", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(held.getByRole("button", { name: "Pick findings", exact: true }))
+    .toBeVisible();
   await expect
     .element(held.getByRole("button", { name: "Apply CI labels" }))
     .not.toBeInTheDocument();
@@ -515,6 +546,9 @@ it("opens cycle-budget loop counts from Overview and the tray with the keyboard"
       severity: "information",
       title: "Cycle budget exhausted on approval/project#367",
       message: "2 completed rounds. start-dev: 3 runs; review-pr: 1 run",
+      operations: [
+        coreAction("usine.reset_cycle_budget", { askId: CycleBudgetAskId.make("exhausted") }, {}),
+      ],
       actions: [["Open item", "https://github.com/approval/project/issues/367"]],
     }),
   });
@@ -576,15 +610,75 @@ const replayNeed = CycleBudgetNeed.make({
     severity: "information",
     title: "Cycle budget exhausted on approval/project#367",
     message: "3 completed rounds. start-dev: 3 runs",
+    operations: [
+      coreAction("usine.reset_cycle_budget", { askId: CycleBudgetAskId.make("replayed") }, {}),
+    ],
   }),
 });
 
-it("reports the CI fixes that a cycle budget reset replayed in a toast", async () => {
+it("resets a cycle budget through the operations route and reports the CI fixes it replayed in a toast", async () => {
   await replaceNeeds([replayNeed]);
-  await commands.cycleResetResponse('{"replayedCiFixEventIds":["blocked-ci-fix"]}');
+  const outcome = coreMessage("operation.cycle_budget_reset", {
+    replayedCiFixEventIds: ["blocked-ci-fix"],
+    replayedCiFixes: 1,
+  });
+  await commands.operationResponses(200, outcomeBody(outcome), false);
   const row = needs.getByRole("listitem").filter({ hasText: replayNeed.itemLabel });
   await row.getByRole("button", { name: "Reset cycle budget" }).click();
-  await expect.element(page.getByText("Replayed 1 CI fix", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByText("Done: Reset cycle budget. Replayed 1 CI fix.", { exact: true }))
+    .toBeVisible();
+  expect(await commands.recordedOperations()).toEqual([
+    {
+      operation: "usine.reset_cycle_budget",
+      payload: { parameters: { askId: "replayed" }, repository: null },
+    },
+  ]);
+});
+
+// A need of a kind that a later release or a plugin adds, which this client was built without.
+const sentryNeed: NeedView = {
+  _tag: "Unknown",
+  tag: "SentryIssueNeed",
+  id: "sentry:ABC-1",
+  ...completion("sentry:ABC-1", {
+    severity: "warning",
+    code: "sentry.issue_spike",
+    title: "Sentry issue ABC-1 spikes",
+    message: "Issue ABC-1 had 40 events in the last hour.",
+    operations: [
+      OperationAction.make({
+        label: "Resolve issue",
+        operation: OperationName.make("sentry.resolve_issue"),
+        parameters: { issue: "ABC-1" },
+        repository: Option.none(),
+        confirm: false,
+        can: allowed,
+      }),
+    ],
+    actions: [["Open in Sentry", "https://sentry.example.com/issues/ABC-1"]],
+  }),
+};
+
+it("draws a need of a kind it doesn't know from its notice, with its buttons and its dismissal", async () => {
+  await replaceNeeds([sentryNeed]);
+  await expect.element(needs.getByRole("region", { name: "Other (1)" })).toBeVisible();
+  const row = entry("Sentry issue ABC-1 spikes");
+  await expect.element(row).toBeVisible();
+  await expect
+    .element(row.getByRole("button", { name: "Resolve issue", exact: true }))
+    .toBeVisible();
+  await expect.element(row.getByRole("link", { name: /Open in Sentry/ })).toBeVisible();
+  await row.getByRole("button", { name: /^Actions for/ }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Dismiss", exact: true })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Explanation", exact: true }).click();
+  await expect
+    .element(
+      page
+        .getByRole("dialog", { name: "Sentry issue ABC-1 spikes" })
+        .getByText("Issue ABC-1 had 40 events in the last hour.", { exact: true }),
+    )
+    .toBeVisible();
 });
 
 it.each([
@@ -599,9 +693,27 @@ it.each([
       running > 0
         ? "usine-worker-2 is not in Instance > Workers. 2 attempts still running on it. Discard the leftovers after they end."
         : "usine-worker-2 is not in Instance > Workers. Startup does not reconcile the 3 recorded attempts on it. Add the worker back and restart usine up, or discard the leftovers.";
+    const discardLeftovers =
+      running === 0
+        ? allowed
+        : refused(
+            Message.make({
+              code: MessageCode.make("usine.worker_attempts_running"),
+              data: {},
+              message: "Attempts still run on worker usine-worker-2.",
+            }),
+          );
     const completed = completion("unconfigured-worker:usine-worker-2", {
       title: "Worker not configured",
       message: diagnostic,
+      operations: [
+        coreAction(
+          "usine.discard_leftovers",
+          { worker },
+          {},
+          { can: discardLeftovers, confirm: true },
+        ),
+      ],
     });
     await replaceNeeds([
       UnconfiguredWorkerNeed.make({
@@ -610,19 +722,7 @@ it.each([
         attempts: 3,
         running,
         ...completed,
-        can: {
-          ...completed.can,
-          discardLeftovers:
-            running === 0
-              ? allowed
-              : refused(
-                  Message.make({
-                    code: MessageCode.make("usine.worker_attempts_running"),
-                    data: {},
-                    message: "Attempts still run on worker usine-worker-2.",
-                  }),
-                ),
-        },
+        can: { ...completed.can, discardLeftovers },
       }),
     ]);
     for (const surface of [needs, tray()]) {
@@ -670,7 +770,7 @@ it.each([
       await expect.element(actions).toHaveFocus();
       const discard = row.getByRole("button", { name: "Discard leftovers", exact: true });
       if (running === 0) await expect.element(discard).toBeEnabled();
-      else await expect.element(discard).not.toBeInTheDocument();
+      else await expect.element(discard).toBeDisabled();
     }
   },
 );
@@ -705,12 +805,33 @@ it("opens with Enter and Space, tabs through row actions, and returns focus to t
   await expect.element(bell(2)).toHaveFocus();
 });
 
-it("approves in the dropdown and updates both counts before the slow refresh", async () => {
+it("approves in the dropdown through the operations route, shows the outcome, and updates both counts before the slow refresh", async () => {
+  const outcome = completedOutcome("usine.approve", {});
+  await commands.operationResponses(200, outcomeBody(outcome), true);
   await bell(2).click();
   const row = tray().getByRole("listitem").filter({ hasText: "#367" });
-  await row.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect.element(row.getByRole("button", { name: "Approving…" })).toBeDisabled();
-  await commands.answerApproval(200, '{"ok":true}');
+  const approve = row.getByRole("button", { name: "Approve", exact: true });
+  await approve.click();
+  await expect.element(approve).toBeDisabled();
+  await expect
+    .element(
+      tray()
+        .getByRole("listitem")
+        .filter({ hasText: "#12" })
+        .getByRole("button", { name: "Approve", exact: true }),
+    )
+    .toBeEnabled();
+  await expect
+    .poll(() => commands.recordedOperations())
+    .toEqual([
+      {
+        operation: "usine.approve",
+        payload: { parameters: { runId: "approval-run" }, repository: null },
+      },
+    ]);
+  await commands.releaseOperations();
+  await expect.element(page.getByText(plainText(outcome.message), { exact: true })).toBeVisible();
+  // No change notice arrives: the web reads the views again after the outcome.
   await expect.element(row, { timeout: 2_000 }).not.toBeInTheDocument();
   await expect.element(bell(1)).toBeVisible();
   await expect
@@ -726,9 +847,12 @@ it("approves in the dropdown and updates both counts before the slow refresh", a
       timeout: 10_000,
     })
     .toBe("idle");
+  expect(await commands.lateOverviewRequests()).toBeGreaterThan(0);
+  expect(await commands.recordedOperations()).toHaveLength(1);
 });
 
 it("confirms cancellation from the row menu and disables cancellation during approval", async () => {
+  await commands.operationResponses(200, outcomeBody(completedOutcome("usine.approve", {})), true);
   await bell(2).click();
   const row = tray().getByRole("listitem").filter({ hasText: "#367" });
   const actions = row.getByRole("button", { name: /^Actions for/ });
@@ -743,7 +867,7 @@ it("confirms cancellation from the row menu and disables cancellation during app
     .element(page.getByRole("menuitem", { name: "Cancel run", exact: true }))
     .toBeDisabled();
   await userEvent.keyboard("{Escape}");
-  await commands.answerApproval(200, '{"ok":true}');
+  await commands.releaseOperations();
   await expect.element(row, { timeout: 2_000 }).not.toBeInTheDocument();
   await expect
     .poll(() => queryClient.getQueryState(overviewQuery().queryKey)?.fetchStatus, {

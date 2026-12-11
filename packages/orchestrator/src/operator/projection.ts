@@ -7,6 +7,7 @@ import { AttemptOutcome } from "@usine/core/attempt/outcome";
 import { LoopName, type OutcomeName } from "@usine/core/loop";
 import * as RunState from "@usine/core/run/state";
 import { runStateCan } from "./can.ts";
+import { runStateView } from "./run-state.ts";
 import { type CredentialHolderOf, SshDestination, type WorkerName } from "@usine/core/worker";
 import {
   type RunSnapshot,
@@ -320,7 +321,7 @@ export const runSummaryView = (
     repository: snapshot.repository,
     agent: snapshot.agent.name,
     agentBrain: snapshot.agent.brain,
-    state: snapshot.run.state._tag,
+    state: runStateView(snapshot.run.state),
     handoff: snapshot.run.state._tag === "HandedOff" ? snapshot.run.state : null,
     ciWait: snapshot.run.state._tag === "AwaitingCi" ? snapshot.run.state.handoff : null,
     upgradeWait:

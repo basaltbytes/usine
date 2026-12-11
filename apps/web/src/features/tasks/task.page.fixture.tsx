@@ -8,7 +8,7 @@ import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ChangedFile, FileChanges } from "@usine/core/files";
 import { AttemptView, RunDetailView, RunTextPageView, RunView } from "@usine/api/run";
-import { FactoryOverview, ProjectView } from "@usine/api/overview";
+import type { FactoryOverview } from "@usine/api/overview";
 import {
   ItemEntryView,
   ItemView,
@@ -29,6 +29,13 @@ import { page } from "vitest/browser";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { overviewQuery } from "~/lib/overview";
 import { fullTask, quietTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
+import {
+  encodeProject,
+  encodeProjectBoard,
+  encodeTaskPage,
+  navigationView,
+  overviewViewAnswer,
+} from "~/lib/testing/views";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -41,6 +48,7 @@ interface Sent {
 interface FakeServer {
   sent: Array<Sent>;
   tasks: Map<string, TaskView>;
+  /** Whether every task read fails, as when the runtime store fails. */
   taskUnavailable: boolean;
   /** Holds every task read until it resolves. */
   taskDelay: Promise<void> | undefined;
@@ -61,8 +69,10 @@ interface FakeServer {
   mergeCheckDelay: Promise<void> | undefined;
   mergeChecks: Array<string>;
   merges: Array<{ readonly path: string; readonly head: string }>;
-  /** The message of the error that the merge answers, if it fails. */
-  mergeRejection: string | undefined;
+  /** The API error that the merge answers with 409, if it fails. */
+  mergeRejection:
+    | { readonly code: string; readonly data: object; readonly message: string }
+    | undefined;
 }
 
 const initialServer = (): FakeServer => ({
@@ -110,6 +120,9 @@ export const app = {
 };
 
 export const prHead = CommitSha.make("a".repeat(40));
+/** The message of a task read that fails while `taskUnavailable` holds. */
+export const storeFailed =
+  "usine couldn't use its runtime store. Try again; the server log has the cause.";
 const attemptHead = CommitSha.make("c".repeat(40));
 export const attemptId = AttemptId.make("attempt-changes");
 const changesOf = (head: CommitSha) =>
@@ -204,16 +217,25 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
     fake.fileRequests.push(url.toString());
     if (fake.fileFailure)
       return json(
-        JSON.stringify({ error: "GitHubApiError", message: "GitHub is unavailable" }),
+        JSON.stringify({
+          code: "code_host.request_failed",
+          data: {
+            operation: "read-pull-request-files",
+            status: 502,
+            detail: "GitHub is unavailable",
+          },
+          message: 'A GitHub request (read-pull-request-files) failed: "GitHub is unavailable"',
+        }),
         502,
       );
     const head = CommitSha.make(url.searchParams.get("head") ?? prHead);
     if (head === fake.staleHead)
       return json(
         JSON.stringify({
-          error: "PullRequestFilesChangedError",
+          code: "code_host.pull_request_files_changed",
+          data: {},
           message:
-            "The pull request base or head changed. Refresh the task to load the latest changes.",
+            "The pull request changed while usine read its files. Refresh the task to load the latest changes.",
         }),
         409,
       );
@@ -226,7 +248,11 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
     const merge = fake.mergeCan;
     if (merge === "failure")
       return json(
-        JSON.stringify({ error: "GitHubApiError", message: "GitHub is unavailable" }),
+        JSON.stringify({
+          code: "code_host.request_failed",
+          data: { operation: "read-merge-state", status: 502, detail: "GitHub is unavailable" },
+          message: 'A GitHub request (read-merge-state) failed: "GitHub is unavailable"',
+        }),
         502,
       );
     return json(
@@ -247,11 +273,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       input instanceof Request ? await input.text() : await new Response(init?.body).text();
     const { head } = Schema.decodeUnknownSync(Schema.Struct({ head: CommitSha }))(JSON.parse(body));
     fake.merges.push({ path: url.pathname, head });
-    if (fake.mergeRejection !== undefined)
-      return json(
-        JSON.stringify({ error: "MergeRefusedError", message: fake.mergeRejection }),
-        409,
-      );
+    if (fake.mergeRejection !== undefined) return json(JSON.stringify(fake.mergeRejection), 409);
     return json(
       JSON.stringify(
         Schema.encodeSync(PullRequestMergedView)(
@@ -266,12 +288,22 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       ),
     );
   }
-  if (url.pathname === "/api/overview")
-    return json(JSON.stringify(Schema.encodeSync(FactoryOverview)(fake.overview)));
-  if (/^\/api\/projects\/[^/]+$/u.test(url.pathname)) {
+  if (
+    url.pathname === "/api/views/navigation" ||
+    url.pathname === "/api/views/attention" ||
+    url.pathname === "/api/views/overview"
+  )
+    return json(JSON.stringify(overviewViewAnswer(fake.overview, url.pathname)));
+  // Every project read answers the overview's first project.
+  const projectRead = /^\/api\/views\/projects\/[^/]+(\/board)?$/u.exec(url.pathname);
+  if (projectRead !== null) {
     const project = fake.overview.projects[0];
-    if (project !== undefined) return json(JSON.stringify(Schema.encodeSync(ProjectView)(project)));
-    return json("{}", 404);
+    if (project === undefined) return json("{}", 404);
+    return json(
+      JSON.stringify(
+        projectRead[1] === undefined ? encodeProject(project) : encodeProjectBoard(project),
+      ),
+    );
   }
   if (url.pathname === "/api/agents") return json('["developer","reviewer"]');
   const described = /\/items\/(\d+)$/u.exec(url.pathname)?.[1];
@@ -331,7 +363,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       ),
     );
   }
-  const detailOf = /^\/api\/runs\/([^/]+)$/u.exec(url.pathname)?.[1];
+  const detailOf = /^\/api\/views\/runs\/([^/]+)$/u.exec(url.pathname)?.[1];
   const summary = [...fake.tasks.values()]
     .flatMap(({ runs }) => runs)
     .find(({ id }) => id === detailOf);
@@ -369,25 +401,35 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       }),
     );
   }
-  const number = /\/tasks\/(\d+)$/u.exec(url.pathname)?.[1];
+  const taskRead = /^\/api\/views\/tasks\/[^/]+\/[^/]+\/(\d+)(\/history)?$/u.exec(url.pathname);
+  const number = taskRead?.[1];
   if (number !== undefined) {
     fake.taskRequests.push(number);
     await fake.taskDelay;
     if (fake.taskUnavailable)
       return json(
-        JSON.stringify({ error: "BackendUnavailableError", message: "GitHub is unavailable" }),
-        503,
+        JSON.stringify({
+          code: "usine.store_failed",
+          data: { store: "runtime", operation: "read task" },
+          message: storeFailed,
+        }),
+        500,
       );
     const task = fake.tasks.get(number);
     return task === undefined
       ? json(
           JSON.stringify({
-            error: "BoardItemNotFoundError",
-            message: `Item ${taskRepository}#${number} was not found on the Board.`,
+            code: "usine.item_not_found",
+            data: { repository: taskRepository, item: Number(number) },
+            message: `Item ${taskRepository}#${number} isn't on the board.`,
           }),
           404,
         )
-      : json(JSON.stringify(Schema.encodeSync(TaskView)(task)));
+      : json(
+          JSON.stringify(
+            taskRead?.[2] === undefined ? encodeTaskPage(task) : Schema.encodeSync(TaskView)(task),
+          ),
+        );
   }
   fake.sent.push({ method, path: url.pathname });
   return json('{"ok":true}');
@@ -437,7 +479,7 @@ export const setupTaskPage = () => {
     document.documentElement.classList.add("dark");
     Object.assign(fake, initialServer());
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(overviewQuery().queryKey, fake.overview);
+    queryClient.setQueryData(overviewQuery().queryKey, navigationView(fake.overview));
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);

@@ -30,9 +30,37 @@
         "VITEST_MAX_WORKERS"
       ]
     },
+    "@usine/api#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!README.md",
+        "!CHANGELOG.md",
+        "!test/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!vitest.config.ts",
+        "!tsconfig.check.json"
+      ],
+      "outputs": ["dist/**", "openapi.json", "messages/**"]
+    },
+    "@usine/web#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!README.md",
+        "!CHANGELOG.md",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!vitest.config.ts",
+        "!tsconfig.check.json",
+        "$TURBO_ROOT$/apps/server/package.json"
+      ],
+      "outputs": ["dist/**"]
+    },
     "@usine/docs#build": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/server/src/**", "$TURBO_ROOT$/examples/**"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/examples/**"],
       "outputs": ["dist/**", "public/openapi.json"]
     }
   }

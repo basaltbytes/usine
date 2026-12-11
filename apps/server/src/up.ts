@@ -13,6 +13,7 @@ import { Setup } from "./setup/control.ts";
 import { webhookEndpoint } from "./webhooks.ts";
 import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
+import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { Authentication, authenticationLayer, enrollAtStart } from "./auth/authentication.ts";
 import { GitHubSignIn, githubSignInLayer } from "./auth/github.ts";
 import { AuthStore } from "./auth/store.ts";
@@ -99,7 +100,9 @@ const serve = Effect.fnUntraced(function* (options: {
   readonly openSetupPage: boolean;
   readonly upgrades: ServerUpgrades["Service"];
   readonly configurationEditor: ConfigurationEditor["Service"];
-  readonly catalog?: Layer.Layer<GitHubIdentity | GitHubPolling | GitHubFiles | GitHubBlobs>;
+  readonly catalog?: Layer.Layer<
+    GitHubIdentity | GitHubPolling | GitHubFiles | GitHubBlobs | PluginOperations | PluginRegistry
+  >;
   readonly webhooks?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
   readonly conversations?: Layer.Layer<Conversations | Permissions, never, HttpRouter.HttpRouter>;
   readonly listener: StartupListener;
@@ -328,6 +331,8 @@ const start = Effect.fnUntraced(function* (
             Layer.succeed(GitHubPolling, Context.get(context, GitHubPolling)),
             Layer.succeed(GitHubFiles, Context.get(context, GitHubFiles)),
             Layer.succeed(GitHubBlobs, Context.get(context, GitHubBlobs)),
+            Layer.succeed(PluginOperations, Context.get(context, PluginOperations)),
+            Layer.succeed(PluginRegistry, Context.get(context, PluginRegistry)),
           ),
           webRoot,
           url,

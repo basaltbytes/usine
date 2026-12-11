@@ -1,5 +1,5 @@
 import type { ClosedRunView } from "@usine/api/desk";
-import type { FactoryOverview } from "@usine/api/overview";
+import type { NavigationView } from "@usine/api/overview";
 import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
 import { ItemHeading } from "~/components/item/heading";
@@ -17,10 +17,11 @@ import {
 import { agoLabel, timestampLabel } from "~/lib/strings";
 import { EmptyLine, RunPageLink, RunRow } from "~/components/overview/section";
 import { TextTooltip } from "~/components/text-tooltip";
+import { runStateName } from "~/lib/runs/strings";
 
 type OutcomeRowProps = {
   readonly closed: ClosedRunView;
-  readonly overview: FactoryOverview | undefined;
+  readonly overview: NavigationView | undefined;
   readonly now: number;
 };
 
@@ -63,7 +64,7 @@ const OutcomeRow = ({ closed, overview, now }: OutcomeRowProps) => {
         {run.loop}
       </TableCell>
       <TableCell size="roomy">
-        <StatusBadge state={run.state} />
+        <StatusBadge state={run.state._tag} label={runStateName(run.state)} />
       </TableCell>
       <TableCell size="roomy" className="text-right max-sm:hidden">
         <TextTooltip text={timestampLabel(closedAt)}>

@@ -37,4 +37,5 @@ export const needContext = (need: NeedView): NeedContext =>
     WorkerQuotaNeed: () => none,
     WorkerGatewayNeed: () => none,
     WorkerPausedNeed: () => none,
+    Unknown: () => none,
   });

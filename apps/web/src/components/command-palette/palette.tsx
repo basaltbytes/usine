@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { searchQuery } from "~/lib/overview";
 import { defaultFilter } from "cmdk";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
-import type { FactoryOverview } from "@usine/api/overview";
+import type { NavigationView } from "@usine/api/overview";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
@@ -18,17 +18,14 @@ import { PageCommandsContext } from "./context";
 import { NavigationCommands } from "./navigation";
 import { paletteCopy } from "./strings";
 
-type CommandPaletteProps = { readonly overview: FactoryOverview };
+type CommandPaletteProps = { readonly overview: NavigationView };
 
 export const CommandPalette = ({ overview }: CommandPaletteProps) => {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const { data: searchable } = useQuery({
     ...searchQuery(),
-    enabled:
-      open &&
-      search.trim().length > 0 &&
-      overview.projects.every(({ board }) => board.lanes.length === 0),
+    enabled: open && search.trim().length > 0,
   });
   const commands = useContext(PageCommandsContext);
   const currentCommands = useRef(commands);

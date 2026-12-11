@@ -43,6 +43,7 @@ import { nextCreationLine } from "~/lib/workers/strings";
 import { routeTree } from "~/route-tree.gen";
 import { deskFixture } from "~/lib/desk/fixture";
 import { machineFixture, pauseFixture } from "~/lib/runs/machine-fixture";
+import { attentionView, navigationView } from "~/lib/testing/views";
 
 const now = Date.parse("2026-10-20T10:00:00.000Z");
 const { desk, empty, overview } = deskFixture(now);
@@ -50,7 +51,7 @@ const { desk, empty, overview } = deskFixture(now);
 /** Renders `node` to static HTML inside a router and query client. */
 const render = (node: ReactNode) => {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(overviewQuery().queryKey, overview);
+  queryClient.setQueryData(overviewQuery().queryKey, navigationView(overview));
   queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   const router = createRouter({
     routeTree,
@@ -375,8 +376,8 @@ describe("Desk with each web pages setting", () => {
       needsYou: configurationNeeds,
       webPages,
     });
-    queryClient.setQueryData(overviewQuery().queryKey, view);
-    queryClient.setQueryData(attentionQuery().queryKey, view);
+    queryClient.setQueryData(overviewQuery().queryKey, navigationView(view));
+    queryClient.setQueryData(attentionQuery().queryKey, attentionView(view));
     queryClient.setQueryData(deskQuery().queryKey, desk);
     const router = createRouter({
       routeTree,

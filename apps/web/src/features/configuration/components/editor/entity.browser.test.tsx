@@ -1,3 +1,4 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
@@ -7,8 +8,6 @@ import {
 } from "~/lib/configuration/fixture";
 import { Harness } from "@usine/core/agent/brain";
 import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
-import { projectQuery } from "~/features/projects/queries";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { GitHubUserId, ProjectScope, RoleBinding, type PermissionGrant } from "@usine/core/access";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { LoopName } from "@usine/core/loop";
@@ -20,6 +19,7 @@ import { Schema } from "effect";
 import { hashKey, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ConfigurationView } from "@usine/api/configuration";
+import { renderCore } from "@usine/api/messages";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -30,7 +30,6 @@ import { entityDraftQuery, entityQuery } from "~/features/configuration/queries"
 import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -73,10 +72,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
-  client.setQueryData(
-    overviewQuery().queryKey,
-    ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
-  );
+  seedViews(client, ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }));
 });
 afterEach(async () => {
   // A refetch that a save started is still running when a test ends: clearing the client then
@@ -109,12 +105,6 @@ const mount = async (
     history: createMemoryHistory({ initialEntries: [path] }),
   });
 
-  const cachedOverview = client.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined) client.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    client.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    client.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   flushSync(() =>
     root.render(
@@ -171,10 +161,9 @@ it("refreshes the head after a stale revert and after a successful write", async
     {
       status: 409,
       body: JSON.stringify({
-        error: "StaleRevision",
-        message: "Configuration changed",
-        expected: 2,
-        current: 3,
+        code: "configuration.stale_revision",
+        data: { expected: 2, current: 3 },
+        message: "The configuration changed. Read it again before saving.",
       }),
     },
   ]);
@@ -198,20 +187,22 @@ it("keeps invalid text and lists every field problem under the editor before sav
     {
       status: 422,
       body: JSON.stringify({
-        error: "ConfigurationInvalid",
+        code: "configuration.invalid",
+        data: {
+          problems: [
+            {
+              entity: { kind: "worker", identifier: "local" },
+              path: ["max_concurrent_attempts"],
+              message: "Must be positive",
+            },
+            {
+              entity: { kind: "worker", identifier: "local" },
+              path: ["kind"],
+              message: "Unknown worker kind",
+            },
+          ],
+        },
         message: "The configuration is invalid.",
-        problems: [
-          {
-            entity: { kind: "worker", identifier: "local" },
-            path: ["max_concurrent_attempts"],
-            message: "Must be positive",
-          },
-          {
-            entity: { kind: "worker", identifier: "local" },
-            path: ["kind"],
-            message: "Unknown worker kind",
-          },
-        ],
       }),
     },
   ]);
@@ -259,10 +250,9 @@ it("shows the newer revision on conflict and preserves the draft when reloading 
     {
       status: 409,
       body: JSON.stringify({
-        error: "StaleRevision",
-        message: "Configuration changed",
-        expected: 2,
-        current: 3,
+        code: "configuration.stale_revision",
+        data: { expected: 2, current: 3 },
+        message: "The configuration changed. Read it again before saving.",
       }),
     },
   ]);
@@ -313,14 +303,15 @@ it("creates from a template and refuses to replace an existing name through New"
 });
 
 it("names the entity and affected projects before deleting, and displays refusals", async () => {
+  const restart = { blocks: ["workers"], fields: ["workers.local", "workers.local.kind"] } as const;
+  const restartSentence = renderCore("configuration.restart_required", restart).message;
   await mount(undefined, [
     {
       status: 409,
       body: JSON.stringify({
-        error: "RestartRequiredError",
-        message: "This worker is running attempts. Restart usine up.",
-        blocks: ["workers"],
-        fields: ["workers.local"],
+        code: "configuration.restart_required",
+        data: restart,
+        message: restartSentence,
       }),
     },
   ]);
@@ -331,9 +322,10 @@ it("names the entity and affected projects before deleting, and displays refusal
     .toBeVisible();
   expect(await commands.configurationEditorRequests()).toHaveLength(0);
   await button("Confirm delete").click();
-  await expect
-    .element(page.getByText("This worker is running attempts. Restart usine up."))
-    .toBeVisible();
+  await expect.element(page.getByText(restartSentence)).toBeVisible();
+  expect(restartSentence).toContain("This change wasn't saved");
+  for (const field of restart.fields)
+    await expect.element(page.getByText(field, { exact: true })).toBeVisible();
   await button("Confirm delete").click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
   expect((await commands.configurationEditorRequests())[1]).toMatchObject({
@@ -445,15 +437,17 @@ it.each([
       {
         status: 422,
         body: JSON.stringify({
-          error: "ConfigurationInvalid",
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              {
+                entity: { kind: scenario.kind, identifier: scenario.identifier },
+                path: scenario.field,
+                message: "This value was refused by the server",
+              },
+            ],
+          },
           message: "The configuration is invalid.",
-          problems: [
-            {
-              entity: { kind: scenario.kind, identifier: scenario.identifier },
-              path: scenario.field,
-              message: "This value was refused by the server",
-            },
-          ],
         }),
       },
     ]);
@@ -588,10 +582,9 @@ it("shows the newer revision on a conflict in the Settings form and reloads it",
     {
       status: 409,
       body: JSON.stringify({
-        error: "StaleRevision",
-        message: "Configuration changed",
-        expected: 2,
-        current: 3,
+        code: "configuration.stale_revision",
+        data: { expected: 2, current: 3 },
+        message: "The configuration changed. Read it again before saving.",
       }),
     },
   ]);
@@ -620,9 +613,9 @@ it("saving an invalid form sends one request, replaceConfigurationEntity, and sh
     {
       status: 422,
       body: JSON.stringify({
-        error: "ConfigurationInvalid",
+        code: "configuration.invalid",
+        data: { problems: [{ entity: { kind: "worker", identifier: "local" }, ...slotsProblem }] },
         message: "The configuration is invalid.",
-        problems: [{ entity: { kind: "worker", identifier: "local" }, ...slotsProblem }],
       }),
     },
   ]);
@@ -902,15 +895,17 @@ it("shows derived container limits and the refusal of an environment variable na
     {
       status: 422,
       body: JSON.stringify({
-        error: "ConfigurationInvalid",
+        code: "configuration.invalid",
+        data: {
+          problems: [
+            {
+              entity: { kind: "worker", identifier: "local" },
+              path: ["gateway", "admin_token_env"],
+              message: "Expected an environment variable name",
+            },
+          ],
+        },
         message: "The configuration is invalid.",
-        problems: [
-          {
-            entity: { kind: "worker", identifier: "local" },
-            path: ["gateway", "admin_token_env"],
-            message: "Expected an environment variable name",
-          },
-        ],
       }),
     },
   ]);
@@ -979,15 +974,17 @@ it("shows a refusal beside a machine label value, including keys with dots", asy
     {
       status: 422,
       body: JSON.stringify({
-        error: "ConfigurationInvalid",
+        code: "configuration.invalid",
+        data: {
+          problems: [
+            {
+              entity: { kind: "worker", identifier: "local" },
+              path: ["provisioner", "labels", "example.com/team"],
+              message: "This machine label was refused",
+            },
+          ],
+        },
         message: "The configuration is invalid.",
-        problems: [
-          {
-            entity: { kind: "worker", identifier: "local" },
-            path: ["provisioner", "labels", "example.com/team"],
-            message: "This machine label was refused",
-          },
-        ],
       }),
     },
   ]);
@@ -1118,8 +1115,8 @@ it("removes the boxd egress allowlist when the field is cleared", async () => {
 });
 
 it("checks CEL while typing, completes payload fields, previews, saves paused, and confirms resume", async () => {
-  client.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    client,
     ReadyOverview.make({
       ...taskOverview(),
       projects: taskOverview().projects.map((project) =>
@@ -1326,8 +1323,9 @@ it("keeps resume confirmation, cancellation, and request errors on the loops lis
       {
         status: 503,
         body: JSON.stringify({
-          error: "BackendUnavailableError",
-          message: "Resume is unavailable",
+          code: "usine.unavailable",
+          data: { feature: "operator_actions" },
+          message: "GitHub isn't connected. Finish setup to use operator actions.",
         }),
       },
     ],
@@ -1354,7 +1352,9 @@ it("keeps resume confirmation, cancellation, and request errors on the loops lis
 
   await button("Resume usine/draft-loop").click();
   await confirmation.getByRole("button", { name: "Resume", exact: true }).click();
-  await expect.element(confirmation.getByRole("alert")).toHaveTextContent("Resume is unavailable");
+  await expect
+    .element(confirmation.getByRole("alert"))
+    .toHaveTextContent("GitHub isn't connected. Finish setup to use operator actions.");
   expect(router.state.location.pathname).toBe("/projects/usine/loops");
   await confirmation.getByRole("button", { name: "Resume", exact: true }).click();
   await expect.element(confirmation).not.toBeInTheDocument();
@@ -1415,15 +1415,17 @@ it.each(["form", "text"])("clears a save refusal after changing the %s draft", a
     {
       status: 422,
       body: JSON.stringify({
-        error: "ConfigurationInvalid",
+        code: "configuration.invalid",
+        data: {
+          problems: [
+            {
+              entity: { kind: "loop", identifier: "start-dev" },
+              path: ["maxCycles"],
+              message: "Cycle limit was refused",
+            },
+          ],
+        },
         message: "The configuration is invalid.",
-        problems: [
-          {
-            entity: { kind: "loop", identifier: "start-dev" },
-            path: ["maxCycles"],
-            message: "Cycle limit was refused",
-          },
-        ],
       }),
     },
   ]);
@@ -1547,14 +1549,23 @@ const interceptFetch = (
 const staleRevision = {
   status: 409,
   body: JSON.stringify({
-    error: "StaleRevision",
-    message: "Configuration changed",
-    expected: 2,
-    current: 3,
+    code: "configuration.stale_revision",
+    data: { expected: 2, current: 3 },
+    message: "The configuration changed. Read it again before saving.",
   }),
 };
-const storeFailure = (message: string) =>
-  Response.json({ error: "ConfigurationStoreError", message }, { status: 500 });
+const storeFailed =
+  "usine couldn't use its configuration store. Try again; the server log has the cause.";
+/** Answers that the configuration store failed at `operation`. */
+const storeFailure = (operation: string) =>
+  Response.json(
+    {
+      code: "usine.store_failed",
+      data: { store: "configuration", operation },
+      message: storeFailed,
+    },
+    { status: 500 },
+  );
 
 it("shows an admin the loading status while the entity loads, then the error of a failed read", async () => {
   let fail = () => {};
@@ -1563,7 +1574,7 @@ it("shows an admin the loading status while the entity loads, then the error of 
   });
   const fetch = interceptFetch((path, method) =>
     method === "GET" && path === "/api/configuration/entities/settings/instance"
-      ? failed.then(() => storeFailure("The configuration store is unavailable"))
+      ? failed.then(() => storeFailure("read entity"))
       : undefined,
   );
   try {
@@ -1571,7 +1582,7 @@ it("shows an admin the loading status while the entity loads, then the error of 
     const loading = page.getByRole("status").filter({ hasText: editorCopy.loading });
     await expect.element(loading).toBeVisible();
     fail();
-    await expect.element(page.getByText("The configuration store is unavailable")).toBeVisible();
+    await expect.element(page.getByText(storeFailed)).toBeVisible();
     await expect.element(loading).not.toBeInTheDocument();
   } finally {
     fetch.mockRestore();
@@ -1584,7 +1595,11 @@ it("reloads a conflict with an entity that another member deleted as no entity",
     deleted && method === "GET" && path === "/api/configuration/entities/worker/local"
       ? Promise.resolve(
           Response.json(
-            { error: "ConfigurationNotFound", message: "Entity not found" },
+            {
+              code: "configuration.not_found",
+              data: { detail: "Entity not found" },
+              message: 'Not found: "Entity not found"',
+            },
             { status: 404 },
           ),
         )
@@ -1613,7 +1628,7 @@ it("reloads a conflict with an entity that another member deleted as no entity",
 it("shows the error of the draft request that reloading a conflict in the form sends", async () => {
   const fetch = interceptFetch((path, method) =>
     method === "POST" && path.endsWith("/draft")
-      ? Promise.resolve(storeFailure("The draft check is unavailable"))
+      ? Promise.resolve(storeFailure("check draft"))
       : undefined,
   );
   try {
@@ -1622,7 +1637,7 @@ it("shows the error of the draft request that reloading a conflict in the form s
     await expect.element(button("Edit as text")).toBeVisible();
     await button("Save").click();
     await button(editorCopy.reload).click();
-    await expect.element(page.getByText("The draft check is unavailable")).toBeVisible();
+    await expect.element(page.getByText(storeFailed)).toBeVisible();
   } finally {
     fetch.mockRestore();
   }
@@ -1631,14 +1646,14 @@ it("shows the error of the draft request that reloading a conflict in the form s
 it("shows the error of a draft check that fails while the person types", async () => {
   const fetch = interceptFetch((path, method) =>
     method === "POST" && path.endsWith("/draft")
-      ? Promise.resolve(storeFailure("The draft check is unavailable"))
+      ? Promise.resolve(storeFailure("check draft"))
       : undefined,
   );
   try {
     await mount();
     await button("Edit").click();
     await page.getByRole("spinbutton", { name: "Concurrent attempts" }).fill("3");
-    await expect.element(page.getByText("The draft check is unavailable")).toBeVisible();
+    await expect.element(page.getByText(storeFailed)).toBeVisible();
   } finally {
     fetch.mockRestore();
   }

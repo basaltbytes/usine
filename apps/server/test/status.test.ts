@@ -15,6 +15,9 @@ import { RepositoryName } from "@usine/core/repository";
 import { GitHubAccount } from "@usine/github/account";
 import { AccessProblem, AppIdentity, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
 import { AppSlug } from "@usine/github/github-app";
+import { AccessProblem as AccessProblemView } from "@usine/api/github";
+import { Notice } from "@usine/core/display";
+import { accessProblemNotice } from "@usine/orchestrator/operator";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, assert, describe, it } from "@effect/vitest";
@@ -26,7 +29,7 @@ import {
   ProcessId,
   instanceFiles,
 } from "../src/instance/record.ts";
-import { OperatorApiError, listRuns } from "../src/instance/operator-api.ts";
+import { OlderInstanceError, OperatorApiError, listRuns } from "../src/instance/operator-api.ts";
 import { status } from "../src/status.ts";
 
 const folders: Array<string> = [];
@@ -75,12 +78,13 @@ const checkedNow: Answer = {
 };
 
 /**
- * Serves `GET /api/overview` with `runs`, `GET /api/github` with `github`, and
+ * Serves `GET /api/views/navigation` with `runs`, `GET /api/github` with `github`, and
  * `GET /api/github/access` with `access` on a free port, as a running instance would, and records
- * each requested path in `requested`.
+ * each requested path in `requested`. Without `runs`, it answers HTTP 404 for the view, as an
+ * instance of a release from before the views does.
  */
 const fakeOperatorApi = (
-  runs: ReadonlyArray<{ id: string; state: string }>,
+  runs: ReadonlyArray<{ id: string; state: Schema.Json }> | null,
   github: Answer = appIdentity,
   access: Answer = checkedNow,
   requested: Array<string> = [],
@@ -99,7 +103,7 @@ const fakeOperatorApi = (
         response.end(jsonKey(answer.body));
         return;
       }
-      if (request.url !== "/api/overview") {
+      if (request.url !== "/api/views/navigation" || runs === null) {
         response.writeHead(404).end();
         return;
       }
@@ -162,27 +166,25 @@ const incident = AppOwnedByOtherAccount.make({
   repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
 });
 
-// The incident is a valid problem; the test encodes it synchronously.
+// The incident is a valid problem, and its record and the contract's copy have the same JSON; the
+// test encodes it, and the notice that the server builds for it, synchronously.
 // @effect-diagnostics-next-line schemaSync:off
 const encodedIncident = Schema.encodeSync(AccessProblem)(incident);
+// @effect-diagnostics-next-line schemaSync:off
+const incidentView = Schema.decodeSync(AccessProblemView)(encodedIncident);
+const incidentEntry = {
+  problem: encodedIncident,
+  // @effect-diagnostics-next-line schemaSync:off
+  notice: Schema.encodeSync(Notice)(accessProblemNotice(incidentView)),
+};
 
-/** Returns an access check that ended `minutes` ago, with `problems` and a notice for each. */
+/** Returns an access check that ended `minutes` ago, with the entries `problems`. */
 const checkedAgo = (minutes: number, problems: ReadonlyArray<Schema.Json>) =>
   Effect.map(DateTime.now, (now): Answer => ({
     status: 200,
     body: {
       checkedAt: DateTime.formatIso(DateTime.subtract(now, { minutes })),
-      problems: problems.map((problem) => ({
-        problem,
-        notice: {
-          code: "code_host.problem",
-          data: {},
-          severity: "error",
-          title: "A problem",
-          message: "The server's sentence, which the CLI doesn't print.",
-          actions: [],
-        },
-      })),
+      problems: [...problems],
     },
   }));
 
@@ -249,7 +251,7 @@ describe("usine status", () => {
       assert.lengthOf(clearLines, 1);
       assert.match(clearLines[0] ?? "", /^ {12}access ok, checked 3m( \d+s)? ago$/u);
 
-      const incidentAccess = yield* checkedAgo(1, [encodedIncident]);
+      const incidentAccess = yield* checkedAgo(1, [incidentEntry]);
       const incidentPort = yield* fakeOperatorApi([], appIdentity, incidentAccess);
       const [count, ...problem] = afterGitHub(
         (yield* statusWhileHeld(directory, incidentPort)).lines,
@@ -272,9 +274,15 @@ describe("usine status", () => {
       case: "when the access can't be read",
       access: {
         status: 403,
-        body: { error: "AccessDenied", message: "Reading GitHub access needs admin." },
+        body: {
+          code: "access.denied",
+          data: { reason: "permission", permission: "admin", operation: "operator.githubAccess" },
+          message: "You need the admin permission to call operator.githubAccess.",
+        },
       },
-      lines: ["            access unavailable: Reading GitHub access needs admin."],
+      lines: [
+        "            access unavailable: You need the admin permission to call operator.githubAccess. (access.denied)",
+      ],
     },
   ])("says so $case", ({ access, lines }) =>
     Effect.gen(function* () {
@@ -288,8 +296,9 @@ describe("usine status", () => {
   it.live("counts the problems that this version can't describe and prints the others", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
-      const future = { _tag: "AppFromTheFuture", account: "acme" };
-      const access = yield* checkedAgo(1, [future, encodedIncident, future]);
+      // An entry of another version, whose notice this version can't read.
+      const future = { problem: { _tag: "AppFromTheFuture" }, notice: { kind: "future" } };
+      const access = yield* checkedAgo(1, [future, incidentEntry, future]);
       const port = yield* fakeOperatorApi([], appIdentity, access);
       const lines = afterGitHub((yield* statusWhileHeld(directory, port)).lines);
       assert.match(lines[0] ?? "", /^ {12}3 access problems, checked 1m( \d+s)? ago$/u);
@@ -329,6 +338,22 @@ describe("usine status", () => {
     }),
   );
 
+  it.live(
+    "counts the open runs by the tag of each state, and leaves out a state it doesn't know",
+    () =>
+      Effect.gen(function* () {
+        const directory = instanceFolder();
+        const label = (message: string) => ({ code: "run.state.fixture", data: {}, message });
+        const port = yield* fakeOperatorApi([
+          { id: "run-1", state: { _tag: "Running", label: label("Running") } },
+          { id: "run-2", state: { _tag: "Queued", label: label("Queued") } },
+          { id: "run-3", state: { _tag: "Parked", label: label("Parked until Monday") } },
+        ]);
+        const report = yield* statusWhileHeld(directory, port);
+        assert.include(report.lines, "  runs      1 running, 1 queued");
+      }),
+  );
+
   it.live("says that the runs are unavailable when the operator API doesn't answer", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
@@ -338,7 +363,62 @@ describe("usine status", () => {
       assert.match(report.lines.join("\n"), /runs {6}unavailable: /u);
       const error = yield* listRuns(port, directory).pipe(Effect.flip, Effect.provide(services));
       assert.instanceOf(error, OperatorApiError);
-      assert.strictEqual(error.url, `http://127.0.0.1:${port}/api/overview`);
+      assert.strictEqual(error.url, `http://127.0.0.1:${port}/api/views/navigation`);
+    }),
+  );
+
+  it.live(
+    "says that an instance of an older release, without the views, doesn't list its runs",
+    () =>
+      Effect.gen(function* () {
+        const directory = instanceFolder();
+        const port = yield* fakeOperatorApi(null);
+        const report = yield* statusWhileHeld(directory, port);
+        assert.include(
+          report.lines,
+          "  runs      unknown: the running usine is older than this CLI's release",
+        );
+        const error = yield* listRuns(port, directory).pipe(Effect.flip, Effect.provide(services));
+        assert.instanceOf(error, OlderInstanceError);
+        assert.strictEqual(error.url, `http://127.0.0.1:${port}/api/views/navigation`);
+      }),
+  );
+
+  it.live("lists the runs of an instance of another release, without a version header", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const sent: Array<string | Array<string> | undefined> = [];
+      // Refuses a version header as an instance of another release does.
+      const server = createServer((request, response) => {
+        sent.push(request.headers["x-usine-api-version"]);
+        if (request.headers["x-usine-api-version"] !== undefined) {
+          response.writeHead(426, { "content-type": "application/json" });
+          response.end(
+            jsonKey({
+              code: "api.version_mismatch",
+              data: { server: "9.9.9", client: "0.0.1" },
+              message:
+                "This app (0.0.1) and this instance (usine 9.9.9) must have the same version.",
+            }),
+          );
+          return;
+        }
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          jsonKey({ projects: [{ runs: [{ id: "run-1", state: { _tag: "Running" } }] }] }),
+        );
+      });
+      servers.push(server);
+      yield* Effect.callback<void>((resume) => {
+        server.listen({ host: SERVER_HOST, port: 0 }, () => resume(Effect.void));
+      });
+      const { port } = yield* Schema.decodeUnknownEffect(PortAddress)(server.address());
+      const runs = yield* listRuns(port, directory).pipe(Effect.provide(services));
+      assert.deepStrictEqual(
+        runs.map(({ id, state }) => [id, state]),
+        [["run-1", "Running"]],
+      );
+      assert.deepStrictEqual(sent, [undefined]);
     }),
   );
 

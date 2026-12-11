@@ -7,6 +7,7 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { NodeHttpServer } from "@effect/platform-node";
+import { ApiVersionHeader } from "@usine/api/versions";
 // The Node server adapter requires the native HTTP server constructor.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createServer } from "node:http";
@@ -19,15 +20,18 @@ type HttpHandler = Effect.Effect<
 >;
 
 // Startup responses close the connection, so a client that keeps polling can't hold the server
-// open after a failed startup.
-const startupHeaders = { connection: "close" };
+// open after a failed startup. Like every response, they name the server's release.
+const startupHeaders = (version: string) => ({
+  connection: "close",
+  [ApiVersionHeader]: version,
+});
 
-const startupResponse = (message: string) =>
+const startupResponse = (version: string, message: string) =>
   HttpServerResponse.jsonUnsafe(
     { error: "Starting", message },
     {
       status: 503,
-      headers: { ...startupHeaders, "retry-after": "1" },
+      headers: { ...startupHeaders(version), "retry-after": "1" },
     },
   );
 
@@ -41,8 +45,8 @@ export const startupListener = Effect.fnUntraced(function* (version: string) {
   const starting: HttpHandler = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     if (request.method === "GET" && request.url.split("?")[0] === "/api/version")
-      return HttpServerResponse.jsonUnsafe(version, { headers: startupHeaders });
-    return startupResponse("Startup recovery is in progress.");
+      return HttpServerResponse.jsonUnsafe(version, { headers: startupHeaders(version) });
+    return startupResponse(version, "Startup recovery is in progress.");
   });
   const handler = yield* Ref.make(starting);
   const isStarted = yield* Ref.make(false);
@@ -50,7 +54,7 @@ export const startupListener = Effect.fnUntraced(function* (version: string) {
     Effect.flatMap(Ref.get(isStarted), (started) =>
       started
         ? handler.pipe(Ref.get, Effect.flatten)
-        : Effect.succeed(startupResponse("Startup is in progress.")),
+        : Effect.succeed(startupResponse(version, "Startup is in progress.")),
     ),
     HttpMiddleware.logger,
   );

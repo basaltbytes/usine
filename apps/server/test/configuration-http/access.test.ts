@@ -36,7 +36,10 @@ for (const role of ["operator", "maintainer"] as const)
               role === "maintainer" ? { allowed: true } : { allowed: false },
             deleteConfigurationEntity: {
               allowed: false,
-              reason: { code: "access.denied", data: { needs: "admin" } },
+              reason: {
+                code: "access.denied",
+                data: { reason: "permission", permission: "admin", scope: "instance" },
+              },
             },
           },
         });

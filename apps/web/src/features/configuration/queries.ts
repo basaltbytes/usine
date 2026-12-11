@@ -13,8 +13,7 @@ import {
   LoopPreviewRequest,
   ConfigurationWrite,
 } from "@usine/api/configuration";
-import { OperatorHttpError } from "@usine/api/operator";
-import { Schema } from "effect";
+import { isApiError } from "@usine/api/errors";
 import { agentsQuery } from "~/lib/configuration/queries";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailKeys } from "~/lib/runs/queries";
@@ -57,8 +56,6 @@ export const upgradeQuery = () =>
 
 const configurationEditorKeys = ["configuration-editor"] as const;
 
-const isOperatorError = Schema.is(OperatorHttpError);
-
 export const entityQuery = (key: ConfigurationEntityKey) =>
   queryOptions({
     queryKey: [...configurationEditorKeys, "entity", key.kind, key.identifier],
@@ -74,11 +71,7 @@ export const entityDraftQuery = (key: ConfigurationEntityKey, draft: Configurati
   queryOptions({
     queryKey: [...configurationEditorKeys, "draft", key.kind, key.identifier, draft],
     queryFn: ({ signal }) =>
-      api(
-        (client) => client.draftConfigurationEntity({ params: key, payload: draft }),
-        undefined,
-        signal,
-      ),
+      api((client) => client.draftConfigurationEntity({ params: key, payload: draft }), signal),
     retry: false,
     // The key holds the whole draft, and every edit makes a new one: drop old answers soon.
     gcTime: 30_000,
@@ -231,7 +224,7 @@ export const useSaveEntities = () => {
             return { value, number };
           } catch (error) {
             // An entity that doesn't exist reads as none, at the current revision.
-            if (!isOperatorError(error) || error.error !== "ConfigurationNotFound") throw error;
+            if (!isApiError(error, "configuration.not_found")) throw error;
             const { number } = await client.fetchQuery({
               ...configurationHeadQuery(),
               staleTime: 0,
@@ -339,7 +332,7 @@ export const pluginEntryQuery = (plugin: PluginName) =>
         );
         return { entity, number: entity.number };
       } catch (error) {
-        if (!isOperatorError(error) || error.error !== "ConfigurationNotFound") throw error;
+        if (!isApiError(error, "configuration.not_found")) throw error;
         const { number } = await api((client) => client.configurationHead({}));
         return { entity: null, number };
       }

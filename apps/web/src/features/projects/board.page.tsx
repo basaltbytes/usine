@@ -12,7 +12,7 @@ import {
 } from "@dnd-kit/core";
 import { RunId } from "@usine/core/run";
 import type { BoardLaneId, BoardLaneView, BoardTaskView } from "@usine/api/board";
-import type { LoopView, ProjectView } from "@usine/api/overview";
+import type { LoopView, ProjectBoardView } from "@usine/api/overview";
 import type { StalledItemView } from "@usine/api/desk";
 import { projectId, projectName } from "~/lib/overview";
 import { useState } from "react";
@@ -29,6 +29,7 @@ import { UncardedRuns } from "~/features/projects/components/uncarded-runs";
 import {
   applyMove,
   dropCollision,
+  isCountedLane,
   laneKeyboardCoordinates,
   laneUnder,
   orderLanes,
@@ -44,7 +45,7 @@ interface DragSource {
 }
 
 type ProjectBoardProps = {
-  readonly project: ProjectView;
+  readonly project: ProjectBoardView;
   readonly loops: ReadonlyArray<LoopView>;
   readonly stalled: ReadonlyArray<StalledItemView>;
   readonly disabled: boolean;
@@ -63,13 +64,14 @@ export const ProjectBoard = ({ project, loops, stalled, disabled, openRun }: Pro
     queries: project.board.lanes.map((lane) => loadedLaneItemsQuery(id, lane.id)),
     combine: (results) => results.map(({ data }) => data),
   });
+  const paged = new Set(project.board.lanes.filter(isCountedLane).map(({ id }) => id));
   const loadedProject = {
     ...project,
     board: {
       ...project.board,
       lanes: project.board.lanes.map((lane, index) => ({
         ...lane,
-        items: lane.totalItems === undefined ? lane.items : (history[index] ?? lane.items),
+        items: paged.has(lane.id) ? (history[index] ?? lane.items) : lane.items,
       })),
     },
   };
@@ -86,12 +88,9 @@ export const ProjectBoard = ({ project, loops, stalled, disabled, openRun }: Pro
       ? loops
       : loops.filter((loop) => loop.name.startsWith(`${project.id}/`)),
   );
-  const itemCount = lanes.reduce(
-    (total, lane) => total + (lane.totalItems ?? lane.items.length),
-    0,
-  );
+  const itemCount = lanes.reduce((total, lane) => total + lane.totalItems, 0);
   const stallOf = (task: BoardTaskView): StalledItemView | null => taskStall(stalled, task);
-  const catalog: LabelCatalog = new Map((project.labels ?? []).map((label) => [label.name, label]));
+  const catalog: LabelCatalog = new Map(project.labels.map((label) => [label.name, label]));
   const pending = disabled || isPending;
   const endDrag = () => {
     setActive(null);
@@ -152,6 +151,7 @@ export const ProjectBoard = ({ project, loops, stalled, disabled, openRun }: Pro
                   project={projectId(project)}
                   showRepository={project.repositories.length > 1}
                   lane={lane}
+                  paged={paged.has(lane.id)}
                   lanes={lanes}
                   flow={flows.get(lane.id)}
                   catalog={catalog}

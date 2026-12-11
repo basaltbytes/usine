@@ -701,6 +701,50 @@ describe("Operator desk", () => {
     }).pipe(Effect.provide(deskLayer())),
   );
 
+  it.effect("gives each stalled Item the action that unblocks it, or none", () =>
+    Effect.gen(function* () {
+      const desk = yield* (yield* OperatorObservation).desk;
+      assert.deepStrictEqual(
+        desk.notMoving.map(({ item, action }): ReadonlyArray<Schema.Json> => {
+          const number: number = item.number;
+          return action?._tag === "Operation"
+            ? [number, action.label, action.operation, action.parameters, action.can.allowed]
+            : [number, action?._tag ?? null];
+        }),
+        [
+          [3, "Approve", "usine.approve", { runId: "waiting-3" }, true],
+          [
+            2,
+            "Mark resolved",
+            "usine.resolve_failure",
+            { runId: "blocked-2", attemptId: "blocked-2-attempt" },
+            true,
+          ],
+          [13, "Retry", "usine.retry", { runId: "misconfigured-13" }, true],
+          [5, "Reset cycle budget", "usine.reset_cycle_budget", { askId: ask.id }, true],
+          [
+            17,
+            "Retry with current agent",
+            "usine.retry_with_current_agent",
+            { runId: "edited-17" },
+            true,
+          ],
+          [6, "Retry", "usine.retry", { runId: "failed-6" }, true],
+          [1, "Run again", "usine.run_again", { runId: "canceled-1" }, true],
+          [19, "Resume", "usine.unpause", { loop: "review" }, true],
+          [18, "Resume", "usine.unpause", { loop: "review" }, true],
+          [10, "Resume", "usine.unpause", { loop: "review" }, true],
+          // The factory, not a person, moves these Items on.
+          [4, null],
+          [16, null],
+          [15, null],
+          [14, null],
+          [7, null],
+        ],
+      );
+    }).pipe(Effect.provide(deskLayer())),
+  );
+
   it.effect(
     "says that an Item's open Run waits for the stop of an earlier Attempt on the Item",
     () =>

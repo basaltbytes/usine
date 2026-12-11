@@ -1,6 +1,6 @@
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { TaskItemView, TaskView } from "@usine/api/task";
+import type { TaskItemView, TaskPageView } from "@usine/api/task";
 import { useState } from "react";
 import { ItemMark } from "~/components/item/mark";
 import { Markdown } from "~/components/markdown";
@@ -25,7 +25,7 @@ import { cn } from "~/lib/utils";
 const FOLD_AT = 1200;
 
 type ItemBodyProps = {
-  readonly task: TaskView;
+  readonly task: TaskPageView;
   readonly item: TaskItemView;
   /** Whether a long description folds to its beginning. */
   readonly folds: boolean;
@@ -95,7 +95,7 @@ export const ItemBody = ({ task, item, folds }: ItemBodyProps) => {
   );
 };
 
-type TaskResultProps = { readonly task: TaskView };
+type TaskResultProps = { readonly task: TaskPageView };
 
 /**
  * The Task's result: its newest pull request with its state, checks and review decision, then its

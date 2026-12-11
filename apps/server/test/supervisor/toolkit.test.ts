@@ -4,7 +4,7 @@ import { PermissionGrant, ProjectScope, type PermissionGrant as Grant } from "@u
 import { ActingMember } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import type { RunId } from "@usine/core/run";
-import { operatorPermissions } from "@usine/orchestrator/operator/http";
+import { operatorPermissions } from "@usine/api/permissions";
 import { Context, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
@@ -14,7 +14,7 @@ import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
 import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
-import { operatorOpenApi } from "../../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { memberOperatorToolkit, operatorToolkit } from "../../src/supervisor/toolkit.ts";
 import { authFixture } from "../auth/fixture.ts";
 
@@ -139,7 +139,7 @@ describe("the supervisor's operator toolkit", () => {
       );
       const refused = yield* call(unfiltered, "approve", { runId: "run-3" });
       assert.isTrue(refused.isFailure);
-      assert.match(refused.text, /^HTTP 403\n/u);
+      assert.match(refused.text, /^HTTP 403 access\.denied: /u);
       assert.isEmpty(approvals, "the ceiling token approved nothing");
     }).pipe(Effect.scoped),
   );
@@ -169,7 +169,7 @@ describe("the supervisor's operator toolkit", () => {
         );
         const refused = yield* call(unfiltered, "approve", { runId: "run-2" });
         assert.isTrue(refused.isFailure);
-        assert.match(refused.text, /^HTTP 403\n/u);
+        assert.match(refused.text, /^HTTP 403 access\.denied: /u);
         assert.lengthOf(approvals, 1, "the read-only token approved nothing");
 
         const invalid = yield* call(operator, "approve", {});

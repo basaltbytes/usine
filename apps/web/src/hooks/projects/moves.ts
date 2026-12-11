@@ -3,10 +3,9 @@ import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/reac
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import type { BoardLaneView, BoardTaskView } from "@usine/api/board";
-import type { ProjectView } from "@usine/api/overview";
 import { useEffect } from "react";
 import { api } from "~/lib/api";
-import { projectId } from "~/lib/overview";
+import { projectId, type ProjectIdentity } from "~/lib/overview";
 
 /** A card whose label change is still saving or not yet shown on the Board. */
 export interface BoardMoveProgress {
@@ -38,7 +37,9 @@ const stillSyncing = (move: TrackedMove, lanes: ReadonlyArray<BoardLaneView>): b
 };
 
 /** Tracks the Project's accepted moves until the Item's routing state on the Board changes. */
-export const useBoardMoves = (project: ProjectView) => {
+export const useBoardMoves = (
+  project: ProjectIdentity & { readonly board: { readonly lanes: ReadonlyArray<BoardLaneView> } },
+) => {
   const queryClient = useQueryClient();
   // The query cache outlives routes, so moves are kept if the Project reopens during a backoff.
   const { data: pendingMoves = [] } = useQuery<ReadonlyArray<TrackedMove>>({

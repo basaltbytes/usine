@@ -5,7 +5,7 @@ description: Paths, authentication, parameters, request bodies, and responses fo
 
 import OperatorApiReference from "../../../components/operator-api-reference.astro";
 
-The operator HTTP API reads instance state, manages configuration, and operates runs. This page renders the committed [OpenAPI 3.1 document](/openapi.json); request `GET /api/openapi.json` from a running instance to inspect its live contract. The schema endpoint is public and contains no configuration or credentials.
+The operator HTTP API reads instance state, manages configuration, and operates runs. This page renders its [OpenAPI 3.1 document](/openapi.json), the one that the `@usine/api` package of this release ships; see [Contract artifacts](#contract-artifacts) for where to get the document and the message catalog of another version.
 
 The server accepts request bodies up to 4 MiB (returning HTTP 413 for larger operator requests, or a JSON-RPC parse error on `POST /api/mcp`). GitHub webhook deliveries enforce their own body limit.
 
@@ -13,7 +13,9 @@ The server accepts request bodies up to 4 MiB (returning HTTP 413 for larger ope
 
 Authenticate with `Authorization: Bearer <token>` or a browser `usine_session` cookie (cookie writes also require `X-Usine-CSRF`). See [Sign in to an instance](/guides/sign-in/) and [Create a device token](/guides/create-a-device-token/). Each operation's `x-usine-permission` extension indicates its required level (`public`, `read`, `operate`, `maintain`, `admin`, `session`, `tokens`, `local`, or `setup`), and `GET /api/auth/session` returns effective `{permission, scope}` grants plus any `operations` ceiling. Forbidden requests return HTTP 403, and list responses omit projects without read access. See [Roles](/reference/access/#roles).
 
-`POST /api/tokens` creates a device token (accepting `name`, `scopes`, optional `operations`, and optional `expiresAt` in epoch milliseconds) and returns the secret once. `PUT /api/tokens/:id/scopes` updates an owned token's scopes and operation ceiling (`null` removes the ceiling; omitting the key preserves it). Neither accepts scopes, operations, or expiration times wider than the caller's own token. Token listings flag unrecognized operation IDs under `unknownOperations`. Local admin token writes record `local admin` as the actor.
+`POST /api/tokens` creates a device token (accepting `name`, `scopes`, optional `operations`, optional `pluginOperations`, and optional `expiresAt` in epoch milliseconds) and returns the secret once. `PUT /api/tokens/:id/scopes` updates an owned token's scopes, operation ceiling (`null` removes the ceiling; omitting the key preserves it), and plugin operations (omitting the key preserves them). Neither accepts scopes, operations, or expiration times wider than the caller's own token: they answer HTTP 403 `auth.scopes_exceeded`, `auth.operations_exceeded`, or `auth.expiry_beyond_caller`. A device token can't give another token a plugin operation that it doesn't list itself, and can't edit a token whose list holds one, even when the edit keeps the list: it gets `auth.operations_exceeded`, and an operation ID that no route has gets HTTP 400 `auth.unknown_operations`. Token listings flag unrecognized operation IDs under `unknownOperations`. Local admin token writes record `local admin` as the actor.
+
+A device token's `pluginOperations` lists the operations of loaded plugins, such as `sentry.recheck`, that it may call through [the operations route](#calling-an-operation), and that an agent with it may call through the MCP tool `callOperation`. The list binds every device token, with or without an operation ceiling; a browser session may call every operation that its permissions allow. The list is empty by default, and `GET /api/operations` lists the operations that you can pick from, each with its `label`, `permission`, `scope`, `confirm`, and the JSON Schema of its `parameters`. You can list an operation only when a loaded plugin declares it, otherwise HTTP 400 `auth.unknown_plugin_operations`, and when you hold its permission in some scope, otherwise HTTP 403 `auth.plugin_operations_exceeded`. The core's `usine.*` operations are never listed: a token calls them with their typed endpoint's ID in its ceiling. A name that the token lists already stays when no loaded plugin declares it, and admits nothing. The **Tokens** page shows each token's plugin operations and lets you pick them.
 
 Use HTTPS behind a reverse proxy for remote access, and URL-encode path segments containing slashes (such as `owner/name` repository IDs and `project/loop` identifiers).
 
@@ -21,9 +23,88 @@ Use HTTPS behind a reverse proxy for remote access, and URL-encode path segments
 
 `POST /api/mcp` serves permitted operator operations as MCP tools over Streamable HTTP using the same bearer token or browser session (excluding `GET /api/changes`). Each tool takes one JSON object combining path parameters, query parameters, and an optional `body` field. Successful responses truncate at 24 KB (errors at 10 KB) with instructions to read remaining pages, while paged reads cap pages below 20 KB of JSON. Sessions belong to the credential that opened them and expire after one hour of inactivity or when the token's tool list changes (returning HTTP 404 so the client opens a new session). `usine mcp` exposes the same tools over stdio; see [Connect an MCP client](/guides/connect-an-mcp-client/).
 
+The tool `callOperation`, built from `POST /api/operations/:operation`, takes `{ "operation", "parameters", "repository" }`. It is listed only for a device token whose `pluginOperations` isn't empty, and its description names each listed operation with its label and the JSON Schema of its parameters. Before it calls the route, it refuses an operation that the token doesn't list with HTTP 403 `operation.not_listed` (data `{ operation }`), for every credential; the route then checks the operation's permission as for any call. The log line of each call names the member and the token.
+
+## Errors
+
+An operator route, and a route of sign-in, members, tokens, setup, or provider connections, answers a refusal or a failure with its HTTP status and a JSON body of three fields:
+
+```json
+{
+  "code": "run.operation_rejected",
+  "data": { "runId": "run-1", "operation": "retry", "state": "Running" },
+  "message": "Run run-1 can't be retried while it is running."
+}
+```
+
+- `code` names the error, as `<namespace>.<name>`. The namespaces are `access`, `api` (the client's version), `auth` (sign-in, members, and tokens), `request`, `usine`, `run`, `merge`, `code_host` (the instance's GitHub identity), `configuration`, `conversation`, `setup`, and `provider` (provider connections). A code has one status.
+- `data` holds every value that the sentence names, and the fields that a client acts on, such as the `problems` of `configuration.invalid`.
+- `message` is the English sentence that the code's entry in the message catalog of `@usine/api/messages` builds from `data`, as Markdown: a value copied from outside usine, such as GitHub's answer, is quoted in a field named `detail`, and its Markdown characters are escaped. A client shows the sentence as it is, or builds its own from the code and the data.
+- `code_host.response_invalid`, for a GitHub answer that usine can't read, quotes usine's own description of the answer in `detail`, and the server log keeps GitHub's text. The pull request files read is the exception: its `detail` quotes GitHub's messages or the decoder's text.
+
+Each operation, sign-in, member, token, setup, and provider routes included, lists the codes that it can answer in the [operation reference](#operations). Every one of these routes can also answer `access.denied` (403: `data.reason` is `permission` for a missing permission, `supervisor_turn` for a supervisor turn's read-only credential, `operator_api_only` for a supervisor credential outside the operator API, `token_ceiling` for a token whose operation ceiling leaves the operation out, `member_required` for a credential without a member, `local` for a route that only the local admin token calls, `setup_incomplete` for the setup session outside setup, `browser_session_required` for a device token that manages tokens, or `personal_identity` for a member whom the instance's [personal identity](/reference/access/#personal-identity) keeps from signing in, with the `permission`, the `operation`, and the `scope`: `project` with the `project`, `instance`, or `any` when the refusal names none), `request.invalid` (400, with the `part` of the request and the decoder's `issue`), `auth.unauthenticated` (401), `auth.cross_site_request` (403, for a request from another origin or a session write without its `X-Usine-CSRF` header), and `api.version_mismatch` (426, see [Paths and versions](#paths-and-versions)). A response that the server can't encode answers an empty HTTP 500. The MCP tools start an error's text with `HTTP <status> <code>: <message>`, then the body.
+
 ## Paths and versions
 
 All operator routes start with `/api/...`. `GET /api/version` returns the running release string, and `GET /api/ready` returns HTTP 200 after startup recovery (HTTP 503 while starting).
+
+`GET /api/versions` is public and returns the versions that a client checks before any other request:
+
+```json
+{
+  "release": "0.14.0",
+  "api": "0.7.2",
+  "major": null,
+  "revision": null,
+  "minimumClientRevision": null
+}
+```
+
+- `release` is the version of `@usine/server` that runs, and `api` the version of the `@usine/api` contract that it runs with. `@usine/api` is released on its own version, which changes only when the contract does.
+- `major`, `revision`, and `minimumClientRevision` are `null` until the API declares v1. Before v1, the API makes no promise across versions: a client must have the release of its server. The web UI, the `usine` CLI, and the desktop app are released with the server, under its version number.
+
+A client names its own version in the `X-Usine-Api-Version` request header; before v1, that is its usine release. Every response names the server's release in the same header, startup responses included. When a request's header names another version, the server answers HTTP 426 before any route or authentication runs, with the same three-field body on every route:
+
+```json
+{
+  "code": "api.version_mismatch",
+  "data": { "server": "0.14.0", "client": "0.13.2" },
+  "message": "This app (0.13.2) and this instance (usine 0.14.0) must have the same version."
+}
+```
+
+A request without the header is served, so `curl` is never refused. `GET /api/version`, `GET /api/versions`, `/api/mcp`, and `/webhooks/*` answer whatever version the header names: MCP clients follow the MCP protocol's version and build their tools from the instance's own OpenAPI document, and webhook senders aren't usine clients. The CORS preflight doesn't allow the header yet, so a browser page on another origin can't send it.
+
+The web UI reads `GET /api/versions` when it loads. When the instance's `release` isn't its own, it shows a **Version mismatch** screen that names both versions and sends the instance no other request; **Reload** loads the page that the instance serves now. A page that stays open while the instance is upgraded gets HTTP 426 on its next request and shows the same screen.
+
+## Contract artifacts
+
+The contract of the API is published with each version of the npm package `@usine/api`, whose version is the API's version. Its tarball holds two files that a client in any language reads without running usine code:
+
+- `openapi.json`: the OpenAPI 3.1 document of the API, whose `info.version` is the version of `@usine/api`. Each operation names its permission in `x-usine-permission`, and each GET operation the change notices that make its answer stale in `x-usine-stale-on`.
+- `messages/en.json`: the core's message catalog in English. Each code of a [message](#errors) has its `message`, an ICU MessageFormat pattern, its `title` when a notice uses the code, and `data`, the JSON Schema of the values that the patterns take:
+
+  ```json
+  {
+    "locale": "en",
+    "messages": {
+      "run.not_found": {
+        "message": "Run {runId} was not found.",
+        "data": {
+          "type": "object",
+          "properties": { "runId": { "type": "string", "minLength": 1 } },
+          "required": ["runId"],
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+  ```
+
+Download both with `npm pack @usine/api@<version>`, or read them from `node_modules/@usine/api/` in a project that installs it. A running instance serves the same pair:
+
+- `GET /api/openapi.json` is public and returns the document of the `@usine/api` that the instance runs with, the `api` version of [`GET /api/versions`](#paths-and-versions). It contains no configuration or credentials.
+- `GET /api/catalog/messages` (permission `read`) returns the catalog in the same format, with the codes of the core and those that every loaded plugin declares in its manifest, such as `github.*`; in setup mode, the core's alone. The plugins load when the server starts, so the answer changes only across a restart. A client lists a plugin's codes from it, and translates or rephrases a message whose code it holds. A translation is a file of the same shape with another `locale`, the same codes, and its own `message` and `title` patterns, and no `data`. A client that doesn't hold a code, or whose pattern can't render the message's `data`, shows the message's own sentence.
 
 ## GitHub identity
 
@@ -34,14 +115,14 @@ All operator routes start with `/api/...`. `GET /api/version` returns the runnin
 { "kind": "personal", "login": "octocat", "source": "gh" }
 ```
 
-`source` is `gh` when usine reads the token with `gh auth token`, or `environment` when it comes from `USINE_GITHUB_TOKEN`. In setup mode, or when GitHub can't be read, the endpoint returns HTTP 503 with `BackendUnavailableError`. See [GitHub identity](/reference/configuration/settings/#github-identity).
+`source` is `gh` when usine reads the token with `gh auth token`, or `environment` when it comes from `USINE_GITHUB_TOKEN`. In setup mode the endpoint returns HTTP 503 with `usine.unavailable`, and when GitHub can't be read, HTTP 503 with `code_host.identity_unreadable`. See [GitHub identity](/reference/configuration/settings/#github-identity).
 
 ## Configuration capabilities and reads
 
 - `GET /api/configuration/capabilities` returns registered `harnesses`, `supervisorHarnesses`, `efforts`, `harnessDetails` (labels, light/dark brand marks, and terminal resume commands), billing `pools` (`plan` or `metered`), the entity kinds that have a form (`formKinds`), the `streams` that a loop can listen to (each with its `label`, whether its items are pull requests or carry labels, its `settings` fields, and the CEL `environment` of a loop's expressions on it), the `workerKinds`, and the `keyedProviders` that a worker's API-key variables can name.
 - `POST /api/configuration/entities/:kind/:identifier/draft` reads a draft of an entity without storing it. Send `{ "text": … }` or `{ "value": … }`; the answer has the draft as form JSON (`value`, null for a kind without a form or text that doesn't load), as `text`, and the `problems` that its schema finds, with field paths. A value that the schema refuses still gets its text. The draft needs the permission that a write of the entity needs, and doesn't check CEL or references; `POST /api/configuration/loops/check` checks a loop in full.
 - `GET /api/configuration/templates/:kind/:identifier` returns, in the same shape, the draft that a new entity starts from.
-- `GET /api/configuration` returns entity summaries (projects, repositories, loops, agents, workers, declared labels as `project/label`, binding counts, settings, and quarantined files) without prompts, personas, lanes, or preflight results; pass `X-Usine-View: full` for the full editor payload, or call `GET /api/configuration/entities/:kind/:identifier` for one entity's JSON and YAML/Markdown source.
+- `GET /api/configuration` returns entity summaries (projects, repositories, loops, agents, workers, declared labels as `project/label`, binding counts, settings, and quarantined files) without prompts, personas, lanes, or preflight results. `GET /api/views/configuration` returns the full editor payload, and `GET /api/configuration/entities/:kind/:identifier` for one entity's JSON and YAML/Markdown source.
 - `GET /api/configuration/revisions/:number` returns a revision's changes with their values and their text (`beforeText` and `afterText`): the entity's file, or YAML of the stored JSON for a value that today's rules refuse. With `project`, it returns the changes to that project, or every change when none is.
 - `GET /api/configuration/revisions` paginates configuration history (using `before` / `nextBefore`), with optional `kind`, `identifier`, and `project` filters (a project filter includes changes to the project, its loops, declared labels, repositories, and project role bindings, filtered by caller read access).
 - `GET /api/configuration/plugins` returns the instance's plugins in the order that the server loaded them, with `trust`, the sentence about what installing a plugin means, and `agentOperations`, the sentence about what an agent needs to run a plugin's operation. Each plugin has the following fields:
@@ -59,7 +140,7 @@ All operator routes start with `/api/...`. `GET /api/version` returns the runnin
 
   A member who isn't instance admin gets an empty `plugins` list. To change a plugin's settings, replace its `plugin` entity.
 
-- `POST /api/plugins/:name/preflight` runs a plugin's preflight now and returns its result: `outcome` (`Passed`, `Degraded`, or `Failed`), the `findings` with their title and sentence, and `at`. It returns null for a plugin that the server didn't load. It needs `admin` on the instance. An unknown name returns HTTP 404 with `PluginNotFoundError`, and setup mode returns HTTP 503 with `BackendUnavailableError`. See [Preflight](/reference/configuration/plugins/#preflight).
+- `POST /api/plugins/:name/preflight` runs a plugin's preflight now and returns its result: `outcome` (`Passed`, `Degraded`, or `Failed`), the `findings` with their title and sentence, and `at`. It returns null for a plugin that the server didn't load. It needs `admin` on the instance. An unknown name returns HTTP 404 with `plugin.not_found`. Before the server's runtime starts its plugins, as in setup mode, it returns HTTP 503 with `usine.unavailable`, whose `feature` is `plugins`. See [Preflight](/reference/configuration/plugins/#preflight).
 - `GET /api/configuration/writes` lists active configuration saves with their expected revision, optional client `save` ID, and current pipeline step (`wait` through `apply`). See [Revision application](/reference/configuration/config/#revision-application).
 
 ## SQLite reader health
@@ -68,40 +149,40 @@ All operator routes start with `/api/...`. `GET /api/version` returns the runnin
 
 ## Polling summaries and detail
 
-- `GET /api/overview` and `GET /api/projects/:project` return compact summaries by default (lane counts without cards or full run lists). Read a lane's cards via `GET /api/projects/:project/lanes/:lane/items`, or pass `X-Usine-View: full` for cards, open runs, the latest 50 closed runs, and declared labels.
-- `GET /api/desk` returns running attempts, stalled items, and recent runs (capped at 20 KB of JSON with `omitted` counts unless `X-Usine-View: full` is set).
+- `GET /api/overview` and `GET /api/projects/:project` return compact summaries: lane counts without cards, and no run lists or declared labels. Read a lane's cards with `GET /api/projects/:project/lanes/:lane/items`.
+- `GET /api/desk` returns running attempts, stalled items, and recent runs, capped at 20 KB of JSON, with the number of entries that it leaves out in `omitted`.
 - `GET /api/projects/:owner/:repository/tasks/:item` returns linked items, board lane, `runLanes` (the board lane each run was triggered from, for grouping task **History**), `runsTotal`, and the newest runs as `RunSummaryView`; fetch additional runs via `/tasks/:item/runs?offset=<n>`.
 - Usage and statistics list billing pools in catalog order (`pool` ID and `label`), and **Needs attention** pool warnings include the pool label. Plan-pool costs are estimates.
 
 ## Item text
 
-`GET /api/projects/:owner/:repository/items/:item` returns paginated body, comments, reviews, and review-thread comments for a board item (up to 20 KB per page; pass `next.entry` and `next.offset` for subsequent pages). Returns HTTP 404 (`BoardItemNotFoundError`) if the item is not on its project's board.
+`GET /api/projects/:owner/:repository/items/:item` returns paginated body, comments, reviews, and review-thread comments for a board item (up to 20 KB per page; pass `next.entry` and `next.offset` for subsequent pages). Returns HTTP 404 (`usine.item_not_found`) if the item is not on its project's board.
 
 ## Run brief and transcript pages
 
-- `GET /api/runs/:runId` returns the run summary, waits, attempts, duration, usage, and 1,500-character previews of the prompt, result, and newest report. Pass `X-Usine-View: full` for complete run detail and transcript pagination (`after`, `before`, `attempt` cursors require `X-Usine-View: full`).
+- `GET /api/runs/:runId` returns the run summary, waits, attempts, duration, usage, and 1,500-character previews of the prompt, result, and newest report.
 - `GET /api/runs/:runId/transcript` returns paginated entries for one attempt (newest first, up to 20 KB per page, using `next.attempt`, `next.before`, and `next.offset`), including `OperatorMessageRead`, `BackgroundWorkUpdated`, and `SessionFinished` events.
 - `GET /api/runs/:runId/text/:part` paginates full text for `task`, `result`, `report`, or `event` (using `offset` and `nextOffset`).
 - `POST /api/runs/:runId/retry-with-current-agent` retries a failed run using its effective prompt and the agent's current saved definition (when `agentDefinitionChanged` is true).
 
 ## Pull request changes
 
-The task page's **Files** tab exposes pull request diffs via `GET /api/projects/:project/pull-requests/:repository/:item/files` (`scope=PullRequestFiles` for the whole PR, or `scope=CommitRangeFiles` for an attempt's recorded commit range, requiring full `base` and `head` SHAs). `X-Usine-View: task` and `X-Usine-View: full` include per-attempt commit ranges in `attemptChanges`.
+The task page's **Files** tab exposes pull request diffs via `GET /api/projects/:project/pull-requests/:repository/:item/files` (`scope=PullRequestFiles` for the whole PR, or `scope=CommitRangeFiles` for an attempt's recorded commit range, requiring full `base` and `head` SHAs). The task views (see [Views](#views)) list each attempt's commit range in `attemptChanges`.
 
-Without `X-Usine-View: full`, file responses paginate by `offset` (up to 100 files and 20 KB per page, returning `total` and `nextOffset`). Responses include `filesTruncated`, per-file counts, and test/generated path flags (GitHub limits PR lists to 3,000 files and comparisons to 300 files). Error envelopes distinguish `FileChangesNotFoundError` (404), `ProjectNotInstalledError` (503), `PullRequestFilesChangedError` (409), and `GitHubRateLimitError` (503).
+File responses paginate by `offset` (up to 100 files and 20 KB per page, returning `total` and `nextOffset`). Responses include `filesTruncated`, per-file counts, and test/generated path flags (GitHub limits PR lists to 3,000 files and comparisons to 300 files). Errors distinguish `code_host.changes_not_found` (404), `code_host.repository_unreachable` (503), `code_host.pull_request_files_changed` (409), and `code_host.rate_limited` (503).
 
 ## Step outputs
 
-Task reads with `X-Usine-View: task` or `X-Usine-View: full` include metadata for stored [step outputs](/reference/configuration/agents/#step-outputs) from succeeded attempts in `outputs` (newest first, omitting bodies), with `runId`, `attemptId`, `name`, `type`, `commit`, `size`, `createdAt`, `item`, `pullRequest`, and `stale` (true when `commit` differs from the polled pull request head). `prunedAt` records when [output retention](/reference/configuration/settings/#output-retention) deleted the body. It is null while the body is available.
+The task views (see [Views](#views)) include metadata for stored [step outputs](/reference/configuration/agents/#step-outputs) from succeeded attempts in `outputs` (newest first, omitting bodies), with `runId`, `attemptId`, `name`, `type`, `commit`, `size`, `createdAt`, `item`, `pullRequest`, and `stale` (true when `commit` differs from the polled pull request head). `prunedAt` records when [output retention](/reference/configuration/settings/#output-retention) deleted the body. It is null while the body is available.
 
-- `GET /api/runs/:runId/outputs/:name` requires project `read` access and returns the stored output JSON (served compressed with `Content-Encoding: gzip` when accepted, or decoded JSON otherwise; returns HTTP 404 `StepOutputNotFoundError` if absent or unreadable). A pruned body returns HTTP 410 `StepOutputPrunedError`. Responses are immutable with a SHA-256 `ETag` supporting `If-None-Match` (HTTP 304).
+- `GET /api/runs/:runId/outputs/:name` requires project `read` access and returns the stored output JSON (served compressed with `Content-Encoding: gzip` when accepted, or decoded JSON otherwise; returns HTTP 404 `run.output_not_found` if absent or unreadable). A pruned body returns HTTP 410 `run.output_pruned`. Responses are immutable with a SHA-256 `ETag` supporting `If-None-Match` (HTTP 304).
 - On the task page, a task with a `balade.walkthrough` output opens on **Walkthrough** (or **Result** otherwise), rendering the newest walkthrough with a selector for older heads, a stale-head indicator, and deep links via `?tab=walkthrough&section=<id>`. Because a walkthrough includes the pull request's files and diffs, **Walkthrough** replaces **Files** when a single-PR task has a walkthrough for the current head (**Files** remains when retention has removed the walkthrough, when it is behind the head, or when the task has multiple pull requests). Other outputs appear under **Result > Outputs** with **Download JSON**. After pruning, **Walkthrough** shows the removal time and **Result > Outputs** replaces the download with **Removed** and the time.
-- `GET /api/projects/:project/:repository/blobs/:sha` returns the text of one version of a file of a project repository by its blob SHA (40 or 64 lowercase hex digits, else HTTP 400). The **Walkthrough** tab reads it when the reader opens the row of a file whose content the walkthrough payload references instead of holding (`balade build --file-content none`). It requires project `read` access, and the repository must belong to the project. usine reads the blob from GitHub once and caches it under `.usine/blobs` in the instance directory, evicting the least recently read blobs beyond 256 MB; responses carry `Cache-Control: private, max-age=31536000, immutable`. Errors: `BlobNotFoundError` (404), `BlobTooLargeError` (413, over 8 MiB), `BlobNotTextError` (415, not UTF-8), and `GitHubRateLimitError` (503 with `Retry-After`; usine doesn't retry within the request). At most 4 blob reads go to GitHub at once. When a file can't be loaded, the walkthrough shows its changed lines without expansion.
-- `GET /api/runs/:runId/outputs/:name/review` and `PUT /api/runs/:runId/outputs/:name/review` read and replace the calling member's private walkthrough review marks in balade review-state format (requiring a member credential or local admin token with project `read`; returning HTTP 409 `WalkthroughStampMismatchError` if `stamp` does not match the walkthrough content's `commit`). After pruning, members can still read their saved marks. Saving returns HTTP 410 `StepOutputPrunedError` because the server needs the body to check the stamp. These review endpoints are excluded from MCP tools and supervisor turns.
+- `GET /api/projects/:project/:repository/blobs/:sha` returns the text of one version of a file of a project repository by its blob SHA (40 or 64 lowercase hex digits, else HTTP 400). The **Walkthrough** tab reads it when the reader opens the row of a file whose content the walkthrough payload references instead of holding (`balade build --file-content none`). It requires project `read` access, and the repository must belong to the project. usine reads the blob from GitHub once and caches it under `.usine/blobs` in the instance directory, evicting the least recently read blobs beyond 256 MB; responses carry `Cache-Control: private, max-age=31536000, immutable`. Errors: `code_host.blob_not_found` (404), `code_host.blob_too_large` (413, over 8 MiB), `code_host.blob_not_text` (415, not UTF-8), and `code_host.rate_limited` (503 with `Retry-After`; usine doesn't retry within the request). At most 4 blob reads go to GitHub at once. When a file can't be loaded, the walkthrough shows its changed lines without expansion.
+- `GET /api/runs/:runId/outputs/:name/review` and `PUT /api/runs/:runId/outputs/:name/review` read and replace the calling member's private walkthrough review marks in balade review-state format (requiring a member credential or local admin token with project `read`; returning HTTP 409 `run.walkthrough_stamp_mismatch` if `stamp` does not match the walkthrough content's `commit`). After pruning, members can still read their saved marks. Saving returns HTTP 410 `run.output_pruned` because the server needs the body to check the stamp. These review endpoints are excluded from MCP tools and supervisor turns.
 
 ## Conversations
 
-Members interact with the [supervisor](/reference/configuration/settings/#supervisor) through scoped conversations (instance or project), visible to anyone with `read` access on that scope (returning HTTP 404 `ConversationNotFound` otherwise). Starting a conversation, posting, and canceling require `operate` on the scope (or instance `admin` when `placement` is `host`) and a ready supervisor.
+Members interact with the [supervisor](/reference/configuration/settings/#supervisor) through scoped conversations (instance or project), visible to anyone with `read` access on that scope (returning HTTP 404 `conversation.not_found` otherwise). Starting a conversation, posting, and canceling require `operate` on the scope (or instance `admin` when `placement` is `host`) and a ready supervisor.
 
 - `GET /api/conversations/status` reports `ready` or `setup-required` with a reason, `placement` (`host` on local-worker instances, else `container`), `tools` (`all` or `read`), and any caller `refusal`.
 - `POST /api/conversations` creates a thread with a scope, optional `anchor` (`kind` and `reference`, indexed by SHA-256 `key`), optional title, and initial message. `GET /api/conversations` lists readable threads sorted by `lastActivity` (filtering by `?anchor=<key>` when given), including `preview` and per-member `unread`.
@@ -117,8 +198,10 @@ A supervisor turn has tools for operator actions within the posting token's ceil
 `GET /api/conversations/:conversation` returns pending and completed `requests`. `POST /api/conversations/:conversation/requests/:request/answer` accepts `{"answer": "once" | "always" | "deny"}`:
 
 - `once` executes the call as the answering member.
-- `always` executes the call and stores a project standing grant so later calls to that operation in the same project run automatically (disallowed for instance-wide operations, configuration writes, operations sending free text to agents such as `intervene`, `editAndRetry`, and `runAgain`, and `mergePullRequest`, so that a member reads each pull request before it merges). A disallowed `always` returns `400` with `NotGrantable`, and `grantable` is false for these requests.
+- `always` executes the call and stores a project standing grant so later calls to that operation in the same project run automatically (disallowed for instance-wide operations, configuration writes, operations sending free text to agents such as `intervene`, `editAndRetry`, and `runAgain`, and `mergePullRequest`, so that a member reads each pull request before it merges). A disallowed `always` returns `400` with `conversation.not_grantable`, and `grantable` is false for these requests.
 - `deny` skips execution.
+
+A turn's toolkit also offers `callOperation` with every operation of the loaded plugins that needs more than `read` (within a posting token's ceiling, it needs `operations.callOperation` and offers only the operations that the token lists). A call becomes a permission request whose `summary` is the operation's label, whose `target` shows the label, the repository, and the parameters, and whose permission and scope come from the operation's descriptor: the repository's project, or the instance. Answer it `once` or `deny`: no standing grant covers a plugin's operation, so `always` returns `400` with `conversation.not_grantable`. A call answered `once` runs as the member who answered, with that member's rights.
 
 Once every request in a turn has an answer, usine posts the outcomes as a `usine` message and queues a follow-up supervisor turn. Manage standing grants with `GET /api/supervisor/grants`, `DELETE /api/supervisor/grants/:grant`, and `GET /api/supervisor/actions`.
 
@@ -128,16 +211,16 @@ Once every request in a turn has an answer, usine posts the outcomes as a `usine
 
 ## What you can do: `can`
 
-Each object that has actions carries `can`, a record with one entry per operation that acts on it, named by the operation's ID. An entry is `{ "allowed": true }`, or `{ "allowed": false, "reason": { "code", "data", "message" } }`, where `message` is the sentence to show and `code` and `data` let a client rephrase it. An entry answers for the caller: a missing permission refuses it with `access.denied` (its data names the permission it `needs`, and the `project` when the scope is a project), a device token whose operation ceiling leaves the operation out refuses it with `access.denied` and the `operation`, and otherwise the object's state decides, such as `run.not_waiting` for an approval of a run that isn't waiting. The server stays the authority: an allowed action can still be refused when the state changed in between, with the same code.
+Each object that has actions carries `can`, a record with one entry per operation that acts on it, named by the operation's ID. An entry is `{ "allowed": true }`, or `{ "allowed": false, "reason": { "code", "data", "message" } }`, where `message` is the sentence to show and `code` and `data` let a client rephrase it. Each reason's code has an entry in the message catalog, so `message` is the sentence that the entry builds from `data`. An entry answers for the caller: a missing permission refuses it with `access.denied`, whose data is that of the `access.denied` error (`reason` `permission`, the `permission`, the `operation`, and the `scope`), a device token whose operation ceiling leaves the operation out refuses it with `access.denied` and the reason `token_ceiling`, and otherwise the object's state decides, such as `run.not_waiting` for an approval of a run that isn't waiting. The server stays the authority: an allowed action can still be refused when the state changed in between, with the same code.
 
 - A run has `approve`, `retry`, `retryWithCurrentAgent`, `editAndRetry`, `resolveFailure`, `applyCiLabels`, `pickOutcome`, `cancel`, `runAgain`, and `intervene`, and `failureUnresolved` says whether its latest failure still needs a person.
-- A board card has `move`; a stalled item whose loop is paused has `unpause`, and one whose cycle budget is used up has `resetCycleBudget`.
+- A board card has `move`; a stalled item whose loop is paused has `unpause`, and one whose cycle budget is used up has `resetCycleBudget`. A stalled item's `action` and a need's `Operation` buttons each carry their own `can`.
 - A need has `dismissNeed` and `undoDismissNeed`; an approval need also `approve` and `cancel`, a run failure need `retry`, `resolveFailure`, `applyCiLabels`, and `pickOutcome`, a cycle budget need `resetCycleBudget`, and an unconfigured worker need `discardLeftovers`.
 - A plugin of `/api/configuration/plugins` has `runPreflight`, which is refused with `plugin.preflight_not_loaded` for a plugin that the server didn't load.
 - A worker of `/api/configuration` and `/api/workers` has `runPreflight`: refused with `usine.worker_preflight_running` while a preflight runs on it, `usine.worker_attempts_running` while an attempt runs on it, and `usine.worker_preflight_unavailable` before the GitHub App is set up.
 - A loop of the overview or of `/api/configuration` has `pause` and `unpause`, a configuration entity has `replaceConfigurationEntity` and `deleteConfigurationEntity`, a configuration revision has `revertConfigurationRevision`, and a project has `createEntity.loop`, `createEntity.label`, and `converse`. These entries follow the rule that the editor checks when it saves: a project's maintainer may change only its lanes, so on a project `replaceConfigurationEntity` allows them and the save refuses a change of anything else with `access.denied`, while `deleteConfigurationEntity` and `createEntity.project` need `admin` on the instance. A revision's `revertConfigurationRevision` allows a maintainer the revert of a change of lanes.
 - `GET /api/auth/session` has the instance's `can`, with one entry per instance operation that needs more than `read`, `createEntity` per kind of configuration entity, and `converse`, and `grantable`, the grants that you may give a device token. A configuration change makes the session stale, because `grantable` names each project.
-- `mergeCheck` answers `can.merge`: refused with `access.denied` before usine reads GitHub when you lack `maintain`, with one `merge.*` code per reason that usine refuses the merge (`merge.head_moved`, `merge.checks_failed`, and so on), or with `merge.no_method` when no merge method is set and the repository allows none that usine uses. `mergePullRequest` refuses with `MergeRefused`, whose `reason` has the same code.
+- `mergeCheck` answers `can.merge`: refused with `access.denied` before usine reads GitHub when you lack `maintain`, with one `merge.*` code per reason that usine refuses the merge (`merge.head_moved`, `merge.checks_failed`, and so on), or with `merge.no_method` when no merge method is set and the repository allows none that usine uses. `mergePullRequest` refuses with the same code, as an error.
 
 When your role bindings or a token's grants change, your change stream sends a notice with `reset: true` and ends, so your next reads carry the new entries.
 
@@ -147,22 +230,81 @@ Each entry of `needsYou` and `dismissedNeeds` on `/api/overview` is a typed need
 
 - `attention`: the `id` and `revision` that `POST /api/attention/dismiss` and `POST /api/attention/undo` take.
 - `projects`: the IDs of the projects that the need affects, among those that the caller can read. A GitHub token entry, a GitHub access entry whose problem names no repository, and failing access checks affect every project; another need that names no repository affects none. A project's `status` is `needs-you` when a need that the caller receives lists it.
-- `notice`: what to show for the need: a `code`, the `data` that its text is built from, a `severity` (`error`, `warning`, or `information`), a `title`, a `message`, and `actions`, each a button with a `label` and the `url` that it opens. A client that doesn't know a need's kind draws it from its notice.
+- `notice`: what to show for the need: a `code`, the `data` that its text is built from, a `severity` (`error`, `warning`, or `information`), a `title`, a `message`, and `actions`, its buttons. An `Open` button has a `label` and the `url` that it opens. An `Operation` button has a `label`, the `operation`, its `parameters`, the `repository` that the call names (or `null`), `confirm`, and a `can` entry for the caller; a client calls it through [the operations route](#calling-an-operation) with these fields as they are. The buttons of the core's operations come first. A client that doesn't know a need's kind draws it from its notice, as [Open kinds](#open-kinds) describes.
 
 `GET /api/github/access`, `POST /api/github/access/check`, and setup's access problems answer each problem as `{ problem, notice }`.
+
+## Calling an operation
+
+`POST /api/operations/:operation` calls an operation that a loaded plugin declares, or one of the core's operations, whose names start with `usine.`. It takes `{ "parameters": {...}, "repository": null }`, the fields of the `Operation` button, and answers a message: `operation.completed` with `{ operation, label }` for an operation of the core, whose sentence is "Done: \<label\>.", and a code of the plugin's catalog for a plugin's. `usine.reset_cycle_budget` answers `operation.cycle_budget_reset` instead, with `replayedCiFixEventIds`, the blocked CI fix events that the reset replayed, and their count in `replayedCiFixes`. `GET /api/operations` lists the loaded plugins' operations. The route returns no view; the change notices of what the operation did make your reads stale.
+
+The route finds the operation, decodes `parameters` with its schema, checks your right, and runs it:
+
+- `operation.unknown` (404) when nothing declares it, and `operation.parameters_invalid` (400) for parameters that don't decode, a missing repository for an operation that runs on one, a repository for one that doesn't, or a repository that isn't registered.
+- The right: the operation's permission on its scope. A plugin's operation runs on the instance or on a repository's project. An operation of the core checks the permission of its typed endpoint on the object that its parameters name, as the endpoint does. A missing permission answers `access.denied` with the reason `permission`, and the operation doesn't run.
+- Who may call: a member, through a session or a device token. A supervisor turn's credential and a credential without a member get `access.denied` (`supervisor_turn`, `member_required`). A device token with an operation ceiling needs `operations.callOperation` in it, and, for an operation of the core, the ID of its typed endpoint, such as `operator.retry` for `usine.retry`; otherwise it gets `access.denied` with the reason `token_ceiling`. A plugin's operation needs its name in the token's [`pluginOperations`](#authentication), whether or not the token has a ceiling; otherwise it gets `token_ceiling` too.
+- One call of an operation with the same parameters and repository runs at a time: a second call while the first runs gets `operation.in_progress` (409) and runs nothing.
+- `plugin.not_running` (503) when the plugin that declares it isn't running, and `plugin.operation_failed` (502) when its handler failed or, for a plugin's operation, didn't answer within 30 seconds. The core's operations have no time limit, as their typed endpoints have none. In setup mode, the route answers `usine.unavailable` (503).
+- An operation's own refusal answers 409 with the operation's code, data, and sentence: a code of the plugin's catalog, or, for an operation of the core, the code that its typed endpoint answers, such as `run.operation_rejected`. `usine.run_again` on an item whose cycle budget is used up opens no run: where `runAgain` answers `CycleBlocked` with the ask that it opened, the route answers 409 `run.cycle_blocked` with `{ runId, askId }`.
+
+The core's operations are the actions that usine picks for you as a button, and each calls the same function as its typed endpoint, after the same right check:
+
+| Operation                        | Typed endpoint          | Parameters                      | Button of                                                                     |
+| -------------------------------- | ----------------------- | ------------------------------- | ----------------------------------------------------------------------------- |
+| `usine.approve`                  | `approve`               | `runId`                         | an approval need; an item stalled on an approval                              |
+| `usine.retry`                    | `retry`                 | `runId`                         | an item stalled on a failed run or on held configuration                      |
+| `usine.retry_with_current_agent` | `retryWithCurrentAgent` | `runId`                         | an item stalled on a run that failed before its agent changed                 |
+| `usine.resolve_failure`          | `resolveFailure`        | `runId`, `attemptId`            | an item stalled on a failure kept for you                                     |
+| `usine.apply_ci_labels`          | `applyCiLabels`         | `runId`, `attemptId`            | a run failure need whose CI wait didn't finish                                |
+| `usine.pick_outcome`             | `pickOutcome`           | `runId`, `attemptId`, `outcome` | a run failure need without an outcome, one button per outcome                 |
+| `usine.run_again`                | `runAgain`              | `runId`                         | an item stalled on a run that closed unchanged, with the run's task and agent |
+| `usine.reset_cycle_budget`       | `resetCycleBudget`      | `askId`                         | a cycle budget need; an item stalled on a used-up budget                      |
+| `usine.unpause`                  | `unpause`               | `loop`                          | an item stalled on a paused loop                                              |
+| `usine.check_github_access`      | `checkGitHubAccess`     | none                            | the GitHub access and access check needs                                      |
+| `usine.discard_leftovers`        | `discardLeftovers`      | `worker`                        | an unconfigured worker need; `confirm` is true                                |
+
+A button's `can` is your entry of the typed endpoint, refused with `access.denied` when your credential can't call the operations route. Each button's label is the catalog entry whose code is the operation's name. Each stalled item of the desk has `action`, the button that unblocks it, or `null` when usine moves it on without you.
+
+A plugin's `SourceFailure` need draws each `Operation` repair that the plugin reports as an `Operation` button: its label and `confirm` come from the operation's descriptor, its `repository` from the failure, and its `can` is your entry: `access.denied` without the operation's permission on the repository's project or the instance, or with the reason `token_ceiling` when your token can't call the operation. A repair whose operation no loaded plugin declares gets no button, nor does a repair whose operation runs on a repository when the failure names none.
+
+## Open kinds
+
+Four kinds can grow within a major version, so a client decodes a member that it was built without instead of failing the whole response:
+
+| Kind      | Where                                                      | Tag    | Fields that an unknown member keeps                    |
+| --------- | ---------------------------------------------------------- | ------ | ------------------------------------------------------ |
+| Need      | each entry of `needsYou` and `dismissedNeeds`              | `_tag` | `id`, `attention`, `projects`, `notice`, and its `can` |
+| Run state | a run's `state`, and the `state` of a card's `loopStates`  | `_tag` | `label`                                                |
+| Change    | each entry of a change notice's `changes`                  | `kind` | `id`                                                   |
+| Harness   | an agent's `harness`, such as a run's `agentBrain.harness` | none   | the name, a kebab-case string                          |
+
+The `@usine/api` contract decodes a need, a run state, or a change whose tag it doesn't know to its member `Unknown`: `{ "_tag": "Unknown", "tag": "<the tag on the wire>", ...the fields that it keeps }`, or `{ "kind": "Unknown", "tag", "id" }` for a change. It drops the other fields, as a known member drops the fields that it doesn't declare, and encodes `Unknown` back to the wire's tag. A member of a known tag whose fields don't decode still fails, and so does an unknown member of every other union, such as a lane, an attempt's outcome, a display block, or a notice's `severity`. What a client does with `Unknown`:
+
+- A need: it draws the need from its `notice`, with its buttons and its dismissal.
+- A run state: it shows the state's `label`, a [message](#errors) whose `message` is the sentence, such as "Handed off to shop/fix-ci", and offers only the actions of the run's `can` that it knows. Each known state has its `label` too, built from the catalog entry `run.state.<state>` with the state's data.
+- A change: it treats every read as stale, as on `reset: true`, except the `"never"` ones, and reads again.
+- A harness: it shows the `label` that the `harnessDetails` of `GET /api/configuration/capabilities` give for the name, or the name itself.
 
 ## Change notices and conditional reads
 
 `GET /api/changes` streams `text/event-stream` notices (`{revision, reset, changes}` containing entity kinds and IDs) with a 15-second heartbeat and 256-notice replay buffer via `Last-Event-ID`; stale cursors or restarts emit `reset: true`.
 
-Each GET operation's `x-usine-stale-on` extension declares which notices make its answer stale: `"never"` for a read that no notice refreshes, or `{on, utcDayRollover}`, where each rule in `on` is a change `kind`, a `kind` whose ID is the path parameter `param`, or an `item` of the repository that the two path parameters in `repository` name. A read whose `on` is empty is refreshed by a reset only, and `utcDayRollover` also refreshes it when the UTC day changes. `/api/overview` declares `{views, withoutView}`: one entry per `X-Usine-View` value, and the view whose entry a request without the header uses. A notice with `reset: true` makes every read stale except the `"never"` ones.
+Each GET operation's `x-usine-stale-on` extension declares which notices make its answer stale: `"never"` for a read that no notice refreshes, or `{on, utcDayRollover}`, where each rule in `on` is a change `kind`, a `kind` whose ID is the path parameter `param`, or an `item` of the repository that the two path parameters in `repository` name. A read whose `on` is empty is refreshed by a reset only, and `utcDayRollover` also refreshes it when the UTC day changes. A notice with `reset: true` makes every read stale except the `"never"` ones.
 
 Operator JSON reads return weak `ETag` headers for `If-None-Match` (HTTP 304) and compress responses ≥ 1,024 bytes with Brotli or gzip (`Vary: Accept-Encoding`); auth, setup, and SSE responses use `Cache-Control: no-store` uncompressed.
 
-`X-Usine-View` selects alternative response shapes:
+## Views
 
-- `full`: complete cards, runs, and labels on `/api/overview`, `/api/projects/:project`, and task reads; full transcript on `/api/runs/:runId`; full editor payload on `/api/configuration`; all entries on `/api/desk`; all files on pull request file reads.
-- `shell`: navigation, project runs, and compact task identities on `/api/overview`.
-- `attention`: attention entries on `/api/overview`.
-- `board`: lane counts and `cardedItemKeys` on `/api/projects/:project` (load lane cards from `/lanes/:lane/items?offset=0`).
-- `task`: first 25 runs, `runsTotal`, `runLanes`, comments, and `attemptChanges` on task reads.
+The `views` group serves the pages of the web UI, one read per page, under `/api/views`. Each view needs `read`, answers for the caller with the same `can` entries as the operator reads, and declares its `x-usine-stale-on` entry. No MCP tool and no supervisor turn calls a view, and a view's shape follows the web UI, so it can change in any release; an agent or a script reads the operator group instead.
+
+- `GET /api/views/navigation`: the projects with their runs, the loops, and the identities of every task card, without boards or needs.
+- `GET /api/views/attention`: the `needsYou` and `dismissedNeeds` entries.
+- `GET /api/views/overview`: every project with its cards, its open runs and latest 50 closed runs, and its declared labels.
+- `GET /api/views/projects/:project`: one project, with the same fields as a project of the overview view.
+- `GET /api/views/projects/:project/board`: the board with each lane's `totalItems`, and the `cardedItemKeys` of every card. A lane of settled items (merged or closed) comes without its cards; read them with `GET /api/projects/:project/lanes/:lane/items?offset=0`.
+- `GET /api/views/tasks/:owner/:repository/:item`: the task page: the first 25 runs, `runsTotal`, the identities of every run in `commentRuns`, `runLanes`, comments, `attemptChanges`, and outputs.
+- `GET /api/views/tasks/:owner/:repository/:item/history`: the task with every run.
+- `GET /api/views/runs/:runId`: the complete run detail with transcript pages: `after` reads the entries after a sequence, and `attempt` with `before` reads the entries of an attempt before a sequence.
+- `GET /api/views/configuration`: the full editor payload.
+- `GET /api/views/desk`: every entry of the desk, without the 20 KB cap.
+- `GET /api/views/projects/:project/pull-requests/:repository/:item/files`: every file of a pull request or commit range in one answer, with the query of the paged read and without `offset`, `total`, or `nextOffset`.

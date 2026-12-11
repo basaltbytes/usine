@@ -7,6 +7,7 @@ import {
   ProjectScope,
   RequestPermissions,
 } from "@usine/core/access";
+import { FileChangesPage } from "@usine/core/files";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { GitHubApp } from "@usine/github/github-app";
@@ -151,8 +152,7 @@ const fixture = Effect.fn(function* (
     return yield* Effect.promise(() =>
       app.handler(
         new Request(
-          `http://localhost/api/projects/${projectId}/pull-requests/${encodeURIComponent(repo)}/42/files?${search}`,
-          { headers: offset === undefined ? { "x-usine-view": "full" } : {} },
+          `http://localhost/api${offset === undefined ? "/views" : ""}/projects/${projectId}/pull-requests/${encodeURIComponent(repo)}/42/files?${search}`,
         ),
       ),
     );
@@ -182,14 +182,13 @@ it.live("pages the files to fit one tool result and cuts a patch too long for a 
     const query = PullRequestFilesQuery.make({ base, head });
     const full = yield* app.read(query).pipe(Effect.flatMap(decode));
     assert.lengthOf(full.files, 60);
-    assert.isUndefined(full.nextOffset);
     const paths: Array<string> = [];
     let offset: number | null = 0;
     while (offset !== null) {
       const response: Response = yield* app.read(query, repository, project, offset);
       const text = yield* Effect.promise(() => response.text());
       assert.isAtMost(new TextEncoder().encode(text).length, PAGE_BYTES);
-      const page = yield* Schema.decodeEffect(Schema.fromJsonString(FileChanges))(text);
+      const page = yield* Schema.decodeEffect(Schema.fromJsonString(FileChangesPage))(text);
       assert.strictEqual(page.total, 60);
       if (offset === 0) {
         assert.lengthOf(page.files, 1);
@@ -199,7 +198,7 @@ it.live("pages the files to fit one tool result and cuts a patch too long for a 
         assert.isTrue(longPatch.startsWith(lockfile.patch.text));
       }
       paths.push(...page.files.map(({ path }) => path));
-      offset = page.nextOffset ?? null;
+      offset = page.nextOffset;
     }
     assert.deepStrictEqual(
       paths,
@@ -259,7 +258,9 @@ it.live("does not cache files under a head that changed during pagination", () =
     assert.strictEqual(failed.status, 409);
     const body = yield* Effect.promise(() => failed.json());
     assert.ok(
-      Schema.is(Schema.Struct({ error: Schema.Literal("PullRequestFilesChangedError") }))(body),
+      Schema.is(Schema.Struct({ code: Schema.Literal("code_host.pull_request_files_changed") }))(
+        body,
+      ),
     );
     const retried = yield* app.read(query);
     assert.strictEqual(retried.status, 200);
@@ -321,7 +322,7 @@ it.live("maps GitHub 422 to a missing file selection and retries on the next rea
       const body = yield* Effect.promise(() => response.json());
       const error = yield* Schema.decodeUnknownEffect(
         Schema.Struct({
-          error: Schema.Literal("FileChangesNotFoundError"),
+          code: Schema.Literal("code_host.changes_not_found"),
           message: Schema.String,
         }),
       )(body);
@@ -346,7 +347,7 @@ it.live("reports lost App access instead of a missing comparison when GitHub ans
       const body = yield* Effect.promise(() => response.json());
       const error = yield* Schema.decodeUnknownEffect(
         Schema.Struct({
-          error: Schema.Literal("ProjectNotInstalledError"),
+          code: Schema.Literal("code_host.repository_unreachable"),
           message: Schema.String,
         }),
       )(body);
@@ -368,8 +369,25 @@ it.live("preserves GitHub rate-limit errors instead of reporting a missing compa
     const response = yield* app.read(CommitRangeFilesQuery.make({ base, head }));
     assert.strictEqual(response.status, 503);
     const body = yield* Effect.promise(() => response.json());
-    assert.ok(Schema.is(Schema.Struct({ error: Schema.Literal("GitHubRateLimitError") }))(body));
+    assert.ok(Schema.is(Schema.Struct({ code: Schema.Literal("code_host.rate_limited") }))(body));
     assert.strictEqual(app.requests.length, 1);
+  }).pipe(Effect.scoped),
+);
+
+it.live("quotes GitHub's unreadable answer about the files of a pull request", () =>
+  Effect.gen(function* () {
+    const app = yield* fixture(() => json({ unexpected: true }));
+    const response = yield* app.read(PullRequestFilesQuery.make({ base, head }));
+    assert.strictEqual(response.status, 502);
+    const body = yield* Effect.promise(() => response.json());
+    const error = yield* Schema.decodeUnknownEffect(
+      Schema.Struct({
+        code: Schema.Literal("code_host.response_invalid"),
+        data: Schema.Struct({ operation: Schema.String, detail: Schema.String }),
+      }),
+    )(body);
+    assert.strictEqual(error.data.operation, "read-pull-request-files");
+    assert.notStrictEqual(error.data.detail, "GitHub returned a response in an unexpected format");
   }).pipe(Effect.scoped),
 );
 

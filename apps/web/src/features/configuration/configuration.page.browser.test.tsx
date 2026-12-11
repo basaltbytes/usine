@@ -1,8 +1,7 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
-import { projectQuery } from "~/features/projects/queries";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -11,7 +10,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { dayTimeLabel } from "~/lib/strings";
 import { routeTree } from "~/route-tree.gen";
@@ -33,8 +31,8 @@ beforeEach(() => {
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
-  queryClient.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    queryClient,
     ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
   );
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
@@ -56,13 +54,6 @@ const mount = async (path: string, width: number) => {
     context: { queryClient },
   });
 
-  const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined)
-    queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   // A tree rendered at the previous width keeps its sidebar mode until the media query's change
   // event arrives, which can be after the assertions on a busy machine.

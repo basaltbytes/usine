@@ -11,7 +11,7 @@ usine checks the App, its installation, and each repository in the registry:
 - When `usine up` starts.
 - Every 15 minutes while it finds no problem, and every minute while a problem remains.
 - Within 30 seconds after GitHub refuses a poll request with HTTP 401, 403, or 404, when no problem is known and the last check is more than 5 minutes old.
-- When an instance admin selects **Check again** in the entry's menu.
+- When an instance admin selects **Check GitHub access again** on the entry.
 
 Setup and **Needs attention** show each problem with its cause, its fix, and a link that opens the GitHub page or the section of this guide where you make the fix in a new tab.
 
@@ -60,7 +60,7 @@ Transfer the App to the organization, or create another App under the organizati
 2. Select **Transfer ownership**.
 3. Enter the App's name and the organization's name, select the organization in the list, and select **Transfer this GitHub App**. If the transfer uninstalls the App from your account, GitHub shows a warning first.
 4. Ask an owner of the organization to install the App on the repositories: in the App settings, select **Install App**, then **Install** next to the organization.
-5. In setup, select **Check installation**. While usine runs, select **Check again** in the entry's menu, or wait for the next check.
+5. In setup, select **Check installation**. While usine runs, select **Check GitHub access again** on the entry, or wait for the next check.
 
 ### Create another App
 
@@ -134,7 +134,7 @@ When the entry says that a repository isn't found, GitHub returns no repository 
 
 GitHub refuses the token that usine signs with the App's private key. The entry quotes GitHub's answer. The causes are:
 
-- This computer's clock is wrong, so the token's time is wrong too. Turn on automatic time on this computer, then select **Check again**.
+- This computer's clock is wrong, so the token's time is wrong too. Turn on automatic time on this computer, then select **Check GitHub access again**.
 - The private key was revoked. Generate a new private key and save it, as described in the steps below.
 - The App was deleted. Create another App, as described in [Create another App](#create-another-app), or let usine act as your own GitHub account, as described in [Use your GitHub login](/guides/use-your-github-login/).
 

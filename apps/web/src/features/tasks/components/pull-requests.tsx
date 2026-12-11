@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import type { ProjectId } from "@usine/core/project";
 import { PullRequestChanges } from "~/features/tasks/components/pull-request/changes";
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
-import type { TaskView } from "@usine/api/task";
+import type { TaskPageView } from "@usine/api/task";
 import { FillCell } from "~/components/fill-cell";
 import { Table, TableBody, TableCell, TableRow } from "~/components/ui/table";
 import { ItemMark } from "~/components/item/mark";
@@ -13,7 +13,10 @@ import {
   SectionHeading,
 } from "~/features/tasks/components/section";
 
-type TaskPullRequestsProps = { readonly task: TaskView; readonly project: ProjectId | undefined };
+type TaskPullRequestsProps = {
+  readonly task: TaskPageView;
+  readonly project: ProjectId | undefined;
+};
 
 export const TaskPullRequests = ({ task, project }: TaskPullRequestsProps) => {
   const pullRequests = task.items.filter(({ kind }) => kind === "pr");

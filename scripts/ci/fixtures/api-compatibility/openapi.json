@@ -1,0 +1,29 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "usine operator API", "version": "0.2.0" },
+  "paths": {
+    "/api/runs/{runId}": {
+      "get": {
+        "operationId": "operator.detail",
+        "x-usine-permission": "read",
+        "responses": {
+          "200": {
+            "description": "The run.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RunView" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "RunView": {
+        "type": "object",
+        "properties": { "id": { "type": "string" }, "state": { "type": "string" } },
+        "required": ["id", "state"]
+      }
+    }
+  }
+}

@@ -6,13 +6,12 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "pnpm test && pnpm openapi:generate && astro build && node --test test/built-landing.mjs test/built-navigation.mjs test/built-quickstart.mjs test/llms.build.mjs",
+    "dev": "pnpm openapi:copy && astro dev",
+    "build": "pnpm test && pnpm openapi:copy && astro build && node --test test/built-landing.mjs test/built-navigation.mjs test/built-quickstart.mjs test/llms.build.mjs",
     "preview": "astro preview",
     "check": "astro sync && tsc --noEmit",
     "deploy": "wrangler deploy",
-    "openapi:generate": "node --experimental-strip-types openapi.mjs",
-    "openapi:check": "node --experimental-strip-types openapi.mjs --check",
+    "openapi:copy": "node openapi.mjs",
     "test": "vitest run"
   },
   "dependencies": {
@@ -31,10 +30,10 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@usine/api": "workspace:*",
     "@usine/config": "workspace:*",
     "@usine/core": "workspace:*",
     "@usine/expression": "workspace:*",
-    "@usine/orchestrator": "workspace:*",
     "@usine/plugin-github": "workspace:*",
     "@usine/plugin-schedule": "workspace:*",
     "effect": "catalog:",

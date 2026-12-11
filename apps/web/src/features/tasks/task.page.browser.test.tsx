@@ -12,6 +12,7 @@ import { expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { taskQuery } from "~/lib/tasks/queries";
 import { overviewQuery } from "~/lib/overview";
+import { navigationView, taskPageView } from "~/lib/testing/views";
 import { fullTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import {
   app,
@@ -21,6 +22,7 @@ import {
   mount,
   prHead,
   setupTaskPage,
+  storeFailed,
   taskWithChanges,
 } from "./task.page.fixture";
 
@@ -70,7 +72,7 @@ it("names the originating issue in the breadcrumb for a secondary repository in 
       }),
     ),
   });
-  app.queryClient.setQueryData(overviewQuery().queryKey, fake.overview);
+  app.queryClient.setQueryData(overviewQuery().queryKey, navigationView(fake.overview));
 
   await mount(40, 390, RepositoryName.make("basaltbytes/usine"));
 
@@ -133,7 +135,7 @@ it("offers no Move to when the card's move is refused", async () => {
       }),
     ),
   });
-  app.queryClient.setQueryData(overviewQuery().queryKey, fake.overview);
+  app.queryClient.setQueryData(overviewQuery().queryKey, navigationView(fake.overview));
 
   await mount(40);
   await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -349,7 +351,7 @@ it("shows pending navigation, then renders the loader's task without a second re
 it("retries a failed direct link and retains the task during a failed refresh", async () => {
   fake.taskUnavailable = true;
   await mount(40);
-  await expect.element(page.getByText("GitHub is unavailable", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(storeFailed, { exact: true })).toBeVisible();
   fake.taskUnavailable = false;
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect
@@ -432,7 +434,10 @@ it("shows whole-PR and attempt changes in place and reuses the immutable query",
     ),
   });
   fake.tasks.set("40", retargeted);
-  app.queryClient.setQueryData(taskQuery(taskRepository, ItemNumber.make(40)).queryKey, retargeted);
+  app.queryClient.setQueryData(
+    taskQuery(taskRepository, ItemNumber.make(40)).queryKey,
+    taskPageView(retargeted),
+  );
   await expect.poll(() => fake.fileRequests.length).toBe(3);
   expect(fake.fileRequests[2]).toContain("base=" + "f".repeat(40));
   expect(fake.fileRequests[2]).toContain("head=" + prHead);
@@ -452,7 +457,10 @@ it("shows whole-PR and attempt changes in place and reuses the immutable query",
     ),
   });
   fake.tasks.set("40", changed);
-  app.queryClient.setQueryData(taskQuery(taskRepository, ItemNumber.make(40)).queryKey, changed);
+  app.queryClient.setQueryData(
+    taskQuery(taskRepository, ItemNumber.make(40)).queryKey,
+    taskPageView(changed),
+  );
   await expect.poll(() => fake.fileRequests.length).toBe(4);
   expect(fake.fileRequests[3]).toContain("head=" + "e".repeat(40));
 });
@@ -502,7 +510,9 @@ it("refreshes the task when Retry follows a pull request whose head changed", as
   await (await pullRequestsSection()).getByText("Changes", { exact: true }).nth(1).click();
   const changes = page.getByRole("region", { name: "Changes for pull request #42", exact: true });
   await expect
-    .element(changes.getByText("The pull request base or head changed.", { exact: false }))
+    .element(
+      changes.getByText("The pull request changed while usine read its files.", { exact: false }),
+    )
     .toBeVisible();
   const pushed = CommitSha.make("e".repeat(40));
   fake.tasks.set(

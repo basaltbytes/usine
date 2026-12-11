@@ -1,6 +1,6 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { boardTaskRuns } from "@usine/api/board";
-import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,7 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { tooltipText } from "~/lib/testing/tooltip";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
+import { projectId } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { routeTree } from "~/route-tree.gen";
 import {
@@ -41,10 +41,14 @@ const list = "/projects/board-test-repo/tasks";
 
 // Task pages request their Task; this fake server returns not found, so only the URL is checked.
 const missingTask = async () =>
-  new Response(JSON.stringify({ error: "BoardItemNotFoundError", message: "No Task" }), {
-    status: 404,
-    headers: { "content-type": "application/json" },
-  });
+  new Response(
+    JSON.stringify({
+      code: "usine.item_not_found",
+      data: { repository: "board-test/repo", item: 9 },
+      message: "Item board-test/repo#9 isn't on the board.",
+    }),
+    { status: 404, headers: { "content-type": "application/json" } },
+  );
 
 let respond: typeof globalThis.fetch = missingTask;
 globalThis.fetch = (...args) => respond(...args);
@@ -65,7 +69,7 @@ beforeEach(async () => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  queryClient.setQueryData(overviewQuery().queryKey, boardOverview());
+  seedViews(queryClient, boardOverview());
   queryClient.setQueryData(deskQuery().queryKey, desk(boardStalled()));
 });
 
@@ -85,13 +89,6 @@ const mount = async (path: string, width = 1440) => {
     context: { queryClient },
   });
 
-  const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined)
-    queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   flushSync(() =>
     root.render(
@@ -109,17 +106,27 @@ const mount = async (path: string, width = 1440) => {
 
 const table = () => page.getByRole("table", { name: "board-test/repo tasks" });
 
-it.each([404, 503])(
+it.each([404, 500])(
   "shows Project not found only for a removed task list (HTTP %s)",
   async (status) => {
     await mount(list);
     const originalFetch = respond;
     respond = async () =>
       new Response(
-        JSON.stringify({
-          error: status === 404 ? "BoardProjectNotFoundError" : "BackendUnavailableError",
-          message: status === 404 ? "Project removed" : "Temporarily unavailable",
-        }),
+        JSON.stringify(
+          status === 404
+            ? {
+                code: "usine.project_not_found",
+                data: { project: "board-test-repo" },
+                message: "Project board-test-repo was not found.",
+              }
+            : {
+                code: "usine.store_failed",
+                data: { store: "runtime", operation: "read project" },
+                message:
+                  "usine couldn't use its runtime store. Try again; the server log has the cause.",
+              },
+        ),
         { status, headers: { "content-type": "application/json" } },
       );
     try {
@@ -247,7 +254,7 @@ it("lists only the tasks with runs, in flight first, with their status and last 
 });
 
 it("marks the priced dollars with an asterisk while a run has no price yet, and says why", async () => {
-  queryClient.setQueryData(overviewQuery().queryKey, boardOverviewUnpriced());
+  seedViews(queryClient, boardOverviewUnpriced());
   await mount(list);
   await expect
     .element(
@@ -277,7 +284,7 @@ it("marks the priced dollars with an asterisk while a run has no price yet, and 
 });
 
 it("marks the elapsed time with an asterisk while an attempt has no recorded timing, and says why", async () => {
-  queryClient.setQueryData(overviewQuery().queryKey, boardOverviewUntimed());
+  seedViews(queryClient, boardOverviewUntimed());
   await mount(list);
   // The canceled task's 10 min are unknown, and every run is priced.
   await expect
@@ -333,7 +340,7 @@ it("opens the task page from anywhere on a row, under its originating item", asy
 });
 
 it("keeps every title on one line beside all the columns and wide figures, the long statuses wrapping instead", async () => {
-  queryClient.setQueryData(overviewQuery().queryKey, boardOverviewDocumented());
+  seedViews(queryClient, boardOverviewDocumented());
   await mount(list);
   expect(columns()).toHaveLength(7);
   const merged = rowOf(/@usine\/config/u);
@@ -374,8 +381,8 @@ it("keeps only the elapsed time of the figures on a phone, without scrolling sid
 
 it("updates the running count beside Overview without counting waiting or queued runs", async () => {
   const overview = boardOverview();
-  queryClient.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    queryClient,
     ReadyOverview.make({
       ...overview,
       projects: overview.projects.map((project) =>
@@ -391,14 +398,14 @@ it("updates the running count beside Overview without counting waiting or queued
     has: page.getByRole("link", { name: "Overview", exact: true }),
   });
   await expect.element(sidebar.getByText("1 running", { exact: true })).toBeVisible();
-  queryClient.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    queryClient,
     ReadyOverview.make({
       ...overview,
       projects: overview.projects.map((project) =>
         ProjectView.make({
           ...project,
-          runs: (project.runs ?? []).filter(({ state }) => state !== "Running"),
+          runs: (project.runs ?? []).filter(({ state }) => state._tag !== "Running"),
         }),
       ),
     }),

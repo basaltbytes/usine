@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { RunId } from "@usine/core/run";
-import type { TaskView } from "@usine/api/task";
+import type { TaskPageView } from "@usine/api/task";
 import { Option } from "effect";
 import { useEffect, useRef } from "react";
 import { pullRequestAt } from "~/components/item/identity";
@@ -20,7 +20,7 @@ import {
 import { historyStages } from "~/lib/tasks/history";
 
 type TaskHistoryProps = {
-  readonly task: TaskView;
+  readonly task: TaskPageView;
   readonly openRun: (runId: RunId) => void;
 };
 
@@ -47,17 +47,13 @@ export const TaskHistory = ({ task, openRun }: TaskHistoryProps) => {
   const comments = task.comments ?? [];
   const stages = historyStages(
     runs,
-    new Map((task.runLanes ?? []).map(({ runId, lane }) => [runId, lane])),
+    new Map(task.runLanes.map(({ runId, lane }) => [runId, lane])),
   );
   const items = new Map(task.items.map((item) => [item.itemKey, item]));
   const named = task.items.length > 1;
   return (
     <section aria-labelledby="task-history" className="flex flex-col gap-4">
-      <SectionHeading
-        id="task-history"
-        title={historyTitle}
-        count={task.runsTotal ?? task.runs.length}
-      />
+      <SectionHeading id="task-history" title={historyTitle} count={task.runsTotal} />
       <TaskMerges task={task} />
       {runs.length === 0 ? (
         <SectionEmpty title={noRuns}>{noRunsHint}</SectionEmpty>
@@ -74,7 +70,7 @@ export const TaskHistory = ({ task, openRun }: TaskHistoryProps) => {
                     key={run.id}
                     run={run}
                     item={named ? (items.get(run.itemKey) ?? null) : null}
-                    pushes={(task.attemptChanges ?? []).filter(
+                    pushes={task.attemptChanges.filter(
                       ({ runId, base, head }) => runId === run.id && base !== head,
                     )}
                     comments={comments.filter(({ runId }) => runId === run.id)}

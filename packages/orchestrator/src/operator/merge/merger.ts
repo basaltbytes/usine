@@ -7,7 +7,7 @@ import {
 } from "@usine/core/access";
 import { allowed, refused } from "@usine/core/can";
 import type { ItemNumber } from "@usine/core/item";
-import { mergeRefusalReason } from "@usine/core/merge";
+import { mergeRefusalReason } from "@usine/api/messages";
 import { localActor, requestActor } from "@usine/core/operator";
 import {
   canonicalRepositoryName,
@@ -64,7 +64,7 @@ const makeMerger = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ repository, pullRequest: number });
     yield* requirePermission("read", repositoryScope(instance, repository));
-    const task = yield* tasks.read(instance, repository, number, "summary");
+    const task = yield* tasks.summary(instance, repository, number);
     const item = task.items.find((item) => item.kind === "pr" && item.number === number);
     if (item === undefined) {
       yield* Effect.logInfo("Merge refused; the item is not a pull request of a task", {
@@ -86,7 +86,7 @@ const makeMerger = Effect.gen(function* () {
       releaseBranches:
         instance.config.projects.find((project) => project.includes(repository))?.releaseBranches ??
         [],
-      active: task.runs.flatMap(({ id, state }) =>
+      active: task.runs.flatMap(({ id, state: { _tag: state } }) =>
         state === "Queued" || state === "Running" ? [{ id, state }] : [],
       ),
       configured,
@@ -153,7 +153,7 @@ const makeMerger = Effect.gen(function* () {
         pullRequest: number,
         head: null,
         method: null,
-        can: { merge: refused(accessDenied(permission, scope)) },
+        can: { merge: refused(accessDenied(permission, scope, "operator.mergePullRequest")) },
       });
     }
     const { candidate, method, decision } = yield* inspect(instance, repository, number, expected);

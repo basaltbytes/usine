@@ -1,25 +1,28 @@
 import type { CommitSha } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
-import type { TaskOutputView, TaskView } from "@usine/api/task";
+import type { TaskOutputView, TaskPageView } from "@usine/api/task";
 import { Option, Schema } from "effect";
 
 /** The output type of a compiled balade walkthrough. */
 const WALKTHROUGH_TYPE = "balade.walkthrough";
 
 /** Returns the task's walkthroughs, newest first, as the task read orders its outputs. */
-export const walkthroughsOf = (task: TaskView): ReadonlyArray<TaskOutputView> =>
-  (task.outputs ?? []).filter(({ type }) => type === WALKTHROUGH_TYPE);
+export const walkthroughsOf = (task: TaskPageView): ReadonlyArray<TaskOutputView> =>
+  task.outputs.filter(({ type }) => type === WALKTHROUGH_TYPE);
 
 /** Returns the task's outputs that aren't walkthroughs, newest first. */
-export const otherOutputsOf = (task: TaskView): ReadonlyArray<TaskOutputView> =>
-  (task.outputs ?? []).filter(({ type }) => type !== WALKTHROUGH_TYPE);
+export const otherOutputsOf = (task: TaskPageView): ReadonlyArray<TaskOutputView> =>
+  task.outputs.filter(({ type }) => type !== WALKTHROUGH_TYPE);
 
 /** Returns the loop of the task's run `runId`, or the run ID when the task doesn't list the run. */
-export const runLoop = (task: TaskView, runId: RunId): string =>
-  [...(task.commentRuns ?? []), ...task.runs].find(({ id }) => id === runId)?.loop ?? runId;
+export const runLoop = (task: TaskPageView, runId: RunId): string =>
+  [...task.commentRuns, ...task.runs].find(({ id }) => id === runId)?.loop ?? runId;
 
 /** Returns the last polled head of the output's pull request, if the task knows it. */
-export const pullRequestHead = (task: TaskView, output: TaskOutputView): CommitSha | undefined =>
+export const pullRequestHead = (
+  task: TaskPageView,
+  output: TaskOutputView,
+): CommitSha | undefined =>
   task.items.find(({ kind, number }) => kind === "pr" && number === output.pullRequest)?.pullRequest
     ?.head;
 

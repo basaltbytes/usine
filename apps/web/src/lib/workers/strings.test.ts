@@ -3,6 +3,7 @@ import { assert, describe, it } from "vitest";
 import { machineFixture, pauseFixture } from "~/lib/runs/machine-fixture";
 import { runStateLine } from "~/lib/runs/strings";
 import { creationFailuresLine, machineCreationLine, nextCreationLine } from "~/lib/workers/strings";
+import { runState } from "~/lib/testing/run-state";
 
 describe("machine copy for provisioned workers", () => {
   const local = (day: number, hours: number, minutes: number) =>
@@ -12,7 +13,7 @@ describe("machine copy for provisioned workers", () => {
   it("says a queued run's machine is being created, with the provider", () => {
     const queued = {
       id: RunId.make("queued"),
-      state: "Queued",
+      state: runState("Queued"),
       attempts: [],
       providerRetry: null,
       upgradeWait: null,

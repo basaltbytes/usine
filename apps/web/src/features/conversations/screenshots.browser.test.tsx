@@ -56,6 +56,7 @@ import { overviewQuery, projectId } from "~/lib/overview";
 import { sessionQuery } from "~/lib/permissions";
 import { summaryOverview, taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import { projectTasksQuery } from "~/lib/tasks/queries";
+import { navigationView, overviewViewAnswer } from "~/lib/testing/views";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -461,20 +462,19 @@ it.each(
       for (const scene of captured) {
         const overview = (scene.overview ?? taskOverview)();
         const view = board(overview);
-        const fake = conversationServer(async (url) =>
-          url.pathname === "/api/overview"
-            ? encodedResponse(FactoryOverview, overview)
-            : url.pathname === `/api/projects/${projectId(view)}`
-              ? encodedResponse(ProjectView, view)
-              : url.pathname === "/api/desk"
-                ? encodedResponse(DeskView, emptyDesk)
-                : encodedResponse(Schema.Array(Schema.Never), []),
-        );
+        const fake = conversationServer(async (url) => {
+          const answer = overviewViewAnswer(overview, url.pathname);
+          return answer !== undefined
+            ? Response.json(answer)
+            : url.pathname === "/api/views/desk"
+              ? encodedResponse(DeskView, emptyDesk)
+              : encodedResponse(Schema.Array(Schema.Never), []);
+        });
         const supervisor = permissionServer(fake.server, fake.fetch);
         scene.arrange(fake.server, supervisor.server);
         answer = supervisor.fetch;
         const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-        queryClient.setQueryData(overviewQuery().queryKey, overview);
+        queryClient.setQueryData(overviewQuery().queryKey, navigationView(overview));
         queryClient.setQueryData(projectTasksQuery(projectId(view)).queryKey, view);
         queryClient.setQueryData(deskQuery().queryKey, emptyDesk);
         queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());

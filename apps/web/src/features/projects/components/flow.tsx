@@ -7,7 +7,7 @@ import { cn } from "~/lib/utils";
 import { TextTooltip } from "~/components/text-tooltip";
 
 /** The Run states in which a Loop counts as working on a Task. */
-const AT_WORK = new Set<RunView["state"]>(["Waiting", "Queued", "Running"]);
+const AT_WORK = new Set<RunView["state"]["_tag"]>(["Waiting", "Queued", "Running"]);
 
 /** A Loop whose trigger currently matches one of the lane's Tasks. */
 interface WatchingLoop {
@@ -39,14 +39,16 @@ export const laneFlows = (
         return [];
       const watching = new Set(lane.items.flatMap((task) => task.loops));
       const open = lane.items.flatMap((task) =>
-        boardTaskRuns(task).filter(({ state, loop }) => AT_WORK.has(state) && watching.has(loop)),
+        boardTaskRuns(task).filter(
+          ({ state, loop }) => AT_WORK.has(state._tag) && watching.has(loop),
+        ),
       );
       const flow: LaneFlow = {
         next,
         loops: loops
           .filter(({ name }) => watching.has(name))
           .map(({ name, paused }) => ({ name, paused })),
-        tone: open.some(({ state }) => state !== "Waiting")
+        tone: open.some(({ state }) => state._tag !== "Waiting")
           ? "active"
           : open.length > 0
             ? "waiting"

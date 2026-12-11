@@ -7,20 +7,60 @@ import {
   permits,
 } from "@usine/core/access";
 import { type Can, allowed, refused } from "@usine/core/can";
-import { Message, MessageCode } from "@usine/core/message";
+import { Notice, OperationAction } from "@usine/core/display";
+import type { Message } from "@usine/core/message";
+import { coreMessage } from "@usine/api/messages";
 import type { RepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { RunBriefView, type RunCan, RunDetailView, RunSummaryView, RunView } from "@usine/api/run";
-import { PullRequestMergeCheckView, TaskView } from "@usine/api/task";
-import { BoardTaskView, BoardView } from "@usine/api/board";
+import { PullRequestMergeCheckView, TaskSummaryView, TaskView } from "@usine/api/task";
 import {
+  BoardTaskView,
+  BoardView,
+  ReadOnlyBoardLaneView,
+  WritableBoardLaneView,
+} from "@usine/api/board";
+import {
+  AwaitingApprovalView,
   ClosedRunView,
+  ClosedUnchangedView,
+  ConfigurationHeldView,
+  CycleBudgetUsedUpView,
   DeskView,
+  LoopPausedView,
+  QueuedForWorkerView,
+  RunFailedView,
   RunningAttemptView,
   StalledItemView,
   type StallReasonView,
+  SuppressedForOperatorView,
+  WaitingForStopView,
+  WaitingForUpgradeView,
 } from "@usine/api/desk";
-import type { NeedView } from "@usine/api/needs";
+import {
+  ApprovalNeed,
+  BoardProjectionNeed,
+  CheckRunsWithheldNeed,
+  ConfigFileNeed,
+  CycleBudgetNeed,
+  GitHubAccessCheckFailedNeed,
+  GitHubAccessNeed,
+  GitHubTokenNeed,
+  type KnownNeedView,
+  type NeedView,
+  PoolLimitNeed,
+  ProviderCapacityNeed,
+  RunFailureNeed,
+  SourceFailureNeed,
+  UnconfiguredWorkerNeed,
+  UnconfirmedStopNeed,
+  UnresponsiveWorkerNeed,
+  UpgradeDrainNeed,
+  WorkerGatewayNeed,
+  WorkerPausedNeed,
+  WorkerPreflightNeed,
+  WorkerQuotaNeed,
+} from "@usine/api/needs";
 import {
   type FactoryOverview,
   LoopView,
@@ -41,9 +81,12 @@ import {
 } from "@usine/api/configuration";
 import type { WorkerName } from "@usine/core/worker";
 import type { ProjectId } from "@usine/core/project";
-import { conversationPermissions } from "./http.ts";
+import { conversationPermissions, operationsPermissions } from "@usine/api/permissions";
+import { stallAction, withNeedActions } from "./core-operations/actions.ts";
 import type { LoadedInstance } from "@usine/config/instance";
-import { Option, Record, type Schema } from "effect";
+import type { OperationName } from "@usine/core/plugin";
+import type { LoadedPluginOperation } from "../plugins/operations/operations.ts";
+import { Match, Option, Record } from "effect";
 import {
   type EntityWrite,
   entityWriteOf,
@@ -54,26 +97,35 @@ import {
 } from "./access.ts";
 import { type WriteOperation, writeDeclarations } from "./operations/declarations.ts";
 
-const message = (code: string, data: Schema.JsonObject, sentence: string) =>
-  Message.make({ code: MessageCode.make(code), data, message: sentence });
+/**
+ * The reason `operation` is refused to a member who lacks `permission` on `scope`, with the data
+ * of the `access.denied` error that the operator API answers.
+ */
+export const accessDenied = (
+  permission: Permission,
+  scope: AccessScope,
+  operation: string,
+): Message =>
+  coreMessage("access.denied", {
+    reason: "permission",
+    permission,
+    operation,
+    scope: scope._tag === "Project" ? "project" : "instance",
+    project: scope._tag === "Project" ? scope.project : "",
+  });
 
-/** The reason an action is refused to a member who lacks `permission` on `scope`. */
-export const accessDenied = (permission: Permission, scope: AccessScope): Message =>
-  scope._tag === "Project"
-    ? message(
-        "access.denied",
-        { needs: permission, project: scope.project },
-        `You need the ${permission} permission on ${scope.project}.`,
-      )
-    : message(
-        "access.denied",
-        { needs: permission },
-        `You need the ${permission} permission on the instance.`,
-      );
-
-/** The reason an action is refused to a token whose operation ceiling leaves `operation` out. */
-export const operationNotGranted = (operation: string): Message =>
-  message("access.denied", { operation }, `This token can't call ${operation}.`);
+/**
+ * The reason `operation` is refused to a token whose operation ceiling leaves it out; `permission`
+ * is the permission that the operation needs.
+ */
+export const operationNotGranted = (operation: string, permission: Permission): Message =>
+  coreMessage("access.denied", {
+    reason: "token_ceiling",
+    permission,
+    operation,
+    scope: "any",
+    project: "",
+  });
 
 /**
  * The member who reads a response: their grants, which operations their credential may call
@@ -83,12 +135,20 @@ export const operationNotGranted = (operation: string): Message =>
 export interface Viewer extends Caller {
   readonly grants: ReadonlyArray<PermissionGrant>;
   readonly instance: LoadedInstance;
+  /** The operations that the loaded plugins declare, by name. */
+  readonly pluginOperations: ReadonlyMap<OperationName, LoadedPluginOperation>;
 }
 
 /** What the server knows of a request's credential beyond its grants. */
 export interface Caller {
   /** Whether the credential may call an operation, by ID such as `operator.approve`. */
   readonly admits: (operation: string) => boolean;
+  /**
+   * Whether the credential may call a plugin's operation through the operations route: a device
+   * token only when it lists the operation, with or without an operation ceiling, and a session
+   * always.
+   */
+  readonly lists: (operation: OperationName) => boolean;
   /** Whether a member signed in with the credential, which talking to the supervisor needs. */
   readonly member: boolean;
 }
@@ -105,8 +165,9 @@ export const entryFor = (
   scope: AccessScope,
   state: Can,
 ): Can => {
-  if (!permits(viewer.grants, permission, scope)) return refused(accessDenied(permission, scope));
-  if (!viewer.admits(operation)) return refused(operationNotGranted(operation));
+  if (!permits(viewer.grants, permission, scope))
+    return refused(accessDenied(permission, scope, operation));
+  if (!viewer.admits(operation)) return refused(operationNotGranted(operation, permission));
   return state;
 };
 
@@ -125,6 +186,20 @@ export const instanceEntry = (
     InstanceScope.make(),
     allowed,
   );
+
+const callOperation = "operations.callOperation";
+
+/**
+ * Returns whether `viewer` may call the operations route, through which the button of a core's
+ * operation calls it: refused for a credential without a member, and for a token whose operation
+ * ceiling leaves the route out.
+ */
+const operationsRouteEntry = (viewer: Pick<Viewer, "admits" | "member">): Can =>
+  !viewer.member
+    ? refused(coreMessage("auth.member_required", { action: "call_operation" }))
+    : viewer.admits(callOperation)
+      ? allowed
+      : refused(operationNotGranted(callOperation, operationsPermissions.callOperation));
 
 /**
  * Returns whether `who` may create a configuration entity of `kind` now: a loop or a label needs
@@ -165,11 +240,7 @@ export const converseEntry = (
     "conversation.startConversation",
     conversationPermissions.startConversation,
     scope,
-    member
-      ? allowed
-      : refused(
-          message("auth.member_required", {}, "Sign in as a member to talk to the supervisor."),
-        ),
+    member ? allowed : refused(coreMessage("auth.member_required", { action: "converse" })),
   );
 
 /** What a run's state allows besides its stored state: its failure and its capacity wait. */
@@ -181,69 +252,35 @@ export interface RunFacts {
   readonly waitingForCapacity: boolean;
 }
 
-const stateData = (state: RunState.RunState) => ({ state: state._tag });
-
 /**
  * Returns what a run's state allows, by operation ID, before any member's permission. Every
  * member reads the same entries; the `personal*` functions add the member's permission.
  */
 export const runStateCan = ({ state, unresolved, waitingForCapacity }: RunFacts): RunCan => {
   const actions = RunState.operatorActions(state);
-  const notFailed = refused(message("run.not_failed", {}, "This run hasn't failed."));
-  const resolved = refused(
-    message("run.failure_resolved", {}, "The latest failure of this run is already resolved."),
-  );
+  const notFailed = refused(coreMessage("run.not_failed", {}));
+  const resolved = refused(coreMessage("run.failure_resolved", {}));
   const retry =
-    actions.retry || waitingForCapacity
-      ? allowed
-      : refused(
-          message(
-            "run.not_retryable",
-            {},
-            "Only a failed run, or one waiting for provider capacity, can be retried.",
-          ),
-        );
+    actions.retry || waitingForCapacity ? allowed : refused(coreMessage("run.not_retryable", {}));
   /** The entry of an action on the latest failure, which `applies` narrows further. */
   const onFailure = (applies: boolean, otherwise: Can): Can =>
     !actions.resolveFailure ? notFailed : !unresolved ? resolved : applies ? allowed : otherwise;
   return {
     approve: actions.approve
       ? allowed
-      : refused(
-          message("run.not_waiting", stateData(state), "This run isn't waiting for approval."),
-        ),
+      : refused(coreMessage("run.not_waiting", { state: state._tag })),
     retry,
     retryWithCurrentAgent: retry,
     editAndRetry: retry,
     resolveFailure: onFailure(true, allowed),
     applyCiLabels: onFailure(
       actions.applyCiLabels,
-      refused(
-        message(
-          "run.ci_not_unfinished",
-          {},
-          "This run's failure didn't end a CI wait whose CI didn't finish.",
-        ),
-      ),
+      refused(coreMessage("run.ci_not_unfinished", {})),
     ),
-    pickOutcome: onFailure(
-      actions.pickOutcome,
-      refused(
-        message(
-          "run.no_outcome_to_pick",
-          {},
-          "This run's failure isn't a report without an outcome that usine could apply.",
-        ),
-      ),
-    ),
-    cancel: actions.cancel ? allowed : refused(message("run.closed", {}, "This run is closed.")),
-    runAgain: actions.runAgain
-      ? allowed
-      : refused(message("run.not_finished", {}, "Only a succeeded or canceled run can run again.")),
-    intervene:
-      state._tag === "Running"
-        ? allowed
-        : refused(message("run.not_running", {}, "This run has no running attempt.")),
+    pickOutcome: onFailure(actions.pickOutcome, refused(coreMessage("run.no_outcome_to_pick", {}))),
+    cancel: actions.cancel ? allowed : refused(coreMessage("run.closed", {})),
+    runAgain: actions.runAgain ? allowed : refused(coreMessage("run.not_finished", {})),
+    intervene: state._tag === "Running" ? allowed : refused(coreMessage("run.not_running", {})),
   };
 };
 
@@ -262,30 +299,17 @@ export interface WorkerFacts {
  */
 export const workerStateCan = ({ name, preflightRunning, leased }: WorkerFacts): WorkerCan => ({
   runPreflight: preflightRunning
-    ? refused(
-        message(
-          "usine.worker_preflight_running",
-          { worker: name },
-          `A preflight is already running on worker ${name}.`,
-        ),
-      )
+    ? refused(coreMessage("usine.worker_preflight_running", { worker: name }))
     : Option.match(leased, {
-        onNone: () =>
-          refused(
-            message(
-              "usine.worker_preflight_unavailable",
-              { worker: name },
-              "Preflight is available after the GitHub App is set up.",
-            ),
-          ),
+        onNone: () => refused(coreMessage("usine.worker_preflight_unavailable", { worker: name })),
         onSome: (running) =>
           running > 0
             ? refused(
-                message(
-                  "usine.worker_attempts_running",
-                  { worker: name, running },
-                  `Attempts still run on worker ${name}. Run preflight after they end.`,
-                ),
+                coreMessage("usine.worker_attempts_running", {
+                  worker: name,
+                  running,
+                  action: "preflight",
+                }),
               )
             : allowed,
       }),
@@ -320,13 +344,6 @@ const runCanFor = (viewer: Viewer, run: Pick<RunSummaryView, "can" | "repository
 
 const mergeOperation = "operator.mergePullRequest";
 
-/** Returns a copy of `part`, an instance of a class of `Schema`, with `fields` replaced. */
-const withFields = <A extends object>(part: A, fields: Partial<A>): A => {
-  // SAFETY: the copy gets `part`'s prototype and every own field of `part`, as `part` has.
-  const copy: A = Object.create(Object.getPrototypeOf(part));
-  return Object.assign(copy, part, fields);
-};
-
 const personalRun = (viewer: Viewer, run: RunSummaryView) =>
   RunSummaryView.make({ ...run, can: runCanFor(viewer, run) });
 
@@ -336,20 +353,39 @@ const personalRunView = (viewer: Viewer, run: RunView) =>
 
 /** Returns a stalled item with the run of its reason, and the action that unblocks it, for `viewer`. */
 const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView => {
-  const reason = stall.reason;
-  const next: StallReasonView =
-    reason._tag === "LoopPaused"
-      ? withFields(reason, {
-          can: personalCan(viewer, reason.can, () => loopScope(stall.loop)),
-        })
-      : reason._tag === "CycleBudgetUsedUp"
-        ? withFields(reason, {
-            can: personalCan(viewer, reason.can, () => runScope(viewer, stall.repository)),
-          })
-        : "run" in reason
-          ? withFields(reason, { run: personalRun(viewer, reason.run) })
-          : reason;
-  return StalledItemView.make({ ...stall, reason: next });
+  const next: StallReasonView = Match.valueTags(stall.reason, {
+    LoopPaused: (reason) =>
+      LoopPausedView.make({
+        ...reason,
+        can: personalCan(viewer, reason.can, () => loopScope(stall.loop)),
+      }),
+    CycleBudgetUsedUp: (reason) =>
+      CycleBudgetUsedUpView.make({
+        ...reason,
+        can: personalCan(viewer, reason.can, () => runScope(viewer, stall.repository)),
+      }),
+    WaitingForUpgrade: (reason) =>
+      WaitingForUpgradeView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    AwaitingApproval: (reason) =>
+      AwaitingApprovalView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    SuppressedForOperator: (reason) =>
+      SuppressedForOperatorView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    ConfigurationHeld: (reason) =>
+      ConfigurationHeldView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    RunFailed: (reason) => RunFailedView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    ClosedUnchanged: (reason) =>
+      ClosedUnchangedView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    WaitingForStop: (reason) =>
+      WaitingForStopView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    QueuedForWorker: (reason) =>
+      QueuedForWorkerView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    AwaitingPoll: (reason) => reason,
+  });
+  return StalledItemView.make({
+    ...stall,
+    reason: next,
+    action: stallAction(stall.loop, next, operationsRouteEntry(viewer)),
+  });
 };
 
 /**
@@ -363,18 +399,18 @@ const entityEntry = (
   write: EntityWrite,
 ): Can =>
   Option.match(entityWriteRequirement(key, write), {
-    onNone: () => refused(accessDenied("admin", InstanceScope.make())),
+    onNone: () => refused(accessDenied("admin", InstanceScope.make(), `operator.${operation}`)),
     onSome: ({ permission, scope }) =>
       entryFor(viewer, `operator.${operation}`, permission, scope, allowed),
   });
 
 /** Returns what a loop's pause state allows, before any member's permission. */
 export const loopStateCan = (loop: Pick<LoopView, "name" | "paused">) => {
-  const state = (paused: boolean, code: string, sentence: string): Can =>
-    paused === loop.paused ? allowed : refused(message(code, { loop: loop.name }, sentence));
+  const state = (paused: boolean, code: "usine.loop_paused" | "usine.loop_not_paused"): Can =>
+    paused === loop.paused ? allowed : refused(coreMessage(code, { loop: loop.name }));
   return {
-    pause: state(false, "usine.loop_paused", `Loop ${loop.name} is already paused.`),
-    unpause: state(true, "usine.loop_not_paused", `Loop ${loop.name} isn't paused.`),
+    pause: state(false, "usine.loop_paused"),
+    unpause: state(true, "usine.loop_not_paused"),
   };
 };
 
@@ -384,37 +420,124 @@ const loopCan = (viewer: Viewer, loop: Pick<LoopView, "name" | "paused">) =>
 
 /**
  * Returns a need with its `can` for `viewer`: its dismissal on the instance, and the operations on
- * its run or cycle-budget ask on the scope of their repository.
+ * its run or cycle-budget ask on the scope of their repository; and with the buttons of the core's
+ * operations in its notice, each with its entry for `viewer`.
  */
 const personalNeed = (viewer: Viewer, need: NeedView): NeedView => {
+  // The server builds only the needs of its own contract, so it never has an unknown one.
+  if (need._tag === "Unknown") return need;
+  const route = operationsRouteEntry(viewer);
+  return personalRepairs(
+    viewer,
+    withNeedActions(needCan(viewer, need), instanceEntry(viewer, "checkGitHubAccess"), route),
+    route,
+  );
+};
+
+/**
+ * Returns whether `viewer` may call the plugin's operation of `action` now: refused when no loaded
+ * plugin declares it, when they lack its permission on its scope, the project of the action's
+ * repository or the instance, or when their credential doesn't list it; otherwise `route`, their
+ * entry of the operations route.
+ */
+const pluginOperationEntry = (viewer: Viewer, action: OperationAction, route: Can): Can => {
+  const declared = viewer.pluginOperations.get(action.operation);
+  if (declared === undefined)
+    return refused(coreMessage("operation.unknown", { operation: action.operation }));
+  const { permission } = declared.descriptor;
+  const scope = Option.match(action.repository, {
+    onNone: () => InstanceScope.make(),
+    onSome: (repository) => repositoryScope(viewer.instance, repository),
+  });
+  if (!permits(viewer.grants, permission, scope))
+    return refused(accessDenied(permission, scope, action.operation));
+  if (!viewer.lists(action.operation))
+    return refused(operationNotGranted(action.operation, permission));
+  return route;
+};
+
+/**
+ * Returns a source failure's need with the `can` of each button of its plugin's operations for
+ * `viewer`; a need of another kind comes back as it is.
+ */
+const personalRepairs = (viewer: Viewer, need: KnownNeedView, route: Can): KnownNeedView =>
+  need._tag === "SourceFailureNeed"
+    ? SourceFailureNeed.make({
+        ...need,
+        notice: Notice.make({
+          ...need.notice,
+          actions: need.notice.actions.map((action) =>
+            action._tag === "Operation"
+              ? OperationAction.make({
+                  ...action,
+                  can: pluginOperationEntry(viewer, action, route),
+                })
+              : action,
+          ),
+        }),
+      })
+    : need;
+
+/** Returns a need with its `can` for `viewer`. */
+const needCan = (viewer: Viewer, need: KnownNeedView): KnownNeedView => {
   const onSubject =
     (subject: AccessScope) =>
     (operation: WriteOperation): AccessScope =>
       operation === "dismissNeed" || operation === "undoDismissNeed"
         ? InstanceScope.make()
         : subject;
-  switch (need._tag) {
-    case "ApprovalNeed":
-      return withFields(need, {
+  const onInstance = onSubject(InstanceScope.make());
+  return Match.valueTags(need, {
+    ApprovalNeed: (need) =>
+      ApprovalNeed.make({
+        ...need,
         can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
-      });
-    case "RunFailureNeed":
-      return withFields(need, {
+      }),
+    RunFailureNeed: (need) =>
+      RunFailureNeed.make({
+        ...need,
         can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
-      });
-    case "CycleBudgetNeed":
-      return withFields(need, {
+      }),
+    CycleBudgetNeed: (need) =>
+      CycleBudgetNeed.make({
+        ...need,
         can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.ask.repository))),
-      });
-    case "UnconfiguredWorkerNeed":
-      return withFields(need, {
-        can: personalCan(viewer, need.can, onSubject(InstanceScope.make())),
-      });
-    default:
-      return withFields(need, {
-        can: personalCan(viewer, need.can, onSubject(InstanceScope.make())),
-      });
-  }
+      }),
+    UnconfiguredWorkerNeed: (need) =>
+      UnconfiguredWorkerNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    GitHubAccessNeed: (need) =>
+      GitHubAccessNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    GitHubAccessCheckFailedNeed: (need) =>
+      GitHubAccessCheckFailedNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    GitHubTokenNeed: (need) =>
+      GitHubTokenNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    UpgradeDrainNeed: (need) =>
+      UpgradeDrainNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    ProviderCapacityNeed: (need) =>
+      ProviderCapacityNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    CheckRunsWithheldNeed: (need) =>
+      CheckRunsWithheldNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    BoardProjectionNeed: (need) =>
+      BoardProjectionNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    SourceFailureNeed: (need) =>
+      SourceFailureNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    ConfigFileNeed: (need) =>
+      ConfigFileNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    UnconfirmedStopNeed: (need) =>
+      UnconfirmedStopNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    UnresponsiveWorkerNeed: (need) =>
+      UnresponsiveWorkerNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    WorkerPreflightNeed: (need) =>
+      WorkerPreflightNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    WorkerQuotaNeed: (need) =>
+      WorkerQuotaNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    WorkerGatewayNeed: (need) =>
+      WorkerGatewayNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    WorkerPausedNeed: (need) =>
+      WorkerPausedNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    PoolLimitNeed: (need) =>
+      PoolLimitNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+  });
 };
 
 /** Returns a board card with its runs and its `move` for `viewer`. */
@@ -456,12 +579,15 @@ export const personalProject = (viewer: Viewer, project: ProjectView): ProjectVi
     onNone: () => runScope(viewer, project.repository),
     onSome: (id) => ProjectScope.make({ project: id }),
   });
-  const personal = ProjectView.make({
+  return ProjectView.make({
     ...project,
+    runs: personalRuns(viewer, project.runs),
     board: BoardView.make({
       ...project.board,
       lanes: project.board.lanes.map((lane) =>
-        withFields(lane, { items: personalCards(viewer, lane.items) }),
+        lane._tag === "WritableBoardLane"
+          ? WritableBoardLaneView.make({ ...lane, items: personalCards(viewer, lane.items) })
+          : ReadOnlyBoardLaneView.make({ ...lane, items: personalCards(viewer, lane.items) }),
       ),
     }),
     can: {
@@ -472,9 +598,6 @@ export const personalProject = (viewer: Viewer, project: ProjectView): ProjectVi
       converse: converseEntry(viewer, scope, viewer.member),
     },
   });
-  return project.runs === undefined
-    ? personal
-    : ProjectView.make({ ...personal, runs: personalRuns(viewer, project.runs) });
 };
 
 /** Returns an overview with its projects, loops, and needs, each with its `can` for `viewer`. */
@@ -506,6 +629,10 @@ export const personalDesk = (viewer: Viewer, desk: DeskView): DeskView =>
 /** Returns a task with its runs, each with its `can` for `viewer`. */
 export const personalTask = (viewer: Viewer, task: TaskView): TaskView =>
   TaskView.make({ ...task, runs: personalRuns(viewer, task.runs) });
+
+/** Returns a task's summary with its runs, each with its `can` for `viewer`. */
+export const personalTaskSummary = (viewer: Viewer, task: TaskSummaryView): TaskSummaryView =>
+  TaskSummaryView.make({ ...task, runs: personalRuns(viewer, task.runs) });
 
 /** Returns a run's detail with the run's `can` for `viewer`. */
 export const personalRunDetail = (viewer: Viewer, detail: RunDetailView): RunDetailView =>
@@ -635,5 +762,9 @@ export const personalMergeCheck = (
     ? check
     : PullRequestMergeCheckView.make({
         ...check,
-        can: { merge: refused(operationNotGranted(mergeOperation)) },
+        can: {
+          merge: refused(
+            operationNotGranted(mergeOperation, writeDeclarations.mergePullRequest.permission),
+          ),
+        },
       });

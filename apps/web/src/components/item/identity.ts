@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { TaskIdentityView, FactoryOverview } from "@usine/api/overview";
-import type { BoardTaskView } from "@usine/api/board";
+import type { TaskIdentityView, NavigationView } from "@usine/api/overview";
 import { Array as EffectArray, Option } from "effect";
 import { overviewQuery } from "~/lib/overview";
 import type { ItemRef } from "~/components/item/mark";
@@ -38,22 +37,18 @@ export const cardIdentity = (
 ): TaskIdentity =>
   taskIdentity(EffectArray.isReadonlyArrayNonEmpty(card.items) ? card.items : [card]);
 
-/** Returns the Board card of the Task that has the item `itemKey`, if the overview shows it. */
+/** Returns the identity of the Task that has the item `itemKey`, if navigation lists it. */
 export const taskCard = (
-  overview: FactoryOverview | undefined,
+  overview: NavigationView | undefined,
   itemKey: string,
-): Option.Option<TaskIdentityView | BoardTaskView> =>
+): Option.Option<TaskIdentityView> =>
   Option.fromNullishOr(
-    [
-      ...(overview?.identities ?? []),
-      ...(overview?.projects.flatMap(({ board }) => board.lanes).flatMap(({ items }) => items) ??
-        []),
-    ].find((card) => card.items.some((member) => member.itemKey === itemKey)),
+    overview?.identities.find((card) => card.items.some((member) => member.itemKey === itemKey)),
   );
 
-/** Returns the identity of the Task that has `item`, from its Board card if the overview shows one, else of `item` alone. */
+/** Returns the identity of the Task that has `item`, from navigation if it lists the Task, else of `item` alone. */
 export const itemIdentity = (
-  overview: FactoryOverview | undefined,
+  overview: NavigationView | undefined,
   item: TitledItem & { readonly itemKey: string },
 ): TaskIdentity =>
   Option.match(taskCard(overview, item.itemKey), {
@@ -61,8 +56,8 @@ export const itemIdentity = (
     onSome: cardIdentity,
   });
 
-/** Returns the overview, or `undefined` until it loads. */
-export const useOverview = (): FactoryOverview | undefined => useQuery(overviewQuery()).data;
+/** Returns what navigation shows, or `undefined` until it loads. */
+export const useOverview = (): NavigationView | undefined => useQuery(overviewQuery()).data;
 
 /** Returns the pull request number in a GitHub pull request URL. */
 const pullRequestNumber = (url: string): Option.Option<number> =>

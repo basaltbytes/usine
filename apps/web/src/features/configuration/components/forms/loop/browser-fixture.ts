@@ -64,11 +64,15 @@ export const loopEditorResponses = async (
                   deleteConfigurationEntity: { allowed: true },
                 },
               }
-            : { error: "ConfigurationNotFound", message: "Entity not found" },
+            : {
+                code: "configuration.not_found",
+                data: { detail: "Entity not found" },
+                message: 'Not found: "Entity not found"',
+              },
         ),
       });
   });
-  await page.route("**/api/configuration", (route) =>
+  await page.route("**/api/views/configuration", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({

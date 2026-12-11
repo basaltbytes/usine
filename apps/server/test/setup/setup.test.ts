@@ -1,3 +1,4 @@
+import { plainText } from "@usine/core/message";
 import { allowed } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
 // This synchronous Node crypto boundary requires native key and cipher operations.
@@ -773,7 +774,8 @@ it("offers the gh login of the operator next to a new App, unless a worker isn't
     assert.equal(refused.status, 409);
     const body = yield* bodyOf(refused);
     assert.deepEqual(body, {
-      error: "AuthenticationError",
+      code: "setup.personal_identity_refused",
+      data: { reason: "remote_worker", worker: "build", kind: "ssh" },
       message:
         "github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.",
     });
@@ -863,7 +865,7 @@ it("saves a personal identity, signs its account in, and ends the setup sessions
     const ended = yield* f.auth.authentication
       .authenticate(Redacted.value(session.secret))
       .pipe(Effect.flip);
-    assert.equal(ended._tag, "AuthError");
+    assert.equal(ended.code, "auth.unauthenticated");
     const status = yield* f.setup.status;
     assert.deepEqual(status, { _tag: "Ready", problems: [] });
   }).pipe(run, Effect.runPromise));
@@ -879,7 +881,10 @@ it("serves the personal card while usine can't use the token, then the account t
     const activation = yield* f.request("/api/setup/activate", {});
     assert.equal(activation.status, 409);
     const refusal = yield* bodyOf(activation);
-    assert.deepEqual(refusal, { error: "AuthenticationError", message: signedOut.message });
+    assert.deepInclude(refusal, {
+      code: "setup.personal_identity_unavailable",
+      data: { detail: signedOut.message },
+    });
     // The operator runs gh auth login, then checks again.
     f.signInToGh();
     const ready = yield* f.setup.status;
@@ -932,7 +937,7 @@ it("refuses to change how usine acts on GitHub while the runtime runs", () =>
     f.signInToGh();
     const runtime = yield* f.runtime;
     const error = yield* runtime.chooseIdentity("personal", setupBrowser).pipe(Effect.flip);
-    assert.equal(error.status, 409);
+    assert.equal(error.code, "setup.runtime_running");
     assert.match(error.message, /usine restart/u);
     assert.deepEqual(f.saved, []);
   }).pipe(run, Effect.runPromise));
@@ -954,7 +959,11 @@ it("refuses another member's session the personal identity of alice, and saves n
     );
     assert.equal(response.status, 403);
     const body = yield* bodyOf(response);
-    assert.deepEqual(body, { error: "AuthenticationError", message: onlyAlice });
+    assert.deepEqual(body, {
+      code: "setup.personal_identity_caller",
+      data: { login: "alice" },
+      message: onlyAlice,
+    });
     assert.isNull(response.headers.get("set-cookie"));
     assert.deepEqual(f.saved, []);
     const sole = yield* f.auth.authentication.soleMember;
@@ -1053,7 +1062,7 @@ it("refuses to set the App aside while the runtime uses it or the environment se
     yield* f.setup.restore(jsonKey({ app_id: 123, private_key: pem }));
     const runtime = yield* f.runtime;
     const running = yield* runtime.replaceApp.pipe(Effect.flip);
-    assert.equal(running.status, 409);
+    assert.equal(running.code, "setup.runtime_running");
     assert.equal(
       running.message,
       "usine is running with this App. Stop usine, run usine replace-github-app in the instance folder, then run usine up.",
@@ -1064,14 +1073,14 @@ it("refuses to set the App aside while the runtime uses it or the environment se
         Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(variables))),
       );
     const both = yield* environment({ USINE_GITHUB_APP_ID: "123", USINE_GITHUB_PRIVATE_KEY: pem });
-    assert.equal(both.status, 409);
+    assert.equal(both.code, "setup.app_in_environment");
     assert.equal(
-      both.message,
+      plainText(both.message),
       "USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY set this instance's App. Unset them to create another App.",
     );
     const key = yield* environment({ USINE_GITHUB_PRIVATE_KEY: pem });
     assert.equal(
-      key.message,
+      plainText(key.message),
       "USINE_GITHUB_PRIVATE_KEY sets this instance's App. Unset it to create another App.",
     );
     const kept = yield* backups(f);

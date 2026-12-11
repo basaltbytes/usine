@@ -3,7 +3,7 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { configurationFixture } from "~/lib/configuration/fixture";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ReadyOverview } from "@usine/api/overview";
+import { ReadyNavigationView } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
@@ -49,10 +49,10 @@ it("explains why a personal identity adds no member, and keeps the members and b
             <WithRouter>
               <PageCommandsProvider>
                 <CommandPalette
-                  overview={ReadyOverview.make({
+                  overview={ReadyNavigationView.make({
+                    identities: [],
                     projects: [],
                     loops: [],
-                    needsYou: [],
                     webPages: "all",
                   })}
                 />
@@ -128,10 +128,10 @@ it("offers enabled member actions, preserves pending states, and confirms remova
             <WithRouter>
               <PageCommandsProvider>
                 <CommandPalette
-                  overview={ReadyOverview.make({
+                  overview={ReadyNavigationView.make({
+                    identities: [],
                     projects: [],
                     loops: [],
-                    needsYou: [],
                     webPages: "all",
                   })}
                 />

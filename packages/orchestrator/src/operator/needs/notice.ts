@@ -1,16 +1,25 @@
 import { harnessPresentations } from "@usine/agents/harness";
 import type { Harness } from "@usine/core/agent/brain";
-import { type Action, Notice, type NoticeSeverity, OpenAction } from "@usine/core/display";
+import {
+  type Action,
+  Notice,
+  type NoticeSeverity,
+  OpenAction,
+  OperationAction,
+} from "@usine/core/display";
+import { allowed } from "@usine/core/can";
+import type { OperationName, SourceFailure } from "@usine/core/plugin";
+import { type CoreMessageData, type NeedCode, renderCore } from "@usine/api/messages";
 import { MessageCode } from "@usine/core/message";
 import type { FailureView } from "@usine/api/run";
 import type { LabelChangeFailureView } from "@usine/api/needs";
-import { DateTime, Match, Option, Schema } from "effect";
-import { accessProblemNotice } from "../github-access/projection.ts";
+import { DateTime, Match, Option } from "effect";
+import { accessProblemNotice } from "../../github-access/explanation.ts";
+import type { LoadedPluginOperation } from "../../plugins/operations/operations.ts";
 import type { NeedFact, RunFailureFact } from "./fact.ts";
 
-// The text of each need kind: one code, the data that its title and sentence are built from, its
-// severity, and the buttons that open its fix. #1633 moves these templates into the message
-// catalog of `@usine/api`; until then this module is the one place that writes them.
+// The notice of each need kind: one code, the data that the code's catalog entry builds its title
+// and sentence from, its severity, and the buttons that open its fix.
 
 /** Returns the label of `harness` from the harness catalog, or its ID for an unknown harness. */
 const harnessLabel = (harness: Harness): string =>
@@ -20,6 +29,9 @@ const plural = (count: number, one: string, other: string) => (count === 1 ? one
 
 /** Returns `text` with a final period, unless it already ends a sentence. */
 const sentence = (text: string): string => (/[.?!]$/u.test(text) ? text : `${text}.`);
+
+/** Returns `text`, or `-` for an empty text, which a sentence can't be. */
+const nonEmpty = (text: string): string => (text === "" ? "-" : text);
 
 const HTTPS_ADDRESS = /https:\/\/\S+/gu;
 /** Punctuation that ends a sentence after an address rather than belonging to it. */
@@ -47,74 +59,94 @@ const itemAction = (url: string | null | undefined): ReadonlyArray<Action> =>
         onSome: (address) => [OpenAction.make({ label: "Open item", url: address })],
       });
 
-const notice = (
-  code: string,
+/**
+ * Returns the notice of the core's code `code` with `data`: its title and sentence are those that
+ * the code's catalog entry builds from the data.
+ */
+const notice = <Code extends NeedCode>(
+  code: Code,
   severity: NoticeSeverity,
-  data: Schema.JsonObject,
-  title: string,
-  message: string,
+  data: CoreMessageData<Code>,
   actions: ReadonlyArray<Action> = [],
-): Notice => Notice.make({ code: MessageCode.make(code), severity, data, title, message, actions });
-
-const failureTitle = (failure: FailureView): string =>
-  Match.valueTags(failure, {
-    GitHubPushFailure: () => "GitHub refused push",
-    InfraFailure: () => "Infrastructure failure",
-    ProviderCapacityFailure: () => "Provider at capacity",
-    DefectFailure: () => "Executor defect",
-    AgentFailure: () => "Agent failure",
-    ConfigurationFailure: () => "Agent configuration",
-    MissingLabelsFailure: () => "Labels not applied",
-    BlockedFailure: () => "Agent blocked",
-    QuestionFailure: () => "Question from the agent",
-    RunawayFailure: () => "Runaway guard",
-    ChildSessionBudgetFailure: () => "Child session budget exhausted",
+): Notice => {
+  const rendered = renderCore(code, data);
+  return Notice.make({
+    code: MessageCode.make(code),
+    severity,
+    data: rendered.data,
+    title: Option.getOrElse(rendered.title, () => code),
+    message: rendered.message,
+    actions,
   });
+};
 
-const failureMessage = (failure: FailureView): string =>
-  Match.valueTags(failure, {
-    GitHubPushFailure: ({ message }) => message,
-    InfraFailure: ({ message }) => message,
-    ProviderCapacityFailure: ({ message }) => message,
-    DefectFailure: ({ message }) => message,
-    AgentFailure: ({ message }) => message,
-    ConfigurationFailure: ({ agent, harness, model, message }) =>
-      `Agent ${agent} (${harnessLabel(harness)} · ${model}): ${message} Edit agent ${agent} and select Retry with current agent, or update ${harnessLabel(harness)} on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.`,
-    MissingLabelsFailure: ({ message }) => message,
-    BlockedFailure: ({ message }) => message,
-    QuestionFailure: ({ question }) => question,
-    RunawayFailure: ({ ceiling }) =>
-      ceiling === "wall-clock"
-        ? "Time limit reached: settings.max_attempt_minutes"
-        : "Token limit reached: settings.max_attempt_tokens",
-    ChildSessionBudgetFailure: ({ attemptedChildren, maxChildren }) =>
-      `Child session budget of ${maxChildren} used; child ${attemptedChildren} did not start`,
+const fixRunState = (fixRun: RunFailureFact["fixRun"]) =>
+  fixRun === null
+    ? { fixRunState: "none" as const, fixRunShortId: "" }
+    : { fixRunState: fixRun.state, fixRunShortId: fixRun.runId.slice(0, 8) };
+
+const labelChange = (failure: LabelChangeFailureView | undefined) => {
+  if (failure === undefined)
+    return {
+      labelChange: "none" as const,
+      labelMoment: "none" as const,
+      labelsAdded: "",
+      labelsRemoved: "",
+      labelError: "",
+    };
+  const { moment, added, removed, message } = failure;
+  return {
+    labelChange:
+      added.length > 0 && removed.length > 0
+        ? ("both" as const)
+        : added.length > 0
+          ? ("add" as const)
+          : ("remove" as const),
+    labelMoment: moment,
+    labelsAdded: added.join(", "),
+    labelsRemoved: removed.join(", "),
+    labelError: message.replace(/\.$/u, ""),
+  };
+};
+
+/** The failure's own text, as a sentence, and the fields that its kind's sentence names. */
+const failureFields = (failure: FailureView) => {
+  const none = {
+    agent: "",
+    harnessLabel: "",
+    model: "",
+    ceiling: "none" as const,
+    maxChildren: 0,
+    attemptedChildren: 0,
+  };
+  return Match.valueTags(failure, {
+    GitHubPushFailure: ({ message }) => ({ ...none, detail: sentence(message) }),
+    InfraFailure: ({ message }) => ({ ...none, detail: sentence(message) }),
+    ProviderCapacityFailure: ({ message }) => ({ ...none, detail: sentence(message) }),
+    DefectFailure: ({ message }) => ({ ...none, detail: sentence(message) }),
+    AgentFailure: ({ message }) => ({ ...none, detail: sentence(message) }),
+    ConfigurationFailure: ({ agent, harness, model, message }) => ({
+      ...none,
+      detail: sentence(message),
+      agent,
+      harnessLabel: harnessLabel(harness),
+      model,
+    }),
+    MissingLabelsFailure: ({ message }) => ({ ...none, detail: sentence(message) }),
+    BlockedFailure: ({ message }) => ({ ...none, detail: sentence(message) }),
+    QuestionFailure: ({ question }) => ({ ...none, detail: sentence(question) }),
+    RunawayFailure: ({ ceiling }) => ({
+      ...none,
+      detail: ceiling,
+      ceiling: ceiling === "wall-clock" ? ("wall_clock" as const) : ("tokens" as const),
+    }),
+    ChildSessionBudgetFailure: ({ attemptedChildren, maxChildren }) => ({
+      ...none,
+      detail: `${attemptedChildren}/${maxChildren}`,
+      maxChildren,
+      attemptedChildren,
+    }),
   });
-
-const fixRunProgress = {
-  Pending: "continues the work",
-  Waiting: "continues the work",
-  Queued: "continues the work",
-  Running: "continues the work",
-  AwaitingCi: "continues the work",
-  Succeeded: "finished the work",
-  HandedOff: "handed the work to another fix run",
-  Failed: "failed too",
-} satisfies Record<NonNullable<RunFailureFact["fixRun"]>["state"], string>;
-
-const labelMoment = {
-  start: "when the attempt started",
-  question: "after the question",
-  blocked: "after the blocker",
-  outcome: "for the run's outcome",
-} satisfies Record<LabelChangeFailureView["moment"], string>;
-
-const labelChangeStatus = ({ moment, added, removed, message }: LabelChangeFailureView) => {
-  const changes = [
-    ...(removed.length > 0 ? [`remove ${removed.join(", ")}`] : []),
-    ...(added.length > 0 ? [`add ${added.join(", ")}`] : []),
-  ];
-  return `usine couldn't ${changes.join(" and ")} ${labelMoment[moment]}: ${message}`;
 };
 
 const runFailureNotice = ({
@@ -124,119 +156,118 @@ const runFailureNotice = ({
   failure,
   fixRun,
   labelChangeFailure,
-}: RunFailureFact): Notice => {
-  const title =
+}: RunFailureFact): Notice =>
+  notice(
     failure._tag === "QuestionFailure"
-      ? `Question from ${loop}`
+      ? "run.question"
       : failure._tag === "BlockedFailure"
-        ? `${loop}: blocked`
-        : failure._tag === "ConfigurationFailure"
-          ? `${loop}: ${harnessLabel(failure.harness)} refused agent ${failure.agent}`
-          : `${loop}: ${failureTitle(failure).toLowerCase()}`;
-  // Where the work stands comes first, so a row that shows the start of the sentence shows it.
-  const parts = [
-    ...(fixRun === null
-      ? []
-      : [`Fix run ${fixRun.runId.slice(0, 8)} ${fixRunProgress[fixRun.state]}.`]),
-    ...(labelChangeFailure === undefined ? [] : [sentence(labelChangeStatus(labelChangeFailure))]),
-    sentence(failureMessage(failure)),
-  ];
-  return notice(
-    `run.${failure._tag === "QuestionFailure" ? "question" : failure._tag === "BlockedFailure" ? "blocked" : "failed"}`,
+        ? "run.blocked"
+        : "run.failed",
     "error",
     {
       loop,
       repository,
       runId,
       failure: failure._tag,
-      fixRun: fixRun === null ? null : { runId: fixRun.runId, state: fixRun.state },
+      ...failureFields(failure),
+      ...fixRunState(fixRun),
+      ...labelChange(labelChangeFailure),
     },
-    title,
-    parts.join(" "),
   );
-};
+
+/**
+ * Returns the buttons of the repairs of `failure`, in their order: an `Open` repair opens its
+ * address, and an `Operation` repair calls its operation of `pluginOperations` through the
+ * operations route, with the label and the confirmation of the operation's descriptor, its
+ * parameters, and the failure's repository. A repair whose operation no loaded plugin declares
+ * gets no button, nor does a repair whose operation runs on a repository when the failure names
+ * none, since the operations route refuses that call. An operation's button is allowed here; a
+ * member's view gives its `can` for the member who reads.
+ */
+const repairActions = (
+  failure: SourceFailure,
+  pluginOperations: ReadonlyMap<OperationName, LoadedPluginOperation>,
+): ReadonlyArray<Action> =>
+  failure.repairs.flatMap((repair): ReadonlyArray<Action> => {
+    if (repair._tag === "Open") return [OpenAction.make({ label: repair.label, url: repair.url })];
+    const declared = pluginOperations.get(repair.operation);
+    if (declared === undefined) return [];
+    const onRepository = declared.descriptor.scope === "repository";
+    if (onRepository && Option.isNone(failure.repository)) return [];
+    return [
+      OperationAction.make({
+        label: declared.label,
+        operation: repair.operation,
+        parameters: repair.parameters,
+        repository: onRepository ? failure.repository : Option.none(),
+        confirm: declared.descriptor.confirm,
+        can: allowed,
+      }),
+    ];
+  });
 
 /**
  * Returns the notice of `need`: its code, data, severity, title, sentence, and the buttons that
- * open its fix. No sentence holds an instant; a client shows the need's timestamps from its typed
- * fields.
+ * open its fix, those of a source failure's operations from `pluginOperations`. No sentence holds
+ * an instant; a client shows the need's timestamps from its typed fields.
  */
-export const needNotice = (need: NeedFact): Notice =>
+export const needNotice = (
+  need: NeedFact,
+  pluginOperations: ReadonlyMap<OperationName, LoadedPluginOperation> = new Map(),
+): Notice =>
   Match.valueTags(need, {
     GitHubAccessNeed: ({ problem }) => accessProblemNotice(problem),
     GitHubAccessCheckFailedNeed: ({ failures, since, message, errorTag }) =>
-      notice(
-        "code_host.access_check_failed",
-        "warning",
-        { failures, since, message, errorTag },
-        "GitHub access checks failing",
-        `The last ${failures} checks of the GitHub App's access failed: ${message.replace(/\.$/u, "")}. usine keeps checking; until a check succeeds, the GitHub access entries can be out of date.`,
-      ),
+      notice("code_host.access_check_failed", "warning", {
+        failures,
+        since,
+        message: message.replace(/\.$/u, ""),
+        errorTag,
+      }),
     GitHubTokenNeed: ({ message, since }) =>
       notice(
         "code_host.token_unavailable",
         "error",
-        { message, since },
-        "GitHub token unavailable",
-        message,
+        { message: nonEmpty(message), since },
         addressActions(message),
       ),
     UpgradeDrainNeed: ({ wait, deferredRuns }) =>
-      notice(
-        "usine.upgrade_deferring_runs",
-        "warning",
-        { target: wait.target, since: DateTime.formatIso(wait.since), deferredRuns },
-        `Upgrade to ${wait.target} is deferring runs`,
-        `${deferredRuns} ${plural(deferredRuns, "run waits", "runs wait")} for the upgrade restart. Cancel the pending upgrade in Settings to resume attempts.`,
-      ),
-    ProviderCapacityNeed: ({ group, message, since, nextTryAt, waitingRuns }) => {
-      const place = Match.valueTags(group.holder, {
-        Worker: ({ worker }) => `on ${worker}`,
-        Gateway: ({ destination }) => `through gateway ${destination}`,
-      });
-      return notice(
-        "usine.provider_at_capacity",
-        "warning",
-        {
-          harness: group.harness,
-          model: group.model,
-          place,
-          message,
-          since,
-          nextTryAt,
-          waitingRuns,
-        },
-        `${harnessLabel(group.harness)} ${group.model} ${place}: at capacity`,
-        `${waitingRuns} ${plural(waitingRuns, "run waits", "runs wait")} without failing; retry a run to try now. ${message}`,
-      );
-    },
+      notice("usine.upgrade_deferring_runs", "warning", {
+        target: wait.target,
+        since: DateTime.formatIso(wait.since),
+        deferredRuns,
+      }),
+    ProviderCapacityNeed: ({ group, message, since, nextTryAt, waitingRuns }) =>
+      notice("usine.provider_at_capacity", "warning", {
+        harness: group.harness,
+        harnessLabel: harnessLabel(group.harness),
+        model: group.model,
+        ...Match.valueTags(group.holder, {
+          Worker: ({ worker }) => ({ holder: "worker" as const, place: worker }),
+          Gateway: ({ destination }) => ({ holder: "gateway" as const, place: destination }),
+        }),
+        message,
+        since,
+        nextTryAt,
+        waitingRuns,
+      }),
     CheckRunsWithheldNeed: ({ loop, check, reason, login }) =>
-      notice(
-        "code_host.check_runs_withheld",
-        "warning",
-        { loop, check, reason, login },
-        `Loop ${loop} can't post its check run`,
-        reason === "personal-identity"
-          ? `GitHub lets only GitHub Apps create check runs, so usine posts no ${check} check run while it acts as ${login}. Runs of this loop still succeed.`
-          : `The GitHub App installation withholds checks: write, so usine posts no ${check} check run. Its runs still succeed. Grant Checks: Read and write in the GitHub App settings, then approve the change on the installation.`,
-      ),
-    PoolLimitNeed: ({ label, login, window, usedPercent, resetsAt, pool }) => {
-      const account = Option.getOrElse(login, () => "Login unavailable");
-      return notice(
-        "usine.pool_limit",
-        "warning",
-        {
-          pool,
-          label,
-          login: Option.getOrNull(login),
-          window,
-          usedPercent,
-          resetsAt: DateTime.formatIso(resetsAt),
-        },
-        `${label}: rate window at ${usedPercent}%`,
-        `${account} · ${window} window`,
-      );
-    },
+      notice("code_host.check_runs_withheld", "warning", {
+        loop,
+        check,
+        reason: reason === "personal-identity" ? "personal_identity" : reason,
+        login,
+      }),
+    PoolLimitNeed: ({ label, login, window, usedPercent, resetsAt, pool }) =>
+      notice("usine.pool_limit", "warning", {
+        pool,
+        label,
+        login: Option.getOrElse(login, () => ""),
+        signedIn: Option.isSome(login),
+        window,
+        usedPercent: Math.round(usedPercent),
+        resetsAt: DateTime.formatIso(resetsAt),
+      }),
     CycleBudgetNeed: ({ ask, itemLabel, itemUrl }) =>
       notice(
         "run.cycle_budget_exhausted",
@@ -246,106 +277,77 @@ export const needNotice = (need: NeedFact): Notice =>
           repository: ask.repository,
           completedCycles: ask.completedCycles,
           counts: ask.counts.map(({ loop, admitted }) => ({ loop, admitted })),
+          runsByLoop: ask.counts
+            .map(({ loop, admitted }) => `${loop}: ${admitted} ${plural(admitted, "run", "runs")}`)
+            .join("; "),
         },
-        `Cycle budget exhausted on ${itemLabel}`,
-        `${ask.completedCycles} completed rounds. ${ask.counts.map(({ loop, admitted }) => `${loop}: ${admitted} ${plural(admitted, "run", "runs")}`).join("; ")}`,
         itemAction(itemUrl),
       ),
-    ApprovalNeed: ({ loop, repository, runId, item, approvalReason }) =>
-      notice(
+    ApprovalNeed: ({ loop, repository, runId, item, approvalReason }) => {
+      const reason = approvalReason === null || approvalReason === "" ? null : approvalReason;
+      const title = item === null || item.title === "" ? null : item.title;
+      return notice(
         "run.approval_needed",
         "information",
-        { loop, repository, runId, approvalReason, item: item === null ? null : item.title },
-        `${loop}: approval needed`,
-        approvalReason ?? (item === null ? "Open the run for the task text" : item.title),
+        {
+          loop,
+          repository,
+          runId,
+          approvalReason,
+          item: item === null ? null : item.title,
+          ...(reason !== null
+            ? { shown: "reason" as const, text: reason }
+            : title !== null
+              ? { shown: "item" as const, text: title }
+              : { shown: "none" as const, text: "-" }),
+        },
         itemAction(item?.url),
-      ),
+      );
+    },
     RunFailureNeed: runFailureNotice,
     BoardProjectionNeed: ({ failure }) =>
-      notice(
-        "usine.board_item_unavailable",
-        "error",
-        { repository: failure.repository, itemKey: failure.itemKey, message: failure.message },
-        "Item not shown on the board",
-        failure.message,
-      ),
+      notice("usine.board_item_unavailable", "error", {
+        repository: failure.repository,
+        itemKey: failure.itemKey,
+        message: failure.message,
+      }),
     // The source built the title and the sentence from the catalog entry of the failure's code.
     SourceFailureNeed: ({ failure }) =>
-      notice(
-        failure.code,
-        failure.severity,
-        failure.data,
-        failure.title,
-        failure.message,
-        // A repair that names an operation gets its button with the operations route (#1633).
-        failure.repairs.flatMap((repair) =>
-          repair._tag === "Open" ? [OpenAction.make({ label: repair.label, url: repair.url })] : [],
-        ),
-      ),
+      Notice.make({
+        code: MessageCode.make(failure.code),
+        severity: failure.severity,
+        data: failure.data,
+        title: failure.title,
+        message: failure.message,
+        actions: repairActions(failure, pluginOperations),
+      }),
     ConfigFileNeed: ({ kind, error }) =>
-      notice(
-        "usine.config_file_not_loaded",
-        "error",
-        { kind, file: error.file, message: error.message },
-        kind === "loop" ? "Loop file not loaded" : "Agent file not loaded",
-        `${error.file}: ${error.message.replace(/\.$/u, "")}. Fix the file, then reload the configuration.`,
-      ),
+      notice("usine.config_file_not_loaded", "error", {
+        kind,
+        file: error.file,
+        message: error.message.replace(/\.$/u, ""),
+      }),
     WorkerQuotaNeed: ({ worker, message }) =>
-      notice(
-        "usine.worker_quota_reached",
-        "warning",
-        { worker, message },
-        `${worker}: cloud quota reached`,
-        `${message} Request a limit increase in the provider console, choose a smaller server_type (size on Boat), or free capacity. Machine creation retries automatically.`,
-      ),
-    WorkerPausedNeed: ({ worker }) =>
-      notice(
-        "usine.worker_paused",
-        "warning",
-        { worker },
-        `${worker}: paused`,
-        "This worker takes no new attempts while paused. Running attempts finish. Clear Paused in Instance > Workers to resume it.",
-      ),
+      notice("usine.worker_quota_reached", "warning", { worker, message }),
+    WorkerPausedNeed: ({ worker }) => notice("usine.worker_paused", "warning", { worker }),
     WorkerGatewayNeed: ({ worker, message }) =>
-      notice(
-        "usine.worker_gateway_outdated",
-        "error",
-        { worker, message },
-        `${worker}: gateway upgrade needed`,
-        `${message} Attempts on this worker keep running meanwhile.`,
-      ),
+      notice("usine.worker_gateway_outdated", "error", { worker, message }),
     WorkerPreflightNeed: ({ worker, message }) =>
-      notice(
-        "usine.worker_preflight_failed",
-        "error",
-        { worker, message },
-        `${worker}: preflight failed`,
-        `${message} This worker takes no new attempts while preflight retries automatically.`,
-      ),
+      notice("usine.worker_preflight_failed", "error", { worker, message }),
     UnconfiguredWorkerNeed: ({ worker, attempts, running }) =>
-      notice(
-        "usine.worker_unconfigured",
-        "error",
-        { worker, attempts, running },
-        "Worker not configured",
-        running > 0
-          ? `${worker} is not in Instance > Workers. ${running} ${plural(running, "attempt", "attempts")} still running on it. Discard the leftovers after they end.`
-          : `${worker} is not in Instance > Workers. Startup does not reconcile the ${attempts} recorded ${plural(attempts, "attempt", "attempts")} on it. Add the worker back and restart usine up, or discard the leftovers.`,
-      ),
+      notice("usine.worker_unconfigured", "error", { worker, attempts, running }),
     UnresponsiveWorkerNeed: ({ worker, lastAnsweredAt, attempts }) =>
-      notice(
-        "usine.worker_unresponsive",
-        "error",
-        { worker, lastAnsweredAt, attempts: attempts.length },
-        `${worker}: worker not responding`,
-        `${attempts.length} ${plural(attempts.length, "attempt is", "attempts are")} still running. Check the worker or open an affected run.`,
-      ),
+      notice("usine.worker_unresponsive", "error", {
+        worker,
+        lastAnsweredAt,
+        attempts: attempts.length,
+      }),
     UnconfirmedStopNeed: ({ loop, repository, runId, attemptNumber, worker }) =>
-      notice(
-        "usine.stop_unconfirmed",
-        "error",
-        { loop, repository, runId, attemptNumber, worker },
-        `${loop}: parent task not stopped`,
-        `Attempt ${attemptNumber} still ending on ${worker}, using one slot. No new attempt on this item until it stops. Stop retried every few minutes.`,
-      ),
+      notice("usine.stop_unconfirmed", "error", {
+        loop,
+        repository,
+        runId,
+        attemptNumber,
+        worker,
+      }),
   });

@@ -15,6 +15,7 @@ import { taskNumber, taskRow } from "~/lib/tasks/model";
 import { statusLine } from "~/lib/tasks/status";
 import { cn } from "~/lib/utils";
 import { useHarnessLabel } from "~/lib/configuration/capabilities";
+import { runStateName } from "~/lib/runs/strings";
 
 const CHIP = "max-w-full align-text-bottom";
 // A title in a sentence stops at 160px, about 24 characters, so a sentence with two chips takes at
@@ -124,7 +125,7 @@ export const RunChip = ({ project, run }: RunChipProps) => (
       />
     }
   >
-    <StatusBadge state={run.state} label={run.loop} />
-    <span className="sr-only">{run.state}</span>
+    <StatusBadge state={run.state._tag} label={run.loop} />
+    <span className="sr-only">{runStateName(run.state)}</span>
   </Badge>
 );

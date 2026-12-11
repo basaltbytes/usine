@@ -78,7 +78,7 @@ export const actionPlan = ({ run, agentDefinitionChanged }: PlannedRun): ActionP
       const [primary = null] = pick(["Approve"]);
       return { primary, secondary: null, more: pick(["Cancel"]) };
     }
-    if (run.state === "Failed") {
+    if (run.state._tag === "Failed") {
       // A question, a blocker, or labels to apply by hand ends with the operator, not a retry.
       const resolving =
         can.resolveFailure.allowed &&

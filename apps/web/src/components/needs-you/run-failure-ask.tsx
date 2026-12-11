@@ -1,17 +1,10 @@
 import type { RunFailureNeed } from "@usine/api/needs";
 import type { ReactNode } from "react";
+import { NoticeActions } from "~/components/display/notice-actions";
 import { NeedItem } from "~/components/needs-you/need-item";
-import { Button } from "~/components/ui/button";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
-import { isRunOperationRejected, usePendingRunAction, useRunAction } from "~/hooks/runs/actions";
 import { useOpenRun } from "~/hooks/use-open-run";
-import {
-  applyCiLabelsDescription,
-  needOpenFixRunLabel,
-  pickOutcomeDescription,
-  pickOutcomeLabel,
-} from "~/lib/needs-you/strings";
-import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
+import { needOpenFixRunLabel } from "~/lib/needs-you/strings";
 
 type RunFailureAskProps = {
   readonly need: RunFailureNeed;
@@ -20,67 +13,23 @@ type RunFailureAskProps = {
 
 /**
  * Renders a failed Run with its notice, which names the CI fix Run that took its work and the
- * loop's label change that GitHub refused, if any, and opens the fix Run. A Run whose CI wait ended because
- * CI didn't finish offers to apply its CI labels; the server refuses while CI on the same head
- * hasn't passed, and the entry shows why. A Run whose report named no outcome that usine could
- * apply offers the loop's outcomes to pick.
+ * loop's label change that GitHub refused, if any, and opens the fix Run. The notice's buttons
+ * apply the CI labels of a Run whose CI wait ended because CI didn't finish, and pick one of the
+ * loop's outcomes for a Run whose report named none that usine could apply; a refusal, such as CI
+ * that hasn't passed on the same head, shows beside its button.
  */
 export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
   const openRun = useOpenRun();
-  const action = useRunAction();
-  const sent = usePendingRunAction(need.runId);
   const fixRun = need.fixRun;
-  const attemptId = need.unfinishedCiAttemptId;
-  const pick = need.outcomePick;
-  const outcomeActions =
-    need.can.pickOutcome.allowed && pick !== undefined ? (
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-muted-foreground">{pickOutcomeLabel}</span>
-        {pick.outcomes.map((outcome) => (
-          <Button
-            key={outcome}
-            variant="outline"
-            title={pickOutcomeDescription(outcome)}
-            disabled={sent !== undefined}
-            onClick={() =>
-              action.mutate({
-                runId: need.runId,
-                request: { action: "pickOutcome", attemptId: pick.attemptId, outcome },
-              })
-            }
-          >
-            {outcome}
-          </Button>
-        ))}
-      </div>
-    ) : undefined;
   return (
     <NeedItem
       need={need}
       dismiss={dismiss}
       open={() => openRun(need.runId)}
-      error={
-        action.error === null || isRunOperationRejected(action.error) ? null : action.error.message
-      }
       actions={
-        outcomeActions ??
-        (need.can.applyCiLabels.allowed && attemptId !== undefined ? (
-          <Button
-            variant="outline"
-            title={applyCiLabelsDescription}
-            disabled={sent !== undefined}
-            onClick={() =>
-              action.mutate({
-                runId: need.runId,
-                request: { action: "applyCiLabels", attemptId },
-              })
-            }
-          >
-            {sent === "applyCiLabels"
-              ? runActionProgress.applyCiLabels
-              : runActionLabel.applyCiLabels}
-          </Button>
-        ) : undefined)
+        need.notice.actions.length === 0 ? undefined : (
+          <NoticeActions notice={need.notice} variant="outline" />
+        )
       }
       menu={
         fixRun !== null && (

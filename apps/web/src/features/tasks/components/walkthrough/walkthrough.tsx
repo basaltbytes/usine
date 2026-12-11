@@ -2,7 +2,7 @@ import { ArchiveIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
 import type { RepositoryName } from "@usine/core/repository";
-import type { TaskOutputView, TaskView } from "@usine/api/task";
+import type { TaskOutputView, TaskPageView } from "@usine/api/task";
 import { type ComponentProps, lazy, Suspense, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -71,7 +71,7 @@ const SavedReviewViewer = ({ output, repository, project, ...viewer }: SavedRevi
 export const walkthroughKey = ({ attemptId, name }: TaskOutputView) => `${attemptId}/${name}`;
 
 type WalkthroughPickerProps = {
-  readonly task: TaskView;
+  readonly task: TaskPageView;
   /** The task's walkthroughs, newest first. */
   readonly walkthroughs: ReadonlyArray<TaskOutputView>;
   /** The key of the walkthrough on screen. */
@@ -127,7 +127,7 @@ export const WalkthroughDiffSize = ({ output }: WalkthroughDiffSizeProps) => {
 };
 
 type TaskWalkthroughProps = {
-  readonly task: TaskView;
+  readonly task: TaskPageView;
   /** The project of the task's repository; without it, referenced files show their changed lines only. */
   readonly project: ProjectId | undefined;
   /** The walkthrough to show. */

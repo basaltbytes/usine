@@ -1,20 +1,29 @@
 import type { ProviderCredentialError } from "@usine/gateway/credentials";
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { authFailure } from "../auth/model.ts";
+import { ProviderRequestFailed, ProviderUnavailable } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { AccountApi } from "@usine/api";
 import { ProviderLogins } from "./control.ts";
 
-/** Runs `use` with the provider logins, or fails with HTTP 503 while the server has none. */
+/**
+ * Runs `use` with the provider logins, or fails with `provider.unavailable` while the server has
+ * none. A failure of `use` is `provider.request_failed`, which quotes it.
+ */
 const withLogins = <A>(
   use: (logins: ProviderLogins["Service"]) => Effect.Effect<A, ProviderCredentialError>,
 ) =>
   Effect.gen(function* () {
     const logins = yield* Effect.serviceOption(ProviderLogins);
-    if (Option.isNone(logins))
-      return yield* authFailure("Provider connections are unavailable. Restart usine.", 503);
+    if (Option.isNone(logins)) {
+      yield* Effect.logWarning("Provider request refused: the server has no provider logins");
+      return yield* apiError(ProviderUnavailable, {});
+    }
     return yield* use(logins.value).pipe(
-      Effect.mapError((error) => authFailure(error.message, 503)),
+      Effect.tapError((error) =>
+        Effect.logWarning("Provider request failed", { message: error.message }),
+      ),
+      Effect.mapError((error) => apiError(ProviderRequestFailed, { detail: error.message })),
     );
   });
 

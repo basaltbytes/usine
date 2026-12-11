@@ -1,4 +1,4 @@
-import type { FactoryOverview } from "@usine/api/overview";
+import type { NavigationView } from "@usine/api/overview";
 import type { StalledItemView } from "@usine/api/desk";
 import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
@@ -21,7 +21,7 @@ import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type StalledRowProps = {
   readonly stalled: StalledItemView;
-  readonly overview: FactoryOverview | undefined;
+  readonly overview: NavigationView | undefined;
   readonly now: number;
   readonly readOnly: boolean;
   /** Whether to render the row as a single cell, as below the `md` breakpoint. */

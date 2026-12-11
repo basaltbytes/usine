@@ -55,6 +55,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { RunWorkspace } from "~/features/runs/components/workspace";
 import { ReaderBookmark, readerMemory } from "~/lib/runs/transcript/reader/memory";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -112,7 +113,7 @@ const runView = (id: RunId, attempts: ReadonlyArray<AttemptView>) =>
     loop: LoopName.make("implement"),
     repository: RepositoryName.make("basaltbytes/usine"),
     agent: parent.agent,
-    state: "Running",
+    state: runState("Running"),
     loopPaused: false,
     openedAt: new Date(Date.UTC(2026, 8, 6, 12, 0, 0)).toISOString(),
     closedAt: null,

@@ -13,7 +13,12 @@ import {
 import { cardIdentity, taskCard, type TitledItem, useOverview } from "~/components/item/identity";
 import { useNow } from "~/hooks/use-now";
 import { agoLabel } from "~/lib/strings";
-import { needDetailsLabel, needOpenRunLabel, needActionsLabel } from "~/lib/needs-you/strings";
+import {
+  messageText,
+  needDetailsLabel,
+  needOpenRunLabel,
+  needActionsLabel,
+} from "~/lib/needs-you/strings";
 import { needContext } from "~/lib/needs-you/context";
 import { TextTooltip } from "~/components/text-tooltip";
 import { needRow } from "./row";
@@ -27,26 +32,15 @@ type NeedItemProps = {
   readonly dismiss?: ReactNode;
   readonly menu?: ReactNode;
   readonly error?: string | null;
-  /** Shown after the detail in place of the description of `needRow`, such as a check's progress. */
-  readonly description?: string | null;
 };
 
-export const NeedItem = ({
-  need,
-  item,
-  open,
-  actions,
-  dismiss,
-  menu,
-  error,
-  description,
-}: NeedItemProps) => {
+export const NeedItem = ({ need, item, open, actions, dismiss, menu, error }: NeedItemProps) => {
   const overview = useOverview();
   const now = useNow(15_000);
   const { repository, runId } = needContext(need);
   const row = needRow(need);
-  const copy = { title: need.notice.title, detail: row.detail ?? need.notice.message };
-  const facts = description ?? row.description;
+  const copy = { title: need.notice.title, detail: row.detail ?? messageText(need.notice.message) };
+  const facts = row.description;
   const run = overview?.projects.flatMap(({ runs }) => runs ?? []).find(({ id }) => id === runId);
   const subject =
     item ??
@@ -87,7 +81,7 @@ export const NeedItem = ({
             </a>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex max-w-1/2 shrink-0 items-center gap-1">
           {actions ??
             (open !== undefined && (
               <Button variant="ghost" onClick={open}>

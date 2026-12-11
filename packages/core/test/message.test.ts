@@ -1,13 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import {
   checkEntry,
-  coreNamespaces,
   MessageCode,
+  messageNamespaces,
   type MessageEntry,
   MessageTemplate,
   renderFromCatalog,
   renderMessage,
+  renderMessageResult,
   renderTitledFromCatalog,
 } from "../src/message.ts";
 import { RepositoryName } from "../src/repository.ts";
@@ -52,7 +53,32 @@ describe("checkEntry", () => {
     refuses("GitHub refused {repository", "doesn't parse"),
   );
 
-  it.effect("refuses a date argument", () => refuses("Refused at {status, date}", "date"));
+  it.effect("refuses a date argument", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        checkEntry({
+          code: MessageCode.make("github.refused_at"),
+          data: Schema.Struct({ at: Schema.String }),
+          template: MessageTemplate.make("GitHub refused the token at {at, date}."),
+          title: Option.none(),
+        }),
+      );
+      expect(error.message).toContain("date");
+    }),
+  );
+
+  it.effect("refuses number, time, and selectordinal arguments", () =>
+    Effect.gen(function* () {
+      for (const template of [
+        "Refused {status, number}",
+        "Refused at {status, time}",
+        "Refused {count, selectordinal, one {#st} other {#th}}",
+      ]) {
+        const error = yield* Effect.flip(checkEntry(entry(template)));
+        expect(error._tag).toBe("MessageEntryError");
+      }
+    }),
+  );
 
   it.effect("refuses a key that the data doesn't declare", () =>
     refuses("GitHub refused {owner}", "`owner`"),
@@ -139,6 +165,33 @@ describe("renderMessage", () => {
     }),
   );
 
+  it("selects on the raw value of a string and escapes it where the sentence shows it", () => {
+    const state: MessageEntry<{ readonly state: string }> = {
+      code: MessageCode.make("run.state"),
+      data: Schema.Struct({ state: Schema.String }),
+      template: MessageTemplate.make(
+        "{state, select, wall_clock {Time limit reached.} other {State {state}.}}",
+      ),
+      title: Option.none(),
+    };
+    expect(
+      Result.map(renderMessageResult(state, { state: "wall_clock" }), (r) => r.message),
+    ).toEqual(Result.succeed("Time limit reached."));
+    expect(
+      Result.map(renderMessageResult(state, { state: "token_ceiling" }), (r) => r.message),
+    ).toEqual(Result.succeed("State token\\_ceiling."));
+  });
+
+  it("renders without an effect as renderMessage does", () => {
+    const rendered = renderMessageResult(entry("GitHub answered {status} for {repository}."), data);
+    expect(rendered).toEqual(
+      Result.succeed({ message: "GitHub answered 403 for acme/api.", title: Option.none() }),
+    );
+    expect(Result.isFailure(renderMessageResult(entry("{repository}"), { repository: 1 }))).toBe(
+      true,
+    );
+  });
+
   it.effect("fails for data that doesn't decode with the entry's schema", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
@@ -149,10 +202,17 @@ describe("renderMessage", () => {
   );
 });
 
-describe("coreNamespaces", () => {
-  it("holds the core's namespaces and not a plugin's", () => {
-    expect(coreNamespaces.has("code_host")).toBe(true);
-    expect(coreNamespaces.has("github")).toBe(false);
+describe("messageNamespaces", () => {
+  it("returns the first segment of each code once", () => {
+    expect(
+      [
+        ...messageNamespaces([
+          entry("GitHub refused {repository}."),
+          { ...entry("Other."), code: MessageCode.make("github.other") },
+          { ...entry("Gone."), code: MessageCode.make("code_host.token_expired") },
+        ]),
+      ].sort(),
+    ).toEqual(["code_host", "github"]);
   });
 
   it("lets a catalog hold entries with different data", () => {

@@ -19,7 +19,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Claimed } from "@usine/core/run/submission";
 import { RunAgainResult } from "@usine/core/run/again";
-import { ReadyOverview } from "@usine/api/overview";
+import { ReadyNavigationView } from "@usine/api/overview";
 import { RunView } from "@usine/api/run";
 import { Record, Schema } from "effect";
 import { refused } from "@usine/core/can";
@@ -33,6 +33,7 @@ import { SessionComposer } from "~/components/runs/intervention/session-composer
 import { ContextualActions } from "~/components/runs/intervention/contextual-actions";
 import { EditAndRetry } from "~/components/runs/intervention/edit-and-retry";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -56,7 +57,7 @@ const failedRun = RunView.make({
   loop: LoopName.make("implement"),
   repository: RepositoryName.make("basaltbytes/usine"),
   agent: AgentName.make("developer"),
-  state: "Failed",
+  state: runState("Failed"),
   loopPaused: false,
   openedAt: "2026-09-12T00:00:00Z",
   closedAt: "2026-09-12T00:30:00Z",
@@ -79,7 +80,7 @@ const failedRun = RunView.make({
 });
 const succeededRun = RunView.make({
   ...failedRun,
-  state: "Succeeded",
+  state: runState("Succeeded"),
   failureUnresolved: false,
   can: runCan(
     {
@@ -341,14 +342,20 @@ it("retains unsent guidance and displays a delivery failure", async () => {
     .not.toBeInTheDocument();
   await page.getByLabelText("Message the parent").fill("Keep this guidance");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect.element(page.getByText("Worker is disconnected", { exact: true })).toBeVisible();
+  await expect
+    .element(
+      page.getByText("GitHub isn't connected. Finish setup to use operator actions.", {
+        exact: true,
+      }),
+    )
+    .toBeVisible();
   await expect.element(page.getByLabelText("Message the parent")).toHaveValue("Keep this guidance");
 });
 
 it("offers the run's overflow actions in the palette and retains cancellation confirmation", async () => {
   const run = RunView.make({
     ...failedRun,
-    state: "Waiting",
+    state: runState("Waiting"),
     failureUnresolved: false,
     can: runCan(
       {
@@ -366,7 +373,12 @@ it("offers the run's overflow actions in the palette and retains cancellation co
     <WithRouter>
       <PageCommandsProvider>
         <CommandPalette
-          overview={ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" })}
+          overview={ReadyNavigationView.make({
+            identities: [],
+            projects: [],
+            loops: [],
+            webPages: "all",
+          })}
         />
         <ContextualActions
           detail={{ run, agentDefinitionChanged: false }}

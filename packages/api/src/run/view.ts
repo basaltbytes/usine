@@ -16,16 +16,47 @@ import { ApprovalSource } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
 import { WorkerName } from "@usine/core/worker";
 import { Can } from "@usine/core/can";
+import { Message } from "@usine/core/message";
 import { type Brand, Effect, Schema, Struct } from "effect";
 import { AttemptSummaryView, AttemptView } from "./attempt.ts";
 import { MachineView, MachineQuotaWait } from "../workers.ts";
 import { TranscriptEventView, TranscriptPageCursor } from "../transcript.ts";
 import { RunUsageView } from "./usage.ts";
+import { openUnion } from "../open-union.ts";
 
 /** The stored Run lifecycle state as shown in operator views. */
 export const RunStateTag = Schema.Literals(RunState.STATE_TAGS);
 /** The stored run lifecycle state as shown in operator views. */
 export type RunStateTag = typeof RunStateTag.Type;
+
+/** The fields of a run state as views show it: its label, built from the state's catalog entry. */
+const stateFields = {
+  /** The state in words, such as "Waiting for CI", with the code and the data of its entry. */
+  label: Message,
+};
+
+/** A run state as views show it, of a state that this revision of the contract defines. */
+export const KnownRunStateView = Schema.Union([
+  Schema.TaggedStruct("Pending", stateFields),
+  Schema.TaggedStruct("Waiting", stateFields),
+  Schema.TaggedStruct("Queued", stateFields),
+  Schema.TaggedStruct("Running", stateFields),
+  Schema.TaggedStruct("AwaitingCi", stateFields),
+  Schema.TaggedStruct("Succeeded", stateFields),
+  Schema.TaggedStruct("HandedOff", stateFields),
+  Schema.TaggedStruct("Failed", stateFields),
+  Schema.TaggedStruct("Canceled", stateFields),
+]);
+/** A run state as views show it, of a state that this revision of the contract defines. */
+export type KnownRunStateView = typeof KnownRunStateView.Type;
+
+/**
+ * A run state as views show it: its tag, such as `Running`, and its `label`. A state that a later
+ * revision adds decodes to `{ _tag: "Unknown", tag, label }`; a client shows the label's sentence.
+ */
+export const RunStateView = openUnion(KnownRunStateView.members, stateFields);
+/** A run state as views show it, or a state that the client doesn't know. */
+export type RunStateView = typeof RunStateView.Type;
 
 const NullableString = Schema.NullOr(Schema.String);
 
@@ -101,8 +132,8 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
   agent: AgentName,
   /** The saved agent definition's brain, including any edit-and-retry amendment. */
   agentBrain: BrainSpec,
-  /** The current lifecycle state. */
-  state: RunStateTag,
+  /** The current lifecycle state, with its label. */
+  state: RunStateView,
   /** The pushed head and completion actions while CI is pending. */
   ciWait: Schema.NullOr(CiHandoff).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),

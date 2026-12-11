@@ -13,6 +13,7 @@ import { useGrantable, sessionQuery } from "~/lib/permissions";
 import { tokensQuery } from "~/features/tokens/queries";
 import { scopeCopy } from "~/features/tokens/strings";
 import { authApi, rejectionMessage } from "~/lib/api";
+import { PluginOperationChoices } from "./plugin-operations";
 
 const grantKey = (grant: PermissionGrant) =>
   `${grant.permission}:${grant.scope._tag === "Instance" ? "instance" : grant.scope.project}`;
@@ -25,6 +26,7 @@ type TokenScopesProps = {
     readonly id: TokenId;
     readonly scopes: ReadonlyArray<PermissionGrant>;
     readonly operations?: ReadonlyArray<string>;
+    readonly pluginOperations?: ReadonlyArray<string>;
   };
   readonly close?: () => void;
 };
@@ -33,12 +35,17 @@ type TokenCreation = {
   readonly name: string;
   readonly scopes: ReadonlyArray<typeof PermissionGrant.Encoded>;
   operations?: ReadonlyArray<string>;
+  pluginOperations?: ReadonlyArray<string>;
   expiresAt?: number;
 };
-/** The encoded body of `setScopes`; null `operations` removes the ceiling. */
+/**
+ * The encoded body of `setScopes`; null `operations` removes the ceiling, and absent
+ * `pluginOperations` keeps the listed plugin operations.
+ */
 type ScopeEdit = {
   readonly scopes: ReadonlyArray<typeof PermissionGrant.Encoded>;
   operations?: ReadonlyArray<string> | null;
+  pluginOperations?: ReadonlyArray<string>;
 };
 /** Returns whether two grants give the same permission on the same scope. */
 const sameGrant = (a: PermissionGrant, b: PermissionGrant) =>
@@ -62,6 +69,8 @@ export const TokenScopes = ({ token, close }: TokenScopesProps) => {
   );
   const initialOperations = token?.operations?.join(", ") ?? "";
   const [operations, setOperations] = useState(initialOperations);
+  const initialPluginOperations = token?.pluginOperations ?? [];
+  const [pluginOperations, setPluginOperations] = useState(initialPluginOperations);
   const [expires, setExpires] = useState("");
   const [secret, setSecret] = useState("");
   const [error, setError] = useState("");
@@ -76,6 +85,7 @@ export const TokenScopes = ({ token, close }: TokenScopesProps) => {
       if (token === undefined) {
         const body: TokenCreation = { name, scopes };
         if (ceiling.length > 0) body.operations = ceiling;
+        if (pluginOperations.length > 0) body.pluginOperations = pluginOperations;
         if (expires !== "") body.expiresAt = new Date(expires).getTime();
         const issued = await authApi((client) =>
           Schema.decodeEffect(CreateToken)(body).pipe(
@@ -90,6 +100,8 @@ export const TokenScopes = ({ token, close }: TokenScopesProps) => {
           if (ceiling.length > 0) body.operations = ceiling;
           else body.operations = null;
         }
+        if (pluginOperations.join(",") !== initialPluginOperations.join(","))
+          body.pluginOperations = pluginOperations;
         await authApi((client) =>
           Schema.decodeEffect(TokenScopesPayload)(body).pipe(
             Effect.flatMap((payload) => client.setScopes({ params: { id: token.id }, payload })),
@@ -157,6 +169,7 @@ export const TokenScopes = ({ token, close }: TokenScopesProps) => {
           {scopeCopy.operationsHint}
         </p>
       </div>
+      <PluginOperationChoices selected={pluginOperations} onChange={setPluginOperations} />
       {token === undefined && (
         <Label className="flex flex-col items-start">
           {scopeCopy.expires}

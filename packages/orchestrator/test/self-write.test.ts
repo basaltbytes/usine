@@ -300,7 +300,7 @@ describe("Board self-writes", () => {
 
             const overview = yield* awaitCondition(operator.overview, (value) =>
               value.projects.some((project) =>
-                (project.runs ?? []).some((run) => run.state === "Waiting"),
+                (project.runs ?? []).some((run) => run.state._tag === "Waiting"),
               ),
             );
             assert.strictEqual(overview.projects[0]?.runs?.length, 1);

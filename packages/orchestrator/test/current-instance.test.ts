@@ -18,7 +18,7 @@ import {
   ConfigurationStore,
   configurationEntities,
 } from "@usine/config/configuration";
-import { ConfigFileError, InstancePath } from "@usine/config/file";
+import { ConfigFileError, FactoryConfigError, InstancePath } from "@usine/config/file";
 import { LoadedInstance } from "@usine/config/instance";
 import { SecretVariable } from "@usine/config/plugin";
 import { InstanceFolder } from "@usine/config/instance-folder";
@@ -42,6 +42,7 @@ import { TestClock } from "effect/testing";
 import { instanceModelRoute } from "../src/model-route.ts";
 import { fakeMachine } from "../../executor/test/ssh/support.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
+import { reloadRefusal } from "../src/operator/http.ts";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
@@ -223,6 +224,18 @@ describe("CurrentInstance", () => {
         assert.include(warnings, "Could not re-read the configuration store");
         const currentInstance = yield* instances.get;
         assert.strictEqual(currentInstance, running);
+        const refusal = reloadRefusal(failure);
+        assert(refusal.code === "configuration.load_failed", refusal.code);
+        assert.strictEqual(refusal.data.detail, failure.message);
+        assert.include(refusal.message, failure.message);
+        const uninitialized = reloadRefusal(
+          FactoryConfigError.make({
+            file: failure.file,
+            stage: failure.stage,
+            message: "The configuration store has not been initialized",
+          }),
+        );
+        assert.notStrictEqual(uninitialized.message, refusal.message);
       }),
     ),
   );

@@ -19,7 +19,7 @@ export const bindingEditorResponses = async (
   }> = [];
   let number = 1;
   let refuse = true;
-  await page.route("**/api/configuration", (route) =>
+  await page.route("**/api/views/configuration", (route) =>
     route.fulfill({
       json: Schema.encodeSync(ConfigurationView)(
         ConfigurationView.make({ ...initial, bindings: [...bindings.values()] }),
@@ -90,7 +90,11 @@ export const bindingEditorResponses = async (
       return previous === undefined
         ? route.fulfill({
             status: 404,
-            json: { error: "ConfigurationNotFound", message: "Binding not found" },
+            json: {
+              code: "configuration.not_found",
+              data: { detail: "Binding not found" },
+              message: 'Not found: "Binding not found"',
+            },
           })
         : route.fulfill({
             json: {
@@ -110,15 +114,17 @@ export const bindingEditorResponses = async (
       return route.fulfill({
         status: 422,
         json: {
-          error: "ConfigurationInvalid",
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              {
+                entity: key,
+                path: ["member"],
+                message: "This member was removed. Choose another member.",
+              },
+            ],
+          },
           message: "The configuration is invalid.",
-          problems: [
-            {
-              entity: key,
-              path: ["member"],
-              message: "This member was removed. Choose another member.",
-            },
-          ],
         },
       });
     }

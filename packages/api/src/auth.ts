@@ -8,7 +8,38 @@ import {
   administratorPermissions,
 } from "@usine/core/access";
 import { OperatorActor, OperatorLogin } from "@usine/core/operator";
-import { type Brand, Effect, Schema, SchemaTransformation, Struct } from "effect";
+import { OperationName } from "@usine/core/plugin";
+import {
+  ConfigurationMissing,
+  ExpiryBeyondCaller,
+  ExpiryInPast,
+  GitHubAuthorizationFailed,
+  GitHubAuthorizationRefused,
+  GitHubSignInOff,
+  GitHubSignInUnavailable,
+  LastAdmin,
+  LoginTaken,
+  MemberExists,
+  NotAMember,
+  OperationsExceeded,
+  PersonalIdentityMembers,
+  PluginOperationsExceeded,
+  PersonalIdentityOnly,
+  PollTooSoon,
+  PostingCredentialRevoked,
+  ScopesExceeded,
+  SessionScopesFixed,
+  SetupCompleted,
+  sharedErrors,
+  SignInExpired,
+  SignInLinkInvalid,
+  SignInRateLimited,
+  StoreFailed,
+  TokenNotFound,
+  UnknownOperations,
+  UnknownPluginOperations,
+} from "./errors/errors.ts";
+import { type Brand, Effect, Schema, Struct } from "effect";
 import {
   HttpApi,
   HttpApiEndpoint,
@@ -75,15 +106,6 @@ export const tokenFields = {
   kind: Schema.Literals(["session", "device"]),
 };
 
-/** A refused sign-in or credential request, answered with `status`. */
-export class AuthError extends Schema.TaggedError<
-  AuthError,
-  Brand.Brand<"@usine/api/auth/AuthError">
->()("AuthError", {
-  status: Schema.Literals([400, 401, 403, 409, 429, 500, 502, 503]),
-  message: Schema.String,
-}) {}
-
 /** The body of `consumeLink`: the one-time token of a sign-in link. */
 export const ConsumeLink = Schema.Struct({ token: Schema.NonEmptyString });
 /** The body of `device`: the name of the device token to create. */
@@ -95,52 +117,65 @@ export const AddMember = Schema.Struct({ login: OperatorLogin });
 const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
   description: "The request completed successfully.",
 });
-/** The JSON body of a refused sign-in, setup, or provider request. */
-export const AuthenticationError = Schema.Struct({
-  error: Schema.Literal("AuthenticationError"),
-  message: Schema.String,
-});
+/** The refusals of a credential that a supervisor turn or call posted with. */
+const credentialErrors = [StoreFailed, PersonalIdentityOnly, PostingCredentialRevoked] as const;
+/** The refusals of a request that GitHub sign-in starts or completes. */
+const gitHubSignInErrors = [
+  SignInRateLimited,
+  GitHubSignInOff,
+  GitHubSignInUnavailable,
+  GitHubAuthorizationFailed,
+] as const;
+/** The refusals of an enrollment, or of a sign-in that updates a member's login. */
+const enrollmentErrors = [
+  StoreFailed,
+  NotAMember,
+  MemberExists,
+  LoginTaken,
+  SetupCompleted,
+  ConfigurationMissing,
+] as const;
+/** The refusals of a token request beyond the caller's own access. */
+const tokenErrors = [
+  ...credentialErrors,
+  UnknownOperations,
+  ScopesExceeded,
+  OperationsExceeded,
+  UnknownPluginOperations,
+  PluginOperationsExceeded,
+  ExpiryBeyondCaller,
+] as const;
 
 /**
- * Returns the error responses of an endpoint that fails with `AuthError`: one per status, each
- * with the `AuthenticationError` body that `description` describes. The status of the response is
- * the status of the error.
- */
-export const authenticationErrors = (description: string) =>
-  AuthError.fields.status.literals.map((status) =>
-    AuthenticationError.annotate({ description })
-      .pipe(
-        Schema.decodeTo(
-          AuthError.check(Schema.makeFilter((error) => error.status === status)),
-          SchemaTransformation.transform({
-            decode: ({ message }) => ({ _tag: "AuthError" as const, status, message }),
-            encode: ({ message }) =>
-              AuthenticationError.make({ error: "AuthenticationError", message }),
-          }),
-        ),
-      )
-      .annotate({ httpApiStatus: status, description }),
-  );
-const error = authenticationErrors("Sign-in or credential operation failed.");
-
-/**
- * Server middleware of the sign-in, setup, and provider groups. It reads every request body as JSON,
- * and answers a request whose parameters, query, or body don't decode with an HTTP 400
- * `AuthenticationError`, or, on a GitHub callback, with the redirect of a refused callback. Servers
- * must provide it; generated clients don't need it.
+ * Server middleware of the sign-in, setup, and provider groups. It checks each request's credential
+ * and permission, reads every request body as JSON, and answers a request whose parameters, query,
+ * or body don't decode with `request.invalid`, or, on a GitHub callback, with the redirect of a
+ * refused callback. Servers must provide it; generated clients don't need it.
  */
 export class AuthenticationHttpPolicy extends HttpApiMiddleware.Service<AuthenticationHttpPolicy>()(
   "@usine/api/AuthenticationHttpPolicy",
+  {
+    /** The errors that every endpoint of these groups can answer: `access.denied`, `request.invalid`, `auth.unauthenticated`, `auth.cross_site_request`, and `api.version_mismatch`. */
+    error: sharedErrors,
+  },
 ) {}
 
 const operations = Schema.Array(OperationId).annotate({
   description:
     "Operation IDs from this document, such as operator.approve, that the token may call. Requests also need the token's scopes.",
 });
+const pluginOperations = Schema.Array(OperationName).annotate({
+  description:
+    "Operations of loaded plugins, such as sentry.recheck, that the token may call through the operations route, and that an agent with the token may call through the MCP tool callOperation. Calls also need the operation's permission.",
+});
 /** A device token or browser session of the member, without its secret. */
 export const TokenView = Schema.Struct({
   ...Struct.pick(tokenFields, ["id", "name", "createdAt", "lastUsedAt", "kind", "scopes"]),
   operations: Schema.optionalKey(operations),
+  pluginOperations: pluginOperations.annotate({
+    description:
+      "The plugin operations that the token lists, empty by default. A name whose plugin is no longer loaded stays listed and admits nothing.",
+  }),
   unknownOperations: Schema.optionalKey(operations).annotate({
     description:
       "The operation IDs of the ceiling that match no operation, such as an ID that a release renamed. The token cannot call them.",
@@ -159,12 +194,19 @@ export const TokenScopes = Schema.Struct({
         "Replaces the operation ceiling. Null removes it; an absent key keeps the current ceiling.",
     }),
   ),
+  pluginOperations: Schema.optionalKey(
+    pluginOperations.annotate({
+      description:
+        "Replaces the plugin operations that the token lists; an absent key keeps them. A name that the token lists already stays, even when its plugin is no longer loaded.",
+    }),
+  ),
 });
 /** The body of `createToken`. */
 export const CreateToken = Schema.Struct({
   name: TokenName,
   scopes: Schema.Array(PermissionGrant),
   operations: Schema.optionalKey(operations),
+  pluginOperations: Schema.optionalKey(pluginOperations),
   expiresAt: Schema.optionalKey(
     Schema.Finite.annotate({
       description: "Epoch milliseconds after which the token stops authenticating.",
@@ -239,6 +281,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
         member: Schema.NullOr(Member),
         permissions: Schema.Array(PermissionGrant),
         operations: Schema.optionalKey(operations),
+        /** The plugin operations that a device token lists; absent for other credentials. */
+        pluginOperations: Schema.optionalKey(pluginOperations),
         /** What this member may do on the instance now, by operation ID. */
         can: InstanceCan,
         /** The grants that this member may give a device token. */
@@ -246,18 +290,17 @@ export const AuthApi = HttpApiGroup.make("authentication")
         csrf: Schema.String,
         refusal: Schema.optionalKey(Schema.String),
       }),
-      error,
     })
       // `grantable` names each configured project.
       .annotate(StaleOn, staleOn({ kind: "configuration" }))
       .annotate(OpenApi.Summary, "Read the current session")
       .annotate(
         OpenApi.Description,
-        "Returns the signed-in member, effective permissions, the device token's operation ceiling, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
+        "Returns the signed-in member, effective permissions, the device token's operation ceiling and the plugin operations that it lists, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
       ),
     HttpApiEndpoint.post("link", "/api/auth/link", {
       success: Schema.Struct({ url: Schema.String }),
-      error,
+      error: [SignInRateLimited, StoreFailed],
     })
       .annotate(OpenApi.Summary, "Create a sign-in link")
       .annotate(
@@ -267,14 +310,17 @@ export const AuthApi = HttpApiGroup.make("authentication")
     HttpApiEndpoint.post("consumeLink", "/api/auth/link/consume", {
       payload: ConsumeLink,
       success: Schema.Struct({ ok: Schema.Literal(true), bootstrap: Schema.Boolean }),
-      error,
+      error: [SignInLinkInvalid, SignInRateLimited, ...enrollmentErrors],
     })
       .annotate(OpenApi.Summary, "Consume a sign-in link")
       .annotate(
         OpenApi.Description,
         "Consumes the one-time token and sets browser session and CSRF cookies.",
       ),
-    HttpApiEndpoint.get("github", "/api/auth/github", { success: HttpApiSchema.Empty(302), error })
+    HttpApiEndpoint.get("github", "/api/auth/github", {
+      success: HttpApiSchema.Empty(302),
+      error: gitHubSignInErrors,
+    })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Start GitHub web sign-in")
       .annotate(
@@ -299,7 +345,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
         verificationUri: Schema.String,
         interval: Schema.Finite,
       }),
-      error,
+      error: gitHubSignInErrors,
     })
       .annotate(OpenApi.Summary, "Start device sign-in")
       .annotate(
@@ -312,17 +358,29 @@ export const AuthApi = HttpApiGroup.make("authentication")
         Schema.Struct({ pending: Schema.Literal(true) }),
         Schema.Struct({ token: Schema.String }),
       ]),
-      error,
+      error: [
+        ...gitHubSignInErrors,
+        ...enrollmentErrors,
+        SignInExpired,
+        PollTooSoon,
+        GitHubAuthorizationRefused,
+      ],
     })
       .annotate(OpenApi.Summary, "Poll device sign-in")
       .annotate(
         OpenApi.Description,
         "Returns pending until authorization completes, then returns the instance token once. Honor the polling interval.",
       ),
-    HttpApiEndpoint.post("signOut", "/api/auth/sign-out", { success: acknowledged, error })
+    HttpApiEndpoint.post("signOut", "/api/auth/sign-out", {
+      success: acknowledged,
+      error: credentialErrors,
+    })
       .annotate(OpenApi.Summary, "Sign out")
       .annotate(OpenApi.Description, "Revokes the current credential and expires browser cookies."),
-    HttpApiEndpoint.get("members", "/api/members", { success: Schema.Array(Member), error })
+    HttpApiEndpoint.get("members", "/api/members", {
+      success: Schema.Array(Member),
+      error: StoreFailed,
+    })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "List members")
       .annotate(
@@ -332,7 +390,13 @@ export const AuthApi = HttpApiGroup.make("authentication")
     HttpApiEndpoint.post("addMember", "/api/members", {
       payload: AddMember,
       success: acknowledged,
-      error,
+      error: [
+        PersonalIdentityMembers,
+        GitHubAuthorizationFailed,
+        StoreFailed,
+        MemberExists,
+        SetupCompleted,
+      ],
     })
       .annotate(OpenApi.Summary, "Add a member")
       .annotate(
@@ -342,7 +406,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
     HttpApiEndpoint.delete("removeMember", "/api/members/:id", {
       params: { id: Schema.FiniteFromString.pipe(Schema.decodeTo(GitHubUserId)) },
       success: acknowledged,
-      error,
+      error: [PersonalIdentityMembers, LastAdmin, StoreFailed],
     })
       .annotate(OpenApi.Summary, "Remove a member")
       .annotate(
@@ -351,7 +415,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       ),
     HttpApiEndpoint.get("tokens", "/api/tokens", {
       success: Schema.Array(TokenView),
-      error,
+      error: StoreFailed,
     })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "List member tokens")
@@ -362,28 +426,28 @@ export const AuthApi = HttpApiGroup.make("authentication")
     HttpApiEndpoint.post("createToken", "/api/tokens", {
       payload: CreateToken,
       success: Schema.Struct({ token: Schema.String }),
-      error,
+      error: [...tokenErrors, ExpiryInPast, NotAMember],
     })
       .annotate(OpenApi.Summary, "Create a scoped token")
       .annotate(
         OpenApi.Description,
-        "Creates a device token whose scopes are a subset of the caller's effective permissions, with an optional operation ceiling and expiry. The secret is returned once.",
+        "Creates a device token whose scopes are a subset of the caller's effective permissions, with an optional operation ceiling, the plugin operations that it may call, and an optional expiry. A plugin operation must be declared by a loaded plugin, and the caller must hold its permission in some scope; an operation of usine is never listed. The secret is returned once.",
       ),
     HttpApiEndpoint.put("setScopes", "/api/tokens/:id/scopes", {
       params: { id: TokenId },
       payload: TokenScopes,
       success: acknowledged,
-      error,
+      error: [...tokenErrors, SessionScopesFixed, TokenNotFound],
     })
       .annotate(OpenApi.Summary, "Set token scopes")
       .annotate(
         OpenApi.Description,
-        "Sets the scope ceiling and operation ceiling for one of the member's device tokens. Requests also check current role bindings. Browser sessions follow role bindings and reject scope edits.",
+        "Sets the scope ceiling, the operation ceiling, and the listed plugin operations for one of the member's device tokens. Requests also check current role bindings. Browser sessions follow role bindings and reject scope edits.",
       ),
     HttpApiEndpoint.delete("revokeToken", "/api/tokens/:id", {
       params: { id: TokenId },
       success: acknowledged,
-      error,
+      error: StoreFailed,
     })
       .annotate(OpenApi.Summary, "Revoke a token")
       .annotate(

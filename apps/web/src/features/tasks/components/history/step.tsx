@@ -45,7 +45,7 @@ export const Step = ({ run, item, pushes, comments, opened, openRun }: StepProps
   const [status, setStatus] = useState<ReactNode>(null);
   const result = useQuery({
     ...runTextQuery(run.id, "result"),
-    enabled: run.state === "Succeeded",
+    enabled: run.state._tag === "Succeeded",
     select: resultParts,
   });
   const verdict = runVerdict(run, result.data?.outcome ?? null);
@@ -84,7 +84,7 @@ export const Step = ({ run, item, pushes, comments, opened, openRun }: StepProps
             {status}
           </p>
         )}
-        {run.state === "Succeeded" &&
+        {run.state._tag === "Succeeded" &&
           (result.isPending ? (
             <Skeleton className="h-5 w-3/4" />
           ) : (

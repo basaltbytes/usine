@@ -1,11 +1,11 @@
 import {
   FactoryConfigRefusal,
-  OperatorApi,
   ReloadPreflightRefusal,
   type ReloadRefusal,
   RestartRequiredRefusal,
-} from "@usine/api/operator";
-import { Match, Record } from "effect";
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import { Match } from "effect";
 import type { InstanceReloadError } from "../current-instance/current-instance.ts";
 export {
   callParameters,
@@ -26,10 +26,10 @@ export {
   isGrantable,
   MinimumPermission,
   needsMoreThanRead,
-  operatorPermissions,
   permitsSomewhere,
 } from "./operations/permissions.ts";
 export { gitHubIdentityView } from "./github-identity/projection.ts";
+export { type ApiErrorOf, toApiError } from "./api-errors.ts";
 
 export {
   grantView,
@@ -39,16 +39,17 @@ export {
   turnView,
 } from "../conversation/projection.ts";
 
-/** Returns the reload endpoint's refusal for `error`, with `message` for the operator. */
-
-export const reloadRefusal = (error: InstanceReloadError, message: string): ReloadRefusal =>
+/**
+ * Returns the refusal of a configuration write for `error`, with the sentence of its code. The
+ * worker preflight failure and the load failure keep their diagnostic text, without the check's
+ * observation.
+ */
+export const reloadRefusal = (error: InstanceReloadError): ReloadRefusal =>
   Match.valueTags(error, {
-    RestartRequiredError: ({ _tag, blocks, fields }) =>
-      RestartRequiredRefusal.make({ error: _tag, message, blocks, fields }),
-    ReloadPreflightError: ({ _tag, agents, workers, cause }) =>
-      ReloadPreflightRefusal.make({
-        error: _tag,
-        message,
+    RestartRequiredError: ({ blocks, fields }) =>
+      apiError(RestartRequiredRefusal, { blocks, fields }),
+    ReloadPreflightError: ({ agents, workers, cause }) =>
+      apiError(ReloadPreflightRefusal, {
         agents,
         workers,
         cause: Match.valueTags(cause, {
@@ -70,31 +71,6 @@ export const reloadRefusal = (error: InstanceReloadError, message: string): Relo
           }),
         }),
       }),
-    FactoryConfigError: ({ _tag, file, stage }) =>
-      FactoryConfigRefusal.make({ error: _tag, message, file, stage }),
+    FactoryConfigError: ({ file, stage, message }) =>
+      apiError(FactoryConfigRefusal, { file, stage, detail: message }),
   });
-
-/** Minimum route permissions; the conversation's scope is checked when it is read. */
-export const conversationPermissions = {
-  conversationStatus: "read",
-  conversations: "read",
-  startConversation: "operate",
-  conversation: "read",
-  conversationEvents: "read",
-  postMessage: "operate",
-  markRead: "read",
-  cancelTurn: "operate",
-  answerRequest: "operate",
-  supervisorGrants: "read",
-  revokeSupervisorGrant: "operate",
-  supervisorActions: "read",
-} as const satisfies Record<
-  keyof typeof OperatorApi.groups.conversation.endpoints,
-  "read" | "operate"
->;
-
-/** Minimum route permissions; the run's project is checked when its output is read. */
-export const walkthroughPermissions = {
-  review: "read",
-  saveReview: "read",
-} as const satisfies Record<keyof typeof OperatorApi.groups.walkthrough.endpoints, "read">;

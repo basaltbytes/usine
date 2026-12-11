@@ -1,6 +1,7 @@
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
-import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
+import { RunSummaryView, AttemptSummaryView, type RunStateTag } from "@usine/api/run";
+import { runState } from "~/lib/testing/run-state";
 import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
 import { AgentName } from "@usine/core/agent";
@@ -91,7 +92,7 @@ const run = (
   id: string,
   number: number,
   loop: string,
-  state: RunSummaryView["state"],
+  state: RunStateTag,
   openedAt: string,
   attempts: ReadonlyArray<AttemptSummaryView>,
   extra: Partial<
@@ -105,7 +106,7 @@ const run = (
     loop: LoopName.make(loop),
     repository: taskRepository,
     agent: AgentName.make(loop === "review-pr" ? "reviewer" : "developer"),
-    state,
+    state: runState(state),
     loopPaused: false,
     openedAt,
     closedAt:
@@ -139,9 +140,24 @@ const conflicting = item(
   true,
 );
 
+type TaskFields = Parameters<typeof TaskView.make>[0];
+type ResultFields = "runsTotal" | "attemptChanges" | "runLanes" | "outputs";
+
+/** Returns a Task that counts its `runs` and has no commit range, trigger lane, or output by default. */
+export const taskView = (
+  fields: Omit<TaskFields, ResultFields> & Partial<Pick<TaskFields, ResultFields>>,
+) =>
+  TaskView.make({
+    runsTotal: fields.runs.length,
+    attemptChanges: [],
+    runLanes: [],
+    outputs: [],
+    ...fields,
+  });
+
 /** Returns issue #40 with a merged pull request, an open conflicting pull request, and a Run of every outcome. */
 export const fullTask = () =>
-  TaskView.make({
+  taskView({
     repository: taskRepository,
     number: ItemNumber.make(40),
     title: issue.title,
@@ -270,7 +286,7 @@ const quiet = item(12, "issue", "Document the cycle budget reset", "issue-open",
 
 /** Returns issue #12 in the Backlog with no Run, pull request, or comment. */
 export const quietTask = () =>
-  TaskView.make({
+  taskView({
     repository: taskRepository,
     number: ItemNumber.make(12),
     title: quiet.title,
@@ -319,6 +335,7 @@ const writable = (name: string, label: string, tasks: ReadonlyArray<TaskView>) =
     labels: [GitHubLabelName.make(label)],
     origin: "authored",
     items: tasks.map(card),
+    totalItems: tasks.length,
   });
 
 /** Returns an overview whose Board has the Backlog, Ready, In review, and Done lanes. */
@@ -358,6 +375,7 @@ const boardOverview = (
               sources: [StateLaneSource.make({ state: "issue-closed" })],
               origin: "authored",
               items: done.map(card),
+              totalItems: done.length,
             }),
           ],
         }),
@@ -376,8 +394,9 @@ const pairedTask = (
   state: "Succeeded" | "Running",
   openedAt: string,
 ) =>
-  TaskView.make({
+  taskView({
     ...quietTask(),
+    runsTotal: 1,
     number: issue.number,
     title: issue.title,
     current: pr.itemKey,
@@ -406,8 +425,9 @@ export const summaryOverview = () =>
   boardOverview(
     [
       quietTask(),
-      TaskView.make({
+      taskView({
         ...quietTask(),
+        runsTotal: 1,
         number: lint.number,
         title: lint.title,
         current: lint.itemKey,
