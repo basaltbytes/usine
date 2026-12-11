@@ -1,0 +1,294 @@
+//! Backend event reducers for workers, members, server upgrades, supervisor access, and tokens.
+
+use rune::TextEdit;
+use usine_rune_core::api::types::{
+    CreatedTokenResponse, GitHubIdentityView, InstanceTokenView, MemberView, StandingGrantView,
+    StandingGrantsView, SupervisorActionsView, UpgradeView, WorkerPreflightView, WorkersResponse,
+};
+
+use super::AppState;
+
+impl AppState {
+    pub(super) fn on_workers_loaded(&mut self, result: Result<WorkersResponse, String>) {
+        self.workers_ui.loading = false;
+        match result {
+            Ok(resp) => {
+                self.workers_ui.data = Some(resp);
+                self.workers_ui.error = None;
+            }
+            Err(err) => {
+                self.workers_ui.error = Some(err);
+            }
+        }
+    }
+
+    pub(super) fn on_worker_preflight_finished(
+        &mut self,
+        worker: String,
+        result: Result<WorkerPreflightView, String>,
+    ) {
+        self.workers_ui.preflighting.remove(&worker);
+        match result {
+            Ok(pf) => {
+                self.workers_ui.preflight_errors.remove(&worker);
+                if let Some(data) = self.workers_ui.data.as_mut()
+                    && let Some(entry) = data.workers.iter_mut().find(|w| w.name == pf.worker)
+                {
+                    entry.prerequisites = pf.prerequisites;
+                    entry.harnesses = pf.harnesses;
+                    entry.container_limits = pf.container_limits;
+                    entry.findings = pf.findings;
+                    entry.preflight_running = false;
+                }
+                self.push_toast(format!("Preflight finished for {worker}"), false);
+            }
+            Err(err) => {
+                self.workers_ui
+                    .preflight_errors
+                    .insert(worker.clone(), err.clone());
+                self.push_toast(format!("Preflight {worker}: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_worker_leftovers_discarded(
+        &mut self,
+        worker: String,
+        error: Option<String>,
+    ) {
+        self.workers_ui.discarding.remove(&worker);
+        match error {
+            None => {
+                self.workers_ui.discard_errors.remove(&worker);
+                self.push_toast(format!("Discarded leftovers for {worker}"), false);
+            }
+            Some(err) => {
+                self.workers_ui
+                    .discard_errors
+                    .insert(worker.clone(), err.clone());
+                self.push_toast(format!("Discard leftovers for {worker}: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_members_loaded(&mut self, result: Result<Vec<MemberView>, String>) {
+        self.members_ui.loading = false;
+        match result {
+            Ok(members) => {
+                self.members_ui.members = members;
+                self.members_ui.error = None;
+            }
+            Err(err) => {
+                self.members_ui.error = Some(err);
+            }
+        }
+    }
+
+    pub(super) fn on_member_added(&mut self, login: String, error: Option<String>) {
+        self.members_ui.adding = false;
+        match error {
+            None => {
+                self.members_ui.add_login = TextEdit::default();
+                self.members_ui.add_error = None;
+                self.push_toast(format!("Added member @{login}"), false);
+            }
+            Some(err) => {
+                self.members_ui.add_error = Some(err.clone());
+                self.push_toast(format!("Add member @{login}: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_member_removed(&mut self, id: u64, error: Option<String>) {
+        self.members_ui.removing.remove(&id);
+        if self.members_ui.confirm_remove == Some(id) {
+            self.members_ui.confirm_remove = None;
+        }
+        match error {
+            None => {
+                self.members_ui.remove_error = None;
+                self.members_ui.members.retain(|m| m.id != id);
+                self.push_toast("Removed member".to_owned(), false);
+            }
+            Some(err) => {
+                self.members_ui.remove_error = Some(err.clone());
+                self.push_toast(format!("Remove member: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_github_identity_loaded(&mut self, result: Result<GitHubIdentityView, String>) {
+        if let Ok(identity) = result {
+            self.members_ui.github_identity = Some(identity);
+        }
+    }
+
+    pub(super) fn on_upgrade_loaded(&mut self, result: Result<UpgradeView, String>) {
+        self.upgrade_ui.loading = false;
+        match result {
+            Ok(view) => {
+                self.upgrade_ui.data = Some(view);
+                self.upgrade_ui.error = None;
+            }
+            Err(err) => {
+                self.upgrade_ui.error = Some(err);
+            }
+        }
+    }
+
+    pub(super) fn on_upgrade_started(&mut self, error: Option<String>) {
+        self.upgrade_ui.busy = false;
+        match error {
+            None => {
+                self.upgrade_ui.action_error = None;
+                self.push_toast("Upgrade started".to_owned(), false);
+            }
+            Some(err) => {
+                self.upgrade_ui.action_error = Some(err.clone());
+                self.push_toast(format!("Start upgrade: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_upgrade_cancelled(&mut self, error: Option<String>) {
+        self.upgrade_ui.busy = false;
+        match error {
+            None => {
+                self.upgrade_ui.action_error = None;
+                self.push_toast("Upgrade canceled".to_owned(), false);
+            }
+            Some(err) => {
+                self.upgrade_ui.action_error = Some(err.clone());
+                self.push_toast(format!("Cancel upgrade: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_supervisor_grants_loaded(
+        &mut self,
+        result: Result<StandingGrantsView, String>,
+    ) {
+        self.access_ui.grants_loading = false;
+        match result {
+            Ok(view) => {
+                self.access_ui.grants = view.grants;
+                self.access_ui.grants_error = None;
+            }
+            Err(err) => {
+                self.access_ui.grants_error = Some(err);
+            }
+        }
+    }
+
+    pub(super) fn on_standing_grant_revoked(
+        &mut self,
+        grant_id: String,
+        result: Result<StandingGrantView, String>,
+    ) {
+        self.access_ui.revoking_grants.remove(&grant_id);
+        if self.access_ui.confirm_revoke_grant.as_deref() == Some(grant_id.as_str()) {
+            self.access_ui.confirm_revoke_grant = None;
+        }
+        match result {
+            Ok(updated) => {
+                if let Some(slot) = self
+                    .access_ui
+                    .grants
+                    .iter_mut()
+                    .find(|g| g.id == updated.id)
+                {
+                    *slot = updated;
+                }
+                self.push_toast("Revoked standing grant".to_owned(), false);
+            }
+            Err(err) => {
+                self.push_toast(format!("Revoke standing grant: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_supervisor_actions_loaded(
+        &mut self,
+        result: Result<SupervisorActionsView, String>,
+    ) {
+        self.access_ui.actions_loading = false;
+        match result {
+            Ok(view) => {
+                self.access_ui.actions = view.actions;
+                self.access_ui.actions_error = None;
+            }
+            Err(err) => {
+                self.access_ui.actions_error = Some(err);
+            }
+        }
+    }
+
+    pub(super) fn on_tokens_loaded(&mut self, result: Result<Vec<InstanceTokenView>, String>) {
+        self.tokens_ui.loading = false;
+        match result {
+            Ok(tokens) => {
+                self.tokens_ui.tokens = tokens;
+                self.tokens_ui.error = None;
+            }
+            Err(err) => {
+                self.tokens_ui.error = Some(err);
+            }
+        }
+    }
+
+    pub(super) fn on_token_created(
+        &mut self,
+        name: String,
+        result: Result<CreatedTokenResponse, String>,
+    ) {
+        self.tokens_ui.creating = false;
+        match result {
+            Ok(created) => {
+                self.tokens_ui.created_secret = Some(created.token);
+                self.tokens_ui.create_name = TextEdit::default();
+                self.tokens_ui.create_scopes.clear();
+                self.tokens_ui.create_operations = TextEdit::default();
+                self.tokens_ui.create_expires = TextEdit::default();
+                self.tokens_ui.create_error = None;
+                self.push_toast(format!("Created token {name}"), false);
+            }
+            Err(err) => {
+                self.tokens_ui.create_error = Some(err.clone());
+                self.push_toast(format!("Create token: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_token_scopes_updated(&mut self, id: String, error: Option<String>) {
+        self.tokens_ui.updating = false;
+        match error {
+            None => {
+                if self.tokens_ui.editing_id.as_deref() == Some(id.as_str()) {
+                    self.tokens_ui.editing_id = None;
+                }
+                self.tokens_ui.update_error = None;
+                self.push_toast("Updated token scopes".to_owned(), false);
+            }
+            Some(err) => {
+                self.tokens_ui.update_error = Some(err.clone());
+                self.push_toast(format!("Update token scopes: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_token_revoked(&mut self, id: String, error: Option<String>) {
+        self.tokens_ui.revoking.remove(&id);
+        if self.tokens_ui.confirm_revoke.as_deref() == Some(id.as_str()) {
+            self.tokens_ui.confirm_revoke = None;
+        }
+        match error {
+            None => {
+                self.tokens_ui.tokens.retain(|t| t.id != id);
+                self.push_toast("Revoked token".to_owned(), false);
+            }
+            Some(err) => {
+                self.push_toast(format!("Revoke token: {err}"), true);
+            }
+        }
+    }
+}

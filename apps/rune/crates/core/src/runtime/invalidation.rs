@@ -1,0 +1,812 @@
+//! Selective SSE invalidation planner mapping [`ChangeNotice`] targets to active view refreshes.
+
+use crate::api::types::ChangeNotice;
+use crate::commands::ConfigSection;
+use crate::runtime::fetch::ActiveView;
+
+/// Which reads need refreshing in response to one or more coalesced [`ChangeNotice`] frames.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RefreshPlan {
+    pub session: bool,
+    pub overview: bool,
+    pub overview_shell: bool,
+    pub attention: bool,
+    pub desk: bool,
+    pub statistics: bool,
+    pub run_statistics: bool,
+    pub project: bool,
+    pub unfolded_lanes: bool,
+    pub task: bool,
+    pub run_tail: bool,
+    pub run_github_changes: bool,
+    pub configuration: bool,
+    pub capabilities: bool,
+    pub agents: bool,
+    pub flow_project: bool,
+    pub workers: bool,
+    pub upgrade: bool,
+    pub config_revisions: bool,
+    pub conversation_status: bool,
+    pub conversations: bool,
+    pub active_conversation: bool,
+    pub supervisor_grants: bool,
+    pub supervisor_actions: bool,
+    pub setup: bool,
+    pub providers: bool,
+}
+
+impl RefreshPlan {
+    /// Merges another [`RefreshPlan`] into `self` by OR-ing every requested read flag.
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.session |= other.session;
+        self.overview |= other.overview;
+        self.overview_shell |= other.overview_shell;
+        self.attention |= other.attention;
+        self.desk |= other.desk;
+        self.statistics |= other.statistics;
+        self.run_statistics |= other.run_statistics;
+        self.project |= other.project;
+        self.unfolded_lanes |= other.unfolded_lanes;
+        self.task |= other.task;
+        self.run_tail |= other.run_tail;
+        self.run_github_changes |= other.run_github_changes;
+        self.configuration |= other.configuration;
+        self.capabilities |= other.capabilities;
+        self.agents |= other.agents;
+        self.flow_project |= other.flow_project;
+        self.workers |= other.workers;
+        self.upgrade |= other.upgrade;
+        self.config_revisions |= other.config_revisions;
+        self.conversation_status |= other.conversation_status;
+        self.conversations |= other.conversations;
+        self.active_conversation |= other.active_conversation;
+        self.supervisor_grants |= other.supervisor_grants;
+        self.supervisor_actions |= other.supervisor_actions;
+        self.setup |= other.setup;
+        self.providers |= other.providers;
+    }
+
+    /// Returns `true` when no read is scheduled in this plan.
+    pub(crate) fn is_empty(&self) -> bool {
+        !(self.session
+            || self.overview
+            || self.overview_shell
+            || self.attention
+            || self.desk
+            || self.statistics
+            || self.run_statistics
+            || self.project
+            || self.unfolded_lanes
+            || self.task
+            || self.run_tail
+            || self.run_github_changes
+            || self.configuration
+            || self.capabilities
+            || self.agents
+            || self.flow_project
+            || self.workers
+            || self.upgrade
+            || self.config_revisions
+            || self.conversation_status
+            || self.conversations
+            || self.active_conversation
+            || self.supervisor_grants
+            || self.supervisor_actions
+            || self.setup
+            || self.providers)
+    }
+}
+
+/// Computes the minimal set of active-view refetches needed for `notice`, matching `apps/web`'s
+/// query invalidation predicates.
+pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> RefreshPlan {
+    if notice.reset {
+        let has_unfolded = view.board_or_tasks_open
+            && !view.project_full
+            && view
+                .project
+                .as_deref()
+                .is_some_and(|project| view.has_unfolded_lanes_for(project));
+        return RefreshPlan {
+            session: true,
+            overview: true,
+            overview_shell: false,
+            attention: true,
+            desk: true,
+            statistics: (view.overview_open
+                || matches!(view.config_section, Some(ConfigSection::Configuration)))
+                && view.statistics_active,
+            run_statistics: view.overview_open && view.run_statistics_active,
+            project: (view.board_or_tasks_open || view.task.is_some()) && view.project.is_some(),
+            unfolded_lanes: has_unfolded,
+            task: view.task.is_some(),
+            run_tail: view.run_id.is_some(),
+            run_github_changes: view.run_id.is_some(),
+            configuration: view.loops_open || view.is_configuration_active(),
+            capabilities: true,
+            agents: true,
+            flow_project: view.loops_open && view.project.is_some(),
+            workers: view.is_workers_active(),
+            upgrade: view.is_upgrades_active(),
+            config_revisions: view.is_history_active(),
+            conversation_status: true,
+            conversations: true,
+            active_conversation: view.conversation_id.is_some(),
+            supervisor_grants: view.is_supervisor_permissions_active(),
+            supervisor_actions: view.is_supervisor_permissions_active(),
+            setup: view.setup_open,
+            providers: view.is_providers_active(),
+        };
+    }
+
+    let mut plan = RefreshPlan::default();
+    for target in &notice.changes {
+        let kind = target.kind.as_str();
+        let id = target.id.as_str();
+        match kind {
+            "navigation" => {
+                plan.overview_shell = true;
+                plan.setup |= view.setup_open;
+                plan.providers |= view.is_providers_active();
+            }
+            "configuration" => {
+                plan.session = true;
+                plan.overview = true;
+                plan.project |=
+                    (view.board_or_tasks_open || view.task.is_some()) && view.project.is_some();
+                if view.board_or_tasks_open
+                    && !view.project_full
+                    && let Some(active) = &view.project
+                {
+                    plan.unfolded_lanes |= view.has_unfolded_lanes_for(active);
+                }
+                plan.run_tail |= view.run_id.is_some();
+                plan.capabilities = true;
+                plan.agents = true;
+                plan.configuration |= view.loops_open || view.is_configuration_active();
+                plan.flow_project |= view.loops_open && view.project.is_some();
+                plan.workers |= view.is_workers_active();
+                plan.upgrade |= view.is_upgrades_active();
+                plan.config_revisions |= view.is_history_active();
+                plan.conversation_status = true;
+                plan.setup |= view.setup_open;
+                plan.providers |= view.is_providers_active();
+            }
+            "attention" => {
+                plan.attention = true;
+            }
+            "worker" => {
+                plan.desk |= view.overview_open || view.board_or_tasks_open;
+                plan.configuration |= view.is_configuration_active();
+                plan.workers |= view.is_workers_active();
+            }
+            "activity" => {
+                plan.desk = true;
+                plan.statistics |= (view.overview_open
+                    || matches!(view.config_section, Some(ConfigSection::Configuration)))
+                    && view.statistics_active;
+                plan.run_statistics |= view.overview_open && view.run_statistics_active;
+            }
+            "project" => {
+                if (view.board_or_tasks_open || view.task.is_some())
+                    && let Some(active) = &view.project
+                    && (id.is_empty() || id == active)
+                {
+                    plan.project = true;
+                    plan.unfolded_lanes |= view.board_or_tasks_open
+                        && !view.project_full
+                        && view.has_unfolded_lanes_for(active);
+                }
+            }
+            "item" => {
+                if let Some(task_key) = &view.task
+                    && (id.is_empty() || item_target_matches_repository(id, &task_key.repository))
+                {
+                    plan.task = true;
+                }
+                if view.board_or_tasks_open
+                    && !view.project_full
+                    && let Some(active) = &view.project
+                {
+                    plan.unfolded_lanes |= view.has_unfolded_lanes_for(active);
+                }
+            }
+            "run" => {
+                if let Some(active_run) = &view.run_id
+                    && (id.is_empty() || id == active_run)
+                {
+                    plan.run_tail = true;
+                    plan.run_github_changes = true;
+                }
+                plan.statistics |= (view.overview_open
+                    || matches!(view.config_section, Some(ConfigSection::Configuration)))
+                    && view.statistics_active;
+                plan.run_statistics |= view.overview_open && view.run_statistics_active;
+            }
+            // Server's `changedAttempt` already emits `{ kind: "run", id: runId }`; invalidating on
+            // `"attempt"` would spam tails on unrelated runs (`apps/web/src/lib/changes.test.ts:85`).
+            "attempt" => {}
+            "conversation" => {
+                // Always refresh the conversations list across every route so unread badges stay live.
+                plan.conversations = true;
+                if let Some(active_conv) = &view.conversation_id
+                    && (id.is_empty() || id == active_conv)
+                {
+                    plan.active_conversation = true;
+                }
+            }
+            "permission" => {
+                plan.conversations = true;
+                plan.active_conversation |= view.conversation_id.is_some();
+                plan.supervisor_grants |= view.is_supervisor_permissions_active();
+                plan.supervisor_actions |= view.is_supervisor_permissions_active();
+            }
+            _ => {}
+        }
+    }
+    plan
+}
+
+/// Returns `true` when an SSE `"item"` target ID names an item in `repository` (case-insensitive).
+///
+/// Accepts the server's canonical JSON tuple (`["github","owner/repo",123]`), `github:owner/repo#123`,
+/// and `owner/repo#123`.
+pub(crate) fn item_target_matches_repository(id: &str, repository: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.is_empty() || repository.trim().is_empty() {
+        return false;
+    }
+
+    if trimmed.starts_with('[') {
+        let Ok((provider, repo, number)) =
+            serde_json::from_str::<(String, String, u64)>(trimmed)
+        else {
+            return false;
+        };
+        return provider == "github"
+            && number >= 1
+            && is_owner_repo(&repo)
+            && repo.eq_ignore_ascii_case(repository);
+    }
+
+    let without_prefix = trimmed.strip_prefix("github:").unwrap_or(trimmed);
+    let Some((repo_part, num_part)) = without_prefix.rsplit_once('#') else {
+        return false;
+    };
+    let Ok(number) = num_part.parse::<u64>() else {
+        return false;
+    };
+    number >= 1 && is_owner_repo(repo_part) && repo_part.eq_ignore_ascii_case(repository)
+}
+
+fn is_owner_repo(value: &str) -> bool {
+    let Some((owner, name)) = value.split_once('/') else {
+        return false;
+    };
+    !owner.is_empty() && !name.is_empty() && !name.contains('/')
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::api::types::ChangeTarget;
+    use crate::commands::TaskKey;
+
+    fn notice(kind: &str, id: &str) -> ChangeNotice {
+        ChangeNotice {
+            revision: 1,
+            reset: false,
+            changes: vec![ChangeTarget {
+                kind: kind.to_owned(),
+                id: id.to_owned(),
+            }],
+        }
+    }
+
+    #[test]
+    fn attention_notice_only_refreshes_lightweight_attention_endpoint() {
+        let view = ActiveView {
+            overview_open: true,
+            board_or_tasks_open: true,
+            project: Some("alpha".to_owned()),
+            task: Some(TaskKey {
+                repository: "org/repo".to_owned(),
+                number: 10,
+            }),
+            run_id: Some("run-1".to_owned()),
+            ..ActiveView::default()
+        };
+
+        let plan = plan_invalidation(&notice("attention", "instance"), &view);
+        assert!(plan.attention);
+        assert!(!plan.overview);
+        assert!(!plan.desk);
+        assert!(!plan.project);
+        assert!(!plan.task);
+        assert!(!plan.run_tail);
+    }
+
+    #[test]
+    fn navigation_notice_uses_lightweight_overview_shell_not_full_overview() {
+        let view = ActiveView {
+            overview_open: true,
+            setup_open: false,
+            ..ActiveView::default()
+        };
+
+        let plan = plan_invalidation(&notice("navigation", "instance"), &view);
+        assert!(plan.overview_shell);
+        assert!(!plan.overview);
+        assert!(!plan.attention);
+        assert!(!plan.desk);
+        assert!(!plan.setup);
+
+        let on_setup = ActiveView {
+            overview_open: false,
+            setup_open: true,
+            ..ActiveView::default()
+        };
+        let setup_plan = plan_invalidation(&notice("navigation", "instance"), &on_setup);
+        assert!(setup_plan.overview_shell);
+        assert!(!setup_plan.overview);
+        assert!(setup_plan.setup);
+    }
+
+    #[test]
+    fn run_notices_target_matching_run_and_attempt_notices_invalidate_nothing() {
+        let view = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: true,
+            project: Some("alpha".to_owned()),
+            task: Some(TaskKey {
+                repository: "org/repo".to_owned(),
+                number: 10,
+            }),
+            run_id: Some("run-1".to_owned()),
+            run_last_seq: 42,
+            ..ActiveView::default()
+        };
+
+        let matching = plan_invalidation(&notice("run", "run-1"), &view);
+        assert!(matching.run_tail);
+        assert!(matching.run_github_changes);
+        assert!(!matching.overview);
+        assert!(!matching.overview_shell);
+        assert!(!matching.attention);
+        assert!(!matching.desk);
+        assert!(!matching.project);
+        assert!(!matching.unfolded_lanes);
+        assert!(!matching.task);
+        assert!(!matching.conversations);
+
+        let other = plan_invalidation(&notice("run", "run-other"), &view);
+        assert!(other.is_empty());
+
+        // Matching apps/web/src/lib/changes.test.ts:85: `"attempt"` invalidates nothing.
+        let attempt = plan_invalidation(&notice("attempt", "att-9"), &view);
+        assert!(attempt.is_empty());
+
+        let no_run = ActiveView {
+            run_id: None,
+            ..view
+        };
+        assert!(plan_invalidation(&notice("attempt", "att-9"), &no_run).is_empty());
+    }
+
+    #[test]
+    fn worker_is_scoped_while_activity_refreshes_desk_across_all_routes() {
+        let on_overview = ActiveView {
+            overview_open: true,
+            board_or_tasks_open: false,
+            ..ActiveView::default()
+        };
+        for kind in ["worker", "activity"] {
+            let plan = plan_invalidation(&notice(kind, "instance"), &on_overview);
+            assert!(plan.desk, "{kind} must refresh desk on Overview");
+            assert!(!plan.overview, "{kind} must never refetch full overview");
+            assert!(!plan.overview_shell);
+            assert!(!plan.attention);
+        }
+
+        let on_board = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: true,
+            project: Some("alpha".to_owned()),
+            ..ActiveView::default()
+        };
+        for kind in ["worker", "activity"] {
+            let plan = plan_invalidation(&notice(kind, "instance"), &on_board);
+            assert!(plan.desk, "{kind} must refresh desk on Board/Tasks");
+            assert!(!plan.overview);
+            assert!(!plan.overview_shell);
+            assert!(!plan.project);
+        }
+
+        let off_desk_routes = [
+            ActiveView {
+                overview_open: false,
+                board_or_tasks_open: false,
+                loops_open: true,
+                ..ActiveView::default()
+            },
+            ActiveView {
+                overview_open: false,
+                board_or_tasks_open: false,
+                run_id: Some("run-1".to_owned()),
+                ..ActiveView::default()
+            },
+            ActiveView {
+                overview_open: false,
+                board_or_tasks_open: false,
+                task: Some(TaskKey {
+                    repository: "org/repo".to_owned(),
+                    number: 12,
+                }),
+                ..ActiveView::default()
+            },
+            ActiveView {
+                overview_open: false,
+                board_or_tasks_open: false,
+                conversations_open: true,
+                ..ActiveView::default()
+            },
+            ActiveView {
+                overview_open: false,
+                board_or_tasks_open: false,
+                setup_open: true,
+                ..ActiveView::default()
+            },
+        ];
+        for view in &off_desk_routes {
+            assert!(
+                plan_invalidation(&notice("worker", "instance"), view).is_empty(),
+                "worker must not refresh desk away from Overview/Board/Tasks"
+            );
+            let act_plan = plan_invalidation(&notice("activity", "instance"), view);
+            assert!(
+                act_plan.desk,
+                "activity must refresh desk on every route so sidebar running count stays live"
+            );
+            assert!(!act_plan.overview);
+            assert!(!act_plan.overview_shell);
+        }
+    }
+
+    #[test]
+    fn project_notice_refreshes_matching_board_and_task_detail_never_overview() {
+        let mut on_board = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: true,
+            project: Some("alpha".to_owned()),
+            conversation_id: Some("conv-7".to_owned()),
+            conversations_open: true,
+            ..ActiveView::default()
+        };
+        on_board
+            .unfolded_lanes
+            .insert(("alpha".to_owned(), "closed".to_owned()));
+
+        let matching = plan_invalidation(&notice("project", "alpha"), &on_board);
+        assert!(matching.project);
+        assert!(matching.unfolded_lanes);
+        assert!(!matching.overview);
+        assert!(!matching.overview_shell);
+        assert!(!matching.desk);
+
+        let other_project = plan_invalidation(&notice("project", "beta"), &on_board);
+        assert!(other_project.is_empty());
+
+        // Project notice while viewing TaskDetail refreshes project lanes (without unfolded_lanes).
+        let mut on_task = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: false,
+            project: Some("alpha".to_owned()),
+            task: Some(TaskKey {
+                repository: "org/repo".to_owned(),
+                number: 1,
+            }),
+            ..ActiveView::default()
+        };
+        on_task
+            .unfolded_lanes
+            .insert(("alpha".to_owned(), "closed".to_owned()));
+        let task_proj_plan = plan_invalidation(&notice("project", "alpha"), &on_task);
+        assert!(task_proj_plan.project);
+        assert!(!task_proj_plan.unfolded_lanes);
+        assert!(!task_proj_plan.overview);
+        assert!(!task_proj_plan.overview_shell);
+        assert!(!task_proj_plan.desk);
+        assert!(plan_invalidation(&notice("project", "beta"), &on_task).is_empty());
+
+        let conv = plan_invalidation(&notice("conversation", "conv-7"), &on_board);
+        assert!(conv.conversations);
+        assert!(conv.active_conversation);
+        assert!(!conv.overview);
+        assert!(!conv.desk);
+    }
+
+    #[test]
+    fn item_notice_scopes_task_refresh_by_case_insensitive_repository() {
+        let on_task = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: false,
+            project: Some("alpha".to_owned()),
+            task: Some(TaskKey {
+                repository: "Org/Repo".to_owned(),
+                number: 42,
+            }),
+            ..ActiveView::default()
+        };
+
+        // Matches JSON tuple, github: prefix, plain owner/repo#num, and empty ID.
+        for matching_id in [
+            r#"["github","org/repo",99]"#,
+            r#"["github","ORG/REPO",42]"#,
+            "github:org/repo#99",
+            "Org/repo#42",
+            "",
+        ] {
+            let plan = plan_invalidation(&notice("item", matching_id), &on_task);
+            assert!(plan.task, "expected `{matching_id}` to refresh matching task");
+            assert!(!plan.overview);
+            assert!(!plan.desk);
+            assert!(!plan.project);
+        }
+
+        // Ignores other repositories, schedule keys, and malformed IDs.
+        for non_matching_id in [
+            r#"["github","other/repo",42]"#,
+            "github:other/repo#42",
+            "other/repo#42",
+            "org/repo",
+            "invalid",
+            r#"["github","org/repo",0]"#,
+        ] {
+            let plan = plan_invalidation(&notice("item", non_matching_id), &on_task);
+            assert!(
+                !plan.task,
+                "expected `{non_matching_id}` NOT to refresh task"
+            );
+        }
+
+        // Unfolded lanes refresh on item notices while Board is open.
+        let mut on_board = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: true,
+            project: Some("alpha".to_owned()),
+            ..ActiveView::default()
+        };
+        on_board
+            .unfolded_lanes
+            .insert(("alpha".to_owned(), "closed".to_owned()));
+        let board_plan = plan_invalidation(&notice("item", "org/repo#1"), &on_board);
+        assert!(board_plan.unfolded_lanes);
+        assert!(!board_plan.project);
+        assert!(!board_plan.overview);
+        assert!(!board_plan.desk);
+    }
+
+    #[test]
+    fn configuration_notice_respects_board_and_loops_route_focus() {
+        let cfg = notice("configuration", "instance");
+
+        let active_flow = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: false,
+            project: Some("usine".to_owned()),
+            loops_open: true,
+            ..ActiveView::default()
+        };
+        let plan = plan_invalidation(&cfg, &active_flow);
+        assert!(plan.overview);
+        assert!(plan.configuration);
+        assert!(plan.flow_project);
+        assert!(plan.conversation_status);
+        assert!(plan.capabilities);
+        assert!(plan.agents);
+        assert!(!plan.project);
+
+        let on_board = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: true,
+            project: Some("usine".to_owned()),
+            loops_open: false,
+            ..ActiveView::default()
+        };
+        let board_plan = plan_invalidation(&cfg, &on_board);
+        assert!(board_plan.overview);
+        assert!(board_plan.project);
+        assert!(board_plan.conversation_status);
+        assert!(!board_plan.run_tail);
+        assert!(!board_plan.configuration);
+        assert!(!board_plan.flow_project);
+        assert!(board_plan.capabilities);
+        assert!(board_plan.agents);
+
+        let with_open_run = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: false,
+            run_id: Some("run-1".to_owned()),
+            ..ActiveView::default()
+        };
+        let run_plan = plan_invalidation(&cfg, &with_open_run);
+        assert!(run_plan.overview);
+        assert!(run_plan.run_tail);
+        assert!(!run_plan.run_github_changes);
+    }
+
+    #[test]
+    fn reset_notice_and_plan_merge_combine_active_reads() {
+        let view = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: true,
+            project: Some("alpha".to_owned()),
+            task: Some(TaskKey {
+                repository: "org/repo".to_owned(),
+                number: 7,
+            }),
+            run_id: Some("run-1".to_owned()),
+            ..ActiveView::default()
+        };
+        let reset = ChangeNotice {
+            revision: 99,
+            reset: true,
+            changes: Vec::new(),
+        };
+        let plan = plan_invalidation(&reset, &view);
+        assert!(plan.overview);
+        assert!(!plan.overview_shell);
+        assert!(plan.attention);
+        assert!(plan.desk);
+        assert!(plan.project);
+        assert!(plan.task);
+        assert!(plan.run_tail);
+        assert!(plan.run_github_changes);
+        assert!(plan.capabilities);
+        assert!(plan.agents);
+        assert!(plan.conversation_status);
+        assert!(plan.conversations);
+
+        let mut merged = plan_invalidation(&notice("attention", "instance"), &view);
+        merged.merge(plan_invalidation(&notice("run", "run-1"), &view));
+        assert!(merged.attention);
+        assert!(merged.run_tail);
+        assert!(merged.run_github_changes);
+        assert!(!merged.overview);
+        assert!(!merged.is_empty());
+    }
+
+    #[test]
+    fn conversation_and_permission_notices_always_refresh_conversations_across_routes() {
+        let on_overview = ActiveView {
+            overview_open: true,
+            conversations_open: false,
+            conversation_id: None,
+            ..ActiveView::default()
+        };
+
+        let conv_plan = plan_invalidation(&notice("conversation", "conv-9"), &on_overview);
+        assert!(conv_plan.conversations, "unread count must stay live on Overview");
+        assert!(!conv_plan.active_conversation);
+        assert!(!conv_plan.conversation_status);
+        assert!(!conv_plan.overview);
+
+        let perm_plan = plan_invalidation(&notice("permission", "req-1"), &on_overview);
+        assert!(perm_plan.conversations, "permission updates must refresh conversations list globally");
+        assert!(!perm_plan.active_conversation);
+
+        let with_active = ActiveView {
+            overview_open: false,
+            conversations_open: true,
+            conversation_id: Some("conv-9".to_owned()),
+            ..ActiveView::default()
+        };
+        let matching = plan_invalidation(&notice("conversation", "conv-9"), &with_active);
+        assert!(matching.conversations);
+        assert!(matching.active_conversation);
+
+        let wildcard = plan_invalidation(&notice("conversation", ""), &with_active);
+        assert!(wildcard.conversations);
+        assert!(wildcard.active_conversation);
+
+        let other_conv = plan_invalidation(&notice("conversation", "conv-other"), &with_active);
+        assert!(other_conv.conversations);
+        assert!(!other_conv.active_conversation);
+
+        let perm_active = plan_invalidation(&notice("permission", "req-2"), &with_active);
+        assert!(perm_active.conversations);
+        assert!(perm_active.active_conversation);
+    }
+
+    #[test]
+    fn full_mode_views_invalidate_on_configuration_worker_permission_and_statistics_notices() {
+        use crate::commands::ConfigSection;
+
+        // Statistics on Overview refresh on `run` and `activity` only when statistics are active.
+        let mut overview_with_stats = ActiveView {
+            overview_open: true,
+            statistics_active: true,
+            run_statistics_active: true,
+            ..ActiveView::default()
+        };
+        let run_stats_plan = plan_invalidation(&notice("run", "run-7"), &overview_with_stats);
+        assert!(run_stats_plan.statistics);
+        assert!(run_stats_plan.run_statistics);
+
+        let act_stats_plan = plan_invalidation(&notice("activity", "instance"), &overview_with_stats);
+        assert!(act_stats_plan.desk);
+        assert!(act_stats_plan.statistics);
+        assert!(act_stats_plan.run_statistics);
+
+        // Navigating away from Overview suppresses statistics refreshes.
+        overview_with_stats.enter_config_section(ConfigSection::Workers);
+        assert!(!plan_invalidation(&notice("run", "run-7"), &overview_with_stats).statistics);
+
+        // Workers section refreshes `workers` + `configuration` on both `worker` and `configuration`.
+        let worker_plan = plan_invalidation(&notice("worker", "build-1"), &overview_with_stats);
+        assert!(worker_plan.workers);
+        assert!(worker_plan.configuration);
+        assert!(!worker_plan.desk);
+
+        let cfg_on_workers =
+            plan_invalidation(&notice("configuration", "instance"), &overview_with_stats);
+        assert!(cfg_on_workers.workers);
+        assert!(cfg_on_workers.configuration);
+        assert!(cfg_on_workers.session);
+        assert!(!cfg_on_workers.upgrade);
+
+        // Upgrades section refreshes `upgrade` on `configuration`.
+        let mut on_upgrades = ActiveView::default();
+        on_upgrades.enter_config_section(ConfigSection::Upgrades);
+        let upg_plan = plan_invalidation(&notice("configuration", "instance"), &on_upgrades);
+        assert!(upg_plan.upgrade);
+        assert!(!upg_plan.workers);
+
+        // History section refreshes `config_revisions` + `configuration` on `configuration`.
+        let mut on_history = ActiveView::default();
+        on_history.enter_config_section(ConfigSection::History {
+            project: Some("core".to_owned()),
+            kind: None,
+            identifier: None,
+        });
+        let hist_plan = plan_invalidation(&notice("configuration", "instance"), &on_history);
+        assert!(hist_plan.config_revisions);
+        assert!(hist_plan.configuration);
+
+        // Supervisor permissions section refreshes grants & allowed calls on `permission`.
+        let mut on_perms = ActiveView::default();
+        on_perms.enter_config_section(ConfigSection::SupervisorPermissions);
+        let perm_plan = plan_invalidation(&notice("permission", "grant-1"), &on_perms);
+        assert!(perm_plan.supervisor_grants);
+        assert!(perm_plan.supervisor_actions);
+        assert!(perm_plan.conversations);
+
+        // M5: SupervisorPermissions is configuration-active and keeps Members & Configuration relevant.
+        assert!(on_perms.is_configuration_active());
+        assert!(on_perms.is_slot_relevant(&crate::runtime::refresh::RefreshSlot::Members));
+        let cfg_on_perms = plan_invalidation(&notice("configuration", "instance"), &on_perms);
+        assert!(cfg_on_perms.configuration);
+        assert!(cfg_on_perms.session);
+
+        // C2: InstanceSettings activates Configuration + Providers + Upgrades independently of Setup.
+        let mut on_instance = ActiveView::default();
+        on_instance.enter_config_section(ConfigSection::InstanceSettings);
+        assert!(on_instance.is_configuration_active());
+        assert!(on_instance.is_providers_active());
+        assert!(on_instance.is_upgrades_active());
+        assert!(!on_instance.setup_open);
+        let cfg_on_instance = plan_invalidation(&notice("configuration", "instance"), &on_instance);
+        assert!(cfg_on_instance.configuration);
+        assert!(cfg_on_instance.providers);
+        assert!(cfg_on_instance.upgrade);
+        assert!(!cfg_on_instance.setup);
+
+        // M2: AgentDetail (ConfigSection::Configuration) keeps Statistics relevant when active.
+        let mut on_agent_detail = ActiveView::default();
+        on_agent_detail.enter_config_section(ConfigSection::Configuration);
+        on_agent_detail.statistics_active = true;
+        assert!(on_agent_detail.is_slot_relevant(&crate::runtime::refresh::RefreshSlot::Statistics));
+        assert!(plan_invalidation(&notice("run", "run-9"), &on_agent_detail).statistics);
+    }
+}

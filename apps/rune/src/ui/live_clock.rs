@@ -1,0 +1,1249 @@
+//! Single-threaded zero-rebuild live clock store powered by Rune's `LiveText` + `AppSpec::poll`
+//! + keyed `WakeKey` timers.
+//!
+//! Clocks registered during `view()` tick in place via `LiveText::set(...)` without returning
+//! `true` from `poll`, so 1-second running timers trigger zero full view rebuilds.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use rune::{LiveText, Tx, WakeKey};
+use rune_kit::{ToastEffect, ToastEvent};
+
+use crate::state::{AppState, duration_label_web};
+
+/// Keyed Rune timer token dedicated to live relative/elapsed clocks.
+pub const LIVE_CLOCK_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_434C);
+/// Keyed Rune timer token dedicated to [`rune_kit::ToastStack`] auto-dismissal.
+pub const TOAST_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5453);
+
+/// Formatting style and update cadence for a live ticking clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiveClockKind {
+    /// 1s cadence: `duration_label_web` (`25s`, `2 min`, `1 h 4 min`), optionally with a base
+    /// duration offset and prefix/suffix (e.g. `at least 2 min` or `4 min*`).
+    RunDuration,
+    /// 1s cadence: compact `elapsed_since_label` (`14s`, `3m 12s`, `2h 5m`).
+    ToolElapsed,
+    /// 1s cadence: `just now`, `14s ago`, `2m ago`, `1h ago`, `3d ago`.
+    AgoSeconds,
+    /// 1s cadence: `Last activity just now`, `Last activity 14s ago`, `Last activity 2m ago`.
+    LastActivityPrefix,
+    /// 15s cadence: `just now` (<45s), `2m ago`, `1h ago`, `3d ago`, or `YYYY-MM-DD`.
+    OverviewAgo,
+    /// 15s cadence: `Checked just now`, `Checked 12s ago`, `Checked 1m ago`.
+    CheckedPrefix,
+    /// 30s cadence: `now`, `12m`, `3h`, `2d`.
+    BoardElapsed,
+}
+
+impl LiveClockKind {
+    /// Default wake interval for this clock kind.
+    pub const fn cadence(self) -> Duration {
+        match self {
+            Self::RunDuration
+            | Self::ToolElapsed
+            | Self::AgoSeconds
+            | Self::LastActivityPrefix => Duration::from_secs(1),
+            Self::OverviewAgo | Self::CheckedPrefix => Duration::from_secs(15),
+            Self::BoardElapsed => Duration::from_secs(30),
+        }
+    }
+
+    /// Worst-case layout reservation string for `El::live_text` so ticking values never clip
+    /// horizontally inside their fixed layout box.
+    pub const fn placeholder(self) -> &'static str {
+        match self {
+            Self::RunDuration => "10 h 59 min",
+            Self::ToolElapsed => "59m 59s",
+            Self::AgoSeconds | Self::OverviewAgo => "2026-12-08",
+            Self::LastActivityPrefix => "Last activity 2026-12-08",
+            Self::CheckedPrefix => "Checked 2026-12-08",
+            Self::BoardElapsed => "999d",
+        }
+    }
+
+    /// Formats `elapsed_ms` (from `since_ms` to `now_ms`) according to this clock kind.
+    pub fn format_elapsed(
+        self,
+        elapsed_ms: i64,
+        base_ms: u64,
+        prefix: &str,
+        suffix: &str,
+        fallback_date: &str,
+    ) -> String {
+        let clamped_ms = elapsed_ms.max(0) as u64;
+        let secs = clamped_ms / 1_000;
+        match self {
+            Self::RunDuration => {
+                let total_ms = base_ms.saturating_add(clamped_ms);
+                let body = duration_label_web(total_ms);
+                format!("{prefix}{body}{suffix}")
+            }
+            Self::ToolElapsed => format_tool_elapsed_secs(secs),
+            Self::AgoSeconds => format_ago_seconds(secs),
+            Self::LastActivityPrefix => format!("Last activity {}", format_ago_seconds(secs)),
+            Self::OverviewAgo => format_overview_ago(elapsed_ms / 1_000, fallback_date),
+            Self::CheckedPrefix => format_checked_prefix(secs),
+            Self::BoardElapsed => format_board_elapsed(secs),
+        }
+    }
+}
+
+/// Worst-case reservation string for a `LiveClockKind::RunDuration` label with optional
+/// `prefix` (such as `"at least "`) and `suffix` (such as `"*"`).
+pub fn duration_placeholder(prefix: &str, suffix: &str) -> String {
+    format!("{prefix}{}{suffix}", LiveClockKind::RunDuration.placeholder())
+}
+
+fn format_tool_elapsed_secs(seconds: u64) -> String {
+    if seconds < 60 {
+        return format!("{seconds}s");
+    }
+    let minutes = seconds / 60;
+    if minutes < 60 {
+        return format!("{minutes}m {}s", seconds % 60);
+    }
+    format!("{}h {}m", minutes / 60, minutes % 60)
+}
+
+fn format_ago_seconds(seconds: u64) -> String {
+    if seconds < 5 {
+        return "just now".to_owned();
+    }
+    if seconds < 60 {
+        return format!("{seconds}s ago");
+    }
+    let minutes = seconds / 60;
+    if minutes < 60 {
+        return format!("{minutes}m ago");
+    }
+    let hours = minutes / 60;
+    if hours < 24 {
+        return format!("{hours}h ago");
+    }
+    format!("{}d ago", hours / 24)
+}
+
+fn format_overview_ago(secs: i64, fallback_date: &str) -> String {
+    if secs < 45 {
+        return "just now".to_owned();
+    }
+    let mins = secs / 60;
+    if mins < 60 {
+        return format!("{mins}m ago");
+    }
+    let hours = mins / 60;
+    if hours < 24 {
+        return format!("{hours}h ago");
+    }
+    let days = hours / 24;
+    if days < 30 {
+        return format!("{days}d ago");
+    }
+    if fallback_date.is_empty() {
+        format!("{days}d ago")
+    } else {
+        fallback_date.to_owned()
+    }
+}
+
+fn format_checked_prefix(secs: u64) -> String {
+    if secs < 5 {
+        "Checked just now".to_owned()
+    } else if secs < 60 {
+        format!("Checked {secs}s ago")
+    } else if secs < 3_600 {
+        format!("Checked {}m ago", secs / 60)
+    } else if secs < 86_400 {
+        format!("Checked {}h ago", secs / 3_600)
+    } else {
+        format!("Checked {}d ago", secs / 86_400)
+    }
+}
+
+fn format_board_elapsed(secs: u64) -> String {
+    if secs < 60 {
+        return "now".to_owned();
+    }
+    let mins = secs / 60;
+    if mins < 60 {
+        return format!("{mins}m");
+    }
+    let hours = mins / 60;
+    if hours < 24 {
+        return format!("{hours}h");
+    }
+    format!("{}d", hours / 24)
+}
+
+#[derive(Clone, Debug)]
+struct ClockEntry {
+    handle: LiveText,
+    since_ms: Option<i64>,
+    fallback_date: String,
+    kind: LiveClockKind,
+    base_ms: u64,
+    prefix: &'static str,
+    suffix: &'static str,
+    cadence_override: Option<Duration>,
+    seen: bool,
+}
+
+impl ClockEntry {
+    fn cadence(&self) -> Option<Duration> {
+        self.since_ms?;
+        Some(self.cadence_override.unwrap_or_else(|| self.kind.cadence()))
+    }
+
+    fn cadence_at(&self, now_ms: i64) -> Option<Duration> {
+        let since_ms = self.since_ms?;
+        if let Some(override_cadence) = self.cadence_override {
+            return Some(override_cadence);
+        }
+        // `RunDuration` switches from seconds to minute resolution past 60s, so relax 1s ticks to 15s.
+        if self.kind == LiveClockKind::RunDuration {
+            let elapsed_ms = now_ms.saturating_sub(since_ms).max(0) as u64;
+            if self.base_ms.saturating_add(elapsed_ms) >= 60_000 {
+                return Some(Duration::from_secs(15));
+            }
+        }
+        Some(self.kind.cadence())
+    }
+
+    fn format_at(&self, now_ms: i64) -> Option<String> {
+        let since_ms = self.since_ms?;
+        Some(self.kind.format_elapsed(
+            now_ms.saturating_sub(since_ms),
+            self.base_ms,
+            self.prefix,
+            self.suffix,
+            &self.fallback_date,
+        ))
+    }
+}
+
+#[derive(Default, Debug)]
+struct LiveClockInner {
+    entries: HashMap<String, ClockEntry>,
+    view_generation: u64,
+    hint_armed_at_view_gen: Option<u64>,
+}
+
+/// UI-thread store of active `LiveText` handles refreshed out-of-band by `poll_live_timers`.
+#[derive(Default, Debug)]
+pub struct LiveClockStore {
+    inner: RefCell<LiveClockInner>,
+}
+
+impl LiveClockStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Marks every tracked handle unseen at the start of a `view()` pass.
+    pub fn begin_frame(&self) {
+        let mut inner = self.inner.borrow_mut();
+        for entry in inner.entries.values_mut() {
+            entry.seen = false;
+        }
+    }
+
+    /// Prunes handles that were not rendered during the current `view()` pass.
+    pub fn end_frame(&self) {
+        let mut inner = self.inner.borrow_mut();
+        inner.entries.retain(|_, entry| entry.seen);
+        inner.view_generation = inner.view_generation.wrapping_add(1);
+    }
+
+    /// Clears all tracked handles (e.g. when switching instance directories).
+    pub fn clear(&self) {
+        let mut inner = self.inner.borrow_mut();
+        inner.entries.clear();
+        inner.hint_armed_at_view_gen = None;
+    }
+
+    /// Number of active live clock handles currently bound to the rendered tree.
+    pub fn active_count(&self) -> usize {
+        self.inner.borrow().entries.len()
+    }
+
+    /// Returns the tightest wake cadence across currently bound ticking handles.
+    pub fn active_cadence(&self) -> Option<Duration> {
+        self.inner
+            .borrow()
+            .entries
+            .values()
+            .filter_map(ClockEntry::cadence)
+            .min()
+    }
+
+    /// Binds (or reuses) a `LiveText` handle ticking from `since_iso` with `kind`.
+    pub fn bind(
+        &self,
+        key: impl Into<String>,
+        since_iso: &str,
+        kind: LiveClockKind,
+        fallback_now_ms: Option<i64>,
+    ) -> LiveText {
+        self.bind_full(key, since_iso, kind, 0, "", "", None, fallback_now_ms)
+    }
+
+    /// Binds (or reuses) a `LiveClockKind::RunDuration` handle with an accumulated `base_ms`
+    /// offset, optional prefix/suffix (such as `"at least "` or `"*"`), and optional cadence
+    /// override (e.g. `15s` on Overview or `30s` on Tasks/TaskDetail).
+    #[allow(clippy::too_many_arguments)]
+    pub fn bind_duration(
+        &self,
+        key: impl Into<String>,
+        since_iso: &str,
+        base_ms: u64,
+        prefix: &'static str,
+        suffix: &'static str,
+        cadence_override: Option<Duration>,
+        fallback_now_ms: Option<i64>,
+    ) -> LiveText {
+        self.bind_full(
+            key,
+            since_iso,
+            LiveClockKind::RunDuration,
+            base_ms,
+            prefix,
+            suffix,
+            cadence_override,
+            fallback_now_ms,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn bind_full(
+        &self,
+        key: impl Into<String>,
+        since_iso: &str,
+        kind: LiveClockKind,
+        base_ms: u64,
+        prefix: &'static str,
+        suffix: &'static str,
+        cadence_override: Option<Duration>,
+        fallback_now_ms: Option<i64>,
+    ) -> LiveText {
+        let parsed = DateTime::parse_from_rfc3339(since_iso).ok();
+        let since_ms = parsed.map(|dt| dt.timestamp_millis());
+        let fallback_date = parsed
+            .map(|dt| dt.format("%Y-%m-%d").to_string())
+            .unwrap_or_default();
+        let now_ms = fallback_now_ms.unwrap_or_else(|| Utc::now().timestamp_millis());
+        let formatted = match since_ms {
+            Some(ms) => kind.format_elapsed(
+                now_ms.saturating_sub(ms),
+                base_ms,
+                prefix,
+                suffix,
+                &fallback_date,
+            ),
+            None => format!("{prefix}{since_iso}{suffix}"),
+        };
+
+        let key = key.into();
+        let mut inner = self.inner.borrow_mut();
+        if let Some(entry) = inner.entries.get_mut(&key) {
+            entry.since_ms = since_ms;
+            entry.fallback_date = fallback_date;
+            entry.kind = kind;
+            entry.base_ms = base_ms;
+            entry.prefix = prefix;
+            entry.suffix = suffix;
+            entry.cadence_override = cadence_override;
+            entry.seen = true;
+            if entry.handle.get().as_ref() != formatted.as_str() {
+                let _ = entry.handle.set(formatted);
+            }
+            return entry.handle.clone();
+        }
+
+        let handle = LiveText::new(formatted);
+        inner.entries.insert(
+            key,
+            ClockEntry {
+                handle: handle.clone(),
+                since_ms,
+                fallback_date,
+                kind,
+                base_ms,
+                prefix,
+                suffix,
+                cadence_override,
+                seen: true,
+            },
+        );
+        handle
+    }
+
+    /// Updates all active handles for `now_ms`, calling `LiveText::set(...)` only when the
+    /// formatted text changed, and returns `(updated_count, tightest_cadence)`.
+    pub fn tick_at(&self, now_ms: i64) -> (usize, Option<Duration>) {
+        let inner = self.inner.borrow();
+        let mut updated = 0usize;
+        let mut tightest: Option<Duration> = None;
+
+        for entry in inner.entries.values() {
+            if let Some(next) = entry.format_at(now_ms)
+                && entry.handle.get().as_ref() != next.as_str()
+                && entry.handle.set(next)
+            {
+                updated += 1;
+            }
+            if let Some(cadence) = entry.cadence_at(now_ms) {
+                tightest = Some(match tightest {
+                    Some(prev) => prev.min(cadence),
+                    None => cadence,
+                });
+            }
+        }
+        (updated, tightest)
+    }
+
+    /// Looks up the current string of a bound clock handle (used in unit tests).
+    #[cfg(test)]
+    pub fn current_text(&self, key: &str) -> Option<String> {
+        self.inner
+            .borrow()
+            .entries
+            .get(key)
+            .map(|entry| entry.handle.get().to_string())
+    }
+}
+
+/// Arms `LIVE_CLOCK_WAKE` when backend events or route transitions introduce live clocks before
+/// the upcoming `view()` pass binds their `LiveText` handles.
+pub fn arm_wake_if_needed(state: &AppState, tx: &mut Tx) {
+    if state.deterministic_now_ms.is_some() {
+        tx.cancel_wake(LIVE_CLOCK_WAKE);
+        return;
+    }
+    let registered = state.live_clocks.active_cadence();
+    let expected = state.expected_live_clock_cadence();
+    let next = match (registered, expected) {
+        (Some(reg), Some(exp)) => {
+            if exp < reg {
+                let mut inner = state.live_clocks.inner.borrow_mut();
+                inner.hint_armed_at_view_gen = Some(inner.view_generation);
+                Some(exp)
+            } else {
+                Some(reg)
+            }
+        }
+        (Some(reg), None) => Some(reg),
+        (None, Some(exp)) => {
+            let mut inner = state.live_clocks.inner.borrow_mut();
+            inner.hint_armed_at_view_gen = Some(inner.view_generation);
+            Some(exp.min(Duration::from_secs(1)))
+        }
+        (None, None) => None,
+    };
+    if let Some(cadence) = next {
+        tx.wake_after_key(LIVE_CLOCK_WAKE, cadence);
+    }
+}
+
+/// Arms or cancels [`TOAST_WAKE`] based on [`AppState::toast_stack`]'s next due timer.
+pub fn sync_toast_wake(state: &mut AppState, tx: &mut Tx) {
+    state.toast_wake_dirty = false;
+    if let Some(due) = state.toast_stack.next_due() {
+        tx.wake_at_key(TOAST_WAKE, due);
+    } else {
+        tx.cancel_wake(TOAST_WAKE);
+    }
+}
+
+fn poll_toast_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+    state.anchor_unclocked_toasts(now);
+    state.prune_toast_interaction_ids(now);
+
+    if state.toast_stack.entries().is_empty() {
+        state.toast_wake_dirty = false;
+        tx.cancel_wake(TOAST_WAKE);
+        return false;
+    }
+
+    let effects = state.toast_stack.step(ToastEvent::Tick { now });
+    let changed = effects
+        .into_iter()
+        .any(|eff| matches!(eff, ToastEffect::Closed(_) | ToastEffect::Pulse(_)));
+    if changed {
+        state.prune_toast_interaction_ids(now);
+    }
+    sync_toast_wake(state, tx);
+    changed
+}
+
+/// `AppSpec::poll` callback refreshing every active `LiveText` clock in place without triggering
+/// a full `view()` rebuild, remembering the macOS window frame once, and advancing `ToastStack`
+/// timers (returning `true` only when a toast closes or pulses).
+pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+    state.last_clock = now;
+
+    if !state.frame_remembered
+        && !state.is_scene_fixture
+        && state.deterministic_now_ms.is_none()
+        && !cfg!(test)
+        && !rune::is_headless()
+        && rune_mac::remember_frame("usine-main")
+    {
+        state.frame_remembered = true;
+    }
+
+    let toast_changed = poll_toast_timers(state, now, tx);
+
+    if state.deterministic_now_ms.is_some() {
+        tx.cancel_wake(LIVE_CLOCK_WAKE);
+        return toast_changed;
+    }
+
+    let now_ms = Utc::now().timestamp_millis();
+    let (_, registered) = state.live_clocks.tick_at(now_ms);
+    let expected = state.expected_live_clock_cadence();
+
+    let next_cadence = {
+        let mut inner = state.live_clocks.inner.borrow_mut();
+        let view_committed_after_hint = inner
+            .hint_armed_at_view_gen
+            .is_some_and(|g| inner.view_generation > g);
+
+        match registered {
+            Some(cadence) => {
+                if view_committed_after_hint {
+                    inner.hint_armed_at_view_gen = None;
+                }
+                if !view_committed_after_hint
+                    && let Some(exp) = expected
+                    && exp < cadence
+                {
+                    inner.hint_armed_at_view_gen = Some(inner.view_generation);
+                    Some(exp)
+                } else {
+                    Some(cadence)
+                }
+            }
+            None => {
+                if !view_committed_after_hint
+                    && let Some(exp) = expected
+                {
+                    inner.hint_armed_at_view_gen = Some(inner.view_generation);
+                    Some(exp.min(Duration::from_secs(1)))
+                } else {
+                    inner.hint_armed_at_view_gen = None;
+                    None
+                }
+            }
+        }
+    };
+
+    match next_cadence {
+        Some(cadence) => tx.wake_after_key(LIVE_CLOCK_WAKE, cadence),
+        None => tx.cancel_wake(LIVE_CLOCK_WAKE),
+    }
+
+    // Only request a view rebuild when a toast closes or pulses; `LiveText::set` updates glyphs in place.
+    toast_changed
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    #[test]
+    fn formats_every_live_clock_kind_accurately() {
+        assert_eq!(
+            LiveClockKind::RunDuration.format_elapsed(25_000, 0, "", "", ""),
+            "25s"
+        );
+        assert_eq!(
+            LiveClockKind::RunDuration.format_elapsed(120_000, 0, "", "", ""),
+            "2 min"
+        );
+        assert_eq!(
+            LiveClockKind::RunDuration.format_elapsed(3_840_000, 0, "", "", ""),
+            "1 h 4 min"
+        );
+        assert_eq!(
+            LiveClockKind::RunDuration.format_elapsed(30_000, 90_000, "at least ", "", ""),
+            "at least 2 min"
+        );
+        assert_eq!(
+            LiveClockKind::ToolElapsed.format_elapsed(14_000, 0, "", "", ""),
+            "14s"
+        );
+        assert_eq!(
+            LiveClockKind::ToolElapsed.format_elapsed(192_000, 0, "", "", ""),
+            "3m 12s"
+        );
+        assert_eq!(
+            LiveClockKind::ToolElapsed.format_elapsed(7_500_000, 0, "", "", ""),
+            "2h 5m"
+        );
+        assert_eq!(
+            LiveClockKind::AgoSeconds.format_elapsed(2_000, 0, "", "", ""),
+            "just now"
+        );
+        assert_eq!(
+            LiveClockKind::AgoSeconds.format_elapsed(14_000, 0, "", "", ""),
+            "14s ago"
+        );
+        assert_eq!(
+            LiveClockKind::AgoSeconds.format_elapsed(125_000, 0, "", "", ""),
+            "2m ago"
+        );
+        assert_eq!(
+            LiveClockKind::LastActivityPrefix.format_elapsed(2_000, 0, "", "", ""),
+            "Last activity just now"
+        );
+        assert_eq!(
+            LiveClockKind::LastActivityPrefix.format_elapsed(14_000, 0, "", "", ""),
+            "Last activity 14s ago"
+        );
+        assert_eq!(
+            LiveClockKind::OverviewAgo.format_elapsed(30_000, 0, "", "", "2026-12-08"),
+            "just now"
+        );
+        assert_eq!(
+            LiveClockKind::OverviewAgo.format_elapsed(120_000, 0, "", "", "2026-12-08"),
+            "2m ago"
+        );
+        assert_eq!(
+            LiveClockKind::CheckedPrefix.format_elapsed(2_000, 0, "", "", ""),
+            "Checked just now"
+        );
+        assert_eq!(
+            LiveClockKind::CheckedPrefix.format_elapsed(65_000, 0, "", "", ""),
+            "Checked 1m ago"
+        );
+        assert_eq!(
+            LiveClockKind::BoardElapsed.format_elapsed(45_000, 0, "", "", ""),
+            "now"
+        );
+        assert_eq!(
+            LiveClockKind::BoardElapsed.format_elapsed(720_000, 0, "", "", ""),
+            "12m"
+        );
+        assert_eq!(
+            LiveClockKind::BoardElapsed.format_elapsed(10_800_000, 0, "", "", ""),
+            "3h"
+        );
+        assert_eq!(
+            LiveClockKind::BoardElapsed.format_elapsed(172_800_000, 0, "", "", ""),
+            "2d"
+        );
+    }
+
+    #[test]
+    fn live_clock_store_binds_ticks_in_place_and_prunes_unrendered_handles() {
+        let store = LiveClockStore::new();
+        let base_iso = "2026-12-08T21:30:00Z";
+        let base_ms = DateTime::parse_from_rfc3339(base_iso)
+            .unwrap()
+            .timestamp_millis();
+
+        store.begin_frame();
+        let tool_h = store.bind("tool-1", base_iso, LiveClockKind::ToolElapsed, Some(base_ms + 5_000));
+        let board_h = store.bind("board-1", base_iso, LiveClockKind::BoardElapsed, Some(base_ms + 5_000));
+        store.end_frame();
+
+        assert_eq!(store.active_count(), 2);
+        assert_eq!(tool_h.get().as_ref(), "5s");
+        assert_eq!(board_h.get().as_ref(), "now");
+        assert_eq!(store.active_cadence(), Some(Duration::from_secs(1)));
+
+        // Tick 10 seconds later -> tool updates to 15s, board stays "now" (unchanged -> 1 update).
+        let (updated, cadence) = store.tick_at(base_ms + 15_000);
+        assert_eq!(updated, 1);
+        assert_eq!(cadence, Some(Duration::from_secs(1)));
+        assert_eq!(tool_h.get().as_ref(), "15s");
+        assert_eq!(board_h.get().as_ref(), "now");
+
+        // Tick again at same timestamp -> 0 updates.
+        let (updated_same, _) = store.tick_at(base_ms + 15_000);
+        assert_eq!(updated_same, 0);
+
+        // Next frame renders only board-1 -> tool-1 is pruned and cadence relaxes to 30s.
+        store.begin_frame();
+        let board_h2 = store.bind("board-1", base_iso, LiveClockKind::BoardElapsed, Some(base_ms + 120_000));
+        store.end_frame();
+        assert_eq!(store.active_count(), 1);
+        assert_eq!(board_h2.get().as_ref(), "2m");
+        assert_eq!(store.active_cadence(), Some(Duration::from_secs(30)));
+
+        // Empty frame prunes everything.
+        store.begin_frame();
+        store.end_frame();
+        assert_eq!(store.active_count(), 0);
+        assert_eq!(store.active_cadence(), None);
+    }
+
+    #[test]
+    fn poll_live_timers_never_requests_rebuild_and_cancels_wake_when_idle_or_deterministic() {
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-clock-test"), None);
+        let mut tx = Tx::default();
+
+        // Idle state with zero handles -> returns false (zero rebuilds) and cancels wake.
+        assert!(!poll_live_timers(&mut state, 0.0, &mut tx));
+
+        // Bind a 1s handle and verify poll_live_timers updates it and still returns false.
+        let now_ms = Utc::now().timestamp_millis();
+        let ten_secs_ago = DateTime::from_timestamp_millis(now_ms - 10_000)
+            .unwrap()
+            .to_rfc3339();
+        state.live_clocks.begin_frame();
+        let handle = state.live_clocks.bind(
+            "run-dur",
+            &ten_secs_ago,
+            LiveClockKind::ToolElapsed,
+            Some(now_ms - 9_000),
+        );
+        state.live_clocks.end_frame();
+        assert_eq!(handle.get().as_ref(), "1s");
+
+        let mut tx_active = Tx::default();
+        assert!(!poll_live_timers(&mut state, 1.0, &mut tx_active));
+        // Updated to ~10s (not 1s).
+        assert_ne!(handle.get().as_ref(), "1s");
+
+        // Deterministic scenes cancel wake and do not mutate handles.
+        state.deterministic_now_ms = Some(now_ms);
+        let frozen = handle.get().to_string();
+        let mut tx_det = Tx::default();
+        assert!(!poll_live_timers(&mut state, 2.0, &mut tx_det));
+        assert_eq!(handle.get().as_ref(), frozen.as_str());
+    }
+
+    #[test]
+    fn headless_runtime_arms_live_clock_wake_from_idle_and_cancels_when_run_stops() {
+        use rune::{Env, Runtime};
+        use serde_json::json;
+        use usine_rune_core::api::types::{
+            AgentBrain, AttemptOutcomeView, AttemptView, DeskView, PollStatusView, RunDetailView,
+            RunDurationView, RunUsageView, RunView,
+        };
+        use usine_rune_core::commands::{BackendEvent, ServerPhase};
+
+        use crate::state::Route;
+
+        let mut init = AppState::new(PathBuf::from("/tmp/usine-clock-rt"), None);
+        init.server.phase = ServerPhase::Ready;
+        let mut rt = Runtime::new(init, crate::ui::view, (1280.0, 820.0), Env::new(true, 1.0));
+        rt.poll = Some(poll_live_timers);
+
+        // Frame 0 (idle Overview with zero live clocks) -> no wake armed.
+        rt.frame(0.0);
+        assert_eq!(rt.state.live_clocks.active_count(), 0);
+        assert_eq!(
+            rt.wake_deadline(),
+            None,
+            "idle overview with no live clocks must not arm any wake"
+        );
+
+        // 1. DeskLoaded introducing a poll timestamp (no Cycle animations!) arms LIVE_CLOCK_WAKE.
+        let now_iso = Utc::now().to_rfc3339();
+        let desk_with_poll = DeskView {
+            polls: vec![PollStatusView {
+                repository: "acme/core".to_owned(),
+                polled_at: Some(now_iso.clone()),
+            }],
+            ..DeskView::default()
+        };
+        rt.update(|s, tx| {
+            s.apply_backend_event(BackendEvent::DeskLoaded(desk_with_poll), tx);
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.wake_deadline().is_some(),
+            "DeskLoaded with live poll clock must keep LIVE_CLOCK_WAKE armed across frame commit"
+        );
+        assert!(rt.state.live_clocks.active_count() >= 1);
+
+        // Clearing the desk cancels LIVE_CLOCK_WAKE cleanly once the next timer poll observes 0 clocks.
+        rt.update(|s, tx| {
+            s.apply_backend_event(BackendEvent::DeskLoaded(DeskView::default()), tx);
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.live_clocks.active_count(), 0);
+        rt.frame(16.0);
+        assert_eq!(
+            rt.wake_deadline(),
+            None,
+            "idle desk must cancel LIVE_CLOCK_WAKE"
+        );
+
+        // 2. RunLoaded (Running) on RunDetail arms wake -> RunLoaded (Succeeded) cancels wake.
+        let brain = AgentBrain {
+            harness: "harness-a".to_owned(),
+            model: "model-alpha".to_owned(),
+            effort: "high".to_owned(),
+        };
+        let running_detail = RunDetailView {
+            run: RunView {
+                id: "run-wake-1".to_owned(),
+                item_key: "acme/core#10".to_owned(),
+                loop_name: "core/implement".to_owned(),
+                repository: "acme/core".to_owned(),
+                agent: "coding-agent".to_owned(),
+                agent_brain: brain.clone(),
+                state: "Running".to_owned(),
+                ci_wait: None,
+                handoff: None,
+                upgrade_wait: None,
+                provider_retry: None,
+                machine_wait: None,
+                loop_paused: false,
+                opened_at: now_iso.clone(),
+                closed_at: None,
+                task: "Verify live clock wake lifecycle.".to_owned(),
+                attempts: vec![AttemptView {
+                    id: "att-1".to_owned(),
+                    number: 1,
+                    worker: "local".to_owned(),
+                    worker_access: None,
+                    brain: brain.clone(),
+                    task: "Verify live clock wake lifecycle.".to_owned(),
+                    agent: "coding-agent".to_owned(),
+                    operator_intervened: false,
+                    started_at: now_iso.clone(),
+                    outcome: None,
+                    ended_at: None,
+                    salvage: None,
+                    start: None,
+                    reattached_at: None,
+                    out_of_memory: None,
+                }],
+                approval: None,
+                approval_reason: None,
+                run_again: None,
+                result_message: None,
+                pull_request_url: None,
+                can_approve: false,
+                can_retry: false,
+                can_resolve_failure: false,
+                can_apply_ci_labels: false,
+                pickable_outcomes: None,
+                can_cancel: true,
+                can_run_again: false,
+            },
+            agent_definition_changed: false,
+            event_dedup_key: "dedup-wake".to_owned(),
+            event_payload: json!({}),
+            transcript: Vec::new(),
+            session_state: Vec::new(),
+            earlier_transcript: Vec::new(),
+            worker: Some("local".to_owned()),
+            settled_item_state: None,
+            duration: RunDurationView {
+                ended_millis: 0,
+                running_since: Some(now_iso.clone()),
+                unmeasured: 0,
+            },
+            usage: RunUsageView::default(),
+            unconfirmed_stop: None,
+            machine: None,
+        };
+        rt.update(|s, tx| {
+            s.navigate(Route::RunDetail {
+                project: None,
+                run_id: "run-wake-1".to_owned(),
+            });
+            s.apply_backend_event(
+                BackendEvent::RunLoaded {
+                    detail: running_detail.clone(),
+                    append_tail: false,
+                    prepend_earlier: false,
+                    earlier_attempt_id: None,
+                },
+                tx,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.wake_deadline().is_some(),
+            "running RunDetail must keep wake armed"
+        );
+        assert!(rt.state.live_clocks.active_count() >= 1);
+
+        // Stop the run -> view prunes live clocks and Cycle loops -> next poll cancels wake.
+        let mut stopped_detail = running_detail;
+        stopped_detail.run.state = "Succeeded".to_owned();
+        stopped_detail.run.closed_at = Some(now_iso.clone());
+        stopped_detail.run.can_cancel = false;
+        stopped_detail.run.attempts[0].outcome = Some(AttemptOutcomeView::Succeeded {
+            outcome: None,
+        });
+        stopped_detail.run.attempts[0].ended_at = Some(now_iso);
+        stopped_detail.duration.running_since = None;
+        stopped_detail.duration.ended_millis = 42_000;
+
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::RunLoaded {
+                    detail: stopped_detail,
+                    append_tail: false,
+                    prepend_earlier: false,
+                    earlier_attempt_id: None,
+                },
+                tx,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.live_clocks.active_count(), 0);
+        rt.frame(2.0);
+        assert_eq!(
+            rt.wake_deadline(),
+            None,
+            "stopped run with zero live clocks must cancel LIVE_CLOCK_WAKE"
+        );
+    }
+
+    #[test]
+    fn live_text_placeholder_renders_initial_value_and_reserves_full_width() {
+        use rune::{Cx, El, Env, Runtime, col, text};
+
+        use crate::theme::UsineTheme;
+
+        struct Probe {
+            handle: LiveText,
+        }
+        fn probe_view(s: &Probe, _: &mut Cx<Probe>) -> El {
+            let theme = UsineTheme::mocha();
+            col()
+                .w(400.0)
+                .h(120.0)
+                .gap(8.0)
+                .child(
+                    text(LiveClockKind::ToolElapsed.placeholder())
+                        .key("live-clock")
+                        .font(theme.mono_sm())
+                        .live_text(&s.handle),
+                )
+                .child(
+                    text(LiveClockKind::ToolElapsed.placeholder())
+                        .key("ref-clock")
+                        .font(theme.mono_sm()),
+                )
+        }
+
+        let handle = LiveText::new("5s");
+        let mut rt = Runtime::new(
+            Probe {
+                handle: handle.clone(),
+            },
+            probe_view,
+            (400.0, 120.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let live_rect = rt.presented("live-clock").expect("live-clock rect").0;
+        let ref_rect = rt.presented("ref-clock").expect("ref-clock rect").0;
+        assert!(
+            (live_rect[2] - ref_rect[2]).abs() < 0.5,
+            "live_text must reserve full placeholder width ({} vs ref {})",
+            live_rect[2],
+            ref_rect[2]
+        );
+        let a11y = rt.a11y_json();
+        assert!(
+            a11y.contains("\"5s\""),
+            "frame 0 must render initial handle value '5s' inside placeholder box; a11y={a11y}"
+        );
+
+        // Updating to the worst-case string fits inside the reserved box without changing width.
+        handle.set("59m 59s");
+        rt.frame(1.0 / 60.0);
+        let live_rect_after = rt.presented("live-clock").expect("live-clock rect after").0;
+        assert!(
+            (live_rect_after[2] - live_rect[2]).abs() < 0.5,
+            "live_text width must stay stable across ticks"
+        );
+        assert!(rt.a11y_json().contains("\"59m 59s\""));
+    }
+
+    #[test]
+    fn expected_live_clock_cadence_covers_overview_and_folded_lanes() {
+        use usine_rune_core::api::types::{
+            AgentBrain, AttemptSummaryView, BoardTaskView, DeskView, LastOutcomeView,
+            RunSummaryView, RunningAttemptView, UsageSummary,
+        };
+
+        use crate::state::{FoldedLaneState, Route};
+
+        let brain = AgentBrain {
+            harness: "h".to_owned(),
+            model: "m".to_owned(),
+            effort: "low".to_owned(),
+        };
+        let summary_run = RunSummaryView {
+            id: "r1".to_owned(),
+            item_key: "org/repo#1".to_owned(),
+            loop_name: "p/dev".to_owned(),
+            repository: "org/repo".to_owned(),
+            agent: "coder".to_owned(),
+            agent_brain: brain.clone(),
+            state: "Running".to_owned(),
+            ci_wait: None,
+            handoff: None,
+            upgrade_wait: None,
+            provider_retry: None,
+            machine_wait: None,
+            loop_paused: false,
+            opened_at: "2026-12-08T21:00:00Z".to_owned(),
+            closed_at: None,
+            attempts: Vec::new(),
+            approval: None,
+            approval_reason: None,
+            run_again: None,
+            pull_request_url: None,
+            can_approve: false,
+            can_retry: false,
+            can_resolve_failure: false,
+            can_apply_ci_labels: false,
+            pickable_outcomes: None,
+            can_cancel: true,
+            can_run_again: false,
+        };
+
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-cadence"), None);
+        state.route = Route::Overview;
+        assert_eq!(state.expected_live_clock_cadence(), None);
+
+        // Recent outcomes -> 15s cadence on Overview.
+        state.desk = DeskView {
+            last_outcomes: vec![LastOutcomeView {
+                run: summary_run.clone(),
+                item: None,
+                closed_at: "2026-12-08T21:10:00Z".to_owned(),
+            }],
+            ..DeskView::default()
+        };
+        assert_eq!(
+            state.expected_live_clock_cadence(),
+            Some(Duration::from_secs(15))
+        );
+
+        // Running attempt on Overview -> 1s cadence.
+        state.desk.running.push(RunningAttemptView {
+            run: summary_run.clone(),
+            attempt: AttemptSummaryView {
+                id: "att-1".to_owned(),
+                number: 1,
+                worker: "local".to_owned(),
+                worker_access: None,
+                brain,
+                agent: "coder".to_owned(),
+                operator_intervened: false,
+                started_at: "2026-12-08T21:00:00Z".to_owned(),
+                outcome: None,
+                ended_at: None,
+                salvage: None,
+                start: None,
+                reattached_at: None,
+                out_of_memory: None,
+            },
+            item: None,
+            last_activity_at: None,
+            warnings: Vec::new(),
+        });
+        assert_eq!(
+            state.expected_live_clock_cadence(),
+            Some(Duration::from_secs(1))
+        );
+
+        // Board and Tasks routes detect live runs inside unfolded `folded_lanes`.
+        let folded_item = BoardTaskView {
+            item_key: "org/repo#9".to_owned(),
+            repository: "org/repo".to_owned(),
+            kind: "issue".to_owned(),
+            number: 9,
+            title: "Folded running task".to_owned(),
+            url: "https://github.com/org/repo/issues/9".to_owned(),
+            state: "issue-open".to_owned(),
+            labels: Vec::new(),
+            items: Vec::new(),
+            pull_request: None,
+            run_count: 1,
+            attempt_count: 1,
+            run_context: Vec::new(),
+            loop_states: Vec::new(),
+            run: Some(summary_run),
+            needs_you: false,
+            conflicting: false,
+            loops: Vec::new(),
+            usage: UsageSummary {
+                running_since: vec!["2026-12-08T21:00:00Z".to_owned()],
+                ..UsageSummary::default()
+            },
+        };
+        state.folded_lanes.insert(
+            ("alpha".to_owned(), "closed".to_owned()),
+            FoldedLaneState {
+                items: vec![folded_item],
+                ..FoldedLaneState::default()
+            },
+        );
+        state.route = Route::Board {
+            project: "alpha".to_owned(),
+        };
+        assert_eq!(
+            state.expected_live_clock_cadence(),
+            Some(Duration::from_secs(30))
+        );
+        state.route = Route::Tasks {
+            project: "alpha".to_owned(),
+        };
+        assert_eq!(
+            state.expected_live_clock_cadence(),
+            Some(Duration::from_secs(30))
+        );
+    }
+
+    #[test]
+    fn toast_stack_auto_dismisses_anchors_unclocked_pushes_and_pauses_on_hover_or_focus() {
+        use rune::KeyedWakeKind;
+
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-toast-poll"), None);
+        state.mark_scene_fixture();
+
+        // Info toast via push_toast_tx at t=10.0 arms TOAST_WAKE at 15.0 (5.0s).
+        let mut tx0 = Tx::at(10.0);
+        state.push_toast_tx("Copied link", false, &mut tx0);
+        assert_eq!(state.toast_count(), 1);
+        assert!(state.has_toast("Copied link"));
+        let wake0 = tx0
+            .requested()
+            .keyed_wakes()
+            .find(|w| w.key == TOAST_WAKE)
+            .expect("TOAST_WAKE must be armed");
+        assert_eq!(wake0.kind, KeyedWakeKind::At(15.0));
+
+        // Hover pauses timer at t=12.0 (3.0s left) and cancels TOAST_WAKE for zero idle CPU.
+        let toast_id = state.toast_stack.entries()[0].id;
+        let mut tx_hover = Tx::at(12.0);
+        state.handle_toast_hover(toast_id, true, &mut tx_hover);
+        let wake_hover = tx_hover
+            .requested()
+            .keyed_wakes()
+            .find(|w| w.key == TOAST_WAKE)
+            .expect("hover must cancel TOAST_WAKE");
+        assert_eq!(wake_hover.kind, KeyedWakeKind::Cancel);
+
+        // Even after a long hover gap (t=40.0), poll_live_timers does NOT expire the toast.
+        let mut tx_wait = Tx::at(40.0);
+        assert!(!poll_live_timers(&mut state, 40.0, &mut tx_wait));
+        assert_eq!(state.toast_count(), 1);
+
+        // Focus-within keeps timer paused even if pointer leaves first.
+        let mut tx_focus = Tx::at(40.0);
+        state.handle_toast_focus_within(toast_id, true, &mut tx_focus);
+        let mut tx_unhover = Tx::at(40.5);
+        state.handle_toast_hover(toast_id, false, &mut tx_unhover);
+        assert_eq!(state.toast_stack.next_due(), None);
+
+        // Leaving focus at t=41.0 resumes with the 3.0s left -> due at 44.0.
+        let mut tx_blur = Tx::at(41.0);
+        state.handle_toast_focus_within(toast_id, false, &mut tx_blur);
+        let wake_resumed = tx_blur
+            .requested()
+            .keyed_wakes()
+            .find(|w| w.key == TOAST_WAKE)
+            .expect("blur must re-arm TOAST_WAKE");
+        assert_eq!(wake_resumed.kind, KeyedWakeKind::At(44.0));
+
+        // Tick before 44.0 -> still alive, returns false.
+        let mut tx_before = Tx::at(43.5);
+        assert!(!poll_live_timers(&mut state, 43.5, &mut tx_before));
+        assert_eq!(state.toast_count(), 1);
+
+        // Tick at 44.0 -> auto-dismisses, returns true, and cancels TOAST_WAKE.
+        let mut tx_due = Tx::at(44.0);
+        assert!(poll_live_timers(&mut state, 44.0, &mut tx_due));
+        assert_eq!(state.toast_count(), 0);
+        let wake_done = tx_due
+            .requested()
+            .keyed_wakes()
+            .find(|w| w.key == TOAST_WAKE)
+            .expect("empty stack must cancel TOAST_WAKE");
+        assert_eq!(wake_done.kind, KeyedWakeKind::Cancel);
+
+        // Unclocked push_toast after a long idle gap (last_clock=44.0, poll now=100.0) anchors to
+        // 100.0 instead of expiring prematurely, using 8.0s for error toasts.
+        state.push_toast("Save failed", true);
+        assert!(state.has_error_toast("Save failed"));
+        let mut tx_anchor = Tx::at(100.0);
+        assert!(!poll_live_timers(&mut state, 100.0, &mut tx_anchor));
+        assert_eq!(state.toast_count(), 1);
+        let wake_err = tx_anchor
+            .requested()
+            .keyed_wakes()
+            .find(|w| w.key == TOAST_WAKE)
+            .expect("error toast must arm TOAST_WAKE");
+        assert_eq!(wake_err.kind, KeyedWakeKind::At(108.0));
+
+        let mut tx_err_due = Tx::at(108.0);
+        assert!(poll_live_timers(&mut state, 108.0, &mut tx_err_due));
+        assert_eq!(state.toast_count(), 0);
+    }
+
+    #[test]
+    fn headless_runtime_toast_hover_pauses_without_rebuilds_or_live_only_warnings() {
+        use rune::{Env, Runtime};
+        use usine_rune_core::commands::ServerPhase;
+
+        let mut init = AppState::new(PathBuf::from("/tmp/usine-toast-rt"), None);
+        init.mark_scene_fixture();
+        init.server.phase = ServerPhase::Ready;
+        let mut rt = Runtime::new(init, crate::ui::view, (1280.0, 820.0), Env::new(true, 1.0));
+        rt.poll = Some(poll_live_timers);
+        rt.frame(0.0);
+        assert_eq!(rt.wake_deadline(), None);
+
+        // Push a toast via update -> renders toast-1 and arms wake.
+        rt.update(|s, tx| {
+            s.push_toast_tx("Copied to clipboard", false, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        let id = rt.state.toast_stack.entries()[0].id;
+        let key = format!("toast-{id}");
+        let (tx_x, tx_y) = rt.find(&key).expect("toast element mounted");
+        assert!(rt.wake_deadline().is_some());
+
+        // Hovering the toast across >250ms triggers zero live_only_warnings and pauses dismissal.
+        rt.pointer_move(tx_x, tx_y);
+        rt.frame(0.4);
+        assert!(
+            rt.live_only_warnings().is_empty(),
+            "hovering toast must emit zero live_only warnings, got: {:?}",
+            rt.live_only_warnings()
+        );
+        rt.frame(10.0);
+        assert_eq!(
+            rt.state.toast_count(),
+            1,
+            "hovered toast must stay open indefinitely"
+        );
+
+        // Moving pointer away resumes dismissal; advancing past 5s closes toast and cancels wake.
+        rt.pointer_move(10.0, 10.0);
+        rt.frame(0.4);
+        assert!(
+            rt.live_only_warnings().is_empty(),
+            "unhovering toast must emit zero live_only warnings, got: {:?}",
+            rt.live_only_warnings()
+        );
+        rt.frame(6.0);
+        assert_eq!(rt.state.toast_count(), 0, "toast must auto-dismiss after unhover");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.wake_deadline(), None, "idle app after toast close must cancel wake");
+    }
+}
