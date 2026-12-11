@@ -12,15 +12,53 @@ import type { RepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { RunBriefView, type RunCan, RunDetailView, RunSummaryView, RunView } from "@usine/api/run";
 import { PullRequestMergeCheckView, TaskView } from "@usine/api/task";
-import { BoardTaskView, BoardView } from "@usine/api/board";
 import {
+  BoardTaskView,
+  BoardView,
+  ReadOnlyBoardLaneView,
+  WritableBoardLaneView,
+} from "@usine/api/board";
+import {
+  AwaitingApprovalView,
   ClosedRunView,
+  ClosedUnchangedView,
+  ConfigurationHeldView,
+  CycleBudgetUsedUpView,
   DeskView,
+  LoopPausedView,
+  QueuedForWorkerView,
+  RunFailedView,
   RunningAttemptView,
   StalledItemView,
   type StallReasonView,
+  SuppressedForOperatorView,
+  WaitingForStopView,
+  WaitingForUpgradeView,
 } from "@usine/api/desk";
-import type { NeedView } from "@usine/api/needs";
+import {
+  ApprovalNeed,
+  BoardProjectionNeed,
+  CheckRunsWithheldNeed,
+  ConfigFileNeed,
+  CycleBudgetNeed,
+  GitHubAccessCheckFailedNeed,
+  GitHubAccessNeed,
+  GitHubTokenNeed,
+  type NeedView,
+  PoolLimitNeed,
+  ProviderCapacityNeed,
+  RunFailureNeed,
+  SourceFailureNeed,
+  UnconfiguredWorkerNeed,
+  UnconfirmedStopNeed,
+  UnresponsiveWorkerNeed,
+  UpgradeDrainNeed,
+  WebhookSilenceNeed,
+  WorkerGatewayNeed,
+  WorkerPausedNeed,
+  WorkerPreflightNeed,
+  WorkerQuotaNeed,
+} from "@usine/api/needs";
 import {
   type FactoryOverview,
   LoopView,
@@ -41,7 +79,7 @@ import type { WorkerName } from "@usine/core/worker";
 import type { ProjectId } from "@usine/core/project";
 import { conversationPermissions } from "./http.ts";
 import type { LoadedInstance } from "@usine/config/instance";
-import { Option, Record, type Schema } from "effect";
+import { Match, Option, Record, type Schema } from "effect";
 import {
   type EntityWrite,
   entityWriteOf,
@@ -318,13 +356,6 @@ const runCanFor = (viewer: Viewer, run: Pick<RunSummaryView, "can" | "repository
 
 const mergeOperation = "operator.mergePullRequest";
 
-/** Returns a copy of `part`, an instance of a class of `Schema`, with `fields` replaced. */
-const withFields = <A extends object>(part: A, fields: Partial<A>): A => {
-  // SAFETY: the copy gets `part`'s prototype and every own field of `part`, as `part` has.
-  const copy: A = Object.create(Object.getPrototypeOf(part));
-  return Object.assign(copy, part, fields);
-};
-
 const personalRun = (viewer: Viewer, run: RunSummaryView) =>
   RunSummaryView.make({ ...run, can: runCanFor(viewer, run) });
 
@@ -334,19 +365,34 @@ const personalRunView = (viewer: Viewer, run: RunView) =>
 
 /** Returns a stalled item with the run of its reason, and the action that unblocks it, for `viewer`. */
 const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView => {
-  const reason = stall.reason;
-  const next: StallReasonView =
-    reason._tag === "LoopPaused"
-      ? withFields(reason, {
-          can: personalCan(viewer, reason.can, () => loopScope(stall.loop)),
-        })
-      : reason._tag === "CycleBudgetUsedUp"
-        ? withFields(reason, {
-            can: personalCan(viewer, reason.can, () => runScope(viewer, stall.repository)),
-          })
-        : "run" in reason
-          ? withFields(reason, { run: personalRun(viewer, reason.run) })
-          : reason;
+  const next: StallReasonView = Match.valueTags(stall.reason, {
+    LoopPaused: (reason) =>
+      LoopPausedView.make({
+        ...reason,
+        can: personalCan(viewer, reason.can, () => loopScope(stall.loop)),
+      }),
+    CycleBudgetUsedUp: (reason) =>
+      CycleBudgetUsedUpView.make({
+        ...reason,
+        can: personalCan(viewer, reason.can, () => runScope(viewer, stall.repository)),
+      }),
+    WaitingForUpgrade: (reason) =>
+      WaitingForUpgradeView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    AwaitingApproval: (reason) =>
+      AwaitingApprovalView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    SuppressedForOperator: (reason) =>
+      SuppressedForOperatorView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    ConfigurationHeld: (reason) =>
+      ConfigurationHeldView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    RunFailed: (reason) => RunFailedView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    ClosedUnchanged: (reason) =>
+      ClosedUnchangedView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    WaitingForStop: (reason) =>
+      WaitingForStopView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    QueuedForWorker: (reason) =>
+      QueuedForWorkerView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    AwaitingPoll: (reason) => reason,
+  });
   return StalledItemView.make({ ...stall, reason: next });
 };
 
@@ -391,28 +437,60 @@ const personalNeed = (viewer: Viewer, need: NeedView): NeedView => {
       operation === "dismissNeed" || operation === "undoDismissNeed"
         ? InstanceScope.make()
         : subject;
-  switch (need._tag) {
-    case "ApprovalNeed":
-      return withFields(need, {
+  const onInstance = onSubject(InstanceScope.make());
+  return Match.valueTags(need, {
+    ApprovalNeed: (need) =>
+      ApprovalNeed.make({
+        ...need,
         can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
-      });
-    case "RunFailureNeed":
-      return withFields(need, {
+      }),
+    RunFailureNeed: (need) =>
+      RunFailureNeed.make({
+        ...need,
         can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
-      });
-    case "CycleBudgetNeed":
-      return withFields(need, {
+      }),
+    CycleBudgetNeed: (need) =>
+      CycleBudgetNeed.make({
+        ...need,
         can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.ask.repository))),
-      });
-    case "UnconfiguredWorkerNeed":
-      return withFields(need, {
-        can: personalCan(viewer, need.can, onSubject(InstanceScope.make())),
-      });
-    default:
-      return withFields(need, {
-        can: personalCan(viewer, need.can, onSubject(InstanceScope.make())),
-      });
-  }
+      }),
+    UnconfiguredWorkerNeed: (need) =>
+      UnconfiguredWorkerNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    GitHubAccessNeed: (need) =>
+      GitHubAccessNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    GitHubAccessCheckFailedNeed: (need) =>
+      GitHubAccessCheckFailedNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    GitHubTokenNeed: (need) =>
+      GitHubTokenNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    UpgradeDrainNeed: (need) =>
+      UpgradeDrainNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    ProviderCapacityNeed: (need) =>
+      ProviderCapacityNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    WebhookSilenceNeed: (need) =>
+      WebhookSilenceNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    CheckRunsWithheldNeed: (need) =>
+      CheckRunsWithheldNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    BoardProjectionNeed: (need) =>
+      BoardProjectionNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    SourceFailureNeed: (need) =>
+      SourceFailureNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    ConfigFileNeed: (need) =>
+      ConfigFileNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    UnconfirmedStopNeed: (need) =>
+      UnconfirmedStopNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    UnresponsiveWorkerNeed: (need) =>
+      UnresponsiveWorkerNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    WorkerPreflightNeed: (need) =>
+      WorkerPreflightNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    WorkerQuotaNeed: (need) =>
+      WorkerQuotaNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    WorkerGatewayNeed: (need) =>
+      WorkerGatewayNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    WorkerPausedNeed: (need) =>
+      WorkerPausedNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    PoolLimitNeed: (need) =>
+      PoolLimitNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+  });
 };
 
 /** Returns a board card with its runs and its `move` for `viewer`. */
@@ -459,7 +537,9 @@ export const personalProject = (viewer: Viewer, project: ProjectView): ProjectVi
     board: BoardView.make({
       ...project.board,
       lanes: project.board.lanes.map((lane) =>
-        withFields(lane, { items: personalCards(viewer, lane.items) }),
+        lane._tag === "WritableBoardLane"
+          ? WritableBoardLaneView.make({ ...lane, items: personalCards(viewer, lane.items) })
+          : ReadOnlyBoardLaneView.make({ ...lane, items: personalCards(viewer, lane.items) }),
       ),
     }),
     can: {
