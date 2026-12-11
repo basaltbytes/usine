@@ -30,6 +30,7 @@ const adminCan: InstanceCan = {
     loop: allowed,
     agent: allowed,
     binding: allowed,
+    plugin: allowed,
   },
   converse: allowed,
 };
@@ -89,6 +90,7 @@ const memberAccess = (grants: ReadonlyArray<PermissionGrant>): Access => ({
       loop: refusedHere,
       agent: refusedHere,
       binding: refusedHere,
+      plugin: refusedHere,
     },
     converse: refusedHere,
   },

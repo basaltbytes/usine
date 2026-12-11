@@ -655,6 +655,7 @@ const checkToolResults = Effect.fn("test.checkToolResults")(function* (
   assert.deepStrictEqual(agents, [developer.name]);
   yield* succeeded("serverReady", {});
   yield* succeeded("configurationCapabilities", {});
+  yield* succeeded("configurationPlugins", {});
   // Upgrades aren't part of this fixture, so the read fails with a short error.
   yield* read("serverVersion", {});
 

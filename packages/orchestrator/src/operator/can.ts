@@ -56,7 +56,6 @@ import {
   UnconfirmedStopNeed,
   UnresponsiveWorkerNeed,
   UpgradeDrainNeed,
-  WebhookSilenceNeed,
   WorkerGatewayNeed,
   WorkerPausedNeed,
   WorkerPreflightNeed,
@@ -75,6 +74,8 @@ import {
   ConfigurationRevisionDetailView,
   ConfigurationView,
   LoopFileView,
+  PluginsView,
+  PluginView,
   type WorkerCan,
   WorkerConfigurationView,
 } from "@usine/api/configuration";
@@ -521,8 +522,6 @@ const needCan = (viewer: Viewer, need: KnownNeedView): KnownNeedView => {
       UpgradeDrainNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
     ProviderCapacityNeed: (need) =>
       ProviderCapacityNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
-    WebhookSilenceNeed: (need) =>
-      WebhookSilenceNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
     CheckRunsWithheldNeed: (need) =>
       CheckRunsWithheldNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
     BoardProjectionNeed: (need) =>
@@ -671,6 +670,26 @@ export const personalWorkers = (
   workers: ReadonlyArray<WorkerConfigurationView>,
 ): ReadonlyArray<WorkerConfigurationView> =>
   workers.map((worker) => personalWorker(viewer, worker));
+
+/** Returns the plugins, each with whether `viewer` may run its preflight now. */
+export const personalPlugins = (viewer: Viewer, view: PluginsView): PluginsView =>
+  PluginsView.make({
+    ...view,
+    plugins: view.plugins.map((plugin) =>
+      PluginView.make({
+        ...plugin,
+        can: {
+          runPreflight: entryFor(
+            viewer,
+            "operator.runPluginPreflight",
+            writeDeclarations.runPluginPreflight.permission,
+            InstanceScope.make(),
+            plugin.can.runPreflight,
+          ),
+        },
+      }),
+    ),
+  });
 
 /** Returns the configuration view with its loop files and Workers, each with its `can` for `viewer`. */
 export const personalConfiguration = (

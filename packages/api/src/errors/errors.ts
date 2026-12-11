@@ -49,6 +49,7 @@ export {
   LaneReadOnly,
   LeftoversDiscardRejected,
   LoopNotFound,
+  PluginNotFound,
   MergeabilityUnknown,
   MergeAttemptRunning,
   MergeChecksFailed,

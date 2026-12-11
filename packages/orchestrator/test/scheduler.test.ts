@@ -1001,6 +1001,7 @@ describe("Worker scheduler lease order", () => {
           plugin: gitHubPlugin,
           source: Option.some(gitHubLabelsSource),
           operations: new Map(),
+          preflight: Option.none(),
         });
 
         const repositioned = yield* lanes.pipe(
@@ -1172,6 +1173,7 @@ const repositionContext = Effect.gen(function* () {
                 plugin: gitHubPlugin,
                 source: Option.some(gitHubLabelsSource),
                 operations: new Map(),
+                preflight: Option.none(),
               }).pipe(Scope.provide(scope));
               yield* SubscriptionRef.changes(pulls).pipe(
                 Stream.takeUntil((count) => count > before),
@@ -1232,7 +1234,12 @@ const repositionContext = Effect.gen(function* () {
       attachOnUnavailable,
       handledAttach: Deferred.isDone(handled),
       attachGated: running
-        .attach({ plugin: gitHubPlugin, source: Option.some(gatedSource), operations: new Map() })
+        .attach({
+          plugin: gitHubPlugin,
+          source: Option.some(gatedSource),
+          operations: new Map(),
+          preflight: Option.none(),
+        })
         .pipe(Scope.provide(scope)),
       reading,
       gate,

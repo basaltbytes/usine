@@ -44,6 +44,31 @@ During a managed upgrade, the helper downloads the target package into the npm c
 
 Before v1 of the API, a client must have the release of its instance. A browser tab that stays open while the instance is upgraded shows a **Version mismatch** screen on its next request, which names both versions; select **Reload** to load the web UI of the new release. `usine status`, `usine stop`, `usine restart`, and `usine upgrade` keep working against the running instance after you install another release: they send no version, so the instance answers them, and they read only the fields that they need. `usine stop` and `usine restart` still check the running attempts and gateway variables of the instance before they stop it. `usine sign-in` and `usine provider` send their own release, so an instance of another release refuses them with `This app (<cli>) and this instance (usine <instance>) must have the same version.` until it runs the release that you installed. See [Paths and versions](/reference/operator-api/#paths-and-versions).
 
+## Upgrade an instance that declares plugins
+
+When the instance's `package.json` pins `@usine/server`, `usine upgrade` checks the plugins that the instance declares under `plugins` before it installs anything. The plugins that ship with the server aren't checked.
+
+For each declared plugin, the command reads the plugin's peer range on `@usine/plugin` from the package installed in the instance's `node_modules`. When the package isn't installed yet, it reads the range from the npm registry, at the version that `package.json` lists, or at `latest`. It compares each range with the `@usine/plugin` version that the target `@usine/server` release depends on.
+
+- **During 0.x and 1.x**, a plugin must accept the release's `@usine/plugin` version. A release at 1.x serves no plugin for 0.x. If a declared plugin doesn't, `usine upgrade` changes nothing and names the plugin and the range it accepts. Update the plugin to a version that accepts the release, remove it from `plugins`, or upgrade to a release that it accepts.
+- **From 2.0.0**, a release at major N also serves a plugin whose range accepts only N−1, through the adapter that ships in the server. `usine upgrade` goes ahead and says which plugins run through the adapter. A plugin for N−2 or older is refused like a plugin that doesn't accept the release during 0.x.
+
+npm reports a plugin of the previous major as a peer conflict, because its range excludes the installed `@usine/plugin`. For each plugin that the adapter serves, `usine upgrade` writes an entry in the `overrides` of the instance's `package.json` that pins the plugin's `@usine/plugin` peer to the version that the release ships, then installs:
+
+```json
+{
+  "overrides": {
+    "example-plugin": { "@usine/plugin": "2.0.0" }
+  }
+}
+```
+
+npm then installs the plugin without `--legacy-peer-deps` or `--force`, and the server's plugin loader, which reads the plugin's own peer range, decides whether the plugin loads and through which adapter. `usine upgrade` removes an entry when the plugin's range accepts the release's `@usine/plugin` version, or when the instance doesn't declare the plugin. It leaves the other `overrides` entries as they are.
+
+The command updates the entries each time it runs, also when `@usine/server` is already pinned to the target release. In that case, if an entry changes, it installs, commits `package.json` and the lockfile, and asks you to run `usine restart` when the instance is running. To add a plugin of the previous major to an instance, declare it under `plugins`, list its package in `package.json`, and run `usine upgrade`.
+
+`usine upgrade --check` lists the plugins that run through the adapter and those that refuse the release.
+
 ## Upgrade a global installation without a service manager
 
 When you run `usine up` directly in a terminal (as in [Run usine locally](/guides/run-usine-locally/) and [Run usine on Windows](/guides/run-usine-on-windows/)), managed upgrades are unavailable. Upgrade manually:

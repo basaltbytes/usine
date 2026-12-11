@@ -3,7 +3,7 @@ import { MessageCatalogJson } from "@usine/api/catalog";
 import { catalogEntries } from "@usine/api/messages";
 import { MessageCode } from "@usine/core/message";
 import { Operator } from "@usine/orchestrator/operator";
-import { HostServices } from "../../../packages/orchestrator/src/plugins/host/services.ts";
+import { bundledRegistry } from "../../../packages/orchestrator/test/support/registry.ts";
 import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import type { OperationCall } from "@usine/plugin/operation";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
@@ -40,9 +40,7 @@ it.effect("lists the core's codes and the codes in the manifest of each loaded p
   Effect.gen(function* () {
     const calls = yield* Ref.make<ReadonlyArray<OperationCall>>([]);
     const plugin = toolPlugin(calls);
-    const registry = yield* Layer.build(
-      PluginRegistry.layer([plugin]).pipe(Layer.provide(HostServices.none)),
-    );
+    const registry = yield* Layer.build(bundledRegistry([plugin]));
     const catalog = yield* readCatalog(
       Layer.succeed(PluginRegistry, Context.get(registry, PluginRegistry)),
     );

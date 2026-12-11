@@ -9,7 +9,7 @@ Stored configuration in `.usine/runtime.sqlite` is authoritative. Use `usine con
 
 | Path | Format | Default | Description |
 | --- | --- | --- | --- |
-| `usine.yaml` | YAML document | required | Instance settings, registry, projects (with lanes and declared labels), workers, and role bindings. |
+| `usine.yaml` | YAML document | required | Instance settings, registry, projects (with lanes and declared labels), workers, plugin entries, and role bindings. |
 | `projects/<project>/loops/<loop>.md` | Markdown with YAML frontmatter | no loops | One loop in the project. |
 | `agents/<agent>.md` | Markdown with YAML frontmatter | empty directory | One agent's brain spec and persona. |
 
@@ -35,23 +35,23 @@ Agent and loop names use lowercase kebab-case (`a-z`, `0-9`, single hyphens), an
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `version` | `2` | required | Configuration format version. |
-| `settings` | [Settings](/reference/configuration/settings/) | `{}` | Polling, attempt limits, supervisor settings, upgrade policy, and web UI pages (`all` or `essential`). |
+| `settings` | [Settings](/reference/configuration/settings/) | `{}` | CI reads, attempt limits, supervisor settings, upgrade policy, and web UI pages (`all` or `essential`). |
 | `operator` | GitHub login | omitted | Login used for initial enrollment. |
 | `github` | [GitHub identity](/reference/configuration/settings/#github-identity) | `{ identity: app }` | Whether usine acts on GitHub as its GitHub App or as your own account. |
-| `webhooks` | webhook settings | `{ mode: off }` | Optional GitHub webhook hints. |
 | `auth` | auth settings | `{ origins: [], trusted_proxies: [] }` | Extra browser origins and trusted reverse proxies. |
 | `tracing` | tracing settings | omitted | OTLP span export settings. |
 | `repos` | list of registry entries | required | Managed repositories and selector tags. |
 | `projects` | list of projects | `[]` | Project membership, lanes, and declared labels. |
 | `workers` | non-empty list of workers | one local worker | Ordered worker definitions. |
 | `bindings` | list of role bindings | `[]` | Member roles on the instance or a project. |
+| `plugins` | table of [plugin entries](/reference/configuration/plugins/) | `{}` | Each plugin's package, secret variables, and settings, keyed by plugin name. The bundled `github` and `schedule` plugins run with their defaults without an entry. |
 
 The smallest valid `usine.yaml` is `version: 2` with `repos: []`. Complete example:
 
 ```yaml title="usine.yaml"
 version: 2
 settings:
-  poll_interval: 60
+  ci_poll_interval: 60
   max_children: 4
 repos:
   - name: acme/widgets
@@ -73,11 +73,12 @@ workers:
   - name: local
     kind: local
     max_concurrent_attempts: 1
-webhooks:
-  mode: off
+plugins:
+  github:
+    poll_interval: 60
 ```
 
-Quote hex label colors (such as `"0e8a16"`). A repository belongs to at most one project, and each project declares its own `labels` (a top-level `labels` key with entries fails import; move labels into each project's `labels` list). See [Settings](/reference/configuration/settings/), [Projects and registry](/reference/configuration/projects/), [Workers](/reference/configuration/workers/), and [Access](/reference/access/) for detailed schemas.
+Quote hex label colors (such as `"0e8a16"`). A repository belongs to at most one project, and each project declares its own `labels` (a top-level `labels` key with entries fails import; move labels into each project's `labels` list). See [Settings](/reference/configuration/settings/), [Projects and registry](/reference/configuration/projects/), [Workers](/reference/configuration/workers/), [Plugins](/reference/configuration/plugins/), and [Access](/reference/access/) for detailed schemas.
 
 ## Loop Markdown
 
@@ -137,7 +138,7 @@ Do not merge pull requests.
 
 ## Entity editing
 
-`usine config edit` opens one entity without an enclosing collection (one worker object, one project object, or a loop/agent Markdown file; `settings instance` contains `version`, `settings`, `operator`, `github`, `webhooks`, `auth`, and `tracing`):
+`usine config edit` opens one entity without an enclosing collection (one worker object, one project object, one plugin entry, or a loop/agent Markdown file; `settings instance` contains `version`, `settings`, `operator`, `github`, `auth`, and `tracing`):
 
 ```sh
 usine config export ./config-export

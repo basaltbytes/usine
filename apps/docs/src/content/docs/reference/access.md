@@ -51,7 +51,7 @@ Roles on a project accumulate across bindings. API responses and the UI omit pro
 
 The local admin token is stored in `.usine/admin-token` (owner-only, mode `0600`) and regenerated on each startup. Local CLI edits record **local admin** as the actor, and can restore instance admin bindings if all admin access is accidentally removed.
 
-Health, sign-in, `/api/openapi.json`, and `/api/version` are public; all other operator routes require authentication, and GitHub webhooks verify HMAC signatures separately. See [Sign in to an instance](/guides/sign-in/) and [Grant member access](/guides/manage-members/).
+Health, sign-in, `/api/openapi.json`, and `/api/version` are public; all other operator routes require authentication. Plugin webhook routes, `POST /webhooks/<plugin>` such as `/webhooks/github`, require no operator token: each verifies a delivery's signature with the secret that the plugin's entry maps (see [Webhooks](/reference/configuration/plugins/#webhooks)). See [Sign in to an instance](/guides/sign-in/) and [Grant member access](/guides/manage-members/).
 
 ## Personal identity
 

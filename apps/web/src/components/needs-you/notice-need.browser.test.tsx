@@ -1,5 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { WebhookSilenceNeed } from "@usine/api/needs";
+import { CheckRunsWithheldNeed } from "@usine/api/needs";
+import { CheckRunName } from "@usine/core/check-run";
+import { LoopName } from "@usine/core/loop";
+import { WriterLogin } from "@usine/core/worker";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -31,15 +34,17 @@ afterEach(() => {
 
 it("shows a need's notice with its sentence through the Markdown renderer", async () => {
   // The server escapes the arguments it puts in the sentence, as renderMessage does.
-  const id = "webhook-silence";
-  const title = "No webhook delivery since 14:05";
-  const message = "GitHub sent nothing to **acme\\_hooks**. Check the \\<script\\> hook.";
-  const need = WebhookSilenceNeed.make({
+  const id = "check-runs-withheld";
+  const title = "Loop acme/review can't post its check run";
+  const message = "GitHub withholds checks from **acme\\_hooks**. Check the \\<script\\> hook.";
+  const need = CheckRunsWithheldNeed.make({
     id,
-    startedAt: "2026-12-11T14:05:00.000Z",
-    publicUrl: "https://usine.example",
+    loop: LoopName.make("acme/review"),
+    check: CheckRunName.make("usine/review"),
+    reason: "withheld",
+    login: WriterLogin.make("usine[bot]"),
     ...completion(id, {
-      code: "usine.webhook_silent",
+      code: "code_host.check_runs_withheld",
       severity: "warning",
       title,
       message,
@@ -59,10 +64,10 @@ it("shows a need's notice with its sentence through the Markdown renderer", asyn
       </AccessContext.Provider>,
     ),
   );
-  const entries = page.getByRole("region", { name: "Webhook endpoint silent (1)" });
+  const entries = page.getByRole("region", { name: "Check run not posted (1)" });
   // The row shows the sentence as plain text on one line, without its escapes.
   await expect
-    .element(entries.getByText("GitHub sent nothing to acme_hooks. Check", { exact: false }))
+    .element(entries.getByText("GitHub withholds checks from acme_hooks. Check", { exact: false }))
     .toBeVisible();
   await entries.getByRole("button", { name: /^Actions for/ }).click();
   await page.getByRole("menuitem", { name: "Explanation", exact: true }).click();

@@ -38,6 +38,7 @@ import {
   LaneReadOnly,
   LeftoversDiscardRejected,
   LoopNotFound,
+  PluginNotFound,
   MergeAttemptRunning,
   MergeChecksFailed,
   MergeChecksMissing,
@@ -187,6 +188,7 @@ export const errorEntries = {
     LoopNotFound,
     "No loaded loop is named {loop}, or the short name is ambiguous. Use project/loop.",
   ),
+  "plugin.not_found": error(PluginNotFound, "No plugin of this instance is named {plugin}."),
   "usine.agent_not_found": error(AgentNotFound, "Agent {agent} isn't in the roster."),
   "usine.leftovers_discard_rejected": error(
     LeftoversDiscardRejected,

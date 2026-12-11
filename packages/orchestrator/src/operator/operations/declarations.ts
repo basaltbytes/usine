@@ -2,6 +2,7 @@ import { type AttentionKey } from "@usine/core/attention";
 import { type AccessScope, InstanceScope } from "@usine/core/access";
 import type { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import type { LoopName } from "@usine/core/loop";
+import type { PluginName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
@@ -38,6 +39,7 @@ export interface WriteInputs {
   readonly undoDismissNeed: AttentionKey;
   readonly runWorkerPreflight: WorkerName;
   readonly discardLeftovers: WorkerName;
+  readonly runPluginPreflight: PluginName;
   readonly upgradeStatus: void;
   readonly cancelUpgrade: void;
   readonly requestUpgrade: void;
@@ -104,6 +106,7 @@ export interface WriteLookups {
   readonly undoDismissNeed: never;
   readonly runWorkerPreflight: never;
   readonly discardLeftovers: never;
+  readonly runPluginPreflight: never;
   readonly upgradeStatus: never;
   readonly cancelUpgrade: never;
   readonly requestUpgrade: never;
@@ -200,6 +203,11 @@ const worker: WriteResolver<WorkerName, never> = {
   resolve: (name) => Effect.succeed({ ...instanceTarget(`worker ${name}`), input: name }),
 };
 
+const plugin: WriteResolver<PluginName, never> = {
+  permission: "admin",
+  resolve: (name) => Effect.succeed({ ...instanceTarget(`plugin ${name}`), input: name }),
+};
+
 const instance: WriteResolver<void, never> = {
   permission: "admin",
   resolve: (input) => Effect.succeed({ ...instanceTarget("the instance"), input }),
@@ -243,6 +251,7 @@ export const writeDeclarations: WriteDeclarations = {
   undoDismissNeed: { ...attention, grantable: false },
   runWorkerPreflight: { ...worker, grantable: false },
   discardLeftovers: { ...worker, grantable: false },
+  runPluginPreflight: { ...plugin, grantable: false },
   upgradeStatus: { ...instance, grantable: false },
   cancelUpgrade: { ...instance, grantable: false },
   requestUpgrade: { ...instance, grantable: false },

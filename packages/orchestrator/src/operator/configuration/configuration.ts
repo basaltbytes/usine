@@ -294,7 +294,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         ),
       });
     });
-    const { settings, webhooks, tracing } = config;
+    const { settings, tracing } = config;
     const gitHubStatus = yield* status.report(gitHubPluginName);
     const lastHint = lastHintAt(gitHubStatus);
     const unavailable = Option.isSome(settings.supervisor)
@@ -324,7 +324,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         .map(({ worker, leased }) => RemovedWorkerView.make({ name: worker, running: leased })),
       repositories,
       settings: SettingsView.make({
-        pollInterval: settings.pollInterval,
+        ciPollInterval: settings.ciPollInterval,
         maxChildren: settings.maxChildren,
         maxAttemptMinutes: Option.getOrNull(settings.maxAttemptMinutes),
         maxAttemptTokens: Option.getOrNull(settings.maxAttemptTokens),
@@ -347,9 +347,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
           }),
         }),
         operator: Option.getOrNull(config.operator),
-        webhooks: webhooks.mode,
         lastHintAt: Option.getOrNull(Option.map(lastHint, DateTime.formatIso)),
-        webhooksPublicUrl: webhooks.mode === "endpoint" ? webhooks.publicUrl.href : null,
         tracing: Option.match(tracing, {
           onNone: () => null,
           onSome: ({ otlpUrl, serviceName }) => ({ otlpUrl: otlpUrl.href, serviceName }),

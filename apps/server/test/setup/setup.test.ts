@@ -124,7 +124,6 @@ const fixture = Effect.gen(function* () {
   let configuration: SetupConfiguration = {
     repos: [],
     workers: [local],
-    webhooks: { mode: "off" },
     github: { identity: "app" },
   };
   let exchangeStatus = 201;

@@ -25,6 +25,9 @@ import { Config, Console, DateTime, Effect, FileSystem, Layer, Option, Path } fr
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { ConfigCommand, ConfigCommandError } from "./command.ts";
 import { configurationLayer, initializeConfiguration } from "./runtime.ts";
+import { changeBusLayer } from "@usine/core/changes";
+import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
+import { instancePluginsLayer } from "../plugins/plugins.ts";
 
 /** Runs `command` on the configuration store. */
 export const runConfigCommand = Effect.fn("Cli.config")(
@@ -182,8 +185,17 @@ export const runConfigCommand = Effect.fn("Cli.config")(
 export const configCommand = (directory: InstanceDirectory, command: ConfigCommand) =>
   Effect.scoped(
     Effect.gen(function* () {
+      const database = localSqliteLayer(directory);
       const context = yield* Layer.build(
-        configurationLayer.pipe(Layer.provide(localSqliteLayer(directory))),
+        configurationLayer.pipe(
+          Layer.provide(
+            Layer.merge(instancePluginsLayer(directory), SourceFailures.layer).pipe(
+              Layer.provide(database),
+              Layer.provide(changeBusLayer),
+            ),
+          ),
+          Layer.provide(database),
+        ),
       );
       return yield* runConfigCommand(directory, command).pipe(Effect.provideContext(context));
     }),

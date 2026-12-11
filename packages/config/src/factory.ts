@@ -59,6 +59,7 @@ import {
 } from "effect";
 import { IpNetwork } from "effect/net";
 import { nonBlankString } from "@usine/core/checks";
+import { PluginEntries } from "./plugin/plugin.ts";
 import { Lanes, ProjectFromYaml } from "./project/project.ts";
 import { MergeMethod } from "@usine/core/merge";
 
@@ -674,8 +675,11 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
    * Whether server upgrades are disabled, proposed, or automatic; decoding defaults to `propose`.
    */
   upgradeMode: UpgradeMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("propose"))),
-  /** The interval between GitHub polling cycles, in seconds. */
-  pollInterval: PositiveInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
+  /** The interval between two reconciliations of CI by the core, in seconds. */
+  ciPollInterval: PositiveInt.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(60)),
+    Schema.withConstructorDefault(Effect.succeed(60)),
+  ),
   /** The maximum number of child sessions per attempt, counting sequential spawns. */
   maxChildren: ChildSessionBudget.pipe(Schema.withDecodingDefaultKey(Effect.succeed(4))),
   /** The wall-clock limit per attempt, in minutes, or `None` for no limit. */
@@ -735,46 +739,19 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
 }) {}
 
 /**
- * The source of GitHub webhook events that trigger an early poll; polling continues in every mode.
- */
-export const Webhooks = Schema.Union([
-  Schema.Struct({
-    /** Disables webhook hints while regular polling continues. */
-    mode: Schema.Literal("off"),
-  }),
-  Schema.Struct({
-    /** Reads GitHub App delivery history for early-poll hints. */
-    mode: Schema.Literal("deliveries"),
-  }),
-  Schema.Struct({
-    /** Accepts webhook deliveries at the instance HTTP endpoint. */
-    mode: Schema.Literal("endpoint"),
-    /** The public URL configured for GitHub webhook delivery. */
-    publicUrl: Schema.URLFromString,
-  }).pipe(Schema.encodeKeys({ publicUrl: "public_url" })),
-]);
-
-export type Webhooks = typeof Webhooks.Type;
-
-/**
  * Returns why `config` can't act on GitHub with a personal identity: a worker that isn't local,
- * whose attempts would get the operator's own token, or webhook hints, which need a GitHub App.
- * Returns `None` for an App identity.
+ * whose attempts would get the operator's own token. Returns `None` for an App identity. The
+ * GitHub plugin's settings check refuses its webhooks with a personal identity.
  */
 export const personalIdentityRefusal = (config: {
   readonly github: { readonly identity: GitHubIdentityKind };
   readonly workers: ReadonlyArray<{ readonly name: string; readonly kind: string }>;
-  readonly webhooks: { readonly mode: Webhooks["mode"] };
 }): Option.Option<string> => {
   if (config.github.identity !== "personal") return Option.none();
   const remote = config.workers.find(({ kind }) => kind !== "local");
   if (remote !== undefined)
     return Option.some(
       `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker ${remote.name} is ${remote.kind}.`,
-    );
-  if (config.webhooks.mode !== "off")
-    return Option.some(
-      "github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
     );
   return Option.none();
 };
@@ -808,7 +785,7 @@ const SettingsFromYaml = Settings.pipe(
   Schema.encodeKeys({
     upgradeChannel: "upgrade_channel",
     upgradeMode: "upgrade_mode",
-    pollInterval: "poll_interval",
+    ciPollInterval: "ci_poll_interval",
     maxChildren: "max_children",
     maxAttemptMinutes: "max_attempt_minutes",
     maxAttemptTokens: "max_attempt_tokens",
@@ -887,9 +864,13 @@ export class UsineConfig extends Schema.Class<
       Schema.withDecodingDefaultKey(Effect.succeed([{ name: "local", kind: "local" }])),
     ),
     /**
-     * The source of early-poll hints; decoding defaults to `off` while regular polling continues.
+     * The plugins' entries by plugin name, with their settings and the variables of their
+     * secrets; decoding defaults to none, and the bundled plugins run with their defaults.
      */
-    webhooks: Webhooks.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ mode: "off" }))),
+    plugins: PluginEntries.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({})),
+      Schema.withConstructorDefault(Effect.succeed({})),
+    ),
     /** How the instance acts on GitHub; changes require a restart while workers run. */
     github: Schema.Struct({
       /** The GitHub identity; decoding defaults to `app`. */

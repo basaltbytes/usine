@@ -96,14 +96,14 @@ describe("ConfigParser", () => {
 
       expect(config.settings.upgradeChannel).toBe("latest");
       expect(config.settings.upgradeMode).toBe("propose");
-      expect(config.settings.pollInterval).toBe(60);
+      expect(config.settings.ciPollInterval).toBe(60);
       expect(config.settings.maxChildren).toBe(4);
       expect(config.settings.webPages).toBe("all");
       expect(config.settings.outputRetentionDays).toEqual(Option.none());
       expect(config.workers).toHaveLength(1);
       expect(config.workers[0]?.name).toBe("local");
       expect(config.repos).toEqual([]);
-      expect(config.webhooks.mode).toBe("off");
+      expect(config.plugins).toEqual({});
       expect(Option.isNone(config.operator)).toBe(true);
 
       const configuredWorker = yield* parser.parseUsineYaml(
@@ -112,7 +112,7 @@ describe("ConfigParser", () => {
           "version: 1",
           "repos: []",
           "settings:",
-          "  poll_interval: 30",
+          "  ci_poll_interval: 30",
           "  upgrade_channel: next",
           "  upgrade_mode: automatic",
           "  max_children: 2",
@@ -161,7 +161,7 @@ describe("ConfigParser", () => {
         )
         .pipe(Effect.flip);
       expect(badRetention.stage).toBe("schema");
-      expect(configuredWorker.settings.pollInterval).toBe(30);
+      expect(configuredWorker.settings.ciPollInterval).toBe(30);
       expect(configuredWorker.settings.maxChildren).toBe(2);
       expect(configuredWorker.workers[0]?.maxConcurrentAttempts).toBe(1);
       expect(configuredWorker.workers[1]?.maxConcurrentAttempts).toBe(2);
@@ -260,17 +260,6 @@ describe("ConfigParser", () => {
         expect(remote.message).toContain(
           "github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.",
         );
-        const hinted = yield* parse([
-          "github:",
-          "  identity: personal",
-          "webhooks:",
-          "  mode: deliveries",
-        ]).pipe(Effect.flip);
-        expect(hinted.message).toContain(
-          "github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
-        );
-        const app = yield* parse(["webhooks:", "  mode: deliveries"]);
-        expect(app.github.identity).toBe("app");
       }).pipe(Effect.provide(testParserLayer)),
   );
 
@@ -1321,9 +1310,9 @@ workers:
       const parser = yield* ConfigParser;
       const config = yield* parser.parseUsineYaml(
         InstancePath.make("usine.yaml"),
-        "version: 1\nrepos: []\nsettings:\n  poll_interval: 30\n  coordinator: session\n  parent_model: openai-codex/gpt-5.6-terra\n  parent_effort: low\n",
+        "version: 1\nrepos: []\nsettings:\n  ci_poll_interval: 30\n  coordinator: session\n  parent_model: openai-codex/gpt-5.6-terra\n  parent_effort: low\n",
       );
-      expect(config.settings.pollInterval).toBe(30);
+      expect(config.settings.ciPollInterval).toBe(30);
 
       const agent = yield* parser.parseAgentFile(
         InstancePath.make("agents/developer.md"),

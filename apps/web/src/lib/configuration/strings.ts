@@ -41,5 +41,6 @@ export const navigationCopy = {
   general: "General",
   agents: "Agents",
   workers: "Workers",
+  plugins: "Plugins",
   newProject: "New project",
 };

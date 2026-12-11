@@ -45,7 +45,7 @@ import type { GitHubSettings } from "@usine/plugin-github";
 import { gitHubApproval } from "@usine/plugin-github";
 import { gitHubSourceStreams } from "@usine/plugin-github";
 import { appIdentityKind } from "./github-app.ts";
-import { shippedStreamCatalog } from "../../src/shipped-plugins.ts";
+import { shippedStreamCatalog } from "./shipped-plugins.ts";
 import { intakeLayer, sourceStateLayer } from "./intake.ts";
 import { PluginCursors, PluginFailures, type SourceFailureReport } from "@usine/plugin/host";
 import { candidateContext, pluginCursors, pluginFailures } from "../../src/plugins/host/host.ts";
@@ -278,7 +278,7 @@ export const gitHubHostOverStore = Layer.mergeAll(
 ).pipe(Layer.provideMerge(Layer.merge(GitHubBackoff.layer, GitHubTokenRecord.layer)));
 
 /** The settings of the `github` plugin in the polling tests: 60 seconds, without webhooks. */
-export const testGitHubSettings: GitHubSettings = { pollInterval: 60, webhooks: "off" };
+export const testGitHubSettings: GitHubSettings = { pollInterval: 60, webhooks: { mode: "off" } };
 
 /**
  * What one poll cycle of the GitHub source did, as a test sees it at the plugin's boundary: what it

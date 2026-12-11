@@ -91,10 +91,6 @@ export const needData = {
     message: Schema.NonEmptyString,
     since: Schema.String,
   }),
-  "code_host.webhook_silent": Schema.Struct({
-    publicUrl: Schema.String,
-    startedAt: Schema.String,
-  }),
   "code_host.check_runs_withheld": Schema.Struct({
     loop: Schema.String,
     check: Schema.String,
@@ -203,6 +199,21 @@ export const needData = {
     reason: Schema.Literals(["timeout", "failed", "invalid"]),
     detail: Schema.String,
   }),
+  "usine.plugin_not_loaded": Schema.Struct({ ...PluginFailureData.fields, package: Schema.String }),
+  "usine.plugin_through_adapter": Schema.Struct({
+    plugin: Schema.String,
+    level: Schema.String,
+    adapter: Schema.String,
+  }),
+  "usine.plugin_preflight_failed": Schema.Struct({
+    plugin: Schema.String,
+    findings: Schema.String,
+    retrySeconds: Schema.Int,
+  }),
+  "usine.plugin_preflight_degraded": Schema.Struct({
+    plugin: Schema.String,
+    findings: Schema.String,
+  }),
 };
 
 /** A code of a notice that the core writes: a need, or a failure that it reports about a plugin. */
@@ -242,11 +253,6 @@ export const needEntries: {
   "code_host.token_unavailable": {
     title: "GitHub token unavailable",
     template: "{message}",
-  },
-  "code_host.webhook_silent": {
-    title: "No webhook delivery received",
-    template:
-      "No verified delivery since the endpoint started or its configuration last changed. Check {publicUrl}, the App webhook active setting, and USINE_GITHUB_WEBHOOK_SECRET. Polling continues.",
   },
   "code_host.check_runs_withheld": {
     title: "Loop {loop} can't post its check run",
@@ -343,5 +349,24 @@ export const needEntries: {
   "plugin.settings_check_failed": {
     title: "Plugin {plugin}: settings not checked",
     template: "The settings check of the {plugin} plugin has no result ({reason}): {detail}.",
+  },
+  "usine.plugin_not_loaded": {
+    title: "Plugin {plugin} not loaded",
+    template:
+      "The {plugin} plugin, from {package}, isn't loaded: {reason}. usine runs without it; fix the package or its entry under plugins, then restart usine up.",
+  },
+  "usine.plugin_through_adapter": {
+    title: "Plugin {plugin} needs an update",
+    template:
+      "The {plugin} plugin is written for the plugin contract {level}, which usine serves through its adapter for {adapter}. Install a version of the plugin for the current contract.",
+  },
+  "usine.plugin_preflight_failed": {
+    title: "Plugin {plugin}: preflight failed",
+    template:
+      "The {plugin} plugin isn't started: {findings}. usine checks it again in {retrySeconds, plural, one {# second} other {# seconds}}.",
+  },
+  "usine.plugin_preflight_degraded": {
+    title: "Plugin {plugin}: preflight found problems",
+    template: "The {plugin} plugin runs, and its preflight found: {findings}.",
   },
 });

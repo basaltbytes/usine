@@ -22,10 +22,10 @@ import {
   administratorPermissions,
 } from "@usine/core/access";
 import { callCeiling, OperationName, type WritePermission } from "@usine/core/permission-request";
+import { PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { CapacityWait, UpgradeDrain, UpgradeWait } from "@usine/engine/engine";
-import { WebhookHealth } from "../src/webhook-health.ts";
 import { testAppLayer, withAppIdentity } from "./support/github-app.ts";
 import { GitHubIdentity, PersonalWriter } from "@usine/github/identity";
 import { pollingTestLayer } from "./support/polling.ts";
@@ -248,7 +248,7 @@ import { TestPolling } from "./support/polling.ts";
 import { type GitHubTokenRecord, TokenUnavailability } from "../src/github-client/token.ts";
 import { CiReconciler } from "../src/ci/reconciler.ts";
 import { PluginRegistry } from "../src/plugins/registry.ts";
-import { shippedPlugins } from "../src/shipped-plugins.ts";
+import { shippedPlugins } from "./support/shipped-plugins.ts";
 import { SourceFailureReport } from "@usine/plugin/host";
 import { pluginFailures } from "../src/plugins/host/host.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
@@ -935,62 +935,6 @@ const testLayer = (
 };
 
 describe("Operator", () => {
-  it.effect(
-    "refreshes endpoint attention outside the cached overview and shares delivery health",
-    () =>
-      Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
-        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
-        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
-        const reads = yield* Ref.make(0);
-        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
-        const endpointInstance = LoadedInstance.make({
-          ...fixtureInstance,
-          config: UsineConfig.make({
-            ...fixtureInstance.config,
-            webhooks: {
-              mode: "endpoint",
-              publicUrl: new URL("https://usine.example/webhooks/github"),
-            },
-          }),
-        });
-        yield* Effect.gen(function* () {
-          const operator = yield* Operator;
-          const health = yield* WebhookHealth;
-          const warnings = operator.overview.pipe(
-            Effect.map(({ needsYou }) =>
-              needsYou.filter((need) => need._tag === "WebhookSilenceNeed"),
-            ),
-          );
-          const configWarnings = yield* warnings;
-          assert.deepStrictEqual(configWarnings, []);
-          yield* TestClock.adjust("10 minutes");
-          const [need] = yield* warnings;
-          assert(need !== undefined);
-          const readsState = yield* Ref.get(reads);
-          assert.strictEqual(readsState, 1);
-          yield* operator.dismissNeed(attentionKey(need));
-          const currentConfigWarnings = yield* warnings;
-          assert.deepStrictEqual(currentConfigWarnings, []);
-          yield* operator.undoDismissNeed(attentionKey(need));
-
-          assert.strictEqual((yield* warnings).length, 1);
-          const readsBeforeDelivery = yield* Ref.get(reads);
-          yield* health.received;
-          const nextConfigWarnings = yield* warnings;
-          assert.deepStrictEqual(nextConfigWarnings, []);
-          const currentReadsState = yield* Ref.get(reads);
-          assert.strictEqual(currentReadsState, readsBeforeDelivery);
-        }).pipe(
-          Effect.provide(
-            Layer.merge(testLayer(approved, moved, reads, revision), WebhookHealth.layer).pipe(
-              Layer.provide(fixedInstanceLayer(endpointInstance)),
-            ),
-          ),
-        );
-      }),
-  );
-
   it.effect(
     "asks for attention for each Loop that names a check run while checks: write is withheld",
     () =>
@@ -5675,6 +5619,14 @@ describe("Operator write access", () => {
       permission: "admin",
       call: Option.some((operator, input) => operator.discardLeftovers(input)),
     },
+    runPluginPreflight: {
+      raw: { params: { name: "echo" }, body: undefined },
+      input: PluginName.make("echo"),
+      target: "plugin echo",
+      scope: instanceScope,
+      permission: "admin",
+      call: Option.some((operator, input) => operator.runPluginPreflight(input)),
+    },
     upgradeStatus: onInstance(),
     cancelUpgrade: onInstance(),
     requestUpgrade: onInstance({ timing: "idle" }),
@@ -5770,7 +5722,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 29);
+        assert.lengthOf(operations, 30);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },

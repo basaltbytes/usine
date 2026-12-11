@@ -8,6 +8,7 @@ import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { AgentName } from "@usine/core/agent";
 import { LoopName } from "@usine/core/loop";
+import { PluginName } from "@usine/core/plugin";
 import { AttemptId } from "@usine/core/attempt";
 import type { EnginePersistenceError, RunStoreError } from "@usine/engine/engine";
 
@@ -117,6 +118,14 @@ export class LoopNotFoundError extends Schema.TaggedError<
   loop: LoopName,
   /** The diagnostic text to show to the operator. */
   message: Schema.String,
+}) {}
+
+/** A plugin name that the server didn't load, refuse, or fail: no plugin of the instance has it. */
+export class PluginNotFoundError extends Schema.TaggedError<
+  PluginNotFoundError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/PluginNotFoundError">
+>("@usine/orchestrator/PluginNotFoundError")("PluginNotFoundError", {
+  plugin: PluginName,
 }) {}
 
 /** The requested Attempt isn't in the Run whose transcript is being read. */

@@ -9,6 +9,7 @@ import {
 } from "@usine/core/configuration";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { LoopName, OutcomeName } from "@usine/core/loop";
+import { PluginName } from "@usine/core/plugin";
 import {
   AttemptRunning,
   HeadMoved,
@@ -87,6 +88,11 @@ export class LaneReadOnly extends ApiError<LaneReadOnly>()("usine.lane_read_only
 /** No loaded loop has the name, or its short name is ambiguous. */
 export class LoopNotFound extends ApiError<LoopNotFound>()("usine.loop_not_found", 404, {
   loop: LoopName,
+}) {}
+
+/** No plugin of the instance has the name: the server didn't load, refuse, or fail one by it. */
+export class PluginNotFound extends ApiError<PluginNotFound>()("plugin.not_found", 404, {
+  plugin: PluginName,
 }) {}
 
 export class AgentNotFound extends ApiError<AgentNotFound>()("usine.agent_not_found", 404, {
@@ -558,6 +564,7 @@ export const operatorErrors = [
   LaneNotFound,
   LaneReadOnly,
   LoopNotFound,
+  PluginNotFound,
   AgentNotFound,
   LeftoversDiscardRejected,
   WorkerPreflightRejected,

@@ -2,8 +2,6 @@ import { LoopLabelRecords } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { upgradeAttentionFor } from "../upgrade/projection.ts";
 import { capacityAttentionFor } from "../capacity.ts";
-import { WebhookHealth } from "../../webhook-health.ts";
-import { webhookAttentionFor } from "../webhooks.ts";
 import { checkRunAttentionFor } from "../check-runs.ts";
 import { GitHubIdentity } from "@usine/github/identity";
 import type { AccessReport } from "@usine/github/diagnosis";
@@ -225,8 +223,6 @@ const makeOverviewReader = Effect.gen(function* () {
   const workerAttention = workerAttentionFor(reader, acknowledgements, workerStatus);
   const pools = yield* BillingPools;
   const poolAttention = poolAttentionFor(reader, acknowledgements, pools);
-  const webhookHealth = yield* WebhookHealth;
-  const webhookAttention = webhookAttentionFor(webhookHealth, acknowledgements);
   const identity = yield* Effect.serviceOption(GitHubIdentity);
   const checkRunAttention = checkRunAttentionFor(identity, acknowledgements);
   // Without a GitHub App, as with a personal identity or in setup mode, nothing checks access.
@@ -794,7 +790,6 @@ const makeOverviewReader = Effect.gen(function* () {
           Effect.flatMap(poolAttention),
           Effect.flatMap(upgradeAttention),
           Effect.flatMap(capacityAttention),
-          Effect.flatMap((view) => webhookAttention(view, instance.config.webhooks)),
           Effect.flatMap((view) => checkRunAttention(view, instance.loops)),
           Effect.tap(({ needsYou, dismissedNeeds }) =>
             reports.sourcesReported && reports.accessReported

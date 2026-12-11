@@ -1,38 +1,131 @@
 import { assert, describe, it } from "@effect/vitest";
 import { catalog } from "@usine/api/messages";
+import { InstancePath } from "@usine/config/file";
+import { ConfigParser } from "@usine/config/parser";
+import { PluginCatalog } from "@usine/config/plugin";
 import { StreamCatalog } from "@usine/config/stream";
+import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { gitHubPlugin } from "@usine/plugin-github";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
-import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
+import { HostServiceName, OperationName, PluginName, StreamName } from "@usine/core/plugin";
 import { SecretId } from "@usine/plugin/host";
 import type { OperationDescriptor } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
-import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
-import { HostServices, hostService } from "../../src/plugins/host/services.ts";
-import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
-import { bundledPluginRegistry } from "../../src/runtime.ts";
+import { Effect, Layer, Option, Ref, Schema } from "effect";
+import { LoadedPlugins, type PluginOrigin } from "../../src/plugins/loaded/loaded.ts";
+import { admitPlugins, type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
+import { configurationPluginRegistry } from "../../src/runtime.ts";
+import { bundledRegistry, loadedBundled } from "../support/registry.ts";
+import { shippedPlugins } from "../support/shipped-plugins.ts";
 import { pingStream, testPlugin, unreachableMessage } from "./support.ts";
-
-class Echo extends Context.Service<Echo, { readonly echo: string }>()(
-  "@usine/orchestrator/test/plugins/registry.test/Echo",
-) {}
 
 const load = (plugins: ReadonlyArray<AnyPlugin>) =>
   Effect.gen(function* () {
     const registry = yield* PluginRegistry;
     const catalog = yield* StreamCatalog;
     return { registry, catalog };
-  }).pipe(
-    Effect.provide(
-      PluginRegistry.layer(plugins).pipe(
-        Layer.provide(HostServices.layer([hostService("echo", Echo, { echo: "hi" })])),
-      ),
-    ),
-  );
+  }).pipe(Effect.provide(bundledRegistry(plugins)));
 
+/** Returns the first plugin that `admitPlugins` refuses, with the host service `echo` provided. */
 const refusal = (plugins: ReadonlyArray<AnyPlugin>) =>
-  Effect.flip(load(plugins)).pipe(Effect.map(({ plugin, message }) => ({ plugin, message })));
+  Effect.map(admitPlugins(plugins, new Set(["echo"])), ({ refused: [first] }) => {
+    assert(first !== undefined, "admitPlugins refuses a plugin");
+    return { plugin: first.plugin.name, message: first.message };
+  });
+
+/** The origin of the bundled plugin `name`. */
+const bundledOrigin = (name: string): PluginOrigin => ({
+  name: PluginName.make(name),
+  bundled: true,
+  package: `@usine/plugin-${name}`,
+  version: Option.none(),
+});
+
+/** Returns each problem of `usine.yaml` contents `lines` as its path and message. */
+const problemsOf = (lines: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const parser = yield* ConfigParser;
+    const parsed = yield* parser
+      .parseUsineYaml(
+        InstancePath.make("usine.yaml"),
+        ["version: 1", "repos: []", ...lines].join("\n"),
+      )
+      .pipe(Effect.flip, Effect.option);
+    return Option.match(parsed, {
+      onNone: () => [],
+      onSome: (error) => (error.details ?? []).map(({ path, message }) => [path, message]),
+    });
+  });
 
 describe("PluginRegistry", () => {
+  it.effect(
+    "checks the entry of a bundled plugin that isn't loaded against what the loader read",
+    () =>
+      Effect.gen(function* () {
+        const catalog = yield* PluginCatalog;
+        assert.deepStrictEqual(
+          [catalog.plugins.map(({ name }) => name), catalog.bundled],
+          [["github"], ["github", "schedule"]],
+        );
+        // github failed on its entry after its import: its manifest checks the entry.
+        const enabled = yield* problemsOf(["plugins:", "  github:", "    enabled: false"]);
+        assert.deepStrictEqual(
+          enabled.map(([path]) => path),
+          [["plugins", "github", "enabled"]],
+        );
+        const packaged = yield* problemsOf([
+          "plugins:",
+          "  github:",
+          "    package: usine-plugin-github",
+        ]);
+        assert.deepStrictEqual(packaged, [
+          [
+            ["plugins", "github", "package"],
+            "The plugin github ships with the server, so its entry has no package",
+          ],
+        ]);
+        // schedule was refused before its import: its entry is kept as written, without package.
+        const kept = yield* problemsOf(["plugins:", "  schedule:", "    every: [not, checked]"]);
+        assert.deepStrictEqual(kept, []);
+        const scheduled = yield* problemsOf([
+          "plugins:",
+          "  schedule:",
+          "    package: usine-plugin-schedule",
+        ]);
+        assert.deepStrictEqual(scheduled, [
+          [
+            ["plugins", "schedule", "package"],
+            "The plugin schedule ships with the server, so its entry has no package",
+          ],
+        ]);
+      }).pipe(
+        Effect.provide(
+          ConfigParser.layer.pipe(
+            Layer.provideMerge(
+              PluginRegistry.loaded.pipe(
+                Layer.provide(
+                  LoadedPlugins.layer([
+                    {
+                      _tag: "Failed",
+                      origin: bundledOrigin("github"),
+                      reason: "plugins.github.enabled: Unexpected key",
+                      plugin: Option.some(gitHubPlugin),
+                    },
+                    {
+                      _tag: "Refused",
+                      origin: bundledOrigin("schedule"),
+                      reason: "@usine/plugin-schedule isn't installed beside the server",
+                    },
+                  ]),
+                ),
+              ),
+            ),
+            Layer.provideMerge(MarcbachmannCelLayer),
+          ),
+        ),
+      ),
+  );
+
   it.effect("builds the catalog of every plugin's streams", () =>
     Effect.gen(function* () {
       const { registry, catalog } = yield* load([testPlugin("alpha"), testPlugin("beta")]);
@@ -282,7 +375,11 @@ describe("The bundled plugins", () => {
         catalog.streams.map(({ name }) => name),
         ["github.issue", "github.pr", "schedule"],
       );
-    }).pipe(Effect.provide(bundledPluginRegistry)),
+    }).pipe(
+      Effect.provide(
+        configurationPluginRegistry.pipe(Layer.provide(loadedBundled(shippedPlugins))),
+      ),
+    ),
   );
 
   it.effect("have names that start no code of the core's catalog", () =>
@@ -294,6 +391,6 @@ describe("The bundled plugins", () => {
         const namespace = code.slice(0, code.indexOf("."));
         assert.notInclude(names, namespace, `${code} starts with a bundled plugin's name`);
       }
-    }).pipe(Effect.provide(bundledPluginRegistry)),
+    }).pipe(Effect.provide(bundledRegistry(shippedPlugins))),
   );
 });

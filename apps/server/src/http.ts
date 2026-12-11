@@ -29,6 +29,7 @@ import {
   navigationRead,
   overviewRead,
   projectBoardRead,
+  pluginsRead,
   projectRead,
   revisionRead,
   runDetailRead,
@@ -464,6 +465,9 @@ const handlers = HttpApiBuilder.group(
       .handle("runWorkerPreflight", ({ params }) =>
         fromOperator((operator) => operator.runWorkerPreflight(params.worker)),
       )
+      .handle("runPluginPreflight", ({ params }) =>
+        fromOperator((operator) => operator.runPluginPreflight(params.name)),
+      )
       .handle("checkGitHubAccess", () => fromOperator((operator) => operator.checkGitHubAccess))
       .handle("discardLeftovers", ({ params }) =>
         fromOperator((operator) => operator.discardLeftovers(params.worker)).pipe(acknowledge),
@@ -560,6 +564,7 @@ const handlers = HttpApiBuilder.group(
           }),
         ),
       )
+      .handle("configurationPlugins", () => pluginsRead)
       .handle("configurationTemplate", ({ params }) =>
         fromConfiguration((editor) => editor.template(ConfigurationEntityRequest.make(params))),
       )

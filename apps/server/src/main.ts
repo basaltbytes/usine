@@ -112,8 +112,13 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
       ),
     UpgradeCommand: (upgradeCommand) =>
       Effect.flatMap(
-        Effect.promise(() => import("./upgrade/upgrade.ts")),
-        ({ upgrade }) => upgrade(directory, upgradeCommand),
+        Effect.promise(() =>
+          Promise.all([import("./upgrade/upgrade.ts"), import("./upgrade/plugins.ts")]),
+        ),
+        ([{ upgrade }, { PluginUpgradeSources }]) =>
+          // The entry point of usine upgrade, which reads plugin compatibility from npm.
+          // @effect-diagnostics-next-line strictEffectProvide:off
+          upgrade(directory, upgradeCommand).pipe(Effect.provide(PluginUpgradeSources.layer)),
       ),
   });
 });

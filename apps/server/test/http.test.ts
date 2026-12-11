@@ -543,7 +543,7 @@ const configurationView = ConfigurationView.make({
   removedWorkers: [],
   repositories: [],
   settings: SettingsView.make({
-    pollInterval: 60,
+    ciPollInterval: 60,
     maxChildren: 4,
     maxAttemptMinutes: null,
     maxAttemptTokens: null,
@@ -554,9 +554,7 @@ const configurationView = ConfigurationView.make({
     supervisorPlacement: "container",
     supervisor: null,
     operator: null,
-    webhooks: "off",
     lastHintAt: null,
-    webhooksPublicUrl: null,
     tracing: null,
   }),
 });
@@ -588,6 +586,7 @@ const observation: OperatorObservation["Service"] = {
   task: () => Effect.succeed(task),
   item: (repository, item) => Effect.fail(BoardItemNotFoundError.make({ repository, item })),
   configuration: Effect.succeed(configurationView),
+  plugins: Effect.die("unused"),
   agents: Effect.succeed([]),
 };
 const dismissed: Array<AttentionAcknowledgement> = [];

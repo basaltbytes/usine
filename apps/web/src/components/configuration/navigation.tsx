@@ -7,6 +7,7 @@ import {
   GearSixIcon,
   ClockCounterClockwiseIcon,
   HardDrivesIcon,
+  PuzzlePieceIcon,
   RobotIcon,
   ShieldCheckIcon,
 } from "@phosphor-icons/react";
@@ -81,6 +82,14 @@ const INSTANCE_PAGES = [
     label: navigationCopy.workers,
     icon: HardDrivesIcon,
     open: (can: InstanceCan) => can.workers,
+    menu: true,
+    tab: null,
+  },
+  {
+    to: "/configuration/plugins",
+    label: navigationCopy.plugins,
+    icon: PuzzlePieceIcon,
+    open: (can: InstanceCan) => can.createEntity.plugin,
     menu: true,
     tab: null,
   },
@@ -281,7 +290,7 @@ export const InstanceCrumbs = () => {
       <BreadcrumbItem>{navigationCopy.instance}</BreadcrumbItem>
       <EntryCrumbs
         page={page === undefined ? undefined : { label: page.label, link: <Link to={page.to} /> }}
-        entry={params.binding ?? params.agent ?? params.worker ?? repository}
+        entry={params.binding ?? params.agent ?? params.worker ?? params.plugin ?? repository}
         repository={repository}
       />
     </>

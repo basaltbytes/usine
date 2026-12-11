@@ -13,6 +13,7 @@
     "check": "node scripts/docs/check.mjs && turbo run check --concurrency=${TURBO_CONCURRENCY:-1} && node scripts/worker-image/generate.mjs --check",
     "effect:fix": "node scripts/effect-diagnostics/fix.mjs",
     "check:packed-install": "node scripts/check-packed-install.mjs",
+    "check:plugin-install": "node scripts/check-plugin-install.mjs",
     "test": "pnpm test:scripts && turbo run test --concurrency=1",
     "lint": "oxlint",
     "format": "oxfmt",

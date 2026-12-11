@@ -73,7 +73,7 @@ const updatedAt = DateTime.makeUnsafe("2026-10-17T10:00:00Z");
 const config = Schema.decodeEffect(UsineConfig)({
   version: 1,
   repos: [{ name: repository }],
-  settings: { poll_interval: 60 },
+  settings: { ci_poll_interval: 60 },
 });
 const agent = AgentFile.make({
   name: AgentName.make("developer"),
@@ -522,7 +522,7 @@ describe("Loop evaluation failures", () => {
           config: yield* Schema.decodeEffect(UsineConfig)({
             version: 1,
             repos: [{ name: repository }, { name: added }],
-            settings: { poll_interval: 60 },
+            settings: { ci_poll_interval: 60 },
           }),
         });
 

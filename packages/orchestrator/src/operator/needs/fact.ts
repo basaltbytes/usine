@@ -15,7 +15,6 @@ import {
   UnconfirmedStopNeed,
   UnresponsiveWorkerNeed,
   UpgradeDrainNeed,
-  WebhookSilenceNeed,
   WorkerGatewayNeed,
   WorkerPausedNeed,
   WorkerPreflightNeed,
@@ -46,8 +45,6 @@ export const UpgradeDrainFact = fact(UpgradeDrainNeed.fields);
 export type UpgradeDrainFact = typeof UpgradeDrainFact.Type;
 export const ProviderCapacityFact = fact(ProviderCapacityNeed.fields);
 export type ProviderCapacityFact = typeof ProviderCapacityFact.Type;
-export const WebhookSilenceFact = fact(WebhookSilenceNeed.fields);
-export type WebhookSilenceFact = typeof WebhookSilenceFact.Type;
 export const CheckRunsWithheldFact = fact(CheckRunsWithheldNeed.fields);
 export type CheckRunsWithheldFact = typeof CheckRunsWithheldFact.Type;
 export const CycleBudgetFact = fact(CycleBudgetNeed.fields);
@@ -89,7 +86,6 @@ export const NeedFact = Schema.Union([
   GitHubTokenFact,
   UpgradeDrainFact,
   ProviderCapacityFact,
-  WebhookSilenceFact,
   CheckRunsWithheldFact,
   CycleBudgetFact,
   ApprovalFact,
@@ -137,7 +133,6 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): KnownN
     GitHubTokenNeed: (need) => GitHubTokenNeed.make({ ...need, ...completion }),
     UpgradeDrainNeed: (need) => UpgradeDrainNeed.make({ ...need, ...completion }),
     ProviderCapacityNeed: (need) => ProviderCapacityNeed.make({ ...need, ...completion }),
-    WebhookSilenceNeed: (need) => WebhookSilenceNeed.make({ ...need, ...completion }),
     CheckRunsWithheldNeed: (need) => CheckRunsWithheldNeed.make({ ...need, ...completion }),
     // The ask is unanswered while the need exists.
     CycleBudgetNeed: (need) =>

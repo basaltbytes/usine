@@ -39,7 +39,7 @@ import type { StreamDescriptor } from "@usine/plugin/stream";
 import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import { shippedStreams } from "../src/shipped-plugins.ts";
+import { shippedStreams } from "./support/shipped-plugins.ts";
 import { observedGitHubItem } from "./support/observations.ts";
 import { gitHubPluginName } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";

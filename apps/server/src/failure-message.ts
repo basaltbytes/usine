@@ -224,9 +224,6 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
       `usine up stopped: could not listen on 127.0.0.1:${port}${because(cause)}. Run usine up --port <port> to use another port.`,
     ResourceAttributesError: ({ variable, message }) =>
       `usine up did not start: ${variable} is invalid: ${clause(message)}. Set it to comma-separated key=value pairs with percent-encoded keys and values, or unset it.`,
-    WebhookConfigurationError: ({ message }) => message,
-    PluginLoadError: ({ plugin, message }) =>
-      `usine up stopped: the plugin ${plugin} can't be loaded: ${message}. Fix or remove the plugin, then start usine again.`,
     GitHubIdentityError: ({ message }) => `usine up stopped: ${message}`,
     GitHubAppRequiredError: ({ kind }) =>
       `usine up did not start: ${kind} workers need the GitHub App, whose ID labels their machines. Set up the App, or use local workers.`,
@@ -318,6 +315,10 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
       `Could not find ${packageName}@${spec} on the npm registry (${clause(reason)}). Check the version, and the registry in .npmrc.`,
     UpgradeFileError: ({ path, reason }) =>
       `usine upgrade stopped: could not access ${path} (${clause(reason)}).`,
+    PluginRefusedError: ({ target, contract, plugins }) =>
+      `usine upgrade changed nothing: @usine/server ${target} ships @usine/plugin ${contract}, and ${plugins.length === 1 ? "a declared plugin doesn't" : "declared plugins don't"} accept it. ${plugins.map(({ name, package: packageName, reason }) => `${name} (${packageName}): ${clause(reason)}.`).join(" ")} Update ${plugins.length === 1 ? "that plugin" : "those plugins"} to a version that accepts @usine/plugin ${contract}, remove ${plugins.length === 1 ? "it" : "them"} from plugins, or upgrade to a release that ${plugins.length === 1 ? "it accepts" : "they accept"}.`,
+    OverridesInstallError: ({ reason, packageManager }) =>
+      `usine upgrade could not install after it changed the plugin overrides: ${clause(reason)}. package.json and the lockfile are back as they were. Fix the cause, then run usine upgrade again, or run ${packageManager} install.`,
     UpgradeFailedError: (failure) =>
       Match.value(failure.stage).pipe(
         Match.when(

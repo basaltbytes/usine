@@ -252,7 +252,7 @@ export const configurationEditorResponses = async (
     ],
     [
       "settings",
-      "version: 1\nsettings:\n  poll_interval: 60\n  max_children: 4\n  upgrade_channel: latest\n  upgrade_mode: propose\nwebhooks: { mode: off }\n",
+      "version: 1\nsettings:\n  ci_poll_interval: 60\n  max_children: 4\n  upgrade_channel: latest\n  upgrade_mode: propose\n",
     ],
     [
       "repository",

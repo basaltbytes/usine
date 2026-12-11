@@ -12,6 +12,7 @@ import {
   projectLabelMessage,
   projectLabelUpgrade,
   type ProjectLabelUpgrade,
+  movesGitHubSettings,
   removedKeyUpgrades,
   retiredLoops,
   upgradeMessage,
@@ -111,14 +112,23 @@ export const sqliteConfigurationLayer = Layer.effect(
       if (upgrades.length === 0 && instanceLabels.length === 0) return;
       const upgraded = new Map(upgrades.map(({ change }) => [change.key.key, change.after]));
       const retired = retiredLoops(entities, parser);
-      const withoutLabels = retired.kept
-        .filter(({ key, value }) => !isInstanceLabel(key, value))
-        .map((entity) =>
-          Option.match(upgraded.get(entity.key.key) ?? Option.none(), {
-            onNone: () => entity,
-            onSome: (value) => ConfigurationEntity.make({ key: entity.key, value }),
-          }),
-        );
+      // An upgrade can add an entity, such as the `github` plugin's entry.
+      const added = upgrades.flatMap(({ change }) =>
+        Option.isNone(change.before) && Option.isSome(change.after)
+          ? [ConfigurationEntity.make({ key: change.key, value: change.after.value })]
+          : [],
+      );
+      const withoutLabels = [
+        ...retired.kept
+          .filter(({ key, value }) => !isInstanceLabel(key, value))
+          .map((entity) =>
+            Option.match(upgraded.get(entity.key.key) ?? Option.none(), {
+              onNone: () => entity,
+              onSome: (value) => ConfigurationEntity.make({ key: entity.key, value }),
+            }),
+          ),
+        ...added,
+      ];
       // The labels of an earlier version belong to no project, so validation reads the
       // configuration without them, and then with their copies in the projects.
       const moved = yield* Effect.gen(function* () {
@@ -126,7 +136,11 @@ export const sqliteConfigurationLayer = Layer.effect(
         // A version 1 configuration has no project yet: its labels stay until the commit that
         // converts its repositories to projects, which moves them.
         if (instanceLabels.length === 0 || stored.config.version === 1)
-          return { changes: [], labels: Option.none<ProjectLabelUpgrade>() };
+          return {
+            changes: [],
+            labels: Option.none<ProjectLabelUpgrade>(),
+            applied: upgrades,
+          };
         const labels = projectLabelUpgrade(
           instanceLabels,
           stored,
@@ -144,24 +158,40 @@ export const sqliteConfigurationLayer = Layer.effect(
             after.set(key.key, ConfigurationEntity.make({ key, value: value.value }));
           else after.delete(key.key);
         yield* validateConfiguration(parser, [...after.values()]);
-        return { changes, labels: Option.some(labels) };
+        return { changes, labels: Option.some(labels), applied: upgrades };
       }).pipe(
         Effect.asSome,
-        Effect.catchTag("ConfigurationInvalid", ({ problems }) =>
-          Effect.logWarning(KEPT_STORED_VALUES, {
+        Effect.catchTag("ConfigurationInvalid", ({ problems }) => {
+          // The parser refuses the GitHub keys in their old places on every read, so their move
+          // is written even into a configuration that is invalid for another reason.
+          const applied = upgrades.filter(movesGitHubSettings);
+          return Effect.logWarning(KEPT_STORED_VALUES, {
             entities: [
-              ...upgrades.map(({ change }) => change.key.key),
+              ...upgrades
+                .filter((upgrade) => !applied.includes(upgrade))
+                .map(({ change }) => change.key.key),
               ...instanceLabels.map(({ key }) => key.key),
             ],
+            moved: applied.map(({ change }) => change.key.key),
             problems: problems.map(({ file, message }) => `${file}: ${message}`),
-          }).pipe(Effect.as(Option.none())),
-        ),
+          }).pipe(
+            Effect.as(
+              applied.length === 0
+                ? Option.none()
+                : Option.some({
+                    changes: [],
+                    labels: Option.none<ProjectLabelUpgrade>(),
+                    applied,
+                  }),
+            ),
+          );
+        }),
       );
       if (Option.isNone(moved)) return;
-      const { labels } = moved.value;
+      const { labels, applied } = moved.value;
       // One change for each entity: a copy can take the identifier of an instance label.
       const changes = mergedChanges([
-        ...upgrades.map(({ change }) => change),
+        ...applied.map(({ change }) => change),
         ...moved.value.changes,
       ]);
       if (changes.length === 0) return;
@@ -171,7 +201,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         time: yield* DateTime.now,
         message: Option.some(
           [
-            ...(upgrades.length === 0 ? [] : [upgradeMessage(upgrades)]),
+            ...(applied.length === 0 ? [] : [upgradeMessage(applied)]),
             ...Option.match(labels, {
               onNone: () => [],
               onSome: (upgrade) => [projectLabelMessage(upgrade)],
@@ -202,7 +232,7 @@ export const sqliteConfigurationLayer = Layer.effect(
           yield* sql`INSERT INTO ${sql(entityTable)} ${sql.insert({ key: change.key.key, position, value: encoded })}`;
         }
       }
-      for (const { change, removed } of upgrades)
+      for (const { change, removed } of applied)
         yield* Effect.logInfo("Removed stored keys that usine ignores", {
           revision: revision.number,
           entity: change.key.key,
@@ -419,4 +449,31 @@ export const sqliteConfigurationLayer = Layer.effect(
       changes: (number) => watchRevisions(number, revisionsAfter),
     });
   }),
+);
+
+/**
+ * Reads the stored `plugin` entities without validating the configuration, for the plugin loader,
+ * which runs before the parser that validates it exists. Returns `None` while the store holds no
+ * revision, such as before the first import.
+ */
+export const storedPluginEntities = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables =
+    yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${revisionTable}`;
+  if (tables.length === 0) return Option.none<ReadonlyArray<ConfigurationEntity>>();
+  const revisions = yield* sql`SELECT number FROM ${sql(revisionTable)} LIMIT 1`;
+  if (revisions.length === 0) return Option.none<ReadonlyArray<ConfigurationEntity>>();
+  const rows =
+    yield* sql`SELECT value FROM ${sql(entityTable)} WHERE key LIKE 'plugin:%' ORDER BY position`;
+  const entities = yield* Effect.forEach(rows, (row) =>
+    Schema.decodeUnknownEffect(Row)(row).pipe(
+      Effect.flatMap(({ value }) => Schema.decodeEffect(EntityJson)(value)),
+    ),
+  );
+  return Option.some<ReadonlyArray<ConfigurationEntity>>(entities);
+}).pipe(
+  Effect.mapError((cause) =>
+    ConfigurationStoreError.make({ operation: "read stored plugin entries", cause }),
+  ),
+  Effect.withSpan("ConfigurationStore.storedPluginEntities"),
 );

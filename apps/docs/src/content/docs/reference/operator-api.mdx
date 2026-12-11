@@ -124,6 +124,22 @@ Download both with `npm pack @usine/api@<version>`, or read them from `node_modu
 - `GET /api/configuration` returns entity summaries (projects, repositories, loops, agents, workers, declared labels as `project/label`, binding counts, settings, and quarantined files) without prompts, personas, lanes, or preflight results. `GET /api/views/configuration` returns the full editor payload, and `GET /api/configuration/entities/:kind/:identifier` for one entity's JSON and YAML/Markdown source.
 - `GET /api/configuration/revisions/:number` returns a revision's changes with their values and their text (`beforeText` and `afterText`): the entity's file, or YAML of the stored JSON for a value that today's rules refuse. With `project`, it returns the changes to that project, or every change when none is.
 - `GET /api/configuration/revisions` paginates configuration history (using `before` / `nextBefore`), with optional `kind`, `identifier`, and `project` filters (a project filter includes changes to the project, its loops, declared labels, repositories, and project role bindings, filtered by caller read access).
+- `GET /api/configuration/plugins` returns the instance's plugins in the order that the server loaded them, with `trust`, the sentence about what installing a plugin means, and `agentOperations`, the sentence about what an agent needs to run a plugin's operation. Each plugin has the following fields:
+  - `bundled`, `package`, and `version`.
+  - `level`, the contract level, and `adapter`.
+  - `load`: `Loaded`, `Refused`, or `Failed`. A plugin that isn't loaded also has a `reason`.
+  - `running`, which says whether the plugin runs now.
+  - `preflight`, its last preflight since the server started, or null.
+  - `manifest`, or null for a plugin whose manifest the server didn't read. It holds the following:
+    - `settings`, the JSON Schema of its settings.
+    - `secrets`, each with the variable that the entry maps it to and `set`, whether that variable is set. A secret's value is never in a response.
+    - `egress` hosts, `streams`, and `webhook`.
+    - `uses` and `factoryEvents`, each with a `sentence` that says what it gives the plugin.
+    - `operations`, each with its `label`, the `permission` that it needs on its `scope`, and `confirm`.
+
+  A member who isn't instance admin gets an empty `plugins` list. To change a plugin's settings, replace its `plugin` entity.
+
+- `POST /api/plugins/:name/preflight` runs a plugin's preflight now and returns its result: `outcome` (`Passed`, `Degraded`, or `Failed`), the `findings` with their title and sentence, and `at`. It returns null for a plugin that the server didn't load. It needs `admin` on the instance. An unknown name returns HTTP 404 with `PluginNotFoundError`, and setup mode returns HTTP 503 with `BackendUnavailableError`. See [Preflight](/reference/configuration/plugins/#preflight).
 - `GET /api/configuration/writes` lists active configuration saves with their expected revision, optional client `save` ID, and current pipeline step (`wait` through `apply`). See [Revision application](/reference/configuration/config/#revision-application).
 
 ## SQLite reader health
@@ -199,6 +215,7 @@ Each object that has actions carries `can`, a record with one entry per operatio
 - A run has `approve`, `retry`, `retryWithCurrentAgent`, `editAndRetry`, `resolveFailure`, `applyCiLabels`, `pickOutcome`, `cancel`, `runAgain`, and `intervene`, and `failureUnresolved` says whether its latest failure still needs a person.
 - A board card has `move`; a stalled item whose loop is paused has `unpause`, and one whose cycle budget is used up has `resetCycleBudget`. A stalled item's `action` and a need's `Operation` buttons each carry their own `can`.
 - A need has `dismissNeed` and `undoDismissNeed`; an approval need also `approve` and `cancel`, a run failure need `retry`, `resolveFailure`, `applyCiLabels`, and `pickOutcome`, a cycle budget need `resetCycleBudget`, and an unconfigured worker need `discardLeftovers`.
+- A plugin of `/api/configuration/plugins` has `runPreflight`, which is refused with `plugin.preflight_not_loaded` for a plugin that the server didn't load.
 - A worker of `/api/configuration` and `/api/workers` has `runPreflight`: refused with `usine.worker_preflight_running` while a preflight runs on it, `usine.worker_attempts_running` while an attempt runs on it, and `usine.worker_preflight_unavailable` before the GitHub App is set up.
 - A loop of the overview or of `/api/configuration` has `pause` and `unpause`, a configuration entity has `replaceConfigurationEntity` and `deleteConfigurationEntity`, a configuration revision has `revertConfigurationRevision`, and a project has `createEntity.loop`, `createEntity.label`, and `converse`. These entries follow the rule that the editor checks when it saves: a project's maintainer may change only its lanes, so on a project `replaceConfigurationEntity` allows them and the save refuses a change of anything else with `access.denied`, while `deleteConfigurationEntity` and `createEntity.project` need `admin` on the instance. A revision's `revertConfigurationRevision` allows a maintainer the revert of a change of lanes.
 - `GET /api/auth/session` has the instance's `can`, with one entry per instance operation that needs more than `read`, `createEntity` per kind of configuration entity, and `converse`, and `grantable`, the grants that you may give a device token. A configuration change makes the session stale, because `grantable` names each project.

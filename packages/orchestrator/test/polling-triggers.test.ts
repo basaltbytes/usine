@@ -127,7 +127,7 @@ const config = Schema.decodeEffect(UsineConfig)({
     { name: watchedRepository, tags: ["active"] },
     { name: "basaltbytes/unwatched", tags: ["inactive"] },
   ],
-  settings: { poll_interval: 60 },
+  settings: { ci_poll_interval: 60 },
 });
 
 const agent = AgentFile.make({
@@ -1451,7 +1451,7 @@ describe("TestPolling", () => {
       const multiConfig = yield* Schema.decodeEffect(UsineConfig)({
         version: 1,
         repos: [{ name: "basaltbytes/failing" }, { name: "basaltbytes/healthy" }],
-        settings: { poll_interval: 60 },
+        settings: { ci_poll_interval: 60 },
       });
       const loop = LoopFile.make({
         name: LoopName.make("watch-open"),
@@ -1826,6 +1826,7 @@ describe("TestPolling", () => {
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
         unknownStream: () => Option.none(),
+        unloadedStream: () => Option.none(),
         renderPrompt: (loop) =>
           loop.name === broken.name
             ? Effect.fail(
@@ -1925,7 +1926,7 @@ describe("TestPolling", () => {
           },
         ],
         repos: [{ name: "basaltbytes/one" }, { name: "basaltbytes/two" }],
-        settings: { poll_interval: 60 },
+        settings: { ci_poll_interval: 60 },
       });
       const loop = LoopFile.make({
         name: LoopName.make("workspace/watch-open"),

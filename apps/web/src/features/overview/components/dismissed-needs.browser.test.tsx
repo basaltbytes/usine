@@ -12,7 +12,6 @@ import {
   PoolLimitNeed,
   ProviderCapacityNeed,
   SourceFailureNeed,
-  WebhookSilenceNeed,
 } from "@usine/api/needs";
 import { FactoryOverview, ReadyOverview } from "@usine/api/overview";
 import { Harness, ModelId } from "@usine/core/agent/brain";
@@ -281,17 +280,6 @@ it.each([
     }),
     since: "2026-10-20T09:00:00.000Z",
     description: nextTryLabel("2026-10-20T10:30:00.000Z"),
-  },
-  {
-    kind: "webhook silence",
-    need: WebhookSilenceNeed.make({
-      id: "webhook-silence",
-      startedAt: "2026-12-07T08:00:00.000Z",
-      publicUrl: "https://usine.example.com/api/webhooks/github",
-      ...completion("webhook-silence", titled("Webhook endpoint silent"), [], "dismissed"),
-    }),
-    since: "2026-12-07T08:00:00.000Z",
-    description: null,
   },
   {
     kind: "access check",

@@ -66,7 +66,6 @@ import {
   UnconfirmedStopFact,
   UnresponsiveWorkerFact,
   UpgradeDrainFact,
-  WebhookSilenceFact,
   WorkerGatewayFact,
   WorkerPausedFact,
   WorkerPreflightFact,
@@ -236,7 +235,6 @@ const severities = {
   // A source failure's severity is the one its reporter set; the fixture's failure is an error.
   SourceFailureNeed: "error",
   GitHubAccessCheckFailedNeed: "warning",
-  WebhookSilenceNeed: "warning",
   CheckRunsWithheldNeed: "warning",
   WorkerQuotaNeed: "warning",
   WorkerPausedNeed: "warning",
@@ -281,11 +279,6 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
       since,
       nextTryAt: since,
       waitingRuns: 1,
-    }),
-    WebhookSilenceFact.make({
-      id: "webhook-silence",
-      startedAt: since,
-      publicUrl: "https://usine.example.com/webhooks/github",
     }),
     CheckRunsWithheldFact.make({
       id: "check-runs",

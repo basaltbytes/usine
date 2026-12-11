@@ -2,7 +2,7 @@
 // and imports each entry point. Fails when an installed @earendil-works package is not at a
 // version that pnpm-lock.yaml resolves for the workspace.
 // Usage: node scripts/check-packed-install.mjs [scratch-directory]
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -14,13 +14,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { packPackages, publishedPackages, repository, run } from "./packed-workspace.mjs";
 
-const repository = resolve(import.meta.dirname, "..");
 const scratch = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "usine-packed-install-")));
 const tarballs = join(scratch, "tarballs");
 const project = join(scratch, "project");
 
-const run = (command, args, cwd) => execFileSync(command, args, { cwd, stdio: "inherit" });
 const passes = (command, args) =>
   spawnSync(command, args, { cwd: project, stdio: "inherit" }).status === 0;
 
@@ -30,29 +29,12 @@ mkdirSync(tarballs, { recursive: true });
 mkdirSync(project, { recursive: true });
 console.log(`Scratch directory: ${scratch}`);
 
-const published = JSON.parse(
-  execFileSync("pnpm", ["list", "--recursive", "--depth", "-1", "--json"], {
-    cwd: repository,
-    encoding: "utf8",
-  }),
-).filter((member) => member.private === false);
-
-run(
-  "pnpm",
-  ["turbo", "run", "build", ...published.map(({ name }) => `--filter=${name}`)],
-  repository,
-);
-for (const { path } of published) {
-  run("pnpm", ["pack", "--pack-destination", tarballs], path);
-}
+const packed = [...packPackages(publishedPackages(), tarballs).values()];
 
 writeFileSync(
   join(project, "package.json"),
   JSON.stringify({ name: "usine-packed-install", private: true, type: "module" }),
 );
-const packed = readdirSync(tarballs)
-  .filter((file) => file.endsWith(".tgz"))
-  .map((file) => join(tarballs, file));
 run("npm", ["install", "--no-audit", "--no-fund", ...packed], project);
 
 const scope = join(project, "node_modules", "@usine");

@@ -56,14 +56,14 @@ const make = Effect.gen(function* () {
   // opens the span for each read.
   const run = (signal: Signal): Effect.Effect<never> =>
     Effect.gen(function* () {
-      if (webhooks !== "deliveries") {
-        yield* Effect.logInfo("Webhook delivery polling disabled", { mode: webhooks });
+      if (webhooks.mode !== "deliveries") {
+        yield* Effect.logInfo("Webhook delivery polling disabled", { mode: webhooks.mode });
         return yield* Effect.never;
       }
       if (Option.isNone(github.app)) {
         yield* Effect.logWarning(
           "Webhook delivery polling needs a GitHub App; normal polling remains active",
-          { mode: webhooks },
+          { mode: webhooks.mode },
         );
         return yield* Effect.never;
       }

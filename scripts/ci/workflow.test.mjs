@@ -392,7 +392,12 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
       .map((step) => ({ name, step })),
   );
   const restores = turboSteps.filter(({ step }) => step.uses.startsWith("actions/cache/restore@"));
-  assert.deepEqual(restores.map(({ name }) => name).sort(), ["latency", "static", "test"]);
+  assert.deepEqual(restores.map(({ name }) => name).sort(), [
+    "latency",
+    "packed",
+    "static",
+    "test",
+  ]);
   for (const { step } of restores) {
     assert.equal(step.with.key, "turbo-builds-${{ runner.os }}-${{ github.sha }}");
     assert.equal(step.with["restore-keys"].trim(), "turbo-builds-${{ runner.os }}-");
@@ -571,7 +576,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   const watchdog = workflow.jobs.watchdog;
   assert.ok(watchdog, "watchdog job exists to bound queued runs");
   assert.equal(watchdog.needs, undefined);
-  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "latency"]);
+  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "packed", "latency"]);
 
   const workerImage = parse(
     readFileSync(new URL("../../.github/workflows/worker-image.yml", import.meta.url), "utf8"),

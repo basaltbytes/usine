@@ -16,6 +16,7 @@ import {
   LeftoversDiscardRejected,
   LoopNotFound,
   MergeRefusedByGitHub,
+  PluginNotFound,
   OutcomeLabelsRefused,
   OutputNotFound,
   OutputPruned,
@@ -58,6 +59,7 @@ interface ApiErrorByTag {
   readonly RunInterventionRejectedError: RunInterventionRejected;
   readonly RosterAgentNotFoundError: AgentNotFound;
   readonly LoopNotFoundError: LoopNotFound;
+  readonly PluginNotFoundError: PluginNotFound;
   readonly BoardProjectNotFoundError: RepositoryWithoutProject;
   readonly BoardItemNotFoundError: ItemNotFound;
   readonly BoardLaneNotFoundError: LaneNotFound;
@@ -150,6 +152,8 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
       return apiError(AgentNotFound, { agent: error.agent });
     case "LoopNotFoundError":
       return apiError(LoopNotFound, { loop: error.loop });
+    case "PluginNotFoundError":
+      return apiError(PluginNotFound, { plugin: error.plugin });
     case "BoardProjectNotFoundError":
       return apiError(RepositoryWithoutProject, { repository: error.repository });
     case "BoardItemNotFoundError":

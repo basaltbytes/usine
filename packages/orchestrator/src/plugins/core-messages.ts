@@ -49,9 +49,23 @@ export const operationInProgress = catalog["operation.in_progress"];
 /** A plugin's settings check that has no result: it timed out, died, or answered out of its catalog. */
 export const settingsCheckFailed = catalog["plugin.settings_check_failed"];
 
+/** A declared or bundled plugin that the loader refused before its code ran, or that failed. */
+export const pluginNotLoaded = catalog["usine.plugin_not_loaded"];
+
+/** A plugin of the previous contract level that runs through the server's adapter. */
+export const pluginThroughAdapter = catalog["usine.plugin_through_adapter"];
+
+/** A plugin whose preflight failed; the supervisor checks it again after a delay. */
+export const pluginPreflightFailed = catalog["usine.plugin_preflight_failed"];
+
+/** A plugin whose preflight passed with findings; the plugin runs. */
+export const pluginPreflightDegraded = catalog["usine.plugin_preflight_degraded"];
+
 /** What a core failure carries beside its code and data. */
 export interface CoreFailureFields {
   readonly key: string;
+  /** The failure's severity; `error` by default. */
+  readonly severity?: SourceFailure["severity"];
   readonly repository?: RepositoryName;
   readonly loop?: LoopName;
   readonly cause?: SourceFailureCause;
@@ -73,7 +87,7 @@ export const coreFailure = Effect.fn("coreFailure")(function* <Data>(
     key: fields.key,
     code: messages.code,
     data: encoded,
-    severity: "error",
+    severity: fields.severity ?? "error",
     title,
     message: rendered.message,
     repository: Option.fromUndefinedOr(fields.repository),

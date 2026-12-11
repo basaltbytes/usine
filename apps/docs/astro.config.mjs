@@ -73,6 +73,7 @@ export default defineConfig({
                 { label: "Workers", slug: "reference/configuration/workers" },
                 { label: "Loops", slug: "reference/configuration/loops" },
                 { label: "Agents", slug: "reference/configuration/agents" },
+                { label: "Plugins", slug: "reference/configuration/plugins" },
                 { label: "Expressions", slug: "reference/configuration/expressions" },
                 { label: "Configuration revisions", slug: "reference/configuration/config" },
                 {

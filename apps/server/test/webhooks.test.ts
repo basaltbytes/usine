@@ -1,387 +1,43 @@
-import { jsonKey } from "@usine/core/json-key";
-import { NodeHttpServer } from "@effect/platform-node";
-import { TestClock } from "effect/testing";
 // This synchronous Node crypto boundary requires native key and cipher operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createHmac } from "node:crypto";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
-import { RepositoryName } from "@usine/core/repository";
-import { type GitHubApp, GitHubApiError } from "@usine/github/github-app";
-import type { CurrentInstance } from "@usine/orchestrator/current-instance";
-import { gitHubPluginName } from "@usine/github/items";
-import { gitHubDelivered } from "@usine/plugin-github";
-import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
-import { bundledPluginRegistry } from "@usine/orchestrator/runtime";
 import { SourceHandlerError } from "@usine/orchestrator/plugins/supervisor";
-import { WebhookHealth } from "@usine/orchestrator/webhooks";
 import { definePlugin, PluginName } from "@usine/plugin";
 import { SecretId } from "@usine/plugin/host";
 import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
 import { DeliveryRefused, type WebhookDelivery } from "@usine/plugin/webhook";
-import {
-  ConfigProvider,
-  Context,
-  Effect,
-  Fiber,
-  Layer,
-  Option,
-  Redacted,
-  Ref,
-  Schema,
-  Stream,
-  SubscriptionRef,
-} from "effect";
-import { HttpClient, HttpClientRequest, HttpRouter, HttpServerResponse } from "effect/http";
+import { gitHubPlugin } from "@usine/plugin-github";
+import { ConfigProvider, Effect, Layer, Option, Ref, Schema } from "effect";
+import { HttpRouter } from "effect/http";
 import { assert, it } from "vitest";
-import { authenticatedRoutes } from "../src/auth/http.ts";
-import { type WebhookServices, webhookEndpoint } from "../src/webhooks.ts";
-import { authFixture } from "./auth/fixture.ts";
+import { webhookEndpoint } from "../src/webhooks.ts";
 
-const secret = "webhook-test-secret";
-const repository = RepositoryName.make("test/repo");
-const instance = (mode: "off" | "deliveries" | "endpoint") =>
-  Effect.gen(function* () {
-    return LoadedInstance.make({
-      config: yield* Schema.decodeEffect(UsineConfig)({
-        version: 1,
-        repos: [{ name: repository }],
-        webhooks:
-          mode === "endpoint"
-            ? { mode, public_url: "https://usine.example/webhooks/github" }
-            : { mode },
-      }),
+/** The instance whose `plugins` table is `plugins`, as `usine.yaml` writes it. */
+const instance = (plugins: Readonly<Record<string, Schema.JsonObject>>) =>
+  Effect.map(Schema.decodeEffect(UsineConfig)({ version: 1, repos: [], plugins }), (config) =>
+    LoadedInstance.make({
+      config,
       agents: [],
       loops: [],
       invalidAgents: [],
       quarantinedLoops: [],
       warnings: [],
-    });
-  });
-const signature = (body: string) =>
-  `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
-const send = (
-  handler: (request: Request) => Promise<Response>,
-  body: string,
-  sig = signature(body),
-  event = "issues",
-) =>
-  Effect.promise(() =>
-    handler(
-      new Request("https://usine.example/webhooks/github", {
-        method: "POST",
-        body,
-        headers: { "x-hub-signature-256": sig, "x-github-event": event },
-      }),
-    ),
-  );
-const configured = ConfigProvider.fromUnknown({ USINE_GITHUB_WEBHOOK_SECRET: secret });
-
-/** The re-reads that the GitHub source queued, and the secret the other plugins read. */
-interface Delivering {
-  readonly refresh?: (repository: RepositoryName) => Effect.Effect<void>;
-}
-
-/**
- * The webhook services of the bundled plugins over `instances`, where the GitHub source's
- * `delivered` handler queues its re-reads with `refresh`.
- */
-const servicesOf = (
-  instances: Pick<CurrentInstance["Service"], "get" | "changes">,
-  health: WebhookHealth["Service"],
-  app: Option.Option<Pick<GitHubApp["Service"], "configureWebhook">>,
-  { refresh = () => Effect.void }: Delivering = {},
-) =>
-  Effect.gen(function* () {
-    const bundled = yield* Layer.build(bundledPluginRegistry);
-    const registry = Context.get(bundled, PluginRegistry);
-    const delivered = gitHubDelivered({
-      registered: Effect.map(instances.get, ({ config }) => config.repos.map(({ name }) => name)),
-      signal: () => Effect.void,
-      refresh,
-    });
-    return {
-      instances,
-      registry,
-      sources: {
-        delivered: (_plugin, delivery) => delivered(delivery),
-        attached: Effect.succeed(new Set([gitHubPluginName])),
-      },
-      health,
-      secret: () => Effect.succeedNone,
-      app,
-    } satisfies WebhookServices;
-  });
-
-const endpoint = (
-  instances: { readonly get: Effect.Effect<LoadedInstance> },
-  health: WebhookHealth["Service"],
-  app: Pick<GitHubApp["Service"], "configureWebhook">,
-  delivering?: Delivering,
-) =>
-  Effect.flatMap(
-    servicesOf(
-      { ...instances, changes: Stream.concat(Stream.fromEffect(instances.get), Stream.never) },
-      health,
-      Option.some(app),
-      delivering,
-    ),
-    webhookEndpoint,
+    }),
   );
 
-it("verifies the raw body outside operator authentication and hints only current registered repositories", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const decodedValue8 = yield* instance("endpoint");
-      const current = yield* Ref.make(decodedValue8);
-      const hints: RepositoryName[] = [];
-      const urls: string[] = [];
-      const health = yield* WebhookHealth;
-      const routes = yield* endpoint(
-        { get: Ref.get(current) },
-        health,
-        {
-          configureWebhook: (url) =>
-            Effect.sync(() => {
-              urls.push(url.href);
-            }),
-        },
-        {
-          refresh: (repository) =>
-            Effect.sync(() => {
-              hints.push(repository);
-            }),
-        },
-      );
-      assert.deepEqual(urls, ["https://usine.example/webhooks/github"]);
-      const authentication = yield* authFixture();
-      const auth = authenticatedRoutes(authentication);
-      const web = HttpRouter.toWebHandler(
-        Layer.merge(
-          routes,
-          HttpRouter.add("POST", "/api/private", HttpServerResponse.empty()).pipe(
-            Layer.provide(auth.guard.layer),
-          ),
-        ),
-        { disableLogger: true },
-      );
-      yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
-      const privateResponse = yield* Effect.promise(() =>
-        web.handler(new Request("https://usine.example/api/private", { method: "POST" })),
-      );
-      assert.equal(privateResponse.status, 401);
-      const body = '{\n "repository": { "full_name": "Test/Repo" }, "title": "été 🛶"\n}';
-      for (const sig of [
-        "",
-        "sha1=bad",
-        "sha256=00",
-        `sha256=${"00".repeat(32)}`,
-        signature(`${body} `),
-      ]) {
-        assert.equal((yield* send(web.handler, body, sig)).status, 401);
-      }
-
-      assert.equal((yield* send(web.handler, "{bad json", "invalid")).status, 401);
-      for (const bad of ["{bad json", "null", '{"repository":{"full_name":42}}']) {
-        assert.equal((yield* send(web.handler, bad)).status, 400);
-      }
-
-      assert.equal((yield* send(web.handler, body, signature(body), "")).status, 400);
-      assert.deepEqual(hints, []);
-      yield* TestClock.adjust("10 minutes");
-      const currentSilent = yield* health.silent;
-      assert.isTrue(currentSilent);
-
-      assert.equal((yield* send(web.handler, body)).status, 204);
-
-      assert.equal((yield* send(web.handler, body)).status, 204);
-      assert.deepEqual(hints, [repository, repository]);
-      const nextSilent = yield* health.silent;
-      assert.isFalse(nextSilent);
-      for (const [payload, event] of [
-        ["{}", "ping"],
-        [body, "ping"],
-        ["{}", "installation"],
-        ['{"repository":{"full_name":"other/repo"}}', "push"],
-      ] as const) {
-        assert.equal((yield* send(web.handler, payload, signature(payload), event)).status, 204);
-      }
-      assert.equal(hints.length, 2);
-      yield* Ref.update(current, (loaded) =>
-        LoadedInstance.make({
-          ...loaded,
-          config: UsineConfig.make({ ...loaded.config, repos: [] }),
-        }),
-      );
-
-      assert.equal((yield* send(web.handler, body)).status, 204);
-      assert.equal(hints.length, 2);
-    }).pipe(
-      Effect.provide(WebhookHealth.layer.pipe(Layer.provideMerge(TestClock.layer()))),
-      Effect.provideService(ConfigProvider.ConfigProvider, configured),
-      Effect.scoped,
+/** Gives the webhook routes an environment of `env`, read again at each request. */
+const withEnv = (env: Record<string, string>) =>
+  HttpRouter.provideRequest(
+    Layer.succeed(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.make((path) =>
+        Effect.suspend(() => ConfigProvider.fromEnvRecord(env).load(path)),
+      ),
     ),
-  ));
-
-it("requires a nonempty secret only in endpoint mode and keeps the endpoint available after a hook API failure", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const health = yield* WebhookHealth;
-      for (const mode of ["off", "deliveries"] as const) {
-        const decodedValue7 = yield* instance(mode);
-        const routes = yield* endpoint({ get: Effect.succeed(decodedValue7) }, health, {
-          configureWebhook: () => Effect.die("Disabled endpoint must not configure the App"),
-        }).pipe(
-          Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({})),
-        );
-        const web = HttpRouter.toWebHandler(routes, { disableLogger: true });
-        yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
-
-        assert.equal((yield* send(web.handler, "{}")).status, 404);
-      }
-      const app = {
-        configureWebhook: () =>
-          Effect.fail(
-            GitHubApiError.make({
-              operation: "configure-webhook",
-              status: Option.some(403),
-              message: "Forbidden",
-            }),
-          ),
-      };
-      for (const values of [{}, { USINE_GITHUB_WEBHOOK_SECRET: "" }]) {
-        const decodedValue6 = yield* instance("endpoint");
-        const failure = yield* endpoint({ get: Effect.succeed(decodedValue6) }, health, app).pipe(
-          Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(values)),
-          Effect.flip,
-        );
-        assert.equal(failure._tag, "WebhookConfigurationError");
-      }
-      const decodedValue5 = yield* instance("endpoint");
-      const routes = yield* endpoint({ get: Effect.succeed(decodedValue5) }, health, app);
-      const web = HttpRouter.toWebHandler(routes, { disableLogger: true });
-      yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
-
-      assert.equal((yield* send(web.handler, "{}", signature("{}"), "ping")).status, 204);
-    }).pipe(
-      Effect.provide(WebhookHealth.layer.pipe(Layer.provideMerge(TestClock.layer()))),
-      Effect.provideService(ConfigProvider.ConfigProvider, configured),
-      Effect.scoped,
-    ),
-  ));
-
-it("bounds startup hook configuration and request bodies on the Node HTTP server", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const health = yield* WebhookHealth;
-      const decodedValue4 = yield* instance("endpoint");
-      const starting = yield* endpoint({ get: Effect.succeed(decodedValue4) }, health, {
-        configureWebhook: () => Effect.never,
-      }).pipe(Effect.forkChild);
-      yield* TestClock.adjust("30 seconds");
-      const routes = yield* Fiber.join(starting);
-      const server = HttpRouter.serve(routes).pipe(Layer.provideMerge(NodeHttpServer.layerTest));
-      yield* Effect.gen(function* () {
-        const client = yield* HttpClient.HttpClient;
-        const oversized = jsonKey({
-          unused: "x".repeat(25 * 1024 * 1024),
-        });
-        for (const [body, status] of [
-          [oversized, 400],
-          ["{}", 204],
-        ] as const) {
-          const response = yield* client.execute(
-            HttpClientRequest.post("/webhooks/github").pipe(
-              HttpClientRequest.bodyText(body),
-              HttpClientRequest.setHeaders({
-                "x-hub-signature-256": signature(body),
-                "x-github-event": "ping",
-              }),
-            ),
-          );
-          assert.equal(response.status, status);
-        }
-      }).pipe(Effect.provide(server));
-    }).pipe(
-      Effect.provide(WebhookHealth.layer.pipe(Layer.provideMerge(TestClock.layer()))),
-      Effect.provideService(ConfigProvider.ConfigProvider, configured),
-      Effect.scoped,
-    ),
-  ));
-
-it("switches a running endpoint between modes and public URLs without rebuilding the server", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const decodedValue3 = yield* instance("off");
-      const current = yield* SubscriptionRef.make(decodedValue3);
-      const hints: RepositoryName[] = [];
-      const urls: string[] = [];
-      const health = yield* WebhookHealth;
-      const services = yield* servicesOf(
-        { get: SubscriptionRef.get(current), changes: SubscriptionRef.changes(current) },
-        health,
-        Option.some({
-          configureWebhook: (url: URL) =>
-            Effect.sync(() => {
-              urls.push(url.href);
-            }),
-        }),
-        {
-          refresh: (repository) =>
-            Effect.sync(() => {
-              hints.push(repository);
-            }),
-        },
-      );
-      const routes = yield* webhookEndpoint(services);
-      const web = HttpRouter.toWebHandler(routes, { disableLogger: true });
-      yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
-      const body = jsonKey({
-        repository: { full_name: repository },
-      });
-
-      assert.equal((yield* send(web.handler, body)).status, 404);
-      yield* TestClock.adjust("1 day");
-      const decodedValue2 = yield* instance("endpoint");
-      yield* SubscriptionRef.set(current, decodedValue2);
-      yield* TestClock.adjust("1 millis");
-      const currentSilent = yield* health.silent;
-      assert.isFalse(currentSilent);
-
-      assert.equal((yield* send(web.handler, body)).status, 204);
-      assert.deepEqual(hints, [repository]);
-      yield* SubscriptionRef.update(current, (loaded) =>
-        LoadedInstance.make({
-          ...loaded,
-          config: UsineConfig.make({
-            ...loaded.config,
-            webhooks: {
-              mode: "endpoint",
-              publicUrl: new URL("https://new.example/webhooks/github"),
-            },
-          }),
-        }),
-      );
-      yield* TestClock.adjust("1 millis");
-      assert.deepEqual(urls, [
-        "https://usine.example/webhooks/github",
-        "https://new.example/webhooks/github",
-      ]);
-      for (const mode of ["deliveries", "off"] as const) {
-        const decodedValue1 = yield* instance(mode);
-        yield* SubscriptionRef.set(current, decodedValue1);
-        yield* TestClock.adjust("1 millis");
-
-        assert.equal((yield* send(web.handler, body)).status, 404);
-      }
-      assert.deepEqual(hints, [repository]);
-    }).pipe(
-      Effect.provide(WebhookHealth.layer.pipe(Layer.provideMerge(TestClock.layer()))),
-      Effect.provideService(ConfigProvider.ConfigProvider, configured),
-      Effect.scoped,
-    ),
-  ));
+  );
 
 const bearerToken = "ticket-token";
 
@@ -421,12 +77,15 @@ const alertPlugin = definePlugin({
   }),
 });
 
-/** The value of each plugin's secret, by `<plugin>/<secret>`. */
-const secretValues: ReadonlyMap<string, string> = new Map([
-  ["ticket/token", bearerToken],
-  ["ticket/api_key", "ticket-api-key"],
-  ["alert/key", "alert-token"],
-]);
+/** The variable of each secret of the plugins, as their entries map them. */
+const entries = {
+  ticket: {
+    package: "usine-plugin-ticket",
+    secrets: { api_key: "TICKET_API_KEY", token: "TICKET_TOKEN" },
+  },
+  alert: { package: "usine-plugin-alert", secrets: { key: "ALERT_TOKEN" } },
+  quiet: { package: "usine-plugin-quiet" },
+};
 
 /** A plugin without a webhook. */
 const quietPlugin = definePlugin({
@@ -435,42 +94,42 @@ const quietPlugin = definePlugin({
   webhook: Option.none(),
 });
 
-it("hands a bearer delivery to its plugin and answers each refusal with its status", () =>
-  Effect.runPromise(
+it("hands a bearer delivery to its plugin and answers each refusal with its status", () => {
+  const env = {
+    TICKET_TOKEN: bearerToken,
+    TICKET_API_KEY: "ticket-api-key",
+    ALERT_TOKEN: "alert-token",
+  };
+  return Effect.runPromise(
     Effect.gen(function* () {
       const deliveries: Array<{ readonly plugin: string; readonly delivery: WebhookDelivery }> = [];
       const answer = yield* Ref.make<Effect.Effect<void, DeliveryRefused | SourceHandlerError>>(
         Effect.void,
       );
       const attached = yield* Ref.make<ReadonlySet<PluginName>>(new Set([ticketPlugin.name]));
-      const secretSet = yield* Ref.make(true);
-      const health = yield* WebhookHealth;
-      const loaded = yield* instance("off");
-      const routes = yield* webhookEndpoint({
-        instances: { get: Effect.succeed(loaded), changes: Stream.never },
-        registry: {
-          get: (name) =>
-            Option.fromUndefinedOr(
-              [ticketPlugin, alertPlugin, quietPlugin].find((plugin) => plugin.name === name),
-            ),
-        },
-        sources: {
-          delivered: (plugin, delivery) =>
-            Effect.sync(() => deliveries.push({ plugin, delivery })).pipe(
-              Effect.andThen(answer.pipe(Ref.get, Effect.flatten)),
-            ),
-          attached: Ref.get(attached),
-        },
-        health,
-        secret: (plugin, id) =>
-          Effect.map(Ref.get(secretSet), (set) =>
-            Option.map(
-              Option.filter(Option.fromUndefinedOr(secretValues.get(`${plugin}/${id}`)), () => set),
-              Redacted.make,
-            ),
-          ),
-        app: Option.none(),
-      });
+      const loaded = yield* instance(entries);
+      const routes = withEnv(env)(
+        webhookEndpoint({
+          instances: { get: Effect.succeed(loaded) },
+          registry: {
+            get: (name) =>
+              Option.fromUndefinedOr(
+                [ticketPlugin, alertPlugin, quietPlugin].find((plugin) => plugin.name === name),
+              ),
+          },
+          sources: {
+            takesDeliveries: (plugin) =>
+              Effect.map(Ref.get(attached), (running) =>
+                running.has(plugin) ? Option.some(true) : Option.none(),
+              ),
+            delivered: (plugin, delivery) =>
+              Effect.sync(() => deliveries.push({ plugin, delivery })).pipe(
+                Effect.andThen(answer.pipe(Ref.get, Effect.flatten)),
+              ),
+            attached: Ref.get(attached),
+          },
+        }),
+      );
       const web = HttpRouter.toWebHandler(routes, { disableLogger: true });
       yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
       const post = (path: string, body: string, headers: Record<string, string> = {}) =>
@@ -503,7 +162,7 @@ it("hands a bearer delivery to its plugin and answers each refusal with its stat
           ["/webhooks/ticket", "x".repeat(65), bearer],
           ["/webhooks/unknown", body, bearer],
           ["/webhooks/quiet", body, bearer],
-          // Without an App, the github plugin takes no delivery.
+          // The registry holds no github plugin here.
           ["/webhooks/github", body, bearer],
         ] as const,
         ([path, sent, headers]) => post(path, sent, headers),
@@ -538,11 +197,128 @@ it("hands a bearer delivery to its plugin and answers each refusal with its stat
         yield* answered(handlerError("unavailable"), false),
       ];
       assert.deepEqual(failed, [400, 503, 404, 503]);
-      yield* Ref.set(secretSet, false);
+      // A secret whose variable is empty refuses every delivery.
+      env.TICKET_TOKEN = "";
       const unset = yield* answered();
       assert.equal(unset, 503);
-    }).pipe(
-      Effect.provide(WebhookHealth.layer.pipe(Layer.provideMerge(TestClock.layer()))),
-      Effect.scoped,
-    ),
+    }).pipe(Effect.scoped),
+  );
+});
+
+const githubSecret = "webhook-test-secret";
+const signature = (body: string) =>
+  `sha256=${createHmac("sha256", githubSecret).update(body).digest("hex")}`;
+
+it("verifies a GitHub delivery with the secret that the github entry maps", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const deliveries: Array<string> = [];
+      const sources = {
+        delivered: (plugin: PluginName) => Effect.sync(() => void deliveries.push(plugin)),
+        attached: Effect.succeed(new Set([gitHubPlugin.name])),
+        takesDeliveries: () => Effect.succeedSome(true),
+      };
+      const registry = {
+        get: (name: PluginName) =>
+          Option.fromUndefinedOr(name === gitHubPlugin.name ? gitHubPlugin : undefined),
+      };
+      const mapped = yield* instance({
+        github: {
+          secrets: { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" },
+          webhooks: { mode: "endpoint", public_url: "https://usine.example.com" },
+        },
+      });
+      const unmapped = yield* instance({});
+      const current = yield* Ref.make(mapped);
+      const web = HttpRouter.toWebHandler(
+        withEnv({ USINE_GITHUB_WEBHOOK_SECRET: githubSecret })(
+          webhookEndpoint({ instances: { get: Ref.get(current) }, registry, sources }),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
+      const body = '{"repository":{"full_name":"acme/demo"}}';
+      const post = (sig: string) =>
+        Effect.promise(() =>
+          web.handler(
+            new Request("https://usine.example.com/webhooks/github", {
+              method: "POST",
+              body,
+              headers: { "x-hub-signature-256": sig, "x-github-event": "issues" },
+            }),
+          ),
+        ).pipe(Effect.map(({ status }) => status));
+
+      const signed = yield* post(signature(body));
+      const forged = yield* post(signature("other"));
+      // A reload that removes the mapping refuses the next delivery.
+      yield* Ref.set(current, unmapped);
+      const withoutSecret = yield* post(signature(body));
+      assert.deepEqual([signed, forged, withoutSecret], [204, 401, 503]);
+      assert.deepEqual(deliveries, ["github"]);
+    }).pipe(Effect.scoped),
+  ));
+
+it("answers 404 without reading the body when the github source takes no delivery", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const deliveries: Array<string> = [];
+      // The source of the github plugin outside `endpoint` mode runs without `delivered`.
+      const sources = {
+        delivered: (plugin: PluginName) => Effect.sync(() => void deliveries.push(plugin)),
+        attached: Effect.succeed(new Set([gitHubPlugin.name])),
+        takesDeliveries: () => Effect.succeedSome(false),
+      };
+      const registry = {
+        get: (name: PluginName) =>
+          Option.fromUndefinedOr(name === gitHubPlugin.name ? gitHubPlugin : undefined),
+      };
+      const mapped = yield* instance({
+        github: {
+          secrets: { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" },
+          webhooks: { mode: "deliveries" },
+        },
+      });
+      // Every instance in `off` or `deliveries` mode that maps no secret.
+      const unmapped = yield* instance({});
+      const current = yield* Ref.make(mapped);
+      const web = HttpRouter.toWebHandler(
+        withEnv({ USINE_GITHUB_WEBHOOK_SECRET: githubSecret })(
+          webhookEndpoint({ instances: { get: Ref.get(current) }, registry, sources }),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
+      const content = '{"repository":{"full_name":"acme/demo"}}';
+      let pulled = 0;
+      const post = Effect.suspend(() => {
+        // Node needs `duplex` for a body stream, and the DOM's `RequestInit` doesn't declare it.
+        const init: RequestInit & { readonly duplex: "half" } = {
+          method: "POST",
+          // A body that records each read; nothing is pulled until the body is read.
+          body: new ReadableStream<Uint8Array>(
+            {
+              pull: (controller) => {
+                pulled += 1;
+                controller.enqueue(new TextEncoder().encode(content));
+                controller.close();
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+          duplex: "half",
+          headers: { "x-hub-signature-256": signature(content), "x-github-event": "issues" },
+        };
+        return Effect.promise(() =>
+          web.handler(new Request("https://usine.example.com/webhooks/github", init)),
+        );
+      }).pipe(Effect.map(({ status }) => status));
+
+      const withSecret = yield* post;
+      yield* Ref.set(current, unmapped);
+      const withoutSecret = yield* post;
+      assert.deepStrictEqual([withSecret, withoutSecret], [404, 404]);
+      assert.strictEqual(pulled, 0);
+      assert.deepStrictEqual(deliveries, []);
+    }).pipe(Effect.scoped),
   ));

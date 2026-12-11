@@ -47,6 +47,10 @@
       "types": "./dist/operation.d.ts",
       "default": "./dist/operation.js"
     },
+    "./preflight": {
+      "types": "./dist/preflight.d.ts",
+      "default": "./dist/preflight.js"
+    },
     "./settings-check": {
       "types": "./dist/settings-check.d.ts",
       "default": "./dist/settings-check.js"
@@ -76,7 +80,7 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "effect": "catalog:peer"
   },
   "engines": {
     "node": ">=22"

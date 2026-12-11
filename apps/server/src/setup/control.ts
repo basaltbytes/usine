@@ -6,7 +6,7 @@ import {
 import type { PersonalOption, SetupIdentityOutcome, SetupState } from "@usine/api/setup";
 import { ConfigurationEntityRequest } from "@usine/api/configuration";
 import { ConfigurationEntityId } from "@usine/config/configuration";
-import { type Webhooks, personalIdentityRefusal } from "@usine/config/factory";
+import { personalIdentityRefusal } from "@usine/config/factory";
 import { administratorPermissions, RequestPermissions } from "@usine/core/access";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import type { InstanceDirectory } from "@usine/core/instance";
@@ -94,7 +94,6 @@ import { SETUP_MARKER_PATH, hasReplacedApp, setAsideApp } from "./replace-app.ts
 export interface SetupConfiguration {
   readonly repos: ReadonlyArray<{ readonly name: RepositoryName }>;
   readonly workers: ReadonlyArray<{ readonly name: WorkerName; readonly kind: WorkerKind }>;
-  readonly webhooks: { readonly mode: Webhooks["mode"] };
   readonly github: { readonly identity: GitHubIdentityKind };
 }
 

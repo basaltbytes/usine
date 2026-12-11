@@ -268,6 +268,15 @@ const existingSqliteLayer = (instanceDirectory: InstanceDirectory) =>
     }).pipe(Effect.mapError((cause) => startupError("open existing local database", cause))),
   ).pipe(Layer.provide(NodeServices.layer));
 
+/**
+ * Returns a `SqlClient` over an existing `.usine/runtime.sqlite`, opened read-only, without
+ * initializing or migrating it. Fails when the file doesn't exist or can't be opened.
+ */
+export const runtimeStoreReaderLayer = (
+  instanceDirectory: InstanceDirectory,
+): Layer.Layer<SqlClient.SqlClient, EnginePersistenceError> =>
+  existingSqliteLayer(instanceDirectory);
+
 /** Returns a layer that opens an existing `.usine/runtime.sqlite` read-only, without initializing or migrating it. */
 export const runReaderLayer = (
   instanceDirectory: InstanceDirectory,

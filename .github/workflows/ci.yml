@@ -266,6 +266,29 @@ jobs:
         timeout-minutes: 10
       - run: node scripts/ci/turbo-cache.mjs verify
 
+  # Installs examples/plugins/echo, a plugin built outside the workspace, from a tarball in an
+  # instance that the packed create-usine scaffolds, and shows that a signed delivery to its
+  # webhook opens a run.
+  packed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          check-latest: true
+          cache: pnpm
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo
+          key: turbo-builds-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            turbo-builds-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:plugin-install
+
   latency:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -289,7 +312,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, test, latency]
+    needs: [static, test, packed, latency]
     runs-on: ubuntu-latest
     steps:
       - name: Require successful jobs

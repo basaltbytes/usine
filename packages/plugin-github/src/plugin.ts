@@ -5,10 +5,13 @@ import { gitHubPluginName, payloadLabels, pullRequestStreamName } from "@usine/g
 import { type GitHubFacts, PluginGitHub } from "@usine/github/plugin";
 import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { definePlugin } from "@usine/plugin";
-import { SecretId } from "@usine/plugin/host";
 import { Operations } from "@usine/plugin/operation";
 import { RefreshHint, type SourceContext, Sources } from "@usine/plugin/source";
-import { MAX_WEBHOOK_BODY, type WebhookDeclaration } from "@usine/plugin/webhook";
+import {
+  MAX_WEBHOOK_BODY,
+  type WebhookDeclaration,
+  type WebhookDelivery,
+} from "@usine/plugin/webhook";
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { gitHubApproval } from "./approval.ts";
 import { gitHubCurrent } from "./current.ts";
@@ -16,17 +19,12 @@ import { gitHubDelivered } from "./delivered.ts";
 import { gitHubMessages } from "./messages.ts";
 import { WebhookDeliveries } from "./polling/deliveries.ts";
 import { PollingTriggers } from "./polling/polling.ts";
-import { checkGitHubSettings, GitHubSettings } from "./settings.ts";
+import { checkGitHubSettings, GitHubSettings, gitHubWebhookSecret } from "./settings.ts";
 import { gitHubSourceStreams } from "./source.ts";
 import { githubStreams } from "./streams.ts";
+import { WebhookEndpoint } from "./webhook-endpoint.ts";
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
-
-/**
- * The secret that verifies the GitHub App's webhook deliveries. The server reads it from
- * `USINE_GITHUB_WEBHOOK_SECRET` until #1639 maps plugin secrets.
- */
-const gitHubWebhookSecret = SecretId.make("webhook_secret");
 
 /** GitHub signs each delivery's body with HMAC-SHA256 in `x-hub-signature-256`. */
 const gitHubWebhook: WebhookDeclaration = {
@@ -45,6 +43,7 @@ const gitHubSource = Layer.effect(
   Effect.gen(function* () {
     const polling = yield* PollingTriggers;
     const deliveries = yield* WebhookDeliveries;
+    const endpoint = yield* WebhookEndpoint;
     const github = yield* PluginGitHub;
 
     // An item hint fetches the issue or the pull request of its stream; a key that isn't a GitHub
@@ -124,17 +123,32 @@ const gitHubSource = Layer.effect(
         labels: Option.some(payloadLabels),
         approval: Option.some(gitHubApproval(github.kind)),
         refresh,
-        delivered: Option.some(
-          gitHubDelivered({
-            registered: registeredRepositories,
-            signal,
-            refresh: (repository) => refresh(RefreshHint.Repository({ repository })),
-          }),
-        ),
+        // Only the endpoint mode takes deliveries; in the others, the server answers 404 before
+        // it reads the body.
+        delivered: endpoint.active
+          ? Option.some((delivery: WebhookDelivery) =>
+              endpoint.received.pipe(
+                Effect.andThen(
+                  gitHubDelivered({
+                    registered: registeredRepositories,
+                    signal,
+                    refresh: (repository) => refresh(RefreshHint.Repository({ repository })),
+                  })(delivery),
+                ),
+              ),
+            )
+          : Option.none(),
       }),
     };
   }),
-).pipe(Layer.provide(WebhookDeliveries.layer.pipe(Layer.provideMerge(PollingTriggers.layer))));
+).pipe(
+  Layer.provide(
+    WebhookDeliveries.layer.pipe(
+      Layer.provideMerge(PollingTriggers.layer),
+      Layer.provideMerge(WebhookEndpoint.layer),
+    ),
+  ),
+);
 
 /**
  * The `github` plugin: the `github.issue` and `github.pr` streams and their source, which reaches
@@ -146,7 +160,8 @@ export const gitHubPlugin = definePlugin<GitHubSettings, PluginGitHub, GitHubFac
   secrets: [
     {
       id: gitHubWebhookSecret,
-      description: "The GitHub App's webhook secret, which signs each delivery",
+      description:
+        "The GitHub App's webhook secret, which signs each delivery; required with webhooks.mode: endpoint",
       required: false,
     },
   ],
@@ -167,7 +182,7 @@ export default gitHubPlugin;
 export { gitHubApproval } from "./approval.ts";
 export { gitHubCurrent } from "./current.ts";
 export { gitHubDelivered } from "./delivered.ts";
-export { checkGitHubSettings, GitHubSettings } from "./settings.ts";
+export { checkGitHubSettings, GitHubSettings, GitHubWebhooks } from "./settings.ts";
 export { gitHubSourceStreams } from "./source.ts";
 export {
   githubStreams,

@@ -102,11 +102,17 @@ describe("AppSidebar", () => {
     );
   });
 
-  it("lists Agents, Workers, Members, and Settings under Instance", () => {
+  it("lists Agents, Workers, Plugins, Members, and Settings under Instance", () => {
     const { hrefs, text } = links("all");
     assert.deepStrictEqual(
       hrefs.filter((href) => href.startsWith("/configuration") || href === "/members"),
-      ["/configuration/agents", "/configuration/workers", "/members", "/configuration/settings"],
+      [
+        "/configuration/agents",
+        "/configuration/workers",
+        "/configuration/plugins",
+        "/members",
+        "/configuration/settings",
+      ],
     );
     assert.include(text, "Instance");
     assert.notInclude(text, "Configuration");

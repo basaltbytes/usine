@@ -11,7 +11,6 @@ import { RunChecks } from "./run-checks.ts";
 import { OutputRetention } from "./output-retention.ts";
 import { CiMonitor } from "./ci/ci.ts";
 import { CiFixRecheck } from "./ci/fix-recheck.ts";
-import { WebhookHealth } from "./webhook-health.ts";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
@@ -66,15 +65,15 @@ import {
 } from "./github-client/github-client.ts";
 import { GitHubTokenRecord } from "./github-client/token.ts";
 import { GitHubRest } from "@usine/github/rest";
-import { configuredPluginSettings, shippedPlugins } from "./shipped-plugins.ts";
-import { HostServices } from "./plugins/host/services.ts";
+import { PluginSettingsSource } from "./plugins/host/host.ts";
+import type { HostServices } from "./plugins/host/services.ts";
+import { reportLoads } from "./plugins/loaded/loaded.ts";
 import { TriggerIntakes } from "./plugins/intake/intake.ts";
 import { PluginOperations } from "./plugins/operations/operations.ts";
 import { coreOperationsLayer } from "./operator/core-operations/core-operations.ts";
 import { PluginRegistry } from "./plugins/registry.ts";
 import { PluginSettingsChecks } from "./plugins/settings-check/settings-check.ts";
 import { PluginSupervisor, TriggerSources } from "./plugins/supervisor.ts";
-import { SourceFailures } from "./plugins/source/failures.ts";
 import { SourceStatus } from "./plugins/source/status.ts";
 import { OperatorConfiguration } from "./operator/configuration/configuration.ts";
 import { Operator, OperatorObservation } from "./operator/operator.ts";
@@ -84,23 +83,25 @@ import { triggerConditionLayer } from "./trigger-condition.ts";
 import { workerEngineLayer } from "./worker-engine.ts";
 
 export { GitHubAppRequiredError } from "./worker-engine.ts";
+export { hostServicePackages } from "./github-client/github-client.ts";
 import { sqliteWalkthroughReviewStoreLayer } from "./walkthrough-review/sqlite.ts";
 import { WorkerStatus } from "./worker-status.ts";
 
 /**
- * Provides the registry of the plugins that the server bundles, `github` and `schedule`, with the
- * catalog of their streams and the optional host services that `hostServices` lends. Fails with
- * `PluginLoadError` when the registry refuses a plugin.
+ * Provides the registry of the plugins that the loader loaded, bundled and declared, with the
+ * catalogs of their streams and settings and the optional host services that `hostServices`
+ * lends. Requires `LoadedPlugins`.
  */
 export const pluginRegistryLayer = <E, R>(hostServices: Layer.Layer<HostServices, E, R>) =>
-  PluginRegistry.layer(shippedPlugins).pipe(Layer.provideMerge(hostServices));
+  PluginRegistry.loaded.pipe(Layer.provideMerge(hostServices));
 
 /**
- * Provides the registry of the shipped plugins without lending an optional host service, for an
- * instance that doesn't act on GitHub yet and the configuration's stream catalog. The `github`
- * service's name and facts are known, so a configuration's settings checks read them.
+ * Provides the registry of the loaded plugins without lending an optional host service, for an
+ * instance that doesn't act on GitHub yet and the configuration's catalogs. The `github`
+ * service's name and facts are known, so a configuration's settings checks read them. Requires
+ * `LoadedPlugins`.
  */
-export const bundledPluginRegistry = pluginRegistryLayer(gitHubHostFacts);
+export const configurationPluginRegistry = pluginRegistryLayer(gitHubHostFacts);
 
 /**
  * Provides observation, configuration, and attention acknowledgements while trigger credentials
@@ -124,7 +125,7 @@ export const operatorObservationLayer = (
         sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
         idleTriggersLayer,
         MarcbachmannCelLayer,
-        bundledPluginRegistry,
+        configurationPluginRegistry,
         WorkerStatus.idle,
         supervisorPlacementBeforeStartLayer,
       ),
@@ -205,8 +206,10 @@ export const appRuntimeGitHub = (runtimeApp: RuntimeApp): RuntimeGitHub => ({
 
 /**
  * Provides the full Node composition for one factory: trigger streams, the durable engine, Worker
- * execution, and the operator surface, acting on GitHub as `github`. Requires `CurrentInstance`.
- * Installs the process-wide HTTP dispatcher before it builds anything else.
+ * execution, and the operator surface, acting on GitHub as `github`. Requires `CurrentInstance`,
+ * the plugins that the loader loaded (`LoadedPlugins`), and `SourceFailures`, which the
+ * configuration's save checks share. Installs the process-wide HTTP dispatcher before it builds
+ * anything else.
  */
 export const runtimeLayer = (
   instanceDirectory: InstanceDirectory,
@@ -274,7 +277,7 @@ export const runtimeLayer = (
   const registry = pluginRegistryLayer(gitHubHostServices.pipe(Layer.provide(pluginGitHub)));
   // The handlers of the sources that the supervisor runs, which the engine's recheck reads.
   const sources = TriggerSources.layer.pipe(
-    Layer.provide(Layer.mergeAll(registry, SourceFailures.layer, SourceStatus.layer)),
+    Layer.provide(Layer.mergeAll(registry, SourceStatus.layer)),
   );
   const itemChecks = engineItemChecksLayer(
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
@@ -332,7 +335,6 @@ export const runtimeLayer = (
     registry,
     parser,
     polling,
-    SourceFailures.layer,
     SourceStatus.layer,
     GitHubBackoff.layer,
     GitHubTokenRecord.layer,
@@ -378,7 +380,7 @@ export const runtimeLayer = (
     Layer.provideMerge(settingsChecks),
     Layer.provide(intakes),
     Layer.provide(dependencies),
-    Layer.provide(configuredPluginSettings),
+    Layer.provide(PluginSettingsSource.configured),
     Layer.provide(externalHttpClientLayer),
   );
   // The attempts' harness runtimes and login locks, which supervisor turns on this host share.
@@ -421,11 +423,14 @@ export const runtimeLayer = (
   );
   // The core's operations, which call the Operator through PluginOperations.
   const coreOperations = coreOperationsLayer.pipe(Layer.provide(Layer.merge(services, triggers)));
+  // Shows each plugin that the loader didn't load, or loaded through an adapter, as a need.
+  const loads = Layer.effectDiscard(reportLoads()).pipe(Layer.provide(dependencies));
   return Layer.mergeAll(
     dependencies,
     triggers,
     services,
     coreOperations,
+    loads,
     runChecks,
     outputRetention,
     github,
@@ -435,8 +440,5 @@ export const runtimeLayer = (
     supervisorPlacement,
     supervisorSources,
     harnesses,
-  ).pipe(
-    Layer.provideMerge(WebhookHealth.layer),
-    Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))),
-  );
+  ).pipe(Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))));
 };

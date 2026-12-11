@@ -5,11 +5,13 @@ import {
   TypeReference,
   Variable,
 } from "@usine/core/expression";
-import { StreamName } from "@usine/core/plugin";
+import { PluginName, StreamName } from "@usine/core/plugin";
+import { SecretId } from "@usine/plugin/host";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import { Context, Effect, Layer, Schema } from "effect";
 import { ConfigParser } from "../../src/parser.ts";
+import { type KnownPlugin, type KnownPlugins, PluginCatalog } from "../../src/plugin/plugin.ts";
 import { StreamCatalog } from "../../src/stream/catalog.ts";
 
 /**
@@ -160,7 +162,35 @@ export const testStreamCatalog: StreamCatalog["Service"] = Effect.runSync(
   ),
 );
 
-/** Provides a parser on the CEL engine and the test streams. */
+/** The GitHub plugin's manifest as validation reads it, with its settings and secret. */
+export const testGitHubPlugin: KnownPlugin = {
+  name: PluginName.make("github"),
+  bundled: true,
+  settings: Schema.Struct({
+    poll_interval: Schema.optionalKey(Schema.Int),
+    webhooks: Schema.optionalKey(
+      Schema.Struct({
+        mode: Schema.Literals(["off", "deliveries", "endpoint"]),
+        public_url: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  }),
+  secrets: [
+    { id: SecretId.make("webhook_secret"), description: "Signs deliveries", required: false },
+  ],
+};
+
+/** The plugins that ship with the server, as validation reads them. */
+export const testPlugins: KnownPlugins = {
+  plugins: [
+    testGitHubPlugin,
+    { name: PluginName.make("schedule"), bundled: true, settings: Schema.Struct({}), secrets: [] },
+  ],
+  bundled: [PluginName.make("github"), PluginName.make("schedule")],
+};
+
+/** Provides a parser on the CEL engine, the test streams, and the bundled plugins. */
 export const testParserLayer = ConfigParser.layer.pipe(
   Layer.provide(Layer.mergeAll(MarcbachmannCelLayer, testStreamsLayer)),
+  Layer.provide(Layer.succeed(PluginCatalog, testPlugins)),
 );

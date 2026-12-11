@@ -248,8 +248,6 @@ export const needNotice = (
         nextTryAt,
         waitingRuns,
       }),
-    WebhookSilenceNeed: ({ publicUrl, startedAt }) =>
-      notice("code_host.webhook_silent", "warning", { publicUrl, startedAt }),
     CheckRunsWithheldNeed: ({ loop, check, reason, login }) =>
       notice("code_host.check_runs_withheld", "warning", {
         loop,

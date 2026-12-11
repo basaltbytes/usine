@@ -88,7 +88,7 @@ const makeInstance = (repository: RepositoryName, label: string) =>
     const config = yield* Schema.decodeEffect(UsineConfig)({
       version: 1,
       repos: [{ name: repository, tags: ["integration"] }],
-      settings: { poll_interval: 15 },
+      settings: { ci_poll_interval: 15 },
     });
     const agent = AgentFile.make({
       name: AgentName.make("integration-agent"),
@@ -260,7 +260,7 @@ describe("live GitHub polling", () => {
                     );
                     const deadline =
                       (yield* Clock.currentTimeMillis) +
-                      instance.config.settings.pollInterval * 1000;
+                      instance.config.settings.ciPollInterval * 1000;
                     let originalRun = Option.none<RunId>();
                     while (
                       Option.isNone(originalRun) &&

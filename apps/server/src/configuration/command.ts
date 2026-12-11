@@ -42,7 +42,7 @@ export class ConfigCommandError extends Schema.TaggedError<
 const usage = () =>
   ConfigCommandError.make({
     message:
-      "Use usine config export <folder>, import <folder> [--message <text>], edit <kind> <name>, or log [<kind> <name>]. Kinds: settings, worker, repository, project, label, loop, agent, binding. Settings use the name instance, and a label uses project/label.",
+      "Use usine config export <folder>, import <folder> [--message <text>], edit <kind> <name>, or log [<kind> <name>]. Kinds: settings, worker, repository, project, label, loop, agent, binding, plugin. Settings use the name instance, and a label uses project/label.",
   });
 
 export const parseConfigCommand = (

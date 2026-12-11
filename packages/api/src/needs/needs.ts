@@ -445,16 +445,6 @@ export class PoolLimitNeed extends Schema.TaggedClass<
   ...completion,
 }) {}
 
-export class WebhookSilenceNeed extends Schema.TaggedClass<
-  WebhookSilenceNeed,
-  Brand.Brand<"@usine/api/needs/WebhookSilenceNeed">
->("@usine/orchestrator/WebhookSilenceNeed")("WebhookSilenceNeed", {
-  id: Schema.String,
-  startedAt: Schema.String,
-  publicUrl: Schema.String,
-  ...completion,
-}) {}
-
 /**
  * A Loop that names a check run that usine can't post. Its Runs succeed, and usine posts no check
  * run for them.
@@ -524,7 +514,6 @@ export const KnownNeedView = Schema.Union([
   GitHubTokenNeed,
   UpgradeDrainNeed,
   ProviderCapacityNeed,
-  WebhookSilenceNeed,
   CheckRunsWithheldNeed,
   CycleBudgetNeed,
   ApprovalNeed,

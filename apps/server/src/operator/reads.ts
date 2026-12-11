@@ -18,6 +18,7 @@ import {
   personalEntity,
   personalMergeCheck,
   personalOverview,
+  personalPlugins,
   personalProject,
   personalRevision,
   personalRunBrief,
@@ -84,6 +85,11 @@ export const workersRead = fromOperator((operator) => operator.configuration).pi
 /** Serves `GET /api/views/overview`: the whole overview for the caller. */
 export const fullOverviewRead = fromOperator((operator) => operator.overview).pipe(
   Effect.flatMap(forCaller(personalOverview)),
+);
+
+/** Serves `GET /api/configuration/plugins`: the instance's plugins, with their `can` for the caller. */
+export const pluginsRead = fromOperator((operator) => operator.plugins).pipe(
+  Effect.flatMap(forCaller(personalPlugins)),
 );
 
 /** Serves `GET /api/overview`: the overview's summary for the caller. */

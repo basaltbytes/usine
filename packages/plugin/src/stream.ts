@@ -4,6 +4,13 @@ import type { Schema } from "effect";
 
 import type { SettingField, StreamCondition, StreamSubject, LoopKey } from "@usine/core/plugin";
 export { SettingField, StreamCondition, StreamSubject, LoopKey } from "@usine/core/plugin";
+export {
+  Environment,
+  ObjectField,
+  ObjectType,
+  TypeReference,
+  Variable,
+} from "@usine/core/expression";
 
 /**
  * A stream of trigger events that a plugin declares, as data: it holds no function, so the server
