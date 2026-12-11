@@ -54,7 +54,6 @@ export const needRow = (need: NeedView): NeedRow =>
     GitHubAccessNeed: titled,
     GitHubAccessCheckFailedNeed: (need) => ({ ...titled(need), since: need.since }),
     GitHubTokenNeed: (need) => ({ ...titled(need), since: need.since }),
-    WebhookSilenceNeed: (need) => ({ ...titled(need), since: need.startedAt }),
     CheckRunsWithheldNeed: titled,
     ProviderCapacityNeed: (need) => ({
       ...titled(need),

@@ -1,11 +1,12 @@
+import { CORE_ENTRY_KEYS, type KnownPlugins, PluginCatalog } from "@usine/config/plugin";
 import { CORE_TRIGGER_KEYS, makeStreamCatalog, StreamCatalog } from "@usine/config/stream";
 import { checkEntry, coreNamespaces } from "@usine/core/message";
 import type { PluginName, StreamName } from "@usine/core/plugin";
 import type { Plugin } from "@usine/plugin";
 import { manifestJson } from "@usine/plugin/manifest";
-import type { StreamDescriptor } from "@usine/plugin/stream";
 import { type Brand, Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { HostServices } from "./host/services.ts";
+import { loadedPlugins, LoadedPlugins } from "./loaded/loaded.ts";
 
 /** A plugin of any settings and optional services, as the registry holds it. */
 // oxlint-disable-next-line typescript/no-explicit-any -- a list of plugins has one settings type per plugin
@@ -31,7 +32,7 @@ const PropertiesOf = Schema.Struct({
 const decodeProperties = Schema.decodeUnknownOption(PropertiesOf);
 
 /** The top-level keys that a settings schema declares, read from its JSON Schema. */
-const declaredKeys = (schema: StreamDescriptor["settings"]): ReadonlyArray<string> => {
+const declaredKeys = (schema: Schema.Codec<unknown, Schema.JsonObject>): ReadonlyArray<string> => {
   const document = Schema.toJsonSchemaDocument(schema);
   const reference = document.schema.$ref;
   const root = Predicate.isString(reference)
@@ -44,6 +45,8 @@ const declaredKeys = (schema: StreamDescriptor["settings"]): ReadonlyArray<strin
 };
 
 const coreTriggerKeys = new Set<string>(CORE_TRIGGER_KEYS);
+
+const coreEntryKeys = new Set<string>(CORE_ENTRY_KEYS);
 
 const refuse = (plugin: string, message: string) => PluginLoadError.make({ plugin, message });
 
@@ -89,6 +92,18 @@ const checkContributions = Effect.fn("PluginRegistry.checkContributions")(functi
         `The settings of ${stream.name} declare ${core.join(", ")}, which the core's trigger keys take`,
       );
     }
+  }
+  const settingsKeys = yield* Effect.try({
+    try: () => declaredKeys(plugin.settings),
+    catch: (cause) =>
+      refuse(plugin.name, `The settings of ${plugin.name} have no JSON Schema: ${String(cause)}`),
+  });
+  const reserved = settingsKeys.filter((key) => coreEntryKeys.has(key));
+  if (reserved.length > 0) {
+    return yield* refuse(
+      plugin.name,
+      `The settings of ${plugin.name} declare ${reserved.join(", ")}, which the core's keys of a plugin's entry take`,
+    );
   }
   const codes = new Set<string>();
   for (const message of plugin.messages) {
@@ -147,41 +162,79 @@ const checkContributions = Effect.fn("PluginRegistry.checkContributions")(functi
   yield* manifestJson(plugin).pipe(Effect.mapError((error) => refuse(plugin.name, error.message)));
 });
 
+/** A plugin that {@link admitPlugins} refused, with the reason. */
+export interface RefusedPlugin {
+  readonly plugin: AnyPlugin;
+  readonly message: string;
+}
+
 /**
- * Checks `plugins` and returns the registry and the catalog of their streams. Fails with the
- * first plugin that has a taken or reserved name, lists a host service the server doesn't
- * provide, contributes a name outside its own, declares a stream or an operation twice or
- * wrongly, holds a catalog entry that `checkEntry` refuses, declares an operation whose label
- * isn't in its catalog or whose scope is `target`, verifies its webhook with a secret it doesn't
- * declare, or has a manifest that doesn't encode.
+ * Checks each plugin of `plugins` in order, against the host services named in `provided` and the
+ * plugins admitted before it, and returns those it admits and those it refuses: a plugin with a
+ * taken or reserved name, one that lists a host service the server doesn't provide, contributes a
+ * name outside its own or one that an admitted plugin declares, declares a stream or an operation
+ * twice or wrongly, holds a catalog entry that `checkEntry` refuses, declares an operation whose
+ * label isn't in its catalog or whose scope is `target`, verifies its webhook with a secret it
+ * doesn't declare, declares a setting named `package` or `secrets`, or has a manifest that
+ * doesn't encode.
  */
-const register = Effect.fn("PluginRegistry.register")(function* (
+export const admitPlugins = Effect.fn("PluginRegistry.admit")(function* (
   plugins: ReadonlyArray<AnyPlugin>,
+  provided: ReadonlySet<string>,
 ) {
-  const { entries } = yield* HostServices;
-  const provided = new Set<string>(entries.map(({ name }) => name));
-  const names = new Set<string>();
+  const admitted: Array<AnyPlugin> = [];
+  const refused: Array<RefusedPlugin> = [];
   for (const plugin of plugins) {
-    if (names.has(plugin.name)) {
-      return yield* refuse(plugin.name, `Two plugins are named ${plugin.name}`);
-    }
-    names.add(plugin.name);
-    if (coreNamespaces.has(plugin.name)) {
-      return yield* refuse(
-        plugin.name,
-        `The plugin name ${plugin.name} is reserved for the core's own streams, events, and messages`,
+    const checked = yield* Effect.gen(function* () {
+      if (admitted.some(({ name }) => name === plugin.name)) {
+        return yield* refuse(plugin.name, `Two plugins are named ${plugin.name}`);
+      }
+      if (coreNamespaces.has(plugin.name)) {
+        return yield* refuse(
+          plugin.name,
+          `The plugin name ${plugin.name} is reserved for the core's own streams, events, and messages`,
+        );
+      }
+      yield* checkContributions(plugin, provided);
+      yield* makeStreamCatalog([...admitted, plugin].flatMap(({ streams }) => streams)).pipe(
+        Effect.mapError((error) => refuse(plugin.name, error.message)),
       );
+    }).pipe(Effect.result);
+    if (checked._tag === "Success") admitted.push(plugin);
+    else {
+      yield* Effect.logError("Refused a plugin; the server runs without it", {
+        plugin: plugin.name,
+        message: checked.failure.message,
+      });
+      refused.push({ plugin, message: checked.failure.message });
     }
-    yield* checkContributions(plugin, provided);
   }
+  return { admitted, refused } as const;
+});
+
+/** The settings and secrets of `plugins`, which a configuration's entries are checked against. */
+const knownPlugins = (
+  plugins: ReadonlyArray<AnyPlugin>,
+  bundled: ReadonlySet<string>,
+): KnownPlugins => ({
+  plugins: plugins.map(({ name, settings, secrets }) => ({
+    name,
+    settings,
+    secrets,
+    bundled: bundled.has(name),
+  })),
+});
+
+/**
+ * Returns the registry of `plugins`, the catalog of their streams, and the catalog of their
+ * settings, in which the plugins named in `bundled` ship with the server.
+ */
+const registryContext = Effect.fn("PluginRegistry.context")(function* (
+  plugins: ReadonlyArray<AnyPlugin>,
+  bundled: ReadonlySet<string>,
+) {
   const catalog = yield* makeStreamCatalog(plugins.flatMap(({ streams }) => streams)).pipe(
-    Effect.mapError((error) =>
-      refuse(
-        plugins.find(({ streams }) => streams.some(({ name }) => name === error.stream))?.name ??
-          error.stream,
-        error.message,
-      ),
-    ),
+    Effect.orDie,
   );
   const owners = new Map<string, AnyPlugin>(
     plugins.flatMap((plugin) => plugin.streams.map(({ name }) => [name, plugin] as const)),
@@ -194,7 +247,25 @@ const register = Effect.fn("PluginRegistry.register")(function* (
     plugins,
     owner: (stream) => Option.fromUndefinedOr(owners.get(stream)),
     get: (name) => Option.fromUndefinedOr(plugins.find((plugin) => plugin.name === name)),
-  }).pipe(Context.add(StreamCatalog, catalog));
+  }).pipe(
+    Context.add(StreamCatalog, catalog),
+    Context.add(PluginCatalog, knownPlugins(plugins, bundled)),
+  );
+});
+
+/**
+ * Checks `plugins` and returns the registry, the catalog of their streams, and the catalog of
+ * their settings. Fails with the first plugin that {@link admitPlugins} refuses.
+ */
+const register = Effect.fn("PluginRegistry.register")(function* (
+  plugins: ReadonlyArray<AnyPlugin>,
+  bundled: ReadonlySet<string>,
+) {
+  const { entries } = yield* HostServices;
+  const { refused } = yield* admitPlugins(plugins, new Set(entries.map(({ name }) => name)));
+  const first = refused[0];
+  if (first !== undefined) return yield* refuse(first.plugin.name, first.message);
+  return yield* registryContext(plugins, bundled);
 });
 
 /** The plugins that the server loaded, checked at startup. */
@@ -208,11 +279,28 @@ export class PluginRegistry extends Context.Service<
   }
 >()("@usine/orchestrator/plugins/registry/PluginRegistry") {
   /**
-   * Provides the registry of `plugins` and the catalog of their streams. Fails with
-   * `PluginLoadError`, and builds no plugin's layer, when a plugin is refused.
+   * Provides the registry of `plugins`, the catalog of their streams, and the catalog of their
+   * settings, in which every plugin ships with the server unless `bundled` names those that do.
+   * Fails with `PluginLoadError`, and builds no plugin's layer, when a plugin is refused.
    */
   static readonly layer = (
     plugins: ReadonlyArray<AnyPlugin>,
+    bundled: ReadonlySet<string> = new Set(plugins.map(({ name }) => name)),
   ): Layer.Layer<PluginRegistry | StreamCatalog, PluginLoadError, HostServices> =>
-    Layer.effectContext(register(plugins));
+    Layer.effectContext(register(plugins, bundled));
+
+  /**
+   * Provides the registry of the plugins that `LoadedPlugins` holds as loaded, which the loader
+   * admitted, with the catalogs of their streams and settings.
+   */
+  static readonly loaded: Layer.Layer<PluginRegistry | StreamCatalog, never, LoadedPlugins> =
+    Layer.effectContext(
+      Effect.gen(function* () {
+        const { loads } = yield* LoadedPlugins;
+        return yield* registryContext(
+          loadedPlugins(loads),
+          new Set(loads.filter(({ origin }) => origin.bundled).map(({ origin }) => origin.name)),
+        );
+      }),
+    );
 }

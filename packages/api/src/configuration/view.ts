@@ -479,13 +479,13 @@ export class RepositoryConfigurationView extends Schema.Class<
   loops: Schema.Array(LoopName),
 }) {}
 
-/** The `settings`, `operator`, webhooks mode, and `tracing` of `usine.yaml`, with defaults applied. */
+/** The `settings`, `operator`, and `tracing` of `usine.yaml`, with defaults applied. */
 export class SettingsView extends Schema.Class<
   SettingsView,
   Brand.Brand<"@usine/api/configuration/SettingsView">
 >("@usine/orchestrator/SettingsView")({
-  /** The configured polling interval in seconds. */
-  pollInterval: Schema.Int,
+  /** The interval between two reconciliations of CI, in seconds. */
+  ciPollInterval: Schema.Int,
   /** The maximum child sessions per attempt. */
   maxChildren: Schema.Int,
   /** The attempt wall-clock ceiling in minutes, or null without a ceiling. */
@@ -532,10 +532,6 @@ export class SettingsView extends Schema.Class<
   ),
   /** The configured operator login, or null when unset. */
   operator: Schema.NullOr(OperatorLogin),
-  /** The hint delivery mode: disabled, GitHub delivery polling, or an HTTP endpoint. */
-  webhooks: Schema.Literals(["off", "deliveries", "endpoint"]),
-  /** The public URL for `endpoint` webhooks, or null for the other modes. */
-  webhooksPublicUrl: Schema.NullOr(Schema.String),
   /** The last hint received in this process, or null before any hint. */
   lastHintAt: Schema.NullOr(Schema.String),
   /** The span export settings, or null if `usine.yaml` has no `tracing` block. */

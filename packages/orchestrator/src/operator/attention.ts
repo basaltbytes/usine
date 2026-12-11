@@ -91,7 +91,6 @@ export const needRepositories = (need: NeedFact) =>
     WorkerGatewayNeed: () => [],
     WorkerPausedNeed: () => [],
     PoolLimitNeed: () => [],
-    WebhookSilenceNeed: () => [],
     CheckRunsWithheldNeed: () => [],
     UpgradeDrainNeed: () => [],
     ProviderCapacityNeed: () => [],

@@ -6,6 +6,7 @@ import { CursorStore } from "@usine/engine/cursor";
 import { LoopControl } from "@usine/engine/loop-control";
 import { PluginError, type PluginHandlers } from "@usine/plugin";
 import { type OperationHandler, type OperationName, Operations } from "@usine/plugin/operation";
+import { type PluginPreflight, Preflight } from "@usine/plugin/preflight";
 import {
   type ApprovalNotes,
   type CurrentItem,
@@ -28,6 +29,7 @@ import {
   Layer,
   Option,
   Queue,
+  type Redacted,
   Ref,
   Result,
   Schema,
@@ -42,15 +44,24 @@ import { answerWithin, missingService, reasonOf } from "./bound.ts";
 import {
   coreFailure,
   pluginFailed,
+  pluginPreflightDegraded,
+  pluginPreflightFailed,
   pluginHandlerFailed,
   pluginRefused,
   pluginServiceUndeclared,
 } from "./core-messages.ts";
-import { hostContext, PluginSettingsSource, runtimeReferences } from "./host/host.ts";
+import {
+  type ConfiguredPlugin,
+  hostContext,
+  PluginSettingsSource,
+  runtimeReferences,
+  secretValues,
+} from "./host/host.ts";
 import { type HostServiceEntry, HostServices } from "./host/services.ts";
 import { type SourceHandlers, TriggerIntakes } from "./intake/intake.ts";
 import { type AnyPlugin, PluginRegistry } from "./registry.ts";
 import { type CheckedProblem, PluginSettingsChecks } from "./settings-check/settings-check.ts";
+import { PluginPreflights, type PreflightResult } from "./preflight/preflight.ts";
 import { openSourceContext } from "./source/context.ts";
 import { SourceFailures } from "./source/failures.ts";
 import { SourceStatus } from "./source/status.ts";
@@ -99,6 +110,8 @@ const STABLE_RUN = Duration.toMillis(Duration.minutes(5));
 const STOPPED_KEY = "supervisor:stopped";
 /** The key of the failure that the supervisor reports when it doesn't start a plugin. */
 const REFUSED_KEY = "supervisor:refused";
+/** The key of the failure that a preflight with findings reports. */
+const PREFLIGHT_KEY = "supervisor:preflight";
 const handlerKey = (handler: SourceHandler) => `supervisor:handler:${handler}`;
 
 /** The key of the failure for a problem that a plugin's settings check found at `path`. */
@@ -110,13 +123,19 @@ type Stopped =
   /** The running plugin's settings changed; it starts again with the new ones at once. */
   | { readonly _tag: "Resettled" }
   | { readonly _tag: "Refused"; readonly reason: string }
+  /** Its preflight failed; the supervisor starts it again after a delay. */
+  | { readonly _tag: "PreflightFailed"; readonly result: PreflightResult }
   | { readonly _tag: "Undeclared"; readonly service: string }
   | {
       readonly _tag: "Unsettled";
       readonly problems: ReadonlyArray<CheckedProblem>;
-      /** The encoded settings that the check found problems in. */
-      readonly settings: Schema.JsonObject;
+      /** The entry whose settings the check found problems in. */
+      readonly entry: ConfiguredPlugin;
     };
+
+/** The findings of a preflight as one clause. */
+const findingsText = (result: PreflightResult) =>
+  result.findings.map(({ message }) => message).join("; ");
 
 /** A handler failure of a synchronous handler, reported by the supervisor's own fiber. */
 interface HandlerFailure {
@@ -197,11 +216,12 @@ const unservedOperations = (
     : Option.some(`its layer has a handler for ${undeclared}, which its manifest doesn't declare`);
 };
 
-/** The handlers of a running plugin: its source and its operations. */
+/** The handlers of a running plugin: its source, its operations, and its preflight. */
 export interface RunningPlugin {
   readonly plugin: AnyPlugin;
   readonly source: Option.Option<TriggerSource>;
   readonly operations: ReadonlyMap<OperationName, OperationHandler>;
+  readonly preflight: Option.Option<Effect.Effect<PluginPreflight>>;
 }
 
 const runningNames = (running: ReadonlyMap<PluginName, RunningPlugin>): ReadonlySet<PluginName> =>
@@ -536,7 +556,8 @@ const makeSupervisor = Effect.gen(function* () {
   const loops = yield* LoopControl;
   const sources = yield* TriggerSources;
   const checks = yield* PluginSettingsChecks;
-  const { attach } = yield* RunningSources;
+  const preflights = yield* PluginPreflights;
+  const { attach, running: runningPlugin } = yield* RunningSources;
 
   /** What the core gives `plugin`'s source: its subscriptions and its intake. */
   const sourceContext = (plugin: AnyPlugin, source: TriggerSource) =>
@@ -545,14 +566,19 @@ const makeSupervisor = Effect.gen(function* () {
     );
 
   /** Builds `plugin`'s layer in `scope`, lending it the optional host services it lists. */
-  const build = <Settings>(plugin: AnyPlugin, scope: Scope.Scope, settings: Settings) => {
+  const build = <Settings>(
+    plugin: AnyPlugin,
+    scope: Scope.Scope,
+    settings: Settings,
+    secrets: ReadonlyMap<string, Redacted.Redacted>,
+  ) => {
     const listed = new Set<string>(plugin.uses);
     const unlisted = entries.filter(({ name }) => !listed.has(name));
     const lent = entries
       .filter(({ name }) => listed.has(name))
       .reduce<Context.Context<never>>(
         (context, entry) => Context.merge(context, entry.context),
-        hostContext(plugin, settings, { cursors, failures, http }),
+        hostContext(plugin, settings, secrets, { cursors, failures, http }),
       );
     // The plugin's layer reads its requirements from `lent` only, beside the runtime's references:
     // no service of the core reaches it.
@@ -570,10 +596,11 @@ const makeSupervisor = Effect.gen(function* () {
   };
 
   /**
-   * Completes once the settings of `plugin` differ from `current`. Never completes when the
-   * settings source ends, so that the plugin keeps the settings it has.
+   * Completes once the entry of `plugin`, its settings or its secrets' variables, differs from
+   * `current`. Never completes when the settings source ends, so that the plugin keeps the
+   * settings it has.
    */
-  const settingsChange = (plugin: AnyPlugin, current: Schema.JsonObject) =>
+  const settingsChange = (plugin: AnyPlugin, current: ConfiguredPlugin) =>
     settingsSource.changes(plugin.name).pipe(
       Stream.filter((next) => jsonKey(next) !== jsonKey(current)),
       Stream.runHead,
@@ -600,8 +627,8 @@ const makeSupervisor = Effect.gen(function* () {
     shown: Ref.Ref<ReadonlyArray<string>>,
   ): Effect.Effect<Stopped, never, Scope.Scope> =>
     Effect.gen(function* () {
-      const encoded = yield* settingsSource.settings(plugin.name);
-      const settings = yield* Effect.exit(Schema.decodeEffect(plugin.settings)(encoded));
+      const entry = yield* settingsSource.settings(plugin.name);
+      const settings = yield* Effect.exit(Schema.decodeEffect(plugin.settings)(entry.settings));
       if (Exit.isFailure(settings)) {
         return {
           _tag: "Failed",
@@ -609,15 +636,15 @@ const makeSupervisor = Effect.gen(function* () {
         } as const;
       }
       const { config } = yield* instances.get;
-      // The secrets are empty until #1639 maps plugin secrets.
-      const checked = yield* checks.run(plugin, { settings: encoded, secrets: new Map(), config });
+      const secrets = yield* secretValues(plugin.name, entry.secrets);
+      const checked = yield* checks.run(plugin, { settings: entry.settings, secrets, config });
       if (checked._tag === "Checked" && checked.problems.length > 0) {
-        return { _tag: "Unsettled", problems: checked.problems, settings: encoded } as const;
+        return { _tag: "Unsettled", problems: checked.problems, entry } as const;
       }
       const cleared = yield* Ref.getAndSet(shown, []);
       yield* failures.clear(plugin.name, cleared);
       const scope = yield* Effect.scope;
-      const { exit, unlisted } = yield* build(plugin, scope, settings.value);
+      const { exit, unlisted } = yield* build(plugin, scope, settings.value, secrets);
       if (Exit.isFailure(exit)) {
         return Option.match(undeclaredService(exit.cause, unlisted), {
           onNone: (): Stopped => ({ _tag: "Failed", reason: reasonOf(exit.cause) }),
@@ -630,7 +657,13 @@ const makeSupervisor = Effect.gen(function* () {
         unservedOperations(plugin, operations),
       );
       if (Option.isSome(unserved)) return { _tag: "Refused", reason: unserved.value } as const;
-      yield* attach({ plugin, source, operations });
+      const preflight = Context.get(exit.value, Preflight).check;
+      if (Option.isSome(preflight)) {
+        const result = yield* preflights.run(plugin, preflight.value);
+        if (result.outcome === "Failed") return { _tag: "PreflightFailed", result } as const;
+        yield* reportPreflight(plugin, result);
+      }
+      yield* attach({ plugin, source, operations, preflight });
       yield* failures.clear(plugin.name, [STOPPED_KEY]);
       yield* Effect.logInfo("Plugin started", {
         plugin: plugin.name,
@@ -638,7 +671,7 @@ const makeSupervisor = Effect.gen(function* () {
         source: Option.isSome(source),
       });
       // A plugin reads its settings when its layer is built, so a change starts it again.
-      const resettled = settingsChange(plugin, encoded).pipe(
+      const resettled = settingsChange(plugin, entry).pipe(
         Effect.as<Stopped>({ _tag: "Resettled" }),
       );
       if (Option.isNone(source)) return yield* resettled;
@@ -651,6 +684,22 @@ const makeSupervisor = Effect.gen(function* () {
       );
       return yield* Effect.raceFirst(running, resettled);
     });
+
+  /** Shows the findings of a preflight that passed with them, or clears the last ones. */
+  const reportPreflight = Effect.fn("PluginSupervisor.reportPreflight")(function* (
+    plugin: AnyPlugin,
+    result: PreflightResult,
+  ) {
+    if (result.outcome !== "Degraded") {
+      return yield* failures.clear(plugin.name, [PREFLIGHT_KEY]);
+    }
+    const failure = yield* coreFailure(
+      pluginPreflightDegraded,
+      { plugin: plugin.name, findings: findingsText(result) },
+      { key: PREFLIGHT_KEY, severity: "warning" },
+    );
+    yield* failures.report(plugin.name, failure);
+  });
 
   /** Reports why `plugin` isn't started, and keeps it stopped. */
   const keepRefused = Effect.fn("PluginSupervisor.refuse")(function* (
@@ -715,7 +764,7 @@ const makeSupervisor = Effect.gen(function* () {
       "Plugin not started: its settings check found problems; it starts once its settings change",
       { plugin: plugin.name, problems: keys },
     );
-    yield* settingsChange(plugin, unsettled.settings);
+    yield* settingsChange(plugin, unsettled.entry);
     yield* Effect.logInfo("The plugin's settings changed; the supervisor checks them again", {
       plugin: plugin.name,
     });
@@ -742,6 +791,25 @@ const makeSupervisor = Effect.gen(function* () {
           yield* Effect.logInfo("The plugin's settings changed; the supervisor starts it again", {
             plugin: plugin.name,
           });
+          continue;
+        }
+        if (stopped._tag === "PreflightFailed") {
+          const failure = yield* coreFailure(
+            pluginPreflightFailed,
+            {
+              plugin: plugin.name,
+              findings: findingsText(stopped.result),
+              retrySeconds: Math.round(delay / 1_000),
+            },
+            { key: PREFLIGHT_KEY },
+          );
+          yield* failures.report(plugin.name, failure);
+          yield* Effect.logWarning(
+            "Plugin not started: its preflight failed; the supervisor checks it again after a delay",
+            { plugin: plugin.name, delayMs: delay },
+          );
+          yield* preflights.awaitRetry(plugin.name, Duration.millis(delay));
+          delay = Math.min(delay * 2, LONGEST_RESTART);
           continue;
         }
         if (stopped._tag !== "Failed") {
@@ -777,7 +845,25 @@ const makeSupervisor = Effect.gen(function* () {
     }).pipe(Effect.andThen(Effect.never));
   });
 
-  return PluginSupervisor.of({ run });
+  const preflight = Effect.fn("PluginSupervisor.preflight")(function* (name: PluginName) {
+    yield* Effect.annotateCurrentSpan({ plugin: name });
+    const running = runningPlugin(name);
+    if (Option.isNone(running)) {
+      const retried = yield* preflights.retry(name);
+      yield* Effect.logInfo("Asked for the preflight of a plugin that isn't running", {
+        plugin: name,
+        retried,
+      });
+      return yield* preflights.last(name);
+    }
+    const { plugin, preflight: check } = running.value;
+    if (Option.isNone(check)) return Option.none();
+    const result = yield* preflights.run(plugin, check.value);
+    yield* reportPreflight(plugin, result);
+    return Option.some(result);
+  });
+
+  return PluginSupervisor.of({ run, preflight });
 });
 
 /**
@@ -922,6 +1008,12 @@ export class PluginSupervisor extends Context.Service<
      * source stops is reported and started again after a delay; the others keep running.
      */
     readonly run: Effect.Effect<never>;
+    /**
+     * Runs the preflight of the running plugin `name` now, and returns its result; `None` for a
+     * plugin without a preflight. For a plugin that isn't running, ends the wait before its next
+     * start and returns its last preflight.
+     */
+    readonly preflight: (name: PluginName) => Effect.Effect<Option.Option<PreflightResult>>;
   }
 >()("@usine/orchestrator/plugins/supervisor/PluginSupervisor") {
   /** Provides the supervisor, which attaches each source it starts to `TriggerSources`. */

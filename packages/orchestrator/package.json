@@ -111,6 +111,14 @@
       "types": "./dist/plugins/settings-check/settings-check.d.ts",
       "default": "./dist/plugins/settings-check/settings-check.js"
     },
+    "./plugins/save-checks": {
+      "types": "./dist/plugins/settings-check/save.d.ts",
+      "default": "./dist/plugins/settings-check/save.js"
+    },
+    "./plugins/source-failures": {
+      "types": "./dist/plugins/source/failures.d.ts",
+      "default": "./dist/plugins/source/failures.js"
+    },
     "./plugins/supervisor": {
       "types": "./dist/plugins/supervisor.d.ts",
       "default": "./dist/plugins/supervisor.js"
@@ -131,9 +139,13 @@
       "types": "./dist/scheduler/scheduler.d.ts",
       "default": "./dist/scheduler/scheduler.js"
     },
-    "./shipped-plugins": {
-      "types": "./dist/shipped-plugins.d.ts",
-      "default": "./dist/shipped-plugins.js"
+    "./plugins/adapters": {
+      "types": "./dist/plugins/adapters/adapters.d.ts",
+      "default": "./dist/plugins/adapters/adapters.js"
+    },
+    "./plugins/loaded": {
+      "types": "./dist/plugins/loaded/loaded.d.ts",
+      "default": "./dist/plugins/loaded/loaded.js"
     },
     "./ssh": {
       "types": "./dist/ssh.d.ts",
@@ -150,10 +162,6 @@
     "./walkthrough-review/sqlite": {
       "types": "./dist/walkthrough-review/sqlite.d.ts",
       "default": "./dist/walkthrough-review/sqlite.js"
-    },
-    "./webhooks": {
-      "types": "./dist/webhook-health.d.ts",
-      "default": "./dist/webhook-health.js"
     },
     "./worker-status": {
       "types": "./dist/worker-status.d.ts",
@@ -184,14 +192,14 @@
     "@usine/executor": "workspace:*",
     "@usine/expression": "workspace:*",
     "@usine/github": "workspace:*",
-    "@usine/plugin": "workspace:*",
-    "@usine/plugin-github": "workspace:*",
-    "@usine/plugin-schedule": "workspace:*"
+    "@usine/plugin": "workspace:*"
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@usine/gateway": "workspace:*",
+    "@usine/plugin-github": "workspace:*",
+    "@usine/plugin-schedule": "workspace:*",
     "@usine/tsconfig": "workspace:*",
     "effect": "catalog:",
     "typescript": "catalog:",

@@ -48,7 +48,6 @@ import type { AccessInspectionError } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../github-access/github-access.ts";
 import { gitHubAccessView } from "./github-access/projection.ts";
 import { GitHubAccessView } from "@usine/api/github";
-import { WebhookHealth } from "../webhook-health.ts";
 import { CiMonitor, type CiNotPassedError } from "../ci/ci.ts";
 import type { ConfigurationStoreError } from "@usine/config/configuration";
 import { boardRepositories, resolveLoopName } from "@usine/config/project";
@@ -492,7 +491,7 @@ export class OperatorObservation extends Context.Service<
         OperatorConfiguration.layer,
         OverviewReader.layer.pipe(
           Layer.provide(
-            Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer, WebhookHealth.layer),
+            Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer),
           ),
         ),
         // The Run pages and statistics share the overview's usage reader, so each ended Attempt's

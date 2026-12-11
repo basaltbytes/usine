@@ -148,9 +148,43 @@ export const settingsCheckFailed = entry(
   "The settings check of the {plugin} plugin has no result ({reason}): {detail}.",
 );
 
+/** A declared or bundled plugin that the loader refused before its code ran, or that failed. */
+export const pluginNotLoaded = entry(
+  "usine.plugin_not_loaded",
+  Schema.Struct({ ...PluginData.fields, package: Schema.String }),
+  "Plugin {plugin} not loaded",
+  "The {plugin} plugin, from {package}, isn't loaded: {reason}. usine runs without it; fix the package or its entry under plugins, then restart usine up.",
+);
+
+/** A plugin of the previous contract level that runs through the server's adapter. */
+export const pluginThroughAdapter = entry(
+  "usine.plugin_through_adapter",
+  Schema.Struct({ plugin: Schema.String, level: Schema.String, adapter: Schema.String }),
+  "Plugin {plugin} needs an update",
+  "The {plugin} plugin is written for the plugin contract {level}, which usine serves through its adapter for {adapter}. Install a version of the plugin for the current contract.",
+);
+
+/** A plugin whose preflight failed; the supervisor checks it again after a delay. */
+export const pluginPreflightFailed = entry(
+  "usine.plugin_preflight_failed",
+  Schema.Struct({ plugin: Schema.String, findings: Schema.String, retrySeconds: Schema.Int }),
+  "Plugin {plugin}: preflight failed",
+  "The {plugin} plugin isn't started: {findings}. usine checks it again in {retrySeconds, plural, one {# second} other {# seconds}}.",
+);
+
+/** A plugin whose preflight passed with findings; the plugin runs. */
+export const pluginPreflightDegraded = entry(
+  "usine.plugin_preflight_degraded",
+  Schema.Struct({ plugin: Schema.String, findings: Schema.String }),
+  "Plugin {plugin}: preflight found problems",
+  "The {plugin} plugin runs, and its preflight found: {findings}.",
+);
+
 /** What a core failure carries beside its code and data. */
 export interface CoreFailureFields {
   readonly key: string;
+  /** The failure's severity; `error` by default. */
+  readonly severity?: SourceFailure["severity"];
   readonly repository?: RepositoryName;
   readonly loop?: LoopName;
   readonly cause?: SourceFailureCause;
@@ -172,7 +206,7 @@ export const coreFailure = Effect.fn("coreFailure")(function* <Data>(
     key: fields.key,
     code: messages.code,
     data: encoded,
-    severity: "error",
+    severity: fields.severity ?? "error",
     title,
     message: rendered.message,
     repository: Option.fromUndefinedOr(fields.repository),

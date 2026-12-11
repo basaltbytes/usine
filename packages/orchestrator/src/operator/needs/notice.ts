@@ -210,14 +210,6 @@ export const needNotice = (need: NeedFact): Notice =>
         `${waitingRuns} ${plural(waitingRuns, "run waits", "runs wait")} without failing; retry a run to try now. ${message}`,
       );
     },
-    WebhookSilenceNeed: ({ publicUrl, startedAt }) =>
-      notice(
-        "code_host.webhook_silent",
-        "warning",
-        { publicUrl, startedAt },
-        "No webhook delivery received",
-        `No verified delivery since the endpoint started or its configuration last changed. Check ${publicUrl}, the App webhook active setting, and USINE_GITHUB_WEBHOOK_SECRET. Polling continues.`,
-      ),
     CheckRunsWithheldNeed: ({ loop, check, reason, login }) =>
       notice(
         "code_host.check_runs_withheld",

@@ -266,6 +266,12 @@ export const gitHubHostFacts: Layer.Layer<HostServices> = Layer.succeed(
   HostServices.of({ entries: [unlentHostService("github", PluginGitHub, gitHubFacts)] }),
 );
 
+/**
+ * The package of each optional host service that the server provides, by name: a plugin that
+ * lists the service in `uses` names the package among its dependencies or peers.
+ */
+export const hostServicePackages: ReadonlyMap<string, string> = new Map([["github", "@usine/github"]]);
+
 /** Returns the entry of the optional host service `github`, which lends `client`. */
 export const gitHubHostService = (client: PluginGitHub["Service"]): HostServiceEntry =>
   hostService("github", PluginGitHub, client, gitHubFacts);
