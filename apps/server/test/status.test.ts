@@ -18,7 +18,7 @@ import { AppSlug } from "@usine/github/github-app";
 import { AccessProblem as AccessProblemView } from "@usine/api/github";
 import { Notice } from "@usine/core/display";
 import { accessProblemNotice } from "@usine/orchestrator/operator";
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, FileSystem, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, assert, describe, it } from "@effect/vitest";
 import { Port, SERVER_HOST } from "../src/cli.ts";
@@ -363,6 +363,44 @@ describe("usine status", () => {
       const error = yield* listRuns(port, directory).pipe(Effect.flip, Effect.provide(services));
       assert.instanceOf(error, OperatorApiError);
       assert.strictEqual(error.url, `http://127.0.0.1:${port}/api/views/navigation`);
+    }),
+  );
+
+  it.live("sends this CLI's release, and shows the refusal of an instance of another release", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const release = yield* FileSystem.FileSystem.pipe(
+        Effect.flatMap((fileSystem) =>
+          fileSystem.readFileString(new URL("../package.json", import.meta.url).pathname),
+        ),
+        Effect.flatMap(
+          Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ version: Schema.String }))),
+        ),
+        Effect.map(({ version }) => version),
+        Effect.provide(services),
+      );
+      const sent: Array<string | Array<string> | undefined> = [];
+      const message = `This app (${release}) and this instance (usine 9.9.9) must have the same version.`;
+      const server = createServer((request, response) => {
+        sent.push(request.headers["x-usine-api-version"]);
+        response.writeHead(426, { "content-type": "application/json" });
+        response.end(
+          jsonKey({
+            code: "api.version_mismatch",
+            data: { server: "9.9.9", client: release },
+            message,
+          }),
+        );
+      });
+      servers.push(server);
+      yield* Effect.callback<void>((resume) => {
+        server.listen({ host: SERVER_HOST, port: 0 }, () => resume(Effect.void));
+      });
+      const { port } = yield* Schema.decodeUnknownEffect(PortAddress)(server.address());
+      const error = yield* listRuns(port, directory).pipe(Effect.flip, Effect.provide(services));
+      assert.deepStrictEqual(sent, [release]);
+      assert.instanceOf(error, OperatorApiError);
+      assert.strictEqual(error.reason, `${message} (api.version_mismatch)`);
     }),
   );
 

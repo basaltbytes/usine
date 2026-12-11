@@ -70,7 +70,8 @@ it.live(
         const response = yield* get("/api/versions");
         assert.strictEqual(response.status, 200);
         assert.strictEqual(response.headers["x-usine-api-version"], release);
-        assert.deepStrictEqual(yield* response.json, {
+        const body = yield* response.json;
+        assert.deepStrictEqual(body, {
           release,
           api,
           major: null,
@@ -102,8 +103,9 @@ it.live(
           const refused = yield* get(path, "0.0.1-other");
           assert.strictEqual(refused.status, 426, path);
           assert.strictEqual(refused.headers["x-usine-api-version"], release, path);
+          const body = yield* refused.json;
           assert.deepStrictEqual(
-            yield* refused.json,
+            body,
             {
               code: "api.version_mismatch",
               data: { server: release, client: "0.0.1-other" },

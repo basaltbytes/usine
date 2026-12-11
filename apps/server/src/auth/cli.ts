@@ -3,7 +3,8 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { plainText } from "@usine/core/message";
 import { type Brand, Clock, Console, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import type { SignInCommand } from "../cli.ts";
+import { packageVersion, type SignInCommand } from "../cli.ts";
+import { ApiVersionHeader } from "@usine/api/versions";
 import { readAdminToken } from "./local.ts";
 
 /**
@@ -49,6 +50,7 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
     onSome: ({ launch }) => `http://127.0.0.1:${launch.port}`,
   });
   const client = yield* HttpClient.HttpClient;
+  const release = yield* packageVersion();
   const refused = (response: HttpClientResponse.HttpClientResponse) =>
     response.status === 429
       ? Effect.fail(
@@ -73,15 +75,20 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
     payload: Readonly<Record<string, string>>,
     schema: Schema.Codec<A, I>,
     token?: Redacted.Redacted<string>,
-  ) =>
-    client
+  ) => {
+    const outgoing = HttpClientRequest.post(`${origin}${path}`).pipe(
+      HttpClientRequest.bodyJsonUnsafe(payload),
+      HttpClientRequest.setHeader(ApiVersionHeader, release),
+    );
+    return client
       .execute(
-        HttpClientRequest.post(`${origin}${path}`).pipe(
-          HttpClientRequest.bodyJsonUnsafe(payload),
-          HttpClientRequest.setHeaders(
-            token === undefined ? {} : { authorization: `Bearer ${Redacted.value(token)}` },
-          ),
-        ),
+        token === undefined
+          ? outgoing
+          : HttpClientRequest.setHeader(
+              outgoing,
+              "authorization",
+              `Bearer ${Redacted.value(token)}`,
+            ),
       )
       .pipe(
         Effect.flatMap((response) =>
@@ -101,6 +108,7 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
               }),
         ),
       );
+  };
   if (command.action === "link") {
     const token = yield* readAdminToken(directory);
     const { url } = yield* request(
