@@ -383,9 +383,18 @@ export const AgentMessageDisplay = Schema.Union([
   Schema.Struct({ mode: Schema.Literal("block"), reason: BlockReason, version: Schema.Finite }),
 ]);
 
+export const PromptWellbeingResult = Schema.Struct({
+  inputItemId: Schema.String,
+  labels: Schema.Array(Schema.String),
+  scores: Schema.Record(Schema.String, Schema.Finite),
+});
+
 export const AgentMessageModeration = Schema.Struct({
   display: Schema.optionalKey(Schema.Union([AgentMessageDisplay, Schema.Null])),
   moderated: Schema.Boolean,
+  promptWellbeingResults: Schema.optionalKey(
+    Schema.Union([Schema.Array(PromptWellbeingResult), Schema.Null]),
+  ),
 });
 
 export const MessagePhaseValues = ["commentary", "partial_answer", "final_answer"] as const;
@@ -806,7 +815,7 @@ export const UsageLimitExceededImageGenerationFailure = Schema.Struct({
 export const ImageGenerationFailure = UsageLimitExceededImageGenerationFailure;
 
 export const ImageGenerationInputImage = Schema.Struct({
-  path: AbsolutePathBuf,
+  path: LegacyAppPathString,
   sha256: Schema.String,
 });
 
@@ -817,6 +826,7 @@ export const ImageGenerationThreadItem = Schema.Union([
     failure: Schema.optionalKey(Schema.Union([ImageGenerationFailure, Schema.Null])),
     generationId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     id: Schema.String,
+    imageMetadata: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
     inputImages: ImageGenerationInputImage.pipe(Schema.Array, Schema.optionalKey),
     revisedPrompt: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     savedPath: Schema.optionalKey(Schema.Union([AbsolutePathBuf, Schema.Null])),
@@ -831,6 +841,7 @@ export const ImageGenerationThreadItem = Schema.Union([
     failure: Schema.optionalKey(Schema.Union([ImageGenerationFailure, Schema.Null])),
     generationId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     id: Schema.String,
+    imageMetadata: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
     inputImages: ImageGenerationInputImage.pipe(Schema.Array, Schema.optionalKey),
     revisedPrompt: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     savedPath: Schema.optionalKey(Schema.Union([AbsolutePathBuf, Schema.Null])),
@@ -895,6 +906,7 @@ export const TurnStatusValues = ["completed", "interrupted", "failed", "inProgre
 export const TurnStatus = Schema.String;
 
 export const Turn = Schema.Struct({
+  clientTurnId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   completedAt: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   durationMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   error: Schema.optionalKey(Schema.Union([TurnError, Schema.Null])),
@@ -1014,10 +1026,15 @@ export const CreditsSnapshot = Schema.Struct({
   unlimited: Schema.Boolean,
 });
 
+export const SpendControlUnitValues = ["credit", "usd"] as const;
+
+export const SpendControlUnit = Schema.String;
+
 export const SpendControlLimitSnapshot = Schema.Struct({
   limit: Schema.String,
   remainingPercent: Schema.Finite,
   resetsAt: Schema.Finite,
+  unit: Schema.optionalKey(SpendControlUnit),
   used: Schema.String,
 });
 
@@ -1033,6 +1050,9 @@ export const PlanTypeValues = [
   "self_serve_business_usage_based",
   "business",
   "ent26",
+  "hc_consumption",
+  "law",
+  "finserv",
   "enterprise_cbp_automation",
   "enterprise_cbp_usage_based",
   "enterprise",
