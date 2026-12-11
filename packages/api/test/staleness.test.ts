@@ -80,6 +80,14 @@ describe("staleness", () => {
     ).toBe(false);
   });
 
+  it("makes every read but the never ones stale on a change of a kind it doesn't know", () => {
+    const lane = { kind: "Unknown", tag: "lane", id: "done" } as const;
+    expect(isStale(entry("operator.detail"), { runId: "run-a" }, lane)).toBe(true);
+    expect(isStale(entry("authentication.session"), {}, lane)).toBe(true);
+    expect(isStale(entry("operator.configurationCapabilities"), {}, lane)).toBe(false);
+    expect(isStaleAfter(entry("views.desk"), {}, { reset: false, changes: [lane] })).toBe(true);
+  });
+
   it("makes the session stale on a configuration change, which can add a grantable project", () => {
     expect(
       isStale(entry("authentication.session"), {}, { kind: "configuration", id: "workspace" }),

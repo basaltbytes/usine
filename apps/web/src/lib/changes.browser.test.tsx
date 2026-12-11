@@ -11,10 +11,10 @@ class Source extends EventTarget {
   close = () => {};
   open = () => this.onopen?.(new Event("open"));
   fail = () => this.onerror?.(new Event("error"));
-  change = (id: string) =>
+  change = (id: string, kind = "project") =>
     this.dispatchEvent(
       new MessageEvent("change", {
-        data: JSON.stringify({ revision: 1, reset: false, changes: [{ kind: "project", id }] }),
+        data: JSON.stringify({ revision: 1, reset: false, changes: [{ kind, id }] }),
       }),
     );
 }
@@ -76,6 +76,12 @@ it("updates only the named board from a server notice", async () => {
   await expect.element(page.getByText("1:1:connected", { exact: true })).toBeVisible();
   source.change("one");
   await expect.element(page.getByText("2:1:connected", { exact: true })).toBeVisible();
+});
+it("reads every board again on a change of a kind that the contract doesn't know", async () => {
+  source.open();
+  await expect.element(page.getByText("1:1:connected", { exact: true })).toBeVisible();
+  source.change("done", "lane");
+  await expect.element(page.getByText("2:2:connected", { exact: true })).toBeVisible();
 });
 it("keeps a connected board idle for five minutes and polls every minute only while disconnected", async () => {
   await expect.poll(() => reads.get("one")).toBe(1);

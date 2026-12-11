@@ -3,6 +3,14 @@ import { GitHubItemKey } from "@usine/core/item";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { type Brand, Context, Option, Schema } from "effect";
 import { HttpApi, type HttpApiGroup } from "effect/http-api";
+import { openUnion } from "./open-union.ts";
+
+/**
+ * A read that a committed write affects: a `ChangeTarget`, or a target of a kind that a later
+ * revision adds, which decodes to `{ kind: "Unknown", tag, id }` and makes every read stale.
+ */
+export const ChangeTargetView = openUnion([ChangeTarget], { id: Schema.String }, { key: "kind" });
+export type ChangeTargetView = typeof ChangeTargetView.Type;
 
 /** A replayable invalidation notice. A reset requests a fresh read after a replay gap. */
 export class ChangeNotice extends Schema.Class<
@@ -11,7 +19,7 @@ export class ChangeNotice extends Schema.Class<
 >("@usine/orchestrator/ChangeNotice")({
   revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   reset: Schema.Boolean,
-  changes: Schema.Array(ChangeTarget),
+  changes: Schema.Array(ChangeTargetView),
 }) {}
 
 /** The kind of a change target, such as `run` or `configuration`. */
@@ -146,17 +154,21 @@ const ruleMatches = (
 
 /**
  * Returns whether the change `target` makes stale the read that `entry` declares, whose path
- * parameters are `params`.
+ * parameters are `params`. A target of a kind that this contract doesn't know makes every read
+ * stale except the `"never"` ones, as a reset does: no rule can say which reads it affects.
  */
 export const isStale = (
   entry: Staleness,
   params: Readonly<Record<string, string>>,
-  target: ChangeTarget,
-): boolean => entry !== "never" && entry.on.some((rule) => ruleMatches(rule, params, target));
+  target: ChangeTargetView,
+): boolean =>
+  entry !== "never" &&
+  (target.kind === "Unknown" || entry.on.some((rule) => ruleMatches(rule, params, target)));
 
 /**
  * Returns whether `notice` makes stale the read that `entry` declares, whose path parameters are
- * `params`. A reset makes every read stale except the `"never"` ones.
+ * `params`. A reset, and a change of a kind that this contract doesn't know, make every read stale
+ * except the `"never"` ones.
  */
 export const isStaleAfter = (
   entry: Staleness,
