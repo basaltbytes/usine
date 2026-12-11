@@ -2,7 +2,7 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { readAdminToken } from "../auth/local.ts";
 import { RunId } from "@usine/core/run";
 import { plainText } from "@usine/core/message";
-import { type Brand, type DateTime, Effect, Option, Redacted, Schema } from "effect";
+import { type Brand, type DateTime, Effect, Option, Redacted, Schema, SchemaGetter } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { type Port, SERVER_HOST } from "../cli.ts";
 
@@ -11,13 +11,28 @@ const OPERATOR_API_TIMEOUT = "5 seconds";
 // The CLI decodes only the fields that it reads, so that it reads an instance of another engine
 // version.
 
+/**
+ * The tag of a Run's state, such as `Running`: the `_tag` of the state that a view answers, or the
+ * state itself from an instance whose views answered only the tag. A state that this CLI doesn't
+ * know keeps its tag.
+ */
+const ListedRunState = Schema.Union([
+  Schema.String,
+  Schema.Struct({ _tag: Schema.String }).pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transform(({ _tag }) => _tag),
+      encode: SchemaGetter.transform((_tag) => ({ _tag })),
+    }),
+  ),
+]);
+
 /** A Run as `GET /api/views/navigation` lists it. */
 export class ListedRun extends Schema.Class<
   ListedRun,
   Brand.Brand<"@usine/server/instance/operator-api/ListedRun">
 >("@usine/server/ListedRun")({
   id: RunId,
-  state: Schema.String,
+  state: ListedRunState,
 }) {}
 
 const Navigation = Schema.Struct({

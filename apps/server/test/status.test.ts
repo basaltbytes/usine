@@ -83,7 +83,7 @@ const checkedNow: Answer = {
  * each requested path in `requested`.
  */
 const fakeOperatorApi = (
-  runs: ReadonlyArray<{ id: string; state: string }>,
+  runs: ReadonlyArray<{ id: string; state: Schema.Json }>,
   github: Answer = appIdentity,
   access: Answer = checkedNow,
   requested: Array<string> = [],
@@ -335,6 +335,22 @@ describe("usine status", () => {
       const setupLines = afterGitHub((yield* statusWhileHeld(directory, setup)).lines);
       assert.deepStrictEqual(setupLines, []);
     }),
+  );
+
+  it.live(
+    "counts the open runs by the tag of each state, and leaves out a state it doesn't know",
+    () =>
+      Effect.gen(function* () {
+        const directory = instanceFolder();
+        const label = (message: string) => ({ code: "run.state.fixture", data: {}, message });
+        const port = yield* fakeOperatorApi([
+          { id: "run-1", state: { _tag: "Running", label: label("Running") } },
+          { id: "run-2", state: { _tag: "Queued", label: label("Queued") } },
+          { id: "run-3", state: { _tag: "Parked", label: label("Parked until Monday") } },
+        ]);
+        const report = yield* statusWhileHeld(directory, port);
+        assert.include(report.lines, "  runs      1 running, 1 queued");
+      }),
   );
 
   it.live("says that the runs are unavailable when the operator API doesn't answer", () =>
