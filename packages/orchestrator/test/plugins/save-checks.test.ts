@@ -15,10 +15,21 @@ import { InstancePath } from "@usine/core/configuration";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { HostServiceName } from "@usine/core/plugin";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { PluginSettings } from "@usine/plugin/host";
+import { PluginSecrets, PluginSettings, SecretId } from "@usine/plugin/host";
 import type { SettingsCheck } from "@usine/plugin/settings-check";
 import { gitHubPlugin } from "@usine/plugin-github";
-import { ConfigProvider, Context, Effect, Fiber, Layer, Option, Ref, Result, Schema } from "effect";
+import {
+  ConfigProvider,
+  Context,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Result,
+  Schema,
+} from "effect";
 import { HttpClient, HttpClientError } from "effect/http";
 import { TestClock } from "effect/testing";
 import { settingsCheckFailed } from "../../src/plugins/core-messages.ts";
@@ -54,6 +65,23 @@ const tunedPlugin = (runs: Ref.Ref<number>) =>
             : [],
         ),
       ) satisfies SettingsCheck<Settings>,
+    ),
+  });
+
+/**
+ * A plugin whose check reads its `token` secret and adds its name and the token's value to `seen`.
+ */
+const tokenPlugin = (name: string, seen: Ref.Ref<ReadonlyArray<string>>) =>
+  testPlugin(name, {
+    settings: Settings,
+    secrets: [{ id: SecretId.make("token"), description: "The token", required: false }],
+    checkSettings: Option.some(
+      Effect.gen(function* () {
+        const token = yield* (yield* PluginSecrets).get(SecretId.make("token"));
+        const value = Option.match(token, { onNone: () => "unset", onSome: Redacted.value });
+        yield* Ref.update(seen, (all) => [...all, `${name}: ${value}`]);
+        return [];
+      }).pipe(Effect.orDie) satisfies SettingsCheck<Settings>,
     ),
   });
 
@@ -198,6 +226,39 @@ describe("The plugins' settings checks at a save", () => {
       const after = yield* store.read;
       assert.strictEqual(after.number, before.number);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("give each plugin's check the secrets that its own entry maps", () =>
+    Effect.gen(function* () {
+      const seen = yield* Ref.make<ReadonlyArray<string>>([]);
+      const { seed: base, store } = yield* stores(
+        [tokenPlugin("alpha", seen), tokenPlugin("beta", seen)],
+        HostServices.layer([]),
+      );
+      yield* seed(base, {});
+      const result = yield* commitPastTimeout(store, [
+        entryChange(
+          "alpha",
+          Option.none(),
+          Option.some({ project: "api", secrets: { token: "ALPHA_TOKEN" } }),
+        ),
+        entryChange(
+          "beta",
+          Option.none(),
+          Option.some({ project: "web", secrets: { token: "BETA_TOKEN" } }),
+        ),
+      ]);
+      assert.isTrue(Result.isSuccess(result));
+      const checks = yield* Ref.get(seen);
+      assert.deepStrictEqual([...checks].sort(), ["alpha: alpha-secret", "beta: beta-secret"]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ ALPHA_TOKEN: "alpha-secret", BETA_TOKEN: "beta-secret" }),
+        ),
+      ),
+    ),
   );
 
   it.effect("don't run a plugin's check when a save changes neither its entry nor its facts", () =>

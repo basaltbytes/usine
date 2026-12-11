@@ -4,7 +4,11 @@ import { MessageCode } from "@usine/core/message";
 import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
 import { Operations } from "@usine/plugin/operation";
 import { CurrentItem, RefreshHint, Sources } from "@usine/plugin/source";
+import { UsineConfig } from "@usine/config/factory";
+import { LoadedInstance } from "@usine/config/instance";
+import { PluginEntries } from "@usine/config/plugin";
 import {
+  ConfigProvider,
   Context,
   DateTime,
   Deferred,
@@ -12,18 +16,20 @@ import {
   Fiber,
   Layer,
   Option,
+  Redacted,
   Ref,
   Schema,
   Stream,
   SubscriptionRef,
 } from "effect";
 import { CursorStore } from "@usine/engine/cursor";
-import { PluginSettings } from "@usine/plugin/host";
+import { PluginSecrets, PluginSettings, SecretId } from "@usine/plugin/host";
 import { PluginSettingsSource } from "../../src/plugins/host/host.ts";
 import { TestClock } from "effect/testing";
 import { hostService } from "../../src/plugins/host/services.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
+import { fixedInstanceLayer } from "../support/current-instance.ts";
 import { memoryCursorStore } from "../support/polling.ts";
 import { lastHintAt, SourceStatus } from "../../src/plugins/source/status.ts";
 import {
@@ -757,6 +763,72 @@ describe("TriggerSources.refresh", () => {
         const failures = yield* failuresOf("steady");
         assert.deepStrictEqual({ started, failures }, { started: 1, failures: [] });
       }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("PluginSupervisor entries", () => {
+  it.effect("gives each plugin's layer the settings and secrets of its own entry only", () =>
+    Effect.gen(function* () {
+      const Settings = Schema.Struct({ project: Schema.String });
+      const seen = yield* Ref.make<ReadonlyArray<string>>([]);
+      /** A plugin whose layer records its project and the value of its `token` secret. */
+      const reading = (name: string) =>
+        testPlugin(name, {
+          settings: Settings,
+          secrets: [{ id: SecretId.make("token"), description: "The token", required: true }],
+          layer: Layer.effect(
+            Sources,
+            Effect.gen(function* () {
+              const { project } = yield* PluginSettings<typeof Settings.Type>();
+              const token = yield* (yield* PluginSecrets).get(SecretId.make("token"));
+              const value = Option.match(token, { onNone: () => "unset", onSome: Redacted.value });
+              yield* Ref.update(seen, (all) => [...all, `${name}: ${project}, ${value}`]);
+              return {
+                source: Option.some(
+                  testSource([StreamName.make(`${name}.ping`)], () => Effect.never),
+                ),
+              };
+            }),
+          ),
+        });
+      const base = yield* instanceWith([]);
+      const plugins = yield* Schema.decodeEffect(PluginEntries)({
+        alpha: { project: "api", secrets: { token: "ALPHA_TOKEN" } },
+        beta: { project: "web", secrets: { token: "BETA_TOKEN" } },
+      });
+      const instance = LoadedInstance.make({
+        ...base,
+        config: UsineConfig.make({ ...base.config, plugins }),
+      });
+      const { layer } = supervisedRuntime(
+        [reading("alpha"), reading("beta")],
+        instance,
+        [],
+        undefined,
+        PluginSettingsSource.configured.pipe(Layer.provide(fixedInstanceLayer(instance))),
+      );
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const layers = yield* Ref.get(seen);
+        assert.deepStrictEqual([...layers].sort(), [
+          "alpha: api, alpha-secret",
+          "beta: web, beta-secret",
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            layer,
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                ALPHA_TOKEN: "alpha-secret",
+                BETA_TOKEN: "beta-secret",
+              }),
+            ),
+          ),
+        ),
+      );
     }).pipe(Effect.scoped),
   );
 });
