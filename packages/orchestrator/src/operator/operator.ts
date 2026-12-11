@@ -66,7 +66,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { AgentName } from "@usine/core/agent";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { OperatorConfiguration } from "./configuration/configuration.ts";
-import type { ConfigurationView } from "@usine/api/configuration";
+import type { ConfigurationView, PluginPreflightView, PluginsView } from "@usine/api/configuration";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
@@ -75,6 +75,7 @@ import { LoopName, type OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
 import type { WorkerName } from "@usine/core/worker";
+import type { PluginName } from "@usine/core/plugin";
 import { type ItemNumber } from "@usine/core/item";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import {
@@ -141,7 +142,9 @@ import type { StepOutputName } from "@usine/core/step/output";
 import { type FactoryOverview, NeedsSetupOverview, ReadyOverview } from "@usine/api/overview";
 import { BackendUnavailableError } from "./setup.ts";
 import { RunDetailView, EditAndRetry, SessionIntervention } from "@usine/api/run";
-import { LoopNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
+import { LoopNotFoundError, type PluginNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
+import { OperatorPlugins } from "./plugins/plugins.ts";
+export { OperatorPlugins } from "./plugins/plugins.ts";
 import { readRunningEvents, runSummaryView, declaredWorkers } from "./projection.ts";
 import { RunUsageReader } from "./usage/usage.ts";
 import { RunGitHubChanges, type RunGitHubChangesError } from "./github-changes/github-changes.ts";
@@ -182,6 +185,7 @@ export type OperatorError =
   | CiNotPassedError
   | WorkerPreflightRejectedError
   | LoopNotFoundError
+  | PluginNotFoundError
   | RosterAgentNotFoundError
   | RunEngineError
   | LeftoversDiscardRejectedError
@@ -226,6 +230,7 @@ const makeOperatorObservation = Effect.gen(function* () {
   const configuration = yield* OperatorConfiguration;
   const instances = yield* CurrentInstance;
   const reviews = yield* WalkthroughReviews;
+  const plugins = yield* OperatorPlugins;
 
   const task = Effect.fn("Operator.task")(function* (
     repository: RepositoryName,
@@ -343,6 +348,7 @@ const makeOperatorObservation = Effect.gen(function* () {
     runStatistics: (window: StatisticsWindow) =>
       Effect.flatMap(instances.get, (instance) => runStatistics(instance, window)),
     configuration: Effect.flatMap(instances.get, configuration.view),
+    plugins: plugins.view,
     agents: Effect.map(instances.get, ({ agents }) => agents.map(({ name }) => name)),
   } as const;
 });
@@ -475,6 +481,11 @@ export class OperatorObservation extends Context.Service<
     ) => Effect.Effect<RunStatisticsView, OperatorObservationError>;
     /** Builds the instance's configuration view with runtime state. */
     readonly configuration: Effect.Effect<ConfigurationView, EnginePersistenceError>;
+    /**
+     * Lists the plugins as the server loaded them, with their manifests, whether each runs, and
+     * its last preflight; no plugin for a member who isn't instance admin.
+     */
+    readonly plugins: Effect.Effect<PluginsView>;
     /** Lists the names of the instance's Agents. */
     readonly agents: Effect.Effect<ReadonlyArray<AgentName>>;
   }
@@ -498,6 +509,7 @@ export class OperatorObservation extends Context.Service<
           Layer.provideMerge(RunPages.layer.pipe(Layer.provide(RunUsageReader.layer))),
         ),
         OperatorStatistics.layer.pipe(Layer.provide(RunUsageReader.layer)),
+        OperatorPlugins.layer,
       ),
     ),
   );
@@ -579,6 +591,7 @@ const makeOperator = Effect.gen(function* () {
   const instances = yield* CurrentInstance;
   const scope = yield* Effect.scope;
   const access = yield* Effect.serviceOption(GitHubAccess);
+  const plugins = yield* OperatorPlugins;
 
   const openAskRepository = (askId: CycleBudgetAskId) =>
     Effect.map(budgets.asks, (asks) =>
@@ -1121,6 +1134,10 @@ const makeOperator = Effect.gen(function* () {
       Effect.flatMap(instances.get, (instance) =>
         authorize(instance, "discardLeftovers", worker),
       ).pipe(Effect.andThen(runs.discardLeftovers(worker)), Effect.asVoid),
+    runPluginPreflight: (plugin: PluginName) =>
+      Effect.flatMap(instances.get, (instance) =>
+        authorize(instance, "runPluginPreflight", plugin),
+      ).pipe(Effect.andThen(plugins.preflight(plugin))),
     checkGitHubAccess,
     githubAccess,
     moveBoardItem,
@@ -1241,6 +1258,7 @@ const makeSetupOperator = (errorTag: string) =>
       }),
       runWorkerPreflight: refuse("runWorkerPreflight", worker),
       discardLeftovers: refuse("discardLeftovers", worker),
+      runPluginPreflight: refuse("runPluginPreflight", (plugin: PluginName) => ({ plugin })),
       checkGitHubAccess: refuse("checkGitHubAccess", () => ({}))(),
       githubAccess: refuse("githubAccess", () => ({}))(),
       moveBoardItem: refuse("moveBoardItem", (move: BoardMove) => ({
@@ -1370,6 +1388,17 @@ export class Operator extends Context.Service<
      */
     readonly discardLeftovers: (worker: WorkerName) => Effect.Effect<void, OperatorError>;
     /**
+     * Runs the preflight of the plugin `plugin` now, as `PluginSupervisor.preflight` does, and
+     * returns its result; null for a plugin without a preflight or before its first one. Fails
+     * with `PluginNotFoundError` for a name that no plugin of the instance has.
+     */
+    readonly runPluginPreflight: (
+      plugin: PluginName,
+    ) => Effect.Effect<
+      PluginPreflightView | null,
+      PluginNotFoundError | AccessDenied | BackendUnavailableError
+    >;
+    /**
      * Checks the GitHub App, its installation, and each registry repository now, and returns the
      * problems found; Needs attention shows them too. Fails with `BackendUnavailableError` when
      * usine acts on GitHub without an App, and keeps the previous problems when GitHub fails.
@@ -1446,6 +1475,7 @@ export class Operator extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         OperatorObservation.layer,
+        OperatorPlugins.layer,
         RunGitHubChanges.layer,
         PullRequestMerger.layer.pipe(Layer.provide(TaskReader.layer)),
       ),
@@ -1468,7 +1498,7 @@ export class Operator extends Context.Service<
 
 export { CiNotPassedError } from "../ci/ci.ts";
 export { MergeRefusedError } from "./errors.ts";
-export { LoopNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
+export { LoopNotFoundError, PluginNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
 export { boardRunSummary } from "./board/projection.ts";
 export {
   accessDenied,
@@ -1484,6 +1514,7 @@ export {
   personalEntity,
   personalMergeCheck,
   personalOverview,
+  personalPlugins,
   personalProject,
   personalRevision,
   personalRunBrief,

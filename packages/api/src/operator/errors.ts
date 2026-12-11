@@ -47,6 +47,7 @@ const errorStatuses = {
   LeftoversDiscardRejectedError: 409,
   RosterAgentNotFoundError: 404,
   LoopNotFoundError: 404,
+  PluginNotFoundError: 404,
   CycleBudgetResetRejectedError: 409,
   BoardLaneReadOnlyError: 409,
   RestartRequiredError: 409,

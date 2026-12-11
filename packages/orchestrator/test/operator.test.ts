@@ -22,6 +22,7 @@ import {
   administratorPermissions,
 } from "@usine/core/access";
 import { callCeiling, OperationName, type WritePermission } from "@usine/core/permission-request";
+import { PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { CapacityWait, UpgradeDrain, UpgradeWait } from "@usine/engine/engine";
@@ -5607,6 +5608,14 @@ describe("Operator write access", () => {
       permission: "admin",
       call: Option.some((operator, input) => operator.discardLeftovers(input)),
     },
+    runPluginPreflight: {
+      raw: { params: { name: "echo" }, body: undefined },
+      input: PluginName.make("echo"),
+      target: "plugin echo",
+      scope: instanceScope,
+      permission: "admin",
+      call: Option.some((operator, input) => operator.runPluginPreflight(input)),
+    },
     upgradeStatus: onInstance(),
     cancelUpgrade: onInstance(),
     requestUpgrade: onInstance({ timing: "idle" }),
@@ -5702,7 +5711,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 29);
+        assert.lengthOf(operations, 30);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },
