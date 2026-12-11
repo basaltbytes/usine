@@ -95,7 +95,7 @@ const make = Effect.gen(function* () {
     const after = pluginEntry(candidate, plugin.name);
     const before = Option.flatMap(current, (config) => pluginEntry(config, plugin.name));
     if (Option.isNone(after) && Option.isSome(before)) {
-      yield* Effect.logDebug("The save removes a plugin's entry; its settings aren't checked", {
+      yield* Effect.logInfo("The save removes a plugin's entry; its settings aren't checked", {
         plugin: plugin.name,
       });
       return [];
@@ -105,7 +105,13 @@ const make = Effect.gen(function* () {
     const changedFacts = Option.isSome(current)
       ? yield* factsChanged(plugin, current.value, candidate)
       : true;
-    if (!entryChanged && !changedFacts) return [];
+    if (!entryChanged && !changedFacts) {
+      yield* Effect.logInfo(
+        "The save changes neither a plugin's entry nor the facts it reads; its settings aren't checked",
+        { plugin: plugin.name },
+      );
+      return [];
+    }
     const entry = Option.getOrElse(after, () => unconfigured);
     const secrets = yield* secretValues(plugin.name, entry.secrets);
     const result = yield* checks.run(plugin, {

@@ -163,7 +163,7 @@ const make = Effect.gen(function* () {
     const agentOperations = yield* sentence(pluginAgentOperations, {});
     const grants = yield* RequestPermissions;
     if (!permits(grants, "admin", InstanceScope.make())) {
-      yield* Effect.logDebug("Plugins read without instance admin; no plugin is shown");
+      yield* Effect.logInfo("Plugins read without instance admin; no plugin is shown");
       return PluginsView.make({ trust, agentOperations, plugins: [] });
     }
     const instance = yield* instances.get;
