@@ -1,9 +1,15 @@
 import { catalogEntries } from "@usine/api/messages";
-import { type AccessDenied, InstanceScope, requirePermission } from "@usine/core/access";
+import {
+  type AccessDenied,
+  type AccessScope,
+  InstanceScope,
+  requirePermission,
+} from "@usine/core/access";
 import { jsonKey } from "@usine/core/json-key";
 import {
   MessageCode,
   type MessageEntry,
+  plainText,
   renderFromCatalog,
   renderMessage,
 } from "@usine/core/message";
@@ -75,6 +81,35 @@ export class OperationCallRefused extends Schema.TaggedError<
   data: Schema.JsonObject,
   message: Schema.String,
 }) {}
+
+/** An operation that a loaded plugin declares, with its label as its button shows it. */
+export interface LoadedPluginOperation {
+  readonly plugin: PluginName;
+  readonly descriptor: OperationDescriptor;
+  /** The plain text of the label that the plugin's catalog builds, or the operation's name. */
+  readonly label: string;
+}
+
+/**
+ * A call of a loaded plugin's operation that hasn't run: the operation, the scope on which its
+ * permission is checked, and the registered repository that it runs on.
+ */
+export interface ResolvedOperationCall {
+  readonly operation: LoadedPluginOperation;
+  readonly scope: AccessScope;
+  readonly repository: Option.Option<RepositoryName>;
+}
+
+/** Returns the operations that the loaded plugins of `operations` declare, by name. */
+export const loadedOperations = (
+  operations: Option.Option<Pick<PluginOperations["Service"], "loaded">>,
+): ReadonlyMap<OperationName, LoadedPluginOperation> =>
+  new Map(
+    Option.match(operations, {
+      onNone: () => [],
+      onSome: ({ loaded }) => loaded.map((operation) => [operation.descriptor.name, operation]),
+    }),
+  );
 
 /** Operations that the core registers, which the registry doesn't accept. */
 export class OperationRegistrationError extends Schema.TaggedError<
@@ -165,6 +200,23 @@ const make = Effect.gen(function* () {
           ] as const,
       ),
     ),
+  );
+
+  const loaded = yield* Effect.forEach(
+    registry.plugins.flatMap((plugin) =>
+      plugin.operations.map((descriptor) => ({ plugin, descriptor })),
+    ),
+    ({ plugin, descriptor }) =>
+      renderFromCatalog(plugin.messages, descriptor.label, {}).pipe(
+        Effect.map(({ message }) => plainText(message)),
+        Effect.catch((error) =>
+          Effect.logWarning("An operation's label doesn't render; its name stands for it", {
+            operation: descriptor.name,
+            reason: error.message,
+          }).pipe(Effect.as<string>(descriptor.name)),
+        ),
+        Effect.map((label): LoadedPluginOperation => ({ plugin: plugin.name, descriptor, label })),
+      ),
   );
 
   const register = Effect.fn("PluginOperations.register")(function* (
@@ -295,6 +347,34 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * Returns the registered repository that a call of `name` names, and the scope of its project,
+   * or the instance for a repository outside the projects.
+   */
+  const registeredScope = Effect.fn("PluginOperations.registeredScope")(function* (
+    name: OperationName,
+    repository: Option.Option<RepositoryName>,
+  ) {
+    const instance = yield* instances.get;
+    const registered = Option.flatMap(repository, (named) =>
+      Option.fromUndefinedOr(
+        instance.config.repos.find(
+          (repo) => canonicalRepositoryName(repo.name) === canonicalRepositoryName(named),
+        ),
+      ),
+    );
+    if (Option.isNone(registered)) {
+      return yield* invalid(
+        name,
+        `${Option.getOrElse(repository, () => "the repository")} isn't a registered repository`,
+      );
+    }
+    return {
+      repository: registered.value.name,
+      scope: repositoryScope(instance, registered.value.name),
+    };
+  });
+
+  /**
    * Checks the caller's right on the operation's scope, before any operation code runs, and
    * returns the registered repository that the call names.
    */
@@ -315,22 +395,39 @@ const make = Effect.gen(function* () {
       }
       return Option.none<RepositoryName>();
     }
-    const instance = yield* instances.get;
-    const registered = Option.flatMap(call.repository, (named) =>
-      Option.fromUndefinedOr(
-        instance.config.repos.find(
-          (repo) => canonicalRepositoryName(repo.name) === canonicalRepositoryName(named),
-        ),
-      ),
-    );
-    if (Option.isNone(registered)) {
-      return yield* invalid(
-        name,
-        `${Option.getOrElse(call.repository, () => "the repository")} isn't a registered repository`,
-      );
+    const { repository, scope: checked } = yield* registeredScope(name, call.repository);
+    yield* requirePermission(permission, checked);
+    return Option.some(repository);
+  });
+
+  const resolve = Effect.fn("PluginOperations.resolve")(function* (
+    name: OperationName,
+    parameters: Schema.JsonObject,
+    repository: Option.Option<RepositoryName>,
+  ) {
+    yield* Effect.annotateCurrentSpan({ operation: name });
+    const declared = plugins.get(name);
+    const operation = loaded.find(({ descriptor }) => descriptor.name === name);
+    if (declared === undefined || operation === undefined) {
+      yield* Effect.logInfo("Resolved no operation call; no loaded plugin declares it", {
+        operation: name,
+      });
+      return yield* refused(operationUnknown, name, { operation: name });
     }
-    yield* requirePermission(permission, repositoryScope(instance, registered.value.name));
-    return Option.some(registered.value.name);
+    yield* decode(declared, parameters, repository);
+    if (declared.descriptor.scope !== "repository") {
+      return {
+        operation,
+        scope: InstanceScope.make(),
+        repository: Option.none(),
+      } satisfies ResolvedOperationCall;
+    }
+    const registered = yield* registeredScope(name, repository);
+    return {
+      operation,
+      scope: registered.scope,
+      repository: Option.some(registered.repository),
+    } satisfies ResolvedOperationCall;
   });
 
   /**
@@ -442,7 +539,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return PluginOperations.of({ register, descriptors, call });
+  return PluginOperations.of({ register, descriptors, loaded, resolve, call });
 });
 
 /**
@@ -465,6 +562,21 @@ export class PluginOperations extends Context.Service<
     ) => Effect.Effect<void, OperationRegistrationError>;
     /** The descriptors of the loaded plugins' operations, then of the core's. */
     readonly descriptors: Effect.Effect<ReadonlyArray<OperationDescriptor>>;
+    /** The operations of the loaded plugins, without the core's, each with its label. */
+    readonly loaded: ReadonlyArray<LoadedPluginOperation>;
+    /**
+     * Resolves a call of the loaded plugin's operation `name` without running it or checking a
+     * caller's right: it decodes `parameters`, and returns the scope on which the operation's
+     * permission is checked, the project of the registered repository for an operation that runs
+     * on a repository and the instance otherwise. Fails with `OperationCallRefused` for an
+     * operation that no loaded plugin declares, such as the core's (`operation.unknown`), and for
+     * parameters or a repository that a call would refuse (`operation.parameters_invalid`).
+     */
+    readonly resolve: (
+      name: OperationName,
+      parameters: Schema.JsonObject,
+      repository: Option.Option<RepositoryName>,
+    ) => Effect.Effect<ResolvedOperationCall, OperationCallRefused>;
     /**
      * Calls the operation `name` for `caller`. It decodes `parameters` with the descriptor's
      * schema, checks the caller's right on the operation's scope before any operation code runs,
