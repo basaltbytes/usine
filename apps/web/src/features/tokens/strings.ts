@@ -10,6 +10,9 @@ export const expires = "Expires";
 export const operationsLabel = "Operations";
 export const noOperations = "No operations";
 export const unknownOperationsLabel = "Unknown operations";
+export const pluginOperationsLabel = "Plugin operations";
+/** Follows the name of a listed operation that no loaded plugin declares. */
+export const unloadedOperation = "no loaded plugin declares it";
 export const unknownOperationsHint =
   "These IDs match no operation, so this token can't call them. Edit scopes to replace them.";
 
@@ -31,4 +34,8 @@ export const scopeCopy = {
   operationsHint:
     "Operation IDs from the API reference, separated by commas. Leave empty to allow every operation the scopes permit.",
   expires: "Expires",
+  pluginOperations: "Plugin operations",
+  pluginOperationsHint:
+    "Operations of loaded plugins that this token may call, and that an agent with it may call through the MCP tool callOperation. Each call also needs the operation's permission.",
+  noPluginOperations: "No loaded plugin declares an operation.",
 };

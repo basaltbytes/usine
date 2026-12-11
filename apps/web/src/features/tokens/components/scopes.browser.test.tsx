@@ -9,6 +9,8 @@ import { page } from "vitest/browser";
 import { AccessContext } from "~/lib/permissions";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { configurationFixture } from "~/lib/configuration/fixture";
+import { pluginOperationsQuery } from "~/features/tokens/queries";
+import { recheckOperation } from "~/features/tokens/fixture";
 import { TokenScopes } from "./scopes";
 import "~/index.css";
 
@@ -23,6 +25,7 @@ it("offers only granted scopes and displays the new secret once", async () => {
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
+  client.setQueryData(pluginOperationsQuery().queryKey, [recheckOperation]);
   const requests: unknown[] = [];
   const original = globalThis.fetch;
   globalThis.fetch = async (_input, options) => {
@@ -74,6 +77,7 @@ it("sends an operation ceiling and an expiry with a new token, and keeps or remo
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
+  client.setQueryData(pluginOperationsQuery().queryKey, [recheckOperation]);
   const requests: unknown[] = [];
   const original = globalThis.fetch;
   globalThis.fetch = async (_input, options) => {
@@ -116,6 +120,66 @@ it("sends an operation ceiling and an expiry with a new token, and keeps or remo
       },
       { scopes },
       { scopes, operations: null },
+    ]);
+  } finally {
+    flushSync(() => root.unmount());
+    client.clear();
+    host.remove();
+    globalThis.fetch = original;
+  }
+});
+
+it("sends the loaded plugins' operations that a member picks, and keeps an unloaded one on edit", async () => {
+  const grants = [
+    PermissionGrant.make({
+      permission: "operate",
+      scope: ProjectScope.make({ project: ProjectId.make("alpha") }),
+    }),
+  ];
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  client.setQueryData(configurationQuery().queryKey, configurationFixture());
+  client.setQueryData(pluginOperationsQuery().queryKey, [recheckOperation]);
+  const requests: unknown[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_input, options) => {
+    requests.push(await new Response(options?.body).json());
+    return Response.json(options?.method === "POST" ? { token: "one-time-secret" } : { ok: true });
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const token = { id: TokenId.make("agent"), scopes: [], pluginOperations: ["tool.removed"] };
+  try {
+    flushSync(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <AccessContext.Provider value={accessOf(grants)}>
+            <TokenScopes />
+            <TokenScopes token={token} />
+          </AccessContext.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    const recheck = page.getByRole("checkbox", { name: "Check again · tool.recheck" });
+    await page.getByLabelText("Token name").fill("Agent");
+    await recheck.first().click();
+    await page.getByRole("button", { name: "Create token" }).click();
+    await expect.poll(() => requests).toHaveLength(1);
+    // The name that no loaded plugin declares stays listed, and checked.
+    await expect
+      .element(page.getByRole("checkbox", { name: "tool.removed · no loaded plugin declares it" }))
+      .toBeChecked();
+    await page.getByRole("button", { name: "Save scopes" }).click();
+    await expect.poll(() => requests).toHaveLength(2);
+    await recheck.last().click();
+    await page.getByRole("button", { name: "Save scopes" }).click();
+    await expect.poll(() => requests).toHaveLength(3);
+    expect(requests).toEqual([
+      { name: "Agent", scopes: [], pluginOperations: ["tool.recheck"] },
+      { scopes: [] },
+      { scopes: [], pluginOperations: ["tool.removed", "tool.recheck"] },
     ]);
   } finally {
     flushSync(() => root.unmount());

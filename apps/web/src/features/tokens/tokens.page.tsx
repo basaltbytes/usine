@@ -1,4 +1,5 @@
 import { TokenScopes, scopeLabel } from "~/features/tokens/components/scopes";
+import { usePluginOperationLabel } from "~/features/tokens/components/plugin-operations";
 import { scopeCopy } from "./strings";
 import { CommandButton } from "~/components/command-palette/button";
 import { PageHeading } from "~/components/page";
@@ -23,11 +24,13 @@ import {
   noOperations,
   unknownOperationsLabel,
   unknownOperationsHint,
+  pluginOperationsLabel,
 } from "./strings";
 
 export const TokensPage = () => {
   const { data } = useSuspenseQuery(tokensQuery());
   const queryClient = useQueryClient();
+  const pluginOperationLabel = usePluginOperationLabel();
   const [editing, setEditing] = useState<string>();
   const [selected, setSelected] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -71,6 +74,12 @@ export const TokensPage = () => {
                   <p className="text-sm">
                     {operationsLabel}:{" "}
                     {token.operations.length > 0 ? token.operations.join(", ") : noOperations}
+                  </p>
+                )}
+                {token.pluginOperations.length > 0 && (
+                  <p className="text-sm">
+                    {pluginOperationsLabel}:{" "}
+                    {token.pluginOperations.map(pluginOperationLabel).join(", ")}
                   </p>
                 )}
                 {token.unknownOperations !== undefined && (
