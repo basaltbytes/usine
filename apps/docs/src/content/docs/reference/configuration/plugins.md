@@ -79,7 +79,7 @@ plugins:
 ### Webhook hints
 
 - **`deliveries`** reads the GitHub App's delivery summaries about every ten seconds and reads each registered repository that they name. The App webhook must be active, but it doesn't need a reachable endpoint.
-- **`endpoint`** receives signed deliveries at `POST /webhooks/github`. It needs the variable that `secrets.webhook_secret` names, set to the App's webhook secret, an HTTPS address (see [Expose an instance over HTTPS](/guides/expose-an-instance/)), and an active App webhook subscribed to the issue, pull request, comment, review, push, and check events that your loops use. When the plugin starts in this mode, and after its settings change, it sets the App's webhook URL to `public_url`. If no verified delivery arrives within ten minutes, **Needs attention** shows **No webhook delivery received** (`github.webhook_silent`) until one arrives. If the variable is unset after the save, the endpoint answers 503 and polling continues.
+- **`endpoint`** receives signed deliveries at `POST /webhooks/github`. It needs the variable that `secrets.webhook_secret` names, set to the App's webhook secret, an HTTPS address (see [Expose an instance over HTTPS](/guides/expose-an-instance/)), and an active App webhook subscribed to the issue, pull request, comment, review, push, and check events that your loops use. When the plugin starts in this mode, and after its settings change, it sets the App's webhook URL to `public_url`. If no verified delivery arrives within ten minutes, **Needs attention** shows **No webhook delivery received** (`github.webhook_silent`) until one arrives. If the variable is unset after the save, the endpoint answers 503 and polling continues until the plugin starts again. The plugin's settings check runs at each start, so when the variable is unset at a start, such as after a restart, the whole `github` plugin stays stopped: it polls no repository and takes no webhook hint, and **Needs attention** shows **Webhook secret not set** (`github.webhook_secret_missing`). usine reads `.env` when it starts, so set the variable, then restart the instance.
 
 Both modes need a GitHub App. With a [personal identity](/reference/configuration/settings/#github-identity), the GitHub plugin's settings check refuses a save or an import whose `webhooks.mode` isn't `off`, at `plugins.github.webhooks.mode`, whichever of the two settings the save changes:
 
@@ -90,7 +90,7 @@ github.identity: personal requires webhooks.mode: off, because webhook hints nee
 In `endpoint` mode, the GitHub plugin's settings check refuses a save or an import when `secrets.webhook_secret` names no variable, or names a variable that isn't set, at `plugins.github.secrets.webhook_secret`:
 
 ```text
-webhooks.mode: endpoint requires secrets.webhook_secret to name an environment variable that is set to the GitHub App's webhook secret.
+webhooks.mode: endpoint requires secrets.webhook_secret to name an environment variable that is set to the GitHub App's webhook secret. usine reads the variable when it starts: after you set it, restart the instance.
 ```
 
 ### Moved keys

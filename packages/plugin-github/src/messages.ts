@@ -54,7 +54,7 @@ export const webhookSecretMissing = failure(
   "github.webhook_secret_missing",
   Schema.Struct({ mode: Schema.Literal("endpoint") }),
   "Webhook secret not set",
-  "webhooks.mode: {mode} requires secrets.webhook_secret to name an environment variable that is set to the GitHub App's webhook secret.",
+  "webhooks.mode: {mode} requires secrets.webhook_secret to name an environment variable that is set to the GitHub App's webhook secret. usine reads the variable when it starts: after you set it, restart the instance.",
 );
 
 /** An endpoint that has received no verified delivery for ten minutes since it started. */

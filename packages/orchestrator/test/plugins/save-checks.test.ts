@@ -382,7 +382,7 @@ describe("The plugins' settings checks at a save", () => {
           path: ["secrets", "webhook_secret"],
           code: MessageCode.make("github.webhook_secret_missing"),
           message:
-            "webhooks.mode: endpoint requires secrets.webhook_secret to name an environment variable that is set to the GitHub App's webhook secret.",
+            "webhooks.mode: endpoint requires secrets.webhook_secret to name an environment variable that is set to the GitHub App's webhook secret. usine reads the variable when it starts: after you set it, restart the instance.",
         };
 
         // Without a mapping, the endpoint is refused at the secret.
