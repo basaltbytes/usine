@@ -32,11 +32,14 @@ export const accessResponses = async (
           lastUsedAt: 1793523600000,
           kind: "session",
           scopes: [{ permission: "admin", scope: { _tag: "Instance" } }],
+          pluginOperations: [],
           expiresAt: null,
         },
       ],
     }),
   );
+  // The token form offers the loaded plugins' operations; this instance has none.
+  await page.route("**/api/operations", (route) => route.fulfill({ json: [] }));
   // The Access pages read the standing grants and the allowed calls.
   await page.route("**/api/supervisor/grants", (route) => route.fulfill({ json: { grants: [] } }));
   await page.route("**/api/supervisor/actions", (route) =>

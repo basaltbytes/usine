@@ -1,5 +1,6 @@
 import { OperationId, tokenFields } from "@usine/api/auth";
 import { GitHubUserId } from "@usine/core/access";
+import { OperationName } from "@usine/core/plugin";
 import { viewReads } from "@usine/api/operator";
 import { type Brand, Data, Effect, Option, Schema } from "effect";
 
@@ -12,6 +13,12 @@ export const TokenHash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)
   Schema.brand("TokenHash"),
 );
 export type TokenHash = typeof TokenHash.Type;
+/** How a scope edit changes the plugin operations that a device token lists. */
+export type PluginOperationsChange = Data.TaggedEnum<{
+  Keep: {};
+  Replace: { readonly operations: ReadonlyArray<OperationName> };
+}>;
+export const PluginOperationsChange = Data.taggedEnum<PluginOperationsChange>();
 /** How a scope edit changes a device token's operation ceiling. */
 export type OperationCeilingChange = Data.TaggedEnum<{
   Keep: {};
@@ -59,6 +66,15 @@ export class InstanceToken extends Schema.Class<
     Schema.Array,
     Schema.OptionFromOptionalKey,
     Schema.withConstructorDefault(Effect.succeedNone),
+  ),
+  /**
+   * The plugins' operations that a device token may call through the operations route and the MCP
+   * tool `callOperation`; empty for a token stored before the list existed.
+   */
+  pluginOperations: OperationName.pipe(
+    Schema.Array,
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+    Schema.withConstructorDefault(Effect.succeed([])),
   ),
 }) {
   recordUse(now: number): InstanceToken {

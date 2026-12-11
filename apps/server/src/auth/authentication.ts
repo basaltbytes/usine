@@ -3,9 +3,12 @@ import {
   type AccessScope,
   administratorPermissions,
   intersectPermissions,
+  type Permission,
   permits,
   type PermissionGrant,
 } from "@usine/core/access";
+import type { OperationName } from "@usine/core/plugin";
+import { permitsSomewhere } from "@usine/orchestrator/operator/http";
 import type { UiOrigin, UsineConfig } from "@usine/config/factory";
 import { OperatorLogin } from "@usine/core/operator";
 import { Clock, Context, Effect, Layer, Option, Redacted, Ref, type Scope } from "effect";
@@ -32,6 +35,7 @@ import {
   OperationsExceeded,
   PersonalIdentityMembers,
   PersonalIdentityOnly,
+  PluginOperationsExceeded,
   PollTooSoon,
   PostingCredentialRevoked,
   ScopesExceeded,
@@ -43,6 +47,7 @@ import {
   StoreFailed,
   TokenNotFound,
   Unauthenticated,
+  UnknownPluginOperations,
 } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
 import {
@@ -54,6 +59,7 @@ import {
   NO_EXPIRY,
   OperationCeilingChange,
   type OperationId,
+  PluginOperationsChange,
   TokenId,
   TokenName,
   type TokenHash,
@@ -69,6 +75,11 @@ export interface Access {
   readonly permissions: ReadonlyArray<PermissionGrant>;
   /** The operations a device token may call; `None` when the credential has no operation ceiling. */
   readonly operations: Option.Option<ReadonlyArray<OperationId>>;
+  /**
+   * The plugins' operations that a device token lists, which a credential with an operation
+   * ceiling needs to call one; empty for other credentials.
+   */
+  readonly pluginOperations: ReadonlyArray<OperationName>;
   /**
    * Why a personal identity keeps this member from signing in. Such a credential has no
    * permissions; it can only read its session and sign out.
@@ -86,15 +97,20 @@ export interface PostingAccess {
   readonly member: Member;
   readonly permissions: ReadonlyArray<PermissionGrant>;
   readonly operations: Option.Option<ReadonlyArray<OperationId>>;
+  readonly pluginOperations: ReadonlyArray<OperationName>;
 }
 /** A device token that a member creates for a client. */
 export interface TokenRequest {
   readonly name: TokenName;
   readonly scopes: ReadonlyArray<PermissionGrant>;
   readonly operations: Option.Option<ReadonlyArray<OperationId>>;
+  /** The plugins' operations that the token may call; none by default. */
+  readonly pluginOperations?: ReadonlyArray<OperationName>;
   /** Epoch milliseconds after which the token stops authenticating. */
   readonly expiresAt: Option.Option<number>;
 }
+/** The permission of each operation that a loaded plugin declares, by name. */
+export type DeclaredPluginOperations = ReadonlyMap<OperationName, Permission>;
 export interface IssuedToken {
   readonly secret: Redacted.Redacted<string>;
   readonly csrf: string;
@@ -138,20 +154,35 @@ type TokenRefusal =
   | AccessDenied
   | ScopesExceeded
   | OperationsExceeded
+  | UnknownPluginOperations
+  | PluginOperationsExceeded
   | ExpiryBeyondCaller;
 
 export class Authentication extends Context.Service<
   Authentication,
   {
+    /**
+     * Issues a device token. Each plugin operation that `request` lists must be one of `declared`,
+     * the operations of the loaded plugins, whose permission the caller holds in some scope.
+     */
     readonly createToken: (
       secret: string,
       request: TokenRequest,
+      declared?: DeclaredPluginOperations,
     ) => Effect.Effect<IssuedToken, TokenRefusal | Unauthenticated | ExpiryInPast | NotAMember>;
+    /**
+     * Replaces a device token's scopes and applies `operations` and `pluginOperations`, which
+     * keeps the listed plugin operations by default. A plugin operation that the token doesn't list
+     * yet must be one of `declared`, whose permission the caller holds in some scope; one that it
+     * lists stays, even once its plugin is gone.
+     */
     readonly setScopes: (
       secret: string,
       id: TokenId,
       scopes: ReadonlyArray<PermissionGrant>,
       operations: OperationCeilingChange,
+      pluginOperations?: PluginOperationsChange,
+      declared?: DeclaredPluginOperations,
     ) => Effect.Effect<void, TokenRefusal | Unauthenticated | SessionScopesFixed | TokenNotFound>;
     readonly removeMember: (
       id: GitHubUserId,
@@ -267,14 +298,16 @@ export class Authentication extends Context.Service<
      * Returns a credential that runs one allowed call of a supervisor turn as `member` until the
      * scope of the returned effect closes. At each request it has the current access of
      * `credential`, within `ceiling`, and can call only `operation`, if the credential's own
-     * operation ceiling admits it. It lives only in this process; the auth guard refuses it
-     * outside the operator group.
+     * operation ceiling admits it, and, through the operations route, only `pluginOperation`, if
+     * the credential has no operation ceiling or lists it. It lives only in this process; the auth
+     * guard refuses it outside the operator group.
      */
     readonly callCredential: (
       member: GitHubUserId,
       credential: PostingCredential,
       ceiling: ReadonlyArray<PermissionGrant>,
       operation: OperationId,
+      pluginOperation?: OperationName,
     ) => Effect.Effect<Redacted.Redacted<string>, never, Scope.Scope>;
   }
 >()("@usine/server/auth/authentication") {}
@@ -316,6 +349,7 @@ export const authenticationLayer = (options: {
           readonly credential: PostingCredential;
           readonly ceiling: ReadonlyArray<PermissionGrant>;
           readonly operation: OperationId;
+          readonly pluginOperation: Option.Option<OperationName>;
         }
       >();
       const sole = yield* Ref.make(Option.none<GitHubUser>());
@@ -368,6 +402,10 @@ export const authenticationLayer = (options: {
                   () => NO_EXPIRY,
                 ),
           operations: Option.flatMap(requested, ({ operations }) => operations),
+          pluginOperations: Option.match(requested, {
+            onNone: () => [],
+            onSome: ({ pluginOperations }) => pluginOperations ?? [],
+          }),
         });
         yield* store.issue(token);
         yield* Effect.logInfo("Instance token issued", {
@@ -375,6 +413,7 @@ export const authenticationLayer = (options: {
           tokenId: token.id,
           kind,
           operationCeiling: Option.isSome(token.operations),
+          pluginOperations: token.pluginOperations.length,
           expires: token.expiresAt !== NO_EXPIRY,
         });
         return { secret, csrf: secret.pipe(Redacted.value, csrf) };
@@ -445,7 +484,7 @@ export const authenticationLayer = (options: {
         }
         const grants = yield* access.permissions(member.id);
         if (credential._tag === "PostedWithSession")
-          return { member, permissions: grants, operations: Option.none() };
+          return { member, permissions: grants, operations: Option.none(), pluginOperations: [] };
         const now = yield* Clock.currentTimeMillis;
         const token = (yield* store.tokens(member.id)).find(
           ({ id, kind, expiresAt }) =>
@@ -461,6 +500,7 @@ export const authenticationLayer = (options: {
           member,
           permissions: intersectPermissions(grants, token.scopes),
           operations: token.operations,
+          pluginOperations: token.pluginOperations,
         };
       });
       const identify = Effect.fn("Authentication.identify")(function* (secret: string) {
@@ -476,6 +516,7 @@ export const authenticationLayer = (options: {
             csrf: csrf(secret),
             permissions: hash === localHash ? administratorPermissions : [],
             operations: Option.none(),
+            pluginOperations: [],
             refusal: Option.none(),
           };
         }
@@ -489,6 +530,7 @@ export const authenticationLayer = (options: {
             csrf: csrf(secret),
             permissions: turnGrants(turn.scope, posting.permissions),
             operations: posting.operations,
+            pluginOperations: posting.pluginOperations,
             refusal: Option.none(),
           };
         }
@@ -503,6 +545,13 @@ export const authenticationLayer = (options: {
             permissions: intersectPermissions(posting.permissions, call.ceiling),
             operations: Option.some(
               ceilingAdmits(posting.operations, call.operation) ? [call.operation] : [],
+            ),
+            pluginOperations: Option.toArray(
+              Option.filter(
+                call.pluginOperation,
+                (name) =>
+                  Option.isNone(posting.operations) || posting.pluginOperations.includes(name),
+              ),
             ),
             refusal: Option.none(),
           };
@@ -524,6 +573,7 @@ export const authenticationLayer = (options: {
             csrf: csrf(secret),
             permissions: [],
             operations: Option.some([]),
+            pluginOperations: [],
             refusal,
           };
         const grants = yield* access.permissions(member.id);
@@ -542,6 +592,7 @@ export const authenticationLayer = (options: {
           csrf: csrf(secret),
           permissions,
           operations: token.kind === "device" ? token.operations : Option.none(),
+          pluginOperations: token.kind === "device" ? token.pluginOperations : [],
           refusal: Option.none<PersonalIdentityOnly>(),
         };
       });
@@ -566,6 +617,61 @@ export const authenticationLayer = (options: {
           memberId: Option.getOrUndefined(Option.map(caller.member, ({ id }) => id)),
         });
         return yield* apiError(OperationsExceeded, {});
+      });
+      /**
+       * Checks the plugin operations that a token lists: each one that `kept` doesn't hold must be
+       * one of `declared`, whose permission the caller holds in some scope, and a caller with an
+       * operation ceiling can't list one that its own token doesn't. Returns the list without
+       * repeats.
+       */
+      const checkPluginOperations = Effect.fn("Authentication.checkPluginOperations")(function* (
+        caller: Access,
+        requested: ReadonlyArray<OperationName>,
+        kept: ReadonlyArray<OperationName>,
+        declared: DeclaredPluginOperations,
+      ) {
+        const listed = [...new Set(requested)];
+        const added = listed.filter((operation) => !kept.includes(operation));
+        const memberId = Option.getOrUndefined(Option.map(caller.member, ({ id }) => id));
+        const unknown = added.filter((operation) => !declared.has(operation));
+        if (unknown.length > 0) {
+          yield* Effect.logWarning(
+            "Token plugin operations refused: no loaded plugin declares them",
+            {
+              memberId,
+              unknown: unknown.join(", "),
+            },
+          );
+          return yield* apiError(UnknownPluginOperations, {
+            operations: unknown.join(", "),
+            count: unknown.length,
+          });
+        }
+        const lacking = added.filter((operation) => {
+          const permission = declared.get(operation);
+          return permission === undefined || !permitsSomewhere(caller.permissions, permission);
+        });
+        if (lacking.length > 0) {
+          yield* Effect.logWarning(
+            "Token plugin operations refused: the caller lacks their permission",
+            { memberId, lacking: lacking.join(", ") },
+          );
+          return yield* apiError(PluginOperationsExceeded, {
+            operations: lacking.join(", "),
+            count: lacking.length,
+          });
+        }
+        if (
+          Option.isSome(caller.operations) &&
+          !added.every((operation) => caller.pluginOperations.includes(operation))
+        ) {
+          yield* Effect.logWarning(
+            "Token plugin operations refused: they exceed the caller's token",
+            { memberId },
+          );
+          return yield* apiError(OperationsExceeded, {});
+        }
+        return listed;
       });
       /** Refuses the `authentication` operation `endpoint` to a credential without a member. */
       const memberRequired = (endpoint: "createToken" | "setScopes") =>
@@ -631,7 +737,11 @@ export const authenticationLayer = (options: {
         instanceLimits.set(endpoint, { ...instanceWindow, count: instanceWindow.count + 1 });
       });
       return Authentication.of({
-        createToken: Effect.fn("Authentication.createToken")(function* (secret, request) {
+        createToken: Effect.fn("Authentication.createToken")(function* (
+          secret,
+          request,
+          declared = new Map(),
+        ) {
           const caller = yield* authenticate(secret);
           if (Option.isNone(caller.member)) {
             yield* Effect.logWarning("Token creation refused for a non-member credential", {
@@ -654,6 +764,12 @@ export const authenticationLayer = (options: {
             return yield* apiError(ScopesExceeded, {});
           }
           const operations = yield* narrowCeiling(caller, request.operations);
+          const pluginOperations = yield* checkPluginOperations(
+            caller,
+            request.pluginOperations ?? [],
+            [],
+            declared,
+          );
           const now = yield* Clock.currentTimeMillis;
           if (Option.exists(request.expiresAt, (expiresAt) => expiresAt <= now)) {
             yield* Effect.logWarning("Token creation refused: expiry is not in the future", {
@@ -676,10 +792,17 @@ export const authenticationLayer = (options: {
             caller.member.value,
             "device",
             request.name,
-            Option.some({ ...request, operations }),
+            Option.some({ ...request, operations, pluginOperations }),
           );
         }),
-        setScopes: Effect.fn("Authentication.setScopes")(function* (secret, id, scopes, change) {
+        setScopes: Effect.fn("Authentication.setScopes")(function* (
+          secret,
+          id,
+          scopes,
+          change,
+          pluginChange = PluginOperationsChange.Keep(),
+          declared = new Map(),
+        ) {
           yield* Effect.annotateCurrentSpan({ tokenId: id });
           const caller = yield* authenticate(secret);
           if (Option.isNone(caller.member)) {
@@ -721,6 +844,18 @@ export const authenticationLayer = (options: {
             Remove: () => narrowCeiling(caller, Option.none()),
             Replace: ({ operations }) => narrowCeiling(caller, Option.some(operations)),
           });
+          const listed = yield* PluginOperationsChange.$match(pluginChange, {
+            Keep: () => Effect.succeed(pluginChange),
+            Replace: ({ operations }) =>
+              checkPluginOperations(
+                caller,
+                operations,
+                current?.pluginOperations ?? [],
+                declared,
+              ).pipe(
+                Effect.map((checked) => PluginOperationsChange.Replace({ operations: checked })),
+              ),
+          });
           // A device token can't give its permissions to a token that outlives it.
           const callerExpiry = deviceExpiry(caller);
           if (
@@ -734,7 +869,7 @@ export const authenticationLayer = (options: {
             });
             return yield* apiError(ExpiryBeyondCaller, { action: "set_scopes" });
           }
-          yield* store.setScopes(caller.member.value.id, id, scopes, change);
+          yield* store.setScopes(caller.member.value.id, id, scopes, change, listed);
         }),
         removeMember: Effect.fn("Authentication.removeMember")(function* (id) {
           yield* Effect.annotateCurrentSpan({ memberId: id });
@@ -921,7 +1056,7 @@ export const authenticationLayer = (options: {
                 Redacted.wipeUnsafe(secret);
               }),
           ),
-        callCredential: (member, credential, ceiling, operation) =>
+        callCredential: (member, credential, ceiling, operation, pluginOperation) =>
           Effect.acquireRelease(
             Effect.sync(() => {
               const secret = randomSecret();
@@ -930,6 +1065,7 @@ export const authenticationLayer = (options: {
                 credential,
                 ceiling,
                 operation,
+                pluginOperation: Option.fromUndefinedOr(pluginOperation),
               });
               return secret;
             }),

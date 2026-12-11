@@ -19,6 +19,7 @@ import {
   OperationCeilingChange,
   OperationId,
 } from "./model.ts";
+import { OperationName } from "@usine/core/plugin";
 import { AuthStore } from "./store.ts";
 
 const MemberJson = Schema.fromJsonString(Member);
@@ -192,7 +193,7 @@ export const sqliteAuthLayer = Layer.effect(
           );
         }).pipe(Effect.catch(failure("list tokens"))),
       ),
-      setScopes: Effect.fn("AuthStore.setScopes")((member, id, scopes, change) =>
+      setScopes: Effect.fn("AuthStore.setScopes")((member, id, scopes, change, pluginChange) =>
         Effect.gen(function* () {
           const encoded = yield* Schema.encodeEffect(
             PermissionGrant.pipe(Schema.Array, Schema.fromJsonString),
@@ -213,12 +214,22 @@ export const sqliteAuthLayer = Layer.effect(
               ),
           });
           if (rows.length === 0) return yield* apiError(TokenNotFound, { token: id });
+          if (pluginChange !== undefined && pluginChange._tag === "Replace") {
+            const listed = yield* Schema.encodeEffect(
+              OperationName.pipe(Schema.Array, Schema.fromJsonString),
+            )(pluginChange.operations);
+            yield* sql`UPDATE usine_instance_tokens SET value = json_set(value, '$.pluginOperations', json(${listed})) WHERE id = ${id} AND member_id = ${member}`;
+          }
           yield* Effect.logInfo("Token scopes changed", {
             memberId: member,
             tokenId: id,
             operationCeiling: change._tag,
+            pluginOperations: pluginChange?._tag ?? "Keep",
           });
-        }).pipe(Effect.catchIf(isUnderlying, (error) => failure("set token scopes")(error))),
+        }).pipe(
+          transaction,
+          Effect.catchIf(isUnderlying, (error) => failure("set token scopes")(error)),
+        ),
       ),
       revoke: Effect.fn("AuthStore.revoke")((member, id) =>
         sql`DELETE FROM usine_instance_tokens WHERE id = ${id} AND member_id = ${member}`.pipe(

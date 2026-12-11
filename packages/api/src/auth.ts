@@ -8,6 +8,7 @@ import {
   administratorPermissions,
 } from "@usine/core/access";
 import { OperatorActor, OperatorLogin } from "@usine/core/operator";
+import { OperationName } from "@usine/core/plugin";
 import {
   ConfigurationMissing,
   ExpiryBeyondCaller,
@@ -22,6 +23,7 @@ import {
   NotAMember,
   OperationsExceeded,
   PersonalIdentityMembers,
+  PluginOperationsExceeded,
   PersonalIdentityOnly,
   PollTooSoon,
   PostingCredentialRevoked,
@@ -35,6 +37,7 @@ import {
   StoreFailed,
   TokenNotFound,
   UnknownOperations,
+  UnknownPluginOperations,
 } from "./errors.ts";
 import { type Brand, Effect, Schema, Struct } from "effect";
 import {
@@ -138,6 +141,8 @@ const tokenErrors = [
   UnknownOperations,
   ScopesExceeded,
   OperationsExceeded,
+  UnknownPluginOperations,
+  PluginOperationsExceeded,
   ExpiryBeyondCaller,
 ] as const;
 
@@ -159,10 +164,18 @@ const operations = Schema.Array(OperationId).annotate({
   description:
     "Operation IDs from this document, such as operator.approve, that the token may call. Requests also need the token's scopes.",
 });
+const pluginOperations = Schema.Array(OperationName).annotate({
+  description:
+    "Operations of loaded plugins, such as sentry.recheck, that the token may call through the operations route, and that an agent with the token may call through the MCP tool callOperation. Calls also need the operation's permission.",
+});
 /** A device token or browser session of the member, without its secret. */
 export const TokenView = Schema.Struct({
   ...Struct.pick(tokenFields, ["id", "name", "createdAt", "lastUsedAt", "kind", "scopes"]),
   operations: Schema.optionalKey(operations),
+  pluginOperations: pluginOperations.annotate({
+    description:
+      "The plugin operations that the token lists, empty by default. A name whose plugin is no longer loaded stays listed and admits nothing.",
+  }),
   unknownOperations: Schema.optionalKey(operations).annotate({
     description:
       "The operation IDs of the ceiling that match no operation, such as an ID that a release renamed. The token cannot call them.",
@@ -181,12 +194,19 @@ export const TokenScopes = Schema.Struct({
         "Replaces the operation ceiling. Null removes it; an absent key keeps the current ceiling.",
     }),
   ),
+  pluginOperations: Schema.optionalKey(
+    pluginOperations.annotate({
+      description:
+        "Replaces the plugin operations that the token lists; an absent key keeps them. A name that the token lists already stays, even when its plugin is no longer loaded.",
+    }),
+  ),
 });
 /** The body of `createToken`. */
 export const CreateToken = Schema.Struct({
   name: TokenName,
   scopes: Schema.Array(PermissionGrant),
   operations: Schema.optionalKey(operations),
+  pluginOperations: Schema.optionalKey(pluginOperations),
   expiresAt: Schema.optionalKey(
     Schema.Finite.annotate({
       description: "Epoch milliseconds after which the token stops authenticating.",
@@ -260,6 +280,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
         member: Schema.NullOr(Member),
         permissions: Schema.Array(PermissionGrant),
         operations: Schema.optionalKey(operations),
+        /** The plugin operations that a device token lists; absent for other credentials. */
+        pluginOperations: Schema.optionalKey(pluginOperations),
         /** What this member may do on the instance now, by operation ID. */
         can: InstanceCan,
         /** The grants that this member may give a device token. */
@@ -273,7 +295,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       .annotate(OpenApi.Summary, "Read the current session")
       .annotate(
         OpenApi.Description,
-        "Returns the signed-in member, effective permissions, the device token's operation ceiling, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
+        "Returns the signed-in member, effective permissions, the device token's operation ceiling and the plugin operations that it lists, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
       ),
     HttpApiEndpoint.post("link", "/api/auth/link", {
       success: Schema.Struct({ url: Schema.String }),
@@ -408,7 +430,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       .annotate(OpenApi.Summary, "Create a scoped token")
       .annotate(
         OpenApi.Description,
-        "Creates a device token whose scopes are a subset of the caller's effective permissions, with an optional operation ceiling and expiry. The secret is returned once.",
+        "Creates a device token whose scopes are a subset of the caller's effective permissions, with an optional operation ceiling, the plugin operations that it may call, and an optional expiry. A plugin operation must be declared by a loaded plugin, and the caller must hold its permission in some scope; an operation of usine is never listed. The secret is returned once.",
       ),
     HttpApiEndpoint.put("setScopes", "/api/tokens/:id/scopes", {
       params: { id: TokenId },
@@ -419,7 +441,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       .annotate(OpenApi.Summary, "Set token scopes")
       .annotate(
         OpenApi.Description,
-        "Sets the scope ceiling and operation ceiling for one of the member's device tokens. Requests also check current role bindings. Browser sessions follow role bindings and reject scope edits.",
+        "Sets the scope ceiling, the operation ceiling, and the listed plugin operations for one of the member's device tokens. Requests also check current role bindings. Browser sessions follow role bindings and reject scope edits.",
       ),
     HttpApiEndpoint.delete("revokeToken", "/api/tokens/:id", {
       params: { id: TokenId },

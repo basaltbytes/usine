@@ -96,22 +96,27 @@ export const memoryAuthLayer = Layer.sync(AuthStore, () => {
       if (expired > 0) yield* Effect.logInfo("Expired instance tokens deleted", { count: expired });
       return [...tokens.values()].filter((token) => token.memberId === id);
     }),
-    setScopes: Effect.fn("AuthStore.setScopes")(function* (member, id, scopes, change) {
-      const token = tokens.get(id);
-      if (token === undefined || token.memberId !== member)
-        return yield* apiError(TokenNotFound, { token: id });
-      const operations = OperationCeilingChange.$match(change, {
-        Keep: () => token.operations,
-        Remove: () => Option.none(),
-        Replace: ({ operations }) => Option.some(operations),
-      });
-      tokens.set(id, InstanceToken.make({ ...token, scopes, operations }));
-      yield* Effect.logInfo("Token scopes changed", {
-        memberId: member,
-        tokenId: id,
-        operationCeiling: change._tag,
-      });
-    }),
+    setScopes: Effect.fn("AuthStore.setScopes")(
+      function* (member, id, scopes, change, pluginChange) {
+        const token = tokens.get(id);
+        if (token === undefined || token.memberId !== member)
+          return yield* apiError(TokenNotFound, { token: id });
+        const operations = OperationCeilingChange.$match(change, {
+          Keep: () => token.operations,
+          Remove: () => Option.none(),
+          Replace: ({ operations }) => Option.some(operations),
+        });
+        const pluginOperations =
+          pluginChange?._tag === "Replace" ? pluginChange.operations : token.pluginOperations;
+        tokens.set(id, InstanceToken.make({ ...token, scopes, operations, pluginOperations }));
+        yield* Effect.logInfo("Token scopes changed", {
+          memberId: member,
+          tokenId: id,
+          operationCeiling: change._tag,
+          pluginOperations: pluginChange?._tag ?? "Keep",
+        });
+      },
+    ),
     revoke: Effect.fn("AuthStore.revoke")(function* (member, id) {
       if (tokens.get(id)?.memberId === member) tokens.delete(id);
       yield* Effect.logInfo("Instance token revoked", { memberId: member, tokenId: id });

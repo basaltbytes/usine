@@ -10,8 +10,8 @@ export const RequestOperations = Context.Reference<Option.Option<ReadonlyArray<O
 );
 /**
  * The operations of plugins that the request's device token lists, which a token with an
- * operation ceiling needs to call one through the operations route. Empty until a token carries
- * its own list.
+ * operation ceiling needs to call one through the operations route, and which the MCP tool
+ * `callOperation` admits; empty for other credentials.
  */
 export const RequestPluginOperations = Context.Reference<ReadonlyArray<OperationName>>(
   "@usine/server/RequestPluginOperations",

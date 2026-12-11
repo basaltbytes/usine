@@ -117,8 +117,9 @@ export const viewsPermissions = {
 
 /**
  * Minimum route permissions: the operations route checks the permission that the called
- * operation's descriptor declares, on its scope.
+ * operation's descriptor declares, on its scope, and every member reads the plugins' operations.
  */
 export const operationsPermissions = {
   callOperation: "read",
+  pluginOperations: "read",
 } as const satisfies Record<keyof typeof OperatorApi.groups.operations.endpoints, "read">;

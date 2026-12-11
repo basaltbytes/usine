@@ -32,7 +32,8 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { Clock, Effect, Layer, Option, Predicate, Redacted, Schema } from "effect";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import type { Access, Authentication } from "./authentication.ts";
+import type { Access, Authentication, DeclaredPluginOperations } from "./authentication.ts";
+import { loadedOperations, PluginOperations } from "@usine/orchestrator/plugins/operations";
 import type { GitHubSignIn } from "./github.ts";
 import {
   ceilingAdmits,
@@ -41,6 +42,7 @@ import {
   NO_EXPIRY,
   OperationCeilingChange,
   type OperationId,
+  PluginOperationsChange,
   type TokenId,
 } from "./model.ts";
 import { publicAuthPaths } from "./permissions.ts";
@@ -61,6 +63,7 @@ import {
   RequestCredentialKind,
   RequestMember,
   RequestOperations,
+  RequestPluginOperations,
   RequestToken,
 } from "./request.ts";
 
@@ -129,7 +132,8 @@ const streamAccess = (
   const unchanged =
     jsonKey(current.permissions) === jsonKey(opened.permissions) &&
     current.operations.pipe(Option.getOrNull, jsonKey) ===
-      opened.operations.pipe(Option.getOrNull, jsonKey);
+      opened.operations.pipe(Option.getOrNull, jsonKey) &&
+    jsonKey(current.pluginOperations) === jsonKey(opened.pluginOperations);
   return unchanged ? Effect.void : Effect.fail(PermissionsChanged.make({}));
 };
 const accessEffect = Effect.flatMap(RequestAccess, (access) =>
@@ -148,6 +152,20 @@ const memberOf = (operation: keyof typeof AuthApi.endpoints) =>
       }),
     ),
   );
+/**
+ * The permission of each operation that a loaded plugin declares, which a token can list; none
+ * without plugins, as in setup.
+ */
+const declaredPluginOperations: Effect.Effect<DeclaredPluginOperations> = Effect.map(
+  Effect.serviceOption(PluginOperations),
+  (operations) =>
+    new Map(
+      [...loadedOperations(operations).values()].map(({ descriptor }) => [
+        descriptor.name,
+        descriptor.permission,
+      ]),
+    ),
+);
 /** The configured projects' IDs; none before the instance runs, as in setup. */
 const configuredProjects = Effect.flatMap(Effect.serviceOption(CurrentInstance), (instances) =>
   Option.match(instances, {
@@ -271,6 +289,14 @@ const authHandlers = (services: AuthServices) => {
             onNone: () => ({}),
             onSome: (operations) => ({ operations }),
           }),
+          // A device token lists plugin operations; another credential has no list to show.
+          ...Option.match(
+            Option.filter(access.token, ({ kind }) => kind === "device"),
+            {
+              onNone: () => ({}),
+              onSome: () => ({ pluginOperations: access.pluginOperations }),
+            },
+          ),
           ...Option.match(access.refusal, {
             onNone: () => ({}),
             onSome: (refusal) => ({ refusal: plainText(refusal.message) }),
@@ -396,13 +422,24 @@ const authHandlers = (services: AuthServices) => {
           const actor = yield* memberOf("tokens");
           const tokens = yield* store.tokens(actor.id);
           return tokens.map(
-            ({ id, name, createdAt, lastUsedAt, kind, scopes, operations, expiresAt }) => ({
+            ({
               id,
               name,
               createdAt,
               lastUsedAt,
               kind,
               scopes,
+              operations,
+              pluginOperations,
+              expiresAt,
+            }) => ({
+              id,
+              name,
+              createdAt,
+              lastUsedAt,
+              kind,
+              scopes,
+              pluginOperations,
               ...Option.match(operations, {
                 onNone: () => ({}),
                 onSome: (allowed) => {
@@ -419,20 +456,27 @@ const authHandlers = (services: AuthServices) => {
       )
       .handle("createToken", ({ payload, request }) =>
         Effect.gen(function* () {
-          const issued = yield* auth.createToken(secretOf(request), {
-            name: payload.name,
-            scopes: payload.scopes,
-            operations: yield* Effect.transposeOption(
-              Option.map(Option.fromUndefinedOr(payload.operations), knownOperations),
-            ),
-            expiresAt: Option.fromUndefinedOr(payload.expiresAt),
-          });
+          const operations = yield* Effect.transposeOption(
+            Option.map(Option.fromUndefinedOr(payload.operations), knownOperations),
+          );
+          const declared = yield* declaredPluginOperations;
+          const issued = yield* auth.createToken(
+            secretOf(request),
+            {
+              name: payload.name,
+              scopes: payload.scopes,
+              operations,
+              pluginOperations: payload.pluginOperations ?? [],
+              expiresAt: Option.fromUndefinedOr(payload.expiresAt),
+            },
+            declared,
+          );
           return { token: Redacted.value(issued.secret) };
         }),
       )
       .handle("setScopes", ({ params, payload, request }) =>
         Effect.gen(function* () {
-          const { scopes, operations } = payload;
+          const { scopes, operations, pluginOperations } = payload;
           const change =
             operations === undefined
               ? OperationCeilingChange.Keep()
@@ -441,7 +485,17 @@ const authHandlers = (services: AuthServices) => {
                 : OperationCeilingChange.Replace({
                     operations: yield* knownOperations(operations),
                   });
-          yield* auth.setScopes(secretOf(request), params.id, scopes, change);
+          const declared = yield* declaredPluginOperations;
+          yield* auth.setScopes(
+            secretOf(request),
+            params.id,
+            scopes,
+            change,
+            pluginOperations === undefined
+              ? PluginOperationsChange.Keep()
+              : PluginOperationsChange.Replace({ operations: pluginOperations }),
+            declared,
+          );
           return acknowledged;
         }),
       )
@@ -570,6 +624,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
           })),
         ),
         Effect.provideService(RequestOperations, access.operations),
+        Effect.provideService(RequestPluginOperations, access.pluginOperations),
         Effect.provideService(
           ChangeAccess,
           auth

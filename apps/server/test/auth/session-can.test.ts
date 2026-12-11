@@ -24,6 +24,7 @@ const access = (fields: Partial<Access>): Access => ({
   csrf: "csrf",
   permissions: [],
   operations: Option.none(),
+  pluginOperations: [],
   refusal: Option.none(),
   ...fields,
 });

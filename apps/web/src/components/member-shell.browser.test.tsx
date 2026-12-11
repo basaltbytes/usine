@@ -175,6 +175,7 @@ for (const [permission, initial] of [
         lastUsedAt: 0,
         kind: "device",
         scopes: [],
+        pluginOperations: [],
         expiresAt: null,
       },
     ];

@@ -28,6 +28,8 @@ import {
   OperationUnknown,
   PluginNotRunning,
   PluginOperationFailed,
+  UnknownPluginOperations,
+  PluginOperationsExceeded,
   IdentityUnreadable,
   InstallationUnusable,
   ItemNotFound,
@@ -383,6 +385,14 @@ export const errorEntries = {
   "plugin.operation_failed": error(
     PluginOperationFailed,
     "The operation {operation} failed. usine shows the failure on its plugin.",
+  ),
+  "auth.unknown_plugin_operations": error(
+    UnknownPluginOperations,
+    "{count, plural, one {No loaded plugin declares the operation {operations}.} other {No loaded plugin declares these operations: {operations}.}}",
+  ),
+  "auth.plugin_operations_exceeded": error(
+    PluginOperationsExceeded,
+    "{count, plural, one {You don't hold the permission that the operation {operations} needs.} other {You don't hold the permissions that these operations need: {operations}.}}",
   ),
   "auth.unknown_operations": error(
     UnknownOperations,

@@ -729,6 +729,23 @@ export class UnknownOperations extends ApiError<UnknownOperations>()(
   { operations: Schema.String, count: Schema.Int },
 ) {}
 
+/**
+ * Plugin operations of a token's list that no loaded plugin declares, comma-separated. The core's
+ * operations are never listed: a token admits one through the ID of its typed endpoint.
+ */
+export class UnknownPluginOperations extends ApiError<UnknownPluginOperations>()(
+  "auth.unknown_plugin_operations",
+  400,
+  { operations: Schema.String, count: Schema.Int },
+) {}
+
+/** Plugin operations of a token's list whose permission the member holds in no scope. */
+export class PluginOperationsExceeded extends ApiError<PluginOperationsExceeded>()(
+  "auth.plugin_operations_exceeded",
+  403,
+  { operations: Schema.String, count: Schema.Int },
+) {}
+
 /** A GitHub sign-in callback whose state doesn't match the browser's. */
 export class SignInUnverified extends ApiError<SignInUnverified>()(
   "auth.sign_in_unverified",
@@ -1027,6 +1044,8 @@ export class ProviderRequestFailed extends ApiError<ProviderRequestFailed>()(
 /** The errors of sign-in, sessions, tokens, and members. */
 export const authErrors = [
   UnknownOperations,
+  UnknownPluginOperations,
+  PluginOperationsExceeded,
   SignInUnverified,
   SignInExpired,
   SignInLinkInvalid,

@@ -15,6 +15,7 @@ import {
   InstanceToken,
   Member,
   type OperationCeilingChange,
+  type PluginOperationsChange,
   TokenHash,
   TokenId,
 } from "./model.ts";
@@ -47,12 +48,16 @@ export class AuthStore extends Context.Service<
       StoreFailed
     >;
     readonly tokens: (id: GitHubUserId) => Effect.Effect<ReadonlyArray<InstanceToken>, StoreFailed>;
-    /** Replaces a token's scopes and applies `operations`; `Keep` leaves the stored ceiling as it is. */
+    /**
+     * Replaces a token's scopes and applies `operations` and `pluginOperations`; `Keep`, the
+     * default of `pluginOperations`, leaves the stored ceiling, or the stored list, as it is.
+     */
     readonly setScopes: (
       member: GitHubUserId,
       token: TokenId,
       scopes: ReadonlyArray<PermissionGrant>,
       operations: OperationCeilingChange,
+      pluginOperations?: PluginOperationsChange,
     ) => Effect.Effect<void, StoreFailed | TokenNotFound>;
     readonly revoke: (member: GitHubUserId, token: TokenId) => Effect.Effect<void, StoreFailed>;
   }
