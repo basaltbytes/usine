@@ -115,3 +115,10 @@ export const viewsPermissions = {
   desk: "read",
 } as const satisfies Record<keyof typeof OperatorApi.groups.views.endpoints, "read">;
 
+/**
+ * Minimum route permissions: the operations route checks the permission that the called
+ * operation's descriptor declares, on its scope.
+ */
+export const operationsPermissions = {
+  callOperation: "read",
+} as const satisfies Record<keyof typeof OperatorApi.groups.operations.endpoints, "read">;

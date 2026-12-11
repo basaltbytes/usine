@@ -8,6 +8,7 @@ import { setupPermissions } from "./setup/permissions.ts";
 import { CrossSiteRequest } from "@usine/api/errors";
 import {
   conversationPermissions,
+  operationsPermissions,
   operatorPermissions,
   viewsPermissions,
   walkthroughPermissions,
@@ -52,6 +53,7 @@ const groupPermissions = {
   [OperatorApi.groups.conversation.identifier]: conversationPermissions,
   [OperatorApi.groups.walkthrough.identifier]: walkthroughPermissions,
   [OperatorApi.groups.views.identifier]: viewsPermissions,
+  [OperatorApi.groups.operations.identifier]: operationsPermissions,
   [AuthApi.identifier]: authPermissions,
   [SetupApi.identifier]: setupPermissions,
   [ProviderApi.identifier]: Object.fromEntries(

@@ -99,6 +99,8 @@ import { OperatorApi, OperatorHttpPolicy } from "@usine/api/operator";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
 import { conversationHandlers } from "./supervisor/conversations-http.ts";
+import { operationsHandlers } from "./operator/operations.ts";
+import type { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { ByteSize, Effect, Layer, Option, Path, Schema } from "effect";
 import {
   Headers,
@@ -123,6 +125,7 @@ const requireProjectRepository = (project: ProjectId, repository: RepositoryName
 const memberGroups: ReadonlySet<string> = new Set([
   OperatorApi.groups.conversation.identifier,
   OperatorApi.groups.walkthrough.identifier,
+  OperatorApi.groups.operations.identifier,
 ]);
 
 const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) =>
@@ -680,6 +683,7 @@ export const apiRoutes = Layer.mergeAll(
   Layer.provide(conversationHandlers),
   Layer.provide(walkthroughHandlers),
   Layer.provide(viewsHandlers),
+  Layer.provide(operationsHandlers),
   Layer.provide(Changes.layer),
   Layer.provide(policy),
   Layer.provide(NodeHttpServer.layerHttpServices),
@@ -772,6 +776,7 @@ export const serverLayer = (
         | GitHubFiles
         | GitHubBlobs
         | ProviderLogins
+        | PluginOperations
       >
     | Layer.Layer<never> = Layer.empty,
   webhooks: Layer.Layer<never, never, HttpRouter.HttpRouter> = Layer.empty,
