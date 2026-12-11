@@ -96,7 +96,12 @@ export const CODEX_SANDBOX_PROVIDER = "usine";
  */
 export const CODEX_SANDBOX_BASE_URL = "USINE_CODEX_BASE_URL";
 
-const credentialConfig = (id: string, name: string, tokenVariable: string) =>
+/**
+ * Returns a `config.toml` that selects model provider `id`. With `modelCatalog`, Codex lists the
+ * models that the provider's `/models` route returns in the ChatGPT catalog shape instead of the
+ * catalog bundled in its binary; any other answer gives an empty model list.
+ */
+const credentialConfig = (id: string, name: string, tokenVariable: string, modelCatalog = false) =>
   [
     `model_provider = "${id}"`,
     "",
@@ -106,8 +111,23 @@ const credentialConfig = (id: string, name: string, tokenVariable: string) =>
     `env_key = "${tokenVariable}"`,
     'wire_api = "responses"',
     "requires_openai_auth = false",
+    ...(modelCatalog ? ['model_catalog_url = "{{baseUrl}}/models"'] : []),
     "",
   ].join("\n");
+
+const gatewayWiring = (modelCatalog: boolean) =>
+  CredentialWiring.make({
+    tokenVariable: "USINE_GATEWAY_TOKEN",
+    environment: { CODEX_HOME: "{{home}}" },
+    files: {
+      "config.toml": credentialConfig(
+        "usine-gateway",
+        "usine gateway",
+        "USINE_GATEWAY_TOKEN",
+        modelCatalog,
+      ),
+    },
+  });
 
 const closedToolsLacking = Lacking.make({
   capability: "closed-tools",
@@ -131,17 +151,10 @@ export const codex = HarnessDescriptor.make({
       HarnessCredential.make({
         slotPath: "/v1",
         home: Option.some("CODEX_HOME"),
-        gateway: CredentialWiring.make({
-          tokenVariable: "USINE_GATEWAY_TOKEN",
-          environment: { CODEX_HOME: "{{home}}" },
-          files: {
-            "config.toml": credentialConfig(
-              "usine-gateway",
-              "usine gateway",
-              "USINE_GATEWAY_TOKEN",
-            ),
-          },
-        }),
+        gateway: gatewayWiring(false),
+        // With a ChatGPT login, the gateway's `/models` route returns the login's catalog, which
+        // lists models newer than the bundled one. An API key's upstream answers in another shape.
+        gatewaySubscription: Option.some(gatewayWiring(true)),
         apiKey: CredentialWiring.make({
           tokenVariable: "OPENAI_API_KEY",
           environment: { CODEX_HOME: "{{home}}" },
