@@ -155,9 +155,11 @@ it("shows both repositories, preserves the card repository when moving, and cont
       await commands.configurationEditorScreenshot(`673-board-${device}-${theme}`);
     }
   }
-  const trigger = container?.querySelector<HTMLButtonElement>("button[aria-label^='Actions for']");
+  // The viewport and theme changes can render the card again, so find its menu button anew.
+  const current = card.element().closest('[class~="group/task"]');
+  const trigger = current?.querySelector<HTMLButtonElement>("button[aria-label^='Actions for']");
   if (trigger === null || trigger === undefined) throw new Error("Missing card actions");
-  trigger.click();
+  await page.elementLocator(trigger).click();
   await page.getByRole("menuitem", { name: "Move to", exact: true }).click();
   await page.getByRole("menuitem", { name: "In progress", exact: true }).click();
   await expect.poll(async () => (await commands.boardMoveRequests()).length).toBe(1);
