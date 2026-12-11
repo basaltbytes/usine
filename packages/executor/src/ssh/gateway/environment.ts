@@ -2,7 +2,7 @@ import type { Harness } from "@usine/core/agent/brain";
 import type { HarnessCatalog } from "@usine/agents/harness";
 import type { GatewaySlot, ModelProvider } from "@usine/core/agent/provider";
 import type { RepositoryName } from "@usine/core/repository";
-import type { GatewayDomain } from "@usine/core/worker";
+import type { GatewayCredentialKind, GatewayDomain } from "@usine/core/worker";
 import { type CallerToken, GATEWAY_TOKEN_HEADER } from "@usine/gateway/admin";
 import { Option, Redacted, Schema } from "effect";
 
@@ -53,6 +53,11 @@ export interface GatewayEnvironmentOptions {
   readonly egress?: "proxy" | "direct";
   readonly domain: GatewayDomain;
   readonly llmProviders: ReadonlyArray<GatewaySlot>;
+  /**
+   * The credential kind the Gateway holds for each slot, from the last preflight. A harness gets
+   * the wiring for the kind of its first held provider's slot.
+   */
+  readonly credentials: Readonly<Record<GatewaySlot, GatewayCredentialKind>>;
   /** The path prefixes the Gateway serves on `llm.<domain>`, from the last preflight. */
   readonly llmPrefixes: GatewayLlmPrefixes;
   /** The machine directory that contains the `ghGatewayConfig` files. */
@@ -94,6 +99,7 @@ export const gatewayExportedEnvironment = (
 ): Readonly<Record<string, string>> =>
   gatewayEnvironment({
     ...settings,
+    credentials: {},
     // Without a harness, the environment has no LLM URL.
     llmPrefixes: "slot",
     harness: Option.none(),
@@ -179,7 +185,7 @@ export const gatewayEnvironment = (
 const gatewayWirings = (
   options: Pick<
     GatewayEnvironmentOptions,
-    "catalog" | "domain" | "llmProviders" | "llmPrefixes" | "homes"
+    "catalog" | "domain" | "llmProviders" | "credentials" | "llmPrefixes" | "homes"
   >,
 ) =>
   options.catalog.descriptors.flatMap(({ id, worker, providers }) =>
@@ -187,10 +193,9 @@ const gatewayWirings = (
       Option.toArray(options.catalog.gatewayProvider(id, options.llmProviders)).map((first) => {
         const slotUrl = (provider: ModelProvider, path: string) =>
           `http://llm.${options.domain}/${llmPrefixOf(provider, options.llmPrefixes)}${path}`;
-        const rendered = credential.gateway.render(
-          slotUrl(first, credential.slotPath),
-          options.homes[id] ?? "",
-        );
+        const rendered = credential
+          .gatewayWiring(Option.fromUndefinedOr(options.credentials[first.slot]))
+          .render(slotUrl(first, credential.slotPath), options.homes[id] ?? "");
         const held = providers.filter(({ slot }) => options.llmProviders.includes(slot));
         return {
           harness: id,

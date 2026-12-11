@@ -30,6 +30,7 @@ const environmentFor = (
     harness,
     domain: GatewayDomain.make("gw.internal"),
     llmProviders: slots(...llmProviders),
+    credentials: {},
     llmPrefixes,
     ...DIRECTORIES,
     callerToken: Redacted.make(CALLER_TOKEN),
@@ -89,6 +90,7 @@ describe("An Attempt's environment behind a Gateway", () => {
       catalog,
       domain: GatewayDomain.make("gw.internal"),
       llmProviders: slots("anthropic-messages", "openai-responses", "opencode-go"),
+      credentials: {},
       llmPrefixes: "slot" as const,
       ...DIRECTORIES,
       homes: { ...DIRECTORIES.homes, opencode: "/attempt/opencode" },
@@ -137,6 +139,7 @@ describe("An Attempt's environment behind a Gateway", () => {
           catalog,
           domain: GatewayDomain.make("gw.internal"),
           llmProviders: slots(...llmProviders),
+          credentials: {},
           llmPrefixes: "slot",
           ...DIRECTORIES,
         }),
@@ -153,6 +156,30 @@ describe("An Attempt's environment behind a Gateway", () => {
     assert.notInclude(jsonKey(withCodex), CALLER_TOKEN);
   });
 
+  for (const [kind, catalogLine] of [
+    ["subscription", true],
+    ["api-key", false],
+    [undefined, false],
+  ] as const)
+    it(`${catalogLine ? "points" : "doesn't point"} Codex at the Gateway's model catalog for ${kind ?? "an unreported"} credential`, () => {
+      const files = Object.fromEntries(
+        gatewayConfigFiles({
+          catalog,
+          domain: GatewayDomain.make("gw.internal"),
+          llmProviders: slots("openai-responses"),
+          credentials: kind === undefined ? {} : { [GatewaySlot.make("openai-responses")]: kind },
+          llmPrefixes: "slot",
+          ...DIRECTORIES,
+        }),
+      );
+      assert.strictEqual(
+        files["/home/usine/.usine/workers/eu-one/codex/config.toml"],
+        catalogLine
+          ? `${CODEX_CONFIG}model_catalog_url = "http://llm.gw.internal/openai-responses/v1/models"\n`
+          : CODEX_CONFIG,
+      );
+    });
+
   it("points Claude Code and Codex at the provider prefixes of a Gateway from before protocol slots", () => {
     const claude = environmentFor(
       ["anthropic-messages", "openai-responses"],
@@ -165,6 +192,7 @@ describe("An Attempt's environment behind a Gateway", () => {
         catalog,
         domain: GatewayDomain.make("gw.internal"),
         llmProviders: slots("openai-responses"),
+        credentials: {},
         llmPrefixes: "provider",
         ...DIRECTORIES,
       }),

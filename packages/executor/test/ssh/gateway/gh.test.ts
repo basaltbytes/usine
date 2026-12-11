@@ -88,6 +88,7 @@ it.live(
           catalog,
           domain,
           llmProviders: [],
+          credentials: {},
           llmPrefixes: "slot",
           ghConfigDirectory: directory,
           homes: { codex: join(directory, "codex") },
