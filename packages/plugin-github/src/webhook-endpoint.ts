@@ -10,6 +10,12 @@ const SILENCE = Duration.minutes(10);
 /** How long setting the App's webhook URL may take. */
 const CONFIGURE_TIMEOUT = Duration.seconds(30);
 
+const inactive: WebhookEndpoint["Service"] = {
+  active: false,
+  received: Effect.void,
+  reports: Effect.succeed([]),
+};
+
 /**
  * The `github` plugin's webhook endpoint, with `webhooks.mode: endpoint`: when its layer is built,
  * it sets the App's webhook URL to the public URL of its settings, and it reports the endpoint as
@@ -31,9 +37,7 @@ export class WebhookEndpoint extends Context.Service<
     Effect.gen(function* () {
       const { webhooks } = yield* PluginSettings<GitHubSettings>();
       const github = yield* PluginGitHub;
-      if (webhooks.mode !== "endpoint") {
-        return { active: false, received: Effect.void, reports: Effect.succeed([]) };
-      }
+      if (webhooks.mode !== "endpoint") return inactive;
       const { publicUrl } = webhooks;
       if (Option.isSome(github.app)) {
         yield* github.app.value.configureWebhook(publicUrl).pipe(
@@ -87,4 +91,7 @@ export class WebhookEndpoint extends Context.Service<
       };
     }),
   );
+
+  /** An endpoint that takes no deliveries, as with `webhooks.mode` `off` or `deliveries`. */
+  static readonly inactive = Layer.succeed(WebhookEndpoint, inactive);
 }

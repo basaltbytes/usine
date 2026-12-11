@@ -14,6 +14,7 @@ import { TestClock } from "effect/testing";
 import { WebhookDeliveries } from "../src/polling/deliveries.ts";
 import { PollingTriggers } from "../src/polling/polling.ts";
 import type { GitHubSettings } from "../src/settings.ts";
+import { WebhookEndpoint } from "../src/webhook-endpoint.ts";
 import { fakePluginGitHub, memoryCursors, sourceContext } from "./support.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
@@ -24,7 +25,7 @@ const key = CursorKey.make("deliveries");
 /** The settings of the `github` plugin that reads the App's deliveries. */
 const deliveriesSettings = Layer.succeed(PluginSettings<GitHubSettings>(), {
   pollInterval: 60,
-  webhooks: "deliveries",
+  webhooks: { mode: "deliveries" },
 });
 
 /** A delivery of `event` that names `named`, or none for a ping. */
@@ -166,6 +167,7 @@ describe("Webhook delivery polling", () => {
             Layer.provide(Layer.succeed(PluginCursors)(memoryCursors().cursors)),
             Layer.provide(fakePluginGitHub({ polling, app })),
             Layer.provide(noFailures),
+            Layer.provide(WebhookEndpoint.inactive),
             Layer.provide(deliveriesSettings),
           ),
         ),

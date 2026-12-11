@@ -18,10 +18,15 @@ const check = (kind: GitHubIdentityKind, webhooks: GitHubSettings["webhooks"]) =
       ),
   });
 
+const endpoint: GitHubSettings["webhooks"] = {
+  mode: "endpoint",
+  publicUrl: new URL("https://usine.example.com"),
+};
+
 describe("The github plugin's settings check", () => {
   it.effect("returns one problem at webhooks.mode for webhooks with a personal identity", () =>
     Effect.gen(function* () {
-      const problems = yield* check("personal", "endpoint");
+      const problems = yield* check("personal", endpoint);
       assert.deepStrictEqual(problems, [
         {
           path: ["webhooks", "mode"],
@@ -34,10 +39,10 @@ describe("The github plugin's settings check", () => {
 
   it.effect("returns none with a GitHub App, or with webhooks off", () =>
     Effect.gen(function* () {
-      const endpoint = yield* check("app", "endpoint");
-      const deliveries = yield* check("app", "deliveries");
-      const off = yield* check("personal", "off");
-      assert.deepStrictEqual([endpoint, deliveries, off], [[], [], []]);
+      const app = yield* check("app", endpoint);
+      const deliveries = yield* check("app", { mode: "deliveries" });
+      const off = yield* check("personal", { mode: "off" });
+      assert.deepStrictEqual([app, deliveries, off], [[], [], []]);
     }),
   );
 });
