@@ -1,6 +1,19 @@
 import type { PluginName } from "@usine/core/plugin";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
-import { Array as Arr, Context, DateTime, Effect, Layer, Option, Ref } from "effect";
+import {
+  Array as Arr,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  PubSub,
+  Ref,
+  type Scope,
+} from "effect";
+
+/** How many hinted repositories a slow subscriber keeps; older ones are dropped. */
+const HINT_CAPACITY = 64;
 
 /** When a plugin last finished a full read of one repository, and last had a signal about it. */
 interface RepositoryStatus {
@@ -44,8 +57,14 @@ export class SourceStatus extends Context.Service<
     readonly completed: (plugin: PluginName, repository: RepositoryName) => Effect.Effect<void>;
     /** Records that a delivery to `plugin` named `repository` now. */
     readonly signal: (plugin: PluginName, repository: RepositoryName) => Effect.Effect<void>;
-    /** Records that the core asked `plugin`'s source to re-read something now. */
-    readonly refreshed: (plugin: PluginName) => Effect.Effect<void>;
+    /** Records that the core asked `plugin`'s source to re-read something of `repository` now. */
+    readonly refreshed: (plugin: PluginName, repository: RepositoryName) => Effect.Effect<void>;
+    /**
+     * Subscribes, for the life of the scope, to the repositories that a signal or a refresh names
+     * from now on, such as the core's CI reconcile does. A subscriber that falls behind loses the
+     * oldest ones.
+     */
+    readonly hints: Effect.Effect<PubSub.Subscription<RepositoryName>, never, Scope.Scope>;
     /** The report of `plugin`; empty before its first report in this process. */
     readonly report: (plugin: PluginName) => Effect.Effect<SourceReport>;
   }
@@ -54,6 +73,7 @@ export class SourceStatus extends Context.Service<
     SourceStatus,
     Effect.gen(function* () {
       const reports = yield* Ref.make<ReadonlyMap<PluginName, SourceReport>>(new Map());
+      const hinted = yield* PubSub.sliding<RepositoryName>(HINT_CAPACITY);
 
       const update = (plugin: PluginName, change: (report: SourceReport) => SourceReport) =>
         Ref.update(reports, (byPlugin) =>
@@ -104,18 +124,23 @@ export class SourceStatus extends Context.Service<
           ...status,
           signalAt: Option.some(now),
         }));
+        yield* PubSub.publish(hinted, repository);
       });
 
-      const refreshed = Effect.fn("SourceStatus.refreshed")(function* (plugin: PluginName) {
-        yield* Effect.annotateCurrentSpan({ plugin });
+      const refreshed = Effect.fn("SourceStatus.refreshed")(function* (
+        plugin: PluginName,
+        repository: RepositoryName,
+      ) {
+        yield* Effect.annotateCurrentSpan({ plugin, repository });
         const now = yield* DateTime.now;
         yield* update(plugin, (report) => ({ ...report, refreshedAt: Option.some(now) }));
+        yield* PubSub.publish(hinted, repository);
       });
 
       const report = (plugin: PluginName) =>
         Ref.get(reports).pipe(Effect.map((byPlugin) => byPlugin.get(plugin) ?? emptyReport));
 
-      return { completed, signal, refreshed, report };
+      return { completed, signal, refreshed, report, hints: PubSub.subscribe(hinted) };
     }),
   );
 }

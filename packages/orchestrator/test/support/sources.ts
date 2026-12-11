@@ -1,74 +1,83 @@
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
-import { GitHubItemKey } from "@usine/core/item";
 import { InvalidItemLabelsError } from "@usine/core/label";
 import type { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
-import { ChangedIssue, ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
+import { GitHubPolling } from "@usine/github/polling";
 import type { TriggerSource } from "@usine/plugin/source";
-import { DateTime, Effect, Layer, Option, Schema, Stream } from "effect";
-import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
-import { pullRequestStream } from "../../src/plugins/bundled/github/streams.ts";
-import type { PollCycle } from "../../src/plugins/bundled/github/polling/cycle.ts";
-import { GitHubRequestBackoff } from "../../src/plugins/bundled/github/backoff.ts";
-import { GitHubPollReports } from "../../src/plugins/bundled/github/reports.ts";
-import { ScheduleReports } from "../../src/plugins/bundled/schedule/reports.ts";
-import type { ScheduleCycle } from "../../src/plugins/bundled/schedule/triggers.ts";
+import { Effect, Layer, Option, Stream } from "effect";
+import { TestPolling } from "./polling.ts";
+import { GitHubBackoff } from "../../src/github-client/backoff.ts";
+import { GitHubTokenRecord, type TokenUnavailability } from "../../src/github-client/token.ts";
 import { RunningSources, TriggerSources } from "../../src/plugins/supervisor.ts";
-import { gitHubApproval } from "../../src/plugins/bundled/github/approval.ts";
-import { gitHubCurrent } from "../../src/plugins/bundled/github/current.ts";
-import { gitHubLabels } from "../../src/plugins/bundled/github/labels.ts";
-import { gitHubSourceStreams } from "../../src/plugins/bundled/github/source.ts";
-import { HostServices } from "../../src/plugins/host/services.ts";
+import { gitHubApproval } from "@usine/plugin-github";
+import { gitHubCurrent } from "@usine/plugin-github";
+import { payloadLabels as gitHubLabels } from "@usine/github/items";
+import { gitHubSourceStreams } from "@usine/plugin-github";
+import { gitHubHostFacts } from "../../src/github-client/github-client.ts";
 import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
 import { sourceStateLayer } from "./intake.ts";
 import { celWithStreams } from "./streams.ts";
-import { pollCycleReports } from "../../src/plugins/bundled/github/failures.ts";
-import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
-import { scheduleCycleReports } from "../../src/plugins/bundled/schedule/failures.ts";
-import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
+import { type GitHubCycle, gitHubCycleReports } from "./github-failures.ts";
+import { gitHubPlugin } from "@usine/plugin-github";
+import { schedulePlugin } from "@usine/plugin-schedule";
+import type { SourceFailureReport } from "@usine/plugin/host";
 import { pluginFailures } from "../../src/plugins/host/host.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../src/plugins/source/failures.ts";
 import { SourceStatus } from "../../src/plugins/source/status.ts";
+import { CORE_SOURCE } from "../../src/ci/reconciler.ts";
 
-/** What the stubbed reports of the bundled sources return. */
+/** What the stubbed reports of the core about GitHub return. */
 export interface SourceReports {
-  readonly poll?: Effect.Effect<Option.Option<PollCycle>>;
-  readonly schedule?: Effect.Effect<Option.Option<ScheduleCycle>>;
+  /** The record of the personal identity's GitHub token. */
+  readonly token?: Effect.Effect<Option.Option<TokenUnavailability>> | undefined;
 }
 
 /**
- * Provides reports of the GitHub and schedule sources that return `reports`, `None` by default,
- * and the sources' status reports, kept in memory.
+ * Provides the record of the GitHub token that `token` returns, the instance's GitHub backoff, and
+ * the sources' status reports, kept in memory.
  */
-export const sourceReportsLayer = ({ poll, schedule }: SourceReports = {}) =>
+export const sourceReportsLayer = ({ token }: SourceReports = {}) =>
   Layer.mergeAll(
-    GitHubRequestBackoff.layer,
+    GitHubBackoff.layer,
+    Layer.succeed(GitHubTokenRecord)({
+      current: token ?? Effect.succeedNone,
+      unavailable: () => Effect.void,
+      available: Effect.void,
+    }),
     SourceStatus.layer,
-    Layer.succeed(GitHubPollReports)({
-      latest: poll ?? Effect.succeedNone,
-      completed: () => Effect.void,
-    }),
-    Layer.succeed(ScheduleReports)({
-      latest: schedule ?? Effect.succeedNone,
-      completed: () => Effect.void,
-    }),
   );
 
 /** What the stubbed source failures return beside the bundled plugins' cycles. */
-export interface CycleFailures extends SourceReports {
+export interface CycleFailures {
+  /** The failures of the GitHub plugin's last poll cycle, or `None` before its first cycle. */
+  readonly poll?: Effect.Effect<Option.Option<GitHubCycle>>;
+  /** The reports of the schedule plugin's last cycle, or `None` before its first cycle. */
+  readonly schedule?: Effect.Effect<Option.Option<ReadonlyArray<SourceFailureReport>>>;
   /** The failures of other plugins, after those of the cycles. */
   readonly failures?: Effect.Effect<ReadonlyArray<PluginSourceFailure>> | undefined;
+  /** Whether the core's CI reconcile has reported its failures; by default it has. */
+  readonly ci?: Effect.Effect<boolean> | undefined;
 }
 
 /**
  * Provides the source failures that the GitHub and schedule plugins report at the end of the
- * cycles that `poll` and `schedule` return, then `failures`, read again at each `current`. Only
- * `current` is implemented.
+ * cycles that `poll` and `schedule` return, then `failures`, read again at each `current`; a
+ * plugin has reported once its cycle is `Some`. Only `current` and `reported` are implemented.
  */
-export const cycleFailuresLayer = ({ poll, schedule, failures: others }: CycleFailures = {}) =>
+export const cycleFailuresLayer = ({ poll, schedule, failures: others, ci }: CycleFailures = {}) =>
   Layer.succeed(SourceFailures)({
     replace: () => Effect.die("unused"),
     report: () => Effect.die("unused"),
     clear: () => Effect.die("unused"),
+    reported: Effect.gen(function* () {
+      const pollCycle = yield* poll ?? Effect.succeedNone;
+      const scheduleCycle = yield* schedule ?? Effect.succeedNone;
+      const ciReported = yield* ci ?? Effect.succeed(true);
+      return new Set([
+        ...(Option.isSome(pollCycle) ? [gitHubPlugin.name] : []),
+        ...(Option.isSome(scheduleCycle) ? [schedulePlugin.name] : []),
+        ...(ciReported ? [CORE_SOURCE] : []),
+      ]);
+    }),
     current: Effect.gen(function* () {
       const reported = new Map<PluginName, ReadonlyArray<SourceFailure>>();
       const store: SourceFailures["Service"] = {
@@ -76,15 +85,14 @@ export const cycleFailuresLayer = ({ poll, schedule, failures: others }: CycleFa
         report: () => Effect.die("unused"),
         clear: () => Effect.die("unused"),
         current: Effect.die("unused"),
+        reported: Effect.die("unused"),
       };
       const pollCycle = yield* poll ?? Effect.succeedNone;
       if (Option.isSome(pollCycle))
-        yield* pluginFailures(gitHubPlugin, store).replace(pollCycleReports(pollCycle.value));
+        yield* pluginFailures(gitHubPlugin, store).replace(gitHubCycleReports(pollCycle.value));
       const scheduleCycle = yield* schedule ?? Effect.succeedNone;
       if (Option.isSome(scheduleCycle))
-        yield* pluginFailures(schedulePlugin, store).replace(
-          scheduleCycleReports(scheduleCycle.value),
-        );
+        yield* pluginFailures(schedulePlugin, store).replace(scheduleCycle.value);
       return [
         ...[...reported].flatMap(([plugin, failures]) =>
           failures.map((failure) => ({ plugin, failure })),
@@ -115,13 +123,14 @@ const sourcesWith = (
       ? gitHubApproval("app")(loop, policy, payload)
       : { required: Option.none(), notes: [] },
   handlers: () => ({ labels: Option.none(), approval: Option.none() }),
-  attached: Effect.succeed(new Set<PluginName>()),
+  attached: Effect.succeed(new Set()),
   attachedChanges: Stream.make(new Set<PluginName>()),
 });
 
 /**
  * Provides sources whose `refreshStream` runs `refresh`, and whose `labels` and `approval` are the
- * GitHub source's for the GitHub streams, with an App identity; every other call is a test bug.
+ * GitHub source's for the GitHub streams, with an App identity, and no source attached; every
+ * other call is a test bug.
  */
 export const refreshingSourcesLayer = (
   refresh: TriggerSources["Service"]["refreshStream"] = () => Effect.void,
@@ -130,31 +139,13 @@ export const refreshingSourcesLayer = (
 /** Provides the sources of `refreshingSourcesLayer` with a `refreshStream` that does nothing. */
 export const bundledSourcesLayer = refreshingSourcesLayer();
 
-const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
-
 /**
- * Provides sources whose `refreshStream` hints the test's `PollingTriggers`, as the GitHub source's
- * `refresh` does: an item hint fetches the issue or pull request of the hinted stream now.
+ * Provides sources whose `refreshStream` runs the `refresh` of the test's GitHub source, which
+ * fetches a hinted item of the hinted stream now.
  */
 export const pollingSourcesLayer = Layer.effect(
   TriggerSources,
-  Effect.gen(function* () {
-    const polling = yield* PollingTriggers;
-    const refreshStream: TriggerSources["Service"]["refreshStream"] = (stream, hint) =>
-      Effect.gen(function* () {
-        if (hint._tag === "Repository") return yield* polling.hint(hint.repository);
-        const key = decodeItemKey(hint.item);
-        if (Option.isNone(key)) return yield* polling.hint(hint.repository);
-        const changed = { number: key.value[2], updatedAt: yield* DateTime.now };
-        yield* polling.hint(
-          hint.repository,
-          stream === pullRequestStream.name
-            ? ChangedPullRequest.make(changed)
-            : ChangedIssue.make(changed),
-        );
-      });
-    return sourcesWith(refreshStream);
-  }),
+  Effect.map(TestPolling, (polling) => sourcesWith((_stream, hint) => polling.refresh(hint))),
 );
 
 /** A running plugin's source, as the supervisor attaches it. */
@@ -181,7 +172,7 @@ export const attachedSourcesLayer = (
     }),
   ).pipe(
     Layer.provideMerge(TriggerSources.layer),
-    Layer.provide(PluginRegistry.layer(plugins).pipe(Layer.provide(HostServices.none))),
+    Layer.provide(PluginRegistry.layer(plugins).pipe(Layer.provide(gitHubHostFacts))),
     Layer.provideMerge(sourceStateLayer),
     Layer.orDie,
   );

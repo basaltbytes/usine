@@ -10,6 +10,12 @@ import { Effect, Option, Schema } from "effect";
 /** A loop that couldn't evaluate an item that a plugin's source observed. */
 export const loopEvaluationFailed = catalog["usine.loop_evaluation_failed"];
 
+/** A repository whose CI waits the core couldn't reconcile, after the streak rule. */
+export const ciReconcileFailed = catalog["usine.ci_reconcile_failed"];
+
+/** A CI reconcile that died on a defect; the next reconcile runs as planned. */
+export const ciReconcileDied = catalog["usine.ci_reconcile_died"];
+
 /** A plugin whose layer failed to build, or whose source stopped; the supervisor starts it again. */
 export const pluginFailed = catalog["usine.plugin_failed"];
 

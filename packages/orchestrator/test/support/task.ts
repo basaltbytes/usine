@@ -45,7 +45,7 @@ import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-
 import { RunEvent, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { OperatorObservation } from "../../src/operator/operator.ts";
-import { gitHubItemKey } from "../../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey } from "@usine/github/items";
 import { celWithSources, sourceReportsLayer } from "./sources.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
 import { noCycleBudgets } from "./polling.ts";

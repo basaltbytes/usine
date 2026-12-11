@@ -88,18 +88,17 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { type PollCycle } from "../src/plugins/bundled/github/polling-triggers.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import type { PluginError } from "@usine/plugin";
+import { type PolledCycle, TestPolling, testPollingLayer } from "./support/polling.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
 import { SourceStatus } from "../src/plugins/source/status.ts";
-import { gitHubPluginName } from "../src/plugins/bundled/github/source.ts";
+import { gitHubPluginName } from "@usine/github/items";
 import { gitHubSourcesLayer } from "./support/sources.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import {
   alwaysHoldsLayer,
   inertGitHubLabelWriterLayer,
-  inertLabelReconcilerLayer,
   itemProjectionWriterLayer,
   itemProjectionReaderLayer,
   loopControlLayer,
@@ -214,7 +213,7 @@ const waitForState = Effect.fn("test.waitForState")(function* (
   return yield* Effect.die(`Run ${runId} did not reach ${tag}`);
 });
 
-const claimedRun = (cycle: Effect.Success<ReturnType<PollingTriggers["Service"]["poll"]>>) => {
+const claimedRun = (cycle: Effect.Success<ReturnType<TestPolling["Service"]["poll"]>>) => {
   const submission = cycle.submissions[0];
   assert(submission !== undefined && submission._tag === "Claimed");
   return submission.runId;
@@ -254,12 +253,12 @@ const runtimeLayer = (
     celWithStreams,
     parser,
     inertGitHubLabelWriterLayer,
-    inertLabelReconcilerLayer,
+    inertGitHubLabelWriterLayer,
     Layer.succeed(GitHubPolling, github),
   );
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(
+    testPollingLayer().pipe(
       Layer.provide(gitHubHostOverStore),
       Layer.provide(intakeLayer),
       Layer.provide(idleCiMonitor),
@@ -268,7 +267,7 @@ const runtimeLayer = (
   );
 };
 
-describe("PollingTriggers", () => {
+describe("TestPolling", () => {
   it.live("refreshes legacy PR bases once across restarts and reacts to base branch moves", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -295,7 +294,7 @@ describe("PollingTriggers", () => {
       let detections = 0;
       const fetched: Array<number> = [];
       const fetchedDuring = Effect.fn("test.fetchedDuring")(function* (
-        poll: Effect.Effect<PollCycle, EnginePersistenceError>,
+        poll: Effect.Effect<PolledCycle, PluginError>,
       ) {
         fetched.length = 0;
         const cycle = yield* poll;
@@ -380,7 +379,7 @@ describe("PollingTriggers", () => {
         remote.set(number, { ...current, ...fields });
       };
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const initial = yield* fetchedDuring(polling.poll(instance));
         assert.deepStrictEqual(initial.fetched, [28, 29]);
         // The first read of the base branch head can't prove the branch stood still since the
@@ -408,7 +407,7 @@ describe("PollingTriggers", () => {
       }).pipe(Effect.provide(runtimeLayer(directory, github)));
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const items = yield* ItemProjectionReader;
         const upgraded = yield* fetchedDuring(polling.poll(instance));
         assert.deepStrictEqual(upgraded.fetched, [28, 29]);
@@ -421,7 +420,7 @@ describe("PollingTriggers", () => {
 
       // Rebuild the entire runtime: the refresh, open pull requests, and base heads are durable.
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const engine = yield* RunEngine;
         const items = yield* ItemProjectionReader;
         assert.deepStrictEqual((yield* fetchedDuring(polling.poll(instance))).fetched, []);
@@ -570,7 +569,7 @@ describe("PollingTriggers", () => {
           ),
       };
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const engine = yield* RunEngine;
         const items = yield* ItemProjectionReader;
         const pollResult = yield* polling.poll(instance);
@@ -582,7 +581,6 @@ describe("PollingTriggers", () => {
         gone = true;
         const dropped = yield* polling.poll(instance);
         assert.deepStrictEqual(dropped.failures, []);
-        assert.strictEqual(dropped.revokedRuns, 1);
         const revoked = yield* waitForState(engine, run, "Canceled");
         assert(revoked.run.state._tag === "Canceled");
         assert.strictEqual(revoked.run.state.reason._tag, "Revoked");
@@ -715,7 +713,7 @@ describe("PollingTriggers", () => {
       );
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const engine = yield* RunEngine;
         const reader = yield* RunReader;
         const decodedValue15 = jsonKey(["github", watchedRepository, 162]);
@@ -874,7 +872,7 @@ describe("PollingTriggers", () => {
         });
 
         yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const engine = yield* RunEngine;
           const cycle = yield* polling.poll(instance);
           const runId = claimedRun(cycle);
@@ -916,7 +914,7 @@ describe("PollingTriggers", () => {
 
       return Effect.gen(function* () {
         const bus = yield* ChangeBus;
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const decodedValue13 = yield* instanceWith([yield* issueLoop("start-dev")]);
         const current = yield* SubscriptionRef.make(decodedValue13);
         const fiber = yield* Effect.forkChild(
@@ -977,7 +975,7 @@ describe("PollingTriggers", () => {
     };
 
     return Effect.gen(function* () {
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
       const decodedValue11 = yield* instanceWith([]);
       const current = yield* SubscriptionRef.make(decodedValue11);
       const fiber = yield* Effect.forkChild(
@@ -1025,7 +1023,7 @@ describe("PollingTriggers", () => {
         });
 
         return yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const current = yield* SubscriptionRef.make(onlyWatched);
           const fiber = yield* Effect.forkChild(
             polling.run({
@@ -1063,6 +1061,7 @@ describe("PollingTriggers", () => {
         const directory = InstanceDirectory.make(currentDirectory);
         const loop = yield* issueLoop("paused-issues");
         const payload = issuePayload(["ready"]);
+        const labelReads: Array<string> = [];
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
@@ -1081,7 +1080,11 @@ describe("PollingTriggers", () => {
                 nextPollAt: Option.none(),
               }),
             ),
-          labels: () => Effect.succeed(emptyLabelCatalog),
+          labels: (repository) =>
+            Effect.sync(() => {
+              labelReads.push(repository);
+              return emptyLabelCatalog;
+            }),
           snapshot: () =>
             Effect.succeed(
               IssueSnapshot.make({
@@ -1092,7 +1095,7 @@ describe("PollingTriggers", () => {
         };
 
         yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const controls = yield* LoopControl;
           const items = yield* ItemProjectionReader;
           yield* controls.pause(loop.name);
@@ -1102,14 +1105,17 @@ describe("PollingTriggers", () => {
           assert.strictEqual(cycle.changedItems, 2);
           assert.strictEqual(cycle.submissions.length, 0);
           assert.deepStrictEqual(cycle.failures, []);
+          // With no unpaused loop on a GitHub stream, the source still reads every repository's
+          // items and labels, and the Board, which lists the projections, shows its items.
+          assert.deepStrictEqual(
+            [...labelReads].sort(),
+            fixtureConfig.repos.map(({ name }) => name).sort(),
+          );
           for (const repository of fixtureConfig.repos) {
             const projected = yield* items.list(repository.name, { limit: 10 });
             assert.strictEqual(projected.length, 1);
             assert.deepStrictEqual(projected[0]?.payload, payload);
           }
-          const latest = yield* polling.latest;
-          assert(Option.isSome(latest));
-          assert.strictEqual(latest.value, cycle);
         }).pipe(Effect.provide(runtimeLayer(directory, github)));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -1190,7 +1196,7 @@ describe("PollingTriggers", () => {
           }),
       };
       const context = yield* Layer.build(runtimeLayer(directory, github));
-      const polling = Context.get(context, PollingTriggers);
+      const polling = Context.get(context, TestPolling);
       const engine = Context.get(context, RunEngine);
       const labels = Context.get(context, RepositoryLabelProjectionReader);
       const instance = yield* instanceWith([yield* issueLoop("start-dev")]);
@@ -1317,7 +1323,7 @@ describe("PollingTriggers", () => {
           Layer.build(runtimeLayer(directory, github)),
           firstScope,
         );
-        const firstPolling = Context.get(firstContext, PollingTriggers);
+        const firstPolling = Context.get(firstContext, TestPolling);
         const firstEngine = Context.get(firstContext, RunEngine);
         const firstCursors = Context.get(firstContext, CursorStore);
         const firstLabels = Context.get(firstContext, RepositoryLabelProjectionReader);
@@ -1362,7 +1368,7 @@ describe("PollingTriggers", () => {
           Layer.build(runtimeLayer(directory, github)),
           secondScope,
         );
-        const secondPolling = Context.get(secondContext, PollingTriggers);
+        const secondPolling = Context.get(secondContext, TestPolling);
         const secondEngine = Context.get(secondContext, RunEngine);
         const secondLabels = Context.get(secondContext, RepositoryLabelProjectionReader);
 
@@ -1533,7 +1539,7 @@ describe("PollingTriggers", () => {
         transcript: () => Effect.die("unused"),
       });
       const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
-      const layer = PollingTriggers.layer.pipe(
+      const layer = testPollingLayer().pipe(
         Layer.provide(gitHubHostOverStore),
         Layer.provide(intakeLayer),
         Layer.provide(idleCiMonitor),
@@ -1547,7 +1553,7 @@ describe("PollingTriggers", () => {
             repositoryLabelProjectionReaderLayer,
             repositoryLabelProjectionWriterLayer,
             inertGitHubLabelWriterLayer,
-            inertLabelReconcilerLayer,
+            inertGitHubLabelWriterLayer,
             runs,
             celWithStreams,
             parser,
@@ -1558,7 +1564,7 @@ describe("PollingTriggers", () => {
       );
 
       return yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         // One repository's typed failure never stops its siblings: the cycle
         // reports the failure and the healthy repository still submits.
         const first = yield* polling.poll(instance);
@@ -1572,14 +1578,6 @@ describe("PollingTriggers", () => {
         assert.strictEqual(cycle.failures[0]?.repository, "basaltbytes/failing");
         assert.strictEqual(cycle.failures[0]?.errorTag, "GitHubApiError");
         assert.strictEqual(cycle.submissions.length, 1);
-        const completions = (polled: PollCycle) =>
-          polled.repositoryPolls.map(({ repository, completedAt }) => [
-            repository,
-            DateTime.formatIso(completedAt),
-          ]);
-        assert.deepStrictEqual(completions(cycle), [
-          ["basaltbytes/healthy", "1970-01-01T00:00:00.000Z"],
-        ]);
 
         // A repository whose poll fails keeps the time its last poll completed.
         failing = false;
@@ -1590,11 +1588,8 @@ describe("PollingTriggers", () => {
         yield* TestClock.adjust("1 minute");
         const resumed = yield* polling.poll(instance);
         assert.deepStrictEqual(resumed.failures, []);
-        assert.deepStrictEqual(completions(resumed), [
-          ["basaltbytes/failing", "1970-01-01T00:01:00.000Z"],
-          ["basaltbytes/healthy", "1970-01-01T00:02:00.000Z"],
-        ]);
-        // Each full read is reported to the core, which the desk reads.
+        // Each full read is reported to the core, which the desk reads, so a repository whose
+        // poll fails keeps the time its last poll completed.
         const report = yield* (yield* SourceStatus).report(gitHubPluginName);
         assert.deepStrictEqual(
           [...report.repositories.values()].map(({ repository, completedAt }) => [
@@ -1702,7 +1697,7 @@ describe("PollingTriggers", () => {
           }),
       });
       const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
-      const layer = PollingTriggers.layer.pipe(
+      const layer = testPollingLayer().pipe(
         Layer.provide(gitHubHostOverStore),
         Layer.provide(intakeLayer),
         Layer.provide(idleCiMonitor),
@@ -1722,7 +1717,7 @@ describe("PollingTriggers", () => {
             itemProjectionReaderLayer,
             repositoryLabelProjectionReaderLayer,
             repositoryLabelProjectionWriterLayer,
-            inertLabelReconcilerLayer,
+            inertGitHubLabelWriterLayer,
             runs,
             celWithStreams,
             parser,
@@ -1739,7 +1734,7 @@ describe("PollingTriggers", () => {
         });
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const instance = yield* instanceWith([yield* issueLoop("watch-ready")]);
         yield* polling.poll(instance);
         const decodedValue6 = yield* savedCursor();
@@ -1764,7 +1759,8 @@ describe("PollingTriggers", () => {
           }),
         );
         const interrupted = yield* Fiber.join(pending);
-        assert.strictEqual(interrupted.failures[0]?.errorTag, "EnginePersistenceError");
+        // The intake's failure reaches the source as a `PluginError`.
+        assert.strictEqual(interrupted.failures[0]?.errorTag, "PluginError");
         const decodedValue3 = yield* savedCursor();
         assert.deepStrictEqual(decodedValue3, baseline);
 
@@ -1869,7 +1865,7 @@ describe("PollingTriggers", () => {
             }),
           ),
       };
-      const layer = PollingTriggers.layer.pipe(
+      const layer = testPollingLayer().pipe(
         Layer.provide(gitHubHostOverStore),
         Layer.provideMerge(intakeLayer),
         Layer.provide(idleCiMonitor),
@@ -1883,7 +1879,7 @@ describe("PollingTriggers", () => {
             repositoryLabelProjectionReaderLayer,
             repositoryLabelProjectionWriterLayer,
             inertGitHubLabelWriterLayer,
-            inertLabelReconcilerLayer,
+            inertGitHubLabelWriterLayer,
             runs,
             celWithStreams,
             parser,
@@ -1894,7 +1890,7 @@ describe("PollingTriggers", () => {
       );
 
       return yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const decodedValue1 = yield* instanceWith([broken, healthy]);
         const cycle = yield* polling.poll(decodedValue1);
         // The intake reports the loop's failure as a failure of the GitHub source.
@@ -1981,7 +1977,7 @@ describe("PollingTriggers", () => {
       // Four concurrent submissions across two repositories go to one SQLite engine: distinct Runs,
       // no lost or interleaved writes.
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const engine = yield* RunEngine;
         const cycle = yield* polling.poll(instance);
         assert.strictEqual(cycle.repositories, 2);
@@ -2070,7 +2066,7 @@ describe("PollingTriggers", () => {
         });
 
         yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const engine = yield* RunEngine;
           const instances = yield* CurrentInstance;
           const currentInstance = yield* instances.get;

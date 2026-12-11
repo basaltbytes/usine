@@ -38,24 +38,29 @@ const longDescription = "d".repeat(101);
 const failingDescription = "Waits for a designer";
 const slowDescription = "Waits for a slow check";
 
+/** How long the fixture holds a delayed draft check answer. */
+const CHECK_DELAY_MS = 1_000;
+/** Lets a wait for a delayed answer outlast the delay on a busy runner. */
+const delayedAnswer = { timeout: CHECK_DELAY_MS + 5_000 };
+
 /**
  * Refuses the color b60205 and a description over 100 characters, fails the check of one
- * description, and passes another after a second.
+ * description, and passes another after `CHECK_DELAY_MS`.
  */
 const labelDrafts: LoopFlowStore["labelDrafts"] = [
   {
     when: { color: "b60205" },
     problems: [{ path: ["color"], message: "Expected six hex digits" }],
     // Done comes well before this answer.
-    delayMs: 1000,
+    delayMs: CHECK_DELAY_MS,
   },
   {
     when: { description: longDescription },
     problems: [{ path: ["description"], message: "Expected at most 100 characters" }],
-    delayMs: 1000,
+    delayMs: CHECK_DELAY_MS,
   },
   { when: { description: failingDescription }, status: 500 },
-  { when: { description: slowDescription }, delayMs: 1000 },
+  { when: { description: slowDescription }, delayMs: CHECK_DELAY_MS },
 ];
 
 let host: HTMLDivElement;
@@ -117,7 +122,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await expect.poll(() => client.isFetching()).toBe(0);
+  await expect.poll(() => client.isFetching(), delayedAnswer).toBe(0);
   flushSync(() => root.unmount());
   client.clear();
   host.remove();
@@ -129,7 +134,7 @@ const description = page.getByRole("textbox", { name: copy.description });
 it("keeps a color that the server refuses when Done comes before the check answers", async () => {
   await page.getByRole("button", { name: "#b60205" }).click();
   await done.click();
-  await expect.element(page.getByText(copy.problems.color)).toBeVisible();
+  await expect.element(page.getByText(copy.problems.color), delayedAnswer).toBeVisible();
   await expect
     .element(page.getByLabelText(copy.customColor))
     .toHaveAttribute("aria-invalid", "true");
@@ -147,7 +152,9 @@ it("keeps a color that the server refuses when Done comes before the check answe
 it("keeps a description that the server refuses when Done comes before the check answers", async () => {
   await description.fill(longDescription);
   await done.click();
-  await expect.element(description).toHaveAccessibleDescription(copy.problems.description);
+  await expect
+    .element(description, delayedAnswer)
+    .toHaveAccessibleDescription(copy.problems.description);
   await expect.element(description).toHaveAttribute("aria-invalid", "true");
   expect(apply).not.toHaveBeenCalled();
   await description.fill("Waits for design");
@@ -178,7 +185,7 @@ it("applies nothing when Cancel comes before the check answers", async () => {
   await done.click();
   await page.getByRole("button", { name: copy.cancel }).click();
   expect(close).toHaveBeenCalledOnce();
-  await expect.poll(() => client.isFetching()).toBe(0);
+  await expect.poll(() => client.isFetching(), delayedAnswer).toBe(0);
   expect(apply).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
 });

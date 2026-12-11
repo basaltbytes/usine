@@ -1,12 +1,22 @@
 import { GitHubLabelName } from "@usine/core/label";
 import { isSettledItemState, type LaneItemState, type SettledItemState } from "@usine/config/board";
 import { ItemKey, ItemNumber } from "@usine/core/item";
-import { type ItemProjection, ItemProjectionReader } from "@usine/engine/item-projection";
+import {
+  type ItemProjection,
+  ItemProjectionReader,
+  ItemProjectionSource,
+} from "@usine/engine/item-projection";
 import { IssuePayload, PullRequestPayload } from "@usine/github/polling";
 import { Effect, Option, Result, Schema } from "effect";
 import { BoardProjectionError } from "@usine/api/board";
 import type { RunSummaryView } from "@usine/api/run";
-import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
+import { issueStreamName, pullRequestStreamName } from "@usine/github/items";
+
+/** The source of an issue's projection: the issue stream's name. */
+const issueSource = ItemProjectionSource.make(issueStreamName);
+
+/** The source of a pull request's projection: the pull request stream's name. */
+export const pullRequestSource = ItemProjectionSource.make(pullRequestStreamName);
 
 export interface ProjectedItem {
   readonly itemKey: ItemKey;

@@ -2,7 +2,7 @@ import { LoopLabelRecords } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { upgradeAttentionFor } from "../upgrade/projection.ts";
 import { capacityAttentionFor } from "../capacity.ts";
-import { WebhookHealth } from "../../plugins/bundled/github/webhooks.ts";
+import { WebhookHealth } from "../../webhook-health.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
 import { checkRunAttentionFor } from "../check-runs.ts";
 import { GitHubIdentity } from "@usine/github/identity";
@@ -59,11 +59,13 @@ import { settledItemState } from "../../board/items.ts";
 import { projectBoard } from "../../board/projection.ts";
 import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
-import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
+import { labelPreflightFindings } from "../label-findings.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source/failures.ts";
 import { loadedOperations, PluginOperations } from "../../plugins/operations/operations.ts";
-import type { TokenUnavailability } from "../../plugins/bundled/github/polling/cycle.ts";
-import { ScheduleReports } from "../../plugins/bundled/schedule/reports.ts";
+import { GitHubTokenRecord, type TokenUnavailability } from "../../github-client/token.ts";
+import type { PluginName } from "@usine/core/plugin";
+import { CORE_SOURCE, CiReconciler } from "../../ci/reconciler.ts";
+import { PluginRegistry } from "../../plugins/registry.ts";
 import { OutcomePickView, LabelChangeFailureView } from "@usine/api/needs";
 import {
   ApprovalFact,
@@ -175,13 +177,32 @@ const makeOverviewReader = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
-  const polling = yield* GitHubPollReports;
-  const schedules = yield* ScheduleReports;
+  const tokens = yield* GitHubTokenRecord;
   // Without sources, as in setup mode, no source has failures.
   const sourceFailures = yield* Effect.serviceOption(SourceFailures);
   const readSourceFailures = Option.match(sourceFailures, {
     onNone: () => Effect.succeed<ReadonlyArray<PluginSourceFailure>>([]),
     onSome: ({ current }) => current,
+  });
+  // Whether every registered source plugin, and the core's CI reconcile when it runs, has reported
+  // its failures once, so that pruning the acknowledgements keeps those of the failures they report
+  // again. A plugin that isn't attached yet, or is restarting, still counts.
+  const registry = yield* Effect.serviceOption(PluginRegistry);
+  const ciReconciler = yield* Effect.serviceOption(CiReconciler);
+  const reporters: ReadonlyArray<PluginName> = [
+    ...Option.match(registry, {
+      onNone: () => [],
+      onSome: ({ plugins }) =>
+        plugins.filter(({ streams }) => streams.length > 0).map(({ name }) => name),
+    }),
+    ...(Option.isSome(ciReconciler) ? [CORE_SOURCE] : []),
+  ];
+  const readSourcesReported = Option.match(sourceFailures, {
+    onNone: () => Effect.succeed(true),
+    onSome: (failures) =>
+      Effect.map(failures.reported, (reported) =>
+        reporters.every((plugin) => reported.has(plugin)),
+      ),
   });
   const loopMatches = yield* LoopMatches;
   // Without plugins' operations, as in setup mode, a repair that names one gets no button.
@@ -664,38 +685,30 @@ const makeOverviewReader = Effect.gen(function* () {
       Effect.gen(function* () {
         const [
           revision,
-          latestPoll,
-          latestSchedule,
+          sourcesReported,
           failuresOfSources,
           unconfirmedStops,
           provisioning,
           access,
+          tokenUnavailable,
         ] = yield* Effect.all(
           [
             reader.revision,
-            polling.latest,
-            schedules.latest,
+            readSourcesReported,
             readSourceFailures,
             stops.list,
             workerStatus.provisioning,
             readAccess,
+            tokens.current,
           ] as const,
           { concurrency: "unbounded" },
         );
         const engineWaits = yield* readWaits;
         const reports = {
-          pollReported: Option.isSome(latestPoll),
-          scheduleReported: Option.isSome(latestSchedule),
+          sourcesReported,
           accessReported: access.reported,
         };
-        const preflightFindings = Option.match(latestPoll, {
-          onNone: () => [],
-          onSome: ({ preflightFindings }) => preflightFindings,
-        });
-        const tokenUnavailable = Option.flatMap(
-          latestPoll,
-          ({ tokenUnavailable }) => tokenUnavailable,
-        );
+        const preflightFindings = labelPreflightFindings(failuresOfSources);
         // Without the invalidation singleton, staleness can't be detected, so the cache is
         // bypassed.
         const token = Option.map(revision, (value) =>
@@ -784,7 +797,7 @@ const makeOverviewReader = Effect.gen(function* () {
           Effect.flatMap((view) => webhookAttention(view, instance.config.webhooks)),
           Effect.flatMap((view) => checkRunAttention(view, instance.loops)),
           Effect.tap(({ needsYou, dismissedNeeds }) =>
-            reports.pollReported && reports.scheduleReported && reports.accessReported
+            reports.sourcesReported && reports.accessReported
               ? acknowledgements.prune(
                   [...needsYou, ...dismissedNeeds].map(({ attention }) => attention),
                 )

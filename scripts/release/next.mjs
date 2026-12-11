@@ -1,10 +1,12 @@
 import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { unpublishedPackages } from "./registry.mjs";
+import { unknownPackages, unpublishedPackages } from "./registry.mjs";
 
 const maxAttempts = 3;
+const maxUploadTries = 8;
+const uploadRetryDelayMs = 15_000;
 const visibilityBudgetMs = 600_000;
 
 const log = (event, fields) => console.log(JSON.stringify({ event, ...fields }));
@@ -13,6 +15,16 @@ export async function publishNext(
   { run, sha, runAttempt, packages },
   { command, wait, registry, warn },
 ) {
+  const unknown = await unknownPackages(
+    packages.map(({ manifest }) => manifest.name),
+    registry,
+  );
+  if (unknown.length > 0) {
+    log("next_publish_unknown_packages", { packages: unknown });
+    throw new Error(
+      `Snapshot publish stopped: npm doesn't know ${unknown.join(", ")}. Trusted publishing can't create a package, so publish each one once by hand and add release.yml as its trusted publisher.`,
+    );
+  }
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const suffix = `next.${run}.g${sha.slice(0, 7)}.${runAttempt}.${attempt}`;
     const versions = packages.map(({ file, manifest }) => {
@@ -25,25 +37,10 @@ export async function publishNext(
     const build = await command(["build"]);
     if (build.code !== 0) throw new Error(`Snapshot build failed (exit ${build.code})`);
 
-    const result = await command([
-      "-r",
-      "publish",
-      "--tag",
-      "next",
-      "--no-git-checks",
-      "--provenance",
-    ]);
-    if (result.code === 0) {
+    const reason = await publishPackages(packages, versions, { command, wait });
+    if (reason === undefined) {
       await waitUntilPublic(versions, { attempt, suffix }, { wait, registry, warn });
       return;
-    }
-    let reason;
-    if (/\bTLOG_CREATE_ENTRY_ERROR\b[^\n]*\(409\)/u.test(result.output)) {
-      reason = "sigstore_conflict";
-    } else if (/Cannot publish over previously staged version/iu.test(result.output)) {
-      reason = "staged_version_conflict";
-    } else {
-      throw new Error(`Snapshot publish failed (exit ${result.code}); see pnpm output`);
     }
     if (attempt === maxAttempts) {
       log("next_publish_exhausted", { attempt, suffix, reason });
@@ -55,6 +52,46 @@ export async function publishNext(
     log("next_publish_retry", { attempt, nextAttempt: attempt + 1, reason, delayMs });
     await wait(delayMs);
   }
+}
+
+// Publishes each package from its own folder. Returns the conflict reason that calls for a new
+// snapshot with new versions, or `undefined` when every package is published. A 5xx from the
+// transparency log retries the same package at the same version; any other failure throws.
+async function publishPackages(packages, versions, { command, wait }) {
+  const published = [];
+  for (const [index, { file }] of packages.entries()) {
+    const target = `${versions[index].name}@${versions[index].version}`;
+    for (let tryNumber = 1; ; tryNumber++) {
+      const result = await command(
+        ["publish", "--tag", "next", "--no-git-checks", "--provenance"],
+        { cwd: dirname(file) },
+      );
+      if (result.code === 0) break;
+      if (/\bTLOG_CREATE_ENTRY_ERROR\b[^\n]*\(409\)/u.test(result.output))
+        return "sigstore_conflict";
+      if (/Cannot publish over previously staged version/iu.test(result.output)) {
+        return "staged_version_conflict";
+      }
+      if (!/\bTLOG_CREATE_ENTRY_ERROR\b[^\n]*\(5\d\d\)/u.test(result.output)) {
+        throw new Error(
+          `Snapshot publish failed for ${target} (exit ${result.code}); see pnpm output`,
+        );
+      }
+      if (tryNumber === maxUploadTries) {
+        throw new Error(
+          `Snapshot publish failed for ${target} after ${maxUploadTries} transparency log uploads; already published: ${published.join(", ") || "none"}`,
+        );
+      }
+      log("next_publish_upload_retry", {
+        package: target,
+        try: tryNumber,
+        delayMs: uploadRetryDelayMs,
+      });
+      await wait(uploadRetryDelayMs);
+    }
+    published.push(target);
+  }
+  return undefined;
 }
 
 // Runs only after `pnpm publish` succeeded, so a timeout means npm accepted every version but
@@ -100,12 +137,12 @@ function warn({ title, message, summary }) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
 }
 
-function command(args) {
+function command(args, { cwd } = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile(
       "pnpm",
       args,
-      { maxBuffer: 10 * 1024 * 1024 },
+      { cwd, maxBuffer: 10 * 1024 * 1024 },
       (error, stdout, stderr) => {
         if (error && !Number.isInteger(error.code)) {
           reject(error);

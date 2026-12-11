@@ -22,9 +22,9 @@ import {
   type MergeCandidate,
 } from "@usine/github/merge";
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
-import { gitHubItemKey } from "../../plugins/bundled/github/polling/repository-sync.ts";
-import { pullRequestStream } from "../../plugins/bundled/github/streams.ts";
+import { gitHubItemKey, pullRequestStreamName } from "@usine/github/items";
 import { TriggerSources } from "../../plugins/supervisor.ts";
+import { GitHubBackoff } from "../../github-client/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
 import { BoardItemNotFoundError } from "../errors.ts";
 import { TaskReader } from "../task/task.ts";
@@ -50,6 +50,7 @@ const makeMerger = Effect.gen(function* () {
   const github = yield* GitHubMerges;
   const records = yield* PullRequestMerges;
   const sources = yield* TriggerSources;
+  const backoff = yield* GitHubBackoff;
 
   /**
    * Reads the pull request `number` on GitHub with its Task, and returns what usine would do: the
@@ -72,7 +73,7 @@ const makeMerger = Effect.gen(function* () {
       });
       return yield* BoardItemNotFoundError.make({ repository, item: number });
     }
-    const candidate = yield* github.candidate(repository, number);
+    const candidate = yield* backoff.observe(github.candidate(repository, number));
     const canonical = canonicalRepositoryName(repository);
     const configured = Option.flatMap(
       Option.fromUndefinedOr(
@@ -120,7 +121,7 @@ const makeMerger = Effect.gen(function* () {
       });
       return true;
     }
-    return yield* github.deleteBranch(repository, branch, head).pipe(
+    return yield* backoff.observe(github.deleteBranch(repository, branch, head)).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not delete the merged branch; it stays on GitHub", {
           repository,
@@ -206,7 +207,7 @@ const makeMerger = Effect.gen(function* () {
     // Once GitHub merges, the record has to follow, even when the request is interrupted.
     const { commit } = yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        const commit = yield* github.merge(repository, pullRequest, head, method);
+        const commit = yield* backoff.observe(github.merge(repository, pullRequest, head, method));
         const mergedAt = yield* DateTime.now;
         yield* records
           .record(
@@ -237,8 +238,12 @@ const makeMerger = Effect.gen(function* () {
     const branchDeleted = yield* deleteMergedBranch(repository, pullRequest, candidate, head);
     yield* sources
       .refreshStream(
-        pullRequestStream.name,
-        RefreshHint.Item({ repository, item: gitHubItemKey(repository, pullRequest) }),
+        pullRequestStreamName,
+        RefreshHint.Item({
+          repository,
+          stream: pullRequestStreamName,
+          item: gitHubItemKey(repository, pullRequest),
+        }),
       )
       .pipe(
         Effect.catchTag("SourceHandlerError", (error) =>

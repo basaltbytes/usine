@@ -11,7 +11,7 @@ Fields in this table belong to `settings`.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `poll_interval` | integer ≥ 1 | `60` | Seconds between GitHub poll cycle starts (subject to rate-limit backoff). |
+| `poll_interval` | integer ≥ 1 | `60` | Seconds between GitHub poll cycle starts, and between the reads of CI for the pull requests that wait for it (subject to rate-limit backoff). |
 | `max_children` | integer ≥ 1 | `4` | Maximum child sessions one attempt can start over its lifetime. |
 | `max_attempt_minutes` | integer ≥ 1 | unlimited | Wall-clock limit per attempt in minutes (excluding operator holds and orchestrator downtime). |
 | `max_attempt_tokens` | integer ≥ 1 | unlimited | Token limit per attempt across all sessions. |

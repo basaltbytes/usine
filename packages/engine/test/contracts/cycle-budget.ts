@@ -89,8 +89,23 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
             CycleBudgetAskId.make(EventId.make("budget-unknown")),
           );
           assert.deepStrictEqual(unknownRepository, Option.none());
+          const [unseen] = yield* budgets.pendingResets;
+          assert(unseen !== undefined);
+          assert.strictEqual(unseen.ciSeen, false);
+          // Marking another generation of the item leaves the reset unseen.
+          yield* budgets.markResetsSeen([
+            CycleBudgetReset.make({ ...unseen, generation: CycleGeneration.make(0) }),
+          ]);
+          const stillUnseen = yield* budgets.pendingResets;
+          assert.deepStrictEqual(stillUnseen, [unseen]);
+          // A reset that no CI reconcile has seen stays pending when it is acknowledged.
+          yield* budgets.acknowledgeReset(CycleBudgetReset.make({ ...unseen, ciSeen: true }));
+          const unacknowledged = yield* budgets.pendingResets;
+          assert.deepStrictEqual(unacknowledged, [unseen]);
+          yield* budgets.markResetsSeen([unseen]);
           const [reset] = yield* budgets.pendingResets;
           assert(reset !== undefined);
+          assert.strictEqual(reset.ciSeen, true);
           yield* budgets.acknowledgeReset(
             CycleBudgetReset.make({ ...reset, generation: CycleGeneration.make(0) }),
           );
@@ -106,6 +121,47 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           );
           const closed = yield* budgets.close(ask.id, "ItemClosed");
           assert.strictEqual(closed, false);
+
+          // The item's next reset is unseen again, though the CI reconcile saw the first one.
+          const nextRunId = RunId.make("budget-second-cycle");
+          const nextEvent = (id: string) =>
+            Event.make({ ...first.event, id: EventId.make(id), dedupKey: DedupKey.make(id) });
+          const claimed = yield* store.recordAndClaim(
+            Submission.make({
+              ...first,
+              event: nextEvent("budget-second"),
+              cycleGeneration: nextGeneration,
+            }),
+            nextRunId,
+          );
+          assert.strictEqual(claimed.result._tag, "Claimed");
+          const restarted = yield* store.beginAttempt(
+            nextRunId,
+            WorkerName.make("local"),
+            "local",
+            Option.none(),
+          );
+          assert(restarted._tag === "AttemptStarted");
+          yield* store.finishAttempt(
+            restarted.execution.attempt,
+            Result.succeed(StepResult.make({ message: "Done", facts: [] })),
+            "UnlessUnmatched",
+            noGreenLabels,
+          );
+          const reblocked = yield* store.recordAndClaim(
+            Submission.make({
+              ...first,
+              event: nextEvent("budget-third"),
+              cycleGeneration: nextGeneration,
+            }),
+            RunId.make("budget-reblocked"),
+          );
+          assert(reblocked.result._tag === "CycleBlocked");
+          yield* budgets.reset(reblocked.result.ask.id, nextEvent("budget-second-answer"));
+          const [second] = yield* budgets.pendingResets;
+          assert(second !== undefined);
+          assert.strictEqual(second.generation, 2);
+          assert.strictEqual(second.ciSeen, false);
         }),
       ),
     );

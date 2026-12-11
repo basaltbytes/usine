@@ -35,14 +35,24 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 import { GitHubApiError } from "@usine/github/github-app";
-import { DateTime, Effect, Layer, Logger, Option, Schema } from "effect";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import {
+  Clock,
+  DateTime,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Schema,
+  SubscriptionRef,
+} from "effect";
+import { TestClock } from "effect/testing";
+import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey } from "@usine/github/items";
 import {
   inertGitHubLabelWriterLayer,
-  inertLabelReconcilerLayer,
   itemProjectionWriterLayer,
   itemProjectionReaderLayer,
   loopControlLayer,
@@ -194,9 +204,9 @@ const claimingRuns = Layer.succeed(RunEngine)({
   transcript: () => Effect.die("unused"),
 });
 
-/** A new PollingTriggers, as one `usine up` process builds it, over a shared cursor store. */
+/** A new TestPolling, as one `usine up` process builds it, over a shared cursor store. */
 const processLayer = (github: GitHubPolling["Service"], cursors: CursorStore["Service"]) =>
-  PollingTriggers.layer.pipe(
+  testPollingLayer().pipe(
     Layer.provide(gitHubHostOverStore),
     Layer.provideMerge(intakeLayer),
     Layer.provide(idleCiMonitor),
@@ -210,7 +220,7 @@ const processLayer = (github: GitHubPolling["Service"], cursors: CursorStore["Se
         repositoryLabelProjectionReaderLayer,
         repositoryLabelProjectionWriterLayer,
         inertGitHubLabelWriterLayer,
-        inertLabelReconcilerLayer,
+        inertGitHubLabelWriterLayer,
         claimingRuns,
         celWithStreams,
         ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
@@ -294,7 +304,7 @@ describe("Loop evaluation failures", () => {
         ]);
 
         yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const first = yield* polling.poll(instance);
           assert.deepStrictEqual(submissions.sort(), ["milestone", "ready", "ready"]);
           // The intake reports the failure, so the poll cycle doesn't.
@@ -371,7 +381,7 @@ describe("Loop evaluation failures", () => {
       ]);
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         yield* polling.poll(instance);
         const needs = yield* failureNeeds;
         assert.strictEqual(needs.length, 1);
@@ -424,7 +434,7 @@ describe("Loop evaluation failures", () => {
       const condition = 'item.labels.nodes.exists(label, label.name == "ready")';
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const broken = yield* instanceWith([
           loop("plan", condition, "Plan {{ item.milestone.title }}."),
         ]);
@@ -440,7 +450,7 @@ describe("Loop evaluation failures", () => {
 
       // The operator fixes the prompt and restarts; detection reports no change.
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const fixed = yield* instanceWith([
           loop(
             "plan",
@@ -458,6 +468,158 @@ describe("Loop evaluation failures", () => {
         assert.deepStrictEqual(decodedValue10, []);
       }).pipe(Effect.provide(processLayer(github, cursors.store)));
     }),
+  );
+
+  it.effect(
+    "polls again and retries a failing issue after a reload that a hint waiting for a backoff read",
+    () =>
+      Effect.gen(function* () {
+        submissions.length = 0;
+        const cursors = memoryCursorStore();
+        const added = RepositoryName.make("basaltbytes/added");
+        const polled: Array<readonly [string, number]> = [];
+        const fetched: Array<number> = [];
+        const github: GitHubPolling["Service"] = {
+          itemLabels: () => Effect.die("unused item labels"),
+          baseRefHead: unmovedBaseRefHead,
+          missingIssues: () => Effect.succeed([]),
+          labels: () =>
+            Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
+          changes: (on, cursor) =>
+            Effect.gen(function* () {
+              polled.push([on, yield* Clock.currentTimeMillis]);
+              return on === repository && Option.isNone(cursor.entityTag)
+                ? RepositoryChanges.make({
+                    cursor: advanced,
+                    items: [ChangedIssue.make({ number: 28, updatedAt })],
+                    backlog: false,
+                    nextPollAt: Option.none(),
+                  })
+                : RepositoryNotModified.make({ cursor, nextPollAt: Option.none() });
+            }),
+          snapshot: (_repository, item) =>
+            Effect.sync(() => {
+              fetched.push(item.number);
+              return IssueSnapshot.make({
+                payload: issuePayload(item.number, null),
+                contentHash: ContentHash.make("c".repeat(64)),
+              });
+            }),
+        };
+        const condition = 'item.labels.nodes.exists(label, label.name == "ready")';
+        const broken = yield* instanceWith([
+          loop("plan", condition, "Plan {{ item.milestone.title }}."),
+        ]);
+        // The operator fixes the prompt and registers a second repository.
+        const fixed = LoadedInstance.make({
+          ...(yield* instanceWith([
+            loop(
+              "plan",
+              condition,
+              'Plan {{ item.milestone != null ? item.milestone.title : "no milestone" }}.',
+            ),
+          ])),
+          config: yield* Schema.decodeEffect(UsineConfig)({
+            version: 1,
+            repos: [{ name: repository }, { name: added }],
+            settings: { poll_interval: 60 },
+          }),
+        });
+
+        yield* Effect.gen(function* () {
+          const polling = yield* TestPolling;
+          const current = yield* SubscriptionRef.make(broken);
+          const fiber = yield* Effect.forkChild(
+            polling.run({
+              get: SubscriptionRef.get(current),
+              changes: SubscriptionRef.changes(current),
+            }),
+          );
+          yield* TestClock.adjust("1 millis");
+          assert.deepStrictEqual(fetched, [28]);
+          const failing = yield* storedFailingItems(cursors);
+          assert.deepStrictEqual(failing, [28]);
+          yield* TestClock.adjust("10 seconds");
+          // The hint waits for the backoff, then reads the subscriptions of the reloaded instance.
+          yield* polling.hint(repository, undefined, Option.some(DateTime.makeUnsafe(30_000)));
+          yield* TestClock.adjust("5 seconds");
+          yield* SubscriptionRef.set(current, fixed);
+          yield* TestClock.adjust("15 seconds");
+          assert.deepStrictEqual(polled, [
+            [repository, 0],
+            [repository, 30_000],
+            [repository, 30_000],
+            [added, 30_000],
+          ]);
+          assert.deepStrictEqual(fetched, [28, 28]);
+          assert.deepStrictEqual(submissions, ["plan"]);
+          const retried = yield* storedFailingItems(cursors);
+          assert.deepStrictEqual(retried, []);
+          yield* Fiber.interrupt(fiber);
+        }).pipe(Effect.provide(processLayer(github, cursors.store)));
+      }),
+  );
+
+  it.effect(
+    "retries a failing issue after a reload while the poll waits for the GitHub backoff",
+    () =>
+      Effect.gen(function* () {
+        submissions.length = 0;
+        const cursors = memoryCursorStore();
+        const fetched: Array<number> = [];
+        const github: GitHubPolling["Service"] = {
+          itemLabels: () => Effect.die("unused item labels"),
+          baseRefHead: unmovedBaseRefHead,
+          missingIssues: () => Effect.succeed([]),
+          labels: () =>
+            Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
+          changes: changesOnce([ChangedIssue.make({ number: 28, updatedAt })]),
+          snapshot: (_repository, item) =>
+            Effect.sync(() => {
+              fetched.push(item.number);
+              return IssueSnapshot.make({
+                payload: issuePayload(item.number, null),
+                contentHash: ContentHash.make("c".repeat(64)),
+              });
+            }),
+        };
+        const condition = 'item.labels.nodes.exists(label, label.name == "ready")';
+        const broken = yield* instanceWith([
+          loop("plan", condition, "Plan {{ item.milestone.title }}."),
+        ]);
+        const fixed = yield* instanceWith([
+          loop(
+            "plan",
+            condition,
+            'Plan {{ item.milestone != null ? item.milestone.title : "no milestone" }}.',
+          ),
+        ]);
+
+        yield* Effect.gen(function* () {
+          const polling = yield* TestPolling;
+          const current = yield* SubscriptionRef.make(broken);
+          const fiber = yield* Effect.forkChild(
+            polling.run({
+              get: SubscriptionRef.get(current),
+              changes: SubscriptionRef.changes(current),
+            }),
+          );
+          yield* TestClock.adjust("1 millis");
+          assert.deepStrictEqual(fetched, [28]);
+          // A core request meets a rate limit, so the poll due at 60 s waits until 90 s.
+          yield* TestClock.adjust("50 seconds");
+          yield* polling.defer(Option.some(DateTime.makeUnsafe(90_000)));
+          yield* TestClock.adjust("20 seconds");
+          assert.deepStrictEqual(fetched, [28]);
+          yield* SubscriptionRef.set(current, fixed);
+          yield* TestClock.adjust("20 seconds");
+          assert.deepStrictEqual(fetched, [28, 28]);
+          assert.deepStrictEqual(submissions, ["plan"]);
+          const retried = yield* storedFailingItems(cursors);
+          assert.deepStrictEqual(retried, []);
+          yield* Fiber.interrupt(fiber);
+        }).pipe(Effect.provide(processLayer(github, cursors.store)));
+      }),
   );
 
   it.effect("drops a failing Item it can no longer fetch instead of stalling the repository", () =>
@@ -493,7 +655,7 @@ describe("Loop evaluation failures", () => {
       ]);
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         yield* polling.poll(instance);
         const decodedValue8 = yield* storedFailingItems(cursors);
         assert.deepStrictEqual(decodedValue8, [28]);
@@ -501,7 +663,7 @@ describe("Loop evaluation failures", () => {
 
       deleted = true;
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const cycle = yield* polling.poll(instance);
         assert.deepStrictEqual(cycle.failures, []);
         const decodedValue7 = yield* storedFailingItems(cursors);
@@ -547,7 +709,7 @@ describe("Loop evaluation failures", () => {
       ]);
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const first = yield* polling.poll(instance);
         assert.deepStrictEqual(first.failures, []);
         assert.strictEqual(first.submissions.length, 7);
@@ -623,7 +785,7 @@ describe("Loop evaluation failures", () => {
       ]);
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         for (let attempt = 1; attempt <= 3; attempt += 1) {
           const cycle = yield* polling.poll(instance);
           assert.deepStrictEqual(

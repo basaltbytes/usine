@@ -58,7 +58,7 @@ import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { OperatorStatistics } from "../src/operator/statistics/statistics.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey } from "@usine/github/items";
 import { durationSummary, runStatisticsView } from "../src/operator/statistics/runs.ts";
 import { type MergedTask, taskStatisticsView } from "../src/operator/statistics/tasks.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";

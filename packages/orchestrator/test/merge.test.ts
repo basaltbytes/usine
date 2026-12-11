@@ -18,17 +18,30 @@ import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import type { PullRequestMergeRecord } from "@usine/engine/pull-request-merges";
+import { GitHubRateLimitError } from "@usine/github/github-app";
 import { GitHubMergeRefusedError, GitHubMerges, MergeCandidate } from "@usine/github/merge";
-import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Result, Schema } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Ref,
+  Result,
+  Schema,
+} from "effect";
 import { PullRequestMerge } from "@usine/api/task";
 import { mergeDecision, mergeMethod } from "../src/operator/merge/decision.ts";
+import { GitHubBackoff } from "../src/github-client/backoff.ts";
 import { PullRequestMerger } from "../src/operator/merge/merger.ts";
 import { repositoryScope } from "../src/operator/access.ts";
 import { accessDenied } from "../src/operator/can.ts";
 import { refused } from "@usine/core/can";
 import { TaskReader } from "../src/operator/task/task.ts";
 import { RefreshHint } from "@usine/plugin/source";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey, pullRequestStreamName } from "@usine/github/items";
 import { refreshingSourcesLayer } from "./support/sources.ts";
 import { memoryMergeRecords } from "./support/merges.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
@@ -149,6 +162,8 @@ describe("mergeDecision", () => {
 interface Fixture {
   readonly candidate: MergeCandidate;
   readonly refuse?: boolean;
+  /** When set, GitHub rate-limits the merge until this time, in epoch milliseconds. */
+  readonly rateLimitedUntil?: number;
   /** Runs while GitHub merges, before it answers. */
   readonly merging?: Effect.Effect<void>;
   readonly runs?: typeof runs;
@@ -158,7 +173,10 @@ interface Fixture {
 /** Runs `use` with a merger over the Task fixture, a GitHub fake, and in-memory merge records. */
 const withMerger = <A, E>(
   fixture: Fixture,
-  use: (merger: PullRequestMerger["Service"], instance: LoadedInstance) => Effect.Effect<A, E>,
+  use: (
+    merger: PullRequestMerger["Service"],
+    instance: LoadedInstance,
+  ) => Effect.Effect<A, E, GitHubBackoff>,
 ) =>
   Effect.gen(function* () {
     const loaded = fixture.instance ?? (yield* instance);
@@ -172,17 +190,25 @@ const withMerger = <A, E>(
       candidate: (_repository, number) =>
         Effect.sync(() => gitHubReads.push(number)).pipe(Effect.as(fixture.candidate)),
       merge: (_repository, _number, mergedHead, method) =>
-        fixture.refuse === true
+        fixture.rateLimitedUntil !== undefined
           ? Effect.fail(
-              GitHubMergeRefusedError.make({
-                status: 405,
-                message: "Required status check is expected.",
+              GitHubRateLimitError.make({
+                operation: "merge-pull-request",
+                retryAt: DateTime.makeUnsafe(fixture.rateLimitedUntil),
+                message: "GitHub API rate limit exceeded",
               }),
             )
-          : (fixture.merging ?? Effect.void).pipe(
-              Effect.andThen(Effect.sync(() => merges.push({ head: mergedHead, method }))),
-              Effect.as(merged),
-            ),
+          : fixture.refuse === true
+            ? Effect.fail(
+                GitHubMergeRefusedError.make({
+                  status: 405,
+                  message: "Required status check is expected.",
+                }),
+              )
+            : (fixture.merging ?? Effect.void).pipe(
+                Effect.andThen(Effect.sync(() => merges.push({ head: mergedHead, method }))),
+                Effect.as(merged),
+              ),
       deleteBranch: (_repository, branch, tip) =>
         Effect.sync(() => deleted.push({ branch, head: tip })).pipe(Effect.as(true)),
     });
@@ -240,7 +266,11 @@ describe("PullRequestMerger", () => {
           [{ pullRequest, mergedBy: "octocat", commit: merged }],
         );
         assert.deepStrictEqual(hints, [
-          RefreshHint.Item({ repository, item: gitHubItemKey(repository, pullRequest) }),
+          RefreshHint.Item({
+            repository,
+            stream: pullRequestStreamName,
+            item: gitHubItemKey(repository, pullRequest),
+          }),
         ]);
       }),
   );
@@ -431,6 +461,22 @@ describe("PullRequestMerger", () => {
         (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
       );
       assert.strictEqual(result._tag, "GitHubMergeRefusedError");
+      assert.deepStrictEqual(records, []);
+    }),
+  );
+
+  it.effect("moves the instance's GitHub backoff when GitHub rate-limits the merge", () =>
+    Effect.gen(function* () {
+      const { result, records } = yield* withMerger(
+        { candidate: candidate(), rateLimitedUntil: 120_000 },
+        (merger, loaded) =>
+          Effect.gen(function* () {
+            const refusal = yield* Effect.flip(merger.merge(loaded, request));
+            const until = yield* (yield* GitHubBackoff).until;
+            return { refusal: refusal._tag, until };
+          }),
+      );
+      assert.deepStrictEqual(result, { refusal: "GitHubRateLimitError", until: 120_000 });
       assert.deepStrictEqual(records, []);
     }),
   );

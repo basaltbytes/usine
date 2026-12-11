@@ -1,8 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ConfigParser } from "@usine/config/parser";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
-import { CycleBudgets } from "@usine/engine/cycle-budget";
-import { RunEngine } from "@usine/engine/engine";
+import { PluginGitHub } from "@usine/github/plugin";
 import {
   GitHubPolling,
   RepositoryLabelCatalog,
@@ -11,29 +9,15 @@ import {
 import type { WebhookDelivery } from "@usine/plugin/webhook";
 import { Clock, DateTime, Effect, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { GitHubRequestBackoff } from "../../src/plugins/bundled/github/backoff.ts";
-import { GitHubSourceAccess, gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
-import { GitHubPollReports } from "../../src/plugins/bundled/github/reports.ts";
-import { gitHubPluginName } from "../../src/plugins/bundled/github/source.ts";
-import { WebhookHealth } from "../../src/plugins/bundled/github/webhooks.ts";
-import { bundledSettingsLayer } from "../../src/plugins/bundled/settings.ts";
+import { GitHubBackoff } from "../../src/github-client/backoff.ts";
+import { gitHubHostService } from "../../src/github-client/github-client.ts";
+import { gitHubPlugin } from "@usine/plugin-github";
+import { gitHubPluginName } from "@usine/github/items";
+import { configuredPluginSettings } from "../../src/shipped-plugins.ts";
 import { SourceStatus } from "../../src/plugins/source/status.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
-import { idleCiMonitor } from "../support/ci.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
-import { appIdentityKind } from "../support/github-app.ts";
-import { intakeLayer, unusedRunEngine } from "../support/intake.ts";
-import {
-  emptyCycleBudgets,
-  inertLabelReconcilerLayer,
-  itemProjectionReaderLayer,
-  itemProjectionWriterLayer,
-  loopControlLayer,
-  repositoryLabelProjectionReaderLayer,
-  repositoryLabelProjectionWriterLayer,
-  unmovedBaseRefHead,
-} from "../support/polling.ts";
-import { celWithStreams } from "../support/streams.ts";
+import { testPluginGitHubLayer, unmovedBaseRefHead } from "../support/polling.ts";
 import { instanceWith, repository, supervisedRuntime } from "./support.ts";
 
 /** An `issues` delivery that names the registered repository. */
@@ -83,36 +67,20 @@ describe("The bundled GitHub plugin's delivered handler", () => {
             ).length,
         );
         const instances = fixedInstanceLayer(instance);
-        // The orchestrator's services that the composition root lends the plugin.
-        const access = GitHubSourceAccess.layer.pipe(
-          Layer.provide(WebhookHealth.layer),
-          Layer.provide(intakeLayer),
-          Layer.provide(
-            Layer.mergeAll(
-              instances,
-              appIdentityKind,
-              recordingPolling(reads),
-              idleCiMonitor,
-              inertLabelReconcilerLayer,
-              loopControlLayer(),
-              GitHubPollReports.layer,
-              GitHubRequestBackoff.layer,
-              Layer.succeed(CycleBudgets)(emptyCycleBudgets),
-              Layer.succeed(RunEngine)(unusedRunEngine()),
-              itemProjectionReaderLayer,
-              itemProjectionWriterLayer,
-              repositoryLabelProjectionReaderLayer,
-              repositoryLabelProjectionWriterLayer,
-              ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams)),
+        // The plugin reaches GitHub only through the `github` host service that it lists.
+        const client = yield* Effect.service(PluginGitHub).pipe(
+          Effect.provide(
+            testPluginGitHubLayer.pipe(
+              Layer.provide(Layer.mergeAll(recordingPolling(reads), GitHubBackoff.layer)),
             ),
           ),
         );
         const { layer } = supervisedRuntime(
           [gitHubPlugin],
           instance,
-          [],
+          [gitHubHostService(client)],
           undefined,
-          bundledSettingsLayer.pipe(Layer.provide(instances)),
+          configuredPluginSettings.pipe(Layer.provide(instances)),
         );
         yield* Effect.gen(function* () {
           const supervisor = yield* PluginSupervisor;
@@ -137,7 +105,7 @@ describe("The bundled GitHub plugin's delivered handler", () => {
             (status) => status.signalAt,
           );
           assert.deepStrictEqual(signalAt, Option.some(DateTime.makeUnsafe(1_000)));
-        }).pipe(Effect.provide(layer.pipe(Layer.provide(access))));
+        }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped),
   );
 });

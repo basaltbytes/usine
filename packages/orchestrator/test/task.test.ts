@@ -35,7 +35,7 @@ import { Effect, FileSystem, Layer, Option, Path, Ref } from "effect";
 import { harvestedAttemptChanges } from "../src/operator/task/changes.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { ItemEntryCursor } from "@usine/api/task";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey } from "@usine/github/items";
 
 describe("Task summary", () => {
   it.effect("reads the Runs without reading their results, comments, or commit ranges", () =>

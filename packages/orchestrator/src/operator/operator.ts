@@ -48,7 +48,7 @@ import type { AccessInspectionError } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../github-access/github-access.ts";
 import { gitHubAccessView } from "./github-access/projection.ts";
 import { GitHubAccessView } from "@usine/api/github";
-import { WebhookHealth } from "../plugins/bundled/github/webhooks.ts";
+import { WebhookHealth } from "../webhook-health.ts";
 import { CiMonitor, type CiNotPassedError } from "../ci/ci.ts";
 import type { ConfigurationStoreError } from "@usine/config/configuration";
 import { boardRepositories, resolveLoopName } from "@usine/config/project";
@@ -106,7 +106,7 @@ export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merg
 import type { GitHubError } from "@usine/github/identity";
 import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
 import { readBoardItems } from "../board/selection.ts";
-import { projectedItem } from "../board/items.ts";
+import { projectedItem, pullRequestSource } from "../board/items.ts";
 import type { ItemEntryCursor, ItemView } from "@usine/api/task";
 import { itemPage } from "./item/projection.ts";
 import { labelMutationForBoardMove, projectBoard } from "../board/projection.ts";
@@ -114,7 +114,7 @@ import { LoopMatches } from "../loop-matches.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
 import { loadedOperations, PluginOperations } from "../plugins/operations/operations.ts";
 import { subscribedLoop } from "../plugins/intake/intake.ts";
-import { GitHubRequestBackoff } from "../plugins/bundled/github/backoff.ts";
+import { GitHubBackoff } from "../github-client/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
 import { cycleLimitOf } from "../trigger-submission.ts";
 import { CycleBudgetResetView } from "@usine/api/needs";
@@ -598,7 +598,7 @@ const makeOperator = Effect.gen(function* () {
   const reader = yield* RunReader;
   const boardMoves = yield* BoardMoves;
   const sources = yield* TriggerSources;
-  const backoff = yield* GitHubRequestBackoff;
+  const backoff = yield* GitHubBackoff;
   const githubChanges = yield* RunGitHubChanges;
   const ci = yield* CiMonitor;
   const pools = yield* BillingPools;
@@ -998,7 +998,7 @@ const makeOperator = Effect.gen(function* () {
         }),
       );
       const stream =
-        movedItem.source === pullRequestSource ? pullRequestStream.name : issueStream.name;
+        movedItem.source === pullRequestSource ? pullRequestStreamName : issueStreamName;
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.
@@ -1014,7 +1014,11 @@ const makeOperator = Effect.gen(function* () {
               Effect.andThen(
                 sources.refreshStream(
                   stream,
-                  RefreshHint.Item({ repository: move.repository, item: movedItem.itemKey }),
+                  RefreshHint.Item({
+                    repository: move.repository,
+                    stream,
+                    item: movedItem.itemKey,
+                  }),
                 ),
               ),
               Effect.catchTag("SourceHandlerError", (error) =>
@@ -1576,8 +1580,4 @@ export {
 
 export { BackendUnavailableError } from "./setup.ts";
 import { StreamCatalog } from "@usine/config/stream";
-import {
-  issueStream,
-  pullRequestSource,
-  pullRequestStream,
-} from "../plugins/bundled/github/streams.ts";
+import { issueStreamName, pullRequestStreamName } from "@usine/github/items";

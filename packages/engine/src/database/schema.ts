@@ -157,6 +157,9 @@ export const itemCycleBudgets = snakeCase.table(
     generation: integer().notNull().default(0),
     askJson: text({ mode: "json" }).$type<unknown>(),
     resetPending: integer({ mode: "boolean" }).notNull().default(false),
+    // Whether a CI reconcile admitted the CI fixes of the pending reset; polling acknowledges a
+    // reset only after one has.
+    resetCiSeen: integer({ mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     check("usine_item_cycle_generation", sql`${table.generation} >= 0`),

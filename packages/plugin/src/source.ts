@@ -27,10 +27,14 @@ import type { DeliveryRefused, WebhookDelivery } from "./webhook.ts";
 
 export type { RevokeScope } from "@usine/core/run/submission";
 
-/** What a source re-reads now: a whole repository, or one item of it. */
+/** What a source re-reads now: a whole repository, or one item of it and the stream it is on. */
 export type RefreshHint = Data.TaggedEnum<{
   Repository: { readonly repository: RepositoryName };
-  Item: { readonly repository: RepositoryName; readonly item: ItemKey };
+  Item: {
+    readonly repository: RepositoryName;
+    readonly stream: StreamName;
+    readonly item: ItemKey;
+  };
 }>;
 
 export const RefreshHint = Data.taggedEnum<RefreshHint>();
@@ -171,7 +175,11 @@ export interface TriggerIntake {
     stream: StreamName,
     repository: RepositoryName,
   ) => Effect.Effect<ReadonlyArray<ItemKey>, PluginError>;
-  /** The pending cycle-budget resets of the source's items. */
+  /**
+   * The pending cycle-budget resets of the source's items that the core has finished its own work
+   * on, such as admitting the CI fixes that a reset replayed. A reset that isn't returned yet is
+   * returned by a later read.
+   */
   readonly resets: Effect.Effect<ReadonlyArray<PendingReset>, PluginError>;
   /** Clears the resets whose items the source observed again, for their generation only. */
   readonly acknowledge: (resets: ReadonlyArray<PendingReset>) => Effect.Effect<void, PluginError>;
@@ -190,6 +198,12 @@ export interface TriggerIntake {
 export interface SourceContext {
   /** The loops and repositories to read for, read again each cycle. */
   readonly subscriptions: Effect.Effect<Subscriptions, PluginError>;
+  /**
+   * Completes once the subscriptions may differ from the last `subscriptions` read, when the
+   * instance's configuration is loaded again, so that a waiting source reads them again. Completes
+   * at once before the first read.
+   */
+  readonly changed: Effect.Effect<void>;
   readonly intake: TriggerIntake;
 }
 

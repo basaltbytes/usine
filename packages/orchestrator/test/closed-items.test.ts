@@ -60,14 +60,13 @@ import {
 import { DateTime, Effect, FileSystem, Layer, Option, Schedule, Schema } from "effect";
 import { Operator } from "../src/operator/operator.ts";
 import { BoardLaneId, BoardMove } from "@usine/api/board";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
+import { TestPolling, testPollingLayer } from "./support/polling.ts";
+import { gitHubItemKey } from "@usine/github/items";
 import { pollingSourcesLayer } from "./support/sources.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import {
   alwaysHoldsLayer,
-  inertLabelReconcilerLayer,
+  inertGitHubLabelWriterLayer,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
@@ -258,12 +257,7 @@ const withFactory = <A, E>(
   test: Effect.Effect<
     A,
     E,
-    | Operator
-    | PollingTriggers
-    | CycleBudgets
-    | RunReader
-    | ItemProjectionReader
-    | ItemProjectionWriter
+    Operator | TestPolling | CycleBudgets | RunReader | ItemProjectionReader | ItemProjectionWriter
   >,
 ) =>
   Effect.gen(function* () {
@@ -285,7 +279,7 @@ const withFactory = <A, E>(
       celWithStreams,
       WorkerStatus.idle,
       ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
-      inertLabelReconcilerLayer,
+      inertGitHubLabelWriterLayer,
       Layer.succeed(GitHubPolling, fakeGitHub(items)),
       Layer.succeed(GitHubItemWriter)({
         updateLabels: (_repository, number, mutation) =>
@@ -300,9 +294,8 @@ const withFactory = <A, E>(
         writerChanges: () => Effect.die("these tests read no Item history"),
       }),
       noGitHubMerges,
-      ScheduleReports.layer,
     );
-    const polling = PollingTriggers.layer.pipe(
+    const polling = testPollingLayer().pipe(
       Layer.provideMerge(gitHubHostOverStore),
       Layer.provide(intakeLayer),
       Layer.provideMerge(idleCiMonitor),
@@ -361,7 +354,7 @@ describe("Items no Loop acts on", () => {
           instance,
           items,
           Effect.gen(function* () {
-            const polling = yield* PollingTriggers;
+            const polling = yield* TestPolling;
             const budgets = yield* CycleBudgets;
             yield* polling.poll(instance);
             yield* settledRuns;
@@ -424,7 +417,7 @@ describe("Items no Loop acts on", () => {
         instance,
         items,
         Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const operator = yield* Operator;
           yield* polling.poll(instance);
           const overview = yield* operator.overview;
@@ -581,7 +574,7 @@ describe("Items no Loop acts on", () => {
           instance,
           items,
           Effect.gen(function* () {
-            const polling = yield* PollingTriggers;
+            const polling = yield* TestPolling;
             const reader = yield* RunReader;
             const opened = (yield* polling.poll(instance)).submissions[0];
             assert(opened?._tag === "Claimed");
@@ -614,7 +607,7 @@ describe("Items no Loop acts on", () => {
           instance,
           items,
           Effect.gen(function* () {
-            const polling = yield* PollingTriggers;
+            const polling = yield* TestPolling;
             const budgets = yield* CycleBudgets;
             yield* polling.poll(instance);
             yield* settledRuns;

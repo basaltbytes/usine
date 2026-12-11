@@ -183,6 +183,13 @@ export const needData = {
   }),
   "usine.plugin_failed": Schema.Struct({ ...PluginFailureData.fields, retrySeconds: Schema.Int }),
   "usine.plugin_refused": PluginFailureData,
+  "usine.ci_reconcile_failed": Schema.Struct({
+    repository: Schema.String,
+    errorTag: Schema.String,
+    message: Schema.String,
+    status: Schema.NullOr(Schema.Int),
+  }),
+  "usine.ci_reconcile_died": Schema.Struct({ reason: Schema.String }),
   "usine.plugin_service_undeclared": Schema.Struct({
     plugin: Schema.String,
     service: Schema.String,
@@ -310,6 +317,15 @@ export const needEntries: {
     title: "Plugin {plugin} stopped",
     template:
       "The {plugin} plugin stopped: {reason}. usine starts it again in {retrySeconds, plural, one {# second} other {# seconds}}.",
+  },
+  "usine.ci_reconcile_failed": {
+    title: "CI of {repository} not read",
+    template:
+      "usine couldn't read CI of the pull requests that wait for it in {repository}: {message}",
+  },
+  "usine.ci_reconcile_died": {
+    title: "CI reconcile failed",
+    template: "usine's CI reconcile failed unexpectedly: {reason}. The next reconcile tries again.",
   },
   "usine.plugin_refused": {
     title: "Plugin {plugin} not started",

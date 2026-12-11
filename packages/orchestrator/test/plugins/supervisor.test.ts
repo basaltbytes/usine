@@ -4,11 +4,27 @@ import { MessageCode } from "@usine/core/message";
 import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
 import { Operations } from "@usine/plugin/operation";
 import { CurrentItem, RefreshHint, Sources } from "@usine/plugin/source";
-import { Context, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
+import {
+  Context,
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Ref,
+  Schema,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import { CursorStore } from "@usine/engine/cursor";
+import { PluginSettings } from "@usine/plugin/host";
+import { PluginSettingsSource } from "../../src/plugins/host/host.ts";
 import { TestClock } from "effect/testing";
 import { hostService } from "../../src/plugins/host/services.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
+import { memoryCursorStore } from "../support/polling.ts";
 import { lastHintAt, SourceStatus } from "../../src/plugins/source/status.ts";
 import {
   instanceWith,
@@ -26,6 +42,8 @@ class Pager extends Context.Service<Pager, { readonly page: string }>()(
 ) {}
 
 const pager = hostService("pager", Pager, { page: "on-call" });
+
+const cursorStoreLayer = Layer.succeed(CursorStore)(memoryCursorStore().store);
 
 const failuresOf = (plugin: string) =>
   SourceFailures.use(({ current }) => current).pipe(
@@ -90,6 +108,42 @@ describe("PluginSupervisor", () => {
           Effect.provide(layer.pipe(Layer.provideMerge(Layer.succeed(Pager)({ page: "server" })))),
         );
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("builds a plugin's layer without the core's services, and starts the others", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      // The cast stands for a plugin that reads a service of the core that no manifest can list.
+      const reaching = testPlugin<CursorStore>("reaching", {
+        layer: Layer.effect(
+          Sources,
+          Effect.gen(function* () {
+            yield* CursorStore;
+            return { source: Option.none() };
+          }),
+        ),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime(
+        [reaching, startingPlugin("steady", started)],
+        instance,
+        [],
+      );
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* Deferred.await(started);
+        yield* settle;
+        const [failure, ...others] = yield* failuresOf("reaching");
+        assert.deepStrictEqual(others, []);
+        assert.strictEqual(failure?.code, "usine.plugin_failed");
+        assert.include(failure?.message ?? "", CursorStore.key);
+        const steadyFailures = yield* failuresOf("steady");
+        assert.deepStrictEqual(steadyFailures, []);
+      }).pipe(
+        // The server's context has the core's cursor store, as it has every service of the core.
+        Effect.provide(layer.pipe(Layer.provideMerge(cursorStoreLayer))),
+      );
+    }).pipe(Effect.scoped),
   );
 
   it.effect("lends a plugin the optional service it lists", () =>
@@ -252,6 +306,9 @@ describe("PluginSupervisor", () => {
         const [failure] = yield* failuresOf("partial");
         assert.strictEqual(failure?.code, "usine.plugin_refused");
         assert.match(failure?.message ?? "", /no current handler/u);
+        // The refused plugin counts as reported, so the overview's pruning doesn't wait for it.
+        const reported = yield* (yield* SourceFailures).reported;
+        assert.isTrue(reported.has(partial.name));
         yield* TestClock.adjust("10 minutes");
         yield* settle;
         const builds = yield* Ref.get(built);
@@ -613,6 +670,89 @@ describe("TriggerSources.refresh", () => {
         assert.strictEqual(calls, 1);
         const after = yield* hintAt;
         assert.deepStrictEqual(after, Option.some("1970-01-01T00:01:00.000Z"));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("starts a running plugin again at once with its new settings when they change", () =>
+    Effect.gen(function* () {
+      const Settings = Schema.Struct({ level: Schema.Int });
+      const levels = yield* Ref.make<ReadonlyArray<number>>([]);
+      const leveled = testPlugin("leveled", {
+        settings: Settings,
+        layer: Layer.effect(
+          Sources,
+          Effect.gen(function* () {
+            const { level } = yield* PluginSettings<typeof Settings.Type>();
+            return {
+              source: Option.some(
+                testSource([StreamName.make("leveled.ping")], () =>
+                  Ref.update(levels, (seen) => [...seen, level]).pipe(Effect.andThen(Effect.never)),
+                ),
+              ),
+            };
+          }),
+        ),
+      });
+      const encoded = yield* SubscriptionRef.make<Schema.JsonObject>({ level: 1 });
+      const settings = Layer.succeed(PluginSettingsSource, {
+        settings: () => SubscriptionRef.get(encoded),
+        changes: () => SubscriptionRef.changes(encoded),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([leveled], instance, [], undefined, settings);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const first = yield* Ref.get(levels);
+        yield* SubscriptionRef.set(encoded, { level: 1 });
+        yield* settle;
+        const unchanged = yield* Ref.get(levels);
+
+        yield* SubscriptionRef.set(encoded, { level: 2 });
+        yield* settle;
+        const changed = yield* Ref.get(levels);
+        // A change of settings isn't a failure, and the restart doesn't wait for a backoff.
+        const failures = yield* failuresOf("leveled");
+        assert.deepStrictEqual(
+          { first, unchanged, changed, failures },
+          {
+            first: [1],
+            unchanged: [1],
+            changed: [1, 2],
+            failures: [],
+          },
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a running plugin with its settings when the settings source ends", () =>
+    Effect.gen(function* () {
+      const starts = yield* Ref.make(0);
+      const steady = testPlugin("steady", {
+        settings: Schema.Struct({ level: Schema.Int }),
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([StreamName.make("steady.ping")], () =>
+              Ref.update(starts, (count) => count + 1).pipe(Effect.andThen(Effect.never)),
+            ),
+          ),
+        }),
+      });
+      // The settings stream gives the settings once, then ends.
+      const settings = Layer.succeed(PluginSettingsSource, {
+        settings: () => Effect.succeed({ level: 1 }),
+        changes: () => Stream.make({ level: 1 }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([steady], instance, [], undefined, settings);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const started = yield* Ref.get(starts);
+        const failures = yield* failuresOf("steady");
+        assert.deepStrictEqual({ started, failures }, { started: 1, failures: [] });
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

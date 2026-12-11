@@ -44,8 +44,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
-import { LabelReconciler } from "../../src/label-reconciler.ts";
-import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
+import { TestPolling, testPollingLayer } from "../support/polling.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
 import { celWithStreams } from "../support/streams.ts";
@@ -154,19 +153,18 @@ const runtimeLayer = (directory: InstanceDirectory, app: GitHubApp["Service"]) =
     Layer.provide(withAppIdentity(Layer.succeed(GitHubApp, app))),
     Layer.provide(FetchHttpClient.layer),
   );
-  const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
   const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
   const dependencies = Layer.mergeAll(
     appIdentityKind,
     engine,
-    labelReconciler,
+    labelWriter,
     celWithStreams,
     parser,
     polling,
   );
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(
+    testPollingLayer().pipe(
       Layer.provide(gitHubHostOverStore),
       Layer.provide(intakeLayer),
       Layer.provide(idleCiMonitor),
@@ -183,7 +181,7 @@ const openRuntime = Effect.fn("integration.openRuntime")(function* (
   const context = yield* Scope.provide(Layer.build(runtimeLayer(directory, app)), scope);
   return {
     scope,
-    polling: Context.get(context, PollingTriggers),
+    polling: Context.get(context, TestPolling),
     engine: Context.get(context, RunEngine),
   };
 });
@@ -192,7 +190,7 @@ const closeRuntime = ({ scope }: Effect.Success<ReturnType<typeof openRuntime>>)
   Scope.close(scope, Exit.void);
 
 const runIdFrom = (
-  submissions: Effect.Success<ReturnType<PollingTriggers["Service"]["poll"]>>["submissions"],
+  submissions: Effect.Success<ReturnType<TestPolling["Service"]["poll"]>>["submissions"],
 ): Option.Option<RunId> => {
   const first = submissions[0];
   return first === undefined || first._tag !== "Claimed" ? Option.none() : Option.some(first.runId);

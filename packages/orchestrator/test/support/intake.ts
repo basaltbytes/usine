@@ -10,12 +10,11 @@ import {
 import { DateTime, Effect, Layer, Option } from "effect";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopName } from "@usine/core/loop";
-import {
-  gitHubHandlers,
-  gitHubPluginName,
-  gitHubSourceStreams,
-} from "../../src/plugins/bundled/github/source.ts";
-import { TriggerIntakes } from "../../src/plugins/intake/intake.ts";
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
+import { gitHubPluginName, payloadLabels } from "@usine/github/items";
+import { gitHubApproval } from "@usine/plugin-github";
+import { gitHubSourceStreams } from "@usine/plugin-github";
+import { type SourceHandlers, TriggerIntakes } from "../../src/plugins/intake/intake.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { SourceStatus } from "../../src/plugins/source/status.ts";
 import { celWithStreams } from "./streams.ts";
@@ -120,6 +119,12 @@ export const intakeTestLayer = ({ budgets, runs, items, projections }: IntakeSer
       ),
     ),
   );
+
+/** The handlers of the GitHub source that the intake calls, for the instance's identity `kind`. */
+export const gitHubHandlers = (kind: GitHubIdentityKind): SourceHandlers => ({
+  labels: Option.some(payloadLabels),
+  approval: Option.some(gitHubApproval(kind)),
+});
 
 /**
  * Returns the GitHub source's intake for `instance`, of which `paused` are paused, after

@@ -241,6 +241,9 @@ importers:
       '@usine/executor':
         specifier: workspace:*
         version: link:../../packages/executor
+      '@usine/plugin-github':
+        specifier: workspace:*
+        version: link:../../packages/plugin-github
       '@usine/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig
@@ -902,6 +905,12 @@ importers:
       '@usine/plugin':
         specifier: workspace:*
         version: link:../plugin
+      '@usine/plugin-github':
+        specifier: workspace:*
+        version: link:../plugin-github
+      '@usine/plugin-schedule':
+        specifier: workspace:*
+        version: link:../plugin-schedule
     devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
@@ -933,6 +942,65 @@ importers:
       '@usine/core':
         specifier: workspace:*
         version: link:../core
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2)
+      '@usine/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/tsconfig
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/plugin-github:
+    dependencies:
+      '@usine/core':
+        specifier: workspace:*
+        version: link:../core
+      '@usine/github':
+        specifier: workspace:*
+        version: link:../github
+      '@usine/plugin':
+        specifier: workspace:*
+        version: link:../plugin
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2)
+      '@usine/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/tsconfig
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/plugin-schedule:
+    dependencies:
+      '@usine/core':
+        specifier: workspace:*
+        version: link:../core
+      '@usine/plugin':
+        specifier: workspace:*
+        version: link:../plugin
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'

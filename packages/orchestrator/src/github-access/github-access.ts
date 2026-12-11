@@ -33,7 +33,6 @@ import {
 } from "effect";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { accessProblemText } from "./explanation.ts";
-import type { RepositoryPollError } from "../plugins/bundled/github/polling/cycle.ts";
 
 /** The wait before the next check while the latest report has no problem. */
 const CLEAR_INTERVAL = Duration.minutes(15);
@@ -59,30 +58,6 @@ const EXPLAIN_WAIT = Duration.seconds(20);
  * a problem lasts, a check runs every 60 seconds, so only failing checks leave a report this old.
  */
 const STALE_AFTER_MS = 5 * 60 * 1_000;
-
-/** The HTTP statuses of a GitHub refusal that an access problem can explain. */
-const REFUSED_STATUSES: ReadonlySet<number> = new Set([401, 403, 404]);
-
-/** A failure that `isAccessRefusal` classifies: its error tag, and its HTTP status, if any. */
-export interface RefusalFacts {
-  readonly errorTag: string;
-  readonly status?: number;
-}
-
-/**
- * Whether GitHub refused a request in a way that an access problem can explain: the App's
- * installation or permissions refused it, or GitHub answered 401, 403, or 404.
- */
-export const isAccessRefusal = ({ errorTag, status }: RefusalFacts): boolean =>
-  errorTag === "InstallationDiscoveryError" ||
-  errorTag === "AppPermissionError" ||
-  (errorTag === "GitHubApiError" && status !== undefined && REFUSED_STATUSES.has(status));
-
-/** The HTTP status of a GitHub answer that failed, as the optional field of a failure record. */
-export const failureStatus = (error: RepositoryPollError): { readonly status?: number } =>
-  error._tag === "GitHubApiError"
-    ? Option.match(error.status, { onNone: () => ({}), onSome: (status) => ({ status }) })
-    : {};
 
 // Problems are already validated; their key is derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off
