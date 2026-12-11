@@ -2,7 +2,6 @@ import { testViewer } from "./support/viewer.ts";
 import { runCan, stateView } from "./support/can.ts";
 import { allowed, type Can, refused } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
-import { fileURLToPath } from "node:url";
 import { webRequest } from "../../../tooling/test/http.mts";
 import { StepOutputNotFoundError } from "@usine/orchestrator/operator";
 import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
@@ -19,7 +18,7 @@ import {
 import { operatorPermissions, viewsPermissions } from "@usine/api/permissions";
 import { DocumentationApi } from "@usine/api";
 import { VersionsApi } from "@usine/api/versions";
-import { versionRoutes } from "../src/versions.ts";
+import { installedApiVersion, versionRoutes } from "../src/versions.ts";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
 import { Setup } from "../src/setup/control.ts";
@@ -724,17 +723,11 @@ it.live(
       );
       const decodedValue1 = jsonKey(validation);
       assert.isTrue(validation.valid, decodedValue1);
-      const generated = operatorOpenApi();
+      // The served document is the one that the installed @usine/api builds, at its version.
+      const version = yield* installedApiVersion().pipe(Effect.provide(NodeServices.layer));
+      const generated = operatorOpenApi(version);
       assert.deepEqual(document, generated);
-      const committed = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-        fileSystem.readFileString(
-          fileURLToPath(new URL("../../docs/public/openapi.json", import.meta.url)),
-        ),
-      );
-      const json1 = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(committed).pipe(
-        Effect.orDie,
-      );
-      assert.deepEqual(document, json1);
+      assert.strictEqual(generated.info.version, version);
       const methods = [
         "get",
         "put",

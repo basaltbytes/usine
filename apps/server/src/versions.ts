@@ -22,7 +22,7 @@ const PackageVersionFromJson = Schema.fromJsonString(
  * `package.json`: the workspace package in a build of this repository, and the installed
  * dependency in an instance.
  */
-const installedApiVersion = Effect.fn("Versions.installedApiVersion")(function* () {
+export const installedApiVersion = Effect.fn("Versions.installedApiVersion")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // The entry point is in `dist/`, so the package's manifest is one folder up. The package exports

@@ -1,5 +1,5 @@
 ---
-import document from "../../public/openapi.json";
+import document from "@usine/api/openapi.json";
 
 const operations = Object.entries(document.paths).flatMap(([path, methods]) =>
   Object.entries(methods).map(([method, operation]) => ({ path, method, operation })),

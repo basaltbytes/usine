@@ -51,7 +51,7 @@ import { operatorOpenApi } from "@usine/api/openapi";
 import { operationPermissions } from "@usine/api/permissions";
 import { Setup } from "./setup/control.ts";
 import { securityMiddleware } from "./security.ts";
-import { versionRoutes } from "./versions.ts";
+import { installedApiVersion, versionRoutes } from "./versions.ts";
 import { ProjectId } from "@usine/core/project";
 import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
 import { RequestCredentialKind, RequestOperations } from "./auth/request.ts";
@@ -670,16 +670,23 @@ const viewsHandlers = HttpApiBuilder.group(OperatorApi, "views", (routes) =>
 );
 
 /**
+ * The public `GET /api/openapi.json`: the OpenAPI document of the installed `@usine/api`, the one
+ * that the package ships, built once when the routes are built.
+ */
+const documentationRoute = Layer.unwrap(
+  Effect.map(installedApiVersion(), (version) =>
+    HttpRouter.add(
+      DocumentationApi.endpoints.openapi.method,
+      DocumentationApi.endpoints.openapi.path,
+      HttpServerResponse.jsonUnsafe(operatorOpenApi(version)),
+    ),
+  ),
+);
+
+/**
  * Returns the operator API routes.
  */
-export const apiRoutes = Layer.mergeAll(
-  HttpApiBuilder.layer(OperatorApi),
-  HttpRouter.add(
-    DocumentationApi.endpoints.openapi.method,
-    DocumentationApi.endpoints.openapi.path,
-    HttpServerResponse.jsonUnsafe(operatorOpenApi()),
-  ),
-).pipe(
+export const apiRoutes = Layer.mergeAll(HttpApiBuilder.layer(OperatorApi), documentationRoute).pipe(
   Layer.provide(conditionalReads.layer),
   Layer.provide(handlers),
   Layer.provide(conversationHandlers),
