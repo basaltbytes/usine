@@ -111,6 +111,13 @@ export default definePlugin({
   return folder;
 };
 
+/** Writes a copy of the package `name` into the plugin package at `folder`, beside the server's. */
+const ownCopy = (folder: string, name: string) => {
+  const own = join(folder, "node_modules", name);
+  mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, "package.json"), jsonKey({ name, version: "0.0.1" }));
+};
+
 /** Writes the instance's `package.json`, which lists `packages` as its dependencies. */
 const instancePackage = (packages: ReadonlyArray<string>) =>
   writeFileSync(
@@ -201,16 +208,60 @@ describe("The plugin loader", () => {
     }),
   );
 
-  it.effect("refuses a plugin that would load a second copy of effect", () =>
+  // Each plugin would load without the check: the GitHub one names the host service that it uses.
+  const shared: ReadonlyArray<readonly [string, FixtureOptions]> = [
+    ["effect", {}],
+    ["@usine/plugin", {}],
+    [
+      "@usine/github",
+      { uses: '["github"]', manifest: { dependencies: { "@usine/github": "1.0.0" } } },
+    ],
+  ];
+  for (const [name, options] of shared) {
+    it.effect(`refuses a plugin that would load a second copy of ${name}`, () =>
+      Effect.gen(function* () {
+        ownCopy(fixture("usine-plugin-echo", options), name);
+        instancePackage(["usine-plugin-echo"]);
+        const loads = yield* load([echo()]);
+        assert.strictEqual(loads[0]?._tag, "Refused");
+        assert.include(outcomes(loads)[0]?.[2], `second copy of ${name} from `);
+      }),
+    );
+  }
+
+  it.effect("loads an ESM-only plugin whose exports map only the import condition", () =>
     Effect.gen(function* () {
-      const folder = fixture("usine-plugin-echo");
-      const own = join(folder, "node_modules", "effect");
-      mkdirSync(own, { recursive: true });
-      writeFileSync(join(own, "package.json"), jsonKey({ name: "effect", version: "4.0.0" }));
+      fixture("usine-plugin-echo", { manifest: { exports: { ".": { import: "./index.js" } } } });
       instancePackage(["usine-plugin-echo"]);
       const loads = yield* load([echo()]);
-      assert.strictEqual(loads[0]?._tag, "Refused");
-      assert.include(outcomes(loads)[0]?.[2], "second copy of effect");
+      assert.deepStrictEqual(outcomes(loads), [["echo", "Loaded", ""]]);
+    }),
+  );
+
+  it.effect("refuses a package that declares no range on @usine/plugin, before its code runs", () =>
+    Effect.gen(function* () {
+      const marker = join(directory, "imported");
+      fixture("usine-plugin-echo", {
+        manifest: { peerDependencies: { effect: "^4.1.0" } },
+        prelude: `import { writeFileSync } from "node:fs"; writeFileSync(${jsonKey(marker)}, "");`,
+      });
+      instancePackage(["usine-plugin-echo"]);
+      const loads = yield* load([echo()]);
+      assert.deepStrictEqual(outcomes(loads), [
+        ["echo", "Refused", "its package.json declares no peer range on @usine/plugin"],
+      ]);
+      assert.isFalse(existsSync(marker));
+    }),
+  );
+
+  it.effect("fails a plugin whose manifest name differs from its entry's name", () =>
+    Effect.gen(function* () {
+      fixture("usine-plugin-echo", { name: "other" });
+      instancePackage(["usine-plugin-echo"]);
+      const loads = yield* load([echo()]);
+      assert.deepStrictEqual(outcomes(loads), [
+        ["echo", "Failed", "its manifest is named other, and its entry under plugins is echo"],
+      ]);
     }),
   );
 

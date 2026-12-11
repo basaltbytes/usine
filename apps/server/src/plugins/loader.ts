@@ -13,6 +13,7 @@ import type { PluginLoad, PluginOrigin } from "@usine/orchestrator/plugins/loade
 import { admitPlugins, type AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import { manifestJson } from "@usine/plugin/manifest";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { resolve as resolveImport } from "import-meta-resolve";
 import semver from "semver";
 
 /** The package of the plugin contract, whose version is the contract's level. */
@@ -54,7 +55,7 @@ export interface LoaderInput {
   readonly declared: ReadonlyArray<DeclaredPlugin>;
   /** The packages of the plugins that ship with the server, always loaded. */
   readonly bundled: ReadonlyArray<string>;
-  /** A file of the server, from which the bundled plugins and the shared packages resolve. */
+  /** The URL of a server file, from which the bundled plugins and the shared packages resolve. */
   readonly server: string;
   /** The version of `@usine/plugin` that the server ships. */
   readonly contract: string;
@@ -67,7 +68,7 @@ export interface LoaderInput {
 interface FoundPackage {
   readonly directory: string;
   readonly manifest: PackageManifest;
-  /** The file that the package's main export resolves to. */
+  /** The URL of the file that the package's main export resolves to for `import()`. */
   readonly entry: string;
 }
 
@@ -172,17 +173,18 @@ const readPackage = (folder: string): Result.Result<PackageManifest, string> =>
   readJson(folder, decodeManifest);
 
 /**
- * Finds the package `name` with `require`, and checks it before any of its code runs: it is
- * installed, its `package.json` reads, and it resolves no second copy of a package that it must
- * share with the server.
+ * Finds the package `name` from the module at the URL `parent`, and checks it before any of its
+ * code runs: it is installed, its `package.json` reads, it resolves no second copy of a package
+ * that it must share with the server, and its main export resolves with the conditions of
+ * `import()`.
  */
 const findPackage = (
   origin: PluginOrigin,
-  require: NodeJS.Require,
+  parent: string,
   serverRequire: NodeJS.Require,
   shared: ReadonlyArray<string>,
 ): Step<FoundPackage> => {
-  const folder = packageDirectory(require, origin.package);
+  const folder = packageDirectory(createRequire(parent), origin.package);
   if (Option.isNone(folder)) {
     return Result.fail(
       refused(
@@ -207,7 +209,7 @@ const findPackage = (
     }
   }
   const entry = Result.try({
-    try: () => require.resolve(origin.package),
+    try: () => resolveImport(origin.package, parent),
     catch: (error) => `its main export doesn't resolve: ${String(error)}`,
   });
   if (Result.isFailure(entry)) return Result.fail(refused(origin, entry.failure));
@@ -301,19 +303,20 @@ const isPluginExport = (value: unknown): value is AnyPlugin =>
   Array.isArray(value.streams);
 
 /**
- * Loads one plugin: finds its package, checks its contract range and its shared packages before
- * any of its code runs, imports it, takes its default export through the adapter its range
- * needs, and checks it against its package and its entry.
+ * Loads one plugin, resolved from the module at the URL `parent`: finds its package, checks its
+ * contract range and its shared packages before any of its code runs, imports it, takes its
+ * default export through the adapter its range needs, and checks it against its package and its
+ * entry.
  */
 const loadOne = Effect.fn("PluginLoader.loadOne")(function* (
   origin: PluginOrigin,
-  require: NodeJS.Require,
+  parent: string,
   entry: Schema.Json,
   input: LoaderInput,
 ) {
   yield* Effect.annotateCurrentSpan({ plugin: origin.name, package: origin.package });
   const serverRequire = createRequire(input.server);
-  const found = findPackage(origin, require, serverRequire, [
+  const found = findPackage(origin, parent, serverRequire, [
     ...SHARED_PACKAGES,
     ...input.hostServices.values(),
   ]);
@@ -328,7 +331,7 @@ const loadOne = Effect.fn("PluginLoader.loadOne")(function* (
   const imported = yield* Effect.tryPromise({
     // SAFETY: a module namespace of code that the loader doesn't know; its default export is
     // checked before it is used.
-    try: () => import(pathToFileURL(found.success.entry).href) as Promise<unknown>,
+    try: () => import(found.success.entry) as Promise<unknown>,
     catch: (error) => String(error),
   }).pipe(Effect.result);
   if (Result.isFailure(imported)) {
@@ -392,7 +395,7 @@ export const declaredPackage = (entry: Schema.Json): Option.Option<string> =>
  */
 export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: LoaderInput) {
   const serverRequire = createRequire(input.server);
-  const instanceRequire = createRequire(join(input.directory, "package.json"));
+  const instanceParent = pathToFileURL(join(input.directory, "package.json")).href;
   const loads: Array<PluginLoad> = [];
   const entries = new Map(input.declared.map(({ name, entry }) => [name, entry]));
   for (const bundledPackage of input.bundled) {
@@ -405,7 +408,7 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
       loads.push(refused(origin, `${bundledPackage} isn't installed beside the server`));
       continue;
     }
-    const load = yield* loadOne(origin, serverRequire, entries.get(name) ?? {}, input);
+    const load = yield* loadOne(origin, input.server, entries.get(name) ?? {}, input);
     loads.push(load);
   }
   const bundledNames = new Set(loads.map(({ origin }) => origin.name));
@@ -431,7 +434,7 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
       );
       continue;
     }
-    const load = yield* loadOne(origin, instanceRequire, entry, input);
+    const load = yield* loadOne(origin, instanceParent, entry, input);
     loads.push(load);
   }
   // The registry's checks: names, contributions, and streams that another plugin declares.
