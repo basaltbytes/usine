@@ -268,7 +268,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(OpenApi.Summary, "Answer a permission request")
       .annotate(
         OpenApi.Description,
-        "Answers a waiting permission request of a supervisor turn with `once`, `always`, or `deny`. `once` runs the call as the caller, `always` also stores a standing grant for the operation in the call's project, and `deny` runs nothing. `always` is refused with 400 `NotGrantable` for an operation outside a project. Returns 403 when the caller's access doesn't permit the operation in its scope, and 409 `RequestAnswered` for a request that has an answer; neither changes anything. Returns the request with the outcome of the call. When every request of the turn has an answer, usine queues the turn that reports the outcomes to the supervisor.",
+        "Answers a waiting permission request of a supervisor turn with `once`, `always`, or `deny`. `once` runs the call as the caller, `always` also stores a standing grant for the operation in the call's project, and `deny` runs nothing. `always` is refused with 400 `conversation.not_grantable` for an operation outside a project. Returns 403 `access.denied` when the caller's access doesn't permit the operation in its scope, and 409 `conversation.request_answered` for a request that has an answer; neither changes anything. Returns the request with the outcome of the call. When every request of the turn has an answer, usine queues the turn that reports the outcomes to the supervisor.",
       ),
     HttpApiEndpoint.get("supervisorGrants", "/api/supervisor/grants", {
       error: conversationErrors,
@@ -320,7 +320,7 @@ const walkthroughGroup = HttpApiGroup.make("walkthrough")
       .annotate(OpenApi.Summary, "Read your review marks on a walkthrough")
       .annotate(
         OpenApi.Description,
-        "Returns the calling member's review marks on output `name` of the run, in the balade viewer's review state format, or null when they saved none. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read.",
+        "Returns the calling member's review marks on output `name` of the run, in the balade viewer's review state format, or null when they saved none. Returns 404 `run.output_not_found` for an output that no succeeded attempt of the run stored and for a run of a project you can't read.",
       ),
     HttpApiEndpoint.put("saveReview", "/api/runs/:runId/outputs/:name/review", {
       error: reviewSaveErrors,
@@ -331,7 +331,7 @@ const walkthroughGroup = HttpApiGroup.make("walkthrough")
       .annotate(OpenApi.Summary, "Save your review marks on a walkthrough")
       .annotate(
         OpenApi.Description,
-        "Replaces the calling member's review marks on output `name` of the run. `stamp` must be the `commit` of the walkthrough in the output's content; marks of another commit, or on an output whose content names no commit, return 409 `WalkthroughStampMismatchError`. Returns 404 `StepOutputNotFoundError` as the read does, and 410 `StepOutputPrunedError` when retention removed the walkthrough content.",
+        "Replaces the calling member's review marks on output `name` of the run. `stamp` must be the `commit` of the walkthrough in the output's content; marks of another commit, or on an output whose content names no commit, return 409 `run.walkthrough_stamp_mismatch`. Returns 404 `run.output_not_found` as the read does, and 410 `run.output_pruned` when retention removed the walkthrough content.",
       ),
   )
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
@@ -343,7 +343,7 @@ const walkthroughGroup = HttpApiGroup.make("walkthrough")
  *
  * `POST /api/workers/:worker/preflight` checks one idle worker and returns its stored
  * prerequisites, harness checks, and container limits, including failed checks with remediation.
- * It returns 409 `WorkerPreflightRejectedError` while an attempt or another preflight uses
+ * It returns 409 `usine.worker_preflight_rejected` while an attempt or another preflight uses
  * that worker. The result updates configuration, overview, and desk reads without a restart.
  */
 export const OperatorApi = operatorApi.add(
@@ -416,7 +416,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read the GitHub identity")
         .annotate(
           OpenApi.Description,
-          "Returns how the instance acts on GitHub: `app` with the App's slug and bot account, or `personal` with the operator's login and where usine reads the token (`gh` or `environment` for `USINE_GITHUB_TOKEN`). It never returns a token. Returns 503 `BackendUnavailableError` in setup mode and when GitHub can't be read.",
+          "Returns how the instance acts on GitHub: `app` with the App's slug and bot account, or `personal` with the operator's login and where usine reads the token (`gh` or `environment` for `USINE_GITHUB_TOKEN`). It never returns a token. Returns 503 `usine.unavailable` in setup mode, and 503 `code_host.identity_unreadable` when GitHub can't be read.",
         ),
       HttpApiEndpoint.get("githubAccess", "/api/github/access", {
         error: [Unavailable],
@@ -426,7 +426,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read GitHub access")
         .annotate(
           OpenApi.Description,
-          "Returns the latest check of the GitHub App, its installation, and each repository in the registry, without checking again: when it ended and the problems found. `checkedAt` is null before the first check ends, and with a personal identity, which has no App to check. Returns 503 `BackendUnavailableError` in setup mode.",
+          "Returns the latest check of the GitHub App, its installation, and each repository in the registry, without checking again: when it ended and the problems found. `checkedAt` is null before the first check ends, and with a personal identity, which has no App to check. Returns 503 `usine.unavailable` in setup mode.",
         ),
       HttpApiEndpoint.get("overview", "/api/overview", {
         error: observationErrors,
@@ -597,7 +597,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read a step output")
         .annotate(
           OpenApi.Description,
-          "Returns the JSON content of output `name` that the run's succeeded attempt stored, gzip-encoded, with an `ETag` of the SHA-256 of its JSON text. The content never changes, so the response may be cached. A task read lists the task's outputs, without their content, in `outputs`. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read. Returns 410 `StepOutputPrunedError` when `settings.output_retention_days` deleted the content after the run's item closed; the task read still lists the output, with `prunedAt`.",
+          "Returns the JSON content of output `name` that the run's succeeded attempt stored, gzip-encoded, with an `ETag` of the SHA-256 of its JSON text. The content never changes, so the response may be cached. A task read lists the task's outputs, without their content, in `outputs`. Returns 404 `run.output_not_found` for an output that no succeeded attempt of the run stored and for a run of a project you can't read. Returns 410 `run.output_pruned` when `settings.output_retention_days` deleted the content after the run's item closed; the task read still lists the output, with `prunedAt`.",
         ),
       HttpApiEndpoint.get("githubChanges", "/api/runs/:runId/github-changes", {
         error: gitHubChangesErrors,
@@ -777,7 +777,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Merge a pull request")
         .annotate(
           OpenApi.Description,
-          "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 `MergeRefused`, whose `reason` has the `merge.*` code that mergeCheck gives, when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head other than usine's own hasn't passed, or a run of its task is queued or running; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, the base of an open pull request, or moved past the merged head. Needs maintain on the project.",
+          "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 and the `merge.*` code that mergeCheck gives when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head other than usine's own hasn't passed, or a run of its task is queued or running; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, the base of an open pull request, or moved past the merged head. Needs maintain on the project.",
         ),
       HttpApiEndpoint.post("runWorkerPreflight", "/api/workers/:worker/preflight", {
         error: [WorkerPreflightRejected, Unavailable],
@@ -797,7 +797,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Run a plugin's preflight")
         .annotate(
           OpenApi.Description,
-          "Runs the preflight of a running plugin now and returns its result, which the plugins view and Needs attention then show. For a plugin that is stopped, such as one whose last preflight failed, ends the wait before its next start and returns its last preflight. Returns null for a plugin without a preflight, or before its first one. Returns 404 for a name that the server didn't load. Needs instance admin.",
+          "Runs the preflight of a running plugin now and returns its result, which the plugins view and Needs attention then show. For a plugin that is stopped, such as one whose last preflight failed, ends the wait before its next start and returns its last preflight. Returns null for a plugin without a preflight, or before its first one. Returns 404 `plugin.not_found` for a name that the server didn't load, and 503 `usine.unavailable` before the server's runtime starts its plugins. Needs instance admin.",
         ),
       HttpApiEndpoint.post("checkGitHubAccess", "/api/github/access/check", {
         error: accessCheckErrors,

@@ -121,5 +121,5 @@ export const projectBlobRead = HttpApiEndpoint.get(
   .annotate(OpenApi.Summary, "Read a file version by blob SHA")
   .annotate(
     OpenApi.Description,
-    "Returns the text of the blob `sha` of the repository, the content of one version of a file, as a walkthrough references it. A blob never changes, so the response may be cached. Returns 400 `SchemaError` for a SHA that isn't 40 or 64 lowercase hex digits, 404 `BlobNotFoundError` when the repository has no such blob, 413 `BlobTooLargeError` for a blob over 8 MiB, and 415 `BlobNotTextError` for one that isn't UTF-8 text. When GitHub limits the request rate, returns 503 `GitHubRateLimitError` with `Retry-After`. Requires read access to the repository's project.",
+    "Returns the text of the blob `sha` of the repository, the content of one version of a file, as a walkthrough references it. A blob never changes, so the response may be cached. Returns 400 `request.invalid` for a SHA that isn't 40 or 64 lowercase hex digits, 404 `code_host.blob_not_found` when the repository has no such blob, 413 `code_host.blob_too_large` for a blob over 8 MiB, and 415 `code_host.blob_not_text` for one that isn't UTF-8 text. When GitHub limits the request rate, returns 503 `code_host.rate_limited` with `Retry-After`. Requires read access to the repository's project.",
   );
