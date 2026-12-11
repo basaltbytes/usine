@@ -382,7 +382,7 @@ export const formCopy = {
   secret: "Enter an environment variable name. The value lives in .env.",
   restartWorker:
     "For an existing worker, changes other than the slot count and Paused require a restart. Those apply live.",
-  restartSettings: "Changes to webhooks or tracing require a restart.",
+  restartSettings: "Changes to tracing require a restart.",
   derived: "Derived at preflight when unset",
   lastPreflight: "Last preflight",
   repositories: "Repository",
@@ -410,12 +410,16 @@ export const formCopy = {
   providerKeys: "Provider environment variables",
 };
 
+/** What `settings.ci_poll_interval` does, for the Settings form and page. */
+export const ciPollIntervalEffect =
+  "Seconds between the starts of two checks of the CI of pull requests that wait for it.";
+
 export const settingsFormFields = [
   {
-    path: "settings.poll_interval",
-    label: "Poll interval (seconds)",
+    path: "settings.ci_poll_interval",
+    label: "CI poll interval (seconds)",
     kind: "number",
-    description: "Seconds between the starts of two GitHub poll cycles.",
+    description: ciPollIntervalEffect,
   },
   {
     path: "settings.max_children",
@@ -475,13 +479,6 @@ export const settingsFormFields = [
     description:
       "The login recorded on approvals and messages, and the only login that can answer an ask on GitHub.",
   },
-  {
-    path: "webhooks.mode",
-    label: "Webhooks mode",
-    options: ["off", "deliveries", "endpoint"],
-    description:
-      "Deliveries mode checks webhook summaries every 10 seconds. A change requires a restart.",
-  },
 ] as const;
 
 /** What each `settings.web_pages` value shows, for the Settings page. */
@@ -495,13 +492,12 @@ export const settingsExtraCopy = {
   usageCredits:
     "Allow usage credits: Claude Code children keep working after the plan's usage limit",
   supervisor: "Run a supervisor",
-  publicUrl: "Public webhook URL",
-  publicUrlHint: "The full public webhook URL, including /webhooks/github.",
   tracing: "Export traces",
   otlp: "OTLP URL",
   otlpHint: "Collector endpoint that receives every span as OTLP/HTTP protobuf.",
   service: "Service name",
   serviceHint: "The service.name resource attribute of every exported span.",
+  githubPlugin: "The GitHub plugin's entry holds how often GitHub is polled and the webhooks mode.",
 };
 
 export const workerFormCopy = {
@@ -640,18 +636,11 @@ export const projectCopy = {
   project: "Project",
 };
 
-export const webhookStatusCopy = {
-  mode: {
-    off: "Self-write hints are enabled. A mode change requires a restart.",
-    deliveries:
-      "Checks delivery summaries every 10 seconds to refresh repositories sooner. A mode change requires a restart.",
-    endpoint:
-      "Receives signed webhook deliveries to refresh repositories sooner. A mode change requires a restart.",
-  },
+export const hintStatusCopy = {
   lastHint: "Last hint received",
   never: "None since startup",
   hintEffect:
-    "The last self-write or webhook hint received since startup. Polling runs independently.",
+    "The last self-write or webhook hint that the GitHub plugin received since startup. Polling runs independently.",
 };
 
 /** The title, on the Settings page, of the rows that report state instead of a stored value. */

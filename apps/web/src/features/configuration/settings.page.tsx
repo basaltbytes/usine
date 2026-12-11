@@ -1,7 +1,8 @@
 import {
+  ciPollIntervalEffect,
+  hintStatusCopy,
   settingsStatusTitle,
   supervisorCopy,
-  webhookStatusCopy,
   webPagesEffect,
 } from "~/features/configuration/strings";
 import { entityKey } from "~/features/configuration/lib/entities";
@@ -70,14 +71,14 @@ const supervisorStatus = (
 ];
 
 const lastHint = (settings: SettingsView): Setting => ({
-  key: webhookStatusCopy.lastHint,
+  key: hintStatusCopy.lastHint,
   value:
     settings.lastHintAt === null ? (
-      unset(webhookStatusCopy.never)
+      unset(hintStatusCopy.never)
     ) : (
       <time dateTime={settings.lastHintAt}>{settings.lastHintAt}</time>
     ),
-  effect: webhookStatusCopy.hintEffect,
+  effect: hintStatusCopy.hintEffect,
 });
 
 /** The rows that aren't fields of the form, for a member who gets the form. */
@@ -92,12 +93,12 @@ const groups = (
   settings: SettingsView,
 ): ReadonlyArray<readonly [string, ReadonlyArray<Setting>]> => [
   [
-    "Polling",
+    "CI",
     [
       {
-        key: "settings.poll_interval",
-        value: mono(settings.pollInterval),
-        effect: "Seconds between the starts of two GitHub poll cycles.",
+        key: "settings.ci_poll_interval",
+        value: mono(settings.ciPollInterval),
+        effect: ciPollIntervalEffect,
       },
     ],
   ],
@@ -205,26 +206,7 @@ const groups = (
       },
     ],
   ],
-  [
-    "Webhooks",
-    [
-      {
-        key: "webhooks.mode",
-        value: mono(settings.webhooks),
-        effect: webhookStatusCopy.mode[settings.webhooks],
-      },
-      lastHint(settings),
-      ...(settings.webhooksPublicUrl === null
-        ? []
-        : [
-            {
-              key: "webhooks.public_url",
-              value: mono(settings.webhooksPublicUrl),
-              effect: "The full public webhook URL, including /webhooks/github.",
-            },
-          ]),
-    ],
-  ],
+  ["GitHub", [lastHint(settings)]],
   [
     "Tracing",
     settings.tracing === null
@@ -261,8 +243,8 @@ const entity = entityKey("settings", "instance");
 /**
  * The instance's Settings page. An instance admin gets the form of the settings entity, then the
  * state that isn't a field of it, then `children`. Another member gets `children`, then the
- * `settings`, `operator`, and `tracing` keys of `usine.yaml` and the webhooks mode to read, with
- * defaults applied.
+ * `settings`, `operator`, and `tracing` keys of `usine.yaml` and the GitHub plugin's last hint to
+ * read, with defaults applied.
  */
 export const SettingsPage = ({ configuration, children }: SettingsPageProps) => {
   const editable = useCanEditEntity(entity);

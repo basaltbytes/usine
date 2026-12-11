@@ -117,16 +117,15 @@ const entry = (
   });
 
 /** The `settings` of the settings entity that the fake server returns. */
-type SettingsJson = { poll_interval: number; web_pages: "essential"; supervisor?: Brain };
+type SettingsJson = { ci_poll_interval: number; web_pages: "essential"; supervisor?: Brain };
 
 /** The settings entity as the server's editor returns it, with `settings.supervisor` if set. */
 const settingsValue = () => {
-  const settings: SettingsJson = { poll_interval: 60, web_pages: "essential" };
+  const settings: SettingsJson = { ci_poll_interval: 60, web_pages: "essential" };
   if (instance.supervisor !== null) settings.supervisor = instance.supervisor;
   return {
     version: 2,
     settings,
-    webhooks: { mode: "off" },
     auth: { origins: [], trusted_proxies: [] },
   };
 };
@@ -937,9 +936,8 @@ describe("the Supervisor section", () => {
       message: "Configure the supervisor in setup",
       value: {
         version: 2,
-        webhooks: { mode: "off" },
         settings: {
-          poll_interval: 60,
+          ci_poll_interval: 60,
           web_pages: "essential",
           supervisor: { harness: "codex", model: "gpt-5.6-terra", effort: "high" },
         },

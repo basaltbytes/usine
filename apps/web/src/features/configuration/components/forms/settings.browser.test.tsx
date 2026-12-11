@@ -11,8 +11,8 @@ import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import "~/index.css";
 
 /**
- * Renders the settings form on `{ settings: { poll_interval: 60 } }` and returns each value that it
- * emits, with the cleanup that unmounts it.
+ * Renders the settings form on `{ settings: { ci_poll_interval: 60 } }` and returns each value
+ * that it emits, with the cleanup that unmounts it.
  */
 const renderSettings = () => {
   const client = new QueryClient({
@@ -21,7 +21,7 @@ const renderSettings = () => {
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   const changes: Array<Schema.JsonObject> = [];
   const Form = () => {
-    const [value, setValue] = useState<Schema.JsonObject>({ settings: { poll_interval: 60 } });
+    const [value, setValue] = useState<Schema.JsonObject>({ settings: { ci_poll_interval: 60 } });
     return (
       <SettingsFields
         value={value}
@@ -61,7 +61,7 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
     expect(changes).toHaveLength(1);
     expect(changes[0]).toStrictEqual({
       settings: {
-        poll_interval: 60,
+        ci_poll_interval: 60,
         supervisor: { harness: "", model: "", effort: "medium" },
       },
     });
@@ -73,7 +73,7 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
       .fill("claude-sonnet-5-5");
     expect(changes.at(-1)).toStrictEqual({
       settings: {
-        poll_interval: 60,
+        ci_poll_interval: 60,
         supervisor: { harness: "claude", model: "claude-sonnet-5-5", effort: "medium" },
       },
     });
@@ -83,7 +83,7 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
     await expect
       .element(page.getByRole("textbox", { name: "Supervisor model", exact: true }))
       .not.toBeInTheDocument();
-    expect(changes.at(-1)).toStrictEqual({ settings: { poll_interval: 60 } });
+    expect(changes.at(-1)).toStrictEqual({ settings: { ci_poll_interval: 60 } });
   } finally {
     unmount();
   }
@@ -105,7 +105,7 @@ it("offers, by label, only the supervisor harnesses that saving admits, and writ
     await page.getByRole("option", { name: "Codex", exact: true }).click();
     expect(changes.at(-1)).toStrictEqual({
       settings: {
-        poll_interval: 60,
+        ci_poll_interval: 60,
         supervisor: { harness: "codex", model: "", effort: "medium" },
       },
     });
@@ -122,11 +122,11 @@ it("writes settings.allow_usage_credits when checked and removes it when uncheck
     await credits.click();
     await expect.element(credits).toBeChecked();
     expect(changes.at(-1)).toStrictEqual({
-      settings: { poll_interval: 60, allow_usage_credits: true },
+      settings: { ci_poll_interval: 60, allow_usage_credits: true },
     });
     await credits.click();
     await expect.element(credits).not.toBeChecked();
-    expect(changes.at(-1)).toStrictEqual({ settings: { poll_interval: 60 } });
+    expect(changes.at(-1)).toStrictEqual({ settings: { ci_poll_interval: 60 } });
   } finally {
     unmount();
   }

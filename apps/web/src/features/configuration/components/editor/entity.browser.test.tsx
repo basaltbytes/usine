@@ -422,11 +422,11 @@ it.each([
     kind: "settings",
     identifier: "instance",
     path: "/configuration/settings",
-    label: "Poll interval (seconds)",
+    label: "CI poll interval (seconds)",
     role: "spinbutton",
     before: 60,
     after: "90",
-    field: ["settings", "poll_interval"],
+    field: ["settings", "ci_poll_interval"],
   },
   {
     kind: "repository",
@@ -489,7 +489,7 @@ it.each([
         message: "Update configuration",
         value:
           scenario.kind === "settings"
-            ? { settings: { poll_interval: 90 } }
+            ? { settings: { ci_poll_interval: 90 } }
             : { tags: ["frontend", "production"] },
       },
     });
@@ -595,7 +595,7 @@ it("shows the newer revision on a conflict in the Settings form and reloads it",
       }),
     },
   ]);
-  const field = page.getByRole("spinbutton", { name: "Poll interval (seconds)", exact: true });
+  const field = page.getByRole("spinbutton", { name: "CI poll interval (seconds)", exact: true });
   await field.fill("90");
   await button("Save").click();
   await expect.element(button("Reload text")).toBeVisible();
@@ -603,7 +603,7 @@ it("shows the newer revision on a conflict in the Settings form and reloads it",
   await button("Reload text").click();
   await expect
     .element(page.getByRole("textbox", { name: "Unsaved draft" }))
-    .toHaveValue(expect.stringContaining("poll_interval: 90"));
+    .toHaveValue(expect.stringContaining("ci_poll_interval: 90"));
   await expect.element(button("Save")).toBeDisabled();
   await expect.element(button("Discard changes")).toBeEnabled();
 });

@@ -14,19 +14,6 @@ export const SettingsFields = (fields: FormFieldsProps) => (
   <div className="flex flex-col gap-4">
     <Fields
       {...fields}
-      onChange={(next) => {
-        const previousMode = fieldValue(fields.value, "webhooks.mode");
-        const mode = fieldValue(next, "webhooks.mode");
-        fields.onChange(
-          previousMode !== mode
-            ? withField(
-                next,
-                "webhooks",
-                mode === "endpoint" ? { mode, public_url: "" } : { mode: mode ?? "off" },
-              )
-            : next,
-        );
-      }}
       definitions={settingsFormFields.map((field) => ({
         ...field,
         optional: field.path === "operator",
@@ -43,18 +30,6 @@ export const SettingsFields = (fields: FormFieldsProps) => (
       />
       {settingsExtraCopy.usageCredits}
     </Label>
-    {fieldValue(fields.value, "webhooks.mode") === "endpoint" && (
-      <Fields
-        {...fields}
-        definitions={[
-          {
-            path: "webhooks.public_url",
-            label: settingsExtraCopy.publicUrl,
-            description: settingsExtraCopy.publicUrlHint,
-          },
-        ]}
-      />
-    )}
     <Label>
       <Checkbox
         checked={fieldValue(fields.value, "settings.supervisor") !== undefined}
@@ -114,5 +89,6 @@ export const SettingsFields = (fields: FormFieldsProps) => (
       />
     )}
     <p className="text-xs text-muted-foreground">{formCopy.restartSettings}</p>
+    <p className="text-xs text-muted-foreground">{settingsExtraCopy.githubPlugin}</p>
   </div>
 );
