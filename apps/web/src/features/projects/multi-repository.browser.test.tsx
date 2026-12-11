@@ -27,6 +27,7 @@ import { commands, page } from "vitest/browser";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { boardOverview } from "~/lib/projects/fixture";
+import { isCountedLane } from "~/features/projects/lib/board";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -36,9 +37,12 @@ let client: QueryClient;
 const second = RepositoryName.make("board-test/api");
 const overview = () => {
   const [project] = boardOverview().projects;
+  // A counted lane's column replaces its cards with the lane pages it reads, which no route of this
+  // file answers, so the second repository's card goes in a lane that lists all of its cards.
   const ready = project?.board.lanes.find(
     (lane) =>
       lane._tag === "WritableBoardLane" &&
+      !isCountedLane(lane) &&
       lane.items.some((item) => boardTaskRuns(item).length > 0),
   );
   const template = ready?.items.find((item) => boardTaskRuns(item).length > 0);
@@ -82,7 +86,11 @@ const overview = () => {
       failures: [],
       lanes: project.board.lanes.map((lane) =>
         lane.id === ready.id && lane._tag === "WritableBoardLane"
-          ? WritableBoardLaneView.make({ ...lane, items: [template, card] })
+          ? WritableBoardLaneView.make({
+              ...lane,
+              items: [...lane.items, card],
+              totalItems: lane.totalItems + 1,
+            })
           : lane,
       ),
     }),
