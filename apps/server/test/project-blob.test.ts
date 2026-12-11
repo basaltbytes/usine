@@ -31,7 +31,7 @@ const configuration = ConfigurationView.make({
   removedWorkers: [],
   repositories: [],
   settings: SettingsView.make({
-    pollInterval: 60,
+    ciPollInterval: 60,
     maxChildren: 4,
     maxAttemptMinutes: null,
     maxAttemptTokens: null,
@@ -42,9 +42,7 @@ const configuration = ConfigurationView.make({
     supervisorPlacement: "container",
     supervisor: null,
     operator: null,
-    webhooks: "off",
     lastHintAt: null,
-    webhooksPublicUrl: null,
     tracing: null,
   }),
 });

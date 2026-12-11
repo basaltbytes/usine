@@ -26,8 +26,8 @@ export const storedPlugins = storedPluginEntities.pipe(
 
 /**
  * Returns the plugins that the instance declares: `stored`, or, when it's `None`, the `plugins`
- * table of the instance folder's `usine.yaml`. A file that doesn't read declares none; the import
- * reports it.
+ * table of the instance folder's `usine.yaml`. A file that is missing or doesn't read declares
+ * none; the import reports it.
  */
 export const declaredPlugins = Effect.fn("Plugins.declared")(function* (
   directory: InstanceDirectory,
@@ -36,8 +36,20 @@ export const declaredPlugins = Effect.fn("Plugins.declared")(function* (
   if (Option.isSome(stored)) return stored.value;
   const fs = yield* FileSystem.FileSystem;
   const file = `${directory}/usine.yaml`;
-  if (!(yield* fs.exists(file))) return [];
-  const source = yield* fs.readFileString(file);
+  const read = yield* fs.readFileString(file).pipe(
+    Effect.asSome,
+    Effect.catchTag("PlatformError", (error) =>
+      (error.reason._tag === "NotFound"
+        ? Effect.void
+        : Effect.logWarning("usine.yaml can't be read; no declared plugin is loaded", {
+            file,
+            message: error.message,
+          })
+      ).pipe(Effect.as(Option.none<string>())),
+    ),
+  );
+  if (Option.isNone(read)) return [];
+  const source = read.value;
   return yield* declaredPluginEntries(InstancePath.make("usine.yaml"), source).pipe(
     Effect.map((entries) =>
       Object.entries(entries).map(([name, entry]): DeclaredPlugin => ({ name, entry })),

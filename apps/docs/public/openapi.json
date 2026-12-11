@@ -107551,7 +107551,7 @@
       "_usine_orchestrator_SettingsViewEncoded": {
         "type": "object",
         "properties": {
-          "pollInterval": {
+          "ciPollInterval": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -107699,24 +107699,6 @@
               }
             ]
           },
-          "webhooks": {
-            "type": "string",
-            "enum": [
-              "off",
-              "deliveries",
-              "endpoint"
-            ]
-          },
-          "webhooksPublicUrl": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "lastHintAt": {
             "anyOf": [
               {
@@ -107752,7 +107734,7 @@
           }
         },
         "required": [
-          "pollInterval",
+          "ciPollInterval",
           "maxChildren",
           "maxAttemptMinutes",
           "maxAttemptTokens",
@@ -107763,8 +107745,6 @@
           "supervisorPlacement",
           "supervisor",
           "operator",
-          "webhooks",
-          "webhooksPublicUrl",
           "lastHintAt",
           "tracing"
         ],
@@ -108709,6 +108689,13 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
+                },
+                "data": {
+                  "type": "object"
                 }
               },
               "required": [
@@ -109598,6 +109585,13 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
+                  },
+                  "data": {
+                    "type": "object"
                   }
                 },
                 "required": [
@@ -109639,6 +109633,13 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
+                },
+                "data": {
+                  "type": "object"
                 }
               },
               "required": [
@@ -109670,7 +109671,8 @@
               "label",
               "loop",
               "agent",
-              "binding"
+              "binding",
+              "plugin"
             ]
           },
           "identifier": {
@@ -109838,7 +109840,8 @@
                   "workers",
                   "tracing",
                   "auth",
-                  "github"
+                  "github",
+                  "plugins"
                 ]
               }
             ],
@@ -109849,7 +109852,8 @@
                 "workers",
                 "tracing",
                 "auth",
-                "github"
+                "github",
+                "plugins"
               ]
             }
           },
@@ -110101,6 +110105,13 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
+                },
+                "data": {
+                  "type": "object"
                 }
               },
               "required": [
@@ -110549,7 +110560,8 @@
                 "label",
                 "loop",
                 "agent",
-                "binding"
+                "binding",
+                "plugin"
               ]
             }
           },
@@ -111608,6 +111620,13 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
+                },
+                "data": {
+                  "type": "object"
                 }
               },
               "required": [
@@ -116683,9 +116702,6 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_ProviderCapacityNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_WebhookSilenceNeedEncoded"
-                },
-                {
                   "$ref": "#/components/schemas/_usine_orchestrator_CheckRunsWithheldNeedEncoded"
                 },
                 {
@@ -116751,9 +116767,6 @@
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ProviderCapacityNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_WebhookSilenceNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_CheckRunsWithheldNeedEncoded"
@@ -119589,136 +119602,6 @@
         ],
         "additionalProperties": false
       },
-      "_usine_orchestrator_WebhookSilenceNeedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "WebhookSilenceNeed"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "startedAt": {
-            "type": "string"
-          },
-          "publicUrl": {
-            "type": "string"
-          },
-          "attention": {
-            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
-          },
-          "projects": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            }
-          },
-          "notice": {
-            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
-          },
-          "can": {
-            "type": "object",
-            "properties": {
-              "dismissNeed": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          true
-                        ]
-                      }
-                    },
-                    "required": [
-                      "allowed"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          false
-                        ]
-                      },
-                      "reason": {
-                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
-                      }
-                    },
-                    "required": [
-                      "allowed",
-                      "reason"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              },
-              "undoDismissNeed": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          true
-                        ]
-                      }
-                    },
-                    "required": [
-                      "allowed"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          false
-                        ]
-                      },
-                      "reason": {
-                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
-                      }
-                    },
-                    "required": [
-                      "allowed",
-                      "reason"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              }
-            },
-            "required": [
-              "dismissNeed",
-              "undoDismissNeed"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "_tag",
-          "id",
-          "startedAt",
-          "publicUrl",
-          "attention",
-          "projects",
-          "notice",
-          "can"
-        ],
-        "additionalProperties": false
-      },
       "_usine_orchestrator_ProviderCapacityNeedEncoded": {
         "type": "object",
         "properties": {
@@ -120783,9 +120666,6 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_ProviderCapacityNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_WebhookSilenceNeedEncoded"
-                },
-                {
                   "$ref": "#/components/schemas/_usine_orchestrator_CheckRunsWithheldNeedEncoded"
                 },
                 {
@@ -120851,9 +120731,6 @@
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ProviderCapacityNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_WebhookSilenceNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_CheckRunsWithheldNeedEncoded"
