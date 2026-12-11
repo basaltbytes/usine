@@ -21,7 +21,10 @@ export const SecretDeclaration = Schema.Struct({
 
 export type SecretDeclaration = typeof SecretDeclaration.Type;
 
-/** The handler services that a plugin's layer provides. */
+/**
+ * The handler services that a plugin's layer provides. It may also provide its `Preflight`,
+ * from `@usine/plugin/preflight`, which has a default.
+ */
 export type PluginHandlers = Sources | Operations;
 
 /**
