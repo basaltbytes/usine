@@ -34,6 +34,9 @@
       "entry": [],
       "project": []
     },
+    "apps/docs": {
+      "ignoreDependencies": ["@usine/orchestrator"]
+    },
     "apps/server": {
       "ignoreDependencies": ["@usine/web", "@usine/plugin-schedule"]
     },

@@ -168,6 +168,9 @@ importers:
       '@usine/expression':
         specifier: workspace:*
         version: link:../../packages/expression
+      '@usine/orchestrator':
+        specifier: workspace:*
+        version: link:../../packages/orchestrator
       '@usine/plugin-github':
         specifier: workspace:*
         version: link:../../packages/plugin-github
