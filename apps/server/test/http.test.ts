@@ -208,7 +208,7 @@ import {
   type StatisticsWindow,
 } from "@usine/api/statistics";
 import { isApiError } from "@usine/api/errors";
-import { OperatorApi, viewReads } from "@usine/api/operator";
+import { OperatorApi } from "@usine/api/operator";
 import { FileChanges } from "@usine/github/file-changes";
 import { GitHubFiles } from "@usine/github/files";
 import { TokenName } from "../src/auth/model.ts";
@@ -897,8 +897,12 @@ it.live(
   { timeout: 30_000 },
 );
 
+const operatorReads = Object.entries(operatorPermissions).flatMap(([operation, permission]) =>
+  permission === "read" ? [OperationId.make(`operator.${operation}`)] : [],
+);
+
 it.live(
-  "admits each view to a device token whose ceiling lists the read that it replaces, and refuses it to another",
+  "admits each view with only the read it replaces and refuses it with every other operator read",
   () =>
     Effect.gen(function* () {
       const services = yield* authFixture();
@@ -921,12 +925,12 @@ it.live(
       const browser = yield* services.authentication.consumeLink(
         new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
       );
-      const device = (operation: string) =>
+      const device = (operations: ReadonlyArray<OperationId>) =>
         services.authentication
           .createToken(Redacted.value(browser.secret), {
             name: TokenName.make("Agent"),
             scopes: administratorPermissions,
-            operations: Option.some([OperationId.make(operation)]),
+            operations: Option.some(operations),
             expiresAt: Option.none(),
           })
           .pipe(Effect.map(({ secret }) => Redacted.value(secret)));
@@ -950,27 +954,38 @@ it.live(
         });
       const files42 = `/api/views/projects/workspace/pull-requests/${encodeURIComponent(repositoryName)}/42/files`;
       const paths = {
-        "views.navigation": "/api/views/navigation",
-        "views.attention": "/api/views/attention",
-        "views.overview": "/api/views/overview",
-        "views.projectBoard": "/api/views/projects/workspace/board",
-        "views.project": "/api/views/projects/workspace",
-        "views.taskPage": `/api/views/tasks/${repositoryName}/31`,
-        "views.taskHistory": `/api/views/tasks/${repositoryName}/31/history`,
-        "views.pullRequestFiles": `${files42}?scope=PullRequestFiles&base=${base}&head=${head}`,
-        "views.run": `/api/views/runs/${runId}`,
-        "views.configuration": "/api/views/configuration",
-        "views.desk": "/api/views/desk",
-      } satisfies Record<keyof typeof viewReads, string>;
-      const other = yield* device("operator.statistics");
-      for (const [view, path] of Object.entries(paths)) {
-        // SAFETY: `paths` has the keys of `viewReads`, as its `satisfies` checks.
-        const read = viewReads[view as keyof typeof paths];
-        const admitting = yield* device(read);
+        "views.navigation": { path: "/api/views/navigation", read: "operator.overview" },
+        "views.attention": { path: "/api/views/attention", read: "operator.overview" },
+        "views.overview": { path: "/api/views/overview", read: "operator.overview" },
+        "views.projectBoard": {
+          path: "/api/views/projects/workspace/board",
+          read: "operator.project",
+        },
+        "views.project": { path: "/api/views/projects/workspace", read: "operator.project" },
+        "views.taskPage": { path: `/api/views/tasks/${repositoryName}/31`, read: "operator.task" },
+        "views.taskHistory": {
+          path: `/api/views/tasks/${repositoryName}/31/history`,
+          read: "operator.task",
+        },
+        "views.pullRequestFiles": {
+          path: `${files42}?scope=PullRequestFiles&base=${base}&head=${head}`,
+          read: "operator.pullRequestFiles",
+        },
+        "views.run": { path: `/api/views/runs/${runId}`, read: "operator.detail" },
+        "views.configuration": { path: "/api/views/configuration", read: "operator.configuration" },
+        "views.desk": { path: "/api/views/desk", read: "operator.desk" },
+      } satisfies Record<
+        `views.${keyof typeof viewsPermissions}`,
+        { path: string; read: `operator.${keyof typeof operatorPermissions}` }
+      >;
+      for (const [view, { path, read }] of Object.entries(paths)) {
+        const required = OperationId.make(read);
+        const admitting = yield* device([required]);
         const admitted = yield* outcome(admitting, path);
         assert.strictEqual(admitted, 200, `${read} reads ${view}`);
+        const other = yield* device(operatorReads.filter((operation) => operation !== required));
         const refused = yield* outcome(other, path);
-        assert.strictEqual(refused, `403 ${view}`, view);
+        assert.strictEqual(refused, `403 ${view}`, `${view} without ${read}`);
       }
     }).pipe(Effect.scoped),
 );
@@ -2905,14 +2920,10 @@ describe("what the operator HTTP API answers for the caller", () => {
 
   it.live("refuses what a token's operation ceiling leaves out, and keeps the rest", () =>
     Effect.gen(function* () {
-      const readOperations = Object.entries(operatorPermissions).flatMap(
-        ([operation, permission]) =>
-          permission === "read" ? [OperationId.make(`operator.${operation}`)] : [],
-      );
       const token = callerApp(
         administratorPermissions,
         Option.some([
-          ...readOperations,
+          ...operatorReads,
           ...Object.keys(viewsPermissions).map((view) => OperationId.make(`views.${view}`)),
           OperationId.make("operator.approve"),
           OperationId.make("operator.workers"),
@@ -2981,9 +2992,7 @@ describe("what the operator HTTP API answers for the caller", () => {
     () =>
       Effect.gen(function* () {
         const reads = [
-          ...Object.entries(operatorPermissions).flatMap(([operation, permission]) =>
-            permission === "read" ? [OperationId.make(`operator.${operation}`)] : [],
-          ),
+          ...operatorReads,
           ...Object.keys(viewsPermissions).map((view) => OperationId.make(`views.${view}`)),
         ];
         const approve = OperationId.make("operator.approve");
