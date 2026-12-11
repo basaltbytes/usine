@@ -25,7 +25,8 @@ import {
   newConfigurationSaveId,
   useConfigurationWrite,
 } from "~/features/configuration/queries";
-import { editorCopy, pluginCopy } from "~/features/configuration/strings";
+import { editorCopy } from "~/features/configuration/strings";
+import { pluginCopy } from "./strings";
 import { useInstanceCan } from "~/lib/permissions";
 
 type SettingFieldProps = {

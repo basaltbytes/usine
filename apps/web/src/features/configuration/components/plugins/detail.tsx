@@ -20,7 +20,7 @@ import {
 } from "~/features/configuration/components/section";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { entityQuery } from "~/features/configuration/queries";
-import { pluginCopy } from "~/features/configuration/strings";
+import { pluginCopy } from "./strings";
 import { PluginPreflight } from "./preflight";
 import { PluginSettings } from "./settings";
 import { PluginStatus } from "./status";

@@ -12,7 +12,8 @@ import {
 } from "~/components/ui/table";
 import { ListEmpty } from "~/features/configuration/components/list-empty";
 import { ConfigurationPage } from "~/features/configuration/components/section";
-import { emptyListCopy, plural, pluginCopy } from "~/features/configuration/strings";
+import { emptyListCopy, plural } from "~/features/configuration/strings";
+import { pluginCopy } from "./strings";
 import { PluginPreflightState, PluginStatus } from "./status";
 import { PluginTrust } from "./trust";
 

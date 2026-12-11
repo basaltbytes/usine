@@ -3,7 +3,7 @@ import { refusal } from "@usine/core/can";
 import { CommandButton } from "~/components/command-palette/button";
 import { Spinner } from "~/components/ui/spinner";
 import { usePluginPreflight } from "~/features/configuration/queries";
-import { pluginCopy } from "~/features/configuration/strings";
+import { pluginCopy } from "./strings";
 import { rejectionMessage } from "~/lib/api";
 import { PluginPreflightState } from "./status";
 

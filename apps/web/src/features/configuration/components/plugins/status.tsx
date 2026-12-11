@@ -1,6 +1,6 @@
 import type { PluginPreflightView, PluginView } from "@usine/api/configuration";
 import { StatusBadge } from "~/components/status-badge";
-import { pluginCopy } from "~/features/configuration/strings";
+import { pluginCopy } from "./strings";
 import { dayTimeLabel } from "~/lib/strings";
 
 type PluginStatusProps = { readonly plugin: Pick<PluginView, "load" | "running"> };
