@@ -61,7 +61,16 @@ A plugin runs in the usine server process with the orchestrator's authority: it 
 
 ## Check the result
 
-Open **Needs attention** in the web UI. A plugin that loads shows no entry. When usine doesn't load the plugin, it shows an entry such as **Plugin echo not loaded**, with the reason and what to do:
+Open **Instance > Plugins** in the web UI. The page lists each plugin with its package, its version, and its status: **Running** or **Stopped** for a plugin that loaded, or **Refused** or **Failed** for one that didn't. Select the plugin to see the following:
+
+- Its settings form.
+- Each secret with the variable that its entry maps it to and whether that variable is set. The page never shows a secret's value.
+- The hosts that it can reach, and what it uses of the instance, such as **Uses this instance's GitHub identity**.
+- Its streams.
+- Its operations with the right that each needs. An agent can run one of these only when its token lists it.
+- Its last preflight, with **Run preflight** to run it again now.
+
+Open **Needs attention**. A plugin that loads shows no entry. When usine doesn't load the plugin, it shows an entry such as **Plugin echo not loaded**, with the reason and what to do:
 
 | Reason | Fix |
 | --- | --- |
@@ -74,7 +83,9 @@ usine runs without a plugin that it doesn't load, and quarantines the loops on t
 
 ## Change a plugin's settings
 
-Edit the plugin's entry:
+In the web UI, open **Instance > Plugins**, select the plugin, change its settings, and select **Save settings**. The form shows the plugin's text, number, yes-or-no, and choice settings. To change another setting, such as a list, or the entry's `secrets`, select **Edit**, which opens the entry as text.
+
+From a shell in the instance folder, edit the plugin's entry instead:
 
 ```sh
 usine config edit plugin echo

@@ -147,6 +147,8 @@ A plugin can declare a preflight, which checks that it can reach its tool with i
 | Degraded | The plugin starts, and **Needs attention** shows an entry such as **Plugin echo: preflight found problems** with the findings. |
 | Failed, or no answer within 60 seconds | The plugin stays stopped, and **Needs attention** shows an entry such as **Plugin echo: preflight failed** with the findings. usine runs the preflight again after a delay that doubles from one second up to five minutes, and at once when the plugin's entry changes. |
 
+To run a loaded plugin's preflight now, select **Run preflight** on its page under **Instance > Plugins**, or call `POST /api/plugins/<plugin>/preflight` as an instance admin. A preflight on demand has the same effects. **Instance > Plugins** shows each plugin's last preflight since the server started. See [Configuration capabilities and reads](/reference/operator-api/#configuration-capabilities-and-reads).
+
 ## Webhooks
 
 Each plugin that declares a webhook receives deliveries at `POST /webhooks/<plugin>`, such as `/webhooks/github` or `/webhooks/echo`. The route needs no operator token. usine verifies each delivery's signature over the raw request body with the secret that the plugin's entry maps under `secrets`, read for each delivery, and hands the delivery to the plugin within two seconds.
