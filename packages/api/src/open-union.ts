@@ -3,6 +3,11 @@ import { Schema, SchemaAST, SchemaGetter, Struct } from "effect";
 /** The tag of the member of an open union that a client was built without. */
 const UNKNOWN_TAG = "Unknown";
 
+/** The decoded value of the unknown member of an open union. */
+type UnknownValue<Common extends Schema.Struct.Fields, Key extends string> = {
+  readonly [K in Key]: "Unknown";
+} & { readonly tag: string } & Schema.Struct.Type<Common>;
+
 /**
  * The member of an open union that matches every tag that the known members don't have: on the
  * wire, the tag under `Key` and the `Common` fields; decoded, `Key` is `"Unknown"` and `tag` holds
@@ -13,17 +18,15 @@ export interface UnknownMember<
   Common extends Schema.Struct.Fields,
   Key extends string = "_tag",
 > extends Schema.Codec<
-  { readonly [K in Key]: "Unknown" } & { readonly tag: string } & Schema.Struct.Type<Common>,
+  UnknownValue<Common, Key>,
   { readonly [K in Key]: string } & Schema.Struct.Encoded<Common>,
   Schema.Struct.DecodingServices<Common>,
   Schema.Struct.EncodingServices<Common>
-> {}
-
-/** The decoded value of an unknown member of an open union. */
-export type Unknown<
-  Common extends Schema.Struct.Fields,
-  Key extends string = "_tag",
-> = UnknownMember<Common, Key>["Type"];
+> {
+  readonly "~type.make.in": UnknownValue<Common, Key>;
+  readonly "~type.make": UnknownValue<Common, Key>;
+  readonly Iso: UnknownValue<Common, Key>;
+}
 
 /** An open union: the known `Members`, then the member that matches every other tag. */
 export type OpenUnion<
