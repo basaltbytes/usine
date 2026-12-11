@@ -8,7 +8,6 @@ import { formKinds, streamView, workerKinds } from "@usine/orchestrator/operator
 import { ItemEntryCursor } from "@usine/api/task";
 import { fileChangesPage, revisionPage } from "./changes/reads.ts";
 import {
-  type ApiErrorOf,
   CurrentOperation,
   failWithApiError,
   fromOperator,
@@ -69,6 +68,7 @@ import { type CommitSha, RepositoryName } from "@usine/core/repository";
 import type { ItemNumber } from "@usine/core/item";
 import { type ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import {
+  type ApiErrorOf,
   gitHubIdentityView,
   MinimumPermission,
   needsMoreThanRead,

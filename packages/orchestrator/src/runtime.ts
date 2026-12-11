@@ -67,6 +67,7 @@ import { bundledSettingsLayer } from "./plugins/bundled/settings.ts";
 import { HostServices } from "./plugins/host/services.ts";
 import { TriggerIntakes } from "./plugins/intake/intake.ts";
 import { PluginOperations } from "./plugins/operations/operations.ts";
+import { coreOperationsLayer } from "./operator/core-operations/core-operations.ts";
 import { PluginRegistry } from "./plugins/registry.ts";
 import { PluginSettingsChecks } from "./plugins/settings-check/settings-check.ts";
 import { PluginSupervisor, TriggerSources } from "./plugins/supervisor.ts";
@@ -401,10 +402,13 @@ export const runtimeLayer = (
     Layer.provide(githubAccess),
     Layer.provide(NodeServices.layer),
   );
+  // The core's operations, which call the Operator through PluginOperations.
+  const coreOperations = coreOperationsLayer.pipe(Layer.provide(Layer.merge(services, triggers)));
   return Layer.mergeAll(
     dependencies,
     triggers,
     services,
+    coreOperations,
     runChecks,
     outputRetention,
     github,

@@ -31,6 +31,7 @@ export {
   permitsSomewhere,
 } from "./operations/permissions.ts";
 export { gitHubIdentityView } from "./github-identity/projection.ts";
+export { type ApiErrorOf, toApiError } from "./api-errors.ts";
 
 export {
   grantView,
@@ -113,3 +114,4 @@ export const viewsPermissions = {
   configuration: "read",
   desk: "read",
 } as const satisfies Record<keyof typeof OperatorApi.groups.views.endpoints, "read">;
+

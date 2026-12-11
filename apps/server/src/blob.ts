@@ -11,7 +11,8 @@ import { apiError } from "@usine/api/messages";
 import { Clock, DateTime, Effect, Option } from "effect";
 import { HttpServerResponse } from "effect/http";
 import type { GitHubError } from "@usine/github/identity";
-import { type ApiErrorOf, failWithApiError } from "./operator/failure.ts";
+import type { ApiErrorOf } from "@usine/orchestrator/operator/http";
+import { failWithApiError } from "./operator/failure.ts";
 
 /** A blob never changes, and only the browser of the caller who read it caches it. */
 const CACHE_CONTROL = "private, max-age=31536000, immutable";

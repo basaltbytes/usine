@@ -1128,11 +1128,20 @@ const makeOperator = Effect.gen(function* () {
     return yield* resolveWriteRequest(readableTargets(targets), request);
   });
 
+  const authorizeRequest = Effect.fn("Operator.authorizeWrite")(function* <
+    K extends WriteOperation,
+  >(request: WriteRequest<K>) {
+    const instance = yield* instances.get;
+    yield* Effect.annotateCurrentSpan({ operation: request.operation });
+    yield* authorizeWrite(executingTargets(instance), request.operation, request.input);
+  });
+
   return {
     ...observation,
     approve,
     cancel,
     resolveWrite,
+    authorizeWrite: authorizeRequest,
     runWorkerPreflight: (worker: WorkerName) =>
       Effect.flatMap(instances.get, (instance) =>
         authorize(instance, "runWorkerPreflight", worker),
@@ -1259,6 +1268,12 @@ const makeSetupOperator = (errorTag: string) =>
         yield* Effect.annotateCurrentSpan({ operation: request.operation });
         return yield* resolveWriteRequest(readableTargets(targets), request);
       }),
+      authorizeWrite: Effect.fn("Operator.authorizeWrite")(function* <K extends WriteOperation>(
+        request: WriteRequest<K>,
+      ) {
+        yield* Effect.annotateCurrentSpan({ operation: request.operation });
+        yield* authorizeWrite(targets, request.operation, request.input);
+      }),
       runWorkerPreflight: refuse("runWorkerPreflight", worker),
       discardLeftovers: refuse("discardLeftovers", worker),
       checkGitHubAccess: refuse("checkGitHubAccess", () => ({}))(),
@@ -1348,6 +1363,15 @@ export class Operator extends Context.Service<
     readonly resolveWrite: <K extends WriteOperation>(
       request: WriteRequest<K>,
     ) => Effect.Effect<WriteResolution<K>, CallTargetNotFoundError>;
+    /**
+     * Checks the caller's right to make `request`, as the operation's member does before it acts:
+     * finds the target that its input names and checks the operation's permission on the
+     * target's scope. Runs nothing. Fails with `AccessDenied`, or with what the target's lookup
+     * fails with, such as a run that isn't found.
+     */
+    readonly authorizeWrite: <K extends WriteOperation>(
+      request: WriteRequest<K>,
+    ) => Effect.Effect<void, OperatorError>;
     /** Requests a new Attempt for a failed Run with its effective task and Agent. */
     readonly retry: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /** Amends a failed Run and requests its next Attempt atomically. */

@@ -1,0 +1,241 @@
+import { apiErrorMessage } from "@usine/api/messages";
+import { EditAndRetry } from "@usine/api/run";
+import { ColdTranscriptRequest } from "@usine/api/transcript";
+import { AttemptId, AttemptTask } from "@usine/core/attempt";
+import { CycleBudgetAskId } from "@usine/core/cycle-budget";
+import { LoopName, OutcomeName } from "@usine/core/loop";
+import { MessageCode } from "@usine/core/message";
+import { OperationName } from "@usine/core/plugin";
+import { RunId } from "@usine/core/run";
+import { WorkerName } from "@usine/core/worker";
+import {
+  type OperationCall,
+  type OperationDescriptor,
+  OperationRefusal,
+} from "@usine/plugin/operation";
+import { Effect, Layer, Option, Schema } from "effect";
+import {
+  CORE_OPERATIONS,
+  type CoreOperationHandler,
+  PluginOperations,
+} from "../../plugins/operations/operations.ts";
+import { toApiError } from "../api-errors.ts";
+import {
+  writeDeclarations,
+  type WriteOperation,
+  type WriteRequest,
+} from "../operations/declarations.ts";
+import { Operator, type OperatorError } from "../operator.ts";
+
+// The core's operations: the actions that the server picks for a person, as the button of a need
+// or the action that unblocks a stalled item, and that a click runs because every parameter is an
+// identifier that the server holds. Each one calls the Operator member of its typed endpoint, after
+// the same right check, so a call through the operations route and one through the endpoint act
+// alike.
+
+/** What the server knows of one of the core's operations. */
+interface CoreOperation {
+  readonly descriptor: OperationDescriptor;
+  /** The typed endpoint whose Operator member the operation calls, such as `retry`. */
+  readonly endpoint: WriteOperation;
+  /** The handler that calls `operator`. */
+  readonly handler: (operator: Operator["Service"]) => CoreOperationHandler;
+}
+
+/** The answer of a core operation that ran. */
+const completed = (operation: OperationName) => ({
+  code: MessageCode.make("operation.completed"),
+  data: { operation },
+});
+
+/**
+ * Returns the operation `name`, which calls the Operator member of `endpoint` with the parameters
+ * that `parameters` decodes: `request` names the target that the endpoint checks its permission
+ * on, and `run` calls the member. A failure of the member is the refusal that the endpoint
+ * answers, with its code and data.
+ */
+const coreOperation = <Parameters>(spec: {
+  readonly name: string;
+  readonly endpoint: WriteOperation;
+  readonly parameters: Schema.Codec<Parameters, Schema.JsonObject>;
+  readonly confirm?: boolean;
+  readonly request: (parameters: Parameters) => WriteRequest;
+  readonly run: (
+    operator: Operator["Service"],
+    parameters: Parameters,
+  ) => Effect.Effect<unknown, OperatorError>;
+}): CoreOperation => {
+  const name = OperationName.make(spec.name);
+  const endpointId = `operator.${spec.endpoint}`;
+  const isParameters = Schema.is(spec.parameters);
+  /** The call's parameters, which `PluginOperations` decoded with this operation's schema. */
+  const parametersOf = (call: OperationCall) =>
+    isParameters(call.parameters)
+      ? Effect.succeed(call.parameters)
+      : Effect.die(`The parameters of ${name} weren't decoded with its schema`);
+  /** The refusal that the typed endpoint answers for `error`. */
+  const refusal = (error: OperatorError) => {
+    const { code, data } = apiErrorMessage(toApiError(error, endpointId));
+    return OperationRefusal.make({ code, data });
+  };
+  return {
+    endpoint: spec.endpoint,
+    descriptor: {
+      name,
+      label: MessageCode.make(name),
+      parameters: spec.parameters,
+      permission: writeDeclarations[spec.endpoint].permission,
+      scope: "target",
+      confirm: spec.confirm ?? false,
+    },
+    handler: (operator) => ({
+      authorize: Option.some((call) =>
+        parametersOf(call).pipe(
+          Effect.flatMap((parameters) => operator.authorizeWrite(spec.request(parameters))),
+          Effect.mapError((error) => (error._tag === "AccessDenied" ? error : refusal(error))),
+          Effect.withSpan("CoreOperations.authorize", { attributes: { operation: name } }),
+        ),
+      ),
+      run: (call) =>
+        parametersOf(call).pipe(
+          Effect.flatMap((parameters) => spec.run(operator, parameters)),
+          Effect.mapError(refusal),
+          Effect.tapError((refused) =>
+            Effect.logInfo("A core operation refused its call as its typed endpoint does", {
+              operation: name,
+              endpoint: endpointId,
+              code: refused.code,
+            }),
+          ),
+          Effect.as(completed(name)),
+          Effect.withSpan("CoreOperations.run", { attributes: { operation: name } }),
+        ),
+    }),
+  };
+};
+
+const RunParameters = Schema.Struct({ runId: RunId });
+const AttemptParameters = Schema.Struct({ runId: RunId, attemptId: AttemptId });
+
+/** The core's operations, which the orchestrator registers under `usine`. */
+export const coreOperations: ReadonlyArray<CoreOperation> = [
+  coreOperation({
+    name: "usine.approve",
+    endpoint: "approve",
+    parameters: RunParameters,
+    request: ({ runId }) => ({ operation: "approve", input: runId }),
+    run: (operator, { runId }) => operator.approve(runId),
+  }),
+  coreOperation({
+    name: "usine.retry",
+    endpoint: "retry",
+    parameters: RunParameters,
+    request: ({ runId }) => ({ operation: "retry", input: runId }),
+    run: (operator, { runId }) => operator.retry(runId),
+  }),
+  coreOperation({
+    name: "usine.retry_with_current_agent",
+    endpoint: "retryWithCurrentAgent",
+    parameters: RunParameters,
+    request: ({ runId }) => ({ operation: "retryWithCurrentAgent", input: runId }),
+    run: (operator, { runId }) => operator.retryWithCurrentAgent(runId),
+  }),
+  coreOperation({
+    name: "usine.resolve_failure",
+    endpoint: "resolveFailure",
+    parameters: AttemptParameters,
+    request: ({ runId }) => ({ operation: "resolveFailure", input: runId }),
+    run: (operator, { runId, attemptId }) => operator.resolveFailure(runId, attemptId),
+  }),
+  coreOperation({
+    name: "usine.apply_ci_labels",
+    endpoint: "applyCiLabels",
+    parameters: AttemptParameters,
+    request: ({ runId }) => ({ operation: "applyCiLabels", input: runId }),
+    run: (operator, { runId, attemptId }) => operator.applyCiLabels(runId, attemptId),
+  }),
+  coreOperation({
+    name: "usine.pick_outcome",
+    endpoint: "pickOutcome",
+    parameters: Schema.Struct({ runId: RunId, attemptId: AttemptId, outcome: OutcomeName }),
+    request: ({ runId }) => ({ operation: "pickOutcome", input: runId }),
+    run: (operator, { runId, attemptId, outcome }) =>
+      operator.pickOutcome(runId, attemptId, outcome),
+  }),
+  coreOperation({
+    name: "usine.run_again",
+    endpoint: "runAgain",
+    parameters: RunParameters,
+    request: ({ runId }) => ({ operation: "runAgain", input: runId }),
+    // The run's task and agent, unchanged, as a client that runs it again unchanged sends them.
+    run: (operator, { runId }) =>
+      operator
+        .detail(runId, ColdTranscriptRequest.make())
+        .pipe(
+          Effect.flatMap(({ run }) =>
+            operator.runAgain(
+              runId,
+              EditAndRetry.make({ task: AttemptTask.make(run.task), agent: run.agent }),
+            ),
+          ),
+        ),
+  }),
+  coreOperation({
+    name: "usine.reset_cycle_budget",
+    endpoint: "resetCycleBudget",
+    parameters: Schema.Struct({ askId: CycleBudgetAskId }),
+    request: ({ askId }) => ({ operation: "resetCycleBudget", input: askId }),
+    run: (operator, { askId }) => operator.resetCycleBudget(askId),
+  }),
+  coreOperation({
+    name: "usine.unpause",
+    endpoint: "unpause",
+    parameters: Schema.Struct({ loop: LoopName }),
+    request: ({ loop }) => ({ operation: "unpause", input: loop }),
+    run: (operator, { loop }) => operator.unpause(loop),
+  }),
+  coreOperation({
+    name: "usine.check_github_access",
+    endpoint: "checkGitHubAccess",
+    parameters: Schema.Struct({}),
+    request: () => ({ operation: "checkGitHubAccess", input: undefined }),
+    run: (operator) => operator.checkGitHubAccess,
+  }),
+  coreOperation({
+    name: "usine.discard_leftovers",
+    endpoint: "discardLeftovers",
+    parameters: Schema.Struct({ worker: WorkerName }),
+    // The web asked twice before it discarded a Worker's leftovers; a client confirms first.
+    confirm: true,
+    request: ({ worker }) => ({ operation: "discardLeftovers", input: worker }),
+    run: (operator, { worker }) => operator.discardLeftovers(worker),
+  }),
+];
+
+/**
+ * Returns the typed endpoint whose Operator member the core's operation `name` calls, such as
+ * `retry` for `usine.retry`, or `None` for an operation that isn't the core's.
+ */
+export const coreOperationEndpoint = (name: OperationName): Option.Option<WriteOperation> =>
+  Option.map(
+    Option.fromUndefinedOr(coreOperations.find(({ descriptor }) => descriptor.name === name)),
+    ({ endpoint }) => endpoint,
+  );
+
+/**
+ * Registers the core's operations with `PluginOperations` under `usine`, each with the handler
+ * that calls `Operator`.
+ */
+export const registerCoreOperations = Effect.gen(function* () {
+  const operator = yield* Operator;
+  const operations = yield* PluginOperations;
+  yield* operations.register(
+    CORE_OPERATIONS,
+    coreOperations.map(({ descriptor }) => descriptor),
+    new Map(coreOperations.map(({ descriptor, handler }) => [descriptor.name, handler(operator)])),
+  );
+}).pipe(Effect.withSpan("CoreOperations.register"));
+
+/** Registers the core's operations when it builds; a table that the registry refuses is a defect. */
+export const coreOperationsLayer: Layer.Layer<never, never, Operator | PluginOperations> =
+  Layer.effectDiscard(registerCoreOperations.pipe(Effect.orDie));

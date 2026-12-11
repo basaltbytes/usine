@@ -95,6 +95,10 @@
       "types": "./dist/operator/operator.d.ts",
       "default": "./dist/operator/operator.js"
     },
+    "./operator/core-operations": {
+      "types": "./dist/operator/core-operations/core-operations.d.ts",
+      "default": "./dist/operator/core-operations/core-operations.js"
+    },
     "./operator/http": {
       "types": "./dist/operator/http.d.ts",
       "default": "./dist/operator/http.js"
