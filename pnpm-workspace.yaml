@@ -1,5 +1,7 @@
 # The `effect` pin lives here, once — every block references it
 # via `catalog:`; `pnpm publish` rewrites those references at pack time.
+# A published peer range references `catalog:peer`, a caret on the same pin,
+# so that an `effect` patch doesn't break a plugin's install.
 packages:
   - apps/*
   - packages/*
@@ -36,6 +38,10 @@ catalog:
   turbo: 2.11.14
   typescript: 7.0.2
   vitest: 5.1.2
+
+catalogs:
+  peer:
+    effect: ^4.1.7
 
 # undici below 7.30.1 and 8.12.2 accepts certificates it should reject (CVE-2026-109383) and crashes on TLS renegotiation (CVE-2026-87018). The overrides stay in each dependency's major.
 overrides:
