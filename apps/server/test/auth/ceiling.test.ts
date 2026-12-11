@@ -108,7 +108,7 @@ const fixture = Effect.gen(function* () {
       Effect.flatMap((response) =>
         Effect.promise(() => response.text()).pipe(
           Effect.map((text) => {
-            const refused = /This token cannot call ([a-zA-Z.]+)\./u.exec(text)?.[1];
+            const refused = /This token can(?:not|'t) call ([a-zA-Z.]+)\./u.exec(text)?.[1];
             return refused === undefined ? response.status : `${response.status} ${refused}`;
           }),
         ),

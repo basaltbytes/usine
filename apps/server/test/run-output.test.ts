@@ -125,12 +125,13 @@ it.live("serves an output's stored gzip body with a validator that never changes
   }),
 );
 
-it.live("fails with EnginePersistenceError for a corrupt body read without gzip", () =>
+it.live("answers usine.store_failed for a corrupt body read without gzip", () =>
   Effect.gen(function* () {
     const failed = yield* read(`/api/runs/${runId}/outputs/corrupt`);
     assert.strictEqual(failed.status, 500);
     const body = yield* Effect.promise(() => failed.json());
-    assert.strictEqual(body.error, "EnginePersistenceError");
+    assert.strictEqual(body.code, "usine.store_failed");
+    assert.strictEqual(body.data.store, "runtime");
   }),
 );
 
@@ -140,8 +141,9 @@ it.live("answers 404 for an output that the run didn't store", () =>
     assert.strictEqual(missing.status, 404);
     const body = yield* Effect.promise(() => missing.json());
     assert.deepStrictEqual(body, {
-      error: "StepOutputNotFoundError",
-      message: `Run ${runId} has no output named "other".`,
+      code: "run.output_not_found",
+      data: { runId, output: "other" },
+      message: `Run ${runId} has no output named other.`,
     });
     const invalid = yield* read(`/api/runs/${runId}/outputs/Not%20a%20slug`);
     assert.strictEqual(invalid.status, 400);
@@ -154,9 +156,10 @@ it.live("answers 410 for an output whose content retention removed", () =>
     assert.strictEqual(gone.status, 410);
     const body = yield* Effect.promise(() => gone.json());
     assert.deepStrictEqual(body, {
-      error: "StepOutputPrunedError",
+      code: "run.output_pruned",
+      data: { output: "pruned", prunedAt: "2026-12-04T03:00:00.000Z" },
       message:
-        'The content of output "pruned" was removed on 2026-12-04, after its item closed, by settings.output_retention_days.',
+        "The content of output pruned was removed after its item closed, by settings.output_retention_days.",
     });
   }),
 );

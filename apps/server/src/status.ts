@@ -1,5 +1,4 @@
 import type { InstanceDirectory } from "@usine/core/instance";
-import { accessProblemCopy } from "@usine/github/diagnosis";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import { type Port, SERVER_HOST, packageVersion } from "./cli.ts";
 import {
@@ -75,13 +74,10 @@ const accessLines = (access: ListedGitHubAccess, now: DateTime.Utc): ReadonlyArr
       if (count === 0) return [`access ok, ${checked}`];
       return [
         `${plural(count, "access problem")}, ${checked}`,
-        ...access.problems.flatMap((problem) => {
-          const { title, detail, link } = accessProblemCopy(problem);
-          return [
-            `${title}. ${detail}`,
-            ...Option.toArray(Option.map(link, ({ label, url }) => `${label}: ${url}`)),
-          ];
-        }),
+        ...access.problems.flatMap(({ title, message, links }) => [
+          `${title}. ${message}`,
+          ...links.map(({ label, url }) => `${label}: ${url}`),
+        ]),
         ...(access.undecoded === 0
           ? []
           : [

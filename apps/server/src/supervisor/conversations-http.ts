@@ -34,84 +34,77 @@ import {
   turnView,
 } from "@usine/orchestrator/operator/http";
 import { ACTIONS_PAGE, EVENTS_PAGE } from "@usine/api/conversation";
-import { OperatorApi, OperatorHttpError } from "@usine/api/operator";
+import {
+  AccessDenied as AccessDeniedError,
+  ConversationNotFound as ConversationNotFoundError,
+  GrantNotFound as GrantNotFoundError,
+  NotGrantable as NotGrantableError,
+  PermissionRequestNotFound as PermissionRequestNotFoundError,
+  ProjectUnknown,
+  RequestAnswered as RequestAnsweredError,
+  StoreFailed,
+  SupervisorNotReady as SupervisorNotReadyError,
+  TurnConflict as TurnConflictError,
+  TurnNotFound as TurnNotFoundError,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import { OperatorApi } from "@usine/api/operator";
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { RequestMember, RequestToken } from "../auth/request.ts";
+import { CurrentOperation } from "../operator/failure.ts";
 
-const failure = (
-  error:
-    | AccessDenied
-    | SupervisorNotReady
-    | ConversationNotFound
-    | TurnNotFound
-    | UnknownProject
-    | TurnConflict
-    | ConversationStoreError
-    | PermissionRequestNotFound
-    | RequestAnswered
-    | NotGrantable
-    | GrantNotFound
-    | PermissionStoreError,
-) => {
+type ConversationFailure =
+  | AccessDenied
+  | SupervisorNotReady
+  | ConversationNotFound
+  | TurnNotFound
+  | UnknownProject
+  | TurnConflict
+  | ConversationStoreError
+  | PermissionRequestNotFound
+  | RequestAnswered
+  | NotGrantable
+  | GrantNotFound
+  | PermissionStoreError;
+
+/** Returns the API error of `error`; `operation` is the operation ID that `access.denied` names. */
+const toApiError = (error: ConversationFailure, operation: string) => {
   switch (error._tag) {
     case "AccessDenied":
-      return OperatorHttpError.make({
-        error: "AccessDenied",
-        message: "You do not have permission for this operation.",
+      return apiError(AccessDeniedError, {
+        reason: "permission",
+        permission: error.permission,
+        operation,
       });
     case "SupervisorNotReady":
-      return OperatorHttpError.make({ error: "SupervisorNotReady", message: error.message });
+      return apiError(SupervisorNotReadyError, { detail: error.message });
     case "ConversationNotFound":
-      return OperatorHttpError.make({
-        error: "ConversationNotFound",
-        message: `Conversation ${error.conversation} was not found.`,
-      });
+      return apiError(ConversationNotFoundError, { conversation: error.conversation });
     case "TurnNotFound":
-      return OperatorHttpError.make({
-        error: "TurnNotFound",
-        message: `Turn ${error.turn} was not found in this conversation.`,
-      });
+      return apiError(TurnNotFoundError, { conversation: error.conversation, turn: error.turn });
     case "UnknownProject":
-      return OperatorHttpError.make({ error: "UnknownProject", message: error.message });
+      return apiError(ProjectUnknown, { detail: error.message });
     case "TurnConflict":
-      return OperatorHttpError.make({
-        error: "TurnConflict",
-        message: `Turn ${error.turn} changed while it was being canceled. Read the conversation again.`,
-      });
+      return apiError(TurnConflictError, { turn: error.turn });
     case "ConversationStoreError":
-      return OperatorHttpError.make({
-        error: "ConversationStoreError",
-        message: `Conversation store error: could not ${error.operation}.`,
-      });
+      return apiError(StoreFailed, { store: "conversation", operation: error.operation });
     case "PermissionRequestNotFound":
-      return OperatorHttpError.make({
-        error: "PermissionRequestNotFound",
-        message: `Permission request ${error.request} was not found in this conversation.`,
-      });
+      return apiError(PermissionRequestNotFoundError, { request: error.request });
     case "RequestAnswered":
-      return OperatorHttpError.make({
-        error: "RequestAnswered",
-        message: `Permission request ${error.request} has an answer already. Nothing changed.`,
-      });
+      return apiError(RequestAnsweredError, { request: error.request });
     case "NotGrantable":
-      return OperatorHttpError.make({
-        error: "NotGrantable",
-        message:
-          "This operation is outside a project, so a standing grant can't cover it. Allow it once or deny it.",
-      });
+      return apiError(NotGrantableError, { request: error.request });
     case "GrantNotFound":
-      return OperatorHttpError.make({
-        error: "GrantNotFound",
-        message: `Standing grant ${error.grant} was not found.`,
-      });
+      return apiError(GrantNotFoundError, { grant: error.grant });
     case "PermissionStoreError":
-      return OperatorHttpError.make({
-        error: "PermissionStoreError",
-        message: `Permission store error: could not ${error.operation}.`,
-      });
+      return apiError(StoreFailed, { store: "permission", operation: error.operation });
   }
 };
+
+/** Fails with the API error of `error`, which names the operation of the current request. */
+const failure = (error: ConversationFailure) =>
+  Effect.flatMap(CurrentOperation, (operation) => Effect.fail(toApiError(error, operation)));
 
 /** The API view of `record` and its requests, without the credentials of its members. */
 const conversationView = (
@@ -126,11 +119,7 @@ const conversationView = (
 
 const unavailable = "Conversations are unavailable until GitHub App setup is complete.";
 
-const missing = () =>
-  OperatorHttpError.make({
-    error: "SupervisorNotReady",
-    message: unavailable,
-  });
+const missing = () => apiError(SupervisorNotReadyError, { detail: unavailable });
 /** The conversations of this server, or a refusal while it runs without them. */
 const conversations = Effect.flatMap(Effect.serviceOption(Conversations), (found) =>
   Effect.fromOption(found).pipe(Effect.mapError(missing)),
@@ -140,17 +129,25 @@ const permissions = Effect.flatMap(Effect.serviceOption(Permissions), (found) =>
   Effect.fromOption(found).pipe(Effect.mapError(missing)),
 );
 
-/** The member who sends the request; a credential without a member is refused with `message`. */
-const requireMember = (message: string) =>
-  Effect.flatMap(RequestMember, (current) =>
-    Option.match(current, {
-      onNone: () =>
-        Effect.logWarning("Conversation request refused for a credential without a member").pipe(
-          Effect.andThen(Effect.fail(OperatorHttpError.make({ error: "AccessDenied", message }))),
+/** The member who sends the request; a credential without a member is refused. */
+const requireMember = Effect.flatMap(RequestMember, (current) =>
+  Option.match(current, {
+    onNone: () =>
+      Effect.logWarning("Conversation request refused for a credential without a member").pipe(
+        Effect.andThen(CurrentOperation),
+        Effect.flatMap((operation) =>
+          Effect.fail(
+            apiError(AccessDeniedError, {
+              reason: "member_required",
+              permission: "read",
+              operation,
+            }),
+          ),
         ),
-      onSome: Effect.succeed,
-    }),
-  );
+      ),
+    onSome: Effect.succeed,
+  }),
+);
 
 /** The credential of the request as a member acts with it: a device token, or a browser session. */
 const requestCredential = Effect.map(RequestToken, (token): PostingCredential =>
@@ -167,14 +164,12 @@ const requestCredential = Effect.map(RequestToken, (token): PostingCredential =>
  * The member who sends the request, with the device token or browser session they send it with;
  * another credential can't post to the supervisor or answer its requests.
  */
-const actor = (message: string) =>
-  Effect.flatMap(requireMember(message), ({ id, login }) =>
-    Effect.map(requestCredential, (credential) => ({
-      member: TurnMember.make({ id, login }),
-      credential,
-    })),
-  );
-const poster = actor("Sign in as a member to talk to the supervisor.");
+const actor = Effect.flatMap(requireMember, ({ id, login }) =>
+  Effect.map(requestCredential, (credential) => ({
+    member: TurnMember.make({ id, login }),
+    credential,
+  })),
+);
 
 /** The member who reads, to say what they can answer or revoke; `None` for other credentials. */
 const reader = Effect.flatMap(RequestMember, (member) =>
@@ -222,14 +217,14 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
             Option.fromUndefinedOr(query.anchor),
             Option.map(member, ({ id }) => id),
           )
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.catch(failure));
         return { conversations: listed.map(summaryView) };
       }),
     )
     .handle("startConversation", ({ payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const caller = yield* poster;
+        const caller = yield* actor;
         const request: ConversationRequest = {
           scope: payload.scope,
           anchor: Option.fromUndefinedOr(payload.anchor),
@@ -240,19 +235,19 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
             reply: payload.message.reply.format,
           },
         };
-        const record = yield* conversation.start(request, caller).pipe(Effect.mapError(failure));
+        const record = yield* conversation.start(request, caller).pipe(Effect.catch(failure));
         return conversationView(record, []);
       }),
     )
     .handle("conversation", ({ params }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const record = yield* conversation.read(params.conversation).pipe(Effect.mapError(failure));
+        const record = yield* conversation.read(params.conversation).pipe(Effect.catch(failure));
         const service = yield* permissions;
         const viewer = yield* reader;
         const requests = yield* service
           .ofConversation(params.conversation, viewer)
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.catch(failure));
         return conversationView(record, requests);
       }),
     )
@@ -262,51 +257,51 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
         const after = query.after ?? 0;
         const events = yield* conversation
           .events(params.conversation, after, EVENTS_PAGE)
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.catch(failure));
         return { events, next: events.at(-1)?.sequence ?? after };
       }),
     )
     .handle("postMessage", ({ params, payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const caller = yield* poster;
+        const caller = yield* actor;
         const posted = yield* conversation
           .post(
             params.conversation,
             { body: payload.body, format: payload.format, reply: payload.reply.format },
             caller,
           )
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.catch(failure));
         return { message: posted.message, turn: turnView(posted.turn) };
       }),
     )
     .handle("markRead", ({ params, payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const member = yield* requireMember("Sign in as a member to mark conversations read.");
+        const member = yield* requireMember;
         const marker = yield* conversation
           .markRead(params.conversation, payload.through, member.id)
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.catch(failure));
         return readMarkerView(marker);
       }),
     )
     .handle("cancelTurn", ({ params }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const caller = yield* poster;
+        const caller = yield* actor;
         const turn = yield* conversation
           .cancel(params.conversation, params.turn, caller.member.login)
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.catch(failure));
         return turnView(turn);
       }),
     )
     .handle("answerRequest", ({ params, payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const caller = yield* actor("Sign in as a member to answer a permission request.");
+        const caller = yield* actor;
         const request = yield* conversation
           .answer(params.conversation, params.request, payload.answer, caller)
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.catch(failure));
         return requestView({ request, answerable: false });
       }),
     )
@@ -314,22 +309,22 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
       Effect.gen(function* () {
         const service = yield* permissions;
         const viewer = yield* reader;
-        const grants = yield* service.grants(viewer).pipe(Effect.mapError(failure));
+        const grants = yield* service.grants(viewer).pipe(Effect.catch(failure));
         return { grants: grants.map(grantView) };
       }),
     )
     .handle("revokeSupervisorGrant", ({ params }) =>
       Effect.gen(function* () {
-        const caller = yield* actor("Sign in as a member to revoke a standing grant.");
+        const caller = yield* actor;
         const service = yield* permissions;
-        const revoked = yield* service.revoke(params.grant, caller).pipe(Effect.mapError(failure));
+        const revoked = yield* service.revoke(params.grant, caller).pipe(Effect.catch(failure));
         return grantView(revoked);
       }),
     )
     .handle("supervisorActions", () =>
       Effect.gen(function* () {
         const service = yield* permissions;
-        const actions = yield* service.actions(ACTIONS_PAGE).pipe(Effect.mapError(failure));
+        const actions = yield* service.actions(ACTIONS_PAGE).pipe(Effect.catch(failure));
         return { actions: actions.map((request) => requestView({ request, answerable: false })) };
       }),
     ),

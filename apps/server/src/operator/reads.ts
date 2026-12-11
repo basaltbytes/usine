@@ -1,4 +1,5 @@
-import { OperatorHttpError } from "@usine/api/operator";
+import { LaneNotFound, ProjectNotFound } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import type { ConfigurationEntityRequest } from "@usine/api/configuration";
 import type { TranscriptRequest } from "@usine/api/transcript";
 import type { ConfigurationRevisionNumber } from "@usine/config/configuration";
@@ -98,12 +99,7 @@ export const fullProjectRead = (id: ProjectId) =>
     Effect.flatMap((overview) => {
       const project = overview.projects.find((candidate) => candidate.id === id);
       return project === undefined
-        ? Effect.fail(
-            OperatorHttpError.make({
-              error: "BoardProjectNotFoundError",
-              message: `Project ${id} was not found.`,
-            }),
-          )
+        ? Effect.fail(apiError(ProjectNotFound, { project: id }))
         : forCaller(personalProject)(project);
     }),
   );
@@ -121,13 +117,7 @@ export const laneItemsRead = (project: ProjectId, laneId: BoardLaneId, offset: n
       const lane = overview.projects
         .find(({ id }) => id === project)
         ?.board.lanes.find(({ id }) => id === laneId);
-      if (lane === undefined)
-        return Effect.fail(
-          OperatorHttpError.make({
-            error: "BoardLaneNotFoundError",
-            message: "The project lane was not found.",
-          }),
-        );
+      if (lane === undefined) return Effect.fail(apiError(LaneNotFound, { lane: laneId }));
       const page = pageOf(lane.items, offset, LANE_PAGE_CARDS);
       return Effect.map(forCaller(personalCards)(page.entries), (items) => ({
         items,

@@ -463,6 +463,18 @@ const rest = (tool: OperatorTool) =>
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+// An error of the operator API is `{ code, data, message }`.
+const decodeApiError = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ code: Schema.String, message: Schema.String })),
+);
+
+/** Returns `HTTP <status> <code>: <message>` for an API error, or `HTTP <status>` for another body. */
+const errorLine = (response: OperatorResponse): string =>
+  Option.match(decodeApiError(response.text), {
+    onNone: () => `HTTP ${response.status}`,
+    onSome: ({ code, message }) => `HTTP ${response.status} ${code}: ${message}`,
+  });
+
 /**
  * Returns the tool result for a response: its text, cut at `MAX_RESULT_BYTES`, or at
  * `MAX_ERROR_BYTES` for an error, with a note that says how to read the rest.
@@ -472,7 +484,7 @@ export const toolResult = (
   response: OperatorResponse,
 ): McpSchema.CallToolResult => {
   const isError = response.status < 200 || response.status >= 300;
-  const text = isError ? `HTTP ${response.status}\n${response.text}` : response.text;
+  const text = isError ? `${errorLine(response)}\n${response.text}` : response.text;
   const limit = isError ? MAX_ERROR_BYTES : MAX_RESULT_BYTES;
   const bytes = encoder.encode(text);
   if (bytes.length <= limit)

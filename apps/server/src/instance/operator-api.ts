@@ -1,7 +1,7 @@
 import { InstanceDirectory } from "@usine/core/instance";
 import { readAdminToken } from "../auth/local.ts";
 import { RunId } from "@usine/core/run";
-import { AccessProblem } from "@usine/github/diagnosis";
+import { plainText } from "@usine/core/message";
 import { type Brand, type DateTime, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { type Port, SERVER_HOST } from "../cli.ts";
@@ -44,19 +44,44 @@ const GitHubAccessAnswer = Schema.Struct({
   problems: Schema.Array(Schema.Unknown),
 });
 
-// Each entry of the answer is `{ problem, notice }`; the CLI writes the problem's text itself.
-const decodeEntry = Schema.decodeUnknownOption(Schema.Struct({ problem: AccessProblem }));
+/** A GitHub access problem, as the notice that the instance wrote for it. */
+interface ListedAccessProblem {
+  readonly title: string;
+  /** The sentence, as plain text. */
+  readonly message: string;
+  /** The buttons of the notice that open an address: the fix of the problem. */
+  readonly links: ReadonlyArray<{ readonly label: string; readonly url: string }>;
+}
+
+// Each entry of the answer is `{ problem, notice }`; the CLI writes the notice that the instance
+// built from its message catalog, and skips the buttons that don't open an address.
+const decodeEntry = Schema.decodeUnknownOption(
+  Schema.Struct({
+    notice: Schema.Struct({
+      title: Schema.String,
+      message: Schema.String,
+      actions: Schema.Array(Schema.Unknown),
+    }),
+  }),
+);
+const decodeLink = Schema.decodeUnknownOption(
+  Schema.TaggedStruct("Open", { label: Schema.String, url: Schema.String }),
+);
 
 /** The latest GitHub access check of a running instance. */
 export interface ListedGitHubAccess {
   /** When the check ended, or `None` before the first check ends and without a GitHub App. */
   readonly checkedAt: Option.Option<DateTime.Utc>;
-  readonly problems: ReadonlyArray<AccessProblem>;
+  readonly problems: ReadonlyArray<ListedAccessProblem>;
   /** The number of problems that this usine version can't decode. */
   readonly undecoded: number;
 }
 
-const decodeFailure = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }));
+// An error of the operator API is `{ code, data, message }`; an older server answered
+// `{ error, message }`.
+const decodeFailure = Schema.decodeUnknownOption(
+  Schema.Struct({ code: Schema.optional(Schema.String), message: Schema.String }),
+);
 
 const Configuration = Schema.Struct({
   workers: Schema.Array(
@@ -98,7 +123,8 @@ const getJson = <A, I>(
       url,
       reason: Option.match(decodeFailure(body), {
         onNone: () => `HTTP status ${response.status}`,
-        onSome: ({ message }) => message,
+        onSome: ({ code, message }) =>
+          code === undefined ? message : `${plainText(message)} (${code})`,
       }),
     });
   });
@@ -147,7 +173,13 @@ export const readGitHubAccess = Effect.fn("Instance.readGitHubAccess")(function*
 ) {
   const answer = yield* getJson(port, "/api/github/access", GitHubAccessAnswer, directory);
   const decoded = answer.problems.map((entry) =>
-    Option.map(decodeEntry(entry), ({ problem }) => problem),
+    Option.map(decodeEntry(entry), ({ notice }) => ({
+      title: notice.title,
+      message: plainText(notice.message),
+      links: notice.actions.flatMap((action) =>
+        Option.toArray(Option.map(decodeLink(action), ({ label, url }) => ({ label, url }))),
+      ),
+    })),
   );
   const problems = decoded.flatMap(Option.toArray);
   const access: ListedGitHubAccess = {

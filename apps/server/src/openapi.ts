@@ -5,7 +5,7 @@ import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
 import { authPermissions, publicAuthPaths } from "./auth/permissions.ts";
 import { setupPermissions } from "./setup/permissions.ts";
-import { CrossSiteRequestError } from "./security.ts";
+import { CrossSiteRequest } from "@usine/api/errors";
 import {
   conversationPermissions,
   operatorPermissions,
@@ -111,6 +111,12 @@ const operationMethods: ReadonlyArray<OpenApi.OpenAPISpecMethodName> = [
   "trace",
 ];
 
+// The groups of the operator API, whose middleware declares `auth.unauthenticated` and
+// `auth.cross_site_request`.
+const operatorGroups: ReadonlySet<string> = new Set(
+  Object.values(OperatorApi.groups).map(({ identifier }) => identifier),
+);
+
 export const operatorOpenApi = () => {
   const document = OpenApi.fromApi(UsineApi);
   const authenticationError = Schema.toJsonSchemaDocument(AuthenticationError).schema;
@@ -136,14 +142,21 @@ export const operatorOpenApi = () => {
         Object.assign(operation, { [PERMISSION_EXTENSION]: permission });
       const staleOn = staleOnByOperation.get(operation.operationId);
       if (staleOn !== undefined) Object.assign(operation, { [STALE_ON_EXTENSION]: staleOn });
-      addForbiddenResponse(
-        operation,
-        CrossSiteRequestError,
-        "Requests with an Origin header require an allowed origin. Unknown origins receive no CORS headers.",
-      );
+      const operatorOperation = operatorGroups.has(operation.operationId.split(".")[0] ?? "");
+      // An operator endpoint declares the shared errors of its middleware, the cross-site refusal
+      // among them.
+      if (!operatorOperation)
+        addForbiddenResponse(
+          operation,
+          // The fields inline the schema: the document lists the class only when an operator
+          // endpoint names it.
+          Schema.Struct(CrossSiteRequest.fields),
+          "Requests with an Origin header require an allowed origin. Unknown origins receive no CORS headers.",
+        );
       if (publicAuthPaths.has(path) || (method === "get" && publicOperatorPaths.has(path)))
         continue;
       operation.security = [{ bearer: [] }, { session: [] }];
+      if (operatorOperation) continue;
       operation.responses["401"] = {
         description: "A valid instance token or browser session is required.",
         content: {

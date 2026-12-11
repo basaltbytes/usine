@@ -450,7 +450,8 @@ describe("GET /api/github", () => {
       assert.deepStrictEqual(response, {
         status: 503,
         body: {
-          error: "BackendUnavailableError",
+          code: "usine.unavailable",
+          data: { feature: "github_identity" },
           message: "The GitHub identity is unavailable until setup connects GitHub.",
         },
       });

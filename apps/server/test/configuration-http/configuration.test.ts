@@ -102,8 +102,12 @@ it("refuses binding changes that leave the kept instance admin without admin acc
       const refusal = {
         status: 422,
         body: {
-          error: "ConfigurationInvalid",
-          problems: [{ entity: { kind: "binding", identifier: "octocat-admin" }, message: reason }],
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              { entity: { kind: "binding", identifier: "octocat-admin" }, message: reason },
+            ],
+          },
         },
       };
       const demoted = yield* request("PUT", "/entities/binding/octocat-admin", {
@@ -144,12 +148,15 @@ it("creates, reads, replaces and deletes entities with paginated and filtered re
       expect(withoutProject).toMatchObject({
         status: 422,
         body: {
-          problems: [
-            {
-              entity: { kind: "label", identifier: "ready" },
-              message: "Expected a label identifier in an existing project: project/label",
-            },
-          ],
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              {
+                entity: { kind: "label", identifier: "ready" },
+                message: "Expected a label identifier in an existing project: project/label",
+              },
+            ],
+          },
         },
       });
       const currentResponse = yield* request("PUT", "/entities/label/acme-project%2Fready", {
@@ -359,7 +366,7 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
       });
       expect(response).toMatchObject({
         status: 409,
-        body: { error: "StaleRevision", expected: 0, current: 1 },
+        body: { code: "configuration.stale_revision", data: { expected: 0, current: 1 } },
       });
       const currentResponse = yield* request("PUT", "/entities/label/acme-project%2Fready", {
         expected: 1,
@@ -368,10 +375,16 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
       expect(currentResponse).toMatchObject({
         status: 422,
         body: {
-          problems: [
-            { entity: { kind: "label", identifier: "acme-project/ready" }, path: ["color"] },
-            { entity: { kind: "label", identifier: "acme-project/ready" }, path: ["description"] },
-          ],
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              { entity: { kind: "label", identifier: "acme-project/ready" }, path: ["color"] },
+              {
+                entity: { kind: "label", identifier: "acme-project/ready" },
+                path: ["description"],
+              },
+            ],
+          },
         },
       });
       const nextResponse = yield* request("PUT", "/entities/settings/instance", {
@@ -380,7 +393,7 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
       });
       expect(nextResponse).toMatchObject({
         status: 409,
-        body: { error: "RestartRequiredError", fields: ["tracing"] },
+        body: { code: "configuration.restart_required", data: { fields: ["tracing"] } },
       });
       const preflight = yield* request("PUT", "/entities/worker/broken", {
         expected: 1,
@@ -388,7 +401,7 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
       });
       expect(preflight).toMatchObject({
         status: 409,
-        body: { error: "ReloadPreflightError", workers: ["broken"] },
+        body: { code: "configuration.reload_preflight_failed", data: { workers: ["broken"] } },
       });
       const json1 = jsonKey(preflight);
       expect(json1).not.toContain("private observation");
@@ -413,9 +426,12 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
       expect(updatedResponse).toMatchObject({
         status: 422,
         body: {
-          problems: [
-            { entity: { kind: "loop", identifier: "acme-project/implement" }, path: ["agent"] },
-          ],
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              { entity: { kind: "loop", identifier: "acme-project/implement" }, path: ["agent"] },
+            ],
+          },
         },
       });
       const latestResponse = yield* request("PUT", "/entities/loop/acme-project%2Fbad", {
@@ -425,9 +441,12 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
       expect(latestResponse).toMatchObject({
         status: 422,
         body: {
-          problems: [
-            { entity: { kind: "loop", identifier: "acme-project/bad" }, path: ["trigger", "if"] },
-          ],
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              { entity: { kind: "loop", identifier: "acme-project/bad" }, path: ["trigger", "if"] },
+            ],
+          },
         },
       });
 
@@ -457,8 +476,8 @@ it("reverts changes as a new revision and identifies entities changed by later r
       expect(response).toMatchObject({
         status: 409,
         body: {
-          error: "ConfigurationRevertBlocked",
-          entities: [{ kind: "label", identifier: "acme-project/ready" }],
+          code: "configuration.revert_blocked",
+          data: { entities: [{ kind: "label", identifier: "acme-project/ready" }] },
         },
       });
       const currentResponse = yield* request("POST", "/revisions/3/revert", {
@@ -772,8 +791,8 @@ it.each(["stale", "storage"] as const)(
         });
         expect(response).toMatchObject(
           failure === "stale"
-            ? { status: 409, body: { error: "StaleRevision", current: 2 } }
-            : { status: 500, body: { error: "ConfigurationStoreError" } },
+            ? { status: 409, body: { code: "configuration.stale_revision", data: { current: 2 } } }
+            : { status: 500, body: { code: "usine.store_failed" } },
         );
         expect([...workers.keys()]).toEqual(["local"]);
 
@@ -875,13 +894,13 @@ it("serves installation repositories, live labels and supported harnesses, and r
       const updatedResponse = yield* request("GET", "/labels/acme%2Funavailable");
       expect(updatedResponse).toMatchObject({
         status: 503,
-        body: { error: "BackendUnavailableError" },
+        body: { code: "usine.unavailable" },
       });
       const setup = yield* harness();
       const latestResponse = yield* setup.request("GET", "/repositories");
       expect(latestResponse).toMatchObject({
         status: 503,
-        body: { error: "BackendUnavailableError" },
+        body: { code: "usine.unavailable" },
       });
     }).pipe(Effect.scoped),
   ));

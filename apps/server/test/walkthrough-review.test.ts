@@ -118,8 +118,8 @@ it.live("keeps each member's review marks to them, and refuses another commit's 
 
     const mismatched = yield* call("alice", "PUT", marks("b".repeat(40), "intro"));
     assert.strictEqual(mismatched.status, 409);
-    assert.strictEqual(mismatched.body.error, "WalkthroughStampMismatchError");
-    assert.include(mismatched.body.message, "a".repeat(40));
+    assert.strictEqual(mismatched.body.code, "run.walkthrough_stamp_mismatch");
+    assert.strictEqual(mismatched.body.data.commit, "a".repeat(40));
     const invalid = yield* call("alice", "PUT", { ...alices, version: 2 });
     assert.strictEqual(invalid.status, 400);
     // A supervisor turn can't change a member's marks.

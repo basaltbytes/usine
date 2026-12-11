@@ -9,6 +9,9 @@ import { AccountApi } from "@usine/api";
 import { AuthApi, AuthenticationError, AuthenticationHttpPolicy } from "@usine/api/auth";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
+import { CrossSiteRequest, Unauthenticated } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import { OperatorApi } from "@usine/api/operator";
 import { permits, InstanceScope, RequestPermissions } from "@usine/core/access";
 import { ActingMember, localActor } from "@usine/core/operator";
 import { KeptAdministrator } from "@usine/orchestrator/operator";
@@ -69,6 +72,12 @@ const knownOperations = (operations: ReadonlyArray<OperationId>) => {
 };
 // The groups whose operations this guard checks; the operator route policy checks the operator group.
 const guardedGroups = [AuthApi, SetupApi, ProviderApi];
+// The routes of the operator API, which answer a refusal with an API error code.
+const operatorRoutes: ReadonlySet<string> = new Set(
+  Object.values(OperatorApi.groups).flatMap((group) =>
+    Object.values(group.endpoints).map(({ method, path }) => `${method} ${path}`),
+  ),
+);
 // Every credential may read its own session and sign itself out.
 const ceilingExempt: ReadonlySet<string> = new Set([
   `${AuthApi.identifier}.session`,
@@ -119,6 +128,22 @@ const refusal = (error: AuthError) =>
     AuthenticationError.make({ error: "AuthenticationError", message: error.message }),
     { status: error.status },
   ).pipe(Effect.orDie);
+
+/** Answers the API error `error` of the class `type` with its status. */
+const apiErrorResponse = <A, I>(type: Schema.Codec<A, I> & { readonly status: number }, error: A) =>
+  HttpServerResponse.schemaJson(type)(error, { status: type.status }).pipe(Effect.orDie);
+
+/**
+ * Answers `error` on `route`: an operator API route answers a missing credential with
+ * `auth.unauthenticated`; any other route, and the other refusals, with an `AuthenticationError`.
+ */
+const routeRefusal = (
+  error: AuthError,
+  route: { readonly method: string; readonly path: string },
+) =>
+  error.status === 401 && operatorRoutes.has(`${route.method} ${route.path}`)
+    ? apiErrorResponse(Unauthenticated, apiError(Unauthenticated, {}))
+    : refusal(error);
 
 /** Redirects a refused GitHub sign-in to the sign-in page, which shows `message`. */
 const signInRefused = (message: string) =>
@@ -495,6 +520,18 @@ export const authenticatedRoutes = (services: AuthServices) => {
         return yield* authFailure("Sign in with a browser session to manage tokens.", 403);
       const sole = yield* auth.soleMember;
       const bearer = request.headers.authorization?.startsWith("Bearer ") === true;
+      if (
+        !bearer &&
+        request.method !== "GET" &&
+        request.headers["x-usine-csrf"] !== access.csrf &&
+        operatorRoutes.has(`${route.method} ${route.path}`)
+      ) {
+        yield* Effect.logWarning("Session write refused without its CSRF token");
+        return yield* apiErrorResponse(
+          CrossSiteRequest,
+          apiError(CrossSiteRequest, { reason: "csrf" }),
+        );
+      }
       if (!bearer && request.method !== "GET" && request.headers["x-usine-csrf"] !== access.csrf)
         return yield* authFailure(
           "The session could not verify this request. Refresh the page and try again.",
@@ -538,7 +575,8 @@ export const authenticatedRoutes = (services: AuthServices) => {
     }).pipe(
       Effect.catchTag("AuthError", (error) =>
         Effect.logWarning("Authentication request refused", { status: error.status }).pipe(
-          Effect.andThen(refusal(error)),
+          Effect.andThen(HttpRouter.RouteContext),
+          Effect.flatMap(({ route }) => routeRefusal(error, route)),
         ),
       ),
       Effect.map(sensitive),

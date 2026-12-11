@@ -15,6 +15,9 @@ import { RepositoryName } from "@usine/core/repository";
 import { GitHubAccount } from "@usine/github/account";
 import { AccessProblem, AppIdentity, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
 import { AppSlug } from "@usine/github/github-app";
+import { AccessProblem as AccessProblemView } from "@usine/api/github";
+import { Notice } from "@usine/core/display";
+import { accessProblemNotice } from "@usine/orchestrator/operator";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, assert, describe, it } from "@effect/vitest";
@@ -162,27 +165,25 @@ const incident = AppOwnedByOtherAccount.make({
   repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
 });
 
-// The incident is a valid problem; the test encodes it synchronously.
+// The incident is a valid problem, and its record and the contract's copy have the same JSON; the
+// test encodes it, and the notice that the server builds for it, synchronously.
 // @effect-diagnostics-next-line schemaSync:off
 const encodedIncident = Schema.encodeSync(AccessProblem)(incident);
+// @effect-diagnostics-next-line schemaSync:off
+const incidentView = Schema.decodeSync(AccessProblemView)(encodedIncident);
+const incidentEntry = {
+  problem: encodedIncident,
+  // @effect-diagnostics-next-line schemaSync:off
+  notice: Schema.encodeSync(Notice)(accessProblemNotice(incidentView)),
+};
 
-/** Returns an access check that ended `minutes` ago, with `problems` and a notice for each. */
+/** Returns an access check that ended `minutes` ago, with the entries `problems`. */
 const checkedAgo = (minutes: number, problems: ReadonlyArray<Schema.Json>) =>
   Effect.map(DateTime.now, (now): Answer => ({
     status: 200,
     body: {
       checkedAt: DateTime.formatIso(DateTime.subtract(now, { minutes })),
-      problems: problems.map((problem) => ({
-        problem,
-        notice: {
-          code: "code_host.problem",
-          data: {},
-          severity: "error",
-          title: "A problem",
-          message: "The server's sentence, which the CLI doesn't print.",
-          actions: [],
-        },
-      })),
+      problems: [...problems],
     },
   }));
 
@@ -249,7 +250,7 @@ describe("usine status", () => {
       assert.lengthOf(clearLines, 1);
       assert.match(clearLines[0] ?? "", /^ {12}access ok, checked 3m( \d+s)? ago$/u);
 
-      const incidentAccess = yield* checkedAgo(1, [encodedIncident]);
+      const incidentAccess = yield* checkedAgo(1, [incidentEntry]);
       const incidentPort = yield* fakeOperatorApi([], appIdentity, incidentAccess);
       const [count, ...problem] = afterGitHub(
         (yield* statusWhileHeld(directory, incidentPort)).lines,
@@ -272,9 +273,15 @@ describe("usine status", () => {
       case: "when the access can't be read",
       access: {
         status: 403,
-        body: { error: "AccessDenied", message: "Reading GitHub access needs admin." },
+        body: {
+          code: "access.denied",
+          data: { reason: "permission", permission: "admin", operation: "operator.githubAccess" },
+          message: "You need the admin permission to call operator.githubAccess.",
+        },
       },
-      lines: ["            access unavailable: Reading GitHub access needs admin."],
+      lines: [
+        "            access unavailable: You need the admin permission to call operator.githubAccess. (access.denied)",
+      ],
     },
   ])("says so $case", ({ access, lines }) =>
     Effect.gen(function* () {
@@ -288,8 +295,9 @@ describe("usine status", () => {
   it.live("counts the problems that this version can't describe and prints the others", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
-      const future = { _tag: "AppFromTheFuture", account: "acme" };
-      const access = yield* checkedAgo(1, [future, encodedIncident, future]);
+      // An entry of another version, whose notice this version can't read.
+      const future = { problem: { _tag: "AppFromTheFuture" }, notice: { kind: "future" } };
+      const access = yield* checkedAgo(1, [future, incidentEntry, future]);
       const port = yield* fakeOperatorApi([], appIdentity, access);
       const lines = afterGitHub((yield* statusWhileHeld(directory, port)).lines);
       assert.match(lines[0] ?? "", /^ {12}3 access problems, checked 1m( \d+s)? ago$/u);

@@ -1,14 +1,11 @@
 import type { RepositoryName } from "@usine/core/repository";
 import { GitHubIdentity } from "@usine/github/identity";
 import { GitHubPolling } from "@usine/github/polling";
-import { OperatorHttpError } from "@usine/api/operator";
+import { Unavailable } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { Effect, Option } from "effect";
 
-const unavailable = () =>
-  OperatorHttpError.make({
-    error: "BackendUnavailableError",
-    message: "GitHub configuration choices are unavailable. Check the GitHub credentials.",
-  });
+const unavailable = () => apiError(Unavailable, { feature: "configuration_choices" });
 
 export const configurationRepositories = Effect.fn("Http.configurationRepositories")(function* () {
   const identity = yield* Effect.serviceOption(GitHubIdentity);

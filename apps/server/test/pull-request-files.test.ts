@@ -260,7 +260,9 @@ it.live("does not cache files under a head that changed during pagination", () =
     assert.strictEqual(failed.status, 409);
     const body = yield* Effect.promise(() => failed.json());
     assert.ok(
-      Schema.is(Schema.Struct({ error: Schema.Literal("PullRequestFilesChangedError") }))(body),
+      Schema.is(Schema.Struct({ code: Schema.Literal("code_host.pull_request_files_changed") }))(
+        body,
+      ),
     );
     const retried = yield* app.read(query);
     assert.strictEqual(retried.status, 200);
@@ -322,7 +324,7 @@ it.live("maps GitHub 422 to a missing file selection and retries on the next rea
       const body = yield* Effect.promise(() => response.json());
       const error = yield* Schema.decodeUnknownEffect(
         Schema.Struct({
-          error: Schema.Literal("FileChangesNotFoundError"),
+          code: Schema.Literal("code_host.changes_not_found"),
           message: Schema.String,
         }),
       )(body);
@@ -347,7 +349,7 @@ it.live("reports lost App access instead of a missing comparison when GitHub ans
       const body = yield* Effect.promise(() => response.json());
       const error = yield* Schema.decodeUnknownEffect(
         Schema.Struct({
-          error: Schema.Literal("ProjectNotInstalledError"),
+          code: Schema.Literal("code_host.repository_unreachable"),
           message: Schema.String,
         }),
       )(body);
@@ -369,7 +371,7 @@ it.live("preserves GitHub rate-limit errors instead of reporting a missing compa
     const response = yield* app.read(CommitRangeFilesQuery.make({ base, head }));
     assert.strictEqual(response.status, 503);
     const body = yield* Effect.promise(() => response.json());
-    assert.ok(Schema.is(Schema.Struct({ error: Schema.Literal("GitHubRateLimitError") }))(body));
+    assert.ok(Schema.is(Schema.Struct({ code: Schema.Literal("code_host.rate_limited") }))(body));
     assert.strictEqual(app.requests.length, 1);
   }).pipe(Effect.scoped),
 );

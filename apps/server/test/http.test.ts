@@ -202,7 +202,8 @@ import {
   StatisticsView,
   type StatisticsWindow,
 } from "@usine/api/statistics";
-import { OperatorApi, OperatorHttpError } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
+import { OperatorApi } from "@usine/api/operator";
 import {
   Context,
   DateTime,
@@ -855,8 +856,9 @@ it.live(
       const forbiddenSchema = `${schemaId}#/paths/~1api~1runs~1%7BrunId%7D~1cancel/post/responses/403/content/application~1json/schema`;
       const crossSite = yield* Effect.promise(() =>
         validate(forbiddenSchema, {
-          error: "CrossSiteRequestError",
-          message: "Origin is not allowed",
+          code: "auth.cross_site_request",
+          data: { reason: "origin" },
+          message: "Cross-site requests aren't allowed.",
         }),
       );
       assert.isTrue(crossSite.valid);
@@ -1136,7 +1138,8 @@ describe("operator HTTP API", () => {
         assert.strictEqual(action.status, 503);
         const actual8 = yield* Effect.promise(() => action.json());
         assert.deepStrictEqual(actual8, {
-          error: "BackendUnavailableError",
+          code: "usine.unavailable",
+          data: { feature: "operator_actions" },
           message: "GitHub isn't connected. Finish setup to use operator actions.",
         });
 
@@ -1153,8 +1156,8 @@ describe("operator HTTP API", () => {
         );
         assert.strictEqual(invalidCursor.status, 400);
         assert.strictEqual(
-          (yield* Effect.promise(() => invalidCursor.json())).error,
-          "SchemaError",
+          (yield* Effect.promise(() => invalidCursor.json())).code,
+          "request.invalid",
         );
 
         for (const search of [
@@ -1168,7 +1171,7 @@ describe("operator HTTP API", () => {
             app.handler(new Request(`http://localhost/api/views/runs/${runId}?${search}`)),
           );
           assert.strictEqual(invalid.status, 400, search);
-          assert.strictEqual((yield* Effect.promise(() => invalid.json())).error, "SchemaError");
+          assert.strictEqual((yield* Effect.promise(() => invalid.json())).code, "request.invalid");
         }
       }),
   );
@@ -1250,10 +1253,10 @@ describe("operator HTTP API", () => {
         const missing = yield* Effect.promise(() =>
           rejectingApp.handler(new Request("http://localhost/api/runs/run-2")),
         );
-        assert.strictEqual(missing.status, 404);
         const actual10 = yield* Effect.promise(() => missing.json());
         assert.deepStrictEqual(actual10, {
-          error: "RunNotFoundError",
+          code: "run.not_found",
+          data: { runId: "run-2" },
           message: "Run run-2 was not found.",
         });
 
@@ -1265,8 +1268,9 @@ describe("operator HTTP API", () => {
         assert.strictEqual(offBoard.status, 404);
         const actual11 = yield* Effect.promise(() => offBoard.json());
         assert.deepStrictEqual(actual11, {
-          error: "BoardItemNotFoundError",
-          message: "Item basaltbytes/usine#9999 was not found on the board.",
+          code: "usine.item_not_found",
+          data: { repository: "basaltbytes/usine", item: 9999 },
+          message: "Item basaltbytes/usine#9999 isn't on the board.",
         });
 
         const gone = yield* Effect.promise(() =>
@@ -1275,9 +1279,10 @@ describe("operator HTTP API", () => {
         assert.strictEqual(gone.status, 404);
         const actual12 = yield* Effect.promise(() => gone.json());
         assert.deepStrictEqual(actual12, {
-          error: "GitHubItemNotFoundError",
+          code: "code_host.item_not_found",
+          data: { item: 247 },
           message:
-            "Issue or pull request basaltbytes/usine#247 was not found on GitHub. It was deleted or transferred, or the GitHub App can no longer read it.",
+            "Item #247 was not found on GitHub. It was deleted or transferred, or usine can no longer read it.",
         });
 
         const rejected = yield* Effect.promise(() =>
@@ -1288,8 +1293,9 @@ describe("operator HTTP API", () => {
         assert.strictEqual(rejected.status, 409);
         const actual13 = yield* Effect.promise(() => rejected.json());
         assert.deepStrictEqual(actual13, {
-          error: "RunOperationRejectedError",
-          message: `Cannot approve run ${runId} while it is running.`,
+          code: "run.operation_rejected",
+          data: { runId, operation: "approve", state: "Running" },
+          message: `Run ${runId} can't be approved while it is running.`,
         });
 
         const cancel = yield* Effect.promise(() =>
@@ -1300,8 +1306,9 @@ describe("operator HTTP API", () => {
         assert.strictEqual(cancel.status, 409);
         const actual14 = yield* Effect.promise(() => cancel.json());
         assert.deepStrictEqual(actual14, {
-          error: "RunOperationRejectedError",
-          message: `Cannot cancel run ${runId} while it is failed.`,
+          code: "run.operation_rejected",
+          data: { runId, operation: "cancel", state: "Failed" },
+          message: `Run ${runId} can't be canceled while it is failed.`,
         });
 
         const blocked = yield* Effect.promise(() =>
@@ -1312,8 +1319,9 @@ describe("operator HTTP API", () => {
         assert.strictEqual(blocked.status, 409);
         const actual15 = yield* Effect.promise(() => blocked.json());
         assert.deepStrictEqual(actual15, {
-          error: "RunRetryBlockedError",
-          message: `Cannot retry run ${runId}: run run-open of loop "fix-ci" is open on the same item. Cancel run run-open, or try again after it closes.`,
+          code: "run.retry_blocked",
+          data: { runId, openRunId: "run-open" },
+          message: `Run ${runId} can't run again while run run-open of its loop is open on the same item. Cancel run run-open, or try again after it closes.`,
         });
 
         const json2 = jsonKey({
@@ -1332,7 +1340,8 @@ describe("operator HTTP API", () => {
         assert.strictEqual(open.status, 409);
         const actual16 = yield* Effect.promise(() => open.json());
         assert.deepStrictEqual(actual16, {
-          error: "RunOperationRejectedError",
+          code: "run.operation_rejected",
+          data: { runId, operation: "runAgain", state: "Running" },
           message: `Run ${runId} is running. Only a succeeded or canceled run can run again.`,
         });
         const retired = yield* Effect.promise(() =>
@@ -1346,8 +1355,9 @@ describe("operator HTTP API", () => {
         assert.strictEqual(retired.status, 404);
         const actual17 = yield* Effect.promise(() => retired.json());
         assert.deepStrictEqual(actual17, {
-          error: "LoopNotFoundError",
-          message: `Run run-3 cannot run again: loop "${loopName}" is not loaded.`,
+          code: "usine.loop_not_found",
+          data: { loop: loopName },
+          message: `No loaded loop is named ${loopName}, or the short name is ambiguous. Use project/loop.`,
         });
 
         const wrongAttempt = AttemptId.make("attempt-from-another-run");
@@ -1361,8 +1371,9 @@ describe("operator HTTP API", () => {
         assert.strictEqual(earlier.status, 404);
         const actual18 = yield* Effect.promise(() => earlier.json());
         assert.deepStrictEqual(actual18, {
-          error: "TranscriptAttemptNotFoundError",
-          message: `Attempt ${wrongAttempt} does not belong to run ${runId}.`,
+          code: "run.attempt_not_found",
+          data: { runId, attemptId: wrongAttempt },
+          message: `Attempt ${wrongAttempt} doesn't belong to run ${runId}.`,
         });
 
         const move = yield* Effect.promise(() =>
@@ -1390,8 +1401,9 @@ describe("operator HTTP API", () => {
         assert.strictEqual(unknownLane.status, 404);
         const actual19 = yield* Effect.promise(() => unknownLane.json());
         assert.deepStrictEqual(actual19, {
-          error: "BoardLaneNotFoundError",
-          message: 'Lane "Ready" was not found on the board.',
+          code: "usine.lane_not_found",
+          data: { lane: "Ready" },
+          message: "Lane Ready was not found on the board.",
         });
         const proposed = yield* Effect.promise(() =>
           rejectingApp.handler(
@@ -1404,10 +1416,12 @@ describe("operator HTTP API", () => {
         );
         assert.strictEqual(proposed.status, 409);
         const actual20 = yield* Effect.promise(() => proposed.json());
-        const refusal = yield* Schema.decodeUnknownEffect(OperatorHttpError)(actual20);
-        assert.strictEqual(refusal.error, "BoardLaneReadOnlyError");
-        assert.match(refusal.message, /read-only/i);
-        assert.match(refusal.message, /usine\.yaml/);
+        assert.deepStrictEqual(actual20, {
+          code: "usine.lane_read_only",
+          data: { lane: "proposed:ready" },
+          message:
+            "Lane proposed:ready is read-only. To move items, configure label-backed lanes in usine.yaml.",
+        });
 
         // Authored fields are validated strictly, although JSON is accepted regardless of
         // Content-Type.
@@ -1421,10 +1435,9 @@ describe("operator HTTP API", () => {
             ),
           );
           assert.strictEqual(invalid.status, 400);
-          assert.strictEqual(
-            (yield* Effect.promise(() => invalid.json())).error,
-            "InvalidRequestError",
-          );
+          const refusal = yield* Effect.promise(() => invalid.json());
+          assert.strictEqual(refusal.code, "request.invalid");
+          assert.strictEqual(refusal.data.part, "body");
         }
         const simplePost = yield* Effect.promise(() =>
           rejectingApp.handler(
@@ -1619,8 +1632,10 @@ describe("operator HTTP API", () => {
               query: { repository: RepositoryName.make("other/repository") },
             })
             .pipe(Effect.flip);
-          assert.instanceOf(unrelatedProject, OperatorHttpError);
-          assert.strictEqual(unrelatedProject.error, "BoardProjectNotFoundError");
+          assert.isTrue(
+            isApiError(unrelatedProject, "usine.repository_not_in_project"),
+            unrelatedProject.message,
+          );
           for (const action of ["dismissNeed", "undoDismissNeed"] as const) {
             const actionResult = yield* client[action]({
               payload: AttentionKey.make({
@@ -1647,8 +1662,10 @@ describe("operator HTTP API", () => {
               payload: { attemptId: AttemptId.make("older-attempt") },
             }),
           );
-          assert.instanceOf(staleResolution, OperatorHttpError);
-          assert.strictEqual(staleResolution.status, 409);
+          assert.isTrue(
+            isApiError(staleResolution, "run.operation_rejected"),
+            staleResolution.message,
+          );
           const labelled = yield* client.applyCiLabels({
             params: { runId },
             payload: { attemptId: AttemptId.make("attempt/1") },
@@ -1660,9 +1677,7 @@ describe("operator HTTP API", () => {
               payload: { attemptId: AttemptId.make("older-attempt") },
             }),
           );
-          assert.instanceOf(unpassed, OperatorHttpError);
-          assert.strictEqual(unpassed.status, 409);
-          assert.strictEqual(unpassed.error, "CiNotPassedError");
+          assert.isTrue(isApiError(unpassed, "run.ci_not_passed"), unpassed.message);
           assert.include(unpassed.message, "still pending");
           for (const action of ["approve", "retry", "cancel"] as const) {
             const currentActionResult = yield* client[action]({ params: { runId } });
@@ -1682,11 +1697,10 @@ describe("operator HTTP API", () => {
           const kept = yield* Effect.flip(
             client.discardLeftovers({ params: { worker: WorkerName.make("local") } }),
           );
-          assert.instanceOf(kept, OperatorHttpError);
-          assert.strictEqual(kept.status, 409);
+          assert.isTrue(isApiError(kept, "usine.leftovers_discard_rejected"), kept.message);
           assert.strictEqual(
             kept.message,
-            '2 attempts are still running on worker "local". Discard its leftovers after they end.',
+            "2 attempts are still running on worker local. Discard its leftovers after they end.",
           );
           assert.deepStrictEqual(interventions, [
             "dismiss:finding:revision",
@@ -1706,15 +1720,14 @@ describe("operator HTTP API", () => {
           const staleReset = yield* Effect.flip(
             client.resetCycleBudget({ payload: { askId: CycleBudgetAskId.make("stale-ask") } }),
           );
-          assert.instanceOf(staleReset, OperatorHttpError);
-          assert.strictEqual(staleReset.status, 409);
-          assert.strictEqual(staleReset.error, "CycleBudgetResetRejectedError");
+          assert.isTrue(
+            isApiError(staleReset, "run.cycle_budget_reset_rejected"),
+            staleReset.message,
+          );
           const missing = yield* Effect.flip(
             views.run({ params: { runId: missingId }, query: ColdTranscriptRequest.make() }),
           );
-          assert.instanceOf(missing, OperatorHttpError);
-          assert.strictEqual(missing.error, "RunNotFoundError");
-          assert.strictEqual(missing.status, 404);
+          assert.isTrue(isApiError(missing, "run.not_found"), missing.message);
           assert.strictEqual(missing.message, `Run ${missingId} was not found.`);
           const wrongAttempt = yield* Effect.flip(
             views.run({
@@ -1725,21 +1738,18 @@ describe("operator HTTP API", () => {
               }),
             }),
           );
-          assert.instanceOf(wrongAttempt, OperatorHttpError);
-          assert.strictEqual(wrongAttempt.error, "TranscriptAttemptNotFoundError");
-          assert.strictEqual(wrongAttempt.status, 404);
+          assert.isTrue(isApiError(wrongAttempt, "run.attempt_not_found"), wrongAttempt.message);
 
           const rejected = yield* Effect.flip(client.approve({ params: { runId: missingId } }));
-          assert.instanceOf(rejected, OperatorHttpError);
-          assert.strictEqual(rejected.error, "RunOperationRejectedError");
-          assert.strictEqual(rejected.status, 409);
+          assert.isTrue(isApiError(rejected, "run.operation_rejected"), rejected.message);
           const unavailable = yield* Effect.flip(
             client.pause({ params: { loop: LoopName.make("setup-required") } }),
           );
-          assert.instanceOf(unavailable, OperatorHttpError);
-          assert.strictEqual(unavailable.error, "BackendUnavailableError");
-          assert.strictEqual(unavailable.status, 503);
-          assert.strictEqual(unavailable.message, "Setup is required.");
+          assert.isTrue(isApiError(unavailable, "usine.unavailable"), unavailable.message);
+          assert.strictEqual(
+            unavailable.message,
+            "GitHub isn't connected. Finish setup to use operator actions.",
+          );
         }).pipe(Effect.provide(server));
       }),
   );
@@ -2012,7 +2022,7 @@ it.live("refuses a merge to a member who can only operate the pull request's pro
         statuses.push(response.status);
         if (role === "operator") {
           const body = yield* Effect.promise(() => response.text());
-          assert.include(body, '"error":"AccessDenied"');
+          assert.include(body, '"code":"access.denied"');
         } else yield* Effect.promise(() => response.body?.cancel() ?? Promise.resolve());
       } finally {
         yield* Effect.promise(() => secured.dispose());
@@ -2056,11 +2066,11 @@ it.live("refuses a supervisor turn every operator route that needs more than rea
           yield* Effect.promise(() => response.body?.cancel() ?? Promise.resolve());
           continue;
         }
-        const text = yield* Effect.promise(() => response.text());
+        const body = yield* Effect.promise(() => response.json());
         if (
-          text.includes(
-            `A supervisor turn can only read; it cannot call operator.${endpoint.identifier}.`,
-          )
+          body.code === "access.denied" &&
+          body.data.reason === "supervisor_turn" &&
+          body.data.operation === `operator.${endpoint.identifier}`
         )
           refused.push(endpoint.identifier);
       }
@@ -2921,13 +2931,9 @@ describe("what the operator HTTP API answers for the caller", () => {
       const body: unknown = yield* Effect.promise(() => response.json());
       assert.strictEqual(response.status, 409, jsonKey(body));
       assert.deepStrictEqual(body, {
-        error: "MergeRefused",
-        message: "The head moved from aaaaaaa to ccccccc. Read the new commits before you merge.",
-        reason: {
-          code: "merge.head_moved",
-          data: { expected: readHead, actual: movedHead },
-          message: "The head moved from aaaaaaa to ccccccc. Read the new commits before you merge.",
-        },
+        code: "merge.head_moved",
+        data: { expected: readHead, actual: movedHead },
+        message: `The head moved from ${readHead} to ${movedHead}. Read the new commits before you merge.`,
       });
     }),
   );

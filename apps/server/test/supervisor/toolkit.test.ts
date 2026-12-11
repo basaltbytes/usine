@@ -139,7 +139,7 @@ describe("the supervisor's operator toolkit", () => {
       );
       const refused = yield* call(unfiltered, "approve", { runId: "run-3" });
       assert.isTrue(refused.isFailure);
-      assert.match(refused.text, /^HTTP 403\n/u);
+      assert.match(refused.text, /^HTTP 403 access\.denied: /u);
       assert.isEmpty(approvals, "the ceiling token approved nothing");
     }).pipe(Effect.scoped),
   );
@@ -169,7 +169,7 @@ describe("the supervisor's operator toolkit", () => {
         );
         const refused = yield* call(unfiltered, "approve", { runId: "run-2" });
         assert.isTrue(refused.isFailure);
-        assert.match(refused.text, /^HTTP 403\n/u);
+        assert.match(refused.text, /^HTTP 403 access\.denied: /u);
         assert.lengthOf(approvals, 1, "the read-only token approved nothing");
 
         const invalid = yield* call(operator, "approve", {});

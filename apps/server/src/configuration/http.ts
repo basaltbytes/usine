@@ -11,12 +11,17 @@ import {
 } from "@usine/orchestrator/operator";
 import { reloadRefusal } from "@usine/orchestrator/operator/http";
 import {
+  AccessDenied,
   ConfigurationInvalidRefusal,
+  ConfigurationNotFound,
   ConfigurationRevertRefusal,
-  OperatorHttpError,
   StaleRevisionRefusal,
-} from "@usine/api/operator";
+  StoreFailed,
+  Unavailable,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { Array as Arr, Effect, Option, Schema } from "effect";
+import { CurrentOperation } from "../operator/failure.ts";
 
 const problemEntity = (file: string) => {
   const colon = file.indexOf(":");
@@ -37,20 +42,17 @@ const problemEntity = (file: string) => {
   });
 };
 
-const refusal = (error: ConfigurationEditorError) => {
+/** Returns the API error of `error`; `operation` is the operation ID that `access.denied` names. */
+const refusal = (error: ConfigurationEditorError, operation: string) => {
   switch (error._tag) {
     case "AccessDenied":
-      return OperatorHttpError.make({
-        error: "AccessDenied",
-        message: "You do not have permission for this configuration entity.",
+      return apiError(AccessDenied, {
+        reason: "permission",
+        permission: error.permission,
+        operation,
       });
     case "StaleRevision":
-      return StaleRevisionRefusal.make({
-        error: error._tag,
-        message: "The configuration changed. Read it again before saving.",
-        expected: error.expected,
-        current: error.actual,
-      });
+      return apiError(StaleRevisionRefusal, { expected: error.expected, current: error.actual });
     case "ConfigurationInvalid": {
       const problems = error.problems.flatMap((problem) => {
         const entity = problemEntity(problem.file);
@@ -59,9 +61,7 @@ const refusal = (error: ConfigurationEditorError) => {
           ...detail,
         }));
       });
-      return ConfigurationInvalidRefusal.make({
-        error: error._tag,
-        message: "The configuration is invalid.",
+      return apiError(ConfigurationInvalidRefusal, {
         problems: Arr.isArrayNonEmpty(problems)
           ? problems
           : [
@@ -74,20 +74,13 @@ const refusal = (error: ConfigurationEditorError) => {
       });
     }
     case "ConfigurationRevertBlocked":
-      return ConfigurationRevertRefusal.make({
-        error: error._tag,
-        message: "Later revisions changed these entities.",
-        entities: error.entities,
-      });
+      return apiError(ConfigurationRevertRefusal, { entities: error.entities });
     case "ConfigurationNotFound":
-      return OperatorHttpError.make({ error: error._tag, message: error.message });
+      return apiError(ConfigurationNotFound, { detail: error.message });
     case "ConfigurationStoreError":
-      return OperatorHttpError.make({
-        error: error._tag,
-        message: `Could not ${error.operation}.`,
-      });
+      return apiError(StoreFailed, { store: "configuration", operation: error.operation });
     default:
-      return reloadRefusal(error, error.message);
+      return reloadRefusal(error);
   }
 };
 
@@ -97,15 +90,13 @@ export const fromConfiguration = <A>(
   Effect.gen(function* () {
     const editor = yield* Effect.serviceOption(ConfigurationEditor);
     if (Option.isNone(editor))
-      return yield* OperatorHttpError.make({
-        error: "BackendUnavailableError",
-        message: "Configuration editing is unavailable.",
-      });
+      return yield* apiError(Unavailable, { feature: "configuration_editing" });
+    const operation = yield* CurrentOperation;
     return yield* use(editor.value).pipe(
       Effect.tapError((error) =>
         Effect.logWarning("Configuration request failed", { errorTag: error._tag }),
       ),
-      Effect.mapError(refusal),
+      Effect.mapError((error) => refusal(error, operation)),
     );
   });
 

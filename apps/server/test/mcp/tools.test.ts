@@ -137,6 +137,26 @@ describe("operator MCP tools", () => {
       }),
   );
 
+  it.effect("starts an API error with its status, code, and sentence", () =>
+    Effect.gen(function* () {
+      const approve = (yield* tools).find(({ name }) => name === "approve");
+      assert(approve !== undefined);
+      const text = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+        code: "run.operation_rejected",
+        data: { runId: "run-1", operation: "approve", state: "Running" },
+        message: "Run run-1 can't be approved while it is running.",
+      });
+      const result = toolResult(approve, { status: 409, text });
+      assert.isTrue(result.isError);
+      assert.deepStrictEqual(
+        result.content.map((part) => (part.type === "text" ? part.text : "")),
+        [
+          `HTTP 409 run.operation_rejected: Run run-1 can't be approved while it is running.\n${text}`,
+        ],
+      );
+    }),
+  );
+
   it.effect("cuts an error result at the error limit", () =>
     Effect.gen(function* () {
       const overview = (yield* tools).find(({ name }) => name === "overview");
