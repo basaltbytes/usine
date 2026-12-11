@@ -4,6 +4,35 @@
 
 The repository pins pnpm 11.20.0, which supports [`pnpm stage`](https://pnpm.io/11.x/cli/stage) and OIDC trusted publishing. The `release` job uses `pnpm stage publish -r --tag latest --no-git-checks`. The `next` job runs `pnpm prerelease:publish <run number> <commit sha> <run attempt>` to publish snapshots directly with provenance, so keep **Allow npm publish** enabled on every `@usine` trusted publisher. Both jobs use `release.yml`, the workflow registered with npm.
 
+## API compatibility
+
+`@usine/api` has its own version, which is the API's version, and each version on npm ships the contract as two files: `openapi.json`, the OpenAPI document, and `messages/en.json`, the core's message catalog. The package build writes both, and neither is committed.
+
+On every pull request and push to `main`, the `static` job of CI runs `node scripts/ci/api-compatibility.mjs` after the build. It packs `@usine/api`, downloads the tarball of its `latest` version from npm, and compares the two files, except for `info.version`:
+
+- Before 1.0.0, any difference needs a `minor` bump of `@usine/api`. From 1.0.0, a catalog change needs the bump of its kind: removing a code, removing an argument from an entry's data, or changing an argument's type needs `major`; a new code or a new optional argument needs `minor`; a changed pattern or title alone needs `patch`. Until the check runs `oasdiff breaking` on the document, any difference of the document needs `minor`.
+- The bump comes from a pending changeset in `.changeset/` that names `@usine/api`, or, in the **Version Packages** pull request, from the version that `changeset version` wrote.
+- A packed tarball without either file fails the check.
+- When the latest version on npm ships neither file, as the versions published before the check did, the check passes with a warning: there is nothing to compare with until a version that ships them is published.
+- When the registry can't be read after three attempts, the check fails. Run the job again. A pass would let a contract change merge without its bump, unseen.
+
+When the check fails, it lists the differences and names the bump that they need. If the change of the contract is intended, add a changeset:
+
+```md
+---
+"@usine/api": minor
+---
+
+Describe the change of the contract for the readers of the API.
+```
+
+If it isn't, the pull request changed the contract by mistake, for example a schema that a view reuses: change the code back. To run the check locally, build `@usine/api` first:
+
+```sh
+pnpm turbo run build --filter=@usine/api
+node scripts/ci/api-compatibility.mjs
+```
+
 ## Approval
 
 After the Version Packages release job succeeds, use a local npm account with publish access and 2FA enabled:

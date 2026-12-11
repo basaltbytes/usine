@@ -1,6 +1,6 @@
 # Contributing
 
-Issues and pull requests are in [GitHub Issues](https://github.com/basaltbytes/usine/issues). Coding and writing conventions are in [AGENTS.md](./AGENTS.md). Add a [changeset](https://github.com/changesets/changesets) for each user-visible change; [docs/releasing.md](./docs/releasing.md) describes the release procedure.
+Issues and pull requests are in [GitHub Issues](https://github.com/basaltbytes/usine/issues). Coding and writing conventions are in [AGENTS.md](./AGENTS.md). Add a [changeset](https://github.com/changesets/changesets) for each user-visible change; [docs/releasing.md](./docs/releasing.md) describes the release procedure. A change to the API contract also needs a changeset that bumps `@usine/api`, which CI checks; see [API compatibility](./docs/releasing.md#api-compatibility).
 
 ## Development
 

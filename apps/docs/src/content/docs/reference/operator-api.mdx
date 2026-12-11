@@ -5,7 +5,7 @@ description: Paths, authentication, parameters, request bodies, and responses fo
 
 import OperatorApiReference from "../../../components/operator-api-reference.astro";
 
-The operator HTTP API reads instance state, manages configuration, and operates runs. This page renders the committed [OpenAPI 3.1 document](/openapi.json); request `GET /api/openapi.json` from a running instance to inspect its live contract. The schema endpoint is public and contains no configuration or credentials.
+The operator HTTP API reads instance state, manages configuration, and operates runs. This page renders its [OpenAPI 3.1 document](/openapi.json), the one that the `@usine/api` package of this release ships; see [Contract artifacts](#contract-artifacts) for where to get the document and the message catalog of another version.
 
 The server accepts request bodies up to 4 MiB (returning HTTP 413 for larger operator requests, or a JSON-RPC parse error on `POST /api/mcp`). GitHub webhook deliveries enforce their own body limit.
 
@@ -75,6 +75,35 @@ A client names its own version in the `X-Usine-Api-Version` request header; befo
 A request without the header is served, so `curl` is never refused. `GET /api/version`, `GET /api/versions`, `/api/mcp`, and `/webhooks/*` answer whatever version the header names: MCP clients follow the MCP protocol's version and build their tools from the instance's own OpenAPI document, and webhook senders aren't usine clients. The CORS preflight doesn't allow the header yet, so a browser page on another origin can't send it.
 
 The web UI reads `GET /api/versions` when it loads. When the instance's `release` isn't its own, it shows a **Version mismatch** screen that names both versions and sends the instance no other request; **Reload** loads the page that the instance serves now. A page that stays open while the instance is upgraded gets HTTP 426 on its next request and shows the same screen.
+
+## Contract artifacts
+
+The contract of the API is published with each version of the npm package `@usine/api`, whose version is the API's version. Its tarball holds two files that a client in any language reads without running usine code:
+
+- `openapi.json`: the OpenAPI 3.1 document of the API, whose `info.version` is the version of `@usine/api`. Each operation names its permission in `x-usine-permission`, and each GET operation the change notices that make its answer stale in `x-usine-stale-on`.
+- `messages/en.json`: the core's message catalog in English. Each code of a [message](#errors) has its `message`, an ICU MessageFormat pattern, its `title` when a notice uses the code, and `data`, the JSON Schema of the values that the patterns take:
+
+  ```json
+  {
+    "locale": "en",
+    "messages": {
+      "run.not_found": {
+        "message": "Run {runId} was not found.",
+        "data": {
+          "type": "object",
+          "properties": { "runId": { "type": "string", "minLength": 1 } },
+          "required": ["runId"],
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+  ```
+
+Download both with `npm pack @usine/api@<version>`, or read them from `node_modules/@usine/api/` in a project that installs it. A running instance serves the same pair:
+
+- `GET /api/openapi.json` is public and returns the document of the `@usine/api` that the instance runs with, the `api` version of [`GET /api/versions`](#paths-and-versions). It contains no configuration or credentials.
+- `GET /api/catalog/messages` (permission `read`) returns the catalog in the same format, with the codes of the core and those that every loaded plugin declares in its manifest, such as `github.*`; in setup mode, the core's alone. The plugins load when the server starts, so the answer changes only across a restart. A client lists a plugin's codes from it, and translates or rephrases a message whose code it holds. A translation is a file of the same shape with another `locale`, the same codes, and its own `message` and `title` patterns, and no `data`. A client that doesn't hold a code, or whose pattern can't render the message's `data`, shows the message's own sentence.
 
 ## GitHub identity
 

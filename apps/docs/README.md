@@ -48,15 +48,14 @@ The quickstart defaults to Claude Code and shows one `agents/developer.md` tab p
 
 ## OpenAPI
 
-The operator API page renders the committed `public/openapi.json`. After changing an API contract, regenerate and check it:
+The operator API page renders the OpenAPI document that the `@usine/api` build writes, `packages/api/openapi.json`, and the docs build copies it to `public/openapi.json`, which the site serves at `/openapi.json`. Neither file is committed. `pnpm dev` and `pnpm build` copy it with `pnpm openapi:copy`, so build `@usine/api` first:
 
 ```sh
 pnpm turbo run build --filter=@usine/docs^...
-pnpm --filter @usine/docs openapi:generate
-pnpm --filter @usine/docs openapi:check
+pnpm --filter @usine/docs dev
 ```
 
-Commit the JSON with the contract change. The root gate checks both generated content and its Git diff so a build cannot hide stale output. Download the published schema at `/openapi.json`, or request `/api/openapi.json` from a running instance.
+A change to the API contract needs a changeset that bumps `@usine/api`; see [API compatibility](../../docs/releasing.md#api-compatibility).
 
 ## Deploy
 
