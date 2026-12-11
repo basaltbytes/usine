@@ -154,7 +154,7 @@ Each entry of `needsYou` and `dismissedNeeds` on `/api/overview` is a typed need
 
 - `attention`: the `id` and `revision` that `POST /api/attention/dismiss` and `POST /api/attention/undo` take.
 - `projects`: the IDs of the projects that the need affects, among those that the caller can read. A GitHub token entry, a GitHub access entry whose problem names no repository, and failing access checks affect every project; another need that names no repository affects none. A project's `status` is `needs-you` when a need that the caller receives lists it.
-- `notice`: what to show for the need: a `code`, the `data` that its text is built from, a `severity` (`error`, `warning`, or `information`), a `title`, a `message`, and `actions`, its buttons. An `Open` button has a `label` and the `url` that it opens. An `Operation` button has a `label`, the `operation`, its `parameters`, the `repository` that the call names (or `null`), `confirm`, and a `can` entry for the caller; a client calls it through [the operations route](#calling-an-operation) with these fields as they are. The buttons of the core's operations come first. A client that doesn't know a need's kind draws it from its notice.
+- `notice`: what to show for the need: a `code`, the `data` that its text is built from, a `severity` (`error`, `warning`, or `information`), a `title`, a `message`, and `actions`, its buttons. An `Open` button has a `label` and the `url` that it opens. An `Operation` button has a `label`, the `operation`, its `parameters`, the `repository` that the call names (or `null`), `confirm`, and a `can` entry for the caller; a client calls it through [the operations route](#calling-an-operation) with these fields as they are. The buttons of the core's operations come first. A client that doesn't know a need's kind draws it from its notice, as [Open kinds](#open-kinds) describes.
 
 `GET /api/github/access`, `POST /api/github/access/check`, and setup's access problems answer each problem as `{ problem, notice }`.
 
@@ -190,6 +190,24 @@ The core's operations are the actions that usine picks for you as a button, and 
 A button's `can` is your entry of the typed endpoint, refused with `access.denied` when your credential can't call the operations route. Each button's label is the catalog entry whose code is the operation's name. Each stalled item of the desk has `action`, the button that unblocks it, or `null` when usine moves it on without you.
 
 A plugin's `SourceFailure` need draws each `Operation` repair that the plugin reports as an `Operation` button: its label and `confirm` come from the operation's descriptor, its `repository` from the failure, and its `can` is your entry: `access.denied` without the operation's permission on the repository's project or the instance, or with the reason `token_ceiling` when your token can't call the operation. A repair whose operation no loaded plugin declares gets no button.
+
+## Open kinds
+
+Four kinds can grow within a major version, so a client decodes a member that it was built without instead of failing the whole response:
+
+| Kind      | Where                                                      | Tag    | Fields that an unknown member keeps                    |
+| --------- | ---------------------------------------------------------- | ------ | ------------------------------------------------------ |
+| Need      | each entry of `needsYou` and `dismissedNeeds`              | `_tag` | `id`, `attention`, `projects`, `notice`, and its `can` |
+| Run state | a run's `state`, and the `state` of a card's `loopStates`  | `_tag` | `label`                                                |
+| Change    | each entry of a change notice's `changes`                  | `kind` | `id`                                                   |
+| Harness   | an agent's `harness`, such as a run's `agentBrain.harness` | none   | the name, a kebab-case string                          |
+
+The `@usine/api` contract decodes a need, a run state, or a change whose tag it doesn't know to its member `Unknown`: `{ "_tag": "Unknown", "tag": "<the tag on the wire>", ...the fields that it keeps }`, or `{ "kind": "Unknown", "tag", "id" }` for a change. It drops the other fields, as a known member drops the fields that it doesn't declare, and encodes `Unknown` back to the wire's tag. A member of a known tag whose fields don't decode still fails, and so does an unknown member of every other union, such as a lane, an attempt's outcome, a display block, or a notice's `severity`. What a client does with `Unknown`:
+
+- A need: it draws the need from its `notice`, with its buttons and its dismissal.
+- A run state: it shows the state's `label`, a [message](#errors) whose `message` is the sentence, such as "Handed off to shop/fix-ci", and offers only the actions of the run's `can` that it knows. Each known state has its `label` too, built from the catalog entry `run.state.<state>` with the state's data.
+- A change: it treats every read as stale, as on `reset: true`, except the `"never"` ones, and reads again.
+- A harness: it shows the `label` that the `harnessDetails` of `GET /api/configuration/capabilities` give for the name, or the name itself.
 
 ## Change notices and conditional reads
 
