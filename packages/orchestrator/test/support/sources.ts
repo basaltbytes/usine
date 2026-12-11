@@ -167,7 +167,12 @@ export const attachedSourcesLayer = (
     Effect.gen(function* () {
       const { attach } = yield* RunningSources;
       for (const { plugin, source } of attached) {
-        yield* attach({ plugin, source: Option.some(source), operations: new Map(), preflight: Option.none() });
+        yield* attach({
+          plugin,
+          source: Option.some(source),
+          operations: new Map(),
+          preflight: Option.none(),
+        });
       }
     }),
   ).pipe(

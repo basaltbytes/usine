@@ -102,7 +102,7 @@ const realPackage = (require: NodeJS.Require, name: string) =>
   Option.map(packageDirectory(require, name), (folder) => realpathSync(folder));
 
 /** Returns the level of the contract version `version`: its major from 1, its minor in 0.x. */
-export const contractLevel = (version: semver.SemVer): string =>
+const contractLevel = (version: semver.SemVer): string =>
   version.major >= 1 ? `${version.major}` : `0.${version.minor}`;
 
 /** The range on `@usine/plugin` that `manifest` declares, as a peer or else as a dependency. */

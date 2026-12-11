@@ -391,10 +391,9 @@ export const up = (command: UpCommand) =>
   Effect.scoped(
     Effect.gen(function* () {
       const services = yield* Layer.build(
-        Layer.mergeAll(
-          changeBusLayer,
-          Layer.succeed(BillingPools)(catalog.pools),
-        ).pipe(Layer.provideMerge(NodeServices.layer)),
+        Layer.mergeAll(changeBusLayer, Layer.succeed(BillingPools)(catalog.pools)).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
       );
       return yield* Effect.gen(function* () {
         const { port, origin } = command;

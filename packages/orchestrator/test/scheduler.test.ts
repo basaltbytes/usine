@@ -1234,7 +1234,12 @@ const repositionContext = Effect.gen(function* () {
       attachOnUnavailable,
       handledAttach: Deferred.isDone(handled),
       attachGated: running
-        .attach({ plugin: gitHubPlugin, source: Option.some(gatedSource), operations: new Map(), preflight: Option.none() })
+        .attach({
+          plugin: gitHubPlugin,
+          source: Option.some(gatedSource),
+          operations: new Map(),
+          preflight: Option.none(),
+        })
         .pipe(Scope.provide(scope)),
       reading,
       gate,

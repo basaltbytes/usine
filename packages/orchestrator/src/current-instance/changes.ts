@@ -156,7 +156,10 @@ const pluginRestartChanges = (
   const before = new Map(Object.entries(running.config.plugins));
   const after = new Map(Object.entries(loaded.config.plugins));
   return [...new Set([...before.keys(), ...after.keys()])].flatMap((name) => {
-    const previous = Option.flatMap(Option.fromUndefinedOr(before.get(name)), (entry) => entry.package);
+    const previous = Option.flatMap(
+      Option.fromUndefinedOr(before.get(name)),
+      (entry) => entry.package,
+    );
     const next = Option.flatMap(Option.fromUndefinedOr(after.get(name)), (entry) => entry.package);
     if (Equal.equals(previous, next)) return [];
     const reason = Option.isNone(previous)

@@ -1,25 +1,15 @@
 import { renderTitledFromCatalog } from "@usine/core/message";
 import type { PluginName } from "@usine/core/plugin";
 import type { PluginPreflight, PreflightFinding } from "@usine/plugin/preflight";
-import {
-  Context,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Ref,
-} from "effect";
+import { Context, DateTime, Deferred, Duration, Effect, Exit, Layer, Option, Ref } from "effect";
 import { answerWithin, reasonOf } from "../bound.ts";
 import type { AnyPlugin } from "../registry.ts";
 
 /** How long a plugin's preflight may take. */
-export const PREFLIGHT_TIMEOUT = Duration.seconds(60);
+const PREFLIGHT_TIMEOUT = Duration.seconds(60);
 
 /** A finding of a preflight, with the title and the sentence built from its catalog entry. */
-export interface RenderedFinding {
+interface RenderedFinding {
   readonly code: string;
   readonly title: string;
   readonly message: string;
@@ -111,7 +101,8 @@ const make = Effect.gen(function* () {
 
   return PluginPreflights.of({
     run,
-    last: (plugin) => Effect.map(Ref.get(results), (current) => Option.fromUndefinedOr(current.get(plugin))),
+    last: (plugin) =>
+      Effect.map(Ref.get(results), (current) => Option.fromUndefinedOr(current.get(plugin))),
     awaitRetry: Effect.fn("PluginPreflights.awaitRetry")(function* (
       plugin: PluginName,
       delay: Duration.Duration,

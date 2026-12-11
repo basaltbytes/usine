@@ -436,7 +436,5 @@ export const runtimeLayer = (
     supervisorPlacement,
     supervisorSources,
     harnesses,
-  ).pipe(
-    Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))),
-  );
+  ).pipe(Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))));
 };

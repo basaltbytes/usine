@@ -22,9 +22,10 @@ const example = InstanceDirectory.make(
   fileURLToPath(new URL("../../../examples/essential", import.meta.url)),
 );
 /** The streams of the plugins that ship with the server. */
-const bundledStreams = StreamCatalog.make([...gitHubPlugin.streams, ...schedulePlugin.streams]).pipe(
-  Layer.orDie,
-);
+const bundledStreams = StreamCatalog.make([
+  ...gitHubPlugin.streams,
+  ...schedulePlugin.streams,
+]).pipe(Layer.orDie);
 
 const folderLayer = ConfigurationFolder.layer.pipe(
   Layer.provide(

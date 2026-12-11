@@ -151,7 +151,10 @@ describe("CiReconciler", () => {
     () =>
       Effect.gen(function* () {
         const { calls, answer, layer } = yield* reconcilerLayer;
-        const stopped = Layer.succeed(PluginSupervisor)({ run: Effect.never, preflight: () => Effect.succeedNone });
+        const stopped = Layer.succeed(PluginSupervisor)({
+          run: Effect.never,
+          preflight: () => Effect.succeedNone,
+        });
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator;
           const failures = yield* SourceFailures;

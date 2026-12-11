@@ -53,11 +53,13 @@ export interface ConfiguredPlugin {
 const unconfigured: ConfiguredPlugin = { settings: {}, secrets: {} };
 
 /** Returns the entry of `plugin` in `instance`'s configuration, or the empty entry. */
-const configuredIn = (plugin: PluginName) => (instance: LoadedInstance): ConfiguredPlugin =>
-  Option.match(Option.fromUndefinedOr(instance.config.plugins[plugin]), {
-    onNone: () => unconfigured,
-    onSome: ({ settings, secrets }) => ({ settings, secrets }),
-  });
+const configuredIn =
+  (plugin: PluginName) =>
+  (instance: LoadedInstance): ConfiguredPlugin =>
+    Option.match(Option.fromUndefinedOr(instance.config.plugins[plugin]), {
+      onNone: () => unconfigured,
+      onSome: ({ settings, secrets }) => ({ settings, secrets }),
+    });
 
 /** The entry of each plugin in the configuration. */
 export class PluginSettingsSource extends Context.Service<

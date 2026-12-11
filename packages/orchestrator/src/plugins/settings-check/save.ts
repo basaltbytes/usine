@@ -107,7 +107,8 @@ const make = Effect.gen(function* () {
       });
       return [];
     }
-    const entryChanged = after.pipe(Option.getOrNull, jsonKey) !== before.pipe(Option.getOrNull, jsonKey);
+    const entryChanged =
+      after.pipe(Option.getOrNull, jsonKey) !== before.pipe(Option.getOrNull, jsonKey);
     const changedFacts = Option.isSome(current)
       ? yield* factsChanged(plugin, current.value, candidate)
       : true;

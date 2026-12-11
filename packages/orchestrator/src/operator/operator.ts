@@ -490,9 +490,7 @@ export class OperatorObservation extends Context.Service<
         OperatorDesk.layer,
         OperatorConfiguration.layer,
         OverviewReader.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer),
-          ),
+          Layer.provide(Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer)),
         ),
         // The Run pages and statistics share the overview's usage reader, so each ended Attempt's
         // reports are read once. Walkthrough reviews find their output through the Run pages.
