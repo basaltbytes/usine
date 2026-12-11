@@ -78,6 +78,7 @@ import {
   TurnConflict,
   TurnNotFound,
   Unauthenticated,
+  VersionMismatch,
   Unavailable,
   UpgradeRefused,
   WalkthroughStampMismatch,
@@ -154,6 +155,10 @@ export const errorEntries = {
   "auth.cross_site_request": error(
     CrossSiteRequest,
     "{reason, select, csrf {The session couldn't verify this request. Refresh the page and try again.} other {Cross-site requests aren't allowed.}}",
+  ),
+  "api.version_mismatch": error(
+    VersionMismatch,
+    "This app ({client}) and this instance (usine {server}) must have the same version.",
   ),
   "usine.unavailable": error(
     Unavailable,

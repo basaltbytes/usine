@@ -155,7 +155,7 @@ const tokenErrors = [
 export class AuthenticationHttpPolicy extends HttpApiMiddleware.Service<AuthenticationHttpPolicy>()(
   "@usine/api/AuthenticationHttpPolicy",
   {
-    /** The errors that every endpoint of these groups can answer: `access.denied`, `request.invalid`, `auth.unauthenticated`, and `auth.cross_site_request`. */
+    /** The errors that every endpoint of these groups can answer: `access.denied`, `request.invalid`, `auth.unauthenticated`, `auth.cross_site_request`, and `api.version_mismatch`. */
     error: sharedErrors,
   },
 ) {}

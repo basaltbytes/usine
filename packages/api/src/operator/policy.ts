@@ -9,7 +9,7 @@ import { sharedErrors } from "../errors.ts";
 export class OperatorHttpPolicy extends HttpApiMiddleware.Service<OperatorHttpPolicy>()(
   "@usine/api/OperatorHttpPolicy",
   {
-    /** The errors that every operator endpoint can answer: `access.denied`, `request.invalid`, `auth.unauthenticated`, and `auth.cross_site_request`. */
+    /** The errors that every operator endpoint can answer: `access.denied`, `request.invalid`, `auth.unauthenticated`, `auth.cross_site_request`, and `api.version_mismatch`. */
     error: sharedErrors,
   },
 ) {}

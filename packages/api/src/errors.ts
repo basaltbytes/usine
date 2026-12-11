@@ -130,6 +130,17 @@ export class CrossSiteRequest extends ApiError<CrossSiteRequest>()("auth.cross_s
   reason: Schema.Literals(["origin", "method", "headers", "csrf"]),
 }) {}
 
+/**
+ * The request's `X-Usine-Api-Version` header names another version than the server's. Before v1,
+ * a client and its server must be at the same release.
+ */
+export class VersionMismatch extends ApiError<VersionMismatch>()("api.version_mismatch", 426, {
+  /** The server's release, such as `0.14.0`. */
+  server: Schema.String,
+  /** The version that the request's header names. */
+  client: Schema.String,
+}) {}
+
 // usine
 
 /** A part of the server that isn't running yet, such as GitHub before setup. */
@@ -1129,6 +1140,7 @@ export const sharedErrors = [
   RequestInvalid,
   Unauthenticated,
   CrossSiteRequest,
+  VersionMismatch,
 ] as const;
 
 /**

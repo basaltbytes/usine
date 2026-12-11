@@ -113,6 +113,7 @@ describe("API errors", () => {
       "request.invalid",
       "auth.unauthenticated",
       "auth.cross_site_request",
+      "api.version_mismatch",
     ]);
   });
 });
