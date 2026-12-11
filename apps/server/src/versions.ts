@@ -75,6 +75,16 @@ const answersAnyVersion = (pathname: string) =>
   pathname.startsWith("/webhooks/");
 
 /**
+ * Returns the path of the request target `url`, with repeated slashes merged as the router merges
+ * them. A target that isn't a path, such as `*`, gives a path that no route has.
+ */
+const requestPath = (url: string) =>
+  (URL.parse(`http://localhost/${url.replace(/^\/+/u, "")}`)?.pathname ?? url).replace(
+    /\/{2,}/gu,
+    "/",
+  );
+
+/**
  * Names the server's release in the `X-Usine-Api-Version` header of every response, and answers a
  * request whose header names another version with HTTP 426 `api.version_mismatch`, before any
  * route or authentication. A request without the header is served.
@@ -89,7 +99,7 @@ const apiVersionCheck = (release: string) =>
         );
         const client = request.headers[ApiVersionHeader];
         if (client === undefined || client === release) return yield* handler;
-        const pathname = new URL(request.url, "http://localhost").pathname;
+        const pathname = requestPath(request.url);
         if (answersAnyVersion(pathname)) return yield* handler;
         yield* Effect.logInfo("Request refused: the client's version isn't the server's", {
           method: request.method,

@@ -2,7 +2,7 @@ import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node"
 import { assert, it } from "@effect/vitest";
 import { Operator } from "@usine/orchestrator/operator";
 import { Effect, FileSystem, Layer, Schema } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpRouter, HttpServerResponse } from "effect/http";
 import { serverLayer } from "../src/http.ts";
 import { startupListener } from "../src/listener.ts";
 import { authFixture } from "./auth/fixture.ts";
@@ -20,7 +20,10 @@ const manifestVersion = (path: string) =>
     Effect.map(({ version }) => version),
   );
 
-/** Serves the routes of `usine up`, with a started listener, for the requests of `test`. */
+/**
+ * Serves the routes of `usine up`, with a started listener and a webhook route that answers HTTP
+ * 202, for the requests of `test`.
+ */
 const served = <A, E, R>(test: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const listener = yield* startupListener("0.0.0-test");
@@ -39,7 +42,7 @@ const served = <A, E, R>(test: Effect.Effect<A, E, R>) =>
         listener,
         auth,
         Layer.empty,
-        Layer.empty,
+        HttpRouter.add("POST", "/webhooks/:plugin", HttpServerResponse.empty({ status: 202 })),
       ).pipe(Layer.provide(apiCatalogs)),
     );
     yield* listener.started;
@@ -136,6 +139,39 @@ it.live("serves a request without the header, or with the server's release", () 
       assert.strictEqual((yield* get("/api/openapi.json")).status, 200);
       // MCP clients follow the MCP protocol's version.
       assert.notStrictEqual((yield* get("/api/mcp", "0.0.1-other")).status, 426);
+    }),
+  ),
+);
+
+it.live("refuses a malformed request target that names another version, without failing", () =>
+  served(
+    Effect.gen(function* () {
+      for (const path of ["//", "///", "//api/overview"]) {
+        const refused = yield* get(path, "x");
+        assert.strictEqual(refused.status, 426, path);
+        const body = yield* refused.json;
+        assert.propertyVal(body, "code", "api.version_mismatch", path);
+      }
+      // The router merges repeated slashes, and so does the check.
+      assert.strictEqual((yield* get("//api/versions", "x")).status, 200);
+    }),
+  ),
+);
+
+it.live("serves a webhook delivery whatever version its header names", () =>
+  served(
+    Effect.gen(function* () {
+      const delivery = yield* HttpClient.execute(
+        HttpClientRequest.post("/webhooks/example").pipe(
+          HttpClientRequest.setHeader("x-usine-api-version", "0.0.1-other"),
+        ),
+      );
+      assert.strictEqual(delivery.status, 202);
+      assert.strictEqual(
+        (yield* get("/webhooks-other", "0.0.1-other")).status,
+        426,
+        "only the webhook paths are exempt",
+      );
     }),
   ),
 );
