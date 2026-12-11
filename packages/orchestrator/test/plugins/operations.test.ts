@@ -466,7 +466,7 @@ describe("PluginOperations", () => {
           assert.strictEqual(undecoded.code, "operation.parameters_invalid");
           assert.match(undecoded.message, /^The parameters of tool\.recheck aren't valid: /u);
           assert.deepStrictEqual(
-            others.map((error): unknown =>
+            others.map((error): string | readonly [string, Schema.JsonObject] =>
               error._tag === "OperationCallRefused" ? [error.code, error.data] : error._tag,
             ),
             [

@@ -705,11 +705,12 @@ describe("Operator desk", () => {
     Effect.gen(function* () {
       const desk = yield* (yield* OperatorObservation).desk;
       assert.deepStrictEqual(
-        desk.notMoving.map(({ item, action }) =>
-          action?._tag === "Operation"
-            ? [item.number, action.label, action.operation, action.parameters, action.can.allowed]
-            : [item.number, action],
-        ),
+        desk.notMoving.map(({ item, action }): ReadonlyArray<Schema.Json> => {
+          const number: number = item.number;
+          return action?._tag === "Operation"
+            ? [number, action.label, action.operation, action.parameters, action.can.allowed]
+            : [number, action?._tag ?? null];
+        }),
         [
           [3, "Approve", "usine.approve", { runId: "waiting-3" }, true],
           [

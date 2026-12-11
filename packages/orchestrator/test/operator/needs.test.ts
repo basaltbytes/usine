@@ -27,6 +27,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { LoopName, OutcomeName } from "@usine/core/loop";
 import { type MessageEntry, MessageCode, renderMessageResult } from "@usine/core/message";
 import { catalog } from "@usine/api/messages";
+import { allowed, type Can } from "@usine/core/can";
 import { assertCatalogReason } from "../support/can.ts";
 import { OperationName, PluginName, SourceFailure } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
@@ -500,8 +501,18 @@ describe("the buttons of the core's operations", () => {
         }),
       }),
     ]);
+    /** A button as the test compares it. */
+    interface Button {
+      readonly need: string;
+      readonly label: string;
+      readonly operation: string;
+      readonly parameters: Schema.JsonObject;
+      readonly repository: string | null;
+      readonly confirm: boolean;
+      readonly can: Can;
+    }
     const buttons = needs.flatMap((need) =>
-      need.notice.actions.flatMap((action) =>
+      need.notice.actions.flatMap((action): ReadonlyArray<Button> =>
         action._tag === "Operation"
           ? [
               {
@@ -523,14 +534,14 @@ describe("the buttons of the core's operations", () => {
       operation: string,
       parameters: Schema.JsonObject,
       confirm = false,
-    ) => ({
+    ): Button => ({
       need,
       label,
       operation,
       parameters,
       repository: null,
       confirm,
-      can: { allowed: true },
+      can: allowed,
     });
     const check = "Check GitHub access again";
     assert.deepStrictEqual(buttons, [

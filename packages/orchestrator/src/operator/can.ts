@@ -181,7 +181,7 @@ const callOperation = "operations.callOperation";
  * operation calls it: refused for a credential without a member, and for a token whose operation
  * ceiling leaves the route out.
  */
-export const operationsRouteEntry = (viewer: Pick<Viewer, "admits" | "member">): Can =>
+const operationsRouteEntry = (viewer: Pick<Viewer, "admits" | "member">): Can =>
   !viewer.member
     ? refused(
         coreMessage("access.denied", {
