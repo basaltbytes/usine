@@ -1,0 +1,6 @@
+---
+"@usine/api": minor
+"@usine/server": minor
+---
+
+A client and its instance check that they have the same version before v1 of the API. `@usine/api/versions` declares `VersionsApi`, the public `GET /api/versions`, which answers `ApiVersions`: the server's `release`, the version of `@usine/api` that it runs with as `api`, and `major`, `revision`, and `minimumClientRevision`, which are `null` before v1; and `ApiVersionHeader`, the `X-Usine-Api-Version` header. The shared errors of the middleware gain `api.version_mismatch` (HTTP 426), whose data is `{ server, client }`. Every response of the server names its release in `X-Usine-Api-Version`, and a request whose header names another version gets HTTP 426 `api.version_mismatch`, "This app (0.13.2) and this instance (usine 0.14.0) must have the same version.", before any route or authentication; a request without the header is served, and the version reads, `/api/mcp`, and `/webhooks/*` answer any version. The web UI sends its release, reads `GET /api/versions` before any other request, and shows a **Version mismatch** screen that names both versions, offers **Reload**, and sends the instance no other request when the releases differ or when a request is refused for its version. The `usine` commands that call the instance send their release too, except `usine mcp`.

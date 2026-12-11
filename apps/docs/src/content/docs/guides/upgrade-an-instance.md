@@ -40,6 +40,10 @@ Confirm that `usine status` reports the target version and the web UI loads afte
 
 During a managed upgrade, the helper downloads the target package into the npm cache, backs up `.usine/runtime.sqlite` (requiring free space equal to twice the database and WAL size on both the backup and instance filesystems), installs the new release, and waits up to 180 seconds for `/api/ready` and `/api/version`. If installation or readiness fails, the helper restores the prior package and database backup and records the failure in **Instance > Settings**. Fix the reported cause before retrying; automatic mode skips a failed version and tries the next newer release.
 
+## Clients after an upgrade
+
+Before v1 of the API, a client must have the release of its instance. A browser tab that stays open while the instance is upgraded shows a **Version mismatch** screen on its next request, which names both versions; select **Reload** to load the web UI of the new release. The `usine` commands that call the running instance, such as `usine status`, `usine sign-in`, and `usine provider`, send their own release: an instance of another release refuses them with the reason `This app (<cli>) and this instance (usine <instance>) must have the same version.`, so `usine status` prints its runs as unavailable until the instance runs the release that you installed. `usine stop` and `usine restart` still stop the instance, but skip their checks of its running attempts and gateway variables, which they read from it. See [Paths and versions](/reference/operator-api/#paths-and-versions).
+
 ## Upgrade a global installation without a service manager
 
 When you run `usine up` directly in a terminal (as in [Run usine locally](/guides/run-usine-locally/) and [Run usine on Windows](/guides/run-usine-on-windows/)), managed upgrades are unavailable. Upgrade manually:

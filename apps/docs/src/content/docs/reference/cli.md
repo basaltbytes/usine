@@ -3,7 +3,7 @@ title: CLI
 description: Commands, arguments, environment variables, lifecycle behavior, and exit statuses.
 ---
 
-The `@usine/server` package provides the `usine` CLI. Run commands from the instance folder, where `.usine/runtime.sqlite` stores configuration and run history. Every command reads `.env` before resolving its environment. Run `usine --help` for usage or `usine --version` for the installed release.
+The `@usine/server` package provides the `usine` CLI. Run commands from the instance folder, where `.usine/runtime.sqlite` stores configuration and run history. Every command reads `.env` before resolving its environment. Run `usine --help` for usage or `usine --version` for the installed release. A command that calls the running instance's API sends the installed release in the `X-Usine-Api-Version` header, and an instance of another release refuses it with `api.version_mismatch`; `usine mcp` sends no version and works with an instance of any release. See [Paths and versions](/reference/operator-api/#paths-and-versions).
 
 ## usine up
 

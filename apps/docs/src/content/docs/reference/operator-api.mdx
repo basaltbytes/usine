@@ -37,15 +37,44 @@ An operator route, and a route of sign-in, members, tokens, setup, or provider c
 }
 ```
 
-- `code` names the error, as `<namespace>.<name>`. The namespaces are `access`, `auth` (sign-in, members, and tokens), `request`, `usine`, `run`, `merge`, `code_host` (the instance's GitHub identity), `configuration`, `conversation`, `setup`, and `provider` (provider connections). A code has one status.
+- `code` names the error, as `<namespace>.<name>`. The namespaces are `access`, `api` (the client's version), `auth` (sign-in, members, and tokens), `request`, `usine`, `run`, `merge`, `code_host` (the instance's GitHub identity), `configuration`, `conversation`, `setup`, and `provider` (provider connections). A code has one status.
 - `data` holds every value that the sentence names, and the fields that a client acts on, such as the `problems` of `configuration.invalid`.
 - `message` is the English sentence that the code's entry in the message catalog of `@usine/api/messages` builds from `data`, as Markdown: a value copied from outside usine, such as GitHub's answer, is quoted in a field named `detail`, and its Markdown characters are escaped. A client shows the sentence as it is, or builds its own from the code and the data.
 
-Each operation, sign-in, member, token, setup, and provider routes included, lists the codes that it can answer in the [operation reference](#operations). Every one of these routes can also answer `access.denied` (403: `data.reason` is `permission` for a missing permission, `supervisor_turn` for a supervisor turn's read-only credential, `operator_api_only` for a supervisor credential outside the operator API, `token_ceiling` for a token whose operation ceiling leaves the operation out, `member_required` for a credential without a member, `local` for a route that only the local admin token calls, `setup_incomplete` for the setup session outside setup, `browser_session_required` for a device token that manages tokens, or `personal_identity` for a member whom the instance's [personal identity](/reference/access/#personal-identity) keeps from signing in, with the `permission`, the `operation`, and the `scope`: `project` with the `project`, `instance`, or `any` when the refusal names none), `request.invalid` (400, with the `part` of the request and the decoder's `issue`), `auth.unauthenticated` (401), and `auth.cross_site_request` (403, for a request from another origin or a session write without its `X-Usine-CSRF` header). A response that the server can't encode answers an empty HTTP 500. The MCP tools start an error's text with `HTTP <status> <code>: <message>`, then the body.
+Each operation, sign-in, member, token, setup, and provider routes included, lists the codes that it can answer in the [operation reference](#operations). Every one of these routes can also answer `access.denied` (403: `data.reason` is `permission` for a missing permission, `supervisor_turn` for a supervisor turn's read-only credential, `operator_api_only` for a supervisor credential outside the operator API, `token_ceiling` for a token whose operation ceiling leaves the operation out, `member_required` for a credential without a member, `local` for a route that only the local admin token calls, `setup_incomplete` for the setup session outside setup, `browser_session_required` for a device token that manages tokens, or `personal_identity` for a member whom the instance's [personal identity](/reference/access/#personal-identity) keeps from signing in, with the `permission`, the `operation`, and the `scope`: `project` with the `project`, `instance`, or `any` when the refusal names none), `request.invalid` (400, with the `part` of the request and the decoder's `issue`), `auth.unauthenticated` (401), `auth.cross_site_request` (403, for a request from another origin or a session write without its `X-Usine-CSRF` header), and `api.version_mismatch` (426, see [Paths and versions](#paths-and-versions)). A response that the server can't encode answers an empty HTTP 500. The MCP tools start an error's text with `HTTP <status> <code>: <message>`, then the body.
 
 ## Paths and versions
 
 All operator routes start with `/api/...`. `GET /api/version` returns the running release string, and `GET /api/ready` returns HTTP 200 after startup recovery (HTTP 503 while starting).
+
+`GET /api/versions` is public and returns the versions that a client checks before any other request:
+
+```json
+{
+  "release": "0.14.0",
+  "api": "0.7.2",
+  "major": null,
+  "revision": null,
+  "minimumClientRevision": null
+}
+```
+
+- `release` is the version of `@usine/server` that runs, and `api` the version of the `@usine/api` contract that it runs with. `@usine/api` is released on its own version, which changes only when the contract does.
+- `major`, `revision`, and `minimumClientRevision` are `null` until the API declares v1. Before v1, the API makes no promise across versions: a client must have the release of its server. The web UI, the `usine` CLI, and the desktop app are released with the server, under its version number.
+
+A client names its own version in the `X-Usine-Api-Version` request header; before v1, that is its usine release. Every response names the server's release in the same header, startup responses included. When a request's header names another version, the server answers HTTP 426 before any route or authentication runs, with the same three-field body on every route:
+
+```json
+{
+  "code": "api.version_mismatch",
+  "data": { "server": "0.14.0", "client": "0.13.2" },
+  "message": "This app (0.13.2) and this instance (usine 0.14.0) must have the same version."
+}
+```
+
+A request without the header is served, so `curl` is never refused. `GET /api/version`, `GET /api/versions`, `/api/mcp`, and `/webhooks/*` answer whatever version the header names: MCP clients follow the MCP protocol's version and build their tools from the instance's own OpenAPI document, and webhook senders aren't usine clients. The CORS preflight doesn't allow the header yet, so a browser page on another origin can't send it.
+
+The web UI reads `GET /api/versions` when it loads. When the instance's `release` isn't its own, it shows a **Version mismatch** screen that names both versions and sends the instance no other request; **Reload** loads the page that the instance serves now. A page that stays open while the instance is upgraded gets HTTP 426 on its next request and shows the same screen.
 
 ## GitHub identity
 
