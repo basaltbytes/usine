@@ -6,6 +6,7 @@ import { type PluginPreflight, preflight } from "@usine/plugin/preflight";
 import { Sources } from "@usine/plugin/source";
 import {
   ConfigProvider,
+  Deferred,
   Effect,
   Fiber,
   Layer,
@@ -17,7 +18,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { type ConfiguredPlugin, PluginSettingsSource } from "../../src/plugins/host/host.ts";
-import { pluginPreflightFailed } from "../../src/plugins/core-messages.ts";
+import { pluginPreflightDegraded, pluginPreflightFailed } from "../../src/plugins/core-messages.ts";
 import { PluginPreflights } from "../../src/plugins/preflight/preflight.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
@@ -99,6 +100,40 @@ const probeFailed = {
   _tag: "Failed",
   findings: [{ code: MessageCode.make("probe.unreachable"), data: { host: "probe.test" } }],
 } as const;
+
+/**
+ * The `flaky` plugin, whose preflight returns what `outcome` holds, whose layer fails to build
+ * while `broken` holds `true`, and whose source fails once `crash` completes.
+ */
+const flakyPlugin = (
+  outcome: Ref.Ref<PluginPreflight>,
+  broken: Ref.Ref<boolean>,
+  crash: Deferred.Deferred<void>,
+) =>
+  testPlugin("flaky", {
+    layer: Layer.unwrap(
+      Effect.gen(function* () {
+        if (yield* Ref.get(broken)) return yield* Effect.die("the flaky layer doesn't build");
+        return Layer.merge(
+          Layer.succeed(Sources, {
+            source: Option.some(
+              testSource([StreamName.make("flaky.ping")], () =>
+                Deferred.await(crash).pipe(Effect.andThen(Effect.die("the flaky source crashed"))),
+              ),
+            ),
+          }),
+          outcome.pipe(Ref.get, preflight),
+        );
+      }),
+    ),
+  });
+
+const flakyFailed: PluginPreflight = {
+  _tag: "Failed",
+  findings: [
+    { code: MessageCode.make("flaky.unreachable"), data: { host: "flaky.test", attempts: 1 } },
+  ],
+};
 
 /** The names of the running plugins, sorted. */
 const runningPlugins = TriggerSources.use(({ attached }) => attached).pipe(
@@ -228,11 +263,12 @@ describe("A plugin's preflight", () => {
 });
 
 describe("A preflight on demand", () => {
-  it.effect("stops a running plugin whose preflight fails, until a retry passes", () =>
+  it.effect("stops a running plugin whose preflight fails, and only it, until a retry passes", () =>
     Effect.gen(function* () {
       const outcome = yield* Ref.make<unknown>({ _tag: "Passed" });
+      const builds = yield* Ref.make(0);
       const instance = yield* instanceWith([]);
-      const { layer } = supervisedRuntime([probePlugin(outcome)], instance);
+      const { layer } = supervisedRuntime([quietPlugin(builds), probePlugin(outcome)], instance);
       yield* Effect.gen(function* () {
         const supervisor = yield* PluginSupervisor;
         yield* Effect.forkScoped(supervisor.run);
@@ -253,8 +289,8 @@ describe("A preflight on demand", () => {
           },
           {
             outcome: Option.some("Failed"),
-            runningBefore: ["probe"],
-            runningAfter: [],
+            runningBefore: ["probe", "quiet"],
+            runningAfter: ["quiet"],
             needs: [{ key: "supervisor:preflight", code: pluginPreflightFailed.code }],
           },
         );
@@ -265,7 +301,11 @@ describe("A preflight on demand", () => {
         yield* settle;
         const restarted = yield* runningPlugins;
         const cleared = yield* failuresOf("probe");
-        assert.deepStrictEqual({ restarted, cleared }, { restarted: ["probe"], cleared: [] });
+        const built = yield* Ref.get(builds);
+        assert.deepStrictEqual(
+          { restarted, cleared, built },
+          { restarted: ["probe", "quiet"], cleared: [], built: 1 },
+        );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
@@ -302,6 +342,106 @@ describe("A preflight on demand", () => {
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a running plugin whose preflight is degraded running, with its findings", () =>
+    Effect.gen(function* () {
+      const outcome = yield* Ref.make<unknown>({ _tag: "Passed" });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([probePlugin(outcome)], instance);
+      yield* Effect.gen(function* () {
+        const supervisor = yield* PluginSupervisor;
+        yield* Effect.forkScoped(supervisor.run);
+        yield* settle;
+
+        yield* Ref.set(outcome, { _tag: "Degraded", findings: probeFailed.findings });
+        const degraded = yield* supervisor.preflight(PluginName.make("probe"));
+        yield* settle;
+        const running = yield* runningPlugins;
+        const needs = yield* failuresOf("probe");
+        assert.deepStrictEqual<unknown>(
+          { outcome: Option.map(degraded, ({ outcome }) => outcome), running, needs },
+          {
+            outcome: Option.some("Degraded"),
+            running: ["probe"],
+            needs: [{ key: "supervisor:preflight", code: pluginPreflightDegraded.code }],
+          },
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "answers with the last result after 60 seconds when the start that it wakes runs no preflight",
+    () =>
+      Effect.gen(function* () {
+        const outcome = yield* Ref.make<PluginPreflight>(flakyFailed);
+        const broken = yield* Ref.make(false);
+        const crash = yield* Deferred.make<void>();
+        const instance = yield* instanceWith([]);
+        const { layer } = supervisedRuntime([flakyPlugin(outcome, broken, crash)], instance);
+        yield* Effect.gen(function* () {
+          const supervisor = yield* PluginSupervisor;
+          yield* Effect.forkScoped(supervisor.run);
+          yield* settle;
+          const before = yield* (yield* PluginPreflights).last(PluginName.make("flaky"));
+
+          // The layer no longer builds, so each start after the wakeup fails before its preflight.
+          yield* Ref.set(broken, true);
+          const call = yield* Effect.forkScoped(supervisor.preflight(PluginName.make("flaky")));
+          yield* settle;
+          yield* TestClock.adjust("59 seconds");
+          yield* settle;
+          const early = call.pollUnsafe();
+          yield* TestClock.adjust("1 second");
+          const answered = yield* Fiber.join(call);
+          assert.deepStrictEqual<unknown>(
+            { early: early === undefined, outcome: Option.map(before, ({ outcome }) => outcome) },
+            { early: true, outcome: Option.some("Failed") },
+          );
+          assert.deepStrictEqual(answered, before);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "answers at once for a plugin that stopped for another reason after its wait ended",
+    () =>
+      Effect.gen(function* () {
+        const outcome = yield* Ref.make<PluginPreflight>(flakyFailed);
+        const broken = yield* Ref.make(false);
+        const crash = yield* Deferred.make<void>();
+        const instance = yield* instanceWith([]);
+        const { layer } = supervisedRuntime([flakyPlugin(outcome, broken, crash)], instance);
+        yield* Effect.gen(function* () {
+          const supervisor = yield* PluginSupervisor;
+          yield* Effect.forkScoped(supervisor.run);
+          yield* settle;
+
+          // The wait after the failed preflight ends with its delay, and the plugin starts.
+          yield* Ref.set(outcome, { _tag: "Passed" });
+          yield* TestClock.adjust("1 second");
+          yield* settle;
+          const started = yield* runningPlugins;
+
+          // The source fails, so the plugin waits for its restart, with no preflight wait.
+          yield* Deferred.succeed(crash, undefined);
+          yield* settle;
+          const stopped = yield* runningPlugins;
+          const call = yield* Effect.forkScoped(supervisor.preflight(PluginName.make("flaky")));
+          yield* settle;
+          const answered = call.pollUnsafe();
+          assert.deepStrictEqual<unknown>(
+            { started, stopped, answered: answered !== undefined },
+            { started: ["flaky"], stopped: [], answered: true },
+          );
+          const result = yield* Fiber.join(call);
+          assert.deepStrictEqual(
+            Option.map(result, ({ outcome }) => outcome),
+            Option.some("Passed"),
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
   );
 });
 
