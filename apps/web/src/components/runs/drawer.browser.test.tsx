@@ -2,6 +2,7 @@ import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { completion } from "~/lib/needs-you/fixture";
+import { coreAction } from "~/lib/display/fixture";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { AgentSessionId, ParentSession, TextOutput } from "@usine/core/agent/session";
 import { SessionEvent } from "@usine/core/attempt/channel";
@@ -171,6 +172,8 @@ const unrelated = ApprovalNeed.make({
     severity: "information",
     title: `${loop}: approval needed`,
     message: "Write the release notes",
+    operations: [coreAction("usine.approve", { runId: RunId.make("other-run") }, {})],
+    actions: [["Open item", "https://github.com/another/project/issues/7"]],
   }),
 });
 

@@ -1,6 +1,7 @@
 import { adminAccess } from "~/lib/testing/access";
 import { BillingPool } from "@usine/core/agent/pool";
 import { completion } from "~/lib/needs-you/fixture";
+import { coreAction } from "~/lib/display/fixture";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
@@ -103,6 +104,7 @@ const approval = (state: State) =>
         severity: "information",
         title: "implement: approval needed",
         message: "Open the run for the task text",
+        operations: [coreAction("usine.approve", { runId: RunId.make("run") }, {})],
       },
       [],
       state,
