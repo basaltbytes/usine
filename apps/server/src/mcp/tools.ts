@@ -2,6 +2,8 @@ import type { PermissionGrant } from "@usine/core/access";
 import { MinimumPermission, permitsSomewhere } from "@usine/orchestrator/operator/http";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { McpSchema } from "effect/ai";
+import type { PluginOperationView } from "@usine/api/operations";
+import { jsonKey } from "@usine/core/json-key";
 import { ceilingAdmits, type OperationId } from "../auth/model.ts";
 import { OperationPermission, PERMISSION_EXTENSION } from "../openapi.ts";
 
@@ -69,6 +71,12 @@ export type PublishedApi = typeof PublishedApi.Type;
 
 /** One operator operation exposed as an MCP tool. */
 export interface OperatorTool {
+  /**
+   * For the tool `callOperation`: the plugin operations that the token lists. The tool refuses any
+   * other operation with `operation.not_listed` before it calls the operations route, and takes
+   * `parameters` and `repository` as arguments, which it sends as the route's body.
+   */
+  readonly listed: Option.Option<ReadonlyArray<string>>;
   readonly name: string;
   readonly operationId: OperationId | string;
   readonly method: (typeof HTTP_METHODS)[Method];
@@ -263,6 +271,7 @@ const tool = (
       : ({ ...parametersSchema, required } satisfies JsonSchema);
   const readOnly = method === "get";
   return {
+    listed: Option.none(),
     name,
     operationId: operation.operationId,
     method: HTTP_METHODS[method],
@@ -379,6 +388,99 @@ export const visibleTools = (
       ceilingAdmits(ceiling, operationId) && permitsSomewhere(grants, permission),
   );
 
+/** The OpenAPI operation ID of the operations route, from which `callOperation` is built. */
+export const CALL_OPERATION = "operations.callOperation";
+
+/** The name of the tool that calls a plugin's operation. */
+export const CALL_OPERATION_TOOL = "callOperation";
+
+/** Returns the description of each operation of `operations`, as the tool `callOperation` lists it. */
+const describeOperations = (operations: ReadonlyArray<PluginOperationView>) =>
+  operations.map(
+    ({ name, label, permission, scope, parameters }) =>
+      `- ${name}: ${label}. Requires ${permission} permission${
+        scope === "repository"
+          ? " on the repository's project; pass the repository"
+          : "; pass null as the repository"
+      }. Its parameters' JSON Schema: ${jsonKey(parameters)}`,
+  );
+
+/**
+ * Returns the tool `callOperation`, built from the operations route of `document`, for a token
+ * that lists `listed`: its description names each operation of `operations` that the token lists,
+ * with its label and the JSON Schema of its parameters. Returns `None` when the document has no
+ * operations route.
+ */
+export const operationTool = (
+  document: PublishedApi,
+  operations: ReadonlyArray<PluginOperationView>,
+  listed: ReadonlyArray<string>,
+): Option.Option<OperatorTool> =>
+  Option.firstSomeOf(
+    Object.entries(document.paths).map(([path, item]) =>
+      Option.filter(
+        Option.fromUndefinedOr(item.post),
+        ({ operationId }) => operationId === CALL_OPERATION,
+      ).pipe(Option.map((operation) => ({ path, operation }))),
+    ),
+  ).pipe(
+    Option.map(({ path, operation }): OperatorTool => {
+      const described = operations.filter(({ name }) => listed.includes(name));
+      const description = [
+        "Calls an operation of a loaded plugin, such as a repair of a failure that the plugin reports, with the caller's rights.",
+        "It runs only the operations that the token lists; a member lists them on the tokens page.",
+        ...(described.length === 0
+          ? []
+          : ["The token lists these operations:", ...describeOperations(described)]),
+        "The result is the operation's outcome as JSON: a code, its data, and a sentence.",
+      ].join("\n");
+      const title = operation.summary ?? "Call an operation";
+      return {
+        listed: Option.some(listed),
+        name: CALL_OPERATION_TOOL,
+        operationId: CALL_OPERATION,
+        method: "POST",
+        path,
+        pathParameters: ["operation"],
+        queryParameters: [],
+        hasBody: true,
+        permission: "read",
+        descriptor: McpSchema.Tool.make({
+          name: CALL_OPERATION_TOOL,
+          title,
+          description,
+          inputSchema: {
+            type: "object",
+            properties: {
+              operation: {
+                type: "string",
+                description: "The operation's name, such as sentry.recheck.",
+              },
+              parameters: {
+                type: "object",
+                description: "The operation's parameters, which its JSON Schema describes.",
+              },
+              repository: {
+                type: ["string", "null"],
+                description:
+                  "The repository, such as acme/web, of an operation that runs on a repository, and null for any other one.",
+              },
+            },
+            required: ["operation", "parameters"],
+            additionalProperties: false,
+          },
+          annotations: {
+            title,
+            readOnlyHint: false,
+            destructiveHint: described.some(({ confirm }) => confirm),
+            idempotentHint: false,
+            openWorldHint: true,
+          },
+        }),
+      };
+    }),
+  );
+
 /** An HTTP request that a tool call makes to the operator API. */
 export interface OperatorRequest {
   readonly method: OperatorTool["method"];
@@ -404,10 +506,11 @@ export const operatorRequest = (
   tool: OperatorTool,
   args: ToolArguments,
 ): Result.Result<OperatorRequest, string> => {
+  const call = Option.isSome(tool.listed);
   const known = new Set([
     ...tool.pathParameters,
     ...tool.queryParameters,
-    ...(tool.hasBody ? ["body"] : []),
+    ...(call ? ["parameters", "repository"] : tool.hasBody ? ["body"] : []),
   ]);
   const unknown = Object.keys(args).filter((key) => !known.has(key));
   if (unknown.length > 0) return Result.fail(`Unknown arguments: ${unknown.join(", ")}.`);
@@ -433,7 +536,11 @@ export const operatorRequest = (
   return Result.succeed({
     method: tool.method,
     url: search === "" ? path : `${path}?${search}`,
-    body: tool.hasBody ? Option.fromUndefinedOr(args.body) : Option.none(),
+    body: call
+      ? Option.some({ parameters: args.parameters ?? {}, repository: args.repository ?? null })
+      : tool.hasBody
+        ? Option.fromUndefinedOr(args.body)
+        : Option.none(),
   });
 };
 

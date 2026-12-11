@@ -720,6 +720,17 @@ export class PluginOperationFailed extends ApiError<PluginOperationFailed>()(
   { operation: OperationName },
 ) {}
 
+/**
+ * The MCP tool `callOperation` refuses an operation that the calling token doesn't list among its
+ * plugin operations, before it calls the operations route. `operation` is the name as the agent
+ * passed it.
+ */
+export class OperationNotListed extends ApiError<OperationNotListed>()(
+  "operation.not_listed",
+  403,
+  { operation: Schema.String },
+) {}
+
 // auth: sign-in, sessions, tokens, and members.
 
 /** Operation IDs of a token's ceiling that the published API doesn't have, comma-separated. */
@@ -1187,6 +1198,7 @@ export const apiErrors = [
   OperationInProgress,
   PluginNotRunning,
   PluginOperationFailed,
+  OperationNotListed,
   ...authErrors,
   ...setupErrors,
   ...providerErrors,

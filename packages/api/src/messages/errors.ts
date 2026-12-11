@@ -28,6 +28,7 @@ import {
   OperationUnknown,
   PluginNotRunning,
   PluginOperationFailed,
+  OperationNotListed,
   UnknownPluginOperations,
   PluginOperationsExceeded,
   IdentityUnreadable,
@@ -385,6 +386,10 @@ export const errorEntries = {
   "plugin.operation_failed": error(
     PluginOperationFailed,
     "The operation {operation} failed. usine shows the failure on its plugin.",
+  ),
+  "operation.not_listed": error(
+    OperationNotListed,
+    "This token doesn't list the operation {operation}, so an agent can't call it. A member adds it to the token's plugin operations on the tokens page.",
   ),
   "auth.unknown_plugin_operations": error(
     UnknownPluginOperations,

@@ -8,7 +8,17 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
-import { RequestCredential, RequestCsrf, RequestOperations } from "../auth/request.ts";
+import type { PluginOperationView } from "@usine/api/operations";
+import { operationsPermissions, permitsSomewhere } from "@usine/orchestrator/operator/http";
+import { PluginOperations } from "@usine/orchestrator/plugins/operations";
+import { ceilingAdmits } from "../auth/model.ts";
+import {
+  RequestCredential,
+  RequestCsrf,
+  RequestOperations,
+  RequestPluginOperations,
+} from "../auth/request.ts";
+import { pluginOperationViews } from "../operator/operations.ts";
 import { packageVersion } from "../cli.ts";
 import { operatorOpenApi } from "../openapi.ts";
 import {
@@ -19,7 +29,10 @@ import {
 } from "./server.ts";
 import { type EndingSession, SessionAdmission, SessionEnd, sessionTable } from "./sessions.ts";
 import {
+  CALL_OPERATION,
+  CALL_OPERATION_TOOL,
   loadOperatorTools,
+  operationTool,
   type OperatorRequest,
   type OperatorResponse,
   type OperatorTool,
@@ -108,6 +121,18 @@ export const mcpRoutes = (allowedOrigins: ReadonlyArray<string>) =>
       );
       const tools = yield* loadOperatorTools(document);
       const byName = new Map(tools.map((tool) => [tool.name, tool]));
+      // The plugins' operations that `callOperation` describes, which the handler reads from the
+      // request's `PluginOperations`; they change only with a restart.
+      const described = new Map<string, PluginOperationView>();
+      // A tool server's key names `callOperation` with the operations that its token lists.
+      const callKey = (listed: ReadonlyArray<string>) =>
+        `${CALL_OPERATION_TOOL}:${listed.join("|")}`;
+      const callTool = (listed: ReadonlyArray<string>) =>
+        operationTool(
+          document,
+          listed.flatMap((name) => Option.toArray(Option.fromUndefinedOr(described.get(name)))),
+          listed,
+        );
       const call: OperatorCall = Effect.fn("Mcp.operatorRequest")(function* (request) {
         const caller = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
         if (Option.isNone(caller))
@@ -124,17 +149,23 @@ export const mcpRoutes = (allowedOrigins: ReadonlyArray<string>) =>
       const servers = yield* RcMap.make({
         lookup: (key: string) =>
           Effect.gen(function* () {
-            const visible =
-              key === ""
-                ? []
-                : key.split(",").flatMap((name) => {
-                    const tool = byName.get(name);
-                    return tool === undefined ? [] : [tool];
-                  });
+            const names = key === "" ? [] : key.split(",");
+            const visible = names.flatMap((name) => {
+              if (name.startsWith(`${CALL_OPERATION_TOOL}:`))
+                return Option.toArray(
+                  callTool(name.slice(CALL_OPERATION_TOOL.length + 1).split("|")),
+                );
+              const tool = byName.get(name);
+              return tool === undefined ? [] : [tool];
+            });
+            // Without the tool in its list, a call of `callOperation` gets `operation.not_listed`.
+            const hidden = visible.some(({ name }) => name === CALL_OPERATION_TOOL)
+              ? []
+              : Option.toArray(callTool([]));
             yield* Effect.logInfo("MCP tool server started", { tools: visible.length });
             // A fresh memo map gives the server its own router instead of the enclosing one.
             const memoMap = yield* Layer.makeMemoMap;
-            return yield* registerOperatorTools(visible, call).pipe(
+            return yield* registerOperatorTools(visible, call, hidden).pipe(
               Layer.effectDiscard,
               Layer.provideMerge(
                 McpServer.layerHttp({
@@ -240,8 +271,19 @@ export const mcpRoutes = (allowedOrigins: ReadonlyArray<string>) =>
         yield* sweep(request, csrf, now);
         const grants = yield* RequestPermissions;
         const ceiling = yield* RequestOperations;
+        const listed = yield* RequestPluginOperations;
+        const operations = yield* Effect.serviceOption(PluginOperations);
+        for (const operation of pluginOperationViews(operations))
+          described.set(operation.name, operation);
         const visible: ReadonlyArray<OperatorTool> = visibleTools(tools, grants, ceiling);
-        const key = visible.map(({ name }) => name).join(",");
+        // A token gets `callOperation` only when it lists a plugin's operation.
+        const calls =
+          listed.length > 0 &&
+          ceilingAdmits(ceiling, CALL_OPERATION) &&
+          permitsSomewhere(grants, operationsPermissions.callOperation)
+            ? [callKey(listed)]
+            : [];
+        const key = [...visible.map(({ name }) => name), ...calls].join(",");
         const id = request.headers[SESSION_HEADER];
         if (id !== undefined) {
           const refusal = yield* SessionAdmission.$match(

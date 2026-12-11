@@ -2,7 +2,10 @@ import { PermissionGrant } from "@usine/core/access";
 import { type Brand, Duration, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { McpServer } from "effect/ai";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { OperationId } from "../auth/model.ts";
+import { PluginOperationView } from "@usine/api/operations";
+import { OperationName } from "@usine/core/plugin";
+import { operationsPermissions, permitsSomewhere } from "@usine/orchestrator/operator/http";
+import { ceilingAdmits, OperationId } from "../auth/model.ts";
 import { packageVersion } from "../cli.ts";
 import {
   MCP_PROTOCOLS,
@@ -10,7 +13,13 @@ import {
   OperatorUnavailableError,
   registerOperatorTools,
 } from "./server.ts";
-import { loadOperatorTools, PublishedApi, visibleTools } from "./tools.ts";
+import {
+  CALL_OPERATION,
+  loadOperatorTools,
+  operationTool,
+  PublishedApi,
+  visibleTools,
+} from "./tools.ts";
 
 const REQUEST_TIMEOUT = Duration.seconds(30);
 /** The largest response, in bytes, that `usine mcp` reads from the instance at start. */
@@ -62,6 +71,7 @@ export class McpStartError extends Schema.TaggedError<
 const Session = Schema.Struct({
   permissions: Schema.Array(PermissionGrant),
   operations: OperationId.pipe(Schema.Array, Schema.optionalKey),
+  pluginOperations: OperationName.pipe(Schema.Array, Schema.optionalKey),
 });
 
 /**
@@ -167,11 +177,25 @@ export const stdioServer = (
       const document = yield* decode("/api/openapi.json", PublishedApi);
       const session = yield* decode("/api/auth/session", Session);
       const generated = yield* loadOperatorTools(document, { origin });
-      const tools = visibleTools(
-        generated,
-        session.permissions,
-        Option.fromUndefinedOr(session.operations),
-      );
+      const ceiling = Option.fromUndefinedOr(session.operations);
+      const tools = visibleTools(generated, session.permissions, ceiling);
+      // A token gets `callOperation` only when it lists a plugin's operation.
+      const listed = session.pluginOperations ?? [];
+      const calls =
+        listed.length > 0 &&
+        ceilingAdmits(ceiling, CALL_OPERATION) &&
+        permitsSomewhere(session.permissions, operationsPermissions.callOperation);
+      const described = calls
+        ? yield* decode("/api/operations", Schema.Array(PluginOperationView)).pipe(
+            Effect.catchTag("McpStartError", ({ message }) =>
+              Effect.logWarning("MCP tool callOperation describes no operation", {
+                origin,
+                message,
+              }).pipe(Effect.as([])),
+            ),
+          )
+        : [];
+      const callTool = operationTool(document, described, calls ? listed : []);
       const call: OperatorCall = Effect.fn("Mcp.remoteOperatorRequest")(function* (request) {
         yield* Effect.annotateCurrentSpan({ method: request.method, url: request.url });
         const url = new URL(request.url, origin);
@@ -216,8 +240,15 @@ export const stdioServer = (
       yield* Effect.logInfo("MCP tools ready on standard input and output", {
         origin,
         tools: tools.length,
+        callOperation: calls,
       });
-      return Layer.effectDiscard(registerOperatorTools(tools, call)).pipe(
+      return Layer.effectDiscard(
+        registerOperatorTools(
+          calls ? [...tools, ...Option.toArray(callTool)] : tools,
+          call,
+          calls ? [] : Option.toArray(callTool),
+        ),
+      ).pipe(
         Layer.provideMerge(
           // The protocol list is fixed, so a refused list is a defect.
           McpServer.layerStdio({ name: "usine", version, protocols: MCP_PROTOCOLS }).pipe(
