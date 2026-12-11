@@ -77,15 +77,13 @@ const checkedNow: Answer = {
 /**
  * Serves `GET /api/views/navigation` with `runs`, `GET /api/github` with `github`, and
  * `GET /api/github/access` with `access` on a free port, as a running instance would, and records
- * each requested path in `requested`. An instance older than the views serves `runs` at
- * `GET /api/overview` instead, which `navigation` names.
+ * each requested path in `requested`.
  */
 const fakeOperatorApi = (
   runs: ReadonlyArray<{ id: string; state: string }>,
   github: Answer = appIdentity,
   access: Answer = checkedNow,
   requested: Array<string> = [],
-  navigation = "/api/views/navigation",
 ) =>
   Effect.gen(function* () {
     const server = createServer((request, response) => {
@@ -101,7 +99,7 @@ const fakeOperatorApi = (
         response.end(jsonKey(answer.body));
         return;
       }
-      if (request.url !== navigation) {
+      if (request.url !== "/api/views/navigation") {
         response.writeHead(404).end();
         return;
       }
@@ -341,26 +339,6 @@ describe("usine status", () => {
       const error = yield* listRuns(port, directory).pipe(Effect.flip, Effect.provide(services));
       assert.instanceOf(error, OperatorApiError);
       assert.strictEqual(error.url, `http://127.0.0.1:${port}/api/views/navigation`);
-    }),
-  );
-
-  it.live("reads the runs of an instance older than the views from its overview", () =>
-    Effect.gen(function* () {
-      const directory = instanceFolder();
-      const requested: Array<string> = [];
-      const port = yield* fakeOperatorApi(
-        [{ id: "run-1", state: "Running" }],
-        appIdentity,
-        checkedNow,
-        requested,
-        "/api/overview",
-      );
-      const runs = yield* listRuns(port, directory).pipe(Effect.provide(services));
-      assert.deepStrictEqual(
-        runs.map(({ id }) => id),
-        ["run-1"],
-      );
-      assert.deepStrictEqual(requested, ["/api/views/navigation", "/api/overview"]);
     }),
   );
 

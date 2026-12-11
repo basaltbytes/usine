@@ -73,8 +73,6 @@ export class OperatorApiError extends Schema.TaggedError<
 >("@usine/server/OperatorApiError")("OperatorApiError", {
   url: Schema.String,
   reason: Schema.String,
-  /** The HTTP status of the answer; absent when the server didn't answer. */
-  status: Schema.optionalKey(Schema.Int),
 }) {}
 
 const apiUrl = (port: Port, path: string) => `http://${SERVER_HOST}:${port}${path}`;
@@ -84,14 +82,13 @@ const getJson = <A, I>(
   path: string,
   schema: Schema.Codec<A, I>,
   directory: InstanceDirectory,
-  headers: Readonly<Record<string, string>> = {},
 ) => {
   const url = apiUrl(port, path);
   const read = Effect.gen(function* () {
     const token = yield* readAdminToken(directory);
     const client = yield* HttpClient.HttpClient;
     const response = yield* client.get(url, {
-      headers: { ...headers, authorization: `Bearer ${Redacted.value(token)}` },
+      headers: { authorization: `Bearer ${Redacted.value(token)}` },
     });
     if (response.status >= 200 && response.status < 300)
       return yield* HttpClientResponse.schemaBodyJson(schema)(response);
@@ -99,7 +96,6 @@ const getJson = <A, I>(
     const body = yield* Effect.orElseSucceed(response.json, () => null);
     return yield* OperatorApiError.make({
       url,
-      status: response.status,
       reason: Option.match(decodeFailure(body), {
         onNone: () => `HTTP status ${response.status}`,
         onSome: ({ message }) => message,
@@ -119,34 +115,6 @@ const getJson = <A, I>(
 };
 
 /**
- * Reads `path` of the instance that listens on `port`. An instance older than the `views` group
- * answers it with HTTP 404; then reads `legacyPath` with the view named in the `X-Usine-View`
- * header, as that instance serves it.
- */
-const getView = <A, I>(
-  port: Port,
-  path: string,
-  schema: Schema.Codec<A, I>,
-  directory: InstanceDirectory,
-  legacy: { readonly path: string; readonly view: string },
-) =>
-  getJson(port, path, schema, directory).pipe(
-    Effect.catchIf(
-      (error) => error.status === 404,
-      () =>
-        Effect.logInfo("The instance has no views group; reading the view by its header", {
-          path,
-          legacyPath: legacy.path,
-          view: legacy.view,
-        }).pipe(
-          Effect.andThen(
-            getJson(port, legacy.path, schema, directory, { "x-usine-view": legacy.view }),
-          ),
-        ),
-    ),
-  );
-
-/**
  * Lists the Runs of the instance that listens on `port`, with one `GET /api/views/navigation`,
  * which has the projects' runs without their boards.
  */
@@ -154,10 +122,7 @@ export const listRuns = Effect.fn("Instance.listRuns")(function* (
   port: Port,
   directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
 ) {
-  const navigation = yield* getView(port, "/api/views/navigation", Navigation, directory, {
-    path: "/api/overview",
-    view: "shell",
-  });
+  const navigation = yield* getJson(port, "/api/views/navigation", Navigation, directory);
   return navigation.projects.flatMap(({ runs }) => runs);
 });
 
@@ -201,10 +166,7 @@ export const gatewayTokenVariables = Effect.fn("Instance.gatewayTokenVariables")
   port: Port,
   directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
 ) {
-  const configuration = yield* getView(port, "/api/views/configuration", Configuration, directory, {
-    path: "/api/configuration",
-    view: "full",
-  });
+  const configuration = yield* getJson(port, "/api/views/configuration", Configuration, directory);
   return [...new Set(configuration.workers.flatMap(({ gateway }) => gateway?.adminTokenEnv ?? []))];
 });
 
