@@ -1,10 +1,17 @@
-import { type Brand, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 
 /** A refused operation that needs a service the server doesn't have, such as the GitHub App. */
 export class BackendUnavailableError extends Schema.TaggedError<
   BackendUnavailableError,
   Brand.Brand<"@usine/orchestrator/operator/setup/BackendUnavailableError">
 >("@usine/orchestrator/BackendUnavailableError")("BackendUnavailableError", {
-  /** The diagnostic text to show to the operator. */
+  /**
+   * What is unavailable: `operator_actions` while GitHub isn't connected, or `github_access_check`
+   * when usine acts on GitHub without an App.
+   */
+  feature: Schema.Literals(["operator_actions", "github_access_check"]).pipe(
+    Schema.withConstructorDefault(Effect.succeed("operator_actions" as const)),
+  ),
+  /** The diagnostic text, for logs. */
   message: Schema.String,
 }) {}

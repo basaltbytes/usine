@@ -7,7 +7,7 @@ import {
 } from "@usine/core/access";
 import { allowed, refused } from "@usine/core/can";
 import type { ItemNumber } from "@usine/core/item";
-import { mergeRefusalReason } from "@usine/core/merge";
+import { mergeRefusalReason } from "@usine/api/messages";
 import { localActor, requestActor } from "@usine/core/operator";
 import {
   canonicalRepositoryName,

@@ -1,32 +1,12 @@
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
+import type { AccessProblem } from "@usine/api/github";
 import {
-  AccessProblem,
-  AppCredentialsRejected,
-  AppIdentity,
-  AppInstallationRequested,
-  AppInstallationSuspended,
-  AppInstalledMoreThanOnce,
-  AppNotInstalled,
-  AppOwnedByOtherAccount,
-  AppPermissionsMissing,
-  AppPermissionsNotAccepted,
-  AppRepositoryNotSelected,
-  GitHubAccount,
-  InstallationSummary,
-  RepositoryNotFound,
-  RepositoryRenamed,
-} from "@usine/api/github";
-import type { GitHubAccount as GitHubAccountRecord } from "@usine/github/account";
-import {
-  AccessProblem as AccessProblemRecord,
+  type AccessProblem as AccessProblemRecord,
   type AccessReport,
-  type AppIdentity as AppIdentityRecord,
-  accessProblemCopy,
   accessProblemKey,
 } from "@usine/github/diagnosis";
-import { Notice, OpenAction } from "@usine/core/display";
-import { MessageCode } from "@usine/core/message";
 import { DateTime, Match, Option, Schema } from "effect";
+import { accessProblemNotice, accessProblemView } from "../../github-access/explanation.ts";
 import {
   type AccessCheckFailure,
   isAccessRefusal,
@@ -39,91 +19,6 @@ import { GitHubAccessCheckFailedFact, GitHubAccessFact, type NeedFact } from "..
 
 /** The failed checks in a row after which Needs attention says that checks fail. */
 const FAILING_AFTER = 3;
-
-/** Returns the contract's copy of `account`, a record of `@usine/github`. */
-export const gitHubAccountView = ({ login, type }: GitHubAccountRecord): GitHubAccount =>
-  GitHubAccount.make({ login, type });
-
-const appIdentityView = ({ slug, owner, settingsUrl, installUrl }: AppIdentityRecord) =>
-  AppIdentity.make({ slug, owner: gitHubAccountView(owner), settingsUrl, installUrl });
-
-/** Returns the contract's copy of `problem`, a record of `@usine/github`. */
-export const accessProblemView = (problem: AccessProblemRecord): AccessProblem =>
-  Match.valueTags(problem, {
-    AppCredentialsRejected: ({ appId, status, reason }): AccessProblem =>
-      AppCredentialsRejected.make({ appId, status, reason }),
-    AppNotInstalled: ({ app, account, repositories }): AccessProblem =>
-      AppNotInstalled.make({
-        app: appIdentityView(app),
-        account: gitHubAccountView(account),
-        repositories,
-      }),
-    AppOwnedByOtherAccount: ({ app, account, repositories }): AccessProblem =>
-      AppOwnedByOtherAccount.make({
-        app: appIdentityView(app),
-        account: gitHubAccountView(account),
-        repositories,
-      }),
-    AppInstallationRequested: ({
-      app,
-      account,
-      requester,
-      requestedAt,
-      repositories,
-    }): AccessProblem =>
-      AppInstallationRequested.make({
-        app: appIdentityView(app),
-        account: gitHubAccountView(account),
-        requester,
-        requestedAt,
-        repositories,
-      }),
-    AppInstalledMoreThanOnce: ({ app, installations }): AccessProblem =>
-      AppInstalledMoreThanOnce.make({
-        app: appIdentityView(app),
-        installations: installations.map(({ account, settingsUrl, repositories }) =>
-          InstallationSummary.make({
-            account: gitHubAccountView(account),
-            settingsUrl,
-            repositories,
-          }),
-        ),
-      }),
-    AppInstallationSuspended: ({
-      app,
-      account,
-      settingsUrl,
-      suspendedBy,
-      suspendedAt,
-    }): AccessProblem =>
-      AppInstallationSuspended.make({
-        app: appIdentityView(app),
-        account: gitHubAccountView(account),
-        settingsUrl,
-        suspendedBy,
-        suspendedAt,
-      }),
-    AppPermissionsMissing: ({ app, missing }): AccessProblem =>
-      AppPermissionsMissing.make({ app: appIdentityView(app), missing }),
-    AppPermissionsNotAccepted: ({ app, account, settingsUrl, missing }): AccessProblem =>
-      AppPermissionsNotAccepted.make({
-        app: appIdentityView(app),
-        account: gitHubAccountView(account),
-        settingsUrl,
-        missing,
-      }),
-    AppRepositoryNotSelected: ({ app, repository, account, settingsUrl }): AccessProblem =>
-      AppRepositoryNotSelected.make({
-        app: appIdentityView(app),
-        repository,
-        account: gitHubAccountView(account),
-        settingsUrl,
-      }),
-    RepositoryRenamed: ({ repository, current }): AccessProblem =>
-      RepositoryRenamed.make({ repository, current }),
-    RepositoryNotFound: ({ repository, ownerMissing }): AccessProblem =>
-      RepositoryNotFound.make({ repository, ownerMissing }),
-  });
 
 /** The registry repositories a problem names; empty for a problem that affects every repository. */
 export const problemRepositories = (problem: AccessProblem): ReadonlyArray<RepositoryName> =>
@@ -140,41 +35,6 @@ export const problemRepositories = (problem: AccessProblem): ReadonlyArray<Repos
     RepositoryRenamed: ({ repository }) => [repository],
     RepositoryNotFound: ({ repository }) => [repository],
   });
-
-// The contract's problem is already valid, and both schemas have the same JSON form.
-// @effect-diagnostics-next-line schemaSync:off
-const encodeProblem = Schema.encodeSync(Schema.toCodecJson(AccessProblem));
-// @effect-diagnostics-next-line schemaSync:off
-const decodeRecord = Schema.decodeUnknownSync(Schema.toCodecJson(AccessProblemRecord));
-// The JSON of a problem is an object.
-// @effect-diagnostics-next-line schemaSync:off
-const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject);
-
-/** Returns `AppNotInstalled` as `app_not_installed`. */
-const snakeCase = (tag: string): string =>
-  tag.replaceAll(/[A-Z]/gu, (letter, index: number) =>
-    index === 0 ? letter.toLowerCase() : `_${letter.toLowerCase()}`,
-  );
-
-/**
- * Returns the notice that explains `problem`: its title, its cause and fix, and the button that
- * opens the GitHub page or guide section of the fix. The code is `code_host.` and the problem's
- * kind in snake case, such as `code_host.app_not_installed`, and the data is the problem's JSON.
- */
-export const accessProblemNotice = (problem: AccessProblem): Notice => {
-  const data = encodeProblem(problem);
-  const { title, detail, link } = accessProblemCopy(decodeRecord(data));
-  return Notice.make({
-    code: MessageCode.make(`code_host.${snakeCase(problem._tag)}`),
-    data: jsonObject(data),
-    severity: "error",
-    title,
-    message: detail,
-    actions: Option.toArray(
-      Option.map(link, ({ label, url }) => OpenAction.make({ label, url: new URL(url) })),
-    ),
-  });
-};
 
 /** Returns `problem` with the notice that explains it. */
 export const accessProblemEntry = (problem: AccessProblemRecord): AccessProblemEntry => {

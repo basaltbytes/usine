@@ -202,7 +202,8 @@ import {
   AppOwnedByOtherAccount,
 } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
-import { accessProblemEntry, accessProblemView } from "../src/operator/github-access/projection.ts";
+import { accessProblemView } from "../src/github-access/explanation.ts";
+import { accessProblemEntry } from "../src/operator/github-access/projection.ts";
 import {
   accessReport,
   fixedGitHubAccess,

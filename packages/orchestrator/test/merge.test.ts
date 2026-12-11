@@ -9,10 +9,10 @@ import {
   BranchPattern,
   type MergeMethod,
   MergeMethodNotAllowed,
-  mergeRefusalReason,
   NoMethod,
   ReleasePullRequest,
 } from "@usine/core/merge";
+import { mergeRefusalReason } from "@usine/api/messages";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -278,7 +278,7 @@ describe("PullRequestMerger", () => {
         (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
       );
       assert.strictEqual(result._tag, "MergeRefusedError");
-      assert.include(result.message, "The head moved from aaaaaaa to ccccccc.");
+      assert.include(result.message, `The head moved from ${"a".repeat(40)} to ${"c".repeat(40)}.`);
       assert.deepStrictEqual(merges, []);
       assert.deepStrictEqual(records, []);
     }),
@@ -292,7 +292,7 @@ describe("PullRequestMerger", () => {
         (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
       );
       assert.strictEqual(result._tag, "MergeRefusedError");
-      assert.include(result.message, "The head moved from aaaaaaa to ccccccc.");
+      assert.include(result.message, `The head moved from ${"a".repeat(40)} to ${"c".repeat(40)}.`);
       assert.deepStrictEqual(merges, []);
       assert.deepStrictEqual(deleted, []);
     }),

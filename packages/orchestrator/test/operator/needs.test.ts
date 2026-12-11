@@ -25,7 +25,8 @@ import type { NoticeSeverity } from "@usine/core/display";
 import { ItemKey } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
-import { MessageCode } from "@usine/core/message";
+import { type MessageEntry, MessageCode, renderMessageResult } from "@usine/core/message";
+import { catalog } from "@usine/api/messages";
 import { OperationName, PluginName, SourceFailure } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
@@ -40,7 +41,7 @@ import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { AgentFailureView, ConfigurationFailureView, QuestionFailureView } from "@usine/api/run";
 import { CiFixRun } from "@usine/core/run";
 import { LabelChangeFailureView } from "@usine/api/needs";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { AppId } from "@usine/github/github-app";
 import { AppCredentialsRejected, AppRepositoryNotSelected } from "@usine/github/diagnosis";
 import { GitHubAccount } from "@usine/github/account";
@@ -416,6 +417,23 @@ describe("needNotice", () => {
       assert.isNotEmpty(need.notice.message, need._tag);
       assert.strictEqual(need.notice.severity, severities[need._tag], need._tag);
       assert.notMatch(need.notice.message, /\d{4}-\d{2}-\d{2}T/u, `${need._tag} holds no instant`);
+    }
+  });
+
+  it("builds each title and sentence from the catalog entry of its code and its data", () => {
+    for (const need of complete(everyKind())) {
+      if (need._tag === "SourceFailureNeed") continue;
+      const { code, data, title, message } = need.notice;
+      assert.isTrue(Object.hasOwn(catalog, code), `${need._tag}: ${code} is in the core's catalog`);
+      // SAFETY: the assertion above checks that the code is in the catalog, and the test renders the
+      // entry with the data that the notice carries, whatever its type.
+      const entry = catalog[code as keyof typeof catalog] as MessageEntry;
+      const rendered = renderMessageResult(entry, data);
+      assert.isTrue(Result.isSuccess(rendered), code);
+      if (Result.isSuccess(rendered)) {
+        assert.strictEqual(message, rendered.success.message, code);
+        assert.strictEqual(title, Option.getOrUndefined(rendered.success.title), code);
+      }
     }
   });
 

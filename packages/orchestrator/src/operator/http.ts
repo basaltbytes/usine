@@ -1,10 +1,11 @@
 import {
   FactoryConfigRefusal,
-  OperatorApi,
   ReloadPreflightRefusal,
   type ReloadRefusal,
   RestartRequiredRefusal,
-} from "@usine/api/operator";
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import { OperatorApi } from "@usine/api/operator";
 import { Match, Record } from "effect";
 import type { InstanceReloadError } from "../current-instance/current-instance.ts";
 export {
@@ -39,16 +40,16 @@ export {
   turnView,
 } from "../conversation/projection.ts";
 
-/** Returns the reload endpoint's refusal for `error`, with `message` for the operator. */
-
-export const reloadRefusal = (error: InstanceReloadError, message: string): ReloadRefusal =>
+/**
+ * Returns the refusal of a configuration write for `error`, with the sentence of its code. The
+ * worker preflight failure keeps its diagnostic text, without the check's observation.
+ */
+export const reloadRefusal = (error: InstanceReloadError): ReloadRefusal =>
   Match.valueTags(error, {
-    RestartRequiredError: ({ _tag, blocks, fields }) =>
-      RestartRequiredRefusal.make({ error: _tag, message, blocks, fields }),
-    ReloadPreflightError: ({ _tag, agents, workers, cause }) =>
-      ReloadPreflightRefusal.make({
-        error: _tag,
-        message,
+    RestartRequiredError: ({ blocks, fields }) =>
+      apiError(RestartRequiredRefusal, { blocks, fields }),
+    ReloadPreflightError: ({ agents, workers, cause }) =>
+      apiError(ReloadPreflightRefusal, {
         agents,
         workers,
         cause: Match.valueTags(cause, {
@@ -70,8 +71,7 @@ export const reloadRefusal = (error: InstanceReloadError, message: string): Relo
           }),
         }),
       }),
-    FactoryConfigError: ({ _tag, file, stage }) =>
-      FactoryConfigRefusal.make({ error: _tag, message, file, stage }),
+    FactoryConfigError: ({ file, stage }) => apiError(FactoryConfigRefusal, { file, stage }),
   });
 
 /** Minimum route permissions; the conversation's scope is checked when it is read. */

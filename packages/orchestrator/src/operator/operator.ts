@@ -1082,6 +1082,7 @@ const makeOperator = Effect.gen(function* () {
     if (Option.isNone(access)) {
       yield* Effect.logInfo("GitHub access check refused; usine acts on GitHub without an App");
       return yield* BackendUnavailableError.make({
+        feature: "github_access_check",
         message: "usine acts on GitHub without a GitHub App, so there is no App access to check.",
       });
     }
@@ -1529,11 +1530,12 @@ export {
   streamView,
 } from "./configuration/projection.ts";
 export { formKinds, workerKinds } from "./configuration/capabilities.ts";
+export { accessProblemEntry } from "./github-access/projection.ts";
 export {
-  accessProblemEntry,
   accessProblemNotice,
+  accessProblemText,
   gitHubAccountView,
-} from "./github-access/projection.ts";
+} from "../github-access/explanation.ts";
 export { TranscriptAttemptNotFoundError } from "./errors.ts";
 
 export { attentionAudiences, needProjects } from "./attention.ts";

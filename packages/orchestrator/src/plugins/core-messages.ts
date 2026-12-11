@@ -1,131 +1,44 @@
 import type { LoopName } from "@usine/core/loop";
-import {
-  MessageCode,
-  type MessageEntry,
-  MessageTemplate,
-  renderMessage,
-} from "@usine/core/message";
+import { catalog } from "@usine/api/messages";
+import { type MessageEntry, renderMessage } from "@usine/core/message";
 import { SourceFailure, type SourceFailureCause } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import { Effect, Option, Schema } from "effect";
 
-const entry = <Data>(
-  code: string,
-  data: Schema.Codec<Data, Schema.JsonObject>,
-  title: string,
-  template: string,
-): MessageEntry<Data> => ({
-  code: MessageCode.make(code),
-  data,
-  title: Option.some(MessageTemplate.make(title)),
-  template: MessageTemplate.make(template),
-});
-
-const PluginData = Schema.Struct({ plugin: Schema.String, reason: Schema.String });
+// The core's codes of the failures that it reports about plugins, from the core's catalog.
 
 /** A loop that couldn't evaluate an item that a plugin's source observed. */
-export const loopEvaluationFailed = entry(
-  "usine.loop_evaluation_failed",
-  Schema.Struct({
-    loop: Schema.String,
-    repository: Schema.String,
-    item: Schema.String,
-    stream: Schema.String,
-    streamLabel: Schema.String,
-    stage: Schema.Literals(["labels", "if", "prompt"]),
-    part: Schema.String,
-    reference: Schema.String,
-    expression: Schema.NullOr(Schema.String),
-    errorTag: Schema.String,
-    error: Schema.String,
-  }),
-  "Loop evaluation failed",
-  'Loop "{loop}": {part} failed on {streamLabel} {reference}: {error}',
-);
+export const loopEvaluationFailed = catalog["usine.loop_evaluation_failed"];
 
 /** A plugin whose layer failed to build, or whose source stopped; the supervisor starts it again. */
-export const pluginFailed = entry(
-  "usine.plugin_failed",
-  Schema.Struct({ ...PluginData.fields, retrySeconds: Schema.Int }),
-  "Plugin {plugin} stopped",
-  "The {plugin} plugin stopped: {reason}. usine starts it again in {retrySeconds, plural, one {# second} other {# seconds}}.",
-);
+export const pluginFailed = catalog["usine.plugin_failed"];
 
 /** A plugin that the supervisor doesn't start until the server restarts with another version. */
-export const pluginRefused = entry(
-  "usine.plugin_refused",
-  PluginData,
-  "Plugin {plugin} not started",
-  "The {plugin} plugin isn't started: {reason}.",
-);
+export const pluginRefused = catalog["usine.plugin_refused"];
 
 /** A plugin whose layer needs an optional host service that its manifest doesn't list. */
-export const pluginServiceUndeclared = entry(
-  "usine.plugin_service_undeclared",
-  Schema.Struct({ plugin: Schema.String, service: Schema.String }),
-  "Plugin {plugin} uses an undeclared service",
-  "The layer of the {plugin} plugin needs the host service {service}, which its manifest doesn't list in uses. The plugin isn't started.",
-);
+export const pluginServiceUndeclared = catalog["usine.plugin_service_undeclared"];
 
 /** A handler of a plugin that timed out, failed, or died when the core called it. */
-export const pluginHandlerFailed = entry(
-  "usine.plugin_handler_failed",
-  Schema.Struct({ ...PluginData.fields, handler: Schema.String }),
-  "Plugin {plugin}: {handler} failed",
-  "The {handler} handler of the {plugin} plugin failed: {reason}.",
-);
+export const pluginHandlerFailed = catalog["usine.plugin_handler_failed"];
 
 /** An operation whose handler timed out, failed, or died; its plugin reports the failure. */
-export const operationFailed = entry(
-  "plugin.operation_failed",
-  Schema.Struct({ operation: Schema.String }),
-  "Operation {operation} failed",
-  "The operation {operation} failed. usine shows the failure on its plugin.",
-);
+export const operationFailed = catalog["plugin.operation_failed"];
 
 /** An operation of a plugin whose layer isn't running. */
-export const operationNotRunning = entry(
-  "plugin.not_running",
-  Schema.Struct({ operation: Schema.String, plugin: Schema.String }),
-  "Plugin {plugin} isn't running",
-  "The {plugin} plugin isn't running, so {operation} can't run. Try again once it runs.",
-);
+export const operationNotRunning = catalog["plugin.not_running"];
 
 /** An operation that no loaded plugin, and not the core, declares. */
-export const operationUnknown = entry(
-  "plugin.operation_unknown",
-  Schema.Struct({ operation: Schema.String }),
-  "Unknown operation {operation}",
-  "No loaded plugin declares the operation {operation}.",
-);
+export const operationUnknown = catalog["plugin.operation_unknown"];
 
 /** An operation called with parameters that its schema doesn't decode. */
-export const operationInvalidParameters = entry(
-  "plugin.operation_invalid_parameters",
-  Schema.Struct({ operation: Schema.String, reason: Schema.String }),
-  "Invalid parameters for {operation}",
-  "The parameters of {operation} aren't valid: {reason}",
-);
+export const operationInvalidParameters = catalog["plugin.operation_invalid_parameters"];
 
 /** A repository operation called without a registered repository. */
-export const operationRepositoryUnknown = entry(
-  "plugin.operation_repository_unknown",
-  Schema.Struct({ operation: Schema.String, repository: Schema.String }),
-  "Unknown repository for {operation}",
-  "The operation {operation} runs on a registered repository, and {repository} isn't one.",
-);
+export const operationRepositoryUnknown = catalog["plugin.operation_repository_unknown"];
 
 /** A plugin's settings check that has no result: it timed out, died, or answered out of its catalog. */
-export const settingsCheckFailed = entry(
-  "plugin.settings_check_failed",
-  Schema.Struct({
-    plugin: Schema.String,
-    reason: Schema.Literals(["timeout", "failed", "invalid"]),
-    detail: Schema.String,
-  }),
-  "Plugin {plugin}: settings not checked",
-  "The settings check of the {plugin} plugin has no result ({reason}): {detail}.",
-);
+export const settingsCheckFailed = catalog["plugin.settings_check_failed"];
 
 /** What a core failure carries beside its code and data. */
 export interface CoreFailureFields {

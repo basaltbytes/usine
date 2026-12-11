@@ -7,11 +7,11 @@ import {
   AppInstallationSuspended,
   AppOwnedByOtherAccount,
   GitHubAccessInspector,
-  accessProblemText,
   problemRepositories,
 } from "@usine/github/diagnosis";
 import { AppSlug } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Option } from "effect";
+import { accessProblemText } from "../../src/github-access/explanation.ts";
 import { type AccessCheckFailure, GitHubAccess } from "../../src/github-access/github-access.ts";
 import { fixedInstanceLayer } from "./current-instance.ts";
 import { instance } from "./task.ts";

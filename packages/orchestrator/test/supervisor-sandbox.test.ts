@@ -22,7 +22,6 @@ import {
   supervisorSourcesLayer,
 } from "../src/supervisor-sandbox.ts";
 import { RepositoryName } from "@usine/core/repository";
-import { accessProblemText } from "@usine/github/diagnosis";
 import { GitHubIdentity, RepositoryUnreachableError } from "@usine/github/identity";
 import {
   accessReport,
@@ -36,6 +35,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
 import { Effect, Logger, Option } from "effect";
 import { reportSupervisorAvailability } from "../src/supervisor-sandbox.ts";
+import { accessProblemText } from "../src/github-access/explanation.ts";
 import { instanceModelRoute } from "../src/model-route.ts";
 
 const warningsIn = (warnings: Array<unknown>) =>

@@ -20,7 +20,7 @@ import {
 } from "@usine/github/diagnosis";
 import { AppId, AppSlug } from "@usine/github/github-app";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { accessProblemView } from "../../src/operator/github-access/projection.ts";
+import { accessProblemView } from "../../src/github-access/explanation.ts";
 
 const owner = GitHubAccount.make({ login: "andril-huco", type: "User" });
 const account = GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" });

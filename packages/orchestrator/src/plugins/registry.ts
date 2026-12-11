@@ -1,5 +1,6 @@
 import { CORE_TRIGGER_KEYS, makeStreamCatalog, StreamCatalog } from "@usine/config/stream";
-import { checkEntry, coreNamespaces } from "@usine/core/message";
+import { coreNamespaces } from "@usine/api/messages";
+import { checkEntry } from "@usine/core/message";
 import type { PluginName, StreamName } from "@usine/core/plugin";
 import type { Plugin } from "@usine/plugin";
 import { manifestJson } from "@usine/plugin/manifest";

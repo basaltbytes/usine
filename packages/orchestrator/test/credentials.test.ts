@@ -4,7 +4,6 @@ import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName, type WorkerKind } from "@usine/core/worker";
 import { CredentialProvider, type CredentialWorker } from "@usine/executor";
-import { accessProblemText } from "@usine/github/diagnosis";
 import { GitHubApiError } from "@usine/github/github-app";
 import {
   type GitHubError,
@@ -14,6 +13,7 @@ import {
 } from "@usine/github/identity";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { gitHubCredentialLayer } from "../src/credentials.ts";
+import { accessProblemText } from "../src/github-access/explanation.ts";
 import { PERSONAL_TOKEN, testPersonalIdentity } from "./support/github-app.ts";
 import {
   accessReport,

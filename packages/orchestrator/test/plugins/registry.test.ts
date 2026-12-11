@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { catalog } from "@usine/api/messages";
 import { StreamCatalog } from "@usine/config/stream";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
@@ -281,6 +282,18 @@ describe("The bundled plugins", () => {
         catalog.streams.map(({ name }) => name),
         ["github.issue", "github.pr", "schedule"],
       );
+    }).pipe(Effect.provide(bundledPluginRegistry)),
+  );
+
+  it.effect("have names that start no code of the core's catalog", () =>
+    Effect.gen(function* () {
+      const registry = yield* PluginRegistry;
+      const names = registry.plugins.map(({ name }) => name);
+      assert.deepStrictEqual(names, ["github", "schedule"]);
+      for (const code of Object.keys(catalog)) {
+        const namespace = code.slice(0, code.indexOf("."));
+        assert.notInclude(names, namespace, `${code} starts with a bundled plugin's name`);
+      }
     }).pipe(Effect.provide(bundledPluginRegistry)),
   );
 });
