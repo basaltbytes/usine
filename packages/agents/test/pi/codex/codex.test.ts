@@ -4048,17 +4048,62 @@ describe("Codex child backend", () => {
   for (const cliVersion of ["0.177.1", undefined]) {
     const release =
       cliVersion === undefined ? "Codex CLI (version unreported)" : `Codex CLI ${cliVersion}`;
-    for (const offeredModels of [["gpt-5.6-sol", "gpt-5.5"], []]) {
+    const initialize =
+      cliVersion === undefined
+        ? {}
+        : { userAgent: `usine/${cliVersion} (Linux; x86_64) (usine; 0.0.1)` };
+    it.effect(
+      `launches a model with a warning naming ${release} when the catalog lists no model`,
+      () => {
+        const logs = collectLogs(["Warn", "Error"]);
+        const calls: Array<{ readonly method: string; readonly params: Schema.Json }> = [];
+        const server = connectionLayer(
+          { ...successfulResponses([]), initialize },
+          finishedTurn,
+          calls,
+        );
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const backend = yield* ChildBackend;
+            const running = yield* backend.launch(request("gpt-6.3-astra", "max"));
+            const result = yield* running.result;
+            assert.strictEqual(result.message, "Done.");
+            const thread = calls.find(({ method }) => method === "thread/start")?.params;
+            assert(Schema.is(Schema.Struct({ model: Schema.String }))(thread));
+            assert.strictEqual(thread.model, "gpt-6.3-astra");
+            const turn = calls.find(({ method }) => method === "turn/start")?.params;
+            assert(Schema.is(Schema.Struct({ effort: Schema.String }))(turn));
+            assert.strictEqual(turn.effort, "max");
+            assert.deepStrictEqual(
+              logs.records.map(({ message }) => message),
+              [
+                [
+                  "Codex listed no models; launching without the model and effort checks",
+                  { model: "gpt-6.3-astra", effort: "max", cliVersion: cliVersion ?? null },
+                ],
+              ],
+            );
+          }).pipe(
+            Effect.provide(codexChild.pipe(Layer.provide(server), Layer.provideMerge(logs.layer))),
+          ),
+        );
+      },
+    );
+    // A catalog of hidden models only offers none, but still refuses an unknown model.
+    for (const [offeredModels, hiddenModels] of [
+      [["gpt-5.6-sol", "gpt-5.5"], []],
+      [[], ["codex-auto-review"]],
+    ] as const) {
       it.effect(
         `reports ${release} and its ${offeredModels.length} offered models on an unknown model`,
         () => {
           const logs = collectLogs(["Error"]);
           const server = connectionLayer({
-            ...successfulResponses(offeredModels.map((id) => ({ id, model: id }))),
-            initialize:
-              cliVersion === undefined
-                ? {}
-                : { userAgent: `usine/${cliVersion} (Linux; x86_64) (usine; 0.0.1)` },
+            ...successfulResponses([
+              ...offeredModels.map((id) => ({ id, model: id })),
+              ...hiddenModels.map((id) => ({ id, model: id, hidden: true })),
+            ]),
+            initialize,
           });
           return Effect.scoped(
             Effect.gen(function* () {
@@ -4080,7 +4125,7 @@ describe("Codex child backend", () => {
                     {
                       model: "gpt-never-existed",
                       offered: offeredModels,
-                      hidden: [],
+                      hidden: hiddenModels,
                       cliVersion: cliVersion ?? null,
                     },
                   ],
