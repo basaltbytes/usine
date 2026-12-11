@@ -17154,7 +17154,7 @@
             }
           }
         },
-        "description": "Finds the operation, decodes `parameters` with its schema, checks the caller's right, and runs it. Returns the outcome as a message: an operation of the core answers `operation.completed`, and a plugin's operation a code of its catalog. One call of an operation with the same parameters and repository runs at a time: a second call while the first runs gets 409 `operation.in_progress` and runs nothing. Returns 404 `operation.unknown`, 400 `operation.parameters_invalid`, 503 `plugin.not_running`, and 502 `plugin.operation_failed` for a handler that timed out or failed. An operation's own refusal, such as the `run.operation_rejected` of an operation of the core, comes as 409 with the operation's code, data, and sentence. Returns 503 `usine.unavailable` in setup mode.",
+        "description": "Finds the operation, decodes `parameters` with its schema, checks the caller's right, and runs it. Returns the outcome as a message: an operation of the core answers `operation.completed` with the operation's label, and a plugin's operation a code of its catalog. One call of an operation with the same parameters and repository runs at a time: a second call while the first runs gets 409 `operation.in_progress` and runs nothing. Returns 404 `operation.unknown`, 400 `operation.parameters_invalid`, 503 `plugin.not_running`, and 502 `plugin.operation_failed` for a handler that timed out or failed. An operation's own refusal, such as the `run.operation_rejected` of an operation of the core, comes as 409 with the operation's code, data, and sentence. Returns 503 `usine.unavailable` in setup mode.",
         "summary": "Call an operation",
         "requestBody": {
           "content": {
@@ -17188,6 +17188,124 @@
           "required": true
         },
         "x-usine-permission": "read"
+      }
+    },
+    "/api/operations": {
+      "get": {
+        "tags": [
+          "Operations"
+        ],
+        "operationId": "operations.pluginOperations",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+                      },
+                      "plugin": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]*$"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "permission": {
+                        "type": "string",
+                        "enum": [
+                          "read",
+                          "operate",
+                          "maintain",
+                          "admin"
+                        ]
+                      },
+                      "scope": {
+                        "type": "string",
+                        "enum": [
+                          "instance",
+                          "repository"
+                        ]
+                      },
+                      "confirm": {
+                        "type": "boolean"
+                      },
+                      "parameters": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "plugin",
+                      "label",
+                      "permission",
+                      "scope",
+                      "confirm",
+                      "parameters"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request.invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/request.invalidEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "auth.unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/auth.unauthenticatedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access.denied | auth.cross_site_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/access.deniedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "description": "Returns each operation that a loaded plugin declares, with its label, its permission and scope, whether a client confirms it, and the JSON Schema of its parameters: the operations that a device token can list. Returns an empty list in setup mode.",
+        "summary": "List the plugins' operations",
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/health": {
@@ -17391,6 +17509,14 @@
                         "pattern": "^[a-z]+\\.[A-Za-z]+$"
                       },
                       "description": "Operation IDs from this document, such as operator.approve, that the token may call. Requests also need the token's scopes."
+                    },
+                    "pluginOperations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+                      },
+                      "description": "Operations of loaded plugins, such as sentry.recheck, that the token may call through the operations route, and that an agent with the token may call through the MCP tool callOperation. Calls also need the operation's permission."
                     },
                     "can": {
                       "type": "object",
@@ -18408,7 +18534,7 @@
             }
           }
         },
-        "description": "Returns the signed-in member, effective permissions, the device token's operation ceiling, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
+        "description": "Returns the signed-in member, effective permissions, the device token's operation ceiling and the plugin operations that it lists, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
         "summary": "Read the current session",
         "x-usine-permission": "session",
         "x-usine-stale-on": {
@@ -19731,6 +19857,14 @@
                         },
                         "description": "Operation IDs from this document, such as operator.approve, that the token may call. Requests also need the token's scopes."
                       },
+                      "pluginOperations": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+                        },
+                        "description": "The plugin operations that the token lists, empty by default. A name whose plugin is no longer loaded stays listed and admits nothing."
+                      },
                       "unknownOperations": {
                         "type": "array",
                         "items": {
@@ -19757,6 +19891,7 @@
                       "createdAt",
                       "lastUsedAt",
                       "kind",
+                      "pluginOperations",
                       "expiresAt"
                     ],
                     "additionalProperties": false
@@ -19853,13 +19988,16 @@
             }
           },
           "400": {
-            "description": "auth.unknown_operations | auth.expiry_in_past | request.invalid",
+            "description": "auth.unknown_operations | auth.unknown_plugin_operations | auth.expiry_in_past | request.invalid",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/auth.unknown_operationsEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/auth.unknown_plugin_operationsEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/auth.expiry_in_pastEncoded"
@@ -19883,7 +20021,7 @@
             }
           },
           "403": {
-            "description": "auth.personal_identity_only | auth.posting_credential_revoked | auth.scopes_exceeded | auth.operations_exceeded | auth.expiry_beyond_caller | auth.not_a_member | access.denied | auth.cross_site_request",
+            "description": "auth.personal_identity_only | auth.posting_credential_revoked | auth.scopes_exceeded | auth.operations_exceeded | auth.plugin_operations_exceeded | auth.expiry_beyond_caller | auth.not_a_member | access.denied | auth.cross_site_request",
             "content": {
               "application/json": {
                 "schema": {
@@ -19899,6 +20037,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/auth.operations_exceededEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/auth.plugin_operations_exceededEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/auth.expiry_beyond_callerEncoded"
@@ -19928,7 +20069,7 @@
             }
           }
         },
-        "description": "Creates a device token whose scopes are a subset of the caller's effective permissions, with an optional operation ceiling and expiry. The secret is returned once.",
+        "description": "Creates a device token whose scopes are a subset of the caller's effective permissions, with an optional operation ceiling, the plugin operations that it may call, and an optional expiry. A plugin operation must be declared by a loaded plugin, and the caller must hold its permission in some scope; an operation of usine is never listed. The secret is returned once.",
         "summary": "Create a scoped token",
         "requestBody": {
           "content": {
@@ -19954,6 +20095,14 @@
                       "pattern": "^[a-z]+\\.[A-Za-z]+$"
                     },
                     "description": "Operation IDs from this document, such as operator.approve, that the token may call. Requests also need the token's scopes."
+                  },
+                  "pluginOperations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+                    },
+                    "description": "Operations of loaded plugins, such as sentry.recheck, that the token may call through the operations route, and that an agent with the token may call through the MCP tool callOperation. Calls also need the operation's permission."
                   },
                   "expiresAt": {
                     "type": "number",
@@ -20023,13 +20172,16 @@
             }
           },
           "400": {
-            "description": "auth.unknown_operations | auth.session_scopes_fixed | request.invalid",
+            "description": "auth.unknown_operations | auth.unknown_plugin_operations | auth.session_scopes_fixed | request.invalid",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/auth.unknown_operationsEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/auth.unknown_plugin_operationsEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/auth.session_scopes_fixedEncoded"
@@ -20053,7 +20205,7 @@
             }
           },
           "403": {
-            "description": "auth.personal_identity_only | auth.posting_credential_revoked | auth.scopes_exceeded | auth.operations_exceeded | auth.expiry_beyond_caller | access.denied | auth.cross_site_request",
+            "description": "auth.personal_identity_only | auth.posting_credential_revoked | auth.scopes_exceeded | auth.operations_exceeded | auth.plugin_operations_exceeded | auth.expiry_beyond_caller | access.denied | auth.cross_site_request",
             "content": {
               "application/json": {
                 "schema": {
@@ -20069,6 +20221,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/auth.operations_exceededEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/auth.plugin_operations_exceededEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/auth.expiry_beyond_callerEncoded"
@@ -20105,7 +20260,7 @@
             }
           }
         },
-        "description": "Sets the scope ceiling and operation ceiling for one of the member's device tokens. Requests also check current role bindings. Browser sessions follow role bindings and reject scope edits.",
+        "description": "Sets the scope ceiling, the operation ceiling, and the listed plugin operations for one of the member's device tokens. Requests also check current role bindings. Browser sessions follow role bindings and reject scope edits.",
         "summary": "Set token scopes",
         "requestBody": {
           "content": {
@@ -20134,6 +20289,14 @@
                       }
                     ],
                     "description": "Replaces the operation ceiling. Null removes it; an absent key keeps the current ceiling."
+                  },
+                  "pluginOperations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+                    },
+                    "description": "Replaces the plugin operations that the token lists; an absent key keeps them. A name that the token lists already stays, even when its plugin is no longer loaded."
                   }
                 },
                 "required": [
@@ -26137,6 +26300,45 @@
         ],
         "additionalProperties": false
       },
+      "auth.unknown_plugin_operationsEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "auth.unknown_plugin_operations"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "operations": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "operations",
+              "count"
+            ],
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string",
+            "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
       "auth.unknown_operationsEncoded": {
         "type": "object",
         "properties": {
@@ -26198,6 +26400,45 @@
             },
             "required": [
               "action"
+            ],
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string",
+            "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "auth.plugin_operations_exceededEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "auth.plugin_operations_exceeded"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "operations": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "operations",
+              "count"
             ],
             "additionalProperties": false
           },

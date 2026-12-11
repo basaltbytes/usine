@@ -23,7 +23,7 @@ Create a bearer token for a CLI tool or external API client and optionally narro
 2. Open the printed GitHub device URL, enter the code, and authorize the App. Save the printed bearer token in a secret manager (it is displayed once).
 
    With a [personal identity](/guides/use-your-github-login/), GitHub sign-in is off and `usine sign-in` fails. Sign in with `usine sign-in-link` instead, open **Tokens** in the sidebar footer, and select **Create token**.
-3. Send `Authorization: Bearer <token>` on API requests. To restrict the token's permissions, open **Tokens** in the sidebar footer, select **Edit scopes**, and optionally list allowed operation IDs under **Operations** (for example, `operator.overview, operator.approve`).
+3. Send `Authorization: Bearer <token>` on API requests. To restrict the token's permissions, open **Tokens** in the sidebar footer, select **Edit scopes**, and optionally list allowed operation IDs under **Operations** (for example, `operator.overview, operator.approve`). Under **Plugin operations**, pick the operations of loaded plugins that the token may call; the list is empty by default.
 
 ## Check the result
 
