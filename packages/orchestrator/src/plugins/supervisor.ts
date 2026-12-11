@@ -123,8 +123,15 @@ type Stopped =
   /** The running plugin's settings changed; it starts again with the new ones at once. */
   | { readonly _tag: "Resettled" }
   | { readonly _tag: "Refused"; readonly reason: string }
-  /** Its preflight failed; the supervisor starts it again after a delay. */
-  | { readonly _tag: "PreflightFailed"; readonly result: PreflightResult }
+  /**
+   * Its preflight failed with `entry`; the supervisor starts it again after a delay, or at once
+   * when the entry changes.
+   */
+  | {
+      readonly _tag: "PreflightFailed";
+      readonly result: PreflightResult;
+      readonly entry: ConfiguredPlugin;
+    }
   | { readonly _tag: "Undeclared"; readonly service: string }
   | {
       readonly _tag: "Unsettled";
@@ -660,7 +667,9 @@ const makeSupervisor = Effect.gen(function* () {
       const preflight = Context.get(exit.value, Preflight).check;
       if (Option.isSome(preflight)) {
         const result = yield* preflights.run(plugin, preflight.value);
-        if (result.outcome === "Failed") return { _tag: "PreflightFailed", result } as const;
+        if (result.outcome === "Failed") {
+          return { _tag: "PreflightFailed", result, entry } as const;
+        }
         yield* reportPreflight(plugin, result);
       }
       yield* attach({ plugin, source, operations, preflight });
@@ -808,7 +817,11 @@ const makeSupervisor = Effect.gen(function* () {
             "Plugin not started: its preflight failed; the supervisor checks it again after a delay",
             { plugin: plugin.name, delayMs: delay },
           );
-          yield* preflights.awaitRetry(plugin.name, Duration.millis(delay));
+          // A change of the plugin's entry, such as a fixed secret, retries at once.
+          yield* Effect.raceFirst(
+            preflights.awaitRetry(plugin.name, Duration.millis(delay)),
+            settingsChange(plugin, stopped.entry),
+          );
           delay = Math.min(delay * 2, LONGEST_RESTART);
           continue;
         }
