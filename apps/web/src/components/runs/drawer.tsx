@@ -2,7 +2,7 @@ import { ArrowsOutSimpleIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { RunId } from "@usine/core/run";
-import type { FactoryOverview } from "@usine/api/overview";
+import type { NavigationView } from "@usine/api/overview";
 import type { RunDetailView } from "@usine/api/run";
 import { Option } from "effect";
 import { useRef, useState } from "react";
@@ -80,7 +80,7 @@ const RunTranscript = ({ detail, active }: RunTranscriptProps) => {
 
 type RunDrawerBodyProps = {
   readonly detail: RunDetailView;
-  readonly overview: FactoryOverview;
+  readonly overview: NavigationView;
 };
 
 /**

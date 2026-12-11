@@ -130,9 +130,10 @@ const BoardLaneViewFields = {
   name: LaneName,
   sources: Schema.Array(LaneSource),
   origin: BoardLaneOrigin,
+  /** The lane's cards: all of them, or none when the read counts the lane instead. */
   items: Schema.Array(BoardTaskView),
-  /** Total cards when a lane is read in pages. */
-  totalItems: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** The number of the lane's cards, which a read of the lane's items returns page by page. */
+  totalItems: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 } as const;
 
 /**
@@ -194,8 +195,22 @@ export class BoardView extends Schema.Class<BoardView, Brand.Brand<"@usine/api/b
 )({
   /** The configured or proposed lanes, including the unmapped lane when needed. */
   lanes: Schema.Array(BoardLaneView),
-  /** All linked item keys with cards, including cards omitted from paginated lanes. */
-  cardedItemKeys: ItemKey.pipe(Schema.Array, Schema.optionalKey),
+  /** Items excluded from projection because their stored data could not be decoded. */
+  failures: Schema.Array(BoardProjectionError),
+}) {}
+
+/**
+ * A project's board as its page shows it: the lanes of closed and merged items are counted, and
+ * every other lane has its cards.
+ */
+export class PagedBoardView extends Schema.Class<
+  PagedBoardView,
+  Brand.Brand<"@usine/api/board/PagedBoardView">
+>("@usine/api/PagedBoardView")({
+  /** The lanes; a counted lane has no cards and its `totalItems`. */
+  lanes: Schema.Array(BoardLaneView),
+  /** The item keys of every card, including the cards of the counted lanes. */
+  cardedItemKeys: Schema.Array(ItemKey),
   /** Items excluded from projection because their stored data could not be decoded. */
   failures: Schema.Array(BoardProjectionError),
 }) {}

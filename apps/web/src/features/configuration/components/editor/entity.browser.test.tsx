@@ -1,3 +1,4 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
@@ -7,8 +8,6 @@ import {
 } from "~/lib/configuration/fixture";
 import { Harness } from "@usine/core/agent/brain";
 import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
-import { projectQuery } from "~/features/projects/queries";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { GitHubUserId, ProjectScope, RoleBinding, type PermissionGrant } from "@usine/core/access";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { LoopName } from "@usine/core/loop";
@@ -30,7 +29,6 @@ import { entityDraftQuery, entityQuery } from "~/features/configuration/queries"
 import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -73,10 +71,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
-  client.setQueryData(
-    overviewQuery().queryKey,
-    ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
-  );
+  seedViews(client, ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }));
 });
 afterEach(async () => {
   // A refetch that a save started is still running when a test ends: clearing the client then
@@ -109,12 +104,6 @@ const mount = async (
     history: createMemoryHistory({ initialEntries: [path] }),
   });
 
-  const cachedOverview = client.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined) client.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    client.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    client.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   flushSync(() =>
     root.render(
@@ -1118,8 +1107,8 @@ it("removes the boxd egress allowlist when the field is cleared", async () => {
 });
 
 it("checks CEL while typing, completes payload fields, previews, saves paused, and confirms resume", async () => {
-  client.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    client,
     ReadyOverview.make({
       ...taskOverview(),
       projects: taskOverview().projects.map((project) =>

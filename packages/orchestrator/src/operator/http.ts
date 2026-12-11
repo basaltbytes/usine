@@ -98,3 +98,18 @@ export const walkthroughPermissions = {
   review: "read",
   saveReview: "read",
 } as const satisfies Record<keyof typeof OperatorApi.groups.walkthrough.endpoints, "read">;
+
+/** Minimum route permissions; each view checks its target, or filters its result, as it reads. */
+export const viewsPermissions = {
+  navigation: "read",
+  attention: "read",
+  overview: "read",
+  projectBoard: "read",
+  project: "read",
+  taskPage: "read",
+  taskHistory: "read",
+  pullRequestFiles: "read",
+  run: "read",
+  configuration: "read",
+  desk: "read",
+} as const satisfies Record<keyof typeof OperatorApi.groups.views.endpoints, "read">;

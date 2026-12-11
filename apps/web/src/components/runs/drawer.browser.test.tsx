@@ -1,8 +1,7 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
-import { projectQuery } from "~/features/projects/queries";
 import { completion } from "~/lib/needs-you/fixture";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { AgentSessionId, ParentSession, TextOutput } from "@usine/core/agent/session";
 import { SessionEvent } from "@usine/core/attempt/channel";
@@ -41,7 +40,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { tooltipText } from "~/lib/testing/tooltip";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
+import { overviewQuery } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { invalidateChanges } from "~/lib/changes";
@@ -256,13 +255,6 @@ it("resolves a failure from Needs attention while retaining unrelated attention,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
 
-  const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined)
-    queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   const host = document.createElement("div");
   document.body.append(host);
@@ -386,13 +378,6 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
     history: createMemoryHistory({ initialEntries: [`/?run=${runId}`] }),
   });
 
-  const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined)
-    queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   const host = document.createElement("div");
   document.body.append(host);
@@ -637,8 +622,8 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  queryClient.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    queryClient,
     ReadyOverview.make({
       webPages: "all",
       projects: [
@@ -675,13 +660,6 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
   document.body.append(host);
   const root = createRoot(host);
   try {
-    const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-    if (cachedOverview !== undefined)
-      queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-    for (const project of cachedOverview?.projects ?? []) {
-      queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-      queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-    }
     await router.load();
     expect(queryClient.getQueryState(options.queryKey)?.error).toBeNull();
     expect(
@@ -789,16 +767,11 @@ it("links the tasks that a run's outcome and transcript name, in the drawer and 
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
-  queryClient.setQueryData(overviewQuery().queryKey, overview);
-  queryClient.setQueryData(attentionQuery().queryKey, overview);
+  seedViews(queryClient, overview);
   queryClient.setQueryData(
     deskQuery().queryKey,
     DeskView.make({ running: [], notMoving: [], lastOutcomes: [], workers: [], polls: [] }),
   );
-  for (const project of overview.projects) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   queryClient.setQueryData(
     runDetailQuery(queryClient, id).queryKey,
     RunDetailView.make({
@@ -907,16 +880,11 @@ const openDrawer = async (view: RunView, member: typeof ada | null = null) => {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   queryClient.setQueryData(sessionQuery().queryKey, sessionOf(adminGrants, member));
-  queryClient.setQueryData(overviewQuery().queryKey, overview);
-  queryClient.setQueryData(attentionQuery().queryKey, overview);
+  seedViews(queryClient, overview);
   queryClient.setQueryData(
     deskQuery().queryKey,
     DeskView.make({ running: [], notMoving: [], lastOutcomes: [], workers: [], polls: [] }),
   );
-  for (const project of overview.projects) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   queryClient.setQueryData(
     runDetailQuery(queryClient, view.id).queryKey,
     RunDetailView.make({
@@ -1184,13 +1152,6 @@ it("shows the push refusal on the run page and in Needs attention alongside reta
     history: createMemoryHistory({ initialEntries: [`/projects/${repository}/runs/${runId}`] }),
   });
 
-  const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined)
-    queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   const host = document.createElement("div");
   document.body.append(host);

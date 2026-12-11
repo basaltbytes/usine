@@ -1,21 +1,30 @@
 import { isSettledItemState } from "@usine/config/board";
-import { ChangedFile, FileChanges } from "@usine/github/file-changes";
+import { ChangedFile, type FileChanges, FileChangesPage } from "@usine/core/files";
 import { jsonBytes, PAGE_BYTES, pageOf, textPrefix } from "@usine/orchestrator/operator";
 import {
   BoardView,
+  PagedBoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
   type BoardLaneView,
 } from "@usine/api/board";
-import { DeskView } from "@usine/api/desk";
+import { DeskPage, type DeskView } from "@usine/api/desk";
 import {
-  ProjectView,
-  TaskIdentityView,
-  ReadyOverview,
-  NeedsSetupOverview,
+  AttentionView,
   type FactoryOverview,
+  NavigationProjectView,
+  type NavigationView,
+  NeedsSetupNavigationView,
+  NeedsSetupOverviewSummary,
+  ProjectBoardView,
+  ProjectSummaryView,
+  type ProjectView,
+  type OverviewSummaryView,
+  ReadyNavigationView,
+  ReadyOverviewSummary,
+  TaskIdentityView,
 } from "@usine/api/overview";
-import { TaskView } from "@usine/api/task";
+import { TaskPageView, TaskSummaryView, type TaskView } from "@usine/api/task";
 import { ConfigurationRevisionPage } from "@usine/api/configuration";
 import { Struct } from "effect";
 
@@ -23,39 +32,35 @@ const historyLane = (lane: BoardLaneView): boolean =>
   lane.sources.length > 0 &&
   lane.sources.every((source) => "state" in source && isSettledItemState(source.state));
 
-/** Omits board cards from navigation reads; open run summaries retain the running badge. */
-export const shellOverview = (overview: FactoryOverview): FactoryOverview => {
+/** Returns what navigation shows of `overview`: the projects' runs and card identities, no boards. */
+export const navigationView = (overview: FactoryOverview): NavigationView => {
   const values = {
     loops: overview.loops,
-    needsYou: [],
-    dismissedNeeds: [],
     identities: overview.projects.flatMap(({ board }) =>
       board.lanes.flatMap(({ items }) => items.map((item) => TaskIdentityView.make(item))),
     ),
     projects: overview.projects.map((project) =>
-      ProjectView.make({
-        ...project,
-        board: BoardView.make({ failures: [], lanes: [] }),
-        labels: [],
-      }),
+      NavigationProjectView.make(Struct.omit(project, ["board", "labels"])),
     ),
     webPages: overview.webPages,
   };
   return overview._tag === "Ready"
-    ? ReadyOverview.make(values)
-    : NeedsSetupOverview.make({ ...values, errorTag: overview.errorTag });
+    ? ReadyNavigationView.make(values)
+    : NeedsSetupNavigationView.make({ ...values, errorTag: overview.errorTag });
 };
 
+/** Returns `lane` with its card count instead of its cards. */
 const countedLane = (lane: BoardLaneView): BoardLaneView =>
   lane._tag === "ReadOnlyBoardLane"
-    ? ReadOnlyBoardLaneView.make({ ...lane, totalItems: lane.items.length, items: [] })
-    : WritableBoardLaneView.make({ ...lane, totalItems: lane.items.length, items: [] });
+    ? ReadOnlyBoardLaneView.make({ ...lane, items: [] })
+    : WritableBoardLaneView.make({ ...lane, items: [] });
 
-export const pagedBoard = (project: ProjectView): ProjectView =>
-  ProjectView.make({
+/** Returns `project` as its board page shows it: the lanes of settled items are counted. */
+export const projectBoard = (project: ProjectView): ProjectBoardView =>
+  ProjectBoardView.make({
     ...project,
-    board: BoardView.make({
-      ...project.board,
+    board: PagedBoardView.make({
+      failures: project.board.failures,
       cardedItemKeys: project.board.lanes.flatMap(({ items }) =>
         items.flatMap(({ items }) => items.map(({ itemKey }) => itemKey)),
       ),
@@ -63,23 +68,13 @@ export const pagedBoard = (project: ProjectView): ProjectView =>
     }),
   });
 
-export const attentionOverview = (overview: FactoryOverview): FactoryOverview => {
-  const values = {
-    projects: [],
-    identities: [],
-    loops: [],
-    needsYou: overview.needsYou,
-    dismissedNeeds: overview.dismissedNeeds,
-    webPages: overview.webPages,
-  };
-  return overview._tag === "Ready"
-    ? ReadyOverview.make(values)
-    : NeedsSetupOverview.make({ ...values, errorTag: overview.errorTag });
-};
+/** Returns the attention entries of `overview`. */
+export const attentionView = (overview: FactoryOverview): AttentionView =>
+  AttentionView.make({ needsYou: overview.needsYou, dismissedNeeds: overview.dismissedNeeds });
 
 /** Returns `project` with each lane's card count instead of its cards, and without runs or labels. */
-export const projectSummary = (project: ProjectView): ProjectView =>
-  ProjectView.make({
+export const projectSummary = (project: ProjectView): ProjectSummaryView =>
+  ProjectSummaryView.make({
     ...Struct.omit(project, ["runs", "labels"]),
     board: BoardView.make({
       failures: project.board.failures,
@@ -88,9 +83,8 @@ export const projectSummary = (project: ProjectView): ProjectView =>
   });
 
 /** Returns `overview` with each project as its summary. */
-export const summaryOverview = (overview: FactoryOverview): FactoryOverview => {
+export const overviewSummary = (overview: FactoryOverview): OverviewSummaryView => {
   const values = {
-    identities: [],
     projects: overview.projects.map(projectSummary),
     loops: overview.loops,
     needsYou: overview.needsYou,
@@ -98,8 +92,8 @@ export const summaryOverview = (overview: FactoryOverview): FactoryOverview => {
     webPages: overview.webPages,
   };
   return overview._tag === "Ready"
-    ? ReadyOverview.make(values)
-    : NeedsSetupOverview.make({ ...values, errorTag: overview.errorTag });
+    ? ReadyOverviewSummary.make(values)
+    : NeedsSetupOverviewSummary.make({ ...values, errorTag: overview.errorTag });
 };
 
 /** The most bytes of JSON that the runs of a task summary hold. */
@@ -107,19 +101,17 @@ const TASK_SUMMARY_RUNS_BYTES = PAGE_BYTES / 2;
 /** The number of runs that the first read of the web UI's task page holds. */
 const TASK_PAGE_RUNS = 25;
 
-/** Returns `task` without run results, with its newest runs that fit `TASK_SUMMARY_RUNS_BYTES`. */
-export const taskSummary = (task: TaskView): TaskView =>
-  TaskView.make({
-    ...Struct.omit(task, ["comments", "attemptChanges", "commentRuns"]),
+/** Returns `task` with its newest runs that fit `TASK_SUMMARY_RUNS_BYTES`. */
+export const taskSummary = (task: TaskSummaryView): TaskSummaryView =>
+  TaskSummaryView.make({
+    ...task,
     runs: pageOf(task.runs, 0, TASK_PAGE_RUNS, TASK_SUMMARY_RUNS_BYTES).entries,
-    runsTotal: task.runs.length,
   });
 
 /** Returns `task` with its first 25 runs and the identities of every run. */
-export const taskPage = (task: TaskView): TaskView =>
-  TaskView.make({
+export const taskPage = (task: TaskView): TaskPageView =>
+  TaskPageView.make({
     ...task,
-    runsTotal: task.runs.length,
     runs: task.runs.slice(0, TASK_PAGE_RUNS),
     commentRuns: task.runs.map(({ id, repository, itemKey, loop }) => ({
       id,
@@ -146,12 +138,12 @@ const fitting = <A>(list: ReadonlyArray<A>, bytes: number) => {
  * Returns `desk` with its running attempts, then its items not moving, then its last outcomes, as
  * many as fit one page, and the number of entries of each list that it leaves out.
  */
-export const boundedDesk = (desk: DeskView): DeskView => {
+export const boundedDesk = (desk: DeskView): DeskPage => {
   const omitted = { running: 0, notMoving: 0, lastOutcomes: 0 };
   let remaining =
     PAGE_BYTES -
     jsonBytes(
-      DeskView.make({
+      DeskPage.make({
         ...desk,
         running: [],
         notMoving: [],
@@ -169,7 +161,7 @@ export const boundedDesk = (desk: DeskView): DeskView => {
     omitted[key] = list.length - entries.length;
     return entries;
   };
-  return DeskView.make({
+  return DeskPage.make({
     ...desk,
     running: take(desk.running, "running"),
     notMoving: take(desk.notMoving, "notMoving"),
@@ -185,9 +177,11 @@ const FILES_PAGE = 100;
  * Returns the files of `changes` from `offset` that fit one page, with the total and the offset of
  * the next page. A first file whose patch alone doesn't fit has its patch cut and marked truncated.
  */
-export const fileChangesPage = (changes: FileChanges, offset: number): FileChanges => {
+export const fileChangesPage = (changes: FileChanges, offset: number): FileChangesPage => {
   const total = changes.files.length;
-  const envelope = jsonBytes(FileChanges.make({ ...changes, files: [], total, nextOffset: total }));
+  const envelope = jsonBytes(
+    FileChangesPage.make({ ...changes, files: [], total, nextOffset: total }),
+  );
   // `pageOf` counts the brackets of the list, which `envelope` already counts.
   const page = pageOf(changes.files, offset, FILES_PAGE, PAGE_BYTES - envelope + 2);
   const [first] = page.entries;
@@ -198,7 +192,7 @@ export const fileChangesPage = (changes: FileChanges, offset: number): FileChang
     envelope + jsonBytes(first) > PAGE_BYTES
       ? [cutPatch(first, first.patch.text, PAGE_BYTES - envelope)]
       : page.entries;
-  return FileChanges.make({ ...changes, files, total, nextOffset: page.nextOffset });
+  return FileChangesPage.make({ ...changes, files, total, nextOffset: page.nextOffset });
 };
 
 /** Returns `file` with the start of its patch `text` that keeps the file's JSON within `bytes`. */

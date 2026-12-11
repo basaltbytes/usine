@@ -1,4 +1,4 @@
-import { StaleOn, staleOn, staleOnAndDaily, type ViewStaleness } from "../changes.ts";
+import { StaleOn, staleOn, staleOnAndDaily } from "../changes.ts";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
 import { AttentionKey } from "@usine/core/attention";
@@ -31,7 +31,6 @@ import {
 import { WorkerPreflightView } from "../configuration/view.ts";
 import { GitHubAccessView } from "../github/access.ts";
 import { ProjectId } from "@usine/core/project";
-import { ProjectView } from "../overview.ts";
 import { LoopDraft, LoopCheck, LoopPreviewRequest, LoopPreview } from "../configuration/loops.ts";
 import { RepositoryLabel } from "@usine/core/label";
 import { ConfigurationCapabilitiesView } from "../configuration/capabilities.ts";
@@ -62,33 +61,20 @@ import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { WalkthroughReviewState } from "./walkthrough.ts";
 
-import { Effect, Schema, SchemaTransformation } from "effect";
-import {
-  HttpApi,
-  HttpApiEndpoint,
-  HttpApiGroup,
-  HttpApiMiddleware,
-  HttpApiSchema,
-  OpenApi,
-} from "effect/http-api";
+import { Effect, Schema } from "effect";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
 
 import { ConfigurationWriteProgress } from "../configuration/instance.ts";
 
 import { CycleBudgetResetView } from "../needs/needs.ts";
-import {
-  ColdTranscriptRequest,
-  EarlierTranscriptRequest,
-  TailTranscriptRequest,
-} from "../transcript.ts";
-import { FactoryOverview } from "../overview.ts";
-import { RunDetailView, EditAndRetry, SessionIntervention } from "../run/view.ts";
+import { OverviewSummaryView, ProjectSummaryView } from "../overview.ts";
+import { EditAndRetry, SessionIntervention } from "../run/view.ts";
 import { RunBriefView, RunTextPageView, RunTextPart, RunTranscriptPageView } from "../run/pages.ts";
 import { RunGitHubChangesView } from "../run/github-changes.ts";
-import { TaskView } from "../task/task.ts";
+import { TaskSummaryView } from "../task/task.ts";
 import { ItemView } from "../task/item.ts";
-import { ConfigurationView } from "../configuration/view.ts";
 import { ConfigurationSummaryView } from "../configuration/summary.ts";
-import { DeskView } from "../desk.ts";
+import { DeskPage } from "../desk.ts";
 import { RunStatisticsView, StatisticsView, StatisticsWindow } from "../statistics.ts";
 import { AnchorKey, ConversationId, EventSequence, TurnId } from "@usine/core/conversation";
 import { PermissionRequestId, StandingGrantId } from "@usine/core/permission-request";
@@ -110,92 +96,13 @@ import {
   TurnView,
 } from "../conversation.ts";
 
-import { configurationWriteErrors, operatorErrors } from "./errors.ts";
-
-/**
- * Server middleware for the operator API that refuses cross-site origins before decoding requests
- * and maps failures to operator envelopes. Servers must provide it; generated clients don't need
- * it.
- */
-export class OperatorHttpPolicy extends HttpApiMiddleware.Service<OperatorHttpPolicy>()(
-  "@usine/api/OperatorHttpPolicy",
-  {
-    /** The operator error envelopes that this middleware can return. */
-    error: operatorErrors,
-  },
-) {}
-
-const absent = Schema.optionalKey(Schema.Never);
-// Use the first occurrence of a repeated query key, as `URLSearchParams.get` did.
-const queryValue = Schema.Union([
-  Schema.String,
-  Schema.NonEmptyArray(Schema.String).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (values) => values[0],
-        encode: (value) => [value],
-      }),
-    ),
-  ),
-]);
-const sequence = queryValue.pipe(
-  Schema.decodeTo(Schema.FiniteFromString),
-  Schema.decodeTo(TranscriptSequence),
-);
-
-// Each wire variant rules out the other cursors before decoding into the domain request. Unknown
-// search keys are ignored.
-const transcriptQuery = Schema.Union([
-  Schema.Struct({ after: absent, before: absent, attempt: absent }).pipe(
-    Schema.decodeTo(
-      Schema.toType(ColdTranscriptRequest),
-      SchemaTransformation.transform({
-        decode: () => ColdTranscriptRequest.make(),
-        encode: () => ({}),
-      }),
-    ),
-  ),
-  Schema.Struct({ after: sequence, before: absent, attempt: absent }).pipe(
-    Schema.decodeTo(
-      Schema.toType(TailTranscriptRequest),
-      SchemaTransformation.transform({
-        decode: ({ after }) => TailTranscriptRequest.make({ after }),
-        encode: ({ after }) => ({ after }),
-      }),
-    ),
-  ),
-  Schema.Struct({
-    after: absent,
-    before: sequence,
-    attempt: queryValue.pipe(Schema.decodeTo(AttemptId)),
-  }).pipe(
-    Schema.decodeTo(
-      Schema.toType(EarlierTranscriptRequest),
-      SchemaTransformation.transform({
-        decode: ({ before, attempt }) =>
-          EarlierTranscriptRequest.make({ before, attemptId: attempt }),
-        encode: ({ before, attemptId }) => ({ before, attempt: attemptId }),
-      }),
-    ),
-  ),
-]);
+import { configurationWriteErrors } from "./errors.ts";
+import { OperatorHttpPolicy } from "./policy.ts";
+import { queryValue, transcriptCursors, transcriptQuery } from "./transcript.ts";
+import { ViewsGroup } from "../views.ts";
 
 const taskDescription =
   "Returns the task's items, its lane, whether it needs the operator, `runsTotal`, and its newest runs that fit 10 KB of JSON, without task prompts or result text. Read the other runs with taskRuns from offset `runs.length`, a run's prompt and transcript with detail, and an item's body and comments with item. `X-Usine-View: task` returns the first 25 runs with the comments and commit ranges of every run, and `X-Usine-View: full` returns every run with them.";
-
-/**
- * What makes each view of the overview stale. #1633 makes each view an endpoint, and each entry
- * then becomes that endpoint's annotation.
- */
-const overviewStaleness: ViewStaleness = {
-  views: {
-    shell: staleOn({ kind: "navigation" }, { kind: "configuration" }),
-    attention: staleOn({ kind: "attention" }),
-    full: staleOn({ kind: "project" }, { kind: "configuration" }, { kind: "navigation" }),
-  },
-  withoutView: "full",
-};
 
 const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
   title: "Acknowledgement",
@@ -461,8 +368,11 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Returns the latest check of the GitHub App, its installation, and each repository in the registry, without checking again: when it ended and the problems found. `checkedAt` is null before the first check ends, and with a personal identity, which has no App to check. Returns 503 `BackendUnavailableError` in setup mode.",
         ),
-      HttpApiEndpoint.get("overview", "/api/overview", { success: FactoryOverview })
-        .annotate(StaleOn, overviewStaleness)
+      HttpApiEndpoint.get("overview", "/api/overview", { success: OverviewSummaryView })
+        .annotate(
+          StaleOn,
+          staleOn({ kind: "project" }, { kind: "configuration" }, { kind: "navigation" }),
+        )
         .annotate(OpenApi.Summary, "Read the instance overview")
         .annotate(
           OpenApi.Description,
@@ -544,7 +454,7 @@ export const OperatorApi = operatorApi.add(
       HttpApiEndpoint.get("detail", "/api/runs/:runId", {
         params: runParams,
         query: transcriptQuery,
-        success: Schema.Union([RunBriefView, RunDetailView]),
+        success: RunBriefView,
       })
         .annotate(StaleOn, staleOn({ kind: "run", param: "runId" }, { kind: "configuration" }))
         .annotate(OpenApi.Summary, "Read a run")
@@ -552,39 +462,17 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Returns the run's brief: its state, waits, and attempts with their outcomes and failure messages, the beginnings of its task prompt, result message, and newest kept report, and its duration and usage, without the event payload or the transcript. Read an attempt's transcript with runTranscript, newest entry first, and the whole task prompt, result message, report, or event payload with runText. `X-Usine-View: full` returns the run with its prompts, event payload, and the latest transcript page; with it, use after for updates, or before and attempt together for earlier messages.",
         )
-        .annotate(OpenApi.Transform, (operation) => ({
-          ...operation,
-          // Effect 4.0.6 omits parameters for union query schemas.
-          parameters: [
-            ...operation.parameters,
-            ...[
-              {
-                name: "after",
-                schema: TranscriptSequence,
-                description:
-                  "With `X-Usine-View: full`, return messages after this sequence. Cannot be combined with before or attempt.",
-              },
-              {
-                name: "before",
-                schema: TranscriptSequence,
-                description:
-                  "With `X-Usine-View: full`, return messages before this sequence. Requires attempt; cannot be combined with after.",
-              },
-              {
-                name: "attempt",
-                schema: AttemptId,
-                description:
-                  "With `X-Usine-View: full`, the attempt to read earlier messages from. Requires before; cannot be combined with after.",
-              },
-            ].map(({ name, schema, description }) => ({
-              name,
-              in: "query",
-              required: false,
-              description,
-              schema: Schema.toJsonSchemaDocument(schema).schema,
-            })),
-          ],
-        })),
+        .annotate(
+          OpenApi.Transform,
+          transcriptCursors({
+            after:
+              "With `X-Usine-View: full`, return messages after this sequence. Cannot be combined with before or attempt.",
+            before:
+              "With `X-Usine-View: full`, return messages before this sequence. Requires attempt; cannot be combined with after.",
+            attempt:
+              "With `X-Usine-View: full`, the attempt to read earlier messages from. Requires before; cannot be combined with after.",
+          }),
+        ),
       HttpApiEndpoint.get("runTranscript", "/api/runs/:runId/transcript", {
         params: runParams,
         query: {
@@ -715,7 +603,7 @@ export const OperatorApi = operatorApi.add(
         ),
       HttpApiEndpoint.get("project", "/api/projects/:project", {
         params: { project: ProjectId },
-        success: ProjectView,
+        success: ProjectSummaryView,
       })
         .annotate(
           StaleOn,
@@ -735,7 +623,7 @@ export const OperatorApi = operatorApi.add(
           item: Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
         },
         query: Schema.Struct({ repository: RepositoryName }),
-        success: TaskView,
+        success: TaskSummaryView,
       })
         .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read a project task")
@@ -868,7 +756,7 @@ export const OperatorApi = operatorApi.add(
           repository: repositoryPart,
           item: Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
         },
-        success: TaskView,
+        success: TaskSummaryView,
       })
         .annotate(StaleOn, staleOnRepositoryItems)
         .annotate(OpenApi.Summary, "Read a repository task")
@@ -1096,7 +984,7 @@ export const OperatorApi = operatorApi.add(
     )
     .add(
       HttpApiEndpoint.get("configuration", "/api/configuration", {
-        success: Schema.Union([ConfigurationSummaryView, ConfigurationView]),
+        success: ConfigurationSummaryView,
       })
         .annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "worker" }))
         .annotate(OpenApi.Summary, "Read instance configuration")
@@ -1106,7 +994,7 @@ export const OperatorApi = operatorApi.add(
         ),
     )
     .add(
-      HttpApiEndpoint.get("desk", "/api/desk", { success: DeskView })
+      HttpApiEndpoint.get("desk", "/api/desk", { success: DeskPage })
         .annotate(StaleOn, staleOn({ kind: "worker" }, { kind: "activity" }))
         .annotate(OpenApi.Summary, "Read overview attention and activity")
         .annotate(
@@ -1140,8 +1028,10 @@ export const OperatorApi = operatorApi.add(
     .middleware(OperatorHttpPolicy),
   conversationGroup,
   walkthroughGroup,
+  ViewsGroup,
 );
 
+export { OperatorHttpPolicy } from "./policy.ts";
 export {
   ConfigurationInvalidRefusal,
   ConfigurationRevertRefusal,

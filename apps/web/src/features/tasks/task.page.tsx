@@ -1,5 +1,7 @@
 import { Array as EffectArray, Schema } from "effect";
 import { ProjectId } from "@usine/core/project";
+import { BoardView } from "@usine/api/board";
+import { ProjectView } from "@usine/api/overview";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { RepositoryFilter } from "~/components/repository-filter";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -66,7 +68,16 @@ export const TaskPage = ({
     summary === undefined ? ProjectId.make("missing") : projectId(summary),
   );
   const full = useQuery({ ...projectOptions, enabled: summary !== undefined });
-  const project = full.data ?? summary;
+  // Until the project loads, the header shows the task without the project's lanes and labels.
+  const project =
+    full.data ??
+    (summary === undefined
+      ? undefined
+      : ProjectView.make({
+          ...summary,
+          board: BoardView.make({ lanes: [], failures: [] }),
+          labels: [],
+        }));
   const navigate = useNavigate();
   const openRun = useOpenRun();
   const task = useSuspenseQuery(taskQuery(repository, number));

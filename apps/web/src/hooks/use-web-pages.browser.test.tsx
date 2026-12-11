@@ -1,3 +1,4 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { accessOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { InstanceScope, PermissionGrant } from "@usine/core/access";
@@ -6,7 +7,6 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
-import { overviewQuery } from "~/lib/overview";
 import { AccessContext } from "~/lib/permissions";
 import { useShowsView } from "./use-web-pages";
 
@@ -59,8 +59,8 @@ it("hides configuration when the overview carries the essential pages", async ()
   await render(
     [PermissionGrant.make({ permission: "read", scope: InstanceScope.make() })],
     (client) =>
-      client.setQueryData(
-        overviewQuery().queryKey,
+      seedViews(
+        client,
         ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "essential" }),
       ),
     "hidden",

@@ -1,7 +1,6 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { cardRuns } from "~/lib/testing/card";
-import { projectQuery } from "~/features/projects/queries";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -25,7 +24,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { boardOverview } from "~/lib/projects/fixture";
@@ -97,7 +95,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(overviewQuery().queryKey, overview());
+  seedViews(client, overview());
   client.setQueryData(
     deskQuery().queryKey,
     DeskView.make({ running: [], notMoving: [], lastOutcomes: [], workers: [], polls: [] }),
@@ -121,12 +119,6 @@ const mount = async (path: string, width: number) => {
     history: createMemoryHistory({ initialEntries: [path] }),
   });
 
-  const cachedOverview = client.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined) client.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    client.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    client.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   flushSync(() =>
     root.render(
@@ -279,8 +271,8 @@ it("clears a repository filter whose URL casing differs from project membership"
 });
 
 it("redirects a legacy repository named tasks instead of treating its owner as a project", async () => {
-  client.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    client,
     ReadyOverview.make({
       ...overview(),
       projects: overview().projects.map((project) =>
@@ -299,8 +291,8 @@ it.each(["tasks", "runs"])(
   "redirects the legacy task list for a repository named %s",
   async (name) => {
     const repository = RepositoryName.make(`board-test/${name}`);
-    client.setQueryData(
-      overviewQuery().queryKey,
+    seedViews(
+      client,
       ReadyOverview.make({
         ...overview(),
         projects: overview().projects.map((project) =>

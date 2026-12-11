@@ -11,7 +11,11 @@ export const workerPreflightResponses = async (
   configuration: string,
 ) => {
   for (const [path, body] of [
-    ["**/api/overview", { _tag: "Ready", projects: [], loops: [], needsYou: [] }],
+    [
+      "**/api/views/navigation",
+      { _tag: "Ready", identities: [], projects: [], loops: [], webPages: "all" },
+    ],
+    ["**/api/views/attention", { needsYou: [], dismissedNeeds: [] }],
     ["**/api/configuration/revisions?*", { revisions: [], nextBefore: null }],
     [
       "**/api/configuration/entities/worker/eu-1",
@@ -32,7 +36,7 @@ export const workerPreflightResponses = async (
       route.fulfill({ contentType: "application/json", body: JSON.stringify(body) }),
     );
   }
-  await page.unroute("**/api/configuration");
+  await page.unroute("**/api/views/configuration");
   await page.unroute("**/api/workers/*/preflight");
   let receive: (route: Route) => void;
   const exchange: Exchange = {
@@ -42,7 +46,7 @@ export const workerPreflightResponses = async (
     }),
   };
   exchanges.set(page, exchange);
-  await page.route("**/api/configuration", (route) =>
+  await page.route("**/api/views/configuration", (route) =>
     route.fulfill({ contentType: "application/json", body: exchange.configuration }),
   );
   await page.unroute("**/api/workers");

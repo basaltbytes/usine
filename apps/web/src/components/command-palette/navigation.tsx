@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import type { FactoryOverview } from "@usine/api/overview";
+import type { FactoryOverview, NavigationView } from "@usine/api/overview";
 import { Option } from "effect";
 import { useInstancePages, useProjectPages } from "~/components/configuration/navigation";
 import { navigationCopy } from "~/lib/configuration/strings";
@@ -12,7 +12,8 @@ import { useProjectLinks } from "~/hooks/use-project-links";
 import { paletteCopy } from "./strings";
 
 type NavigationCommandsProps = {
-  readonly overview: FactoryOverview;
+  /** The whole overview once a search loads it, whose cards the palette lists, or navigation. */
+  readonly overview: FactoryOverview | NavigationView;
   readonly select: (run: () => void) => void;
   readonly searching: boolean;
 };
@@ -24,7 +25,9 @@ export const NavigationCommands = ({ overview, select, searching }: NavigationCo
   const projectPages = useProjectPages();
   const tasks = new Map(
     overview.projects
-      .flatMap(({ board }) => board.lanes.flatMap(({ items }) => items))
+      .flatMap((project) =>
+        "board" in project ? project.board.lanes.flatMap(({ items }) => items) : [],
+      )
       .map((task) => [task.itemKey, task]),
   );
   const tasksByItem = new Map(
@@ -32,9 +35,7 @@ export const NavigationCommands = ({ overview, select, searching }: NavigationCo
       task.items.map(({ itemKey }) => [itemKey, task] as const),
     ),
   );
-  const runs = new Map(
-    overview.projects.flatMap(({ runs }) => runs ?? []).map((run) => [run.id, run]),
-  );
+  const runs = new Map(overview.projects.flatMap(({ runs }) => runs).map((run) => [run.id, run]));
   return (
     <>
       <CommandGroup heading={paletteCopy.navigation}>

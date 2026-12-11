@@ -38,7 +38,7 @@ import {
   TaskLaneView,
   TaskOutputView,
   TaskRunLaneView,
-  type TaskReadDepth,
+  TaskSummaryView,
   TaskView,
 } from "@usine/api/task";
 import type { TaskReadError } from "../errors.ts";
@@ -124,13 +124,12 @@ const makeTaskReader = Effect.gen(function* () {
   const outputStore = yield* StepOutputStore;
   const mergeRecords = yield* PullRequestMerges;
 
-  const read = Effect.fn("TaskReader.read")(function* (
+  const load = Effect.fn("TaskReader.load")(function* (
     instance: LoadedInstance,
     repository: RepositoryName,
     number: ItemNumber,
-    depth: TaskReadDepth,
   ) {
-    yield* Effect.annotateCurrentSpan({ repository, item: number, depth });
+    yield* Effect.annotateCurrentSpan({ repository, item: number });
     const managed = boardRepositories(instance.config).find(
       ({ name }) => canonicalRepositoryName(name) === canonicalRepositoryName(repository),
     );
@@ -259,7 +258,7 @@ const makeTaskReader = Effect.gen(function* () {
           b.run.id.localeCompare(a.run.id),
       );
     const runs = memberRuns.map((summary) => runSummaryView(summary, paused, runWorkers, waits));
-    const summary = TaskView.make({
+    const summary = TaskSummaryView.make({
       repository: managed.name,
       number: first.number,
       title: task.title,
@@ -283,16 +282,34 @@ const makeTaskReader = Effect.gen(function* () {
     const fields = {
       repository: managed.name,
       item: number,
-      depth,
       origin: summary.number,
       lane: lane.name,
       items: summary.items.length,
       runs: runs.length,
     };
-    if (depth === "summary") {
-      yield* Effect.logDebug("Read a Task", fields);
-      return summary;
-    }
+    return { summary, fields, managed, labelNames, details, memberRuns };
+  });
+
+  const summary = Effect.fn("TaskReader.summary")(function* (
+    instance: LoadedInstance,
+    repository: RepositoryName,
+    number: ItemNumber,
+  ) {
+    const loaded = yield* load(instance, repository, number);
+    yield* Effect.logDebug("Read a Task", { ...loaded.fields, depth: "summary" });
+    return loaded.summary;
+  });
+
+  const read = Effect.fn("TaskReader.read")(function* (
+    instance: LoadedInstance,
+    repository: RepositoryName,
+    number: ItemNumber,
+  ) {
+    const { summary, fields, managed, labelNames, details, memberRuns } = yield* load(
+      instance,
+      repository,
+      number,
+    );
     const inspected = yield* Effect.forEach(memberRuns, ({ run }) => reader.inspect(run.id), {
       concurrency: 4,
     });
@@ -340,6 +357,7 @@ const makeTaskReader = Effect.gen(function* () {
     );
     yield* Effect.logDebug("Read a Task", {
       ...fields,
+      depth: "results",
       comments: comments.length,
       outputs: outputs.length,
       runsWithStoredLane: runLanes.filter(({ stored }) => stored).length,
@@ -355,7 +373,7 @@ const makeTaskReader = Effect.gen(function* () {
     });
   });
 
-  return { read } as const;
+  return { summary, read } as const;
 });
 
 /**
@@ -365,14 +383,22 @@ export class TaskReader extends Context.Service<
   TaskReader,
   {
     /**
-     * Returns the Task that contains Item `item` of `repository`, read to `depth`. Fails if the
-     * repository isn't a Project or the item isn't in the board selection.
+     * Returns the Task that contains Item `item` of `repository`, with its Items and Run summaries.
+     * Fails if the repository isn't a Project or the item isn't in the board selection.
+     */
+    readonly summary: (
+      instance: LoadedInstance,
+      repository: RepositoryName,
+      item: ItemNumber,
+    ) => Effect.Effect<TaskSummaryView, TaskReadError>;
+    /**
+     * Returns the Task that contains Item `item` of `repository`, with every Run's results: its
+     * comments, reviews, attempt commit ranges, and step outputs. Fails as `summary` does.
      */
     readonly read: (
       instance: LoadedInstance,
       repository: RepositoryName,
       item: ItemNumber,
-      depth: TaskReadDepth,
     ) => Effect.Effect<TaskView, TaskReadError>;
   }
 >()("@usine/orchestrator/operator/task/task/TaskReader") {

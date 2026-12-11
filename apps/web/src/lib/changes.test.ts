@@ -27,6 +27,7 @@ import { deskQuery } from "~/lib/desk/queries";
 import { attentionQuery, overviewQuery, searchQuery } from "~/lib/overview";
 import { sessionQuery } from "~/lib/permissions";
 import { runDetailQuery } from "~/lib/runs/queries";
+import { taskPageView } from "~/lib/testing/views";
 import { invalidateChanges } from "./changes";
 
 it("uses each query's declared dependencies even when its cache key changes", async () => {
@@ -42,7 +43,7 @@ it("uses each query's declared dependencies even when its cache key changes", as
     tasks: projectTasksQuery(project),
     detail: taskQuery(task.repository, task.number),
     history: taskHistoryQuery(task.repository, task.number),
-    runs: taskRunsQuery(task),
+    runs: taskRunsQuery(taskPageView(task)),
     run: runDetailQuery(client, run),
     github: runGitHubChangesQuery({ id: run, attempts: [] }),
     configuration: configurationQuery(),
@@ -148,7 +149,7 @@ it("retains a pending refresh when the ongoing read fails", async () => {
     staleTime: Infinity,
     meta: {
       refreshLabel: "Board",
-      read: { operation: "operator.project", params: { project: "one" } },
+      read: { operation: "views.projectBoard", params: { project: "one" } },
     },
     queryFn: async () => {
       reads++;
@@ -191,7 +192,7 @@ it.each([false, true])(
       staleTime: Infinity,
       meta: {
         refreshLabel: "Board",
-        read: { operation: "operator.project", params: { project: "one" } },
+        read: { operation: "views.projectBoard", params: { project: "one" } },
       },
       queryFn: async () => {
         reads++;
@@ -260,11 +261,11 @@ it("refreshes task reads in the changed item's repository without refreshing oth
   const foreign = taskQuery(foreignTask.repository, foreignTask.number);
   try {
     for (const item of task.items) {
-      await client.fetchQuery({ ...details, queryFn: async () => task });
+      await client.fetchQuery({ ...details, queryFn: async () => taskPageView(task) });
       await client.fetchQuery({ ...history, queryFn: async () => task });
-      await client.fetchQuery({ ...other, queryFn: async () => unrelated });
-      await client.fetchQuery({ ...pending, queryFn: async () => unrelated });
-      await client.fetchQuery({ ...foreign, queryFn: async () => foreignTask });
+      await client.fetchQuery({ ...other, queryFn: async () => taskPageView(unrelated) });
+      await client.fetchQuery({ ...pending, queryFn: async () => taskPageView(unrelated) });
+      await client.fetchQuery({ ...foreign, queryFn: async () => taskPageView(foreignTask) });
       await invalidateChanges(
         client,
         ChangeNotice.make({
@@ -302,8 +303,9 @@ it("refreshes a PR-only task and its history when an issue outside its cached me
   const history = taskHistoryQuery(standalone.repository, standalone.number);
   let linked = false;
   const queryFn = async () => (linked ? combined : standalone);
+  const pageFn = async () => taskPageView(await queryFn());
   try {
-    await client.fetchQuery({ ...details, queryFn });
+    await client.fetchQuery({ ...details, queryFn: pageFn });
     await client.fetchQuery({ ...history, queryFn });
     linked = true;
     await invalidateChanges(
@@ -316,7 +318,9 @@ it("refreshes a PR-only task and its history when an issue outside its cached me
     );
     expect(client.getQueryState(details.queryKey)?.isInvalidated).toBe(true);
     expect(client.getQueryState(history.queryKey)?.isInvalidated).toBe(true);
-    expect(await client.fetchQuery({ ...details, queryFn })).toEqual(combined);
+    expect(await client.fetchQuery({ ...details, queryFn: pageFn })).toEqual(
+      taskPageView(combined),
+    );
     expect(await client.fetchQuery({ ...history, queryFn })).toEqual(combined);
   } finally {
     client.clear();

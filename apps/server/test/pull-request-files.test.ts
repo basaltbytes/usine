@@ -7,6 +7,7 @@ import {
   ProjectScope,
   RequestPermissions,
 } from "@usine/core/access";
+import { FileChangesPage } from "@usine/core/files";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { GitHubApp } from "@usine/github/github-app";
@@ -153,8 +154,7 @@ const fixture = Effect.fn(function* (
     return yield* Effect.promise(() =>
       app.handler(
         new Request(
-          `http://localhost/api/projects/${projectId}/pull-requests/${encodeURIComponent(repo)}/42/files?${search}`,
-          { headers: offset === undefined ? { "x-usine-view": "full" } : {} },
+          `http://localhost/api${offset === undefined ? "/views" : ""}/projects/${projectId}/pull-requests/${encodeURIComponent(repo)}/42/files?${search}`,
         ),
       ),
     );
@@ -184,14 +184,13 @@ it.live("pages the files to fit one tool result and cuts a patch too long for a 
     const query = PullRequestFilesQuery.make({ base, head });
     const full = yield* app.read(query).pipe(Effect.flatMap(decode));
     assert.lengthOf(full.files, 60);
-    assert.isUndefined(full.nextOffset);
     const paths: Array<string> = [];
     let offset: number | null = 0;
     while (offset !== null) {
       const response: Response = yield* app.read(query, repository, project, offset);
       const text = yield* Effect.promise(() => response.text());
       assert.isAtMost(new TextEncoder().encode(text).length, PAGE_BYTES);
-      const page = yield* Schema.decodeEffect(Schema.fromJsonString(FileChanges))(text);
+      const page = yield* Schema.decodeEffect(Schema.fromJsonString(FileChangesPage))(text);
       assert.strictEqual(page.total, 60);
       if (offset === 0) {
         assert.lengthOf(page.files, 1);
@@ -201,7 +200,7 @@ it.live("pages the files to fit one tool result and cuts a patch too long for a 
         assert.isTrue(longPatch.startsWith(lockfile.patch.text));
       }
       paths.push(...page.files.map(({ path }) => path));
-      offset = page.nextOffset ?? null;
+      offset = page.nextOffset;
     }
     assert.deepStrictEqual(
       paths,

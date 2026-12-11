@@ -3,7 +3,7 @@ import type { Page } from "playwright";
 
 /** What the store does with the loops of a Flow view test, beyond keeping each saved value. */
 export type LoopFlowStore = {
-  /** The configuration view JSON that `GET /api/configuration` returns. */
+  /** The configuration view JSON that `GET /api/views/configuration` returns. */
   readonly configuration: string;
   /** The JSON body of the signed-in member's session read. */
   readonly session: string;
@@ -246,12 +246,15 @@ export const loopFlowResponses = async (
       body: store.session,
     }),
   );
-  await page.route("**/api/overview", (route) =>
+  await page.route("**/api/views/navigation", (route) =>
     route.fulfill({
-      json: { _tag: "Ready", projects: [], loops: [], needsYou: [], dismissedNeeds: [] },
+      json: { _tag: "Ready", identities: [], projects: [], loops: [], webPages: "all" },
     }),
   );
-  await page.route("**/api/configuration", (route) =>
+  await page.route("**/api/views/attention", (route) =>
+    route.fulfill({ json: { needsYou: [], dismissedNeeds: [] } }),
+  );
+  await page.route("**/api/views/configuration", (route) =>
     route.fulfill({ contentType: "application/json", body: configuration() }),
   );
   await page.route("**/api/configuration/head", (route) =>

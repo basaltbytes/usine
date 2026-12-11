@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ItemNumber } from "@usine/core/item";
 import { type CommitSha, splitRepositoryName } from "@usine/core/repository";
-import { TaskItemView, TaskView } from "@usine/api/task";
+import { TaskItemView, TaskPageView } from "@usine/api/task";
 import { Array as EffectArray } from "effect";
 import { mergeCheckKey } from "~/features/tasks/queries";
 import { api } from "~/lib/api";
@@ -18,7 +18,7 @@ interface MergeVariables {
  * the task, board, and merge checks; the mutation stays pending until the refetch ends. A refused
  * merge refetches the merge checks, so the buttons name the new reason.
  */
-export const useMergePullRequest = (task: TaskView) => {
+export const useMergePullRequest = (task: TaskPageView) => {
   const queryClient = useQueryClient();
   const { owner, name } = splitRepositoryName(task.repository);
   const key = taskQuery(task.repository, task.number).queryKey;
@@ -35,7 +35,7 @@ export const useMergePullRequest = (task: TaskView) => {
       queryClient.setQueryData(key, (current) =>
         current === undefined
           ? current
-          : TaskView.make({
+          : TaskPageView.make({
               ...current,
               items: EffectArray.map(current.items, (item) =>
                 item.kind === "pr" && item.number === merged.pullRequest

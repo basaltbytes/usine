@@ -19,7 +19,7 @@ export const bindingEditorResponses = async (
   }> = [];
   let number = 1;
   let refuse = true;
-  await page.route("**/api/configuration", (route) =>
+  await page.route("**/api/views/configuration", (route) =>
     route.fulfill({
       json: Schema.encodeSync(ConfigurationView)(
         ConfigurationView.make({ ...initial, bindings: [...bindings.values()] }),

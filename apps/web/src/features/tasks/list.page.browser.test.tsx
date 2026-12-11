@@ -1,6 +1,6 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { boardTaskRuns } from "@usine/api/board";
-import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,7 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { tooltipText } from "~/lib/testing/tooltip";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
+import { projectId } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { routeTree } from "~/route-tree.gen";
 import {
@@ -65,7 +65,7 @@ beforeEach(async () => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  queryClient.setQueryData(overviewQuery().queryKey, boardOverview());
+  seedViews(queryClient, boardOverview());
   queryClient.setQueryData(deskQuery().queryKey, desk(boardStalled()));
 });
 
@@ -85,13 +85,6 @@ const mount = async (path: string, width = 1440) => {
     context: { queryClient },
   });
 
-  const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined)
-    queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   flushSync(() =>
     root.render(
@@ -247,7 +240,7 @@ it("lists only the tasks with runs, in flight first, with their status and last 
 });
 
 it("marks the priced dollars with an asterisk while a run has no price yet, and says why", async () => {
-  queryClient.setQueryData(overviewQuery().queryKey, boardOverviewUnpriced());
+  seedViews(queryClient, boardOverviewUnpriced());
   await mount(list);
   await expect
     .element(
@@ -277,7 +270,7 @@ it("marks the priced dollars with an asterisk while a run has no price yet, and 
 });
 
 it("marks the elapsed time with an asterisk while an attempt has no recorded timing, and says why", async () => {
-  queryClient.setQueryData(overviewQuery().queryKey, boardOverviewUntimed());
+  seedViews(queryClient, boardOverviewUntimed());
   await mount(list);
   // The canceled task's 10 min are unknown, and every run is priced.
   await expect
@@ -333,7 +326,7 @@ it("opens the task page from anywhere on a row, under its originating item", asy
 });
 
 it("keeps every title on one line beside all the columns and wide figures, the long statuses wrapping instead", async () => {
-  queryClient.setQueryData(overviewQuery().queryKey, boardOverviewDocumented());
+  seedViews(queryClient, boardOverviewDocumented());
   await mount(list);
   expect(columns()).toHaveLength(7);
   const merged = rowOf(/@usine\/config/u);
@@ -374,8 +367,8 @@ it("keeps only the elapsed time of the figures on a phone, without scrolling sid
 
 it("updates the running count beside Overview without counting waiting or queued runs", async () => {
   const overview = boardOverview();
-  queryClient.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    queryClient,
     ReadyOverview.make({
       ...overview,
       projects: overview.projects.map((project) =>
@@ -391,8 +384,8 @@ it("updates the running count beside Overview without counting waiting or queued
     has: page.getByRole("link", { name: "Overview", exact: true }),
   });
   await expect.element(sidebar.getByText("1 running", { exact: true })).toBeVisible();
-  queryClient.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    queryClient,
     ReadyOverview.make({
       ...overview,
       projects: overview.projects.map((project) =>

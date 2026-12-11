@@ -15,9 +15,5 @@ export const fileLoader =
   (project: ProjectId, repository: RepositoryName): FileLoader =>
   async ({ blob }, signal) => {
     const sha = await decodeBlob(blob);
-    return api(
-      (client) => client.projectBlob({ params: { project, repository, sha } }),
-      undefined,
-      signal,
-    );
+    return api((client) => client.projectBlob({ params: { project, repository, sha } }), signal);
   };

@@ -1,4 +1,5 @@
 import { adminAccess } from "~/lib/testing/access";
+import { navigationView } from "~/lib/testing/views";
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { BillingPool } from "@usine/core/agent/pool";
@@ -160,50 +161,53 @@ const member = (
     url: `https://github.com/basaltbytes/usine/${kind === "pr" ? "pull" : "issues"}/${number}`,
     state,
   });
-/** Returns an overview whose Board shows one Task with `members`. */
+/** Returns navigation for an overview whose Board shows one Task with `members`. */
 const overviewWith = (members: readonly [BoardItemLink, ...Array<BoardItemLink>]) => {
   const current = members.at(-1) ?? members[0];
-  return ReadyOverview.make({
-    webPages: "all",
-    projects: [
-      ProjectView.make({
-        repository,
-        status: "clear",
-        runs: [],
-        board: BoardView.make({
-          lanes: [
-            ReadOnlyBoardLaneView.make({
-              id: BoardLaneId.make("fallback:all"),
-              name: LaneName.make("All"),
-              sources: [],
-              origin: "fallback",
-              items: [
-                BoardTaskView.make({
-                  repository,
-                  ...current,
-                  title: members[0].title,
-                  labels: [],
-                  items: members,
-                  pullRequest: null,
-                  ...cardRuns([], null),
-                  run: null,
-                  needsYou: false,
-                  conflicting: false,
-                  loops: [],
-                  usage: taskUsageOf([]),
-                }),
-              ],
-            }),
-          ],
-          failures: [],
+  return navigationView(
+    ReadyOverview.make({
+      webPages: "all",
+      projects: [
+        ProjectView.make({
+          repository,
+          status: "clear",
+          runs: [],
+          board: BoardView.make({
+            lanes: [
+              ReadOnlyBoardLaneView.make({
+                id: BoardLaneId.make("fallback:all"),
+                name: LaneName.make("All"),
+                sources: [],
+                origin: "fallback",
+                items: [
+                  BoardTaskView.make({
+                    repository,
+                    ...current,
+                    title: members[0].title,
+                    labels: [],
+                    items: members,
+                    pullRequest: null,
+                    ...cardRuns([], null),
+                    run: null,
+                    needsYou: false,
+                    conflicting: false,
+                    loops: [],
+                    usage: taskUsageOf([]),
+                  }),
+                ],
+                totalItems: 1,
+              }),
+            ],
+            failures: [],
+          }),
+          labels: [],
+          preflightFindings: [],
         }),
-        labels: [],
-        preflightFindings: [],
-      }),
-    ],
-    loops: [],
-    needsYou: [],
-  });
+      ],
+      loops: [],
+      needsYou: [],
+    }),
+  );
 };
 /** Renders the Run header for Item #33; `members` are the items of its Task on the Board. */
 const heading = (

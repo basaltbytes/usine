@@ -1,3 +1,5 @@
+import { seedViews } from "~/features/projects/views-fixture";
+import { overviewViewAnswer } from "~/lib/testing/views";
 import { sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -9,7 +11,7 @@ import {
   TurnSource,
 } from "@usine/core/conversation";
 import { CommitSha } from "@usine/core/repository";
-import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import { ChangeNotice } from "@usine/api/changes";
@@ -38,7 +40,6 @@ import {
   supervisorCalls,
   turnEvents,
 } from "~/lib/conversations/fixture";
-import { overviewQuery } from "~/lib/overview";
 import { sessionQuery } from "~/lib/permissions";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import { routeTree } from "~/route-tree.gen";
@@ -85,7 +86,7 @@ const overviewOf = (permissions: ReadonlyArray<PermissionGrant>) => {
 
 const mount = async (path: string, permissions = operator) => {
   overview = overviewOf(permissions);
-  queryClient.setQueryData(overviewQuery().queryKey, overview);
+  seedViews(queryClient, overview);
   queryClient.setQueryData(sessionQuery().queryKey, sessionOf(permissions, ada));
   const router = createRouter({
     routeTree,
@@ -126,15 +127,16 @@ const inboxButtonName = () =>
 beforeEach(async () => {
   document.documentElement.classList.add("dark");
   await page.viewport(1280, 900);
-  const fake = conversationServer(async (url) =>
-    url.pathname === "/api/overview"
-      ? encodedResponse(FactoryOverview, overview)
-      : encodedResponse(Schema.Array(Schema.Never), []),
-  );
+  const fake = conversationServer(async (url) => {
+    const read = overviewViewAnswer(overview, url.pathname);
+    return read === undefined
+      ? encodedResponse(Schema.Array(Schema.Never), [])
+      : Response.json(read);
+  });
   server = fake.server;
   answer = fake.fetch;
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(overviewQuery().queryKey, taskOverview());
+  seedViews(queryClient, taskOverview());
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);

@@ -1315,7 +1315,7 @@ describe("Operator", () => {
           const decodedValue6 = yield* operator.detail(current.run.id);
           assert.strictEqual(decodedValue6.run.machineWait?.message, refusal.message);
 
-          const task = yield* operator.task(repository, ItemNumber.make(31), "results");
+          const task = yield* operator.task(repository, ItemNumber.make(31));
           assert.strictEqual(
             task.runs.find(({ id }) => id === current.run.id)?.machineWait?.message,
             refusal.message,

@@ -23,20 +23,20 @@ import {
   personalRunDetail,
   personalRuns,
   personalTask,
+  personalTaskSummary,
   personalWorkers,
   type Viewer,
 } from "@usine/orchestrator/operator";
 import { Effect, Option } from "effect";
-import { HttpServerRequest } from "effect/http";
 import { ceilingAdmits } from "../auth/model.ts";
 import { RequestMember, RequestOperations } from "../auth/request.ts";
 import {
-  attentionOverview,
+  attentionView,
   boundedDesk,
-  pagedBoard,
+  navigationView,
+  overviewSummary,
+  projectBoard,
   projectSummary,
-  shellOverview,
-  summaryOverview,
   taskPage,
   taskSummary,
 } from "../changes/reads.ts";
@@ -69,12 +69,6 @@ const LANE_PAGE_CARDS = 50;
 /** The runs in one page of a task's runs. */
 const TASK_RUNS_PAGE = 25;
 
-/** The representation that the request names in `X-Usine-View`, if any. */
-export const requestedView = Effect.map(
-  HttpServerRequest.HttpServerRequest,
-  (request) => request.headers["x-usine-view"],
-);
-
 /** Serves `GET /api/workers`: the configured Workers for the caller, and the removed ones. */
 export const workersRead = fromOperator((operator) => operator.configuration).pipe(
   Effect.flatMap(({ workers, removedWorkers }) =>
@@ -84,23 +78,22 @@ export const workersRead = fromOperator((operator) => operator.configuration).pi
   ),
 );
 
-/** Serves `GET /api/overview` for the caller, in the representation that the request names. */
-export const overviewRead = Effect.gen(function* () {
-  const view = yield* requestedView;
-  const overview = yield* fromOperator((operator) => operator.overview).pipe(
-    Effect.flatMap(forCaller(personalOverview)),
-  );
-  return view === "shell"
-    ? shellOverview(overview)
-    : view === "attention"
-      ? attentionOverview(overview)
-      : view === "full"
-        ? overview
-        : summaryOverview(overview);
-});
+/** Serves `GET /api/views/overview`: the whole overview for the caller. */
+export const fullOverviewRead = fromOperator((operator) => operator.overview).pipe(
+  Effect.flatMap(forCaller(personalOverview)),
+);
 
-/** Serves `GET /api/projects/:project` for the caller, in the representation that it names. */
-export const projectRead = (id: ProjectId) =>
+/** Serves `GET /api/overview`: the overview's summary for the caller. */
+export const overviewRead = Effect.map(fullOverviewRead, overviewSummary);
+
+/** Serves `GET /api/views/navigation`: what navigation shows, for the caller. */
+export const navigationRead = Effect.map(fullOverviewRead, navigationView);
+
+/** Serves `GET /api/views/attention`: the attention entries for the caller. */
+export const attentionRead = Effect.map(fullOverviewRead, attentionView);
+
+/** Serves `GET /api/views/projects/:project`: the whole project for the caller. */
+export const fullProjectRead = (id: ProjectId) =>
   fromOperator((operator) => operator.overview).pipe(
     Effect.flatMap((overview) => {
       const project = overview.projects.find((candidate) => candidate.id === id);
@@ -111,15 +104,15 @@ export const projectRead = (id: ProjectId) =>
               message: `Project ${id} was not found.`,
             }),
           )
-        : Effect.zipWith(requestedView, forCaller(personalProject)(project), (view, personal) =>
-            view === "board"
-              ? pagedBoard(personal)
-              : view === "full"
-                ? personal
-                : projectSummary(personal),
-          );
+        : forCaller(personalProject)(project);
     }),
   );
+
+/** Serves `GET /api/projects/:project`: the project's summary for the caller. */
+export const projectRead = (id: ProjectId) => Effect.map(fullProjectRead(id), projectSummary);
+
+/** Serves `GET /api/views/projects/:project/board`: the project's board page for the caller. */
+export const projectBoardRead = (id: ProjectId) => Effect.map(fullProjectRead(id), projectBoard);
 
 /** Serves the page of a project lane's cards from `offset`, for the caller. */
 export const laneItemsRead = (project: ProjectId, laneId: BoardLaneId, offset: number) =>
@@ -144,49 +137,51 @@ export const laneItemsRead = (project: ProjectId, laneId: BoardLaneId, offset: n
     }),
   );
 
-/**
- * Reads the task of `item` for the caller, in the representation that the request names: the web
- * UI's task page for `task`, every run and its results for `full`, and the summary otherwise.
- */
+/** Reads the summary of the task of `item` for the caller, with its newest runs that fit. */
 export const taskRead = (repository: RepositoryName, item: ItemNumber) =>
-  Effect.gen(function* () {
-    const view = yield* requestedView;
-    const depth = view === "task" || view === "full" ? "results" : "summary";
-    const task = yield* fromOperator((operator) => operator.task(repository, item, depth)).pipe(
-      Effect.flatMap(forCaller(personalTask)),
-    );
-    return view === "task" ? taskPage(task) : view === "full" ? task : taskSummary(task);
-  });
+  fromOperator((operator) => operator.taskSummary(repository, item)).pipe(
+    Effect.flatMap(forCaller(personalTaskSummary)),
+    Effect.map(taskSummary),
+  );
+
+/** Reads the task of `item` with every run and their results, for the caller. */
+export const taskHistoryRead = (repository: RepositoryName, item: ItemNumber) =>
+  fromOperator((operator) => operator.task(repository, item)).pipe(
+    Effect.flatMap(forCaller(personalTask)),
+  );
+
+/** Reads the task of `item` as its page first shows it, for the caller. */
+export const taskPageRead = (repository: RepositoryName, item: ItemNumber) =>
+  Effect.map(taskHistoryRead(repository, item), taskPage);
 
 /** Serves the page of a task's runs from `offset`, each with its `can` for the caller. */
 export const taskRunsRead = (repository: RepositoryName, item: ItemNumber, offset: number) =>
   Effect.gen(function* () {
-    const task = yield* fromOperator((operator) => operator.task(repository, item, "summary"));
+    const task = yield* fromOperator((operator) => operator.taskSummary(repository, item));
     const page = pageOf(task.runs, offset, TASK_RUNS_PAGE);
     const runs = yield* forCaller(personalRuns)(page.entries);
     return { runs, total: page.total, nextOffset: page.nextOffset };
   });
 
-/**
- * Serves `GET /api/runs/:runId` for the caller: the run's detail with `X-Usine-View: full`, and
- * its brief otherwise. The brief takes no transcript cursor.
- */
+/** Serves `GET /api/runs/:runId`: the run's brief for the caller. It takes no transcript cursor. */
 export const runRead = (runId: RunId, request: TranscriptRequest) =>
   Effect.gen(function* () {
-    if ((yield* requestedView) === "full")
-      return yield* fromOperator((operator) => operator.detail(runId, request)).pipe(
-        Effect.flatMap(forCaller(personalRunDetail)),
-      );
     if (request._tag !== "ColdTranscriptRequest")
       return yield* OperatorHttpError.make({
         error: "InvalidRequestError",
         message:
-          "The transcript cursors of detail need `X-Usine-View: full`. Read a transcript page by page with runTranscript.",
+          "detail takes no transcript cursor. Read a transcript page by page with runTranscript.",
       });
     return yield* fromOperator((operator) => operator.brief(runId)).pipe(
       Effect.flatMap(forCaller(personalRunBrief)),
     );
   });
+
+/** Serves `GET /api/views/runs/:runId`: the run's detail with the transcript page of `request`. */
+export const runDetailRead = (runId: RunId, request: TranscriptRequest) =>
+  fromOperator((operator) => operator.detail(runId, request)).pipe(
+    Effect.flatMap(forCaller(personalRunDetail)),
+  );
 
 /** Serves the merge check of a pull request for the caller. */
 export const mergeCheckRead = (
@@ -198,13 +193,13 @@ export const mergeCheckRead = (
     Effect.flatMap(forCaller(personalMergeCheck)),
   );
 
-/** Serves the configuration for the caller, in the representation that the request names. */
-export const configurationRead = Effect.gen(function* () {
-  const configuration = yield* fromOperator((operator) => operator.configuration).pipe(
-    Effect.flatMap(forCaller(personalConfiguration)),
-  );
-  return (yield* requestedView) === "full" ? configuration : configurationSummary(configuration);
-});
+/** Serves `GET /api/views/configuration`: the configuration editor's view for the caller. */
+export const fullConfigurationRead = fromOperator((operator) => operator.configuration).pipe(
+  Effect.flatMap(forCaller(personalConfiguration)),
+);
+
+/** Serves `GET /api/configuration`: the configuration's summary for the caller. */
+export const configurationRead = Effect.map(fullConfigurationRead, configurationSummary);
 
 /** Serves a configuration revision with its changes, and whether the caller may revert it. */
 export const revisionRead = (
@@ -221,10 +216,10 @@ export const entityRead = (request: ConfigurationEntityRequest) =>
     Effect.flatMap(forCaller(personalEntity)),
   );
 
-/** Serves the desk for the caller, in the representation that the request names. */
-export const deskRead = Effect.gen(function* () {
-  const desk = yield* fromOperator((operator) => operator.desk).pipe(
-    Effect.flatMap(forCaller(personalDesk)),
-  );
-  return (yield* requestedView) === "full" ? desk : boundedDesk(desk);
-});
+/** Serves `GET /api/views/desk`: the whole desk for the caller. */
+export const fullDeskRead = fromOperator((operator) => operator.desk).pipe(
+  Effect.flatMap(forCaller(personalDesk)),
+);
+
+/** Serves `GET /api/desk`: the desk in one page, for the caller. */
+export const deskRead = Effect.map(fullDeskRead, boundedDesk);

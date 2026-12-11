@@ -75,28 +75,33 @@ const statisticsWindows = new WeakMap<Page, StatisticsRequests>();
 // The overview response delay after approval, as on a busy instance (#463).
 const SLOW_OVERVIEW_MS = 5_000;
 
-const projectResponses = async (page: Page, overview: () => string) => {
-  const { FactoryOverview, ProjectView } = await import("@usine/api/overview");
+/** The views group's reads of navigation, the attention entries, and the whole overview. */
+const OVERVIEW_READS = "**/api/views/{navigation,attention,overview}";
+
+/**
+ * Answers a views group read with the view that the server derives from `overview`, the JSON of a
+ * `FactoryOverview`, or answers 404 for a project that it doesn't have.
+ */
+const overviewAnswer = async (route: Route, overview: string) => {
+  const { FactoryOverview } = await import("@usine/api/overview");
+  const { overviewViewAnswer } = await import("./src/lib/testing/views.ts");
   const { Schema } = await import("effect");
-  await page.unroute("**/api/projects/*");
-  await page.route("**/api/projects/*", (route) => {
-    const id = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1) ?? "");
-    const view = Schema.decodeSync(Schema.fromJsonString(FactoryOverview))(overview());
-    const project = view.projects.find(
-      (project) =>
-        (project.id ??
-          project.repository
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/gu, "-")
-            .replace(/^-|-$/gu, "")) === id,
-    );
-    return project === undefined
-      ? route.fulfill({
-          status: 404,
-          json: { error: "BoardProjectNotFoundError", message: "No project" },
-        })
-      : route.fulfill({ json: Schema.encodeSync(ProjectView)(project) });
-  });
+  const view = Schema.decodeSync(Schema.fromJsonString(FactoryOverview))(overview);
+  const answer = overviewViewAnswer(view, new URL(route.request().url()).pathname);
+  return answer === undefined
+    ? route.fulfill({
+        status: 404,
+        json: { error: "BoardProjectNotFoundError", message: "No project" },
+      })
+    : route.fulfill({ json: answer });
+};
+
+/** Answers each project's board page and whole project from the overview that `overview` returns. */
+const projectResponses = async (page: Page, overview: () => string) => {
+  await page.unroute("**/api/views/projects/*");
+  await page.unroute("**/api/views/projects/*/board");
+  await page.route("**/api/views/projects/*", (route) => overviewAnswer(route, overview()));
+  await page.route("**/api/views/projects/*/board", (route) => overviewAnswer(route, overview()));
 };
 
 export default mergeConfig(
@@ -197,11 +202,8 @@ export default mergeConfig(
                 },
                 attentionResponses: async ({ page }, before: string, after: string) => {
                   let dismissed = false;
-                  await page.route("**/api/overview", (route) =>
-                    route.fulfill({
-                      contentType: "application/json",
-                      body: dismissed ? after : before,
-                    }),
+                  await page.route(OVERVIEW_READS, (route) =>
+                    overviewAnswer(route, dismissed ? after : before),
                   );
                   await page.route("**/api/attention/*", (route) => {
                     dismissed = route.request().url().endsWith("/dismiss");
@@ -226,7 +228,7 @@ export default mergeConfig(
                   await page.route("**/api/runs/loader-run/github-changes", (route) =>
                     route.fulfill({ contentType: "application/json", body: '{"attempts":[]}' }),
                   );
-                  await page.route("**/api/runs/loader-run?*", async (route) => {
+                  await page.route("**/api/views/runs/loader-run?*", async (route) => {
                     const url = new URL(route.request().url());
                     const after = url.searchParams.get("after");
                     const before = url.searchParams.get("before");
@@ -240,7 +242,7 @@ export default mergeConfig(
                       before === "2" ? bodies.oldest : after === "4" ? bodies.tail : bodies.empty;
                     await route.fulfill({ contentType: "application/json", body });
                   });
-                  await page.route("**/api/runs/loader-run", (route) => {
+                  await page.route("**/api/views/runs/loader-run", (route) => {
                     exchange.requests.push({ after: null, before: null, attempt: null });
                     return route.fulfill({ contentType: "application/json", body: bodies.cold });
                   });
@@ -267,19 +269,16 @@ export default mergeConfig(
                 ) => {
                   let resolved = false;
                   await projectResponses(page, () => (resolved ? after : before));
-                  await page.route("**/api/desk", (route) =>
+                  await page.route("**/api/views/desk", (route) =>
                     route.fulfill({
                       contentType: "application/json",
                       body: '{"running":[],"notMoving":[],"lastOutcomes":[],"workers":[],"polls":[]}',
                     }),
                   );
-                  await page.route("**/api/overview", (route) =>
-                    route.fulfill({
-                      contentType: "application/json",
-                      body: resolved ? after : before,
-                    }),
+                  await page.route(OVERVIEW_READS, (route) =>
+                    overviewAnswer(route, resolved ? after : before),
                   );
-                  await page.route("**/api/runs/resolution-run", (route) =>
+                  await page.route("**/api/views/runs/resolution-run", (route) =>
                     route.fulfill({
                       contentType: "application/json",
                       body: resolved ? detailAfter : detailBefore,
@@ -291,7 +290,7 @@ export default mergeConfig(
                     resolved = true;
                     return route.fulfill({ contentType: "application/json", body: '{"ok":true}' });
                   });
-                  await page.route("**/api/projects/resolution/project/tasks/*", (route) =>
+                  await page.route("**/api/views/tasks/resolution/project/**", (route) =>
                     route.fulfill({
                       status: 404,
                       contentType: "application/json",
@@ -399,24 +398,23 @@ export default mergeConfig(
                   };
                   approvals.set(page, exchange);
                   await projectResponses(page, () => (exchange.answered ? after : before));
-                  await page.unroute("**/api/desk");
-                  await page.unroute("**/api/overview");
-                  await page.unroute("**/api/runs/approval-run");
+                  await page.unroute("**/api/views/desk");
+                  await page.unroute(OVERVIEW_READS);
+                  await page.unroute("**/api/views/runs/approval-run");
                   await page.unroute("**/api/runs/approval-run/approve");
-                  await page.route("**/api/desk", (route) =>
+                  await page.route("**/api/views/desk", (route) =>
                     route.fulfill({
                       contentType: "application/json",
                       body: '{"running":[],"notMoving":[],"lastOutcomes":[],"workers":[],"polls":[]}',
                     }),
                   );
-                  await page.route("**/api/overview", async (route) => {
-                    if (!exchange.answered)
-                      return route.fulfill({ contentType: "application/json", body: before });
+                  await page.route(OVERVIEW_READS, async (route) => {
+                    if (!exchange.answered) return overviewAnswer(route, before);
                     exchange.lateOverviews += 1;
                     await new Promise((resolve) => setTimeout(resolve, SLOW_OVERVIEW_MS));
-                    return route.fulfill({ contentType: "application/json", body: after });
+                    return overviewAnswer(route, after);
                   });
-                  await page.route("**/api/runs/approval-run", (route) =>
+                  await page.route("**/api/views/runs/approval-run", (route) =>
                     route.fulfill({
                       contentType: "application/json",
                       body: exchange.answered ? detailAfter : detailBefore,
@@ -476,8 +474,8 @@ export default mergeConfig(
                 },
                 // Delays the next Run again request of any Run until `releaseRunAgain`.
                 delayRunAgain: async ({ page }, detail: string) => {
-                  await page.unroute("**/api/runs/run-dropped");
-                  await page.route("**/api/runs/run-dropped", (route) =>
+                  await page.unroute("**/api/views/runs/run-dropped");
+                  await page.route("**/api/views/runs/run-dropped", (route) =>
                     route.fulfill({ contentType: "application/json", body: detail }),
                   );
                   let receive: (route: Route) => void;
@@ -531,14 +529,12 @@ export default mergeConfig(
                 ) => {
                   const requests: StatisticsRequests = { tasks: [], runs: [] };
                   statisticsWindows.set(page, requests);
-                  await page.unroute("**/api/overview");
-                  await page.unroute("**/api/desk");
+                  await page.unroute(OVERVIEW_READS);
+                  await page.unroute("**/api/views/desk");
                   await page.unroute("**/api/statistics*");
                   await page.unroute("**/api/statistics/runs*");
-                  await page.route("**/api/overview", (route) =>
-                    route.fulfill({ contentType: "application/json", body: overview }),
-                  );
-                  await page.route("**/api/desk", (route) =>
+                  await page.route(OVERVIEW_READS, (route) => overviewAnswer(route, overview));
+                  await page.route("**/api/views/desk", (route) =>
                     route.fulfill({ contentType: "application/json", body: desk }),
                   );
                   const serve =
@@ -581,7 +577,7 @@ export default mergeConfig(
                 boardRunHistoryResponse: async ({ page }, body: string) => {
                   const requests: Array<string> = [];
                   boardHistoryRequests.set(page, requests);
-                  await page.route("**/api/projects/board-test/*/tasks/*", (route) => {
+                  await page.route("**/api/views/tasks/board-test/*/*/history", (route) => {
                     requests.push(new URL(route.request().url()).pathname);
                     return route.fulfill({ contentType: "application/json", body });
                   });
@@ -589,11 +585,9 @@ export default mergeConfig(
                 boardRunHistoryRequests: async ({ page }) => boardHistoryRequests.get(page) ?? [],
                 boardResponses: async ({ page }, overview: string, moveStatus: 200 | 503) => {
                   await projectResponses(page, () => overview);
-                  await page.unroute("**/api/overview");
+                  await page.unroute(OVERVIEW_READS);
                   await page.unroute("**/api/projects/board-test/*/items/*/lane");
-                  await page.route("**/api/overview", (route) =>
-                    route.fulfill({ contentType: "application/json", body: overview }),
-                  );
+                  await page.route(OVERVIEW_READS, (route) => overviewAnswer(route, overview));
                   const requests: Array<{ url: string; body: unknown }> = [];
                   boardMoveRequests.set(page, requests);
                   await page.route("**/api/projects/board-test/*/items/*/lane", (route) => {

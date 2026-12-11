@@ -1,14 +1,14 @@
+import { seedViews } from "~/features/projects/views-fixture";
+import { encodeOverview } from "~/lib/testing/views";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { boardTaskRuns } from "@usine/api/board";
-import { projectQuery } from "~/features/projects/queries";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AttemptTask } from "@usine/core/attempt";
 import { RunSummaryView, AttemptSummaryView, AttemptView, RunView } from "@usine/api/run";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { DeskView } from "@usine/api/desk";
-import { ReadyOverview, ProjectView } from "@usine/api/overview";
+import { ReadyNavigationView, ReadyOverview, ProjectView } from "@usine/api/overview";
 import { RunDetailView } from "@usine/api/run";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -18,7 +18,7 @@ import { ProjectId } from "@usine/core/project";
 import { RunId } from "@usine/core/run";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { RepositoryName } from "@usine/core/repository";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
+import { overviewQuery } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { configurationFixture } from "~/lib/configuration/fixture";
@@ -31,12 +31,22 @@ let root: Root;
 let client: QueryClient;
 let router: ReturnType<typeof createRouter>;
 
-// Navigation to an uncached detail still resolves its URL and displays the server's refusal.
-globalThis.fetch = async () =>
-  new Response(JSON.stringify({ error: "BoardItemNotFoundError", message: "No task" }), {
-    status: 404,
-    headers: { "content-type": "application/json" },
-  });
+/** The whole overview that the server answers, which each test sets. */
+let searchable: ReadyOverview;
+
+// The palette reads the whole overview to search cards. Navigation to an uncached detail still
+// resolves its URL and displays the server's refusal.
+globalThis.fetch = async (input) => {
+  const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+  return url.pathname === "/api/views/overview"
+    ? new Response(JSON.stringify(encodeOverview(searchable)), {
+        headers: { "content-type": "application/json" },
+      })
+    : new Response(JSON.stringify({ error: "BoardItemNotFoundError", message: "No task" }), {
+        status: 404,
+        headers: { "content-type": "application/json" },
+      });
+};
 
 beforeEach(async () => {
   await commands.taskListAvatarResponse();
@@ -47,28 +57,26 @@ beforeEach(async () => {
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const overview = boardOverview();
-  client.setQueryData(
-    overviewQuery().queryKey,
-    ReadyOverview.make({
-      ...overview,
-      projects: overview.projects.map((project) =>
-        ProjectView.make({
-          ...project,
-          id: ProjectId.make("product"),
-          name: "Product",
-          repository: RepositoryName.make("board-test/primary"),
-          repositories: [RepositoryName.make("board-test/primary"), project.repository],
-          runs: [
-            RunSummaryView.make({
-              ...boardPlanRun(),
-              attempts: boardPlanRun().attempts.map((attempt) => AttemptSummaryView.make(attempt)),
-            }),
-            ...project.board.lanes.flatMap(({ items }) => items.flatMap(boardTaskRuns)),
-          ],
-        }),
-      ),
-    }),
-  );
+  searchable = ReadyOverview.make({
+    ...overview,
+    projects: overview.projects.map((project) =>
+      ProjectView.make({
+        ...project,
+        id: ProjectId.make("product"),
+        name: "Product",
+        repository: RepositoryName.make("board-test/primary"),
+        repositories: [RepositoryName.make("board-test/primary"), project.repository],
+        runs: [
+          RunSummaryView.make({
+            ...boardPlanRun(),
+            attempts: boardPlanRun().attempts.map((attempt) => AttemptSummaryView.make(attempt)),
+          }),
+          ...project.board.lanes.flatMap(({ items }) => items.flatMap(boardTaskRuns)),
+        ],
+      }),
+    ),
+  });
+  seedViews(client, searchable);
   client.setQueryData(
     deskQuery().queryKey,
     DeskView.make({
@@ -87,12 +95,6 @@ beforeEach(async () => {
     history: createMemoryHistory({ initialEntries: ["/projects/product/tasks"] }),
   });
 
-  const cachedOverview = client.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined) client.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    client.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    client.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   flushSync(() =>
     root.render(
@@ -183,7 +185,7 @@ it("lists project Loops, no project Settings, and no Instance pages with the ess
   assert(current?._tag === "Ready");
   client.setQueryData(
     overviewQuery().queryKey,
-    ReadyOverview.make({ ...current, webPages: "essential" }),
+    ReadyNavigationView.make({ ...current, webPages: "essential" }),
   );
   await page.getByRole("button", { name: "Open commands", exact: true }).click();
   await expect

@@ -1,3 +1,4 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { allowed, refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import type { ConfigurationRevisionDetailView } from "@usine/api/configuration";
@@ -23,7 +24,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { overviewQuery, attentionQuery } from "~/lib/overview";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
@@ -61,8 +61,7 @@ beforeEach(() => {
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(configurationQuery().queryKey, configuration);
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
-  client.setQueryData(overviewQuery().queryKey, overview);
-  client.setQueryData(attentionQuery().queryKey, overview);
+  seedViews(client, overview);
 });
 
 afterEach(() => {

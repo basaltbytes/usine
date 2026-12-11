@@ -9,6 +9,7 @@ import { CrossSiteRequestError } from "./security.ts";
 import {
   conversationPermissions,
   operatorPermissions,
+  viewsPermissions,
   walkthroughPermissions,
 } from "@usine/orchestrator/operator/http";
 import { OperatorApi } from "@usine/api/operator";
@@ -34,7 +35,7 @@ export const PERMISSION_EXTENSION = "x-usine-permission";
 
 /**
  * The OpenAPI extension that declares, on each GET operation, which change notices make its answer
- * stale: `"never"`, `{ on, utcDayRollover }`, or for a read with views, `{ views, withoutView }`.
+ * stale: `"never"` or `{ on, utcDayRollover }`.
  */
 export const STALE_ON_EXTENSION = "x-usine-stale-on";
 
@@ -50,6 +51,7 @@ const groupPermissions = {
   [OperatorApi.groups.operator.identifier]: operatorPermissions,
   [OperatorApi.groups.conversation.identifier]: conversationPermissions,
   [OperatorApi.groups.walkthrough.identifier]: walkthroughPermissions,
+  [OperatorApi.groups.views.identifier]: viewsPermissions,
   [AuthApi.identifier]: authPermissions,
   [SetupApi.identifier]: setupPermissions,
   [ProviderApi.identifier]: Object.fromEntries(

@@ -7,7 +7,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "./needs/label-preflight.ts";
 import { RunSummaryView } from "./run/view.ts";
-import { BoardItemLink, BoardView, LabelView } from "./board.ts";
+import { BoardItemLink, BoardView, LabelView, PagedBoardView } from "./board.ts";
 import { NeedView } from "./needs/needs.ts";
 
 /** Item identities used by navigation, notifications, and run headings. */
@@ -20,11 +20,6 @@ export class TaskIdentityView extends Schema.Class<
   items: Schema.Array(BoardItemLink).check(Schema.isNonEmpty()),
 }) {}
 
-const identities = Schema.Array(TaskIdentityView).pipe(
-  Schema.withDecodingDefaultKey(Effect.succeed([])),
-  Schema.withConstructorDefault(Effect.succeed([])),
-);
-
 const webPages = WebPages.pipe(Schema.withDecodingDefaultKey(Effect.succeed("all" as const)));
 
 /** The Project's summary status: clear, active, or needs operator attention. */
@@ -32,14 +27,7 @@ export const ProjectStatus = Schema.Literals(["clear", "active", "needs-you"]);
 /** The project's summary status: clear, active, or needs operator attention. */
 export type ProjectStatus = typeof ProjectStatus.Type;
 
-/**
- * A project with its runs, board, label catalog, and preflight findings. A summary leaves out
- * `runs` and `labels`, and gives each lane its card count without its cards.
- */
-export class ProjectView extends Schema.Class<
-  ProjectView,
-  Brand.Brand<"@usine/api/overview/ProjectView">
->("@usine/orchestrator/ProjectView")({
+const projectFields = {
   /** The configured project ID; omitted in repository-only projections. */
   id: Schema.optionalKey(ProjectId),
   /** The configured project display name; omitted in repository-only projections. */
@@ -53,15 +41,6 @@ export class ProjectView extends Schema.Class<
   repository: RepositoryName,
   /** Whether the project needs attention, has active runs, or is clear. */
   status: ProjectStatus,
-  /**
-   * Every open run and the latest 50 closed runs across the instance, newest first within each
-   * repository. Absent from a summary.
-   */
-  runs: RunSummaryView.pipe(Schema.Array, Schema.optionalKey),
-  /** The task cards grouped into the project lanes. */
-  board: BoardView,
-  /** The repository's label catalog, used to color badges on cards and lanes. Absent from a summary. */
-  labels: LabelView.pipe(Schema.Array, Schema.optionalKey),
   /** Failures from creating this Project's declared labels, which don't block the Board. */
   preflightFindings: Schema.Array(LabelPreflightFinding),
   /**
@@ -76,6 +55,60 @@ export class ProjectView extends Schema.Class<
       Effect.succeed({ createEntity: { loop: allowed, label: allowed }, converse: allowed }),
     ),
   ),
+};
+
+/**
+ * Every open run and the latest 50 closed runs across the instance, newest first within each
+ * repository.
+ */
+const projectRuns = Schema.Array(RunSummaryView);
+/** The repository's label catalog, used to color badges on cards and lanes. */
+const projectLabels = Schema.Array(LabelView);
+
+/** A project with its runs, its board with every card, its label catalog, and preflight findings. */
+export class ProjectView extends Schema.Class<
+  ProjectView,
+  Brand.Brand<"@usine/api/overview/ProjectView">
+>("@usine/orchestrator/ProjectView")({
+  ...projectFields,
+  runs: projectRuns,
+  /** The task cards grouped into the project lanes. */
+  board: BoardView,
+  labels: projectLabels,
+}) {}
+
+/**
+ * A project as its board page shows it: the lanes of closed and merged items are counted, and every
+ * other lane has its cards.
+ */
+export class ProjectBoardView extends Schema.Class<
+  ProjectBoardView,
+  Brand.Brand<"@usine/api/overview/ProjectBoardView">
+>("@usine/api/ProjectBoardView")({
+  ...projectFields,
+  runs: projectRuns,
+  /** The task cards grouped into the project lanes, and the keys of every card. */
+  board: PagedBoardView,
+  labels: projectLabels,
+}) {}
+
+/** A project with each lane's card count without its cards, and without runs or labels. */
+export class ProjectSummaryView extends Schema.Class<
+  ProjectSummaryView,
+  Brand.Brand<"@usine/api/overview/ProjectSummaryView">
+>("@usine/api/ProjectSummaryView")({
+  ...projectFields,
+  /** The project lanes, each with its `totalItems` and no cards. */
+  board: BoardView,
+}) {}
+
+/** A project as navigation shows it: its runs, without its board or labels. */
+export class NavigationProjectView extends Schema.Class<
+  NavigationProjectView,
+  Brand.Brand<"@usine/api/overview/NavigationProjectView">
+>("@usine/api/NavigationProjectView")({
+  ...projectFields,
+  runs: projectRuns,
 }) {}
 
 /** A Loop's trigger and Agent with its runtime pause state. */
@@ -101,8 +134,6 @@ export class ReadyOverview extends Schema.TaggedClass<
   ReadyOverview,
   Brand.Brand<"@usine/api/overview/ReadyOverview">
 >("@usine/orchestrator/ReadyOverview")("Ready", {
-  /** Compact task identities for screens that omit boards. */
-  identities,
   /** The configured projects with their boards and run summaries. */
   projects: Schema.Array(ProjectView),
   /** Loaded loops with their current pause state. */
@@ -120,8 +151,6 @@ export class NeedsSetupOverview extends Schema.TaggedClass<
   NeedsSetupOverview,
   Brand.Brand<"@usine/api/overview/NeedsSetupOverview">
 >("@usine/orchestrator/NeedsSetupOverview")("NeedsSetup", {
-  /** Compact task identities for screens that omit boards. */
-  identities,
   /** The setup failure tag. */
   errorTag: Schema.NonEmptyString,
   /** The projects available from stored configuration while setup is incomplete. */
@@ -140,3 +169,86 @@ export class NeedsSetupOverview extends Schema.TaggedClass<
 export const FactoryOverview = Schema.Union([ReadyOverview, NeedsSetupOverview]);
 /** The operator overview, depending on whether factory setup is complete. */
 export type FactoryOverview = typeof FactoryOverview.Type;
+
+const summaryFields = {
+  /** The configured projects, each with its lanes' card counts. */
+  projects: Schema.Array(ProjectSummaryView),
+  /** Loaded loops with their current pause state. */
+  loops: Schema.Array(LoopView),
+  /** Unacknowledged entries that need operator attention. */
+  needsYou: Schema.Array(NeedView),
+  /** Attention entries acknowledged for their displayed revision. */
+  dismissedNeeds: Schema.Array(NeedView),
+  /** The instance's `settings.web_pages`. */
+  webPages: WebPages,
+};
+
+/** The summary of a configured factory's overview. */
+export class ReadyOverviewSummary extends Schema.TaggedClass<
+  ReadyOverviewSummary,
+  Brand.Brand<"@usine/api/overview/ReadyOverviewSummary">
+>("@usine/api/ReadyOverviewSummary")("Ready", summaryFields) {}
+
+/** The summary of the overview during setup, with the error that prevents normal operation. */
+export class NeedsSetupOverviewSummary extends Schema.TaggedClass<
+  NeedsSetupOverviewSummary,
+  Brand.Brand<"@usine/api/overview/NeedsSetupOverviewSummary">
+>("@usine/api/NeedsSetupOverviewSummary")("NeedsSetup", {
+  /** The setup failure tag. */
+  errorTag: Schema.NonEmptyString,
+  ...summaryFields,
+}) {}
+
+/**
+ * The overview's summary: each project with its lanes' card counts, without cards, runs, or
+ * labels; the loops; and the attention entries.
+ */
+export const OverviewSummaryView = Schema.Union([ReadyOverviewSummary, NeedsSetupOverviewSummary]);
+/** The overview's summary, depending on whether factory setup is complete. */
+export type OverviewSummaryView = typeof OverviewSummaryView.Type;
+
+const navigationFields = {
+  /** The identities of every task card, for screens that omit boards. */
+  identities: Schema.Array(TaskIdentityView),
+  /** The configured projects with their runs. */
+  projects: Schema.Array(NavigationProjectView),
+  /** Loaded loops with their current pause state. */
+  loops: Schema.Array(LoopView),
+  /** The instance's `settings.web_pages`. */
+  webPages: WebPages,
+};
+
+/** What a configured factory's navigation shows. */
+export class ReadyNavigationView extends Schema.TaggedClass<
+  ReadyNavigationView,
+  Brand.Brand<"@usine/api/overview/ReadyNavigationView">
+>("@usine/api/ReadyNavigationView")("Ready", navigationFields) {}
+
+/** What navigation shows during setup, with the error that prevents normal operation. */
+export class NeedsSetupNavigationView extends Schema.TaggedClass<
+  NeedsSetupNavigationView,
+  Brand.Brand<"@usine/api/overview/NeedsSetupNavigationView">
+>("@usine/api/NeedsSetupNavigationView")("NeedsSetup", {
+  /** The setup failure tag. */
+  errorTag: Schema.NonEmptyString,
+  ...navigationFields,
+}) {}
+
+/**
+ * What navigation shows: the projects with their runs, the identities of their task cards, and the
+ * loops, without boards or attention entries.
+ */
+export const NavigationView = Schema.Union([ReadyNavigationView, NeedsSetupNavigationView]);
+/** What navigation shows, depending on whether factory setup is complete. */
+export type NavigationView = typeof NavigationView.Type;
+
+/** The entries that need operator attention, and those acknowledged. */
+export class AttentionView extends Schema.Class<
+  AttentionView,
+  Brand.Brand<"@usine/api/overview/AttentionView">
+>("@usine/api/AttentionView")({
+  /** Unacknowledged entries that need operator attention. */
+  needsYou: Schema.Array(NeedView),
+  /** Attention entries acknowledged for their displayed revision. */
+  dismissedNeeds: Schema.Array(NeedView),
+}) {}

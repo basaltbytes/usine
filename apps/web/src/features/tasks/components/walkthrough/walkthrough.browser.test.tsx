@@ -1,3 +1,5 @@
+import { seedViews } from "~/features/projects/views-fixture";
+import { encodeTaskPage, overviewViewAnswer } from "~/lib/testing/views";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -5,7 +7,6 @@ import { ItemNumber } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
-import { FactoryOverview, ProjectView } from "@usine/api/overview";
 import { TaskOutputView, TaskView } from "@usine/api/task";
 import { AttemptId } from "@usine/core/attempt";
 import { Option, Schema } from "effect";
@@ -13,7 +14,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { overviewQuery } from "~/lib/overview";
 import { timestampLabel } from "~/lib/strings";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
@@ -112,14 +112,8 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       new Response(readerText, { headers: { "content-type": "text/plain; charset=utf-8" } })
     );
   }
-  if (url.pathname === "/api/overview")
-    return json(JSON.stringify(Schema.encodeSync(FactoryOverview)(taskOverview())));
-  if (/^\/api\/projects\/[^/]+$/u.test(url.pathname)) {
-    const project = taskOverview().projects[0];
-    return project === undefined
-      ? json("{}", 404)
-      : json(JSON.stringify(Schema.encodeSync(ProjectView)(project)));
-  }
+  const read = overviewViewAnswer(taskOverview(), url.pathname);
+  if (read !== undefined) return json(JSON.stringify(read));
   const output = /^\/api\/runs\/([^/]+)\/outputs\/([^/]+)$/u.exec(url.pathname);
   if (output !== null) {
     const key = `${output[1]}/${output[2]}`;
@@ -129,7 +123,9 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       ? json(JSON.stringify({ error: "StepOutputNotFoundError", message: "No output" }), 404)
       : json(JSON.stringify(content));
   }
-  if (url.pathname.endsWith("/tasks/40"))
+  if (url.pathname === `/api/views/tasks/${taskRepository}/40`)
+    return json(JSON.stringify(encodeTaskPage(task)));
+  if (url.pathname === `/api/views/tasks/${taskRepository}/40/history`)
     return json(JSON.stringify(Schema.encodeSync(TaskView)(task)));
   if (url.pathname.endsWith("/tasks/40/runs"))
     return json(JSON.stringify({ runs: [], total: 0, nextOffset: null }));
@@ -217,7 +213,7 @@ beforeEach(() => {
   saveGate = Promise.resolve();
   task = walkthroughTask([newest, older, coverage]);
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(overviewQuery().queryKey, taskOverview());
+  seedViews(queryClient, taskOverview());
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);

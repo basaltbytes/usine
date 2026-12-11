@@ -10,7 +10,7 @@ import {
 } from "@usine/core/cycle-budget";
 import { EventId } from "@usine/core/event";
 import { AttemptTask } from "@usine/core/attempt";
-import { LaneName } from "@usine/core/project";
+import { LaneName, ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { Claimed, CycleBlocked } from "@usine/core/run/submission";
@@ -31,6 +31,9 @@ import { ProjectBoard } from "~/features/projects/board.page";
 import { timestampLabel } from "~/lib/strings";
 import { runAgainBlocked, runAgainProgress } from "~/lib/runs/strings";
 import { overviewQuery } from "~/lib/overview";
+import { projectQuery } from "~/features/projects/queries";
+import { taskView } from "~/lib/tasks/fixture";
+import { seedViews } from "~/features/projects/views-fixture";
 import {
   boardOverview,
   boardOverviewReviewing,
@@ -62,10 +65,12 @@ let opened: Array<RunId>;
 let overview: ReadyOverview;
 let router: ReturnType<typeof memoryRouter>;
 
+/** The ID of the fixture's project, which has no configured ID. */
+const boardProject = ProjectId.make("board-test-repo");
+
 const Board = () => {
   const { data } = useSuspenseQuery(overviewQuery());
-  const project = data.projects[0];
-  if (project === undefined) return null;
+  const { data: project } = useSuspenseQuery(projectQuery(boardProject));
   return (
     <ProjectBoard
       project={project}
@@ -121,7 +126,7 @@ beforeEach(async () => {
   await commands.boardResponses(JSON.stringify(Schema.encodeSync(FactoryOverview)(overview)), 200);
   opened = [];
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(overviewQuery().queryKey, overview);
+  seedViews(queryClient, overview);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -292,7 +297,7 @@ it("times a waiting Run from its opening and a failed one from its failure, with
 it("shows a card whose running Run's Loop removed its lane label in that lane, counted, with its Run line", async () => {
   overview = boardOverviewReviewing();
   await commands.boardResponses(JSON.stringify(Schema.encodeSync(FactoryOverview)(overview)), 200);
-  flushSync(() => queryClient.setQueryData(overviewQuery().queryKey, overview));
+  flushSync(() => seedViews(queryClient, overview));
   const review = lane("Review");
   await expect.element(review.getByRole("heading", { name: "Review 2" })).toBeVisible();
   const card = cardOf(/^Keep a running card/u);
@@ -512,7 +517,7 @@ it("keeps board links available while hiding the moves and runs that the server 
       can: { move: denied },
     }),
   );
-  flushSync(() => queryClient.setQueryData(overviewQuery().queryKey, viewer));
+  flushSync(() => seedViews(queryClient, viewer));
   await expect
     .element(page.getByRole("button", { name: "Retry", exact: true }))
     .not.toBeInTheDocument();
@@ -545,7 +550,7 @@ it("loads older runs only when Run history opens and opens the selected run", as
     TaskItemView.make({ ...item, labels: [], conflicting: false }),
   );
   if (first === undefined) throw new Error("Missing task item");
-  const detail = TaskView.make({
+  const detail = taskView({
     repository: task.repository,
     number: task.number,
     title: task.title,
@@ -566,7 +571,7 @@ it("loads older runs only when Run history opens and opens the selected run", as
   const historical = page.getByRole("menuitem", { name: /older-loop/u });
   await expect.element(historical).toBeVisible();
   expect(await commands.boardRunHistoryRequests()).toEqual([
-    "/api/projects/board-test/repo/tasks/18",
+    "/api/views/tasks/board-test/repo/18/history",
   ]);
   await historical.click();
   expect(opened).toEqual([older.id]);

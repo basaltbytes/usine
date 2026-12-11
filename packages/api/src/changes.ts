@@ -36,20 +36,11 @@ export type Staleness =
   | "never"
   | { readonly on: ReadonlyArray<StaleRule>; readonly utcDayRollover: boolean };
 
-/** The staleness of a read whose answer depends on its `X-Usine-View` header, by view name. */
-export interface ViewStaleness {
-  readonly views: Readonly<Record<string, Staleness>>;
-  /** The view whose entry a request without the header uses. */
-  readonly withoutView: string;
-}
-
 /**
  * The annotation that declares what makes a GET endpoint's answer stale. Every GET endpoint of the
  * contract carries it, such as `endpoint.annotate(StaleOn, staleOn({ kind: "run", param: "runId" }))`.
  */
-export class StaleOn extends Context.Service<StaleOn, Staleness | ViewStaleness>()(
-  "@usine/api/changes/StaleOn",
-) {}
+export class StaleOn extends Context.Service<StaleOn, Staleness>()("@usine/api/changes/StaleOn") {}
 
 /** Returns the staleness of a read that a change matching any of `rules` makes stale. */
 export const staleOn = (...rules: ReadonlyArray<StaleRule>): Staleness => ({
@@ -75,13 +66,13 @@ type ReadIds<Group> =
 
 /**
  * The key of a read in {@link staleness}: the OpenAPI operation ID of a GET endpoint of `Api`,
- * such as `operator.detail`, or that ID and a view name, such as `operator.overview:shell`.
+ * such as `operator.detail` or `views.navigation`.
  */
-export type ReadKey<Api> = ReadIds<GroupsOf<Api>> | `${ReadIds<GroupsOf<Api>>}:${string}`;
+export type ReadKey<Api> = ReadIds<GroupsOf<Api>>;
 
 interface Read {
   readonly id: string;
-  readonly annotation: Option.Option<Staleness | ViewStaleness>;
+  readonly annotation: Option.Option<Staleness>;
 }
 
 const reads = <Id extends string, Groups extends HttpApiGroup.Constraint>(
@@ -113,39 +104,23 @@ export const unannotatedReads = <Id extends string, Groups extends HttpApiGroup.
  */
 export const declaredStaleness = <Id extends string, Groups extends HttpApiGroup.Constraint>(
   api: HttpApi.HttpApi<Id, Groups>,
-): ReadonlyMap<string, Staleness | ViewStaleness> =>
+): ReadonlyMap<string, Staleness> =>
   new Map(
     reads(api).flatMap(({ id, annotation }) =>
       Option.match(annotation, { onNone: () => [], onSome: (entry) => [[id, entry] as const] }),
     ),
   );
 
-const entries = (
-  id: string,
-  entry: Staleness | ViewStaleness,
-): ReadonlyArray<readonly [string, Staleness]> => {
-  if (entry === "never" || "on" in entry) return [[id, entry]];
-  const views = Object.entries(entry.views).map(
-    ([view, staleness]) => [`${id}:${view}`, staleness] as const,
-  );
-  const withoutView = entry.views[entry.withoutView];
-  return withoutView === undefined ? views : [...views, [id, withoutView]];
-};
-
 /**
- * Returns what makes each read of `api` stale, by {@link ReadKey}. A read whose answer depends on
- * its view has one entry per view, keyed `<operation ID>:<view>`, and one under its operation ID
- * for a request without the header. A GET endpoint without `StaleOn` has no entry.
+ * Returns what makes each read of `api` stale, by {@link ReadKey}. A GET endpoint without `StaleOn`
+ * has no entry.
  */
 export const staleness = <Id extends string, Groups extends HttpApiGroup.Constraint>(
   api: HttpApi.HttpApi<Id, Groups>,
 ): ReadonlyMap<ReadKey<HttpApi.HttpApi<Id, Groups>>, Staleness> =>
   // SAFETY: each key is the operation ID of a GET endpoint of `api`, as `reads` builds it the way
-  // the OpenAPI document does, or that ID and a view name, which is what `ReadKey` spells.
-  new Map([...declaredStaleness(api)].flatMap(([id, entry]) => entries(id, entry))) as ReadonlyMap<
-    ReadKey<HttpApi.HttpApi<Id, Groups>>,
-    Staleness
-  >;
+  // the OpenAPI document does, which is what `ReadKey` spells.
+  declaredStaleness(api) as ReadonlyMap<ReadKey<HttpApi.HttpApi<Id, Groups>>, Staleness>;
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 const decodeRepository = Schema.decodeUnknownOption(RepositoryName);

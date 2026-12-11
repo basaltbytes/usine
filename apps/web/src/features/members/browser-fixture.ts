@@ -42,7 +42,7 @@ export const accessResponses = async (
   await page.route("**/api/supervisor/actions", (route) =>
     route.fulfill({ json: { actions: [] } }),
   );
-  await page.route("**/api/configuration", (route) =>
+  await page.route("**/api/views/configuration", (route) =>
     route.fulfill({ contentType: "application/json", body: configuration }),
   );
   await page.route("**/api/configuration/revisions*", (route) =>

@@ -1,3 +1,4 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { cardRuns } from "~/lib/testing/card";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
@@ -17,7 +18,6 @@ import { Status } from "~/features/tasks/components/list/status";
 import { configurationFixture } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { deskQuery } from "~/lib/desk/queries";
-import { overviewQuery } from "~/lib/overview";
 import { changeTasks } from "~/lib/projects/fixture";
 import type { ReferenceScope } from "~/lib/references/resolve";
 import { taskRows } from "~/lib/tasks/model";
@@ -59,7 +59,7 @@ beforeEach(() => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  queryClient.setQueryData(overviewQuery().queryKey, taskOverview());
+  seedViews(queryClient, taskOverview());
   queryClient.setQueryData(projectTasksQuery(project).queryKey, board());
   queryClient.setQueryData(deskQuery().queryKey, emptyDesk);
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
@@ -285,7 +285,7 @@ it("shows runs, labels, and configuration names in code spans", async () => {
 });
 
 it("links a loop name, and keeps agent and worker names as code, with the essential pages", async () => {
-  queryClient.setQueryData(overviewQuery().queryKey, {
+  seedViews(queryClient, {
     ...taskOverview(),
     webPages: "essential" as const,
   });

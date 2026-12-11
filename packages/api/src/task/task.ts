@@ -164,14 +164,7 @@ export class TaskOutputView extends Schema.Class<
   stale: Schema.Boolean,
 }) {}
 
-/**
- * One Task. Tasks have no stored identity; `number` is the originating Item: the
- * earliest issue, or else the earliest pull request. A summary read leaves out `comments`,
- * `attemptChanges`, `runLanes`, and `outputs`, and a representation can hold one page of `runs`.
- */
-export class TaskView extends Schema.Class<TaskView, Brand.Brand<"@usine/api/task/TaskView">>(
-  "@usine/orchestrator/TaskView",
-)({
+const taskFields = {
   /** The managed repo, in `owner/name` form. */
   repository: RepositoryName,
   /**
@@ -194,54 +187,86 @@ export class TaskView extends Schema.Class<TaskView, Brand.Brand<"@usine/api/tas
   needsYou: Schema.Boolean,
   /** Issues first, then pull requests, each by number; the first is the originating Item. */
   items: Schema.NonEmptyArray(TaskItemView),
-  /**
-   * The saved Runs on the Task's Items, newest first, without their task prompts and result text.
-   * A paged representation holds only the newest Runs that fit its page.
-   */
-  runs: Schema.Array(RunSummaryView),
   /** The number of saved Runs on the Task's Items. */
-  runsTotal: Schema.optionalKey(Schema.Int),
-  /** Run identities for comments outside the first history page. */
-  commentRuns: Schema.Struct({
-    id: RunId,
-    repository: RepositoryName,
-    itemKey: ItemKey,
-    loop: LoopName,
-  }).pipe(Schema.Array, Schema.optionalKey),
-  /**
-   * The harvested comments and reviews of every Run, newest Run first, and newest first within a
-   * Run. Absent from a summary read.
-   */
-  comments: TaskCommentView.pipe(Schema.Array, Schema.optionalKey),
-  /**
-   * Recorded attempt commit ranges of every Run, including attempts that pushed no new commits.
-   * Absent from a summary read.
-   */
-  attemptChanges: TaskAttemptChangesView.pipe(Schema.Array, Schema.optionalKey),
-  /**
-   * The lane each Run was triggered from, newest Run first: the lane's name as stored when the
-   * Run's Event was recorded. For Events recorded before lanes were stored, the lane among the
-   * current lanes that has a label the Event's Item had. Absent from a summary read.
-   */
-  runLanes: TaskRunLaneView.pipe(Schema.Array, Schema.optionalKey),
-  /**
-   * The step outputs that the succeeded Attempts of the Task's Runs stored, newest first, without
-   * their content. Absent from a summary read.
-   */
-  outputs: TaskOutputView.pipe(Schema.Array, Schema.optionalKey),
+  runsTotal: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The Task's pull requests that members merged through usine, oldest first. */
   merges: Schema.Array(TaskMergeView).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
     Schema.withConstructorDefault(Effect.succeed([])),
   ),
+};
+
+const resultFields = {
+  /**
+   * The harvested comments and reviews of every Run, newest Run first, and newest first within a
+   * Run.
+   */
+  comments: Schema.Array(TaskCommentView),
+  /** Recorded attempt commit ranges of every Run, including attempts that pushed no new commits. */
+  attemptChanges: Schema.Array(TaskAttemptChangesView),
+  /**
+   * The lane each Run was triggered from, newest Run first: the lane's name as stored when the
+   * Run's Event was recorded. For Events recorded before lanes were stored, the lane among the
+   * current lanes that has a label the Event's Item had.
+   */
+  runLanes: Schema.Array(TaskRunLaneView),
+  /**
+   * The step outputs that the succeeded Attempts of the Task's Runs stored, newest first, without
+   * their content.
+   */
+  outputs: Schema.Array(TaskOutputView),
+};
+
+/**
+ * A Task with its newest Runs that fit 10 KB of JSON, without the results of its Runs. Tasks have
+ * no stored identity; `number` is the originating Item: the earliest issue, or else the earliest
+ * pull request.
+ */
+export class TaskSummaryView extends Schema.Class<
+  TaskSummaryView,
+  Brand.Brand<"@usine/api/task/TaskSummaryView">
+>("@usine/api/TaskSummaryView")({
+  ...taskFields,
+  /**
+   * The newest saved Runs on the Task's Items that fit 10 KB of JSON, without their task prompts
+   * and result text.
+   */
+  runs: Schema.Array(RunSummaryView),
 }) {}
 
 /**
- * How much a task read returns: `summary` reads the Task's Items and Run summaries, and `results`
- * also reads every Run's results for its comments, reviews, attempt commit ranges, and step
- * outputs.
+ * One Task with every Run and their results. Tasks have no stored identity; `number` is the
+ * originating Item: the earliest issue, or else the earliest pull request.
  */
-export type TaskReadDepth = "summary" | "results";
+export class TaskView extends Schema.Class<TaskView, Brand.Brand<"@usine/api/task/TaskView">>(
+  "@usine/orchestrator/TaskView",
+)({
+  ...taskFields,
+  /** The saved Runs on the Task's Items, newest first, without their task prompts and result text. */
+  runs: Schema.Array(RunSummaryView),
+  ...resultFields,
+}) {}
+
+/**
+ * A Task as its page first shows it: its newest 25 Runs, the identities of every Run, and the
+ * results of every Run.
+ */
+export class TaskPageView extends Schema.Class<
+  TaskPageView,
+  Brand.Brand<"@usine/api/task/TaskPageView">
+>("@usine/api/TaskPageView")({
+  ...taskFields,
+  /**
+   * The newest 25 saved Runs on the Task's Items, without their task prompts and result text.
+   * Read the others with the task's runs from offset `runs.length`.
+   */
+  runs: Schema.Array(RunSummaryView),
+  /** The identities of every Run, for comments and outputs of Runs outside `runs`. */
+  commentRuns: Schema.Array(
+    Schema.Struct({ id: RunId, repository: RepositoryName, itemKey: ItemKey, loop: LoopName }),
+  ),
+  ...resultFields,
+}) {}
 
 export { Count, ItemEntryCursor, ItemEntryKind, ItemEntryView, ItemView } from "./item.ts";
 export {

@@ -11,7 +11,7 @@ import { Message, MessageCode } from "@usine/core/message";
 import type { RepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { RunBriefView, type RunCan, RunDetailView, RunSummaryView, RunView } from "@usine/api/run";
-import { PullRequestMergeCheckView, TaskView } from "@usine/api/task";
+import { PullRequestMergeCheckView, TaskSummaryView, TaskView } from "@usine/api/task";
 import {
   BoardTaskView,
   BoardView,
@@ -532,8 +532,9 @@ export const personalProject = (viewer: Viewer, project: ProjectView): ProjectVi
     onNone: () => runScope(viewer, project.repository),
     onSome: (id) => ProjectScope.make({ project: id }),
   });
-  const personal = ProjectView.make({
+  return ProjectView.make({
     ...project,
+    runs: personalRuns(viewer, project.runs),
     board: BoardView.make({
       ...project.board,
       lanes: project.board.lanes.map((lane) =>
@@ -550,9 +551,6 @@ export const personalProject = (viewer: Viewer, project: ProjectView): ProjectVi
       converse: converseEntry(viewer, scope, viewer.member),
     },
   });
-  return project.runs === undefined
-    ? personal
-    : ProjectView.make({ ...personal, runs: personalRuns(viewer, project.runs) });
 };
 
 /** Returns an overview with its projects, loops, and needs, each with its `can` for `viewer`. */
@@ -584,6 +582,10 @@ export const personalDesk = (viewer: Viewer, desk: DeskView): DeskView =>
 /** Returns a task with its runs, each with its `can` for `viewer`. */
 export const personalTask = (viewer: Viewer, task: TaskView): TaskView =>
   TaskView.make({ ...task, runs: personalRuns(viewer, task.runs) });
+
+/** Returns a task's summary with its runs, each with its `can` for `viewer`. */
+export const personalTaskSummary = (viewer: Viewer, task: TaskSummaryView): TaskSummaryView =>
+  TaskSummaryView.make({ ...task, runs: personalRuns(viewer, task.runs) });
 
 /** Returns a run's detail with the run's `can` for `viewer`. */
 export const personalRunDetail = (viewer: Viewer, detail: RunDetailView): RunDetailView =>

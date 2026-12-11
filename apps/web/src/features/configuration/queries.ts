@@ -70,11 +70,7 @@ export const entityDraftQuery = (key: ConfigurationEntityKey, draft: Configurati
   queryOptions({
     queryKey: [...configurationEditorKeys, "draft", key.kind, key.identifier, draft],
     queryFn: ({ signal }) =>
-      api(
-        (client) => client.draftConfigurationEntity({ params: key, payload: draft }),
-        undefined,
-        signal,
-      ),
+      api((client) => client.draftConfigurationEntity({ params: key, payload: draft }), signal),
     retry: false,
     // The key holds the whole draft, and every edit makes a new one: drop old answers soon.
     gcTime: 30_000,

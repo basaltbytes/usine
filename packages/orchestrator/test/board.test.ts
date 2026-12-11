@@ -500,6 +500,7 @@ describe("Board projection", () => {
       labels: [ready],
       origin: "authored",
       items: [card],
+      totalItems: 1,
     });
     const target = WritableBoardLaneView.make({
       id: BoardLaneId.make("authored:Review"),
@@ -508,6 +509,7 @@ describe("Board projection", () => {
       labels: [review],
       origin: "authored",
       items: [],
+      totalItems: 0,
     });
     const board = BoardView.make({
       failures: [],
@@ -520,6 +522,7 @@ describe("Board projection", () => {
           sources: [],
           origin: "fallback",
           items: [],
+          totalItems: 0,
         }),
       ],
     });

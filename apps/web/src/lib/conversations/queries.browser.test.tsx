@@ -1,8 +1,6 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { ConversationId } from "@usine/core/conversation";
-import { FactoryOverview } from "@usine/api/overview";
 import { ChangeNotice } from "@usine/api/changes";
-import { Schema } from "effect";
 import { afterEach, expect, it } from "vitest";
 import { invalidateChanges } from "~/lib/changes";
 import {
@@ -20,6 +18,7 @@ import {
 } from "~/lib/conversations/fixture";
 import { overviewQuery } from "~/lib/overview";
 import { taskOverview } from "~/lib/tasks/fixture";
+import { overviewViewAnswer } from "~/lib/testing/views";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -30,9 +29,7 @@ it("reads only the new events, the conversation, and the list on the conversatio
   const overviewReads: Array<string> = [];
   const fake = conversationServer(async (url) => {
     overviewReads.push(url.pathname);
-    return new Response(JSON.stringify(Schema.encodeSync(FactoryOverview)(taskOverview())), {
-      headers: { "content-type": "application/json" },
-    });
+    return Response.json(overviewViewAnswer(taskOverview(), url.pathname) ?? null);
   });
   globalThis.fetch = fake.fetch;
   const other = ConversationId.make("c-2");

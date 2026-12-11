@@ -263,6 +263,7 @@ const writable = (name: string, label: string, items: ReadonlyArray<BoardTaskVie
     labels: [GitHubLabelName.make(label)],
     origin: "authored",
     items,
+    totalItems: items.length,
   });
 
 const redesign = link(9, "issue", "Redesign the Board columns and cards");
@@ -392,6 +393,7 @@ const boardProject = () =>
             task([bump], []),
             task([node], [], [run("run-node", node, "rebase", "Queued", 2, [])]),
           ],
+          totalItems: 2,
         }),
         ReadOnlyBoardLaneView.make({
           id: BoardLaneId.make("authored:done"),
@@ -413,6 +415,7 @@ const boardProject = () =>
               { state: "pr-merged", pools: [pool("claudePlan", 48000, 3.1)] },
             ),
           ],
+          totalItems: 1,
         }),
         ReadOnlyBoardLaneView.make({
           id: BoardLaneId.make("fallback:unmapped"),
@@ -420,6 +423,7 @@ const boardProject = () =>
           sources: [],
           origin: "fallback",
           items: [task([backlog], [])],
+          totalItems: 1,
         }),
       ],
     }),
@@ -600,7 +604,11 @@ export const boardOverviewReviewing = () => {
           lanes: project.board.lanes.map((lane) => {
             const card = added.get(lane.name);
             return lane._tag === "WritableBoardLane" && card !== undefined
-              ? WritableBoardLaneView.make({ ...lane, items: [card, ...lane.items] })
+              ? WritableBoardLaneView.make({
+                  ...lane,
+                  items: [card, ...lane.items],
+                  totalItems: lane.totalItems + 1,
+                })
               : lane;
           }),
         }),

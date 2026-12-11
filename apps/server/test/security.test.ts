@@ -165,7 +165,7 @@ it.live(
                     origin: "https://client.example",
                     "access-control-request-method": method,
                     "access-control-request-headers":
-                      "Authorization, Content-Type, X-Usine-CSRF, X-Usine-View, If-None-Match, Last-Event-ID",
+                      "Authorization, Content-Type, X-Usine-CSRF, If-None-Match, Last-Event-ID",
                   },
                 }),
               );
@@ -180,7 +180,7 @@ it.live(
               );
               assert.equal(
                 preflight.headers.get("access-control-allow-headers"),
-                "authorization, content-type, x-usine-csrf, x-usine-view, if-none-match, last-event-id",
+                "authorization, content-type, x-usine-csrf, if-none-match, last-event-id",
               );
               assert.equal(preflight.headers.get("x-frame-options"), "DENY");
             }

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { BoardColumn } from "~/features/projects/components/column";
 import { laneFoldMemory } from "~/features/projects/lib/folds";
+import { isCountedLane } from "~/features/projects/lib/board";
 import { boardOverview } from "~/lib/projects/fixture";
 import { AccessContext } from "~/lib/permissions";
 import { WithRouter } from "~/lib/testing/memory-router";
@@ -39,6 +40,7 @@ const show = (lane: BoardLaneView, project = ProjectId.make("board-test")) => {
                 <BoardColumn
                   project={project}
                   lane={lane}
+                  paged={isCountedLane(lane)}
                   lanes={[lane]}
                   flow={undefined}
                   catalog={new Map()}
@@ -73,6 +75,7 @@ const withItems = (lane: BoardLaneView, items: BoardLaneView["items"]) =>
     sources: lane.sources,
     origin: lane.origin,
     items,
+    totalItems: items.length,
   });
 
 const rail = (name: string, count: number) =>

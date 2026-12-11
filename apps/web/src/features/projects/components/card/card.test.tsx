@@ -36,6 +36,7 @@ import {
   BoardItemLink,
   BoardLaneId,
   BoardView,
+  PagedBoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
   boardTaskRuns,
@@ -48,7 +49,8 @@ import {
   StalledItemView,
   RunFailedView,
 } from "@usine/api/desk";
-import { LoopView, ProjectView } from "@usine/api/overview";
+import { LoopView, ProjectBoardView, ProjectView } from "@usine/api/overview";
+import { projectBoardView } from "~/lib/testing/views";
 import { Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
@@ -257,17 +259,18 @@ describe("Runs without a Board card", () => {
             sources: [],
             origin: "fallback",
             items: [carded],
+            totalItems: 1,
           }),
         ],
       }),
     });
     assert.deepStrictEqual(
-      runsWithoutCard(project).map(({ id }) => id),
+      runsWithoutCard(projectBoardView(project)).map(({ id }) => id),
       [scheduled.id],
     );
-    const paginated = ProjectView.make({
+    const paginated = ProjectBoardView.make({
       ...project,
-      board: BoardView.make({
+      board: PagedBoardView.make({
         ...project.board,
         cardedItemKeys: carded.items.map(({ itemKey }) => itemKey),
         lanes: project.board.lanes.map((lane) => ({ ...lane, items: [], totalItems: 1 })),
@@ -292,6 +295,7 @@ describe("Board lane order", () => {
       sources: states.map((state) => StateLaneSource.make({ state })),
       origin,
       items: [],
+      totalItems: 0,
     });
   const writable = (id: string) =>
     WritableBoardLaneView.make({
@@ -301,6 +305,7 @@ describe("Board lane order", () => {
       labels: [GitHubLabelName.make(id)],
       origin: "authored",
       items: [],
+      totalItems: 0,
     });
 
   it("puts the lanes that accept moves first, then the read-only lanes, and the fallback lane last", () => {
@@ -320,7 +325,11 @@ describe("Board lane order", () => {
     const lanes = boardOverview().projects.flatMap(({ board }) => board.lanes);
     const itemsOf = (name: string) => lanes.find((lane) => lane.name === name)?.items ?? [];
     const unmapped = (items: ReadonlyArray<BoardTaskView>) =>
-      ReadOnlyBoardLaneView.make({ ...readOnly("unmapped", "fallback"), items });
+      ReadOnlyBoardLaneView.make({
+        ...readOnly("unmapped", "fallback"),
+        items,
+        totalItems: items.length,
+      });
     assert.isFalse(foldsByDefault(unmapped(itemsOf("Unmapped"))));
     assert.isFalse(foldsByDefault(unmapped([...itemsOf("Done"), ...itemsOf("Pull requests")])));
     assert.isTrue(foldsByDefault(unmapped(itemsOf("Done"))));
@@ -359,6 +368,7 @@ describe("Board flow arrows", () => {
       labels: [GitHubLabelName.make(name)],
       origin: "authored",
       items,
+      totalItems: items.length,
     });
   const loop = (name: string, paused: boolean) =>
     LoopView.make({
@@ -496,25 +506,28 @@ describe("Board card stall note", () => {
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <ProjectBoard
-              project={ProjectView.make({
-                repository,
-                status: "needs-you",
-                runs: [],
-                labels: [],
-                preflightFindings: [],
-                board: BoardView.make({
-                  failures: [],
-                  lanes: [
-                    ReadOnlyBoardLaneView.make({
-                      id: BoardLaneId.make("authored:Backlog"),
-                      name: LaneName.make("Backlog"),
-                      sources: [],
-                      origin: "authored",
-                      items,
-                    }),
-                  ],
+              project={projectBoardView(
+                ProjectView.make({
+                  repository,
+                  status: "needs-you",
+                  runs: [],
+                  labels: [],
+                  preflightFindings: [],
+                  board: BoardView.make({
+                    failures: [],
+                    lanes: [
+                      ReadOnlyBoardLaneView.make({
+                        id: BoardLaneId.make("authored:Backlog"),
+                        name: LaneName.make("Backlog"),
+                        sources: [],
+                        origin: "authored",
+                        items,
+                        totalItems: items.length,
+                      }),
+                    ],
+                  }),
                 }),
-              })}
+              )}
               loops={[]}
               stalled={stalled}
               disabled={disabled}
@@ -598,6 +611,7 @@ describe("Board drag targets", () => {
               name: LaneName.make(name),
               sources: [LabelLaneSource.make({ label })],
               items: index === 0 ? [card] : [],
+              totalItems: index === 0 ? 1 : 0,
             };
             return origin === "authored"
               ? WritableBoardLaneView.make({ ...fields, origin: "authored", labels: [label] })
@@ -610,7 +624,7 @@ describe("Board drag targets", () => {
           <QueryClientProvider client={new QueryClient()}>
             <WithRouter>
               <ProjectBoard
-                project={project}
+                project={projectBoardView(project)}
                 loops={[]}
                 stalled={[]}
                 disabled={false}
@@ -641,6 +655,7 @@ describe("Board drag targets", () => {
       sources: [],
       origin: "authored",
       items,
+      totalItems: items.length,
     });
 
   it("routes a drop on a card to that card's lane, and a drop on a lane to the lane itself", () => {

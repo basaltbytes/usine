@@ -2,9 +2,7 @@ import { Message, MessageCode } from "@usine/core/message";
 import { allowed, refused } from "@usine/core/can";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
-import { projectQuery } from "~/features/projects/queries";
 import { completion } from "~/lib/needs-you/fixture";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -55,7 +53,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
+import { overviewQuery } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
 import { NotificationTray } from "./notification-tray";
 import "~/index.css";
@@ -206,13 +204,6 @@ beforeEach(async () => {
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
 
-  const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined)
-    queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   flushSync(() =>
     root.render(

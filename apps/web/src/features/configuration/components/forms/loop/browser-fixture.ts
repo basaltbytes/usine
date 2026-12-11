@@ -68,7 +68,7 @@ export const loopEditorResponses = async (
         ),
       });
   });
-  await page.route("**/api/configuration", (route) =>
+  await page.route("**/api/views/configuration", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({

@@ -63,7 +63,7 @@ const makeMerger = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ repository, pullRequest: number });
     yield* requirePermission("read", repositoryScope(instance, repository));
-    const task = yield* tasks.read(instance, repository, number, "summary");
+    const task = yield* tasks.summary(instance, repository, number);
     const item = task.items.find((item) => item.kind === "pr" && item.number === number);
     if (item === undefined) {
       yield* Effect.logInfo("Merge refused; the item is not a pull request of a task", {

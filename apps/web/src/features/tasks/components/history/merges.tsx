@@ -1,5 +1,5 @@
 import { GitCommitIcon, GitMergeIcon } from "@phosphor-icons/react";
-import type { TaskView } from "@usine/api/task";
+import type { TaskPageView } from "@usine/api/task";
 import { ItemMark } from "~/components/item/mark";
 import { TextTooltip } from "~/components/text-tooltip";
 import { mergedBy, mergedHead, mergedTitle, mergedWith } from "~/features/tasks/strings";
@@ -8,7 +8,7 @@ import { dayTimeLabel, timestampLabel } from "~/lib/strings";
 const link =
   "inline-flex items-center gap-1 rounded-sm text-foreground underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid";
 
-type TaskMergesProps = { readonly task: TaskView };
+type TaskMergesProps = { readonly task: TaskPageView };
 
 /** The task's pull requests that members merged through usine, newest first, on the History rail. */
 export const TaskMerges = ({ task }: TaskMergesProps) => {

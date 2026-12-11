@@ -13,7 +13,6 @@ const REQUEST_HEADERS = [
   "authorization",
   "content-type",
   "x-usine-csrf",
-  "x-usine-view",
   "if-none-match",
   "last-event-id",
 ];

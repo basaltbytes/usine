@@ -1,6 +1,6 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { cardRuns } from "~/lib/testing/card";
-import { projectQuery } from "~/features/projects/queries";
 import { projectId } from "~/lib/overview";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -22,7 +22,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { overviewQuery, attentionQuery } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { routeTree } from "~/route-tree.gen";
 import { boardOverview } from "~/lib/projects/fixture";
@@ -47,6 +46,7 @@ const projectWith = (backlog: ReadonlyArray<BoardTaskView>) =>
           origin: "authored",
           sources: [],
           items: name === "Backlog" ? backlog : [],
+          totalItems: name === "Backlog" ? backlog.length : 0,
         }),
       ),
     }),
@@ -99,8 +99,8 @@ beforeEach(() => {
     deskQuery().queryKey,
     DeskView.make({ running: [], notMoving: [], lastOutcomes: [], workers: [], polls: [] }),
   );
-  queryClient.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    queryClient,
     ReadyOverview.make({ projects: [project], loops: [], needsYou: [], webPages: "all" }),
   );
 });
@@ -114,12 +114,6 @@ afterEach(() => {
 const mountBoard = async (width: number) => {
   await page.viewport(width, 800);
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
-  const view = queryClient.getQueryData(overviewQuery().queryKey)?.projects[0];
-  if (view !== undefined) queryClient.setQueryData(projectQuery(projectId(view)).queryKey, view);
-  queryClient.setQueryData(
-    attentionQuery().queryKey,
-    queryClient.getQueryData(overviewQuery().queryKey),
-  );
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: ["/projects/basaltbytes/usine"] }),
@@ -194,7 +188,7 @@ it.each([404, 503])(
     const originalFetch = respond;
     respond = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-      if (!url.pathname.startsWith("/api/projects/")) return originalFetch(input, init);
+      if (!url.pathname.startsWith("/api/views/projects/")) return originalFetch(input, init);
       return new Response(
         JSON.stringify({
           error: status === 404 ? "BoardProjectNotFoundError" : "BackendUnavailableError",
@@ -254,8 +248,8 @@ it("loads every Done card as the virtual lane scrolls", async () => {
       lanes: [...project.board.lanes.filter(({ name }) => name !== "Done"), done],
     }),
   });
-  queryClient.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    queryClient,
     ReadyOverview.make({ projects: [view], loops: [], needsYou: [], webPages: "all" }),
   );
   const offsets: number[] = [];

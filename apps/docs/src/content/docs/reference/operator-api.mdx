@@ -41,7 +41,7 @@ All operator routes start with `/api/...`. `GET /api/version` returns the runnin
 - `GET /api/configuration/capabilities` returns registered `harnesses`, `supervisorHarnesses`, `efforts`, `harnessDetails` (labels, light/dark brand marks, and terminal resume commands), billing `pools` (`plan` or `metered`), the entity kinds that have a form (`formKinds`), the `streams` that a loop can listen to (each with its `label`, whether its items are pull requests or carry labels, its `settings` fields, and the CEL `environment` of a loop's expressions on it), the `workerKinds`, and the `keyedProviders` that a worker's API-key variables can name.
 - `POST /api/configuration/entities/:kind/:identifier/draft` reads a draft of an entity without storing it. Send `{ "text": … }` or `{ "value": … }`; the answer has the draft as form JSON (`value`, null for a kind without a form or text that doesn't load), as `text`, and the `problems` that its schema finds, with field paths. A value that the schema refuses still gets its text. The draft needs the permission that a write of the entity needs, and doesn't check CEL or references; `POST /api/configuration/loops/check` checks a loop in full.
 - `GET /api/configuration/templates/:kind/:identifier` returns, in the same shape, the draft that a new entity starts from.
-- `GET /api/configuration` returns entity summaries (projects, repositories, loops, agents, workers, declared labels as `project/label`, binding counts, settings, and quarantined files) without prompts, personas, lanes, or preflight results; pass `X-Usine-View: full` for the full editor payload, or call `GET /api/configuration/entities/:kind/:identifier` for one entity's JSON and YAML/Markdown source.
+- `GET /api/configuration` returns entity summaries (projects, repositories, loops, agents, workers, declared labels as `project/label`, binding counts, settings, and quarantined files) without prompts, personas, lanes, or preflight results. `GET /api/views/configuration` returns the full editor payload, and `GET /api/configuration/entities/:kind/:identifier` for one entity's JSON and YAML/Markdown source.
 - `GET /api/configuration/revisions/:number` returns a revision's changes with their values and their text (`beforeText` and `afterText`): the entity's file, or YAML of the stored JSON for a value that today's rules refuse. With `project`, it returns the changes to that project, or every change when none is.
 - `GET /api/configuration/revisions` paginates configuration history (using `before` / `nextBefore`), with optional `kind`, `identifier`, and `project` filters (a project filter includes changes to the project, its loops, declared labels, repositories, and project role bindings, filtered by caller read access).
 - `GET /api/configuration/writes` lists active configuration saves with their expected revision, optional client `save` ID, and current pipeline step (`wait` through `apply`). See [Revision application](/reference/configuration/config/#revision-application).
@@ -52,8 +52,8 @@ All operator routes start with `/api/...`. `GET /api/version` returns the runnin
 
 ## Polling summaries and detail
 
-- `GET /api/overview` and `GET /api/projects/:project` return compact summaries by default (lane counts without cards or full run lists). Read a lane's cards via `GET /api/projects/:project/lanes/:lane/items`, or pass `X-Usine-View: full` for cards, open runs, the latest 50 closed runs, and declared labels.
-- `GET /api/desk` returns running attempts, stalled items, and recent runs (capped at 20 KB of JSON with `omitted` counts unless `X-Usine-View: full` is set).
+- `GET /api/overview` and `GET /api/projects/:project` return compact summaries: lane counts without cards, and no run lists or declared labels. Read a lane's cards with `GET /api/projects/:project/lanes/:lane/items`.
+- `GET /api/desk` returns running attempts, stalled items, and recent runs, capped at 20 KB of JSON, with the number of entries that it leaves out in `omitted`.
 - `GET /api/projects/:owner/:repository/tasks/:item` returns linked items, board lane, `runLanes` (the board lane each run was triggered from, for grouping task **History**), `runsTotal`, and the newest runs as `RunSummaryView`; fetch additional runs via `/tasks/:item/runs?offset=<n>`.
 - Usage and statistics list billing pools in catalog order (`pool` ID and `label`), and **Needs attention** pool warnings include the pool label. Plan-pool costs are estimates.
 
@@ -63,20 +63,20 @@ All operator routes start with `/api/...`. `GET /api/version` returns the runnin
 
 ## Run brief and transcript pages
 
-- `GET /api/runs/:runId` returns the run summary, waits, attempts, duration, usage, and 1,500-character previews of the prompt, result, and newest report. Pass `X-Usine-View: full` for complete run detail and transcript pagination (`after`, `before`, `attempt` cursors require `X-Usine-View: full`).
+- `GET /api/runs/:runId` returns the run summary, waits, attempts, duration, usage, and 1,500-character previews of the prompt, result, and newest report. It refuses the transcript cursors `after`, `before`, and `attempt` with HTTP 400.
 - `GET /api/runs/:runId/transcript` returns paginated entries for one attempt (newest first, up to 20 KB per page, using `next.attempt`, `next.before`, and `next.offset`), including `OperatorMessageRead`, `BackgroundWorkUpdated`, and `SessionFinished` events.
 - `GET /api/runs/:runId/text/:part` paginates full text for `task`, `result`, `report`, or `event` (using `offset` and `nextOffset`).
 - `POST /api/runs/:runId/retry-with-current-agent` retries a failed run using its effective prompt and the agent's current saved definition (when `agentDefinitionChanged` is true).
 
 ## Pull request changes
 
-The task page's **Files** tab exposes pull request diffs via `GET /api/projects/:project/pull-requests/:repository/:item/files` (`scope=PullRequestFiles` for the whole PR, or `scope=CommitRangeFiles` for an attempt's recorded commit range, requiring full `base` and `head` SHAs). `X-Usine-View: task` and `X-Usine-View: full` include per-attempt commit ranges in `attemptChanges`.
+The task page's **Files** tab exposes pull request diffs via `GET /api/projects/:project/pull-requests/:repository/:item/files` (`scope=PullRequestFiles` for the whole PR, or `scope=CommitRangeFiles` for an attempt's recorded commit range, requiring full `base` and `head` SHAs). The task views (see [Views](#views)) list each attempt's commit range in `attemptChanges`.
 
-Without `X-Usine-View: full`, file responses paginate by `offset` (up to 100 files and 20 KB per page, returning `total` and `nextOffset`). Responses include `filesTruncated`, per-file counts, and test/generated path flags (GitHub limits PR lists to 3,000 files and comparisons to 300 files). Error envelopes distinguish `FileChangesNotFoundError` (404), `ProjectNotInstalledError` (503), `PullRequestFilesChangedError` (409), and `GitHubRateLimitError` (503).
+File responses paginate by `offset` (up to 100 files and 20 KB per page, returning `total` and `nextOffset`). Responses include `filesTruncated`, per-file counts, and test/generated path flags (GitHub limits PR lists to 3,000 files and comparisons to 300 files). Error envelopes distinguish `FileChangesNotFoundError` (404), `ProjectNotInstalledError` (503), `PullRequestFilesChangedError` (409), and `GitHubRateLimitError` (503).
 
 ## Step outputs
 
-Task reads with `X-Usine-View: task` or `X-Usine-View: full` include metadata for stored [step outputs](/reference/configuration/agents/#step-outputs) from succeeded attempts in `outputs` (newest first, omitting bodies), with `runId`, `attemptId`, `name`, `type`, `commit`, `size`, `createdAt`, `item`, `pullRequest`, and `stale` (true when `commit` differs from the polled pull request head). `prunedAt` records when [output retention](/reference/configuration/settings/#output-retention) deleted the body. It is null while the body is available.
+The task views (see [Views](#views)) include metadata for stored [step outputs](/reference/configuration/agents/#step-outputs) from succeeded attempts in `outputs` (newest first, omitting bodies), with `runId`, `attemptId`, `name`, `type`, `commit`, `size`, `createdAt`, `item`, `pullRequest`, and `stale` (true when `commit` differs from the polled pull request head). `prunedAt` records when [output retention](/reference/configuration/settings/#output-retention) deleted the body. It is null while the body is available.
 
 - `GET /api/runs/:runId/outputs/:name` requires project `read` access and returns the stored output JSON (served compressed with `Content-Encoding: gzip` when accepted, or decoded JSON otherwise; returns HTTP 404 `StepOutputNotFoundError` if absent or unreadable). A pruned body returns HTTP 410 `StepOutputPrunedError`. Responses are immutable with a SHA-256 `ETag` supporting `If-None-Match` (HTTP 304).
 - On the task page, a task with a `balade.walkthrough` output opens on **Walkthrough** (or **Result** otherwise), rendering the newest walkthrough with a selector for older heads, a stale-head indicator, and deep links via `?tab=walkthrough&section=<id>`. Because a walkthrough includes the pull request's files and diffs, **Walkthrough** replaces **Files** when a single-PR task has a walkthrough for the current head (**Files** remains when retention has removed the walkthrough, when it is behind the head, or when the task has multiple pull requests). Other outputs appear under **Result > Outputs** with **Download JSON**. After pruning, **Walkthrough** shows the removal time and **Result > Outputs** replaces the download with **Removed** and the time.
@@ -138,14 +138,22 @@ Each entry of `needsYou` and `dismissedNeeds` on `/api/overview` is a typed need
 
 `GET /api/changes` streams `text/event-stream` notices (`{revision, reset, changes}` containing entity kinds and IDs) with a 15-second heartbeat and 256-notice replay buffer via `Last-Event-ID`; stale cursors or restarts emit `reset: true`.
 
-Each GET operation's `x-usine-stale-on` extension declares which notices make its answer stale: `"never"` for a read that no notice refreshes, or `{on, utcDayRollover}`, where each rule in `on` is a change `kind`, a `kind` whose ID is the path parameter `param`, or an `item` of the repository that the two path parameters in `repository` name. A read whose `on` is empty is refreshed by a reset only, and `utcDayRollover` also refreshes it when the UTC day changes. `/api/overview` declares `{views, withoutView}`: one entry per `X-Usine-View` value, and the view whose entry a request without the header uses. A notice with `reset: true` makes every read stale except the `"never"` ones.
+Each GET operation's `x-usine-stale-on` extension declares which notices make its answer stale: `"never"` for a read that no notice refreshes, or `{on, utcDayRollover}`, where each rule in `on` is a change `kind`, a `kind` whose ID is the path parameter `param`, or an `item` of the repository that the two path parameters in `repository` name. A read whose `on` is empty is refreshed by a reset only, and `utcDayRollover` also refreshes it when the UTC day changes. A notice with `reset: true` makes every read stale except the `"never"` ones.
 
 Operator JSON reads return weak `ETag` headers for `If-None-Match` (HTTP 304) and compress responses ≥ 1,024 bytes with Brotli or gzip (`Vary: Accept-Encoding`); auth, setup, and SSE responses use `Cache-Control: no-store` uncompressed.
 
-`X-Usine-View` selects alternative response shapes:
+## Views
 
-- `full`: complete cards, runs, and labels on `/api/overview`, `/api/projects/:project`, and task reads; full transcript on `/api/runs/:runId`; full editor payload on `/api/configuration`; all entries on `/api/desk`; all files on pull request file reads.
-- `shell`: navigation, project runs, and compact task identities on `/api/overview`.
-- `attention`: attention entries on `/api/overview`.
-- `board`: lane counts and `cardedItemKeys` on `/api/projects/:project` (load lane cards from `/lanes/:lane/items?offset=0`).
-- `task`: first 25 runs, `runsTotal`, `runLanes`, comments, and `attemptChanges` on task reads.
+The `views` group serves the pages of the web UI, one read per page, under `/api/views`. Each view needs `read`, answers for the caller with the same `can` entries as the operator reads, and declares its `x-usine-stale-on` entry. No MCP tool and no supervisor turn calls a view, and a view's shape follows the web UI, so it can change in any release; an agent or a script reads the operator group instead.
+
+- `GET /api/views/navigation`: the projects with their runs, the loops, and the identities of every task card, without boards or needs.
+- `GET /api/views/attention`: the `needsYou` and `dismissedNeeds` entries.
+- `GET /api/views/overview`: every project with its cards, its open runs and latest 50 closed runs, and its declared labels.
+- `GET /api/views/projects/:project`: one project, with the same fields as a project of the overview view.
+- `GET /api/views/projects/:project/board`: the board with each lane's `totalItems`, and the `cardedItemKeys` of every card. A lane of settled items (merged or closed) comes without its cards; read them with `GET /api/projects/:project/lanes/:lane/items?offset=0`.
+- `GET /api/views/tasks/:owner/:repository/:item`: the task page: the first 25 runs, `runsTotal`, the identities of every run in `commentRuns`, `runLanes`, comments, `attemptChanges`, and outputs.
+- `GET /api/views/tasks/:owner/:repository/:item/history`: the task with every run.
+- `GET /api/views/runs/:runId`: the complete run detail with transcript pages: `after` reads the entries after a sequence, and `attempt` with `before` reads the entries of an attempt before a sequence.
+- `GET /api/views/configuration`: the full editor payload.
+- `GET /api/views/desk`: every entry of the desk, without the 20 KB cap.
+- `GET /api/views/projects/:project/pull-requests/:repository/:item/files`: every file of a pull request or commit range in one answer, with the query of the paged read and without `offset`, `total`, or `nextOffset`.

@@ -1,6 +1,6 @@
 import { upgradeWaitLine } from "~/lib/runs/strings";
 import { WarningIcon } from "@phosphor-icons/react";
-import type { FactoryOverview } from "@usine/api/overview";
+import type { NavigationView } from "@usine/api/overview";
 import type { RunningAttemptView, WorkerView } from "@usine/api/desk";
 import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
@@ -35,7 +35,7 @@ const RunningMark = () => (
 
 type RunningRowProps = {
   readonly running: RunningAttemptView;
-  readonly overview: FactoryOverview | undefined;
+  readonly overview: NavigationView | undefined;
   readonly now: number;
 };
 

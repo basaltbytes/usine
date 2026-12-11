@@ -16,7 +16,7 @@ import {
   ProjectScope,
   GitHubUserId,
 } from "@usine/core/access";
-import { operatorPermissions } from "@usine/orchestrator/operator/http";
+import { operatorPermissions, viewsPermissions } from "@usine/orchestrator/operator/http";
 import { DocumentationApi } from "@usine/api";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
@@ -153,6 +153,7 @@ import {
   type TranscriptRequest,
 } from "@usine/api/transcript";
 import {
+  DeskPage,
   DeskView,
   LoopPausedView,
   RepositoryPollView,
@@ -162,13 +163,23 @@ import {
   RunningAttemptView,
   StalledItemView,
 } from "@usine/api/desk";
-import { FactoryOverview, LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
+import {
+  FactoryOverview,
+  LoopView,
+  NavigationView,
+  OverviewSummaryView,
+  ProjectBoardView,
+  ProjectView,
+  ReadyOverview,
+} from "@usine/api/overview";
 import {
   PullRequestMergeCheckView,
   type PullRequestMerge,
   TaskCommentView,
   TaskItemView,
   TaskLaneView,
+  TaskPageView,
+  TaskSummaryView,
   TaskView,
 } from "@usine/api/task";
 import {
@@ -192,11 +203,21 @@ import {
   type StatisticsWindow,
 } from "@usine/api/statistics";
 import { OperatorApi, OperatorHttpError } from "@usine/api/operator";
-import { Context, DateTime, Effect, Layer, Option, Redacted, Schema, FileSystem } from "effect";
-import { HttpClient, HttpClientRequest, HttpRouter, FetchHttpClient } from "effect/http";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+  FileSystem,
+  Struct,
+} from "effect";
+import { HttpRouter, FetchHttpClient } from "effect/http";
 import { HttpApiClient, type OpenApi } from "effect/http-api";
 import { beforeAll, afterAll, assert, describe, it } from "@effect/vitest";
-import { boundedDesk, projectSummary, summaryOverview, taskSummary } from "../src/changes/reads.ts";
+import { boundedDesk, overviewSummary, projectSummary, taskSummary } from "../src/changes/reads.ts";
 import { Port, SERVER_HOST } from "../src/cli.ts";
 import { apiRoutes, serverLayer, staticRoutes } from "../src/http.ts";
 import { responseCompression } from "../src/compression.ts";
@@ -303,6 +324,7 @@ const overview = ReadyOverview.make({
         }),
       ],
       board: BoardView.make({ failures: [], lanes: [] }),
+      labels: [],
       preflightFindings: [],
       can: {
         createEntity: { loop: allowed, label: allowed },
@@ -419,7 +441,13 @@ const task = TaskView.make({
       attemptEndedAt: "2026-09-01T12:30:00.000Z",
     }),
   ],
+  attemptChanges: [],
+  runLanes: [],
+  outputs: [],
 });
+const taskSummaryView = TaskSummaryView.make(
+  Struct.omit(task, ["comments", "attemptChanges", "runLanes", "outputs"]),
+);
 const desk = DeskView.make({
   running: [],
   notMoving: [],
@@ -539,6 +567,7 @@ const observation: OperatorObservation["Service"] = {
     Effect.fail(StepOutputNotFoundError.make({ runId, output })),
   saveWalkthroughReview: (runId, output) =>
     Effect.fail(StepOutputNotFoundError.make({ runId, output })),
+  taskSummary: () => Effect.succeed(taskSummaryView),
   task: () => Effect.succeed(task),
   item: (repository, item) => Effect.fail(BoardItemNotFoundError.make({ repository, item })),
   configuration: Effect.succeed(configurationView),
@@ -729,16 +758,19 @@ it.live(
         on: [{ kind: "configuration" }],
         utcDayRollover: false,
       });
-      assert.deepEqual(staleOnOf(generated.paths["/api/overview"]?.get), {
-        views: {
-          shell: { on: [{ kind: "navigation" }, { kind: "configuration" }], utcDayRollover: false },
-          attention: { on: [{ kind: "attention" }], utcDayRollover: false },
-          full: {
-            on: [{ kind: "project" }, { kind: "configuration" }, { kind: "navigation" }],
-            utcDayRollover: false,
-          },
-        },
-        withoutView: "full",
+      const overviewStaleness = {
+        on: [{ kind: "project" }, { kind: "configuration" }, { kind: "navigation" }],
+        utcDayRollover: false,
+      };
+      assert.deepEqual(staleOnOf(generated.paths["/api/overview"]?.get), overviewStaleness);
+      assert.deepEqual(staleOnOf(generated.paths["/api/views/overview"]?.get), overviewStaleness);
+      assert.deepEqual(staleOnOf(generated.paths["/api/views/navigation"]?.get), {
+        on: [{ kind: "navigation" }, { kind: "configuration" }],
+        utcDayRollover: false,
+      });
+      assert.deepEqual(staleOnOf(generated.paths["/api/views/attention"]?.get), {
+        on: [{ kind: "attention" }],
+        utcDayRollover: false,
       });
       assert.deepEqual(generated.paths["/api/overview"]?.get?.security, [
         { bearer: [] },
@@ -854,7 +886,7 @@ it("keeps the newest desk entries that fit one page and counts the ones it leave
   assert.deepStrictEqual(bounded.polls, desk.polls);
   assert.deepStrictEqual(
     boundedDesk(desk),
-    DeskView.make({ ...desk, omitted: { running: 0, notMoving: 0, lastOutcomes: 0 } }),
+    DeskPage.make({ ...desk, omitted: { running: 0, notMoving: 0, lastOutcomes: 0 } }),
   );
 });
 
@@ -998,9 +1030,7 @@ describe("operator HTTP API", () => {
     () =>
       Effect.gen(function* () {
         const response = yield* Effect.promise(() =>
-          app.handler(
-            new Request("http://localhost/api/overview", { headers: { "x-usine-view": "full" } }),
-          ),
+          app.handler(new Request("http://localhost/api/views/overview")),
         );
         assert.strictEqual(response.status, 200);
         const actual3 = yield* Effect.promise(() => response.json());
@@ -1012,10 +1042,10 @@ describe("operator HTTP API", () => {
           app.handler(new Request("http://localhost/api/overview")),
         );
         const summaryJson = yield* Effect.promise(() => summaryResponse.json());
-        const summary = yield* Schema.decodeUnknownEffect(FactoryOverview)(summaryJson);
+        const summary = yield* Schema.decodeUnknownEffect(OverviewSummaryView)(summaryJson);
         assert.strictEqual(summary._tag, "NeedsSetup");
-        assert.isUndefined(summary.projects[0]?.runs);
-        assert.isUndefined(summary.projects[0]?.labels);
+        assert.notProperty(summaryJson.projects[0], "runs");
+        assert.notProperty(summaryJson.projects[0], "labels");
         assert.deepStrictEqual(summary.needsYou, body.needsYou);
 
         const deskResponse = yield* Effect.promise(() =>
@@ -1030,11 +1060,7 @@ describe("operator HTTP API", () => {
         );
 
         const runResponse = yield* Effect.promise(() =>
-          app.handler(
-            new Request(`http://localhost/api/runs/${runId}`, {
-              headers: { "x-usine-view": "full" },
-            }),
-          ),
+          app.handler(new Request(`http://localhost/api/views/runs/${runId}`)),
         );
         assert.strictEqual(runResponse.status, 200);
         assert.strictEqual(
@@ -1043,11 +1069,7 @@ describe("operator HTTP API", () => {
         );
 
         const taskResponse = yield* Effect.promise(() =>
-          app.handler(
-            new Request("http://localhost/api/projects/basaltbytes/usine/tasks/31", {
-              headers: { "x-usine-view": "full" },
-            }),
-          ),
+          app.handler(new Request("http://localhost/api/views/tasks/basaltbytes/usine/31/history")),
         );
         assert.strictEqual(taskResponse.status, 200);
         const actual5 = yield* Effect.promise(() => taskResponse.json());
@@ -1057,9 +1079,9 @@ describe("operator HTTP API", () => {
           app.handler(new Request("http://localhost/api/projects/basaltbytes/usine/tasks/31")),
         );
         const taskSummaryJson = yield* Effect.promise(() => taskSummaryResponse.json());
-        const taskSummary = yield* Schema.decodeUnknownEffect(TaskView)(taskSummaryJson);
-        assert.isUndefined(taskSummary.comments);
-        assert.isUndefined(taskSummary.attemptChanges);
+        const taskSummary = yield* Schema.decodeUnknownEffect(TaskSummaryView)(taskSummaryJson);
+        assert.notProperty(taskSummaryJson, "comments");
+        assert.notProperty(taskSummaryJson, "attemptChanges");
         assert.strictEqual(taskSummary.runsTotal, 1);
         assert.deepStrictEqual(taskSummary.runs, task.runs);
 
@@ -1098,11 +1120,7 @@ describe("operator HTTP API", () => {
           "after=2&unrelated=x",
         ]) {
           const repeated = yield* Effect.promise(() =>
-            app.handler(
-              new Request(`http://localhost/api/runs/${runId}?${search}`, {
-                headers: { "x-usine-view": "full" },
-              }),
-            ),
+            app.handler(new Request(`http://localhost/api/views/runs/${runId}?${search}`)),
           );
           assert.strictEqual(repeated.status, 200, search);
         }
@@ -1128,11 +1146,7 @@ describe("operator HTTP API", () => {
         });
 
         const configurationResponse = yield* Effect.promise(() =>
-          app.handler(
-            new Request("http://localhost/api/configuration", {
-              headers: { "x-usine-view": "full" },
-            }),
-          ),
+          app.handler(new Request("http://localhost/api/views/configuration")),
         );
         assert.strictEqual(configurationResponse.status, 200);
         const actual9 = yield* Effect.promise(() => configurationResponse.json());
@@ -1228,6 +1242,8 @@ describe("operator HTTP API", () => {
             );
           return Effect.sync(() => void (moved = move));
         },
+        taskSummary: (repository, item) =>
+          Effect.fail(BoardItemNotFoundError.make({ repository, item })),
         task: (repository, item) => Effect.fail(BoardItemNotFoundError.make({ repository, item })),
         configuration: Effect.succeed(configurationView),
       });
@@ -1342,9 +1358,9 @@ describe("operator HTTP API", () => {
         const wrongAttempt = AttemptId.make("attempt-from-another-run");
         const earlier = yield* Effect.promise(() =>
           rejectingApp.handler(
-            new Request(`http://localhost/api/runs/${runId}?attempt=${wrongAttempt}&before=2`, {
-              headers: { "x-usine-view": "full" },
-            }),
+            new Request(
+              `http://localhost/api/views/runs/${runId}?attempt=${wrongAttempt}&before=2`,
+            ),
           ),
         );
         assert.strictEqual(earlier.status, 404);
@@ -1533,6 +1549,10 @@ describe("operator HTTP API", () => {
               Effect.as(LoopRuntimeState.make({ loop, paused: false })),
             ),
           moveBoardItem: (move) => record(`move:${move.repository}#${move.item}:${move.toLane}`),
+          taskSummary: (repository, item) =>
+            repository === repositoryName && item === 31
+              ? Effect.succeed(taskSummaryView)
+              : Effect.fail(BoardItemNotFoundError.make({ repository, item })),
           task: (repository, item) =>
             repository === repositoryName && item === 31
               ? Effect.succeed(task)
@@ -1543,19 +1563,14 @@ describe("operator HTTP API", () => {
           Layer.provideMerge(NodeHttpServer.layerTest),
         );
         yield* Effect.gen(function* () {
-          const { operator: client } = yield* HttpApiClient.make(OperatorApi);
+          const { operator: client, views } = yield* HttpApiClient.make(OperatorApi);
           const currentOverview = yield* client.overview();
-          assert.deepStrictEqual(currentOverview, summaryOverview(overview));
+          assert.deepStrictEqual(currentOverview, overviewSummary(overview));
           const currentAgents = yield* client.agents();
           assert.deepStrictEqual(currentAgents, [agentName]);
           const currentConfiguration = yield* client.configuration();
           assert.deepStrictEqual(currentConfiguration, configurationSummary(configurationView));
-          const { operator: full } = yield* HttpApiClient.make(OperatorApi, {
-            transformClient: HttpClient.mapRequest(
-              HttpClientRequest.setHeader("x-usine-view", "full"),
-            ),
-          });
-          const fullConfiguration = yield* full.configuration();
+          const fullConfiguration = yield* views.configuration();
           assert.deepStrictEqual(fullConfiguration, configurationView);
           const edit = EditAndRetry.make({
             task: AttemptTask.make("Fix the reviewed behavior"),
@@ -1582,7 +1597,7 @@ describe("operator HTTP API", () => {
             }),
           ];
           for (const query of requests) {
-            const runDetail = yield* full.detail({ params: { runId }, query });
+            const runDetail = yield* views.run({ params: { runId }, query });
             assert.deepStrictEqual(runDetail, detail);
           }
           assert.deepStrictEqual(observed, requests);
@@ -1591,7 +1606,7 @@ describe("operator HTTP API", () => {
           const currentTask = yield* client.task({
             params: { owner: "basaltbytes", repository: "usine", item: ItemNumber.make(31) },
           });
-          assert.deepStrictEqual(currentTask, taskSummary(task));
+          assert.deepStrictEqual(currentTask, taskSummary(taskSummaryView));
           const currentProject = yield* client.project({
             params: { project: ProjectId.make("workspace") },
           });
@@ -1602,7 +1617,7 @@ describe("operator HTTP API", () => {
             params: { project: ProjectId.make("workspace"), item: ItemNumber.make(31) },
             query: { repository: repositoryName },
           });
-          assert.deepStrictEqual(nextTask, taskSummary(task));
+          assert.deepStrictEqual(nextTask, taskSummary(taskSummaryView));
           const unrelatedProject = yield* client
             .projectTask({
               params: { project: ProjectId.make("workspace"), item: ItemNumber.make(31) },
@@ -1700,14 +1715,14 @@ describe("operator HTTP API", () => {
           assert.strictEqual(staleReset.status, 409);
           assert.strictEqual(staleReset.error, "CycleBudgetResetRejectedError");
           const missing = yield* Effect.flip(
-            full.detail({ params: { runId: missingId }, query: ColdTranscriptRequest.make() }),
+            views.run({ params: { runId: missingId }, query: ColdTranscriptRequest.make() }),
           );
           assert.instanceOf(missing, OperatorHttpError);
           assert.strictEqual(missing.error, "RunNotFoundError");
           assert.strictEqual(missing.status, 404);
           assert.strictEqual(missing.message, `Run ${missingId} was not found.`);
           const wrongAttempt = yield* Effect.flip(
-            full.detail({
+            views.run({
               params: { runId },
               query: EarlierTranscriptRequest.make({
                 attemptId: AttemptId.make("other-attempt"),
@@ -2070,11 +2085,7 @@ it.live("refuses a supervisor turn every operator route that needs more than rea
 it.live("compresses authorized reads and returns an empty 304 for unchanged ones", () =>
   Effect.gen(function* () {
     const request = (headers: Record<string, string> = {}) =>
-      app.handler(
-        new Request("http://localhost/api/overview", {
-          headers: { "x-usine-view": "full", ...headers },
-        }),
-      );
+      app.handler(new Request("http://localhost/api/views/overview", { headers }));
     const plain = yield* Effect.promise(() => request());
     const first = yield* Effect.promise(() => request({ "accept-encoding": "gzip, br" }));
     assert.strictEqual(first.status, 200);
@@ -2098,11 +2109,15 @@ it.live("compresses authorized reads and returns an empty 304 for unchanged ones
     assert.strictEqual(second.headers.get("etag"), etag);
     const actual26 = yield* Effect.promise(() => second.text());
     assert.strictEqual(actual26, "");
-    const shell = yield* Effect.promise(() =>
-      request({ "x-usine-view": "shell", "if-none-match": etag }),
+    const navigation = yield* Effect.promise(() =>
+      app.handler(
+        new Request("http://localhost/api/views/navigation", {
+          headers: { "if-none-match": etag },
+        }),
+      ),
     );
-    assert.strictEqual(shell.status, 200);
-    assert.include(shell.headers.get("vary") ?? "", "x-usine-view");
+    assert.strictEqual(navigation.status, 200);
+    assert.notInclude(navigation.headers.get("vary") ?? "", "x-usine-view");
   }),
 );
 
@@ -2123,21 +2138,19 @@ it.live("keeps the web pages setting in every overview view for a member without
       { disableLogger: true },
     );
     yield* Effect.addFinalizer(() => Effect.promise(() => secured.dispose()));
-    const pages = yield* Effect.forEach([undefined, "shell", "attention", "full"], (view) =>
+    const read = (path: string, schema: Schema.Decoder<{ readonly webPages: string }>) =>
       Effect.promise(() =>
-        secured
-          .handler(
-            new Request("http://localhost/api/overview", {
-              headers: view === undefined ? {} : { "x-usine-view": view },
-            }),
-          )
-          .then((response) => response.json()),
+        secured.handler(new Request(`http://localhost${path}`)).then((response) => response.json()),
       ).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(FactoryOverview)),
+        Effect.flatMap(Schema.decodeUnknownEffect(schema)),
         Effect.map(({ webPages }) => webPages),
-      ),
-    );
-    assert.deepStrictEqual(pages, ["essential", "essential", "essential", "essential"]);
+      );
+    const pages = [
+      yield* read("/api/overview", OverviewSummaryView),
+      yield* read("/api/views/navigation", NavigationView),
+      yield* read("/api/views/overview", FactoryOverview),
+    ];
+    assert.deepStrictEqual(pages, ["essential", "essential", "essential"]);
   }),
 );
 
@@ -2217,6 +2230,7 @@ it.live("retains all linked card membership when the board read omits settled ca
             origin: "authored",
             sources: [StateLaneSource.make({ state: "pr-merged" })],
             items: [card],
+            totalItems: 1,
           }),
         ],
       }),
@@ -2233,15 +2247,11 @@ it.live("retains all linked card membership when the board read omits settled ca
     });
     try {
       const response = yield* Effect.promise(() =>
-        boardApp.handler(
-          new Request("http://localhost/api/projects/workspace", {
-            headers: { "x-usine-view": "board" },
-          }),
-        ),
+        boardApp.handler(new Request("http://localhost/api/views/projects/workspace/board")),
       );
       assert.strictEqual(response.status, 200);
       const actual27 = yield* Effect.promise(() => response.json());
-      const paged = yield* Schema.decodeUnknownEffect(ProjectView)(actual27);
+      const paged = yield* Schema.decodeUnknownEffect(ProjectBoardView)(actual27);
       assert.deepStrictEqual(paged.board.cardedItemKeys, [member.itemKey, current.itemKey]);
       assert.deepStrictEqual(paged.board.lanes[0]?.items, []);
       assert.strictEqual(paged.board.lanes[0]?.totalItems, 1);
@@ -2409,6 +2419,7 @@ describe("what the operator HTTP API answers for the caller", () => {
           origin: "authored",
           sources: [StateLaneSource.make({ state: "pr-open" })],
           items: [card],
+          totalItems: 1,
         }),
       ],
     }),
@@ -2628,16 +2639,9 @@ describe("what the operator HTTP API answers for the caller", () => {
     handler: (request: Request) => Promise<Response>,
     path: string,
     schema: Schema.Codec<A, unknown, never>,
-    view?: string,
   ) =>
     Effect.gen(function* () {
-      const response = yield* Effect.promise(() =>
-        handler(
-          new Request(`http://localhost${path}`, {
-            headers: view === undefined ? {} : { "x-usine-view": view },
-          }),
-        ),
-      );
+      const response = yield* Effect.promise(() => handler(new Request(`http://localhost${path}`)));
       const text = yield* Effect.promise(() => response.text());
       assert.strictEqual(response.status, 200, `${path}: ${text}`);
       return yield* Schema.decodeEffect(schema.pipe(Schema.toCodecJson, Schema.fromJsonString))(
@@ -2656,7 +2660,7 @@ describe("what the operator HTTP API answers for the caller", () => {
       const reader = callerApp(readOnWorkspace, Option.none());
       yield* Effect.addFinalizer(() => Effect.promise(() => reader.dispose()));
 
-      const full = yield* read(reader.handler, "/api/overview", ReadyOverview, "full");
+      const full = yield* read(reader.handler, "/api/views/overview", ReadyOverview);
       const [readProject] = full.projects;
       assert(readProject !== undefined);
       deniedAccess(readProject.runs?.[0]?.can.approve, "the project's run approve");
@@ -2691,12 +2695,7 @@ describe("what the operator HTTP API answers for the caller", () => {
       );
       deniedAccess(readCard?.runContext[0]?.can.approve, "the card's run context approve");
 
-      const projectRead = yield* read(
-        reader.handler,
-        "/api/projects/workspace",
-        ProjectView,
-        "full",
-      );
+      const projectRead = yield* read(reader.handler, "/api/views/projects/workspace", ProjectView);
       deniedAccess(projectRead.can.createEntity.label, "the project read's createEntity.label");
       deniedAccess(projectRead.board.lanes[0]?.items[0]?.can.move, "the project read's card move");
 
@@ -2708,23 +2707,21 @@ describe("what the operator HTTP API answers for the caller", () => {
       deniedAccess(laneRead.items[0]?.can.move, "the lane page's card move");
       deniedAccess(laneRead.items[0]?.run?.can.approve, "the lane page's run approve");
 
-      const detailRead = yield* read(reader.handler, `/api/runs/${runId}`, RunDetailView, "full");
+      const detailRead = yield* read(reader.handler, `/api/views/runs/${runId}`, RunDetailView);
       deniedAccess(detailRead.run.can.cancel, "the run detail's cancel");
       const briefRead = yield* read(reader.handler, `/api/runs/${runId}`, RunBriefView);
       deniedAccess(briefRead.run.can.approve, "the run brief's approve");
 
       const taskPage = yield* read(
         reader.handler,
-        `/api/projects/workspace/tasks/31?repository=${repositoryName}`,
-        TaskView,
-        "task",
+        `/api/views/tasks/${repositoryName}/31`,
+        TaskPageView,
       );
       deniedAccess(taskPage.runs[0]?.can.approve, "the task page's run approve");
       const fullTask = yield* read(
         reader.handler,
-        `/api/projects/${repositoryName}/tasks/31`,
+        `/api/views/tasks/${repositoryName}/31/history`,
         TaskView,
-        "full",
       );
       deniedAccess(fullTask.runs[0]?.can.approve, "the task's run approve");
       const taskRuns = yield* read(
@@ -2734,7 +2731,7 @@ describe("what the operator HTTP API answers for the caller", () => {
       );
       deniedAccess(taskRuns.runs[0]?.can.approve, "the task runs page's approve");
 
-      const deskRead = yield* read(reader.handler, "/api/desk", DeskView, "full");
+      const deskRead = yield* read(reader.handler, "/api/views/desk", DeskView);
       const stall = deskRead.notMoving[0]?.reason;
       assert(stall?._tag === "LoopPaused");
       deniedAccess(stall.can.unpause, "the stalled item's unpause");
@@ -2749,9 +2746,8 @@ describe("what the operator HTTP API answers for the caller", () => {
 
       const configuration = yield* read(
         reader.handler,
-        "/api/configuration",
+        "/api/views/configuration",
         ConfigurationView,
-        "full",
       );
       deniedAccess(configuration.workers[0]?.can.runPreflight, "the worker's runPreflight");
 
@@ -2782,6 +2778,7 @@ describe("what the operator HTTP API answers for the caller", () => {
         administratorPermissions,
         Option.some([
           ...readOperations,
+          ...Object.keys(viewsPermissions).map((view) => OperationId.make(`views.${view}`)),
           OperationId.make("operator.approve"),
           OperationId.make("operator.workers"),
         ]),
@@ -2796,7 +2793,7 @@ describe("what the operator HTTP API answers for the caller", () => {
           }),
         );
 
-      const full = yield* read(token.handler, "/api/overview", ReadyOverview, "full");
+      const full = yield* read(token.handler, "/api/views/overview", ReadyOverview);
       const tokenRun = full.projects[0]?.runs?.[0];
       assert(tokenRun !== undefined);
       assert.deepStrictEqual(tokenRun.can.approve, { allowed: true });
@@ -2816,9 +2813,8 @@ describe("what the operator HTTP API answers for the caller", () => {
 
       const configuration = yield* read(
         token.handler,
-        "/api/configuration",
+        "/api/views/configuration",
         ConfigurationView,
-        "full",
       );
       assert.deepStrictEqual(
         configuration.workers[0]?.can.runPreflight,
@@ -2848,7 +2844,7 @@ describe("what the operator HTTP API answers for the caller", () => {
       yield* Effect.addFinalizer(() => Effect.promise(() => member.dispose()));
       const yes = { allowed: true };
 
-      const full = yield* read(member.handler, "/api/overview", ReadyOverview, "full");
+      const full = yield* read(member.handler, "/api/views/overview", ReadyOverview);
       const [memberProject] = full.projects;
       assert(memberProject !== undefined);
       assert.deepStrictEqual(memberProject.board.lanes[0]?.items[0]?.can.move, yes);
@@ -2864,7 +2860,7 @@ describe("what the operator HTTP API answers for the caller", () => {
       assert(budget?._tag === "CycleBudgetNeed");
       assert.deepStrictEqual(budget.can.resetCycleBudget, yes);
 
-      const deskRead = yield* read(member.handler, "/api/desk", DeskView, "full");
+      const deskRead = yield* read(member.handler, "/api/views/desk", DeskView);
       const paused = deskRead.notMoving[0]?.reason;
       assert(paused?._tag === "LoopPaused");
       assert.deepStrictEqual(paused.can.unpause, yes);
@@ -2885,8 +2881,16 @@ describe("what the operator HTTP API answers for the caller", () => {
       const mergeChecks: Array<ItemNumber> = [];
       const admin = callerApp(administratorPermissions, Option.none(), mergeChecks);
       yield* Effect.addFinalizer(() => Effect.promise(() => admin.dispose()));
-      for (const view of ["board", "full"]) {
-        const board = yield* read(admin.handler, "/api/projects/workspace", ProjectView, view);
+      for (const view of ["/api/views/projects/workspace/board", "/api/views/projects/workspace"]) {
+        const board = yield* read(
+          admin.handler,
+          view,
+          Schema.Struct({
+            board: Schema.Struct({
+              lanes: Schema.Array(Schema.Struct({ items: Schema.Array(BoardTaskView) })),
+            }),
+          }),
+        );
         const lane = yield* read(
           admin.handler,
           "/api/projects/workspace/lanes/Review/items",

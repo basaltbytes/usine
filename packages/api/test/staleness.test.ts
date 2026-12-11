@@ -35,12 +35,21 @@ describe("staleness", () => {
     expect([...staleness(api).keys()]).toEqual(["example.declared"]);
   });
 
-  it("keys the overview by view, and uses the full view without the header", () => {
-    expect(entry("operator.overview:shell")).toEqual(
+  it("annotates each view with the entry of the read it replaces, and keys no read by view", () => {
+    expect(entry("views.navigation")).toEqual(
       staleOn({ kind: "navigation" }, { kind: "configuration" }),
     );
-    expect(entry("operator.overview:attention")).toEqual(staleOn({ kind: "attention" }));
-    expect(entry("operator.overview")).toEqual(entry("operator.overview:full"));
+    expect(entry("views.attention")).toEqual(staleOn({ kind: "attention" }));
+    expect(entry("views.overview")).toEqual(entry("operator.overview"));
+    expect(entry("views.project")).toEqual(entry("operator.project"));
+    expect(entry("views.projectBoard")).toEqual(entry("operator.project"));
+    expect(entry("views.taskPage")).toEqual(entry("operator.task"));
+    expect(entry("views.taskHistory")).toEqual(entry("operator.task"));
+    expect(entry("views.pullRequestFiles")).toEqual(entry("operator.pullRequestFiles"));
+    expect(entry("views.run")).toEqual(entry("operator.detail"));
+    expect(entry("views.configuration")).toEqual(entry("operator.configuration"));
+    expect(entry("views.desk")).toEqual(entry("operator.desk"));
+    expect([...table.keys()].filter((key) => key.includes(":"))).toEqual([]);
   });
 
   it("makes a run page stale on a change of its own run only", () => {

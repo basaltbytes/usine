@@ -1,8 +1,7 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { PassedCheckView, FailedCheckView } from "@usine/api/configuration";
-import { projectQuery } from "~/features/projects/queries";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { workersQuery } from "~/features/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { Schema } from "effect";
@@ -16,7 +15,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { creationFailuresLine, nextCreationLine } from "~/lib/workers/strings";
 import { routeTree } from "~/route-tree.gen";
@@ -39,8 +37,8 @@ beforeEach(() => {
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
-  queryClient.setQueryData(
-    overviewQuery().queryKey,
+  seedViews(
+    queryClient,
     ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
   );
   queryClient.setQueryData(configurationQuery().queryKey, configuration);
@@ -63,13 +61,6 @@ const mount = async (path: string, width = 1280, height = 900) => {
     context: { queryClient },
   });
 
-  const cachedOverview = queryClient.getQueryData(overviewQuery().queryKey);
-  if (cachedOverview !== undefined)
-    queryClient.setQueryData(attentionQuery().queryKey, cachedOverview);
-  for (const project of cachedOverview?.projects ?? []) {
-    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
-    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-  }
   await router.load();
   flushSync(() =>
     root.render(

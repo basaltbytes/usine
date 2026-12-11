@@ -1,3 +1,4 @@
+import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
@@ -5,8 +6,6 @@ import {
   configurationFixture,
   configurationJson,
 } from "~/lib/configuration/fixture";
-import { projectQuery } from "~/features/projects/queries";
-import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -17,7 +16,6 @@ import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -39,8 +37,8 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       configurationQuery().queryKey,
       ConfigurationView.make({ ...configurationFixture(), repositories: [] }),
     );
-    client.setQueryData(
-      overviewQuery().queryKey,
+    seedViews(
+      client,
       ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
     );
     client.setQueryData(sessionQuery().queryKey, adminSession);
@@ -53,13 +51,6 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     document.body.append(host);
     const root = createRoot(host);
     try {
-      const cachedOverview = client.getQueryData(overviewQuery().queryKey);
-      if (cachedOverview !== undefined)
-        client.setQueryData(attentionQuery().queryKey, cachedOverview);
-      for (const project of cachedOverview?.projects ?? []) {
-        client.setQueryData(projectQuery(projectId(project)).queryKey, project);
-        client.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
-      }
       await router.load();
       flushSync(() =>
         root.render(

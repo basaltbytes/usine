@@ -8,7 +8,7 @@ import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ChangedFile, FileChanges } from "@usine/core/files";
 import { AttemptView, RunDetailView, RunTextPageView, RunView } from "@usine/api/run";
-import { FactoryOverview, ProjectView } from "@usine/api/overview";
+import type { FactoryOverview } from "@usine/api/overview";
 import {
   ItemEntryView,
   ItemView,
@@ -29,6 +29,13 @@ import { page } from "vitest/browser";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { overviewQuery } from "~/lib/overview";
 import { fullTask, quietTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
+import {
+  encodeProject,
+  encodeProjectBoard,
+  encodeTaskPage,
+  navigationView,
+  overviewViewAnswer,
+} from "~/lib/testing/views";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -266,12 +273,22 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       ),
     );
   }
-  if (url.pathname === "/api/overview")
-    return json(JSON.stringify(Schema.encodeSync(FactoryOverview)(fake.overview)));
-  if (/^\/api\/projects\/[^/]+$/u.test(url.pathname)) {
+  if (
+    url.pathname === "/api/views/navigation" ||
+    url.pathname === "/api/views/attention" ||
+    url.pathname === "/api/views/overview"
+  )
+    return json(JSON.stringify(overviewViewAnswer(fake.overview, url.pathname)));
+  // Every project read answers the overview's first project.
+  const projectRead = /^\/api\/views\/projects\/[^/]+(\/board)?$/u.exec(url.pathname);
+  if (projectRead !== null) {
     const project = fake.overview.projects[0];
-    if (project !== undefined) return json(JSON.stringify(Schema.encodeSync(ProjectView)(project)));
-    return json("{}", 404);
+    if (project === undefined) return json("{}", 404);
+    return json(
+      JSON.stringify(
+        projectRead[1] === undefined ? encodeProject(project) : encodeProjectBoard(project),
+      ),
+    );
   }
   if (url.pathname === "/api/agents") return json('["developer","reviewer"]');
   const described = /\/items\/(\d+)$/u.exec(url.pathname)?.[1];
@@ -331,7 +348,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       ),
     );
   }
-  const detailOf = /^\/api\/runs\/([^/]+)$/u.exec(url.pathname)?.[1];
+  const detailOf = /^\/api\/views\/runs\/([^/]+)$/u.exec(url.pathname)?.[1];
   const summary = [...fake.tasks.values()]
     .flatMap(({ runs }) => runs)
     .find(({ id }) => id === detailOf);
@@ -369,7 +386,8 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       }),
     );
   }
-  const number = /\/tasks\/(\d+)$/u.exec(url.pathname)?.[1];
+  const taskRead = /^\/api\/views\/tasks\/[^/]+\/[^/]+\/(\d+)(\/history)?$/u.exec(url.pathname);
+  const number = taskRead?.[1];
   if (number !== undefined) {
     fake.taskRequests.push(number);
     await fake.taskDelay;
@@ -387,7 +405,11 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
           }),
           404,
         )
-      : json(JSON.stringify(Schema.encodeSync(TaskView)(task)));
+      : json(
+          JSON.stringify(
+            taskRead?.[2] === undefined ? encodeTaskPage(task) : Schema.encodeSync(TaskView)(task),
+          ),
+        );
   }
   fake.sent.push({ method, path: url.pathname });
   return json('{"ok":true}');
@@ -437,7 +459,7 @@ export const setupTaskPage = () => {
     document.documentElement.classList.add("dark");
     Object.assign(fake, initialServer());
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(overviewQuery().queryKey, fake.overview);
+    queryClient.setQueryData(overviewQuery().queryKey, navigationView(fake.overview));
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);

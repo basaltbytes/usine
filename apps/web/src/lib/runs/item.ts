@@ -1,6 +1,6 @@
 import type { LaneItemState, SettledItemState } from "@usine/core/project";
 import type { ItemNumber } from "@usine/core/item";
-import type { TaskIdentityView, FactoryOverview } from "@usine/api/overview";
+import type { TaskIdentityView, NavigationView } from "@usine/api/overview";
 import type { RunView } from "@usine/api/run";
 import { GitHubItemKey } from "@usine/core/item";
 import { Option, Schema } from "effect";
@@ -79,7 +79,7 @@ export const eventItemRef = ({ kind, number, url, state }: EventItem): ItemRef =
  */
 export const runItem = (
   run: Pick<RunView, "itemKey">,
-  overview: FactoryOverview | undefined,
+  overview: NavigationView | undefined,
   payload: Schema.Json | undefined,
 ): Option.Option<RunItem> =>
   Option.map(decodeItemKey(run.itemKey), ([, repository, number]) => {

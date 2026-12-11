@@ -5,18 +5,18 @@ import {
   useMutationState,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { type AttemptId, AttemptTask } from "@usine/core/attempt";
 import type { OutcomeName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
 import { ColdTranscriptRequest } from "@usine/api/transcript";
 import { EditAndRetry, type RunView } from "@usine/api/run";
-import { type FactoryOverview, NeedsSetupOverview, ReadyOverview } from "@usine/api/overview";
+import { AttentionView } from "@usine/api/overview";
 import { OperatorHttpError } from "@usine/api/operator";
-import { overviewQuery } from "~/lib/overview";
+import { attentionQuery, overviewQuery } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { readRunDetail, runDetailKey } from "~/lib/runs/queries";
-import { api } from "~/lib/api";
+import { api, viewsApi } from "~/lib/api";
 
 /**
  * An operator action on one Run; resolving a failure, applying the CI labels of a CI wait that
@@ -39,12 +39,11 @@ interface RunActionVariables {
 // The mutation key of all Run actions, so any screen can see one in flight.
 const runActionKey = ["run-action"] as const;
 
-const withoutRunNeeds = (overview: FactoryOverview, runId: RunId): FactoryOverview => {
-  const needsYou = overview.needsYou.filter((need) => !("runId" in need) || need.runId !== runId);
-  return overview._tag === "Ready"
-    ? ReadyOverview.make({ ...overview, needsYou })
-    : NeedsSetupOverview.make({ ...overview, needsYou });
-};
+const withoutRunNeeds = (attention: AttentionView, runId: RunId): AttentionView =>
+  AttentionView.make({
+    ...attention,
+    needsYou: attention.needsYou.filter((need) => !("runId" in need) || need.runId !== runId),
+  });
 
 /**
  * Returns whether the server rejected a Run action because the Run's state no longer allows it, for
@@ -68,7 +67,7 @@ const useRefreshRun = () => {
 };
 
 /**
- * Sends Run actions. On success, removes the Run's Needs you entries from the cached overview, then
+ * Sends Run actions. On success, removes the Run's Needs you entries from the cached attention, then
  * refetches the overview, desk, and Run detail; the mutation stays pending until the refetch ends.
  * An error that `isRunOperationRejected` matches triggers the same refetch.
  */
@@ -89,11 +88,10 @@ export const useRunAction = () => {
           : client[request.action]({ params: { runId } });
       }),
     onSuccess: (_, { runId }) => {
-      // The overview refetch can take seconds; until then Needs you would still offer the action.
-      // The refetch cancels overview requests in flight, so an older response cannot restore them.
-      queryClient.setQueriesData<FactoryOverview>(
-        { queryKey: overviewQuery().queryKey },
-        (overview) => (overview === undefined ? overview : withoutRunNeeds(overview, runId)),
+      // The attention refetch can take seconds; until then Needs you would still offer the action.
+      // The refetch cancels attention requests in flight, so an older response cannot restore them.
+      queryClient.setQueryData<AttentionView>(attentionQuery().queryKey, (attention) =>
+        attention === undefined ? attention : withoutRunNeeds(attention, runId),
       );
       return refresh(runId);
     },
@@ -120,20 +118,16 @@ export const unchangedRunAgain = (run: RunView) => ({
   amendment: EditAndRetry.make({ task: AttemptTask.make(run.task), agent: run.agent }),
 });
 
-const runAgain = (runId: RunId, amendment: EditAndRetry | "unchanged") =>
-  api(
-    (client) =>
-      Effect.gen(function* () {
-        const payload =
-          amendment === "unchanged"
-            ? unchangedRunAgain(
-                (yield* readRunDetail(client, runId, ColdTranscriptRequest.make())).run,
-              ).amendment
-            : amendment;
-        return yield* client.runAgain({ params: { runId }, payload });
-      }),
-    "full",
-  );
+const runAgain = async (runId: RunId, amendment: EditAndRetry | "unchanged") => {
+  const payload =
+    amendment === "unchanged"
+      ? unchangedRunAgain(
+          (await viewsApi((client) => readRunDetail(client, runId, ColdTranscriptRequest.make())))
+            .run,
+        ).amendment
+      : amendment;
+  return api((client) => client.runAgain({ params: { runId }, payload }));
+};
 
 /**
  * Opens a new Run for the Item of a succeeded or canceled Run, with the task and Agent in

@@ -11,7 +11,7 @@ const OPERATOR_API_TIMEOUT = "5 seconds";
 // The CLI decodes only the fields that it reads, so that it reads an instance of another engine
 // version.
 
-/** A Run as `GET /api/overview` lists it. */
+/** A Run as `GET /api/views/navigation` lists it. */
 export class ListedRun extends Schema.Class<
   ListedRun,
   Brand.Brand<"@usine/server/instance/operator-api/ListedRun">
@@ -20,7 +20,7 @@ export class ListedRun extends Schema.Class<
   state: Schema.String,
 }) {}
 
-const Overview = Schema.Struct({
+const Navigation = Schema.Struct({
   projects: Schema.Array(Schema.Struct({ runs: Schema.Array(ListedRun) })),
 });
 
@@ -73,6 +73,8 @@ export class OperatorApiError extends Schema.TaggedError<
 >("@usine/server/OperatorApiError")("OperatorApiError", {
   url: Schema.String,
   reason: Schema.String,
+  /** The HTTP status of the answer; absent when the server didn't answer. */
+  status: Schema.optionalKey(Schema.Int),
 }) {}
 
 const apiUrl = (port: Port, path: string) => `http://${SERVER_HOST}:${port}${path}`;
@@ -97,6 +99,7 @@ const getJson = <A, I>(
     const body = yield* Effect.orElseSucceed(response.json, () => null);
     return yield* OperatorApiError.make({
       url,
+      status: response.status,
       reason: Option.match(decodeFailure(body), {
         onNone: () => `HTTP status ${response.status}`,
         onSome: ({ message }) => message,
@@ -116,17 +119,46 @@ const getJson = <A, I>(
 };
 
 /**
- * Lists the Runs of the instance that listens on `port`, with one `GET /api/overview` in the
- * `shell` representation, which has the projects' runs without their boards.
+ * Reads `path` of the instance that listens on `port`. An instance older than the `views` group
+ * answers it with HTTP 404; then reads `legacyPath` with the view named in the `X-Usine-View`
+ * header, as that instance serves it.
+ */
+const getView = <A, I>(
+  port: Port,
+  path: string,
+  schema: Schema.Codec<A, I>,
+  directory: InstanceDirectory,
+  legacy: { readonly path: string; readonly view: string },
+) =>
+  getJson(port, path, schema, directory).pipe(
+    Effect.catchIf(
+      (error) => error.status === 404,
+      () =>
+        Effect.logInfo("The instance has no views group; reading the view by its header", {
+          path,
+          legacyPath: legacy.path,
+          view: legacy.view,
+        }).pipe(
+          Effect.andThen(
+            getJson(port, legacy.path, schema, directory, { "x-usine-view": legacy.view }),
+          ),
+        ),
+    ),
+  );
+
+/**
+ * Lists the Runs of the instance that listens on `port`, with one `GET /api/views/navigation`,
+ * which has the projects' runs without their boards.
  */
 export const listRuns = Effect.fn("Instance.listRuns")(function* (
   port: Port,
   directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
 ) {
-  const overview = yield* getJson(port, "/api/overview", Overview, directory, {
-    "x-usine-view": "shell",
+  const navigation = yield* getView(port, "/api/views/navigation", Navigation, directory, {
+    path: "/api/overview",
+    view: "shell",
   });
-  return overview.projects.flatMap(({ runs }) => runs);
+  return navigation.projects.flatMap(({ runs }) => runs);
 });
 
 /**
@@ -163,14 +195,15 @@ export const readGitHubAccess = Effect.fn("Instance.readGitHubAccess")(function*
 
 /**
  * Returns the environment variables with the gateways' admin tokens, which `usine up` reads at
- * startup, from the `full` representation of `GET /api/configuration`.
+ * startup, from `GET /api/views/configuration`.
  */
 export const gatewayTokenVariables = Effect.fn("Instance.gatewayTokenVariables")(function* (
   port: Port,
   directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
 ) {
-  const configuration = yield* getJson(port, "/api/configuration", Configuration, directory, {
-    "x-usine-view": "full",
+  const configuration = yield* getView(port, "/api/views/configuration", Configuration, directory, {
+    path: "/api/configuration",
+    view: "full",
   });
   return [...new Set(configuration.workers.flatMap(({ gateway }) => gateway?.adminTokenEnv ?? []))];
 });

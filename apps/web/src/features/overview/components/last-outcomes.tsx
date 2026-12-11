@@ -1,5 +1,5 @@
 import type { ClosedRunView } from "@usine/api/desk";
-import type { FactoryOverview } from "@usine/api/overview";
+import type { NavigationView } from "@usine/api/overview";
 import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
 import { ItemHeading } from "~/components/item/heading";
@@ -20,7 +20,7 @@ import { TextTooltip } from "~/components/text-tooltip";
 
 type OutcomeRowProps = {
   readonly closed: ClosedRunView;
-  readonly overview: FactoryOverview | undefined;
+  readonly overview: NavigationView | undefined;
   readonly now: number;
 };
 

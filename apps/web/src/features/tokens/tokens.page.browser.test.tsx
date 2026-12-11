@@ -4,7 +4,7 @@ import { PermissionGrant } from "@usine/core/access";
 import { Schema } from "effect";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ReadyOverview } from "@usine/api/overview";
+import { ReadyNavigationView } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
@@ -54,10 +54,10 @@ it("distinguishes tokens with the same name and confirms revocation through the 
             <WithRouter>
               <PageCommandsProvider>
                 <CommandPalette
-                  overview={ReadyOverview.make({
+                  overview={ReadyNavigationView.make({
+                    identities: [],
                     projects: [],
                     loops: [],
-                    needsYou: [],
                     webPages: "all",
                   })}
                 />

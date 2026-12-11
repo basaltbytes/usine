@@ -35,7 +35,7 @@ import { noStepOutputs } from "./support/step-outputs.ts";
 import {
   attempt,
   instance,
-  readTask,
+  readTaskSummary,
   repository,
   runs,
   summary,
@@ -540,7 +540,7 @@ describe("Task merges", () => {
       const loaded = yield* instance;
       const task = yield* Effect.gen(function* () {
         const tasks = yield* TaskReader;
-        return yield* tasks.read(loaded, repository, ItemNumber.make(40), "summary");
+        return yield* tasks.summary(loaded, repository, ItemNumber.make(40));
       }).pipe(
         Effect.provide(
           TaskReader.layer.pipe(
@@ -559,7 +559,7 @@ describe("Task merges", () => {
         task.items.find(({ number }) => number === pullRequest)?.state,
         "pr-merged",
       );
-      const unmerged = yield* readTask(40, repository, [], undefined, "summary");
+      const unmerged = yield* readTaskSummary(40);
       assert.strictEqual(
         unmerged.task.items.find(({ number }) => number === pullRequest)?.state,
         "pr-open",

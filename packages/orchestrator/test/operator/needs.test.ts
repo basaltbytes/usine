@@ -85,6 +85,7 @@ const project = (id: ProjectId, repository: RepositoryName) =>
     status: "clear",
     runs: [],
     board: BoardView.make({ failures: [], lanes: [] }),
+    labels: [],
     preflightFindings: [],
   });
 const projects = [project(alpha, alphaRepository), project(beta, betaRepository)];

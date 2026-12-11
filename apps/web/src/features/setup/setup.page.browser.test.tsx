@@ -154,7 +154,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
       return Response.json({ targets: [], logins: [] });
     case "GET /api/configuration/capabilities":
       return Response.json(capabilitiesJson);
-    case "GET /api/configuration":
+    case "GET /api/views/configuration":
       return Response.json({
         ...configurationJson,
         agents: instance.agents,

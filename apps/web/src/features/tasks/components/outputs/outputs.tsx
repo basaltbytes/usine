@@ -1,5 +1,5 @@
 import type { RunId } from "@usine/core/run";
-import type { TaskOutputView, TaskView } from "@usine/api/task";
+import type { TaskOutputView, TaskPageView } from "@usine/api/task";
 import type { ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { otherOutputsOf, runLoop } from "~/features/tasks/lib/outputs";
@@ -38,7 +38,7 @@ const jsonDownload: OutputRenderer = (output) => (
 );
 
 type TaskOutputsProps = {
-  readonly task: TaskView;
+  readonly task: TaskPageView;
   readonly openRun: (runId: RunId) => void;
 };
 

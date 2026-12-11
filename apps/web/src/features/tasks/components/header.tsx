@@ -2,7 +2,7 @@ import { usePageCommands } from "~/components/command-palette/context";
 import { moveToLaneLabel } from "~/lib/projects/strings";
 import { CaretDownIcon, KanbanIcon } from "@phosphor-icons/react";
 import type { ProjectView } from "@usine/api/overview";
-import type { TaskView } from "@usine/api/task";
+import type { TaskPageView } from "@usine/api/task";
 import { Option } from "effect";
 import { ErrorAlert } from "~/components/error-alert";
 import { ItemHeading } from "~/components/item/heading";
@@ -28,7 +28,7 @@ import { useMergePullRequest } from "~/features/tasks/hooks/merge";
 import { mergeFailed } from "~/features/tasks/strings";
 
 type TaskHeaderProps = {
-  readonly task: TaskView;
+  readonly task: TaskPageView;
   readonly project: ProjectView;
   /** Whether operator actions are unavailable, as in setup mode. */
   readonly disabled: boolean;
@@ -74,7 +74,7 @@ export const TaskHeader = ({ task, project, disabled }: TaskHeaderProps) => {
       : cardLabels(placed.card, placed.lane).filter(
           (label) => pending === undefined || !laneLabels.has(label),
         );
-  const catalog: LabelCatalog = new Map((project.labels ?? []).map((label) => [label.name, label]));
+  const catalog: LabelCatalog = new Map(project.labels.map((label) => [label.name, label]));
   const movable =
     !disabled &&
     placed?.card.can.move.allowed === true &&

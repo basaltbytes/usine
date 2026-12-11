@@ -6,7 +6,7 @@ import {
   RobotIcon,
   TimerIcon,
 } from "@phosphor-icons/react";
-import type { FactoryOverview } from "@usine/api/overview";
+import type { NavigationView } from "@usine/api/overview";
 import type { RunDetailView, RunDurationView, RunView } from "@usine/api/run";
 import { Option } from "effect";
 import type { ComponentProps, ReactNode } from "react";
@@ -80,7 +80,7 @@ const AttemptMachine = ({ detail }: AttemptMachineProps) => {
 
 type RunHeaderProps = {
   readonly detail: RunDetailView;
-  readonly overview: FactoryOverview | undefined;
+  readonly overview: NavigationView | undefined;
   /** `page` shows tokens and puts the actions beside the heading from `lg`; `drawer` puts them under it. */
   readonly placement: "page" | "drawer";
   /** Whether the title and state get the drawer-to-page view transition names; only one visible header can have them. */

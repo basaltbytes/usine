@@ -9,16 +9,25 @@ import { ItemEntryCursor } from "@usine/api/task";
 import { fileChangesPage, revisionPage } from "./changes/reads.ts";
 import { fromOperator, invalidRequest, operatorFailure } from "./operator/failure.ts";
 import {
+  attentionRead,
   configurationRead,
   deskRead,
   entityRead,
+  fullConfigurationRead,
+  fullDeskRead,
+  fullOverviewRead,
+  fullProjectRead,
   laneItemsRead,
   mergeCheckRead,
+  navigationRead,
   overviewRead,
+  projectBoardRead,
   projectRead,
-  requestedView,
   revisionRead,
+  runDetailRead,
   runRead,
+  taskHistoryRead,
+  taskPageRead,
   taskRead,
   taskRunsRead,
   workersRead,
@@ -48,7 +57,8 @@ import { configurationRepositories, configurationLabels } from "./configuration/
 import { fromConfiguration, fromConfigurationRevision } from "./configuration/http.ts";
 import { type UpgradeError, ServerUpgrades } from "./upgrade/control.ts";
 import { NodeHttpServer } from "@effect/platform-node";
-import { RepositoryName } from "@usine/core/repository";
+import { type CommitSha, RepositoryName } from "@usine/core/repository";
+import type { ItemNumber } from "@usine/core/item";
 import { type ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import {
   gitHubIdentityView,
@@ -190,6 +200,77 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
   }),
 );
 
+/**
+ * Reads every changed file of the pull request or commit range that `query` selects, after it
+ * checks that the repository belongs to the project.
+ */
+const pullRequestFiles = Effect.fn("Http.pullRequestFiles")(function* (
+  params: {
+    readonly project: ProjectId;
+    readonly repository: RepositoryName;
+    readonly item: ItemNumber;
+  },
+  query: {
+    readonly _tag: (PullRequestFilesQuery | CommitRangeFilesQuery)["_tag"];
+    readonly base: CommitSha;
+    readonly head: CommitSha;
+  },
+) {
+  yield* Effect.annotateCurrentSpan({
+    project: params.project,
+    repository: params.repository,
+    item: params.item,
+    scope: query._tag,
+  });
+  yield* requireProjectRepository(params.project, params.repository);
+  const files = yield* Effect.serviceOption(GitHubFiles);
+  if (Option.isNone(files))
+    return yield* OperatorHttpError.make({
+      error: "BackendUnavailableError",
+      message: "Pull request changes are unavailable. Check the GitHub App credentials.",
+    });
+  const selection =
+    query._tag === "PullRequestFiles"
+      ? PullRequestFilesQuery.make({ base: query.base, head: query.head })
+      : CommitRangeFilesQuery.make({ base: query.base, head: query.head });
+  return yield* files.value.read(params.repository, params.item, selection).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("Pull request files could not be read", {
+        repository: params.repository,
+        item: params.item,
+        errorTag: error._tag,
+      }),
+    ),
+    Effect.mapError((error) => {
+      if (error._tag === "PullRequestFilesChangedError")
+        return OperatorHttpError.make({ error: error._tag, message: error.message });
+      // The envelope keeps the tag that the operator API documents.
+      if (error._tag === "RepositoryUnreachableError")
+        return OperatorHttpError.make({
+          error: "ProjectNotInstalledError",
+          message:
+            error.reason === "not-installed"
+              ? `The GitHub App has lost access to ${error.repository}. Grant the App installation access to the repository, then retry.`
+              : error.message,
+        });
+      if (
+        error._tag === "GitHubApiError" &&
+        Option.exists(error.status, (status) => status === 404 || status === 422)
+      )
+        return OperatorHttpError.make({
+          error: "FileChangesNotFoundError",
+          message:
+            query._tag === "PullRequestFiles"
+              ? "The pull request or its selected commits are unavailable on GitHub. Refresh the task to load the latest selection."
+              : "The selected commit comparison is unavailable on GitHub. A commit may be unknown or no longer retained after a force push.",
+        });
+      return error._tag === "InvalidGitHubResponseError"
+        ? OperatorHttpError.make({ error: error._tag, message: error.detail })
+        : operatorFailure(error);
+    }),
+  );
+});
+
 const acknowledge = <E, R>(effect: Effect.Effect<void, E, R>) =>
   Effect.as(effect, { ok: true } as const);
 
@@ -266,62 +347,8 @@ const handlers = HttpApiBuilder.group(
         laneItemsRead(params.project, params.lane, query.offset ?? 0),
       )
       .handle("pullRequestFiles", ({ params, query }) =>
-        requireProjectRepository(params.project, params.repository).pipe(
-          Effect.andThen(
-            Effect.gen(function* () {
-              const files = yield* Effect.serviceOption(GitHubFiles);
-              if (Option.isNone(files))
-                return yield* OperatorHttpError.make({
-                  error: "BackendUnavailableError",
-                  message:
-                    "Pull request changes are unavailable. Check the GitHub App credentials.",
-                });
-              const selection =
-                query._tag === "PullRequestFiles"
-                  ? PullRequestFilesQuery.make({ base: query.base, head: query.head })
-                  : CommitRangeFilesQuery.make({ base: query.base, head: query.head });
-              const view = yield* requestedView;
-              return yield* files.value.read(params.repository, params.item, selection).pipe(
-                Effect.map((changes) =>
-                  view === "full" ? changes : fileChangesPage(changes, query.offset ?? 0),
-                ),
-                Effect.tapError((error) =>
-                  Effect.logWarning("Pull request files could not be read", {
-                    repository: params.repository,
-                    item: params.item,
-                    errorTag: error._tag,
-                  }),
-                ),
-                Effect.mapError((error) => {
-                  if (error._tag === "PullRequestFilesChangedError")
-                    return OperatorHttpError.make({ error: error._tag, message: error.message });
-                  // The envelope keeps the tag that the operator API documents.
-                  if (error._tag === "RepositoryUnreachableError")
-                    return OperatorHttpError.make({
-                      error: "ProjectNotInstalledError",
-                      message:
-                        error.reason === "not-installed"
-                          ? `The GitHub App has lost access to ${error.repository}. Grant the App installation access to the repository, then retry.`
-                          : error.message,
-                    });
-                  if (
-                    error._tag === "GitHubApiError" &&
-                    Option.exists(error.status, (status) => status === 404 || status === 422)
-                  )
-                    return OperatorHttpError.make({
-                      error: "FileChangesNotFoundError",
-                      message:
-                        query._tag === "PullRequestFiles"
-                          ? "The pull request or its selected commits are unavailable on GitHub. Refresh the task to load the latest selection."
-                          : "The selected commit comparison is unavailable on GitHub. A commit may be unknown or no longer retained after a force push.",
-                    });
-                  return error._tag === "InvalidGitHubResponseError"
-                    ? OperatorHttpError.make({ error: error._tag, message: error.detail })
-                    : operatorFailure(error);
-                }),
-              );
-            }),
-          ),
+        Effect.map(pullRequestFiles(params, query), (changes) =>
+          fileChangesPage(changes, query.offset ?? 0),
         ),
       )
       .handleRaw("projectBlob", ({ params }) =>
@@ -615,6 +642,37 @@ const walkthroughHandlers = HttpApiBuilder.group(OperatorApi, "walkthrough", (ro
     ),
 );
 
+/** Reads the task of the item that `params` name with `read`, in a span named `span`. */
+const repositoryTask =
+  <A, E, R>(
+    span: string,
+    read: (repository: RepositoryName, item: ItemNumber) => Effect.Effect<A, E, R>,
+  ) =>
+  (params: { readonly owner: string; readonly repository: string; readonly item: ItemNumber }) =>
+    Effect.gen(function* () {
+      const repository = yield* projectRepository(params);
+      yield* Effect.annotateCurrentSpan({ repository, item: params.item });
+      return yield* read(repository, params.item);
+    }).pipe(Effect.withSpan(span));
+
+/** The handlers of the operator API's `views` group: one screen of a client each. */
+const viewsHandlers = HttpApiBuilder.group(OperatorApi, "views", (routes) =>
+  routes
+    .handle("navigation", () => navigationRead)
+    .handle("attention", () => attentionRead)
+    .handle("overview", () => fullOverviewRead)
+    .handle("projectBoard", ({ params }) => projectBoardRead(params.project))
+    .handle("project", ({ params }) => fullProjectRead(params.project))
+    .handle("taskPage", ({ params }) => repositoryTask("Http.taskPage", taskPageRead)(params))
+    .handle("taskHistory", ({ params }) =>
+      repositoryTask("Http.taskHistory", taskHistoryRead)(params),
+    )
+    .handle("pullRequestFiles", ({ params, query }) => pullRequestFiles(params, query))
+    .handle("run", ({ params, query }) => runDetailRead(params.runId, query))
+    .handle("configuration", () => fullConfigurationRead)
+    .handle("desk", () => fullDeskRead),
+);
+
 /**
  * Returns the operator API routes.
  */
@@ -630,6 +688,7 @@ export const apiRoutes = Layer.mergeAll(
   Layer.provide(handlers),
   Layer.provide(conversationHandlers),
   Layer.provide(walkthroughHandlers),
+  Layer.provide(viewsHandlers),
   Layer.provide(Changes.layer),
   Layer.provide(policy),
   Layer.provide(NodeHttpServer.layerHttpServices),

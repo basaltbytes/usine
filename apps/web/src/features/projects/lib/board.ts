@@ -8,7 +8,7 @@ import {
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { isSettledItemState } from "@usine/core/project";
 import type { BoardLaneView } from "@usine/api/board";
-import type { ProjectView } from "@usine/api/overview";
+import type { ProjectBoardView } from "@usine/api/overview";
 import type { RunSummaryView } from "@usine/api/run";
 import { type BoardMoveProgress } from "~/hooks/projects/moves";
 
@@ -102,19 +102,19 @@ export const applyMove = (
   return lanes.map((lane) => {
     const items = lane.items.filter(({ itemKey }) => itemKey !== move.itemKey);
     const placed = lane.id === move.toLane ? [card, ...items] : items;
-    return lane.totalItems === undefined
-      ? { ...lane, items: placed }
-      : { ...lane, items: placed, totalItems: lane.totalItems + placed.length - lane.items.length };
+    return {
+      ...lane,
+      items: placed,
+      totalItems: lane.totalItems + placed.length - lane.items.length,
+    };
   });
 };
 
+/** Whether the board read counts `lane` instead of listing its cards, which a column reads in pages. */
+export const isCountedLane = (lane: BoardLaneView): boolean => lane.items.length < lane.totalItems;
+
 /** Returns the Runs whose Item has no card, such as schedule Runs and Runs on quarantined Items. */
-export const runsWithoutCard = (project: ProjectView): ReadonlyArray<RunSummaryView> => {
-  const carded = new Set(
-    project.board.cardedItemKeys ??
-      project.board.lanes.flatMap(({ items }) =>
-        items.flatMap(({ items }) => items.map(({ itemKey }) => itemKey)),
-      ),
-  );
-  return (project.runs ?? []).filter(({ itemKey }) => !carded.has(itemKey));
+export const runsWithoutCard = (project: ProjectBoardView): ReadonlyArray<RunSummaryView> => {
+  const carded = new Set(project.board.cardedItemKeys);
+  return project.runs.filter(({ itemKey }) => !carded.has(itemKey));
 };

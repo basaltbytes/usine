@@ -148,7 +148,7 @@ import { RunUsageReader } from "./usage/usage.ts";
 import { RunGitHubChanges, type RunGitHubChangesError } from "./github-changes/github-changes.ts";
 import type { RunGitHubChangesView } from "@usine/api/run";
 import { TaskReader } from "./task/task.ts";
-import { type TaskReadDepth, TaskView } from "@usine/api/task";
+import { TaskSummaryView, TaskView } from "@usine/api/task";
 import type { TaskReadError } from "./errors.ts";
 import { OperatorDesk } from "./desk/desk.ts";
 import type { DeskView } from "@usine/api/desk";
@@ -228,16 +228,28 @@ const makeOperatorObservation = Effect.gen(function* () {
   const instances = yield* CurrentInstance;
   const reviews = yield* WalkthroughReviews;
 
-  const task = Effect.fn("Operator.task")(function* (
+  const taskSummary = Effect.fn("Operator.taskSummary")(function* (
     repository: RepositoryName,
     item: ItemNumber,
-    depth: TaskReadDepth,
   ) {
     const instance = yield* instances.get;
-    yield* Effect.annotateCurrentSpan({ repository, item, depth });
+    yield* Effect.annotateCurrentSpan({ repository, item });
     yield* requirePermission("read", repositoryScope(instance, repository));
     const [view, current] = yield* Effect.all(
-      [tasks.read(instance, repository, item, depth), overview(instance)],
+      [tasks.summary(instance, repository, item), overview(instance)],
+      { concurrency: "unbounded" },
+    );
+    return TaskSummaryView.make({
+      ...view,
+      needsYou: taskNeedsAttention(view, current.needsYou),
+    });
+  });
+  const task = Effect.fn("Operator.task")(function* (repository: RepositoryName, item: ItemNumber) {
+    const instance = yield* instances.get;
+    yield* Effect.annotateCurrentSpan({ repository, item });
+    yield* requirePermission("read", repositoryScope(instance, repository));
+    const [view, current] = yield* Effect.all(
+      [tasks.read(instance, repository, item), overview(instance)],
       { concurrency: "unbounded" },
     );
     return TaskView.make({ ...view, needsYou: taskNeedsAttention(view, current.needsYou) });
@@ -336,6 +348,7 @@ const makeOperatorObservation = Effect.gen(function* () {
       Effect.flatMap(instances.get, (instance) =>
         reviews.saveWalkthroughReview(instance, runId, name, state),
       ),
+    taskSummary,
     task,
     item,
     desk: Effect.flatMap(instances.get, desk),
@@ -376,14 +389,21 @@ export class OperatorObservation extends Context.Service<
     ) => Effect.Effect<RunDetailView, OperatorObservationError>;
 
     /**
-     * Reads the Task that contains Item `item` of `repository`, with its Items and saved Runs, and
-     * at the `results` depth the comments and commit ranges of its Runs. Fails if the Item isn't
-     * among the Board's newest Items.
+     * Reads the Task that contains Item `item` of `repository`, with its Items and saved Runs.
+     * Fails if the Item isn't among the Board's newest Items.
+     */
+    readonly taskSummary: (
+      repository: RepositoryName,
+      item: ItemNumber,
+    ) => Effect.Effect<TaskSummaryView, TaskReadError | AccessDenied>;
+    /**
+     * Reads the Task that contains Item `item` of `repository`, with its Items, its saved Runs, and
+     * their results: comments, reviews, commit ranges, and step outputs. Fails as `taskSummary`
+     * does.
      */
     readonly task: (
       repository: RepositoryName,
       item: ItemNumber,
-      depth: TaskReadDepth,
     ) => Effect.Effect<TaskView, TaskReadError | AccessDenied>;
     /**
      * Reads the Run without its event payload and transcript, with the beginnings of its task
@@ -1489,6 +1509,7 @@ export {
   personalRunDetail,
   personalRuns,
   personalTask,
+  personalTaskSummary,
   personalWorkers,
   type Viewer,
 } from "./can.ts";

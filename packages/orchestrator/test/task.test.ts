@@ -6,6 +6,7 @@ import {
   observation,
   pullUrl,
   readTask,
+  readTaskSummary,
   repository,
   runs,
   succeeded,
@@ -40,15 +41,15 @@ describe("Task summary", () => {
   it.effect("reads the Runs without reading their results, comments, or commit ranges", () =>
     Effect.gen(function* () {
       const results = yield* readTask(40);
-      const summary = yield* readTask(40, repository, [], undefined, "summary");
+      const summary = yield* readTaskSummary(40);
       assert.strictEqual(results.inspected, results.task.runs.length);
       assert.strictEqual(summary.inspected, 0);
       assert.deepStrictEqual(summary.task.runs, results.task.runs);
       assert.strictEqual(summary.task.runsTotal, results.task.runs.length);
-      assert.isUndefined(summary.task.comments);
-      assert.isUndefined(summary.task.attemptChanges);
-      assert.isUndefined(summary.task.runLanes);
-      assert.isNotEmpty(results.task.comments ?? []);
+      assert.notProperty(summary.task, "comments");
+      assert.notProperty(summary.task, "attemptChanges");
+      assert.notProperty(summary.task, "runLanes");
+      assert.isNotEmpty(results.task.comments);
     }),
   );
 });

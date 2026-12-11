@@ -19,7 +19,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Claimed } from "@usine/core/run/submission";
 import { RunAgainResult } from "@usine/core/run/again";
-import { ReadyOverview } from "@usine/api/overview";
+import { ReadyNavigationView } from "@usine/api/overview";
 import { RunView } from "@usine/api/run";
 import { Record, Schema } from "effect";
 import { refused } from "@usine/core/can";
@@ -366,7 +366,12 @@ it("offers the run's overflow actions in the palette and retains cancellation co
     <WithRouter>
       <PageCommandsProvider>
         <CommandPalette
-          overview={ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" })}
+          overview={ReadyNavigationView.make({
+            identities: [],
+            projects: [],
+            loops: [],
+            webPages: "all",
+          })}
         />
         <ContextualActions
           detail={{ run, agentDefinitionChanged: false }}

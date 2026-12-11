@@ -134,14 +134,15 @@ export const turnAccessLayer = Layer.effect(
         const handlers = yield* Layer.build(toolkit.handlers);
         const response = yield* routedOperatorCall(router, {
           authorization: `Bearer ${Redacted.value(secret)}`,
-          "x-usine-view": "attention",
-        })({ method: "GET", url: "/api/overview", body: Option.none() }).pipe(
+        })({ method: "GET", url: "/api/views/attention", body: Option.none() }).pipe(
           Effect.mapError(refused),
         );
         if (response.status !== 200)
-          return yield* refused({ message: `reading the overview returned ${response.status}` });
+          return yield* refused({
+            message: `reading the attention entries returned ${response.status}`,
+          });
         const { needsYou } = yield* Schema.decodeEffect(Attention)(response.text).pipe(
-          Effect.mapError(() => refused({ message: "the overview could not be read" })),
+          Effect.mapError(() => refused({ message: "the attention entries could not be read" })),
         );
         const listed = yield* Effect.forEach(needsYou.slice(0, NEEDS_LIMIT), (need) =>
           jsonText(need).pipe(
