@@ -18,6 +18,13 @@ import { memoryRouter } from "~/lib/testing/memory-router";
 import { MemberShell } from "./member-shell";
 import "~/index.css";
 
+/** The test's refused sign-out, whose sentence the page shows. */
+const signOutFailure = {
+  code: "usine.store_failed",
+  data: { store: "member", operation: "sign out" },
+  message: "Sign-out test response",
+};
+
 it("opens access granted while the No project access page stays focused", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(sessionQuery().queryKey, sessionOf([]));
@@ -83,12 +90,21 @@ it("shows why a personal identity refuses the member, with sign-out and no token
         csrf: "",
         refusal,
       });
-    if (path === "/api/auth/sign-out")
-      return Response.json(
-        { error: "AuthenticationError", message: "Sign-out test response" },
-        { status: 503 },
-      );
-    return Response.json({ error: "AuthenticationError", message: refusal }, { status: 403 });
+    if (path === "/api/auth/sign-out") return Response.json(signOutFailure, { status: 500 });
+    return Response.json(
+      {
+        code: "access.denied",
+        data: {
+          reason: "personal_identity",
+          permission: "read",
+          operation: `${init?.method ?? "GET"} ${path}`,
+          scope: "any",
+          project: "",
+        },
+        message: refusal,
+      },
+      { status: 403 },
+    );
   };
   const router = createRouter({
     routeTree,
@@ -173,13 +189,19 @@ for (const [permission, initial] of [
         tokens = [];
         return Response.json({ ok: true });
       }
-      if (path === "/api/auth/sign-out")
-        return Response.json(
-          { error: "AuthenticationError", message: "Sign-out test response" },
-          { status: 503 },
-        );
+      if (path === "/api/auth/sign-out") return Response.json(signOutFailure, { status: 500 });
       return Response.json(
-        { error: "AuthenticationError", message: "Access denied" },
+        {
+          code: "access.denied",
+          data: {
+            reason: "permission",
+            permission: "read",
+            operation: `${init?.method ?? "GET"} ${path}`,
+            scope: "any",
+            project: "",
+          },
+          message: "Access denied",
+        },
         { status: 403 },
       );
     };

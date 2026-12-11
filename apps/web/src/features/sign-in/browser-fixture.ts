@@ -5,8 +5,10 @@ export const signInResponses = async ({ page }: { readonly page: Page }) => {
     route.fulfill({
       status: 401,
       json: {
-        error: "AuthenticationError",
-        message: "This sign-in link expired. Run usine sign-in-link for a new link.",
+        code: "auth.link_invalid",
+        data: { reason: "expired" },
+        message:
+          "This sign-in link expired or was already used. Run usine sign-in-link for a new link.",
       },
     }),
   );

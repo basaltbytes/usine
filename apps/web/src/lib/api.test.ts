@@ -9,7 +9,7 @@ const answer401 = (redirects: Array<string>) => {
   vi.stubGlobal("document", { cookie: "" });
   vi.stubGlobal("fetch", async () =>
     Response.json(
-      { error: "AuthenticationError", message: "Sign in to continue." },
+      { code: "auth.unauthenticated", data: {}, message: "Sign in to continue." },
       { status: 401 },
     ),
   );

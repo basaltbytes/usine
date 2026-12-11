@@ -819,7 +819,15 @@ describe("GitHub App access", () => {
     const refusal =
       "USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY set this instance's App. Unset them to create another App.";
     const replaced = answerReplace(() =>
-      Response.json({ error: "AuthenticationError", message: refusal }, { status: 409 }),
+      Response.json(
+        {
+          code: "setup.app_in_environment",
+          data: { variables: "USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY", count: 2 },
+          message:
+            "USINE\\_GITHUB\\_APP\\_ID and USINE\\_GITHUB\\_PRIVATE\\_KEY set this instance's App. Unset them to create another App.",
+        },
+        { status: 409 },
+      ),
     );
     mount();
     await page.getByRole("button", { name: "Create another App" }).click();
@@ -981,7 +989,7 @@ describe("the Supervisor section", () => {
       request.url.endsWith("/api/setup/activate")
         ? Promise.resolve(
             Response.json(
-              { error: "AuthenticationError", message: "Activation refused by the test." },
+              { code: "setup.unavailable", data: {}, message: "Activation refused by the test." },
               { status: 503 },
             ),
           )
