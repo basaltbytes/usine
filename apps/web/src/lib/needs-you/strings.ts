@@ -68,6 +68,8 @@ export const replayedCiFixes = (count: number) =>
   `Replayed ${count} CI ${count === 1 ? "fix" : "fixes"}`;
 
 export const needDetailsLabel = "Details";
+/** Shows the whole notice of a need, with its sentence and buttons. */
+export const needNoticeLabel = "Explanation";
 export const needOpenItemLabel = "Open item";
 export const needOpenRunLabel = "Open run";
 export const needOpenFixRunLabel = "Open fix run";

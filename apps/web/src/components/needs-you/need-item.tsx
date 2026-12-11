@@ -13,7 +13,12 @@ import {
 import { cardIdentity, taskCard, type TitledItem, useOverview } from "~/components/item/identity";
 import { useNow } from "~/hooks/use-now";
 import { agoLabel } from "~/lib/strings";
-import { needDetailsLabel, needOpenRunLabel, needActionsLabel } from "~/lib/needs-you/strings";
+import {
+  messageText,
+  needDetailsLabel,
+  needOpenRunLabel,
+  needActionsLabel,
+} from "~/lib/needs-you/strings";
 import { needContext } from "~/lib/needs-you/context";
 import { TextTooltip } from "~/components/text-tooltip";
 import { needRow } from "./row";
@@ -45,7 +50,7 @@ export const NeedItem = ({
   const now = useNow(15_000);
   const { repository, runId } = needContext(need);
   const row = needRow(need);
-  const copy = { title: need.notice.title, detail: row.detail ?? need.notice.message };
+  const copy = { title: need.notice.title, detail: row.detail ?? messageText(need.notice.message) };
   const facts = description ?? row.description;
   const run = overview?.projects.flatMap(({ runs }) => runs ?? []).find(({ id }) => id === runId);
   const subject =
