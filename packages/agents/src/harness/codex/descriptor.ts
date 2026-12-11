@@ -61,9 +61,11 @@ const withLongContext = (rates: Rates) => ({
 
 // Standard tier. Read from https://developers.openai.com/api/docs/pricing on 2026-10-26, from
 // https://developers.openai.com/api/docs/models/<model> for the GPT-6.2 models and gpt-6.1-terra
-// on 2026-11-24, and the long-context rule from each model page on 2026-11-30. Cache writes use
+// on 2026-11-24 and for gpt-6.3-astra on 2026-12-11, and the long-context rule from each model
+// page on 2026-11-30. Cache writes use
 // the 30-minute rate, as Codex sets no retention.
 const prices = {
+  "gpt-6.3-astra": withLongContext({ input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40 }),
   "gpt-6.2-astra": withLongContext({ input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40 }),
   "gpt-6.2-sol": withLongContext({ input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 }),
   "gpt-6.1-terra": withLongContext({ input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5 }),
