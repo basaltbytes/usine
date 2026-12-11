@@ -154,7 +154,7 @@ usine upgrade --check
 usine upgrade
 ```
 
-For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper (draining active attempts by default), which downloads the package, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. See [Upgrade an instance](/guides/upgrade-an-instance/).
+For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper (draining active attempts by default), which downloads the package, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. Before it installs, it refuses a release whose `@usine/plugin` version a declared plugin doesn't accept, and writes the `overrides` entries of the plugins of the previous major that the release serves through an adapter. See [Upgrade an instance](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
 
 ## usine backup
 

@@ -13,17 +13,27 @@ import { CONTRACT_PACKAGE, type DeclaredPlugin, installedVersion, loadPlugins } 
 export const bundledPluginPackages = ["@usine/plugin-github", "@usine/plugin-schedule"] as const;
 
 /**
- * Reads the plugins that the instance declares: the stored `plugin` entities, or, before the
- * first import, the `plugins` table of the instance folder's `usine.yaml`. A file that doesn't
- * read declares none; the import reports it.
+ * Reads the plugins that the stored `plugin` entities declare with the instance's `SqlClient`.
+ * Returns `None` while the store holds no revision, such as before the first import.
  */
-const declaredPlugins = Effect.fn("Plugins.declared")(function* (directory: InstanceDirectory) {
-  const stored = yield* storedPluginEntities;
-  if (Option.isSome(stored)) {
-    return stored.value.map(
-      ({ key, value }): DeclaredPlugin => ({ name: key.identifier, entry: value }),
-    );
-  }
+export const storedPlugins = storedPluginEntities.pipe(
+  Effect.map(
+    Option.map((entities) =>
+      entities.map(({ key, value }): DeclaredPlugin => ({ name: key.identifier, entry: value })),
+    ),
+  ),
+);
+
+/**
+ * Returns the plugins that the instance declares: `stored`, or, when it's `None`, the `plugins`
+ * table of the instance folder's `usine.yaml`. A file that doesn't read declares none; the import
+ * reports it.
+ */
+export const declaredPlugins = Effect.fn("Plugins.declared")(function* (
+  directory: InstanceDirectory,
+  stored: Option.Option<ReadonlyArray<DeclaredPlugin>>,
+) {
+  if (Option.isSome(stored)) return stored.value;
   const fs = yield* FileSystem.FileSystem;
   const file = `${directory}/usine.yaml`;
   if (!(yield* fs.exists(file))) return [];
@@ -45,7 +55,8 @@ const declaredPlugins = Effect.fn("Plugins.declared")(function* (directory: Inst
  * what the loader did with each one. Reads the stored entries with the instance's `SqlClient`.
  */
 export const instancePlugins = Effect.fn("Plugins.load")(function* (directory: InstanceDirectory) {
-  const declared = yield* declaredPlugins(directory);
+  const stored = yield* storedPlugins;
+  const declared = yield* declaredPlugins(directory, stored);
   const server = import.meta.url;
   const contract = installedVersion(createRequire(server), CONTRACT_PACKAGE);
   if (Option.isNone(contract)) {

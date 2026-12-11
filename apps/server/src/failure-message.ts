@@ -299,6 +299,10 @@ export const failureMessage = (failure: CliFailure): string =>
       `Could not find ${packageName}@${spec} on the npm registry (${clause(reason)}). Check the version, and the registry in .npmrc.`,
     UpgradeFileError: ({ path, reason }) =>
       `usine upgrade stopped: could not access ${path} (${clause(reason)}).`,
+    PluginRefusedError: ({ target, contract, plugins }) =>
+      `usine upgrade changed nothing: @usine/server ${target} ships @usine/plugin ${contract}, and ${plugins.length === 1 ? "a declared plugin doesn't" : "declared plugins don't"} accept it. ${plugins.map(({ name, package: packageName, reason }) => `${name} (${packageName}): ${clause(reason)}.`).join(" ")} Update ${plugins.length === 1 ? "that plugin" : "those plugins"} to a version that accepts @usine/plugin ${contract}, remove ${plugins.length === 1 ? "it" : "them"} from plugins, or upgrade to a release that ${plugins.length === 1 ? "it accepts" : "they accept"}.`,
+    OverridesInstallError: ({ reason, packageManager }) =>
+      `usine upgrade could not install after it changed the plugin overrides: ${clause(reason)}. package.json and the lockfile are back as they were. Fix the cause, then run usine upgrade again, or run ${packageManager} install.`,
     UpgradeFailedError: (failure) =>
       Match.value(failure.stage).pipe(
         Match.when(

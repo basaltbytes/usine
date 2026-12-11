@@ -6,11 +6,7 @@ import { createRequire } from "node:module";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  PluginEntryFromYaml,
-  type KnownPlugin,
-  pluginEntryProblems,
-} from "@usine/config/plugin";
+import { PluginEntryFromYaml, type KnownPlugin, pluginEntryProblems } from "@usine/config/plugin";
 import { PluginName } from "@usine/core/plugin";
 import type { PluginAdapter } from "@usine/orchestrator/plugins/adapters";
 import type { PluginLoad, PluginOrigin } from "@usine/orchestrator/plugins/loaded";
@@ -103,7 +99,9 @@ export const contractLevel = (version: semver.SemVer): string =>
   version.major >= 1 ? `${version.major}` : `0.${version.minor}`;
 
 /** The range on `@usine/plugin` that `manifest` declares, as a peer or else as a dependency. */
-const contractRange = (manifest: PackageManifest): Option.Option<string> =>
+export const contractRange = (
+  manifest: Pick<PackageManifest, "dependencies" | "peerDependencies">,
+): Option.Option<string> =>
   Option.fromUndefinedOr(
     manifest.peerDependencies?.[CONTRACT_PACKAGE] ?? manifest.dependencies?.[CONTRACT_PACKAGE],
   );
@@ -174,7 +172,10 @@ const findPackage = (
   const folder = packageDirectory(require, origin.package);
   if (Option.isNone(folder)) {
     return Result.fail(
-      refused(origin, `${origin.package} isn't installed; run npm install --save-exact in the instance folder`),
+      refused(
+        origin,
+        `${origin.package} isn't installed; run npm install --save-exact in the instance folder`,
+      ),
     );
   }
   const manifest = readPackage(folder.value);
@@ -197,7 +198,11 @@ const findPackage = (
     catch: (error) => `its main export doesn't resolve: ${String(error)}`,
   });
   if (Result.isFailure(entry)) return Result.fail(refused(origin, entry.failure));
-  return Result.succeed({ directory: folder.value, manifest: manifest.success, entry: entry.success });
+  return Result.succeed({
+    directory: folder.value,
+    manifest: manifest.success,
+    entry: entry.success,
+  });
 };
 
 /**
@@ -231,7 +236,9 @@ const checkPlugin = Effect.fn("PluginLoader.checkPlugin")(function* (
   const { dependencies = {}, peerDependencies = {} } = found.manifest;
   for (const [service, servicePackage] of hostServices) {
     const listed = plugin.uses.some((name) => name === service);
-    const named = Object.hasOwn(dependencies, servicePackage) || Object.hasOwn(peerDependencies, servicePackage);
+    const named =
+      Object.hasOwn(dependencies, servicePackage) ||
+      Object.hasOwn(peerDependencies, servicePackage);
     if (listed !== named) {
       return failed(
         origin,
@@ -338,6 +345,10 @@ const originOf = (name: string, bundled: boolean, packageName: string): PluginOr
   version: Option.none(),
 });
 
+/** Returns the name of the plugin that the bundled package `packageName` ships. */
+export const bundledPluginName = (packageName: string): string =>
+  packageName.slice(packageName.lastIndexOf("plugin-") + "plugin-".length);
+
 /** Whether the instance's `package.json` lists `name` among its dependencies. */
 const instanceDeclares = (directory: string, name: string): boolean =>
   Result.match(readPackage(directory), {
@@ -346,6 +357,12 @@ const instanceDeclares = (directory: string, name: string): boolean =>
   });
 
 const PackageOfEntry = Schema.Struct({ package: Schema.optionalKey(Schema.String) });
+
+/** Returns the npm package that a declared plugin's entry names, or `None`. */
+export const declaredPackage = (entry: Schema.Json): Option.Option<string> =>
+  Option.flatMap(Schema.decodeUnknownOption(PackageOfEntry)(entry), (value) =>
+    Option.fromUndefinedOr(value.package),
+  );
 
 /**
  * Loads the plugins that ship with the server and those that the instance declares, each on its
@@ -363,7 +380,7 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
     const folder = packageDirectory(serverRequire, bundledPackage);
     // A bundled plugin's name comes from its manifest; its package's last segment names it until
     // then.
-    const name = bundledPackage.slice(bundledPackage.lastIndexOf("plugin-") + "plugin-".length);
+    const name = bundledPluginName(bundledPackage);
     const origin = originOf(name, true, bundledPackage);
     if (Option.isNone(folder)) {
       loads.push(refused(origin, `${bundledPackage} isn't installed beside the server`));
@@ -375,8 +392,7 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
   const bundledNames = new Set(loads.map(({ origin }) => origin.name));
   for (const { name, entry } of input.declared) {
     if (bundledNames.has(PluginName.make(name))) continue;
-    const declared = Schema.decodeUnknownOption(PackageOfEntry)(entry);
-    const packageName = Option.flatMap(declared, (value) => Option.fromUndefinedOr(value.package));
+    const packageName = declaredPackage(entry);
     if (Option.isNone(packageName)) {
       loads.push(
         refused(
@@ -439,4 +455,20 @@ export const installedVersion = (require: NodeJS.Require, name: string): Option.
     Option.flatMap(Result.getSuccess(readPackage(folder)), ({ version }) =>
       Option.fromUndefinedOr(version),
     ),
+  );
+
+/**
+ * Returns the range on `@usine/plugin` that the package `name`, as `require` resolves it,
+ * declares, without importing it: `None` inside when it declares none. `None` outside when it
+ * isn't installed or its `package.json` doesn't read.
+ */
+export const installedContractRange = (
+  require: NodeJS.Require,
+  name: string,
+): Option.Option<Option.Option<string>> =>
+  Option.map(
+    Option.flatMap(packageDirectory(require, name), (folder) =>
+      Result.getSuccess(readPackage(folder)),
+    ),
+    contractRange,
   );
