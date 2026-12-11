@@ -4,6 +4,7 @@ import {
   GearSixIcon,
   HardDrivesIcon,
   KanbanIcon,
+  PuzzlePieceIcon,
   RobotIcon,
   TagIcon,
   UsersIcon,
@@ -28,6 +29,7 @@ const fieldKinds: ReadonlyArray<readonly [ConfigurationEntityKind, Icon]> = [
   ["label", TagIcon],
   ["binding", UsersIcon],
   ["settings", GearSixIcon],
+  ["plugin", PuzzlePieceIcon],
 ];
 
 const identifiers = (
@@ -53,6 +55,9 @@ const identifiers = (
       return configuration.bindings.map(({ name }) => name);
     case "settings":
       return ["instance"];
+    // The configuration view doesn't list plugins; a filter from the URL names one.
+    case "plugin":
+      return [];
   }
 };
 

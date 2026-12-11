@@ -132,5 +132,7 @@ export const entityReferences = (
       return configuration.repositories.map(({ name }) => `project ${name}`);
     case "settings":
       return configuration.repositories.map(({ name }) => `project ${name}`);
+    case "plugin":
+      return [];
   }
 };

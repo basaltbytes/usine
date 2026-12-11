@@ -74,7 +74,7 @@ While `GET /api/conversations/status` returns `ready`, the header has the inbox 
 
 **Projects** has one row per project, by display name. Hover over a project with several repositories to see the repository count. The project in the address, and the only project when there is just one, lists four pages under it: **Board**, **Tasks**, **Loops**, and **Settings**. **Settings** has three tabs above the page, **General**, **Access**, and **History** (`SettingsTabs` in `components/configuration/navigation.tsx`), and its row is highlighted on each of them. Other projects show no pages under them; selecting one opens its board. Instance admins get **New project**, a plus button on the group label, which opens the project creation form at `/projects/new`.
 
-**Instance** replaces the former **Configuration** group and has **Agents**, **Workers**, **Members**, and **Settings**, with the same three tabs. The session menu in the footer has **Tokens** and **Sign out**.
+**Instance** replaces the former **Configuration** group and has **Agents**, **Workers**, **Plugins** (for an instance admin), **Members**, and **Settings**, with the same three tabs. The session menu in the footer has **Tokens** and **Sign out**.
 
 Members who aren't instance admins get **Loops** and **Settings** under a project, without the **History** tab, and **Settings** under **Instance** with only the **Access** tab; the other **Instance** pages are for instance admins. The open page's row is highlighted.
 
@@ -239,12 +239,19 @@ A live attempt shows its current activity under the last message, and the reader
 
 ## Project and instance pages
 
-The stored configuration is in full-panel pages, grouped by scope. A project has **Loops**, **Access**, **History**, and **Settings** under `/projects/<project>/`. The instance has **Agents**, **Workers**, **Access**, **History**, and **Settings** under `/configuration/`, and **Members** at `/members`. List rows open detail pages with the file's long parts beside a rail of short facts (rail first on phones).
+The stored configuration is in full-panel pages, grouped by scope. A project has **Loops**, **Access**, **History**, and **Settings** under `/projects/<project>/`. The instance has **Agents**, **Workers**, **Plugins**, **Access**, **History**, and **Settings** under `/configuration/`, and **Members** at `/members`. List rows open detail pages with the file's long parts beside a rail of short facts (rail first on phones).
 
 - **Loop**: trigger and selector as written, the agent with its brain, the selected repositories, approval, cycle limit, permissions, step, and the prompt as Markdown with each `{{ }}` expression outlined. The database-backed **Pause** or **Resume** control is in the heading and on each list row.
 - **Agent**: the persona, the brain, the loops that use the agent, and the models it ran with on merged tasks. For an instance admin, the form has the harness, model, effort, and persona, and the page lists only the loops and the models under it.
 - **Worker**: connection and gateway settings (never the admin token), slots in use, and the last preflight of its own prerequisites and of each harness. The **Workers** list places a provisioned worker by its machines, such as `hetzner cx33 in nbg1, one machine per attempt`, and adds the failure and next try while machine creation is paused.
   - For a provisioned worker: the provisioner settings (provider; server type, location, image, network, firewall, SSH key, SSH user, and labels for Hetzner, or size for Boat) and the names of the variables with the provider token and the Anthropic API key, never their values. **Machines** lists each machine in flight, oldest first, with the provider ID, state (`Creating`, `Ready`, or `Deleting`), age, and the run it serves, which opens its drawer, or the attempt for a machine found after a restart. Above them, the last failed creation shows the reason, the provider's message, the failures in a row, and the next try. Harness checks run on the first machine of each day, so each harness reads `Deferred` until that check passes or fails.
+- **Plugin**: for an instance admin, the trust sentence and the following, from `GET /api/configuration/plugins`:
+  - How the server loaded the plugin: its package, version, contract level, adapter, and status (`Running`, `Stopped`, `Refused`, or `Failed`, with the reason).
+  - A settings form that renders the text, number, boolean, and choice settings of the served JSON Schema, and saves them as the plugin's `plugin` entity. It keeps the entry's other keys. **Edit** opens the entry as text for the other settings. A plugin with no entry gets one at its first save.
+  - Each secret with its variable and whether the variable is set, never its value.
+  - The egress hosts, the webhook, and the server's sentence for each `uses` and `factoryEvents` entry, such as **Uses this instance's GitHub identity.**
+  - Its streams, and its operations with the right each needs under the server's sentence about agents' tokens.
+  - The last preflight with its findings, and **Run preflight**, which calls `POST /api/plugins/:name/preflight`.
 - **Repository**: its project, its tags, the labels usine creates there, and the loops that select it. For an instance admin, the form has the tags, and the rail under it omits them.
 - **Settings**: `settings`, `operator`, and `tracing`, with what each value does. `settings.ci_poll_interval` sets how often usine checks the CI of pull requests that wait for it. The GitHub section shows the last self-write or webhook hint that the GitHub plugin received since startup; polling runs independently of hint activity. The GitHub plugin's entry, not this page, holds how often GitHub is polled (`plugins.github.poll_interval`) and the webhooks mode (`plugins.github.webhooks`).
 

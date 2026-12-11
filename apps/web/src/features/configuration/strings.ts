@@ -7,9 +7,13 @@ import { CONTAINER_LIMITS, type ContainerLimit, type WorkerKind } from "@usine/c
 import type {
   ContainerView,
   LoopFileView,
+  PluginLoadView,
+  PluginPreflightView,
   PreflightCheckView,
   WorkerConfigurationView,
 } from "@usine/api/configuration";
+import type { Permission } from "@usine/core/access";
+import type { OperationScope } from "@usine/core/plugin";
 import type { StatisticsWindow } from "@usine/api/statistics";
 import type { ConfigurationEntityKind } from "@usine/core/configuration";
 import type { RevisionStep } from "@usine/api/configuration";
@@ -219,6 +223,7 @@ const entityNoun = {
   label: "label",
   binding: "role binding",
   settings: "settings",
+  plugin: "plugin",
 } satisfies Record<ConfigurationEntityKind, string>;
 
 /** The empty state of each list page: a title and what one entry does. */
@@ -253,6 +258,11 @@ export const emptyListCopy = {
     title: "No role bindings",
     description:
       "A role binding grants a member admin access to the instance, or a viewer, operator, or maintainer role on one project.",
+  },
+  plugin: {
+    title: "No plugins",
+    description:
+      "A plugin contributes streams and operations to the instance. The plugins that ship with usine always load.",
   },
 } satisfies Record<
   Exclude<ConfigurationEntityKind, "settings">,
@@ -730,6 +740,7 @@ export const historyCopy = {
     label: "Label",
     binding: "Role binding",
     settings: "Settings",
+    plugin: "Plugin",
   },
 };
 
@@ -965,4 +976,86 @@ export const flowCopy = {
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
   fit: "Fit the flow in view",
+};
+
+const pluginPermissionLabel = {
+  read: "Read",
+  operate: "Operate",
+  maintain: "Maintain",
+  admin: "Instance admin",
+} satisfies Record<Permission, string>;
+
+const operationScopeLabel = {
+  instance: "the instance",
+  repository: "the repository",
+  target: "the task's target",
+} satisfies Record<OperationScope, string>;
+
+export const pluginCopy = {
+  title: "Plugins",
+  plugin: "Plugin",
+  package: "Package",
+  version: "Version",
+  level: "Contract",
+  adapter: "Adapter",
+  status: "Status",
+  lastPreflight: "Last preflight",
+  origin: "Origin",
+  bundled: "Ships with usine",
+  declared: "Declared in usine.yaml",
+  unknownVersion: "Unknown",
+  noAdapter: "None",
+  load: {
+    Loaded: "Loaded",
+    Refused: "Refused",
+    Failed: "Failed",
+  } satisfies Record<PluginLoadView, string>,
+  running: "Running",
+  stopped: "Stopped",
+  notChecked: "Not checked",
+  outcome: {
+    Passed: "Passed",
+    Degraded: "Degraded",
+    Failed: "Failed",
+  } satisfies Record<PluginPreflightView["outcome"], string>,
+  missingTitle: "Plugin not found",
+  missing: (name: string) => `This instance loads no plugin named ${name}.`,
+  allPlugins: "See all plugins",
+  refused: "The server refused this plugin before it ran any of its code:",
+  failed: "This plugin failed:",
+  noManifest: "The server didn't read this plugin's manifest, so it shows no settings or reach.",
+  settings: "Settings",
+  noSettings: "This plugin has no settings.",
+  otherSettings: (keys: readonly string[]) =>
+    `To change ${keys.join(", ")}, edit the entry as text with Edit.`,
+  createdOnSave: "This plugin has no entry in usine.yaml yet. Saving its settings adds one.",
+  save: "Save settings",
+  saving: "Saving…",
+  saved: "Saved",
+  discard: "Discard changes",
+  message: "Revision message",
+  choose: "Choose…",
+  secrets: "Secrets",
+  secretSet: "Set",
+  secretUnset: "Not set",
+  secretNoVariable: "No variable",
+  secretRequired: "Required",
+  reach: "Reach",
+  egress: "Hosts that it can reach",
+  noEgress: "No hosts outside this instance.",
+  webhook: (name: string) => `Receives deliveries at POST /webhooks/${name}.`,
+  streams: "Streams",
+  operations: "Operations",
+  operation: "Operation",
+  right: "Right",
+  confirm: "Asks first",
+  operationRight: (permission: Permission, scope: OperationScope) =>
+    `${pluginPermissionLabel[permission]} on ${operationScopeLabel[scope]}`,
+  preflight: "Preflight",
+  preflightTiming: "At startup, on demand, and when the plugin's entry changes",
+  runPreflight: "Run preflight",
+  runningPreflight: "Running preflight…",
+  preflightCommand: (name: string) => `Run preflight on the ${name} plugin`,
+  noPreflight: "No preflight since usine up started.",
+  noFindings: "No findings.",
 };

@@ -540,6 +540,7 @@ const observation: OperatorObservation["Service"] = {
   task: () => Effect.succeed(task),
   item: (repository, item) => Effect.fail(BoardItemNotFoundError.make({ repository, item })),
   configuration: Effect.succeed(configurationView),
+  plugins: Effect.die("unused"),
   agents: Effect.succeed([]),
 };
 const dismissed: Array<AttentionAcknowledgement> = [];

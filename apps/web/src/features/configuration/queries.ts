@@ -1,4 +1,5 @@
 import type { WorkerName } from "@usine/core/worker";
+import type { PluginName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import {
   type ConfigurationEntityKey,
@@ -329,3 +330,22 @@ export const workersQuery = () =>
     staleTime: 30_000,
     meta: { refreshLabel: "Workers", read: { operation: "operator.workers" } },
   });
+
+/** The plugins of the instance: how the server loaded each, its manifest, and its last preflight. */
+export const pluginsQuery = () =>
+  queryOptions({
+    queryKey: ["configuration", "plugins"] as const,
+    queryFn: () => api((client) => client.configurationPlugins()),
+    staleTime: 30_000,
+    meta: { refreshLabel: "Plugins", read: { operation: "operator.configurationPlugins" } },
+  });
+
+/** Runs the preflight of the plugin `plugin` now, then reads the plugins again. */
+export const usePluginPreflight = (plugin: PluginName) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: ["plugin-preflight", plugin],
+    mutationFn: () => api((client) => client.runPluginPreflight({ params: { name: plugin } })),
+    onSettled: () => client.invalidateQueries({ queryKey: pluginsQuery().queryKey }),
+  });
+};

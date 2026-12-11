@@ -24,6 +24,8 @@ import { Route as ConfigurationAccessIndexRouteImport } from './routes/configura
 import { Route as ConfigurationAccessBindingRouteImport } from './routes/configuration/access/$binding'
 import { Route as ConfigurationAgentsIndexRouteImport } from './routes/configuration/agents/index'
 import { Route as ConfigurationAgentsAgentRouteImport } from './routes/configuration/agents/$agent'
+import { Route as ConfigurationPluginsIndexRouteImport } from './routes/configuration/plugins/index'
+import { Route as ConfigurationPluginsPluginRouteImport } from './routes/configuration/plugins/$plugin'
 import { Route as ConfigurationSettingsIndexRouteImport } from './routes/configuration/settings/index'
 import { Route as ConfigurationWorkersIndexRouteImport } from './routes/configuration/workers/index'
 import { Route as ConfigurationWorkersWorkerRouteImport } from './routes/configuration/workers/$worker'
@@ -122,6 +124,18 @@ const ConfigurationAgentsAgentRoute =
   ConfigurationAgentsAgentRouteImport.update({
     id: '/agents/$agent',
     path: '/agents/$agent',
+    getParentRoute: () => ConfigurationRouteRoute,
+  } as any)
+const ConfigurationPluginsIndexRoute =
+  ConfigurationPluginsIndexRouteImport.update({
+    id: '/plugins/',
+    path: '/plugins/',
+    getParentRoute: () => ConfigurationRouteRoute,
+  } as any)
+const ConfigurationPluginsPluginRoute =
+  ConfigurationPluginsPluginRouteImport.update({
+    id: '/plugins/$plugin',
+    path: '/plugins/$plugin',
     getParentRoute: () => ConfigurationRouteRoute,
   } as any)
 const ConfigurationSettingsIndexRoute =
@@ -255,11 +269,13 @@ export interface FileRoutesByFullPath {
   '/configuration/': typeof ConfigurationIndexRoute
   '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
   '/configuration/agents/$agent': typeof ConfigurationAgentsAgentRoute
+  '/configuration/plugins/$plugin': typeof ConfigurationPluginsPluginRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/$name': typeof ProjectsProjectNameRouteWithChildren
   '/projects/$project/history': typeof ProjectsProjectHistoryRoute
   '/configuration/access/': typeof ConfigurationAccessIndexRoute
   '/configuration/agents/': typeof ConfigurationAgentsIndexRoute
+  '/configuration/plugins/': typeof ConfigurationPluginsIndexRoute
   '/configuration/settings/': typeof ConfigurationSettingsIndexRoute
   '/configuration/workers/': typeof ConfigurationWorkersIndexRoute
   '/projects/$project/': typeof ProjectsProjectIndexRoute
@@ -290,10 +306,12 @@ export interface FileRoutesByTo {
   '/configuration': typeof ConfigurationIndexRoute
   '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
   '/configuration/agents/$agent': typeof ConfigurationAgentsAgentRoute
+  '/configuration/plugins/$plugin': typeof ConfigurationPluginsPluginRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/history': typeof ProjectsProjectHistoryRoute
   '/configuration/access': typeof ConfigurationAccessIndexRoute
   '/configuration/agents': typeof ConfigurationAgentsIndexRoute
+  '/configuration/plugins': typeof ConfigurationPluginsIndexRoute
   '/configuration/settings': typeof ConfigurationSettingsIndexRoute
   '/configuration/workers': typeof ConfigurationWorkersIndexRoute
   '/projects/$project': typeof ProjectsProjectIndexRoute
@@ -327,11 +345,13 @@ export interface FileRoutesById {
   '/configuration/': typeof ConfigurationIndexRoute
   '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
   '/configuration/agents/$agent': typeof ConfigurationAgentsAgentRoute
+  '/configuration/plugins/$plugin': typeof ConfigurationPluginsPluginRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/$name': typeof ProjectsProjectNameRouteWithChildren
   '/projects/$project/history': typeof ProjectsProjectHistoryRoute
   '/configuration/access/': typeof ConfigurationAccessIndexRoute
   '/configuration/agents/': typeof ConfigurationAgentsIndexRoute
+  '/configuration/plugins/': typeof ConfigurationPluginsIndexRoute
   '/configuration/settings/': typeof ConfigurationSettingsIndexRoute
   '/configuration/workers/': typeof ConfigurationWorkersIndexRoute
   '/projects/$project/': typeof ProjectsProjectIndexRoute
@@ -366,11 +386,13 @@ export interface FileRouteTypes {
     | '/configuration/'
     | '/configuration/access/$binding'
     | '/configuration/agents/$agent'
+    | '/configuration/plugins/$plugin'
     | '/configuration/workers/$worker'
     | '/projects/$project/$name'
     | '/projects/$project/history'
     | '/configuration/access/'
     | '/configuration/agents/'
+    | '/configuration/plugins/'
     | '/configuration/settings/'
     | '/configuration/workers/'
     | '/projects/$project/'
@@ -401,10 +423,12 @@ export interface FileRouteTypes {
     | '/configuration'
     | '/configuration/access/$binding'
     | '/configuration/agents/$agent'
+    | '/configuration/plugins/$plugin'
     | '/configuration/workers/$worker'
     | '/projects/$project/history'
     | '/configuration/access'
     | '/configuration/agents'
+    | '/configuration/plugins'
     | '/configuration/settings'
     | '/configuration/workers'
     | '/projects/$project'
@@ -437,11 +461,13 @@ export interface FileRouteTypes {
     | '/configuration/'
     | '/configuration/access/$binding'
     | '/configuration/agents/$agent'
+    | '/configuration/plugins/$plugin'
     | '/configuration/workers/$worker'
     | '/projects/$project/$name'
     | '/projects/$project/history'
     | '/configuration/access/'
     | '/configuration/agents/'
+    | '/configuration/plugins/'
     | '/configuration/settings/'
     | '/configuration/workers/'
     | '/projects/$project/'
@@ -578,6 +604,20 @@ declare module '@tanstack/react-router' {
       path: '/agents/$agent'
       fullPath: '/configuration/agents/$agent'
       preLoaderRoute: typeof ConfigurationAgentsAgentRouteImport
+      parentRoute: typeof ConfigurationRouteRoute
+    }
+    '/configuration/plugins/': {
+      id: '/configuration/plugins/'
+      path: '/plugins'
+      fullPath: '/configuration/plugins/'
+      preLoaderRoute: typeof ConfigurationPluginsIndexRouteImport
+      parentRoute: typeof ConfigurationRouteRoute
+    }
+    '/configuration/plugins/$plugin': {
+      id: '/configuration/plugins/$plugin'
+      path: '/plugins/$plugin'
+      fullPath: '/configuration/plugins/$plugin'
+      preLoaderRoute: typeof ConfigurationPluginsPluginRouteImport
       parentRoute: typeof ConfigurationRouteRoute
     }
     '/configuration/settings/': {
@@ -728,9 +768,11 @@ interface ConfigurationRouteRouteChildren {
   ConfigurationIndexRoute: typeof ConfigurationIndexRoute
   ConfigurationAccessBindingRoute: typeof ConfigurationAccessBindingRoute
   ConfigurationAgentsAgentRoute: typeof ConfigurationAgentsAgentRoute
+  ConfigurationPluginsPluginRoute: typeof ConfigurationPluginsPluginRoute
   ConfigurationWorkersWorkerRoute: typeof ConfigurationWorkersWorkerRoute
   ConfigurationAccessIndexRoute: typeof ConfigurationAccessIndexRoute
   ConfigurationAgentsIndexRoute: typeof ConfigurationAgentsIndexRoute
+  ConfigurationPluginsIndexRoute: typeof ConfigurationPluginsIndexRoute
   ConfigurationSettingsIndexRoute: typeof ConfigurationSettingsIndexRoute
   ConfigurationWorkersIndexRoute: typeof ConfigurationWorkersIndexRoute
   ConfigurationSettingsRepositoriesOwnerRepoRoute: typeof ConfigurationSettingsRepositoriesOwnerRepoRoute
@@ -741,9 +783,11 @@ const ConfigurationRouteRouteChildren: ConfigurationRouteRouteChildren = {
   ConfigurationIndexRoute: ConfigurationIndexRoute,
   ConfigurationAccessBindingRoute: ConfigurationAccessBindingRoute,
   ConfigurationAgentsAgentRoute: ConfigurationAgentsAgentRoute,
+  ConfigurationPluginsPluginRoute: ConfigurationPluginsPluginRoute,
   ConfigurationWorkersWorkerRoute: ConfigurationWorkersWorkerRoute,
   ConfigurationAccessIndexRoute: ConfigurationAccessIndexRoute,
   ConfigurationAgentsIndexRoute: ConfigurationAgentsIndexRoute,
+  ConfigurationPluginsIndexRoute: ConfigurationPluginsIndexRoute,
   ConfigurationSettingsIndexRoute: ConfigurationSettingsIndexRoute,
   ConfigurationWorkersIndexRoute: ConfigurationWorkersIndexRoute,
   ConfigurationSettingsRepositoriesOwnerRepoRoute:
