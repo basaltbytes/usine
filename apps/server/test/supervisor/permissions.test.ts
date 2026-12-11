@@ -251,10 +251,11 @@ const fixture = (
       Effect.map((built) => Context.get(built, ConfigurationEditor)),
     );
     // A turn's tools in `scope` for a message posted with `credential`; each call of a gated
-    // tool lands in `calls` as a waiting request.
+    // tool lands in `calls` as a waiting request. Without `ceiling`, the turn keeps the posting
+    // credential's operation ceiling, as `TurnAccess.open` does.
     const toolsOfTurn = (
       scope: AccessScope,
-      ceiling: Option.Option<ReadonlyArray<OperationId>> = Option.none(),
+      ceiling?: Option.Option<ReadonlyArray<OperationId>>,
       credential: PostingCredential = PostedWithSession.make({}),
     ) =>
       Effect.gen(function* () {
@@ -272,7 +273,7 @@ const fixture = (
             editor: editorService,
           },
           secret,
-          ceiling,
+          ceiling ?? posting.operations,
           {
             call: (call, toolCall) =>
               Effect.sync((): PermissionRequest => {
@@ -726,15 +727,19 @@ describe("a supervisor turn's calls that need more than read", () => {
           [recheck, "operate" as const],
           [refuse, "operate" as const],
         ]);
-        // A device token of alice, without an operation ceiling, that lists `listed`.
-        const deviceToken = (name: string, listed: ReadonlyArray<typeof recheck>) =>
+        // A device token of alice with the operation ceiling `operations` that lists `listed`.
+        const deviceToken = (
+          name: string,
+          listed: ReadonlyArray<typeof recheck>,
+          operations: Option.Option<ReadonlyArray<OperationId>> = Option.none(),
+        ) =>
           Effect.gen(function* () {
             const { secret } = yield* services.authentication.createToken(
               Redacted.value(session),
               {
                 name: TokenName.make(name),
                 scopes,
-                operations: Option.none(),
+                operations,
                 pluginOperations: listed,
                 expiresAt: Option.none(),
               },
@@ -746,9 +751,21 @@ describe("a supervisor turn's calls that need more than read", () => {
           });
         const empty = yield* deviceToken("Empty", []);
         const listing = yield* deviceToken("Listing", [recheck]);
-        const unlisted = yield* toolsOfTurn(demo, Option.none(), empty.posted);
+        // Its ceiling refuses `operations.callOperation`, so its list doesn't matter.
+        const ceilinged = yield* deviceToken(
+          "Ceilinged",
+          [recheck],
+          Option.some([OperationId.make("operator.approve")]),
+        );
+        const unlisted = yield* toolsOfTurn(demo, undefined, empty.posted);
         assert.notInclude(unlisted.names, "callOperation", "an empty list offers no operation");
-        const listed = yield* toolsOfTurn(demo, Option.none(), listing.posted);
+        const beyondCeiling = yield* toolsOfTurn(demo, undefined, ceilinged.posted);
+        assert.notInclude(
+          beyondCeiling.names,
+          "callOperation",
+          "a ceiling without operations.callOperation offers no operation",
+        );
+        const listed = yield* toolsOfTurn(demo, undefined, listing.posted);
         assert.include(listed.names, "callOperation");
         const withheld = yield* listed.handle("callOperation", {
           operation: refuse,
@@ -793,6 +810,8 @@ describe("a supervisor turn's calls that need more than read", () => {
           });
         const refused = yield* callWith(empty.posted);
         assert.strictEqual(refused.status, 403, refused.text);
+        const refusedByCeiling = yield* callWith(ceilinged.posted);
+        assert.strictEqual(refusedByCeiling.status, 403, refusedByCeiling.text);
         const afterRefusal = yield* Ref.get(pluginCalls);
         assert.isEmpty(afterRefusal);
         const ran = yield* callWith(listing.posted);
