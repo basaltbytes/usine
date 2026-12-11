@@ -235,7 +235,7 @@ it.effect.each(["success", "restart", "cancel", "repeated", "ordinary"] as const
           const view = runView(failed, new Set(), declaredWorkers([]));
           assert.strictEqual(view.providerRetry?.message, capacityMessage);
           assert.strictEqual(view.providerRetry?.nextAttempt, 2);
-          assert.isTrue(view.canRetry);
+          assert.isTrue(view.can.retry.allowed);
           yield* TestClock.adjust("299 seconds");
           assert.strictEqual(calls, 1);
           assert.isFalse(leased);

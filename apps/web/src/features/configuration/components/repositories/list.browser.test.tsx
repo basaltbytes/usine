@@ -1,7 +1,13 @@
+import { adminAccess, adminSession } from "~/lib/testing/access";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import {
+  capabilitiesFixture,
+  configurationFixture,
+  configurationJson,
+} from "~/lib/configuration/fixture";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ConfigurationView } from "@usine/api/configuration";
@@ -10,7 +16,6 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
-import { configurationFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
@@ -29,6 +34,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
+    client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
     client.setQueryData(
       configurationQuery().queryKey,
       ConfigurationView.make({ ...configurationFixture(), repositories: [] }),
@@ -37,7 +43,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       overviewQuery().queryKey,
       ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
     );
-    client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+    client.setQueryData(sessionQuery().queryKey, adminSession);
     const router = createRouter({
       routeTree,
       context: { queryClient: client },
@@ -57,11 +63,11 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       await router.load();
       flushSync(() =>
         root.render(
-          <PermissionsContext.Provider value={administratorPermissions}>
+          <AccessContext.Provider value={adminAccess}>
             <QueryClientProvider client={client}>
               <RouterProvider router={router} />
             </QueryClientProvider>
-          </PermissionsContext.Provider>,
+          </AccessContext.Provider>,
         ),
       );
       await expect

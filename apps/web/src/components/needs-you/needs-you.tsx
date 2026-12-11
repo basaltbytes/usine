@@ -1,4 +1,3 @@
-import { useCanOperateRepository } from "~/lib/permissions";
 import { WorkerQuotaAsk } from "./worker-quota-ask";
 import { OpenWorker } from "./open-worker";
 import { useShowsView } from "~/hooks/use-web-pages";
@@ -22,12 +21,7 @@ import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import { Button } from "~/components/ui/button";
 import { itemIdentity, useOverview } from "~/components/item/identity";
 import { useOpenRun } from "~/hooks/use-open-run";
-import {
-  needCopy,
-  needKindLabel,
-  needSettingsLabel,
-  workerAttemptLabel,
-} from "~/lib/needs-you/strings";
+import { needKindLabel, needSettingsLabel, workerAttemptLabel } from "~/lib/needs-you/strings";
 import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
 import { isRunOperationRejected, usePendingRunAction, useRunAction } from "~/hooks/runs/actions";
 import { CycleBudgetAsk } from "~/components/needs-you/cycle-budget-ask";
@@ -37,7 +31,7 @@ import { UnconfiguredWorkerAsk } from "~/components/needs-you/unconfigured-worke
 import { GitHubAccessAsk } from "~/components/needs-you/github-access-ask";
 import { GitHubTokenAsk } from "~/components/needs-you/github-token-ask";
 import { SourceFailureAsk } from "~/components/needs-you/source-failure-ask";
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
+import { NoticeNeed } from "~/components/needs-you/notice-need";
 
 type ApprovalAskProps = {
   readonly need: ApprovalNeed;
@@ -49,37 +43,39 @@ type ApprovalAskProps = {
  * because the Run changed state, shows no error.
  */
 const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
-  const harnessLabel = useHarnessLabel();
-  const permitted = useCanOperateRepository(need.repository);
   const openRun = useOpenRun();
   const action = useRunAction();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const sent = usePendingRunAction(need.runId);
   const overview = useOverview();
   const origin = need.item === null ? undefined : itemIdentity(overview, need.item).origin;
-  const copy = needCopy(need, harnessLabel);
   const subject = origin === undefined ? need.runId.slice(0, 8) : itemName(origin);
   usePageCommands(
-    !permitted || sent !== undefined || confirmingCancel
+    sent !== undefined || confirmingCancel
       ? []
       : [
-          {
-            label: `${runActionLabel.approve} · ${need.repository} · ${subject} · ${need.loop}`,
-            run: () => action.mutate({ runId: need.runId, request: { action: "approve" } }),
-          },
-          {
-            label: `${runActionLabel.cancel} · ${need.repository} · ${subject} · ${need.loop}`,
-            run: () => setConfirmingCancel(true),
-          },
+          ...(need.can.approve.allowed
+            ? [
+                {
+                  label: `${runActionLabel.approve} · ${need.repository} · ${subject} · ${need.loop}`,
+                  run: () => action.mutate({ runId: need.runId, request: { action: "approve" } }),
+                },
+              ]
+            : []),
+          ...(need.can.cancel.allowed
+            ? [
+                {
+                  label: `${runActionLabel.cancel} · ${need.repository} · ${subject} · ${need.loop}`,
+                  run: () => setConfirmingCancel(true),
+                },
+              ]
+            : []),
         ],
   );
   return (
     <>
       <NeedItem
-        copy={copy}
-        description={need.approvalReason}
-        loop={need.loop}
-        heading={need.loop}
+        need={need}
         item={origin}
         dismiss={dismiss}
         open={() => openRun(need.runId)}
@@ -89,7 +85,7 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
             : action.error.message
         }
         actions={
-          permitted && (
+          need.can.approve.allowed && (
             <Button
               disabled={sent !== undefined}
               onClick={() => action.mutate({ runId: need.runId, request: { action: "approve" } })}
@@ -99,7 +95,7 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
           )
         }
         menu={
-          permitted && (
+          need.can.cancel.allowed && (
             <DropdownMenuItem
               variant="destructive"
               disabled={sent !== undefined}
@@ -141,7 +137,6 @@ type NeedEntryProps = {
 };
 
 const NeedEntry = ({ need }: NeedEntryProps) => {
-  const harnessLabel = useHarnessLabel();
   const openRun = useOpenRun();
   const configuration = useShowsView("configuration");
   const dismiss = <DismissNeed need={need} action="dismissNeed" />;
@@ -153,17 +148,10 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
       return <GitHubTokenAsk need={need} dismiss={dismiss} />;
     case "SourceFailureNeed":
       return <SourceFailureAsk need={need} dismiss={dismiss} />;
-    case "WebhookSilenceNeed":
-    case "CheckRunsWithheldNeed":
-    case "ProviderCapacityNeed":
-    case "PoolLimitNeed": {
-      const copy = needCopy(need, harnessLabel);
-      return <NeedItem copy={copy} heading={copy.title} dismiss={dismiss} />;
-    }
     case "UpgradeDrainNeed":
       return (
         <NeedItem
-          copy={needCopy(need, harnessLabel)}
+          need={need}
           dismiss={dismiss}
           actions={
             configuration ? (
@@ -188,32 +176,17 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
       return <WorkerQuotaAsk need={need} dismiss={dismiss} />;
     case "WorkerGatewayNeed":
     case "WorkerPausedNeed":
-      return (
-        <NeedItem
-          copy={needCopy(need, harnessLabel)}
-          heading={need.worker}
-          dismiss={dismiss}
-          actions={<OpenWorker worker={need.worker} />}
-        />
-      );
     case "WorkerPreflightNeed":
       return (
-        <NeedItem
-          copy={needCopy(need, harnessLabel)}
-          heading={`${need.worker} · ${need.message}`}
-          dismiss={dismiss}
-          actions={<OpenWorker worker={need.worker} />}
-        />
+        <NeedItem need={need} dismiss={dismiss} actions={<OpenWorker worker={need.worker} />} />
       );
     case "UnconfiguredWorkerNeed":
       return <UnconfiguredWorkerAsk need={need} dismiss={dismiss} />;
     case "UnresponsiveWorkerNeed":
       return (
         <NeedItem
-          since={need.lastAnsweredAt}
-          copy={needCopy(need, harnessLabel)}
+          need={need}
           dismiss={dismiss}
-          heading={need.worker}
           actions={<OpenWorker worker={need.worker} />}
           menu={need.attempts.map((attempt) => (
             <DropdownMenuItem key={attempt.attemptId} onClick={() => openRun(attempt.runId)}>
@@ -222,18 +195,8 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
           ))}
         />
       );
-    default: {
-      const copy = needCopy(need, harnessLabel);
-      const runId = copy.runId;
-      return (
-        <NeedItem
-          copy={copy}
-          loop={"loop" in need ? need.loop : undefined}
-          dismiss={dismiss}
-          open={runId === null ? undefined : () => openRun(runId)}
-        />
-      );
-    }
+    default:
+      return <NoticeNeed need={need} dismiss={dismiss} />;
   }
 };
 

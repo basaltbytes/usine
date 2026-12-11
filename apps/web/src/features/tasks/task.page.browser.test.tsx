@@ -2,6 +2,9 @@ import { LaneName } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
+import { BoardTaskView, BoardView } from "@usine/api/board";
+import { refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 import { TaskItemView, TaskPullRequestState, TaskRunLaneView, TaskView } from "@usine/api/task";
 import { Array as EffectArray, Option } from "effect";
 import { flushSync } from "react-dom";
@@ -105,6 +108,39 @@ it("heads the page with the originating issue, its current pull request's state,
       method: "POST",
       path: `/api/projects/${taskRepository}/items/42/lane`,
     });
+});
+
+it("offers no Move to when the card's move is refused", async () => {
+  const denied = refused(
+    Message.make({
+      code: MessageCode.make("access.denied"),
+      data: { needs: "operate", project: "usine" },
+      message: "You need the operate permission on usine.",
+    }),
+  );
+  fake.overview = ReadyOverview.make({
+    ...taskOverview(),
+    projects: taskOverview().projects.map((project) =>
+      ProjectView.make({
+        ...project,
+        board: BoardView.make({
+          ...project.board,
+          lanes: project.board.lanes.map((lane) => ({
+            ...lane,
+            items: lane.items.map((card) => BoardTaskView.make({ ...card, can: { move: denied } })),
+          })),
+        }),
+      }),
+    ),
+  });
+  app.queryClient.setQueryData(overviewQuery().queryKey, fake.overview);
+
+  await mount(40);
+  await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect.element(page.getByText("In review", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Move pull request #42 to another lane" }))
+    .not.toBeInTheDocument();
 });
 
 it("lists every Run newest first in the History, each opening its Run with why it ended", async () => {

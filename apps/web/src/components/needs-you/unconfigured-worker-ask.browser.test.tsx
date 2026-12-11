@@ -1,5 +1,8 @@
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { adminAccess } from "~/lib/testing/access";
+import { allowed, refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
+import { completion } from "~/lib/needs-you/fixture";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkerName } from "@usine/core/worker";
 import { UnconfiguredWorkerNeed } from "@usine/api/needs";
@@ -21,24 +24,46 @@ let host: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
 
-const removedWorker = (running: number) =>
-  UnconfiguredWorkerNeed.make({
+const removedWorker = (running: number) => {
+  const completed = completion("unconfigured-worker:usine-worker-2", {
+    title: "Worker not configured",
+    message:
+      running > 0
+        ? `usine-worker-2 is not in Instance > Workers. ${running} attempts still running on it. Discard the leftovers after they end.`
+        : "usine-worker-2 is not in Instance > Workers. Startup does not reconcile the 3 recorded attempts on it. Add the worker back and restart usine up, or discard the leftovers.",
+  });
+  return UnconfiguredWorkerNeed.make({
     id: "unconfigured-worker:usine-worker-2",
     worker: WorkerName.make("usine-worker-2"),
     attempts: 3,
     running,
+    ...completed,
+    can: {
+      ...completed.can,
+      discardLeftovers:
+        running === 0
+          ? allowed
+          : refused(
+              Message.make({
+                code: MessageCode.make("usine.worker_attempts_running"),
+                data: {},
+                message: "Attempts still run on worker usine-worker-2.",
+              }),
+            ),
+    },
   });
+};
 
 const renderNeeds = (need: UnconfiguredWorkerNeed) =>
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <NeedsYou needs={[need]} />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 
@@ -62,7 +87,7 @@ it("says how many attempts still run on a removed worker and offers no discard u
   await expect
     .element(
       needs().getByText(
-        "usine-worker-2 is not in Instance > Workers. 2 attempts still running on it. Discard the leftovers after they end",
+        "usine-worker-2 is not in Instance > Workers. 2 attempts still running on it. Discard the leftovers after they end.",
         { exact: true },
       ),
     )

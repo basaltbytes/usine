@@ -1,4 +1,4 @@
-import { administratorPermissions } from "@usine/core/access";
+import { adminAccess, adminSession } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ItemNumber } from "@usine/core/item";
@@ -15,7 +15,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { overviewQuery } from "~/lib/overview";
 import { timestampLabel } from "~/lib/strings";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import {
   readerBlob,
@@ -138,7 +138,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 
 const mount = async (search = "") => {
   await page.viewport(1280, 900);
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({
@@ -151,11 +151,11 @@ const mount = async (search = "") => {
   const loaded = router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await loaded;

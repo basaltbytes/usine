@@ -1,4 +1,3 @@
-import { useCanOperateRepository } from "~/lib/permissions";
 import { usePageCommands } from "~/components/command-palette/context";
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { RunId } from "@usine/core/run";
@@ -15,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { cn } from "~/lib/utils";
+import { accessRefusal } from "~/lib/can";
 import { retryDescription, runActionLabel, runAgainBlocked } from "~/lib/runs/strings";
 import {
   type RunActionRequest,
@@ -43,7 +43,6 @@ export const ContextualActions = ({
   className,
 }: ContextualActionsProps) => {
   const { run, agentDefinitionChanged } = detail;
-  const permitted = useCanOperateRepository(run.repository);
   const retryDescriptionId = useId();
   const harnessLabel = useHarnessLabel();
   const mutation = useRunAction();
@@ -70,7 +69,7 @@ export const ContextualActions = ({
     });
   const { primary, secondary, more } = actionPlan(detail);
   usePageCommands(
-    !permitted || busy || confirmCancel
+    busy || confirmCancel
       ? []
       : [primary, secondary, ...more].flatMap((action) =>
           action === null
@@ -78,8 +77,13 @@ export const ContextualActions = ({
             : [{ label: `${actionLabel(action)} · ${run.id}`, run: () => select(action) }],
         ),
   );
-  if (!permitted) return null;
-  if (primary === null && secondary === null && more.length === 0) return null;
+  if (primary === null && secondary === null && more.length === 0) {
+    // A member who may not act on this run reads why instead of the buttons.
+    const refusal = accessRefusal(Object.values(run.can));
+    return refusal === undefined ? null : (
+      <p className={cn("text-xs text-muted-foreground", className)}>{refusal}</p>
+    );
+  }
   return (
     <div className={cn("max-w-sm space-y-2", className)}>
       <div role="group" aria-label="Run actions" className="flex flex-wrap items-center gap-2">
@@ -141,7 +145,7 @@ export const ContextualActions = ({
           </>
         )}
       </div>
-      {run.canRetry && (
+      {run.can.retry.allowed && (
         <div className="space-y-1 text-xs wrap-anywhere text-muted-foreground">
           <p id={retryDescriptionId}>{retryDescription(run.agentBrain, harnessLabel)}</p>
           {agentDefinitionChanged && (

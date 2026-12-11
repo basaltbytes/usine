@@ -1,5 +1,5 @@
 import { ProviderConnections } from "~/components/providers/connections";
-import { useCan } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
 import { Upgrades } from "~/features/configuration/components/upgrades";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
@@ -9,12 +9,12 @@ import { UnassignedRepositories } from "~/features/configuration/components/repo
 import { SettingsPage } from "~/features/configuration/settings.page";
 
 const Settings = () => {
-  const admin = useCan("admin");
+  const can = useInstanceCan();
   const { data } = useSuspenseQuery(configurationQuery());
   return (
     <SettingsPage configuration={data}>
       <UnassignedRepositories configuration={data} />
-      {admin && (
+      {can.upgradeStatus.allowed && (
         <>
           <ProviderConnections />
           <Upgrades />

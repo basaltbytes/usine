@@ -20,6 +20,8 @@ import {
   configurationEditorResponses,
   configurationEditorScreenshot,
   configurationEditorRequests,
+  configurationDraftAnswers,
+  configurationDraftRequests,
 } from "./src/features/configuration/components/editor/browser-fixture.ts";
 import { playwright } from "@vitest/browser-playwright";
 import { NodeServices } from "@effect/platform-node";
@@ -158,11 +160,9 @@ export default mergeConfig(
                 accessResponses,
                 bindingEditorResponses,
                 sessionPermissions: async ({ page }) => {
-                  const { administratorPermissions } = await import("@usine/core/access");
+                  const { adminSessionJson } = await import("./src/lib/testing/access.ts");
                   await page.route("**/api/auth/session", (route) =>
-                    route.fulfill({
-                      json: { member: null, csrf: "", permissions: administratorPermissions },
-                    }),
+                    route.fulfill({ contentType: "application/json", body: adminSessionJson() }),
                   );
                 },
                 workerPreflightResponses,
@@ -176,6 +176,8 @@ export default mergeConfig(
                 configurationEditorResponses,
                 configurationHistoryResponses,
                 configurationEditorRequests,
+                configurationDraftAnswers,
+                configurationDraftRequests,
                 loopFlowResponses,
                 loopFlowWrites,
                 flowEntityWrites,

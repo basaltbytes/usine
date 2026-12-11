@@ -24,6 +24,9 @@ class ChangeStreamClosed extends Schema.TaggedError<
   Brand.Brand<"@usine/server/changes/changes/ChangeStreamClosed">
 >()("ChangeStreamClosed", {}) {}
 
+/** The comment that ends the last frame of a stream whose member's permissions changed. */
+const ENDED = ": permissions changed\n\n";
+
 interface Checks {
   readonly closed: boolean;
   /** The credential checks in progress. */
@@ -108,11 +111,29 @@ const makeChanges = Effect.gen(function* () {
             Effect.orDie,
             Effect.map((data) => `id: ${notice.revision}\nevent: change\ndata: ${data}\n\n`),
           );
+        /**
+         * Sends a reset at `revision` and ends the stream: the member's permissions changed, so
+         * each read the client holds, with its `can` entries, may answer differently.
+         */
+        const resetFor = Effect.fn("Http.changes.resetForPermissions")(function* (
+          revision: number,
+        ) {
+          yield* Ref.set(cursor, revision);
+          yield* Effect.logInfo("Change stream reset because the member's permissions changed", {
+            revision,
+          });
+          return (yield* frame(ChangeNotice.make({ revision, reset: true, changes: [] }))) + ENDED;
+        });
+        /** Whether the stream's permissions changed; fails when its credential is no longer valid. */
+        const permissionsChanged = verify.pipe(
+          Effect.as(false),
+          Effect.catchTag("PermissionsChanged", () => Effect.succeed(true)),
+        );
         const send = Effect.fn("Http.changes.send")(function* (notice: (typeof history)[number]) {
           const previous = yield* Ref.get(cursor);
           if (notice.revision <= previous) return "";
           yield* Effect.annotateCurrentSpan({ revision: notice.revision });
-          yield* verify;
+          if (yield* permissionsChanged) return yield* resetFor(notice.revision);
           const gap = notice.revision > previous + 1;
           yield* Ref.set(cursor, notice.revision);
           const changes = gap ? [] : yield* targets(notice.changes);
@@ -149,7 +170,12 @@ const makeChanges = Effect.gen(function* () {
           Effect.andThen(Effect.fail(ChangeStreamClosed.make({}))),
           Effect.timeoutOrElse({
             duration: "15 seconds",
-            orElse: () => verify.pipe(Effect.as(": heartbeat\n\n")),
+            orElse: () =>
+              Effect.flatMap(permissionsChanged, (changed) =>
+                changed
+                  ? Effect.flatMap(Ref.get(cursor), resetFor)
+                  : Effect.succeed(": heartbeat\n\n"),
+              ),
           }),
           Stream.fromEffectRepeat,
         );
@@ -157,6 +183,7 @@ const makeChanges = Effect.gen(function* () {
           Stream.fromEffect(initial),
           Stream.merge(live.pipe(Stream.mapEffect(send)), heartbeat),
         ).pipe(
+          Stream.takeUntil((frame) => frame.endsWith(ENDED)),
           Stream.catchTag("ChangeStreamClosed", () =>
             cursor.pipe(
               Ref.get,

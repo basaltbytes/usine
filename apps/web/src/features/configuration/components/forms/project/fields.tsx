@@ -1,4 +1,4 @@
-import { useCan } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import { Schema } from "effect";
@@ -17,7 +17,8 @@ import { ProjectLanes } from "./lanes";
 import { TextTooltip } from "~/components/text-tooltip";
 
 export const ProjectFields = (fields: FormFieldsProps) => {
-  const admin = useCan("admin");
+  // Registering repositories and assigning them to projects is the instance admin's.
+  const admin = useInstanceCan().createEntity.repository.allowed;
   const configuration = useQuery(configurationQuery());
   const repositories = arrayValue(fields.value.repositories).filter(Schema.is(RepositoryName));
   const assigned = new Set(

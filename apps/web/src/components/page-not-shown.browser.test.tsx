@@ -1,6 +1,7 @@
+import { adminSession, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { administratorPermissions, InstanceScope, PermissionGrant } from "@usine/core/access";
+import { InstanceScope, PermissionGrant } from "@usine/core/access";
 import type { WebPages } from "@usine/core/configuration";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { FactoryOverview, ReadyOverview } from "@usine/api/overview";
@@ -112,7 +113,7 @@ describe("each page that the essential pages hide", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
-    client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+    client.setQueryData(sessionQuery().queryKey, adminSession);
     client.setQueryData(overviewQuery().queryKey, overviewWith(webPages));
     client.setQueryData(attentionQuery().queryKey, overviewWith(webPages));
     client.setQueryData(deskQuery().queryKey, empty);
@@ -355,9 +356,10 @@ it("shows Page not shown at a hidden URL and the page once the setting changes",
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  client.setQueryData(sessionQuery().queryKey, {
-    permissions: [PermissionGrant.make({ permission: "read", scope: InstanceScope.make() })],
-  });
+  client.setQueryData(
+    sessionQuery().queryKey,
+    sessionOf([PermissionGrant.make({ permission: "read", scope: InstanceScope.make() })]),
+  );
   client.setQueryData(overviewQuery().queryKey, overviewWith(server.webPages));
   client.setQueryData(attentionQuery().queryKey, overviewWith(server.webPages));
   client.setQueryData(configurationQuery().queryKey, configurationFixture());

@@ -4,21 +4,25 @@ import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file
 import type { ProviderLogins } from "./providers/control.ts";
 import { catalog, harnessPresentations } from "@usine/agents/harness";
 import { supervisorHarnesses } from "@usine/config/instance";
-import { configurationSummary, pageOf, streamView } from "@usine/orchestrator/operator";
+import { formKinds, streamView, workerKinds } from "@usine/orchestrator/operator";
 import { ItemEntryCursor } from "@usine/api/task";
-import type { ItemNumber } from "@usine/core/item";
+import { fileChangesPage, revisionPage } from "./changes/reads.ts";
+import { fromOperator, invalidRequest, operatorFailure } from "./operator/failure.ts";
 import {
-  attentionOverview,
-  pagedBoard,
-  projectSummary,
-  shellOverview,
-  summaryOverview,
-  taskPage,
-  taskSummary,
-  boundedDesk,
-  fileChangesPage,
-  revisionPage,
-} from "./changes/reads.ts";
+  configurationRead,
+  deskRead,
+  entityRead,
+  laneItemsRead,
+  mergeCheckRead,
+  overviewRead,
+  projectRead,
+  requestedView,
+  revisionRead,
+  runRead,
+  taskRead,
+  taskRunsRead,
+  workersRead,
+} from "./operator/reads.ts";
 import { Changes } from "./changes/changes.ts";
 import { conditionalReads } from "./conditional-reads.ts";
 import { encodedFile, responseCompression } from "./compression.ts";
@@ -45,11 +49,7 @@ import { fromConfiguration, fromConfigurationRevision } from "./configuration/ht
 import { type UpgradeError, ServerUpgrades } from "./upgrade/control.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import { RepositoryName } from "@usine/core/repository";
-import {
-  type ConfigurationEditor,
-  Operator,
-  type OperatorError,
-} from "@usine/orchestrator/operator";
+import { type ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import {
   gitHubIdentityView,
   MinimumPermission,
@@ -61,12 +61,18 @@ import {
   repositoryItemMove,
   repositoryOf,
 } from "@usine/orchestrator/operator/http";
-import { ConfigurationEntityRequest, ConfigurationRevisionQuery } from "@usine/api/configuration";
+import {
+  ConfigurationCapabilitiesView,
+  ConfigurationEntityRequest,
+  ConfigurationRevisionQuery,
+} from "@usine/api/configuration";
 import { OperatorApi, OperatorHttpError, OperatorHttpPolicy } from "@usine/api/operator";
+import { MergeRefusedRefusal } from "@usine/api/task";
+import { mergeRefusalMessage, mergeRefusalReason } from "@usine/core/merge";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
 import { conversationHandlers } from "./supervisor/conversations-http.ts";
-import { ByteSize, DateTime, Effect, Layer, Option, Path, Schema, type Types } from "effect";
+import { ByteSize, Effect, Layer, Option, Path, Schema, type Types } from "effect";
 import {
   Headers,
   HttpPlatform,
@@ -75,84 +81,6 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-
-const operatorFailure = (error: OperatorError) => {
-  const message = (() => {
-    switch (error._tag) {
-      case "AccessDenied":
-        return "You do not have permission for this operation.";
-      case "RunNotFoundError":
-        return `Run ${error.runId} was not found.`;
-      case "RunOperationRejectedError":
-        if (error.operation === "resolveFailure")
-          return "This failure is no longer the current one. Refresh the run, then mark it resolved.";
-        if (error.operation === "applyCiLabels")
-          return "This failure is no longer the current CI failure. Refresh the run before you apply the CI labels.";
-        if (error.operation === "pickOutcome")
-          return "This failure no longer offers that outcome. Refresh the run before you pick an outcome.";
-        if (error.operation === "runAgain")
-          return `Run ${error.runId} is ${error.state.toLowerCase()}. Only a succeeded or canceled run can run again.`;
-        return `Cannot ${error.operation} run ${error.runId} while it is ${error.state.toLowerCase()}.`;
-      case "CycleBudgetResetRejectedError":
-        return `Cycle budget ask ${error.askId} is no longer open.`;
-      case "TranscriptAttemptNotFoundError":
-        return `Attempt ${error.attemptId} does not belong to run ${error.runId}.`;
-      case "StepOutputNotFoundError":
-        return `Run ${error.runId} has no output named "${error.output}".`;
-      case "StepOutputPrunedError":
-        return `The content of output "${error.output}" was removed on ${DateTime.formatIsoDate(error.prunedAt)}, after its item closed, by settings.output_retention_days.`;
-      case "LeftoversDiscardRejectedError":
-        // No running Attempt: the Worker is back in usine.yaml, or its last Attempt is ending.
-        if (error.running === 0)
-          return `Could not discard the leftovers on worker "${error.worker}": it is in usine.yaml, or an attempt on it is ending.`;
-        return `${error.running} ${error.running === 1 ? "attempt is" : "attempts are"} still running on worker "${error.worker}". Discard its leftovers after they end.`;
-      case "MergeRefusedError":
-        return error.message;
-      case "GitHubMergeRefusedError":
-        return `GitHub refused the merge: ${error.message}`;
-      case "CiNotPassedError":
-      case "OutcomeLabelsRefusedError":
-      case "WorkerPreflightRejectedError":
-      case "BackendUnavailableError":
-      case "RunRetryBlockedError":
-      case "RunInterventionRejectedError":
-      case "RosterAgentNotFoundError":
-      case "LoopNotFoundError":
-        return error.message;
-      case "BoardProjectNotFoundError":
-      case "BoardItemNotFoundError":
-      case "BoardLaneNotFoundError":
-      case "BoardLaneReadOnlyError":
-      case "GitHubItemNotFoundError":
-        return error.message;
-      case "InstallationDiscoveryError":
-      case "AppPermissionError":
-      case "GitHubTokenUnavailableError":
-        return error.message;
-      case "GitHubApiError":
-      case "InvalidGitHubResponseError":
-        return error.message;
-      case "GitHubRateLimitError":
-        return error.message;
-      case "ConfigurationStoreError":
-        return `Configuration store error: could not ${error.operation}.`;
-      case "EnginePersistenceError":
-        return `Runtime store error: could not ${error.operation}.`;
-      case "AttemptCancellationError":
-        return `Attempt ${error.attemptId} could not be canceled.`;
-      case "WalkthroughStampMismatchError":
-        return Option.match(error.commit, {
-          onNone: () =>
-            `The content of output "${error.output}" of run ${error.runId} names no commit, so review marks can't be saved on it.`,
-          onSome: (commit) =>
-            `These review marks are for commit ${error.stamp}, but the walkthrough in output "${error.output}" of run ${error.runId} is pinned to ${commit}.`,
-        });
-      case "WalkthroughReviewStoreError":
-        return `Walkthrough review store error: could not ${error.operation}.`;
-    }
-  })();
-  return OperatorHttpError.make({ error: error._tag, message });
-};
 
 const requireProjectRepository = (project: ProjectId, repository: RepositoryName) =>
   fromOperator((operator) => operator.configuration).pipe(
@@ -265,43 +193,6 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
 const acknowledge = <E, R>(effect: Effect.Effect<void, E, R>) =>
   Effect.as(effect, { ok: true } as const);
 
-const fromOperator = <A>(use: (operator: Operator["Service"]) => Effect.Effect<A, OperatorError>) =>
-  Effect.flatMap(Operator, use).pipe(Effect.mapError(operatorFailure));
-
-/** The cards in one page of a lane. */
-const LANE_PAGE_CARDS = 50;
-/** The runs in one page of a task's runs. */
-const TASK_RUNS_PAGE = 25;
-
-/** The representation that the request names in `X-Usine-View`, if any. */
-const requestedView = Effect.map(
-  HttpServerRequest.HttpServerRequest,
-  (request) => request.headers["x-usine-view"],
-);
-
-/**
- * Reads the task of `item` in the representation that the request names: the web UI's task page
- * for `task`, every run and its results for `full`, and the summary otherwise.
- */
-const taskRepresentation = (repository: RepositoryName, item: ItemNumber) =>
-  Effect.gen(function* () {
-    const view = yield* requestedView;
-    const depth = view === "task" || view === "full" ? "results" : "summary";
-    const task = yield* fromOperator((operator) => operator.task(repository, item, depth));
-    return view === "task" ? taskPage(task) : view === "full" ? task : taskSummary(task);
-  });
-
-/** Maps a failure to decode part of a request to the response that the handlers return. */
-const invalidRequest = <A>(decoded: Effect.Effect<A, Schema.SchemaError>) =>
-  decoded.pipe(
-    Effect.mapError((error) =>
-      OperatorHttpError.make({
-        error: "SchemaError",
-        message: `Invalid request: ${error.message}`,
-      }),
-    ),
-  );
-
 const projectRepository = (params: { readonly owner: string; readonly repository: string }) =>
   invalidRequest(repositoryOf(params));
 
@@ -368,66 +259,11 @@ const handlers = HttpApiBuilder.group(
       )
       .handle("github", () => gitHubIdentityRead())
       .handle("githubAccess", () => fromOperator((operator) => operator.githubAccess))
-      .handle("workers", () =>
-        fromOperator((operator) => operator.configuration).pipe(
-          Effect.map(({ workers, removedWorkers }) => ({ workers, removedWorkers })),
-        ),
-      )
-      .handle("overview", () =>
-        Effect.gen(function* () {
-          const view = yield* requestedView;
-          const overview = yield* fromOperator((operator) => operator.overview);
-          return view === "shell"
-            ? shellOverview(overview)
-            : view === "attention"
-              ? attentionOverview(overview)
-              : view === "full"
-                ? overview
-                : summaryOverview(overview);
-        }),
-      )
-      .handle("project", ({ params }) =>
-        fromOperator((operator) => operator.overview).pipe(
-          Effect.flatMap((overview) => {
-            const project = overview.projects.find(({ id }) => id === params.project);
-            return project === undefined
-              ? Effect.fail(
-                  OperatorHttpError.make({
-                    error: "BoardProjectNotFoundError",
-                    message: `Project ${params.project} was not found.`,
-                  }),
-                )
-              : Effect.map(requestedView, (view) =>
-                  view === "board"
-                    ? pagedBoard(project)
-                    : view === "full"
-                      ? project
-                      : projectSummary(project),
-                );
-          }),
-        ),
-      )
+      .handle("workers", () => workersRead)
+      .handle("overview", () => overviewRead)
+      .handle("project", ({ params }) => projectRead(params.project))
       .handle("boardLaneItems", ({ params, query }) =>
-        fromOperator((operator) => operator.overview).pipe(
-          Effect.flatMap((overview) => {
-            const lane = overview.projects
-              .find(({ id }) => id === params.project)
-              ?.board.lanes.find(({ id }) => id === params.lane);
-            if (lane === undefined)
-              return Effect.fail(
-                OperatorHttpError.make({
-                  error: "BoardLaneNotFoundError",
-                  message: "The project lane was not found.",
-                }),
-              );
-            const page = pageOf(lane.items, query.offset ?? 0, LANE_PAGE_CARDS);
-            return Effect.succeed({
-              items: page.entries,
-              total: page.total,
-              nextOffset: page.nextOffset,
-            });
-          }),
-        ),
+        laneItemsRead(params.project, params.lane, query.offset ?? 0),
       )
       .handle("pullRequestFiles", ({ params, query }) =>
         requireProjectRepository(params.project, params.repository).pipe(
@@ -495,7 +331,7 @@ const handlers = HttpApiBuilder.group(
       )
       .handle("projectTask", ({ params, query }) =>
         requireProjectRepository(params.project, query.repository).pipe(
-          Effect.andThen(taskRepresentation(query.repository, params.item)),
+          Effect.andThen(taskRead(query.repository, params.item)),
         ),
       )
       .handle("moveProjectItem", ({ params, payload }) =>
@@ -536,19 +372,7 @@ const handlers = HttpApiBuilder.group(
       .handle("resetCycleBudget", ({ payload }) =>
         fromOperator((operator) => operator.resetCycleBudget(payload.askId)),
       )
-      .handle("detail", ({ params, query }) =>
-        Effect.gen(function* () {
-          if ((yield* requestedView) === "full")
-            return yield* fromOperator((operator) => operator.detail(params.runId, query));
-          if (query._tag !== "ColdTranscriptRequest")
-            return yield* OperatorHttpError.make({
-              error: "InvalidRequestError",
-              message:
-                "The transcript cursors of detail need `X-Usine-View: full`. Read a transcript page by page with runTranscript.",
-            });
-          return yield* fromOperator((operator) => operator.brief(params.runId));
-        }),
-      )
+      .handle("detail", ({ params, query }) => runRead(params.runId, query))
       .handle("runTranscript", ({ params, query }) =>
         fromOperator((operator) =>
           operator.transcriptPage(
@@ -627,9 +451,7 @@ const handlers = HttpApiBuilder.group(
         Effect.fn("Http.mergeCheck")(function* ({ params, query }) {
           const repository = yield* projectRepository(params);
           yield* Effect.annotateCurrentSpan({ repository, item: params.item });
-          return yield* fromOperator((operator) =>
-            operator.mergeCheck(repository, params.item, Option.fromUndefinedOr(query.head)),
-          );
+          return yield* mergeCheckRead(repository, params.item, Option.fromUndefinedOr(query.head));
         }),
       )
       .handle(
@@ -641,7 +463,19 @@ const handlers = HttpApiBuilder.group(
             item: merge.pullRequest,
             head: merge.head,
           });
-          return yield* fromOperator((operator) => operator.mergePullRequest(merge));
+          return yield* Effect.flatMap(Operator, (operator) =>
+            operator.mergePullRequest(merge),
+          ).pipe(
+            Effect.mapError((error) =>
+              error._tag === "MergeRefusedError"
+                ? MergeRefusedRefusal.make({
+                    error: "MergeRefused",
+                    message: mergeRefusalMessage(error.refusal),
+                    reason: mergeRefusalReason(error.refusal),
+                  })
+                : operatorFailure(error),
+            ),
+          );
         }),
       )
       .handle("pause", ({ params }) =>
@@ -651,21 +485,16 @@ const handlers = HttpApiBuilder.group(
         fromOperator((operator) => operator.unpause(params.loop)).pipe(acknowledge),
       )
       .handle("taskRuns", ({ params, query }) =>
-        Effect.gen(function* () {
-          const repository = yield* projectRepository(params);
-          const task = yield* fromOperator((operator) =>
-            operator.task(repository, params.item, "summary"),
-          );
-          const page = pageOf(task.runs, query.offset ?? 0, TASK_RUNS_PAGE);
-          return { runs: page.entries, total: page.total, nextOffset: page.nextOffset };
-        }),
+        Effect.flatMap(projectRepository(params), (repository) =>
+          taskRunsRead(repository, params.item, query.offset ?? 0),
+        ),
       )
       .handle(
         "task",
         Effect.fn("Http.task")(function* ({ params }) {
           const repository = yield* projectRepository(params);
           yield* Effect.annotateCurrentSpan({ repository, item: params.item });
-          return yield* taskRepresentation(repository, params.item);
+          return yield* taskRead(repository, params.item);
         }),
       )
       .handle(
@@ -693,14 +522,24 @@ const handlers = HttpApiBuilder.group(
       )
       .handle("configurationWrites", () => fromConfiguration((editor) => editor.writes))
       .handle("configurationCapabilities", () =>
-        Effect.succeed({
-          harnesses: catalog.ids,
-          harnessDetails: harnessPresentations,
-          supervisorHarnesses: supervisorHarnesses(catalog),
-          efforts: EFFORTS,
-          pools,
-          streams: streams.streams.map(streamView),
-        }),
+        Effect.succeed(
+          ConfigurationCapabilitiesView.make({
+            harnesses: catalog.ids,
+            harnessDetails: harnessPresentations,
+            supervisorHarnesses: supervisorHarnesses(catalog),
+            efforts: EFFORTS,
+            pools,
+            formKinds,
+            streams: streams.streams.map(streamView),
+            workerKinds,
+            keyedProviders: catalog.providers.providers
+              .filter((provider) => provider.accepts("api-key"))
+              .map(({ id, label }) => ({ id, label })),
+          }),
+        ),
+      )
+      .handle("configurationTemplate", ({ params }) =>
+        fromConfiguration((editor) => editor.template(ConfigurationEntityRequest.make(params))),
       )
       .handle("configurationRepositories", () => configurationRepositories())
       .handle("configurationLabels", ({ params }) =>
@@ -726,11 +565,16 @@ const handlers = HttpApiBuilder.group(
           Effect.map(revisionPage),
         ),
       )
-      .handle("configurationRevision", ({ params }) =>
-        fromConfigurationRevision((editor) => editor.revision(params.number)),
+      .handle("configurationRevision", ({ params, query }) =>
+        revisionRead(params.number, Option.fromUndefinedOr(query.project)),
       )
       .handle("configurationEntity", ({ params }) =>
-        fromConfiguration((editor) => editor.entity(ConfigurationEntityRequest.make(params))),
+        entityRead(ConfigurationEntityRequest.make(params)),
+      )
+      .handle("draftConfigurationEntity", ({ params, payload }) =>
+        fromConfiguration((editor) =>
+          editor.draft(ConfigurationEntityRequest.make(params), payload),
+        ),
       )
       .handle("replaceConfigurationEntity", ({ params, payload }) =>
         fromConfigurationRevision((editor) =>
@@ -745,20 +589,8 @@ const handlers = HttpApiBuilder.group(
       .handle("revertConfigurationRevision", ({ params, payload }) =>
         fromConfigurationRevision((editor) => editor.revert(params.number, payload)),
       )
-      .handle("configuration", () =>
-        Effect.gen(function* () {
-          const configuration = yield* fromOperator((operator) => operator.configuration);
-          return (yield* requestedView) === "full"
-            ? configuration
-            : configurationSummary(configuration);
-        }),
-      )
-      .handle("desk", () =>
-        Effect.gen(function* () {
-          const desk = yield* fromOperator((operator) => operator.desk);
-          return (yield* requestedView) === "full" ? desk : boundedDesk(desk);
-        }),
-      )
+      .handle("configuration", () => configurationRead)
+      .handle("desk", () => deskRead)
       .handle("statistics", ({ query }) =>
         fromOperator((operator) => operator.statistics(query.window)),
       )

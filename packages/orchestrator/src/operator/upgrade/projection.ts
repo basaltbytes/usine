@@ -1,7 +1,7 @@
 import type { UpgradeDrain } from "@usine/engine/engine";
 import type { AttentionAcknowledgements } from "@usine/engine/attention";
 import { partitionNeeds } from "../attention.ts";
-import { UpgradeDrainNeed } from "@usine/api/needs";
+import { UpgradeDrainFact } from "../needs/fact.ts";
 import { ReadyOverview } from "@usine/api/overview";
 import { DateTime, Effect } from "effect";
 
@@ -19,13 +19,17 @@ export const upgradeAttentionFor = (
       target: drain.wait.target,
       deferredRuns: drain.runIds.length,
     });
-    const need = UpgradeDrainNeed.make({
+    const need = UpgradeDrainFact.make({
       id: "upgrade-drain",
       wait: drain.wait,
       deferredRuns: drain.runIds.length,
     });
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds([need], storedAcknowledgements);
+    const { needsYou, dismissedNeeds } = partitionNeeds(
+      [need],
+      storedAcknowledgements,
+      overview.projects,
+    );
     return ReadyOverview.make({
       ...overview,
       needsYou: [...overview.needsYou, ...needsYou],

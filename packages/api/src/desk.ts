@@ -6,6 +6,7 @@ import { LoopName, PriorityValue } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Schema } from "effect";
+import { allowed, Can } from "@usine/core/can";
 import { MachineView, ProvisioningPauseView } from "./workers.ts";
 import { AttemptSummaryView } from "./run/attempt.ts";
 import { BoardItemLink } from "./board.ts";
@@ -130,7 +131,12 @@ export class RunFailedView extends Schema.TaggedClass<
 export class LoopPausedView extends Schema.TaggedClass<
   LoopPausedView,
   Brand.Brand<"@usine/api/desk/LoopPausedView">
->("@usine/orchestrator/LoopPausedView")("LoopPaused", {}) {}
+>("@usine/orchestrator/LoopPausedView")("LoopPaused", {
+  /** Whether this member may resume the loop now. */
+  can: Schema.Struct({ unpause: Can }).pipe(
+    Schema.withConstructorDefault(Effect.succeed({ unpause: allowed })),
+  ),
+}) {}
 
 /** The Item used up its cycle budget; `ask` waits for the operator to reset it. */
 export class CycleBudgetUsedUpView extends Schema.TaggedClass<
@@ -139,6 +145,10 @@ export class CycleBudgetUsedUpView extends Schema.TaggedClass<
 >("@usine/orchestrator/CycleBudgetUsedUpView")("CycleBudgetUsedUp", {
   /** The unanswered cycle-budget ask preventing another run. */
   ask: CycleBudgetAsk,
+  /** Whether this member may reset the cycle budget now. */
+  can: Schema.Struct({ resetCycleBudget: Can }).pipe(
+    Schema.withConstructorDefault(Effect.succeed({ resetCycleBudget: allowed })),
+  ),
 }) {}
 
 /** `run` waits for the operator's approval. */

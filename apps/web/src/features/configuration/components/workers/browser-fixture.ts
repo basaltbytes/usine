@@ -20,6 +20,10 @@ export const workerPreflightResponses = async (
         value: { name: "eu-1", kind: "ssh", destination: "usine@eu-1" },
         text: "name: eu-1\nkind: ssh\ndestination: usine@eu-1\n",
         number: 2,
+        can: {
+          replaceConfigurationEntity: { allowed: true },
+          deleteConfigurationEntity: { allowed: true },
+        },
       },
     ],
   ] as const) {

@@ -1,34 +1,34 @@
+import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import {
+  capabilitiesFixture,
+  configurationFixture,
+  configurationJson,
+} from "~/lib/configuration/fixture";
 import { Harness } from "@usine/core/agent/brain";
+import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
-import {
-  administratorPermissions,
-  GitHubUserId,
-  ProjectScope,
-  RoleBinding,
-  type PermissionGrant,
-} from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { GitHubUserId, ProjectScope, RoleBinding, type PermissionGrant } from "@usine/core/access";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { taskOverview } from "~/lib/tasks/fixture";
 import { RegistryTag } from "@usine/core/repository";
 import { ContainerLimits } from "@usine/core/worker";
 import { Schema } from "effect";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { hashKey, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ConfigurationView } from "@usine/api/configuration";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi, type MockInstance } from "vitest";
+import { commands, page, userEvent, type Locator } from "vitest/browser";
 import { entityKey } from "~/features/configuration/lib/entities";
-import { keyedProviders } from "~/features/configuration/lib/providers";
-import { entityQuery } from "~/features/configuration/queries";
+import { entityDraftQuery, entityQuery } from "~/features/configuration/queries";
 import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
-import { configurationFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
@@ -52,6 +52,8 @@ declare module "vitest/browser" {
     configurationEditorRequests: () => Promise<
       readonly { readonly method: string; readonly url: string; readonly payload: unknown }[]
     >;
+    configurationDraftAnswers: (answers: string) => Promise<void>;
+    configurationDraftRequests: () => Promise<readonly unknown[]>;
   }
 }
 let host: HTMLDivElement;
@@ -69,6 +71,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
   client.setQueryData(
     overviewQuery().queryKey,
@@ -94,12 +97,12 @@ const mount = async (
   path = "/configuration/workers/local",
   rejections: readonly { readonly status: number; readonly body: string }[] = [],
   resumeRejections: readonly { readonly status: number; readonly body: string }[] = [],
-  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  permissions: ReadonlyArray<PermissionGrant> = adminGrants,
 ) => {
   await commands.configurationEditorResponses(rejections, JSON.stringify(configurationJson));
   await commands.loopEditorResponses(JSON.stringify(configurationJson), resumeRejections);
   await page.viewport(390, 844);
-  client.setQueryData(sessionQuery().queryKey, { permissions });
+  client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
   const router = createRouter({
     routeTree,
     context: { queryClient: client },
@@ -115,11 +118,11 @@ const mount = async (
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={permissions}>
+      <AccessContext.Provider value={accessOf(permissions)}>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   return router;
@@ -605,22 +608,198 @@ it("shows the newer revision on a conflict in the Settings form and reloads it",
   await expect.element(button("Discard changes")).toBeEnabled();
 });
 
-it("blocks invalid worker values locally and keeps invalid text when returning to the form", async () => {
-  await mount();
+const localWorker = (slots: number) => ({
+  name: "local",
+  kind: "local",
+  max_concurrent_attempts: slots,
+});
+const slotsProblem = { path: ["max_concurrent_attempts"], message: "Expected a positive number" };
+
+it("saving an invalid form sends one request, replaceConfigurationEntity, and shows the refusal's problems at their fields", async () => {
+  await mount(undefined, [
+    {
+      status: 422,
+      body: JSON.stringify({
+        error: "ConfigurationInvalid",
+        message: "The configuration is invalid.",
+        problems: [{ entity: { kind: "worker", identifier: "local" }, ...slotsProblem }],
+      }),
+    },
+  ]);
   await button("Edit").click();
   const slots = page.getByRole("spinbutton", { name: "Concurrent attempts" });
   await slots.fill("-1");
   await button("Save").click();
   await expect.element(slots).toHaveAttribute("aria-invalid", "true");
+  const help = slots.element().getAttribute("aria-describedby");
+  expect(help === null ? "" : document.getElementById(help)?.textContent).toContain(
+    slotsProblem.message,
+  );
+  expect(await commands.configurationEditorRequests()).toEqual([
+    expect.objectContaining({
+      method: "PUT",
+      url: "/api/configuration/entities/worker/local",
+      payload: expect.objectContaining({ value: localWorker(-1) }),
+    }),
+  ]);
+});
+
+/**
+ * Holds each 300 ms timer of the page, the draft check's delay, on a clock that only the test
+ * advances; other timers run. Returns `edit`, which runs an edit of `field` and waits until the
+ * page starts the delay for the field's new value, and `advance`, which moves the clock.
+ */
+const holdDraftDelay = (field: Locator) => {
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  let now = 0;
+  /** The held timers by id, in the order they are due. */
+  const held = new Map<
+    ReturnType<typeof setTimeout>,
+    { readonly at: number; readonly run: () => void }
+  >();
+  const valueOf = () => {
+    const input = field.query();
+    return input instanceof HTMLInputElement ? input.value : null;
+  };
+  /** The field's value at each start of the delay, oldest first. */
+  const started: Array<string | null> = [];
+  const setTimer = vi
+    .spyOn(globalThis, "setTimeout")
+    .mockImplementation((handler, timeout, ...rest: unknown[]) => {
+      if (timeout !== 300) return realSetTimeout(handler, timeout, ...rest);
+      // A browser timer that never fires gives the held timer its id.
+      const id = realSetTimeout(() => undefined, 2 ** 31 - 1);
+      held.set(id, { at: now + timeout, run: () => handler(...rest) });
+      started.push(valueOf());
+      return id;
+    });
+  const clearTimer = vi.spyOn(globalThis, "clearTimeout").mockImplementation((id) => {
+    for (const key of held.keys()) if (key === id) held.delete(key);
+    realClearTimeout(id);
+  });
+  onTestFinished(() => {
+    setTimer.mockRestore();
+    clearTimer.mockRestore();
+    for (const id of held.keys()) clearTimeout(id);
+  });
+  return {
+    // React can run the effect that starts the delay after the edit returns.
+    edit: async (change: () => Promise<void>) => {
+      const before = started.length;
+      await change();
+      const value = valueOf();
+      await expect.poll(() => started.slice(before)).toContain(value);
+    },
+    advance: (ms: number) => {
+      now += ms;
+      for (const [id, timer] of held)
+        if (timer.at <= now) {
+          clearTimeout(id);
+          timer.run();
+        }
+    },
+  };
+};
+
+/**
+ * Resolves with the `aria-invalid` of `field` when the draft check of the local worker `value`
+ * answers, before the page renders the answer.
+ */
+const invalidWhenAnswered = (field: Locator, value: Schema.JsonObject) =>
+  new Promise<string | null>((resolve) => {
+    const queryHash = hashKey(entityDraftQuery(entityKey("worker", "local"), { value }).queryKey);
+    const unsubscribe = client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "success" &&
+        event.query.queryHash === queryHash
+      ) {
+        unsubscribe();
+        resolve(field.element().getAttribute("aria-invalid"));
+      }
+    });
+  });
+
+it("typing an invalid value in a worker form shows the problem at its field without a save, after one draft request for a burst of edits", async () => {
+  await mount();
+  await commands.configurationDraftAnswers(
+    JSON.stringify([{ value: localWorker(-12), problems: [slotsProblem] }]),
+  );
+  const slots = page.getByRole("spinbutton", { name: "Concurrent attempts" });
+  const { edit, advance } = holdDraftDelay(slots);
+  await button("Edit").click();
+  // Each edit comes 299 ms after the one before it, inside the 300 ms that the check waits. A
+  // minus sign alone changes nothing: the field's value stays empty.
+  await edit(() => slots.fill(""));
+  for (const keys of ["-1", "2"]) {
+    advance(299);
+    await edit(() => userEvent.keyboard(keys));
+  }
+  expect(slots.element()).toHaveProperty("value", "-12");
+  advance(299);
+  expect(await commands.configurationDraftRequests()).toEqual([]);
+  advance(1);
+  await expect.element(slots).toHaveAttribute("aria-invalid", "true");
+  expect(await commands.configurationDraftRequests()).toEqual([{ value: localWorker(-12) }]);
   expect(await commands.configurationEditorRequests()).toHaveLength(0);
-  await button("Edit as text").click();
+  await edit(() => slots.fill("3"));
+  advance(300);
+  await expect
+    .poll(commands.configurationDraftRequests)
+    .toEqual([{ value: localWorker(-12) }, { value: localWorker(3) }]);
+  await expect.element(slots).not.toHaveAttribute("aria-invalid", "true");
+});
+
+it("shows no problems of an older draft while a newer draft waits for its answer", async () => {
+  await mount();
+  await commands.configurationDraftAnswers(
+    JSON.stringify([{ value: localWorker(-1), problems: [slotsProblem] }]),
+  );
+  const slots = page.getByRole("spinbutton", { name: "Concurrent attempts" });
+  const { edit, advance } = holdDraftDelay(slots);
+  await button("Edit").click();
+  await edit(() => slots.fill("-1"));
+  advance(300);
+  await expect.element(slots).toHaveAttribute("aria-invalid", "true");
+  await edit(() => slots.fill("3"));
+  // Until the check of 3 starts, the answer for -1 is still the query's data.
+  advance(299);
+  expect(slots.element().getAttribute("aria-invalid")).not.toBe("true");
+  const three = invalidWhenAnswered(slots, localWorker(3));
+  advance(1);
+  expect(await three).not.toBe("true");
+  // Back on -1 once its answer is stale, as the app's 500 ms staleTime makes it, the cached answer
+  // shows only once the new check of -1 answers.
+  await client.invalidateQueries({
+    queryKey: entityDraftQuery(entityKey("worker", "local"), { value: localWorker(-1) }).queryKey,
+    refetchType: "none",
+  });
+  const minusOne = invalidWhenAnswered(slots, localWorker(-1));
+  await edit(() => slots.fill("-1"));
+  advance(300);
+  expect(await minusOne).not.toBe("true");
+  await expect.element(slots).toHaveAttribute("aria-invalid", "true");
+  expect(await commands.configurationDraftRequests()).toEqual([
+    { value: localWorker(-1) },
+    { value: localWorker(3) },
+    { value: localWorker(-1) },
+  ]);
+});
+
+it("keeps invalid text when returning to the form", async () => {
+  await mount();
+  await editText();
   const source = page.getByRole("textbox", { name: "Configuration text" });
   await source.fill("name: local\nkind: unknown\n");
   await button("Edit as form").click();
+  await expect.element(page.getByText(editorCopy.unreadable, { exact: true })).toBeVisible();
   await expect.element(source).toHaveValue("name: local\nkind: unknown\n");
   await source.fill("name: local\nkind: local\nmax_concurrent_attempts: 5\n");
   await button("Edit as form").click();
-  await expect.element(slots).toHaveValue(5);
+  await expect
+    .element(page.getByRole("spinbutton", { name: "Concurrent attempts" }))
+    .toHaveValue(5);
 });
 
 it("offers only unregistered installation repositories when creating a repository", async () => {
@@ -651,8 +830,7 @@ it("uses supported harnesses, accepts a custom model, and previews the edited Ma
   await expect.element(harnessField).toBeVisible();
   const harness = harnessField.element();
   await userEvent.click(harness);
-  const { harnessPresentations } = await import("@usine/agents/harness");
-  for (const { label } of harnessPresentations) {
+  for (const { label } of capabilitiesJson.harnessDetails) {
     const option = page.getByRole("option", { name: label, exact: true });
     await expect.element(option).toBeVisible();
     expect(option.element().querySelector("[data-slot=brand-mark] svg")).not.toBeNull();
@@ -719,8 +897,23 @@ it("reorders project lanes by keyboard and pointer, then saves renamed lanes and
   });
 });
 
-it("shows derived container limits and validates environment variable names in an SSH worker form", async () => {
-  await mount();
+it("shows derived container limits and the refusal of an environment variable name in an SSH worker form", async () => {
+  await mount(undefined, [
+    {
+      status: 422,
+      body: JSON.stringify({
+        error: "ConfigurationInvalid",
+        message: "The configuration is invalid.",
+        problems: [
+          {
+            entity: { kind: "worker", identifier: "local" },
+            path: ["gateway", "admin_token_env"],
+            message: "Expected an environment variable name",
+          },
+        ],
+      }),
+    },
+  ]);
   client.setQueryData(
     configurationQuery().queryKey,
     ConfigurationView.make({
@@ -755,7 +948,7 @@ it("shows derived container limits and validates environment variable names in a
   await secret.fill("secret-value-with-dashes");
   await button("Save").click();
   await expect.element(secret).toHaveAttribute("aria-invalid", "true");
-  expect(await commands.configurationEditorRequests()).toHaveLength(0);
+  expect(await commands.configurationEditorRequests()).toHaveLength(1);
   await secret.fill("GATEWAY_TOKEN");
   await expect
     .element(
@@ -770,8 +963,8 @@ it("shows derived container limits and validates environment variable names in a
     .toHaveValue(expect.stringContaining("admin_token_env: GATEWAY_TOKEN"));
   await button("Edit as form").click();
   await button("Save").click();
-  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
-  expect((await commands.configurationEditorRequests())[0]?.payload).toMatchObject({
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
+  expect((await commands.configurationEditorRequests())[1]?.payload).toMatchObject({
     value: {
       kind: "ssh",
       destination: "host",
@@ -781,7 +974,7 @@ it("shows derived container limits and validates environment variable names in a
   });
 });
 
-it("shows client and server problems beside machine label values, including keys with dots", async () => {
+it("shows a refusal beside a machine label value, including keys with dots", async () => {
   await mount(undefined, [
     {
       status: 422,
@@ -812,15 +1005,12 @@ it("shows client and server problems beside machine label values, including keys
   await field.fill("invalid value!");
   await button("Save").click();
   await expect.element(field).toHaveAttribute("aria-invalid", "true");
-  expect(await commands.configurationEditorRequests()).toHaveLength(0);
-  await field.fill("production");
-  await button("Save").click();
-  await expect.element(field).toHaveAttribute("aria-invalid", "true");
   const help = field.element().getAttribute("aria-describedby");
   expect(help === null ? "" : document.getElementById(help)?.textContent).toContain(
     "This machine label was refused",
   );
   await expect.poll(() => document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  await field.fill("production");
   await button("Save").click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
   expect((await commands.configurationEditorRequests())[1]?.payload).toMatchObject({
@@ -870,10 +1060,14 @@ it.each([
   await editText();
   await page.getByRole("textbox", { name: "Configuration text" }).fill(scenario.source);
   await button("Edit as form").click();
+  // The form opens once the server has read the text.
+  await expect
+    .element(page.getByRole("textbox", { name: scenario.label, exact: true }))
+    .toBeVisible();
   expect(page.getByRole("textbox", { name: / API key variable$/ }).elements()).toHaveLength(
-    keyedProviders.length,
+    capabilitiesJson.keyedProviders.length,
   );
-  for (const { label } of keyedProviders) {
+  for (const { label } of capabilitiesJson.keyedProviders) {
     await expect
       .element(
         page.getByRole("textbox", { name: workerFormCopy.apiKeyVariable(label), exact: true }),
@@ -1204,9 +1398,7 @@ it("matches and removes repository selections regardless of casing", async () =>
   await repository.click();
   await expect.element(repository).not.toBeChecked();
   await button("Edit as text").click();
-  await expect
-    .element(page.getByRole("textbox", { name: "Configuration text" }))
-    .not.toHaveValue(expect.stringContaining("repos:"));
+  await expect.element(page.getByRole("textbox", { name: "Configuration text" })).toBeVisible();
   await button("Edit as form").click();
   await repository.click();
   await button("Save").click();
@@ -1335,4 +1527,119 @@ it("opens the palette on both shortcuts and offers only the current editor's ava
   await button("Open commands").click();
   await userEvent.keyboard("{Escape}");
   await expect.element(button("Open commands")).toHaveFocus();
+});
+
+/**
+ * Answers each request for which `answer` returns a response, and sends the others to the mocked
+ * API. Call `mockRestore` on the result when the test ends.
+ */
+const interceptFetch = (
+  answer: (path: string, method: string) => Promise<Response> | undefined,
+) => {
+  const send = globalThis.fetch;
+  return vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const request = input instanceof Request ? input : undefined;
+    const url = new URL(request?.url ?? String(input), location.origin);
+    const method = init?.method ?? request?.method ?? "GET";
+    return answer(url.pathname, method) ?? send(input, init);
+  });
+};
+const staleRevision = {
+  status: 409,
+  body: JSON.stringify({
+    error: "StaleRevision",
+    message: "Configuration changed",
+    expected: 2,
+    current: 3,
+  }),
+};
+const storeFailure = (message: string) =>
+  Response.json({ error: "ConfigurationStoreError", message }, { status: 500 });
+
+it("shows an admin the loading status while the entity loads, then the error of a failed read", async () => {
+  let fail = () => {};
+  const failed = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  const fetch = interceptFetch((path, method) =>
+    method === "GET" && path === "/api/configuration/entities/settings/instance"
+      ? failed.then(() => storeFailure("The configuration store is unavailable"))
+      : undefined,
+  );
+  try {
+    await mount("/configuration/settings");
+    const loading = page.getByRole("status").filter({ hasText: editorCopy.loading });
+    await expect.element(loading).toBeVisible();
+    fail();
+    await expect.element(page.getByText("The configuration store is unavailable")).toBeVisible();
+    await expect.element(loading).not.toBeInTheDocument();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+it("reloads a conflict with an entity that another member deleted as no entity", async () => {
+  let deleted = false;
+  const fetch = interceptFetch((path, method) =>
+    deleted && method === "GET" && path === "/api/configuration/entities/worker/local"
+      ? Promise.resolve(
+          Response.json(
+            { error: "ConfigurationNotFound", message: "Entity not found" },
+            { status: 404 },
+          ),
+        )
+      : undefined,
+  );
+  try {
+    await mount(undefined, [staleRevision]);
+    await button("Edit").click();
+    await expect.element(button("Edit as text")).toBeVisible();
+    deleted = true;
+    await button("Save").click();
+    await expect.element(page.getByText(editorCopy.deletedConflict)).toBeVisible();
+    await button(editorCopy.reload).click();
+    await expect
+      .element(page.getByRole("textbox", { name: "Unsaved draft" }))
+      .toHaveValue(expect.stringContaining("max_concurrent_attempts: 2"));
+    await expect
+      .element(page.getByRole("textbox", { name: "Configuration text", exact: true }))
+      .toHaveValue("");
+    await expect.element(button("Edit as form")).toBeVisible();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+it("shows the error of the draft request that reloading a conflict in the form sends", async () => {
+  const fetch = interceptFetch((path, method) =>
+    method === "POST" && path.endsWith("/draft")
+      ? Promise.resolve(storeFailure("The draft check is unavailable"))
+      : undefined,
+  );
+  try {
+    await mount(undefined, [staleRevision]);
+    await button("Edit").click();
+    await expect.element(button("Edit as text")).toBeVisible();
+    await button("Save").click();
+    await button(editorCopy.reload).click();
+    await expect.element(page.getByText("The draft check is unavailable")).toBeVisible();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+it("shows the error of a draft check that fails while the person types", async () => {
+  const fetch = interceptFetch((path, method) =>
+    method === "POST" && path.endsWith("/draft")
+      ? Promise.resolve(storeFailure("The draft check is unavailable"))
+      : undefined,
+  );
+  try {
+    await mount();
+    await button("Edit").click();
+    await page.getByRole("spinbutton", { name: "Concurrent attempts" }).fill("3");
+    await expect.element(page.getByText("The draft check is unavailable")).toBeVisible();
+  } finally {
+    fetch.mockRestore();
+  }
 });

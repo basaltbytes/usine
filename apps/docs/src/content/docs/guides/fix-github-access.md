@@ -19,6 +19,8 @@ In setup, a problem that affects every repository, such as a suspended installat
 
 While usine runs, each problem appears in **Needs attention** under **GitHub access**. Select **Details** in the entry's menu to read the whole text. The entry disappears at the next check after the fix.
 
+An entry marks the projects that it affects in the sidebar: the projects of the repositories that its problem names, or every project when the problem names no repository, such as rejected App credentials. **GitHub access checks failing** also marks every project. Only instance admins see an entry that names no repository, so a project member's projects aren't marked for it.
+
 While usine runs, the same text, with the link, also appears in two other places:
 
 - When the App can't read a repository of a conversation's scope, the supervisor's turn fails with the problem that names the repository. An attempt in that repository fails the same way. The text names only that repository, even when the problem covers other repositories in the registry. Unless the last check ended less than a minute ago, usine checks again first and waits up to 20 seconds for the result; turns and attempts that fail meanwhile share that check. When no problem names the repository, the failure says that the App installation has no access to it.

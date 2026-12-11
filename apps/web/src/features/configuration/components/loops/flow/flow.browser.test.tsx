@@ -1,13 +1,16 @@
+import { Message, MessageCode } from "@usine/core/message";
+import { refused } from "@usine/core/can";
+import { accessOf, adminGrants, sessionJsonOf, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
+import { PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
-import { ConfigurationView } from "@usine/api/configuration";
+import { ConfigurationView, LoopFileView } from "@usine/api/configuration";
 import { ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import {
   dogfoodLabelsJson,
@@ -21,7 +24,9 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { attentionQuery, overviewQuery } from "~/lib/overview";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { entityKey } from "~/features/configuration/lib/entities";
+import { entityQuery } from "~/features/configuration/queries";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
 import type { EntityWrite, LoopFlowStore } from "./browser-fixture";
 import "~/index.css";
@@ -71,6 +76,7 @@ const loopView = (
   undeclaredLabels: [],
   labels: null,
   undeclaredLabelChanges: [],
+  can: { pause: { allowed: true }, unpause: { allowed: true } },
 });
 
 const configuration = {
@@ -121,7 +127,7 @@ const store = (
   shown: ShownConfiguration = configuration,
 ): LoopFlowStore => ({
   configuration: JSON.stringify(shown),
-  permissions: JSON.stringify(administratorPermissions),
+  session: sessionJsonOf(JSON.stringify(adminGrants)),
   loops: Object.fromEntries(
     dogfoodLoopNames.map((name) => [
       name,
@@ -166,7 +172,7 @@ afterEach(() => {
 
 const mount = async (
   flowStore: LoopFlowStore = store(),
-  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  permissions: ReadonlyArray<PermissionGrant> = adminGrants,
   width = 1440,
   webPages: "all" | "essential" = "all",
 ) => {
@@ -174,15 +180,38 @@ const mount = async (
   // The pointer stays where the last test left it. Park it in the corner, off the canvas, so that
   // no node or line is hovered when the canvas mounts.
   await userEvent.hover(page.elementLocator(document.body), { position: { x: 0, y: 0 } });
-  await commands.loopFlowResponses({ ...flowStore, permissions: JSON.stringify(permissions) });
+  await commands.loopFlowResponses({
+    ...flowStore,
+    session: sessionJsonOf(JSON.stringify(permissions)),
+  });
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(overviewQuery().queryKey, overview);
   client.setQueryData(attentionQuery().queryKey, overview);
-  client.setQueryData(sessionQuery().queryKey, { permissions });
+  client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
+  const configuration = Schema.decodeUnknownSync(ConfigurationView)(
+    JSON.parse(flowStore.configuration),
+  );
+  // As the server answers: pausing a loop needs operate, which only the admin here has.
+  const operates = permissions.some(({ permission }) => permission === "admin");
+  const pauseRefused = refused(
+    Message.make({
+      code: MessageCode.make("access.denied"),
+      data: { needs: "operate" },
+      message: "You need the operate permission on usine.",
+    }),
+  );
   client.setQueryData(
     configurationQuery().queryKey,
-    Schema.decodeUnknownSync(ConfigurationView)(JSON.parse(flowStore.configuration)),
+    ConfigurationView.make({
+      ...configuration,
+      loops: configuration.loops.map((loop) =>
+        LoopFileView.make({
+          ...loop,
+          can: operates ? loop.can : { pause: pauseRefused, unpause: pauseRefused },
+        }),
+      ),
+    }),
   );
   const router = createRouter({
     routeTree,
@@ -192,18 +221,18 @@ const mount = async (
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={permissions}>
+      <AccessContext.Provider value={accessOf(permissions)}>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(page.getByRole("button", { name: /^review-pr/ })).toBeVisible();
 };
 
 it("shows the Flow view and the loop form with the essential pages, without the link to the agent page", async () => {
-  await mount(store(), administratorPermissions, 1440, "essential");
+  await mount(store(), adminGrants, 1440, "essential");
   expect(page.getByText("Page not shown", { exact: true }).elements()).toEqual([]);
   await page.getByRole("button", { name: /^review-pr/ }).click();
   const drawer = page.getByRole("complementary", { name: "review-pr" });
@@ -579,7 +608,7 @@ it("reads top to bottom, and opens at zoom 1 when the flow fits the canvas's wid
 });
 
 it("opens fitted to the canvas width when the flow is wider", async () => {
-  await mount(store(), administratorPermissions, 800);
+  await mount(store(), adminGrants, 800);
   const loops = ["start-dev", "review-pr", "act-on-findings", "rebase-pr"];
   const across = (element: Element) => {
     const box = element.getBoundingClientRect();
@@ -1316,4 +1345,30 @@ it("shows the result of a save where Unsaved changes was, and moves nothing belo
   await expect.element(saved).toBeVisible();
   expect(saved.element().parentElement).toBe(slot);
   expect(node.element().getBoundingClientRect().top).toBe(top);
+});
+
+it("shows the skeleton while the project loads, then the flow that its answer allows", async () => {
+  await mount();
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const send = globalThis.fetch;
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation((input, init) =>
+      String(input).endsWith("/api/configuration/entities/project/usine")
+        ? answered.then(() => send(input, init))
+        : send(input, init),
+    );
+  try {
+    // The project read starts again, with no answer to show until it ends.
+    void client.resetQueries({ queryKey: entityQuery(entityKey("project", "usine")).queryKey });
+    await expect.element(page.getByRole("button", { name: /^review-pr/ })).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    answer();
+    await expect.element(page.getByRole("button", { name: /^review-pr/ })).toBeVisible();
+  } finally {
+    fetch.mockRestore();
+  }
 });

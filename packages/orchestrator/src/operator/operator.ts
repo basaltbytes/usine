@@ -1,6 +1,12 @@
 import { jsonKey } from "@usine/core/json-key";
-import { AccessDenied, InstanceScope, requirePermission } from "@usine/core/access";
+import {
+  AccessDenied,
+  InstanceScope,
+  RequestPermissions,
+  requirePermission,
+} from "@usine/core/access";
 import { filterOverview, loopScope, repositoryScope } from "./access.ts";
+import type { Caller, Viewer } from "./can.ts";
 import {
   type SameTargetErrors,
   type TargetErrors,
@@ -294,10 +300,17 @@ const makeOperatorObservation = Effect.gen(function* () {
     return view;
   });
 
+  const viewer = Effect.fn("Operator.viewer")(function* (caller: Caller) {
+    const instance = yield* instances.get;
+    const grants = yield* RequestPermissions;
+    return { ...caller, grants, instance } satisfies Viewer;
+  });
+
   return {
     overview: Effect.flatMap(instances.get, (instance) =>
       overview(instance).pipe(Effect.flatMap((view) => filterOverview(instance, view))),
     ),
+    viewer,
     detail: (runId: RunId, request?: TranscriptRequest) =>
       Effect.flatMap(instances.get, (instance) => pages.detail(instance, runId, request)),
     brief: (runId: RunId) =>
@@ -348,6 +361,11 @@ export class OperatorObservation extends Context.Service<
      * Attempts' token usage.
      */
     readonly overview: Effect.Effect<ReadyOverview, OperatorObservationError>;
+    /**
+     * Returns the member who reads a response through `caller`: their grants and the instance,
+     * which the `personal*` functions of `can.ts` read to answer each `can` for them.
+     */
+    readonly viewer: (caller: Caller) => Effect.Effect<Viewer>;
     /**
      * Reads one Run and a bounded transcript page, where `request` selects the latest, newer, or
      * earlier activity.
@@ -1454,7 +1472,30 @@ export class Operator extends Context.Service<
 export { CiNotPassedError } from "../ci/ci.ts";
 export { MergeRefusedError } from "./errors.ts";
 export { LoopNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
-export { boardRunSummary, boardTaskRuns } from "./board/projection.ts";
+export { boardRunSummary } from "./board/projection.ts";
+export {
+  accessDenied,
+  type Caller,
+  converseEntry,
+  createEntityEntry,
+  entryFor,
+  instanceEntry,
+  operationNotGranted,
+  personalCards,
+  personalConfiguration,
+  personalDesk,
+  personalEntity,
+  personalMergeCheck,
+  personalOverview,
+  personalProject,
+  personalRevision,
+  personalRunBrief,
+  personalRunDetail,
+  personalRuns,
+  personalTask,
+  personalWorkers,
+  type Viewer,
+} from "./can.ts";
 export {
   BoardProjectNotFoundError,
   BoardItemNotFoundError,
@@ -1470,10 +1511,16 @@ export {
   configurationSummary,
   streamView,
 } from "./configuration/projection.ts";
-export { accessProblemView, gitHubAccountView } from "./github-access/projection.ts";
+export { formKinds, workerKinds } from "./configuration/capabilities.ts";
+export {
+  accessProblemEntry,
+  accessProblemNotice,
+  gitHubAccountView,
+} from "./github-access/projection.ts";
 export { TranscriptAttemptNotFoundError } from "./errors.ts";
 
-export { attentionKey, attentionAudiences, projectAttention } from "./attention.ts";
+export { attentionAudiences, needProjects } from "./attention.ts";
+export { completeNeed, NeedFact } from "./needs/fact.ts";
 
 export {
   ConfigurationEditor,

@@ -1,7 +1,8 @@
+import { adminAccess, adminGrants } from "~/lib/testing/access";
 import { TokenView } from "@usine/api/auth";
-import { PermissionGrant, administratorPermissions } from "@usine/core/access";
+import { PermissionGrant } from "@usine/core/access";
 import { Schema } from "effect";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
@@ -16,9 +17,7 @@ import { tokensQuery } from "./queries";
 import "~/index.css";
 
 const decodeTokens = Schema.decodeUnknownSync(Schema.Array(TokenView));
-const encodedAdministrator = Schema.encodeSync(Schema.Array(PermissionGrant))(
-  administratorPermissions,
-);
+const encodedAdministrator = Schema.encodeSync(Schema.Array(PermissionGrant))(adminGrants);
 
 it("distinguishes tokens with the same name and confirms revocation through the page control", async () => {
   const client = new QueryClient({
@@ -50,7 +49,7 @@ it("distinguishes tokens with the same name and confirms revocation through the 
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={client}>
             <WithRouter>
               <PageCommandsProvider>
@@ -66,7 +65,7 @@ it("distinguishes tokens with the same name and confirms revocation through the 
               </PageCommandsProvider>
             </WithRouter>
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     await expect
@@ -132,7 +131,7 @@ it("shows a device token's operation ceiling, its unknown operations, and expiry
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={client}>
             <WithRouter>
               <PageCommandsProvider>
@@ -140,7 +139,7 @@ it("shows a device token's operation ceiling, its unknown operations, and expiry
               </PageCommandsProvider>
             </WithRouter>
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     await expect

@@ -1,4 +1,3 @@
-import { useCanOperateLoop, useCanOperateRepository } from "~/lib/permissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
 import type { CycleBudgetUsedUpView, StalledItemView } from "@usine/api/desk";
@@ -179,14 +178,11 @@ type StallActionProps = {
 
 /** Renders the action that unblocks a stalled Item, or nothing if there is none or `readOnly` is set. */
 export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps) => {
-  const operateLoop = useCanOperateLoop(stalled.loop);
-  const operateRepository = useCanOperateRepository(stalled.repository);
-  const permitted = stalled.reason._tag === "LoopPaused" ? operateLoop : operateRepository;
-  if (readOnly || !permitted) return null;
+  if (readOnly) return null;
   const reason = stalled.reason;
   switch (reason._tag) {
     case "AwaitingApproval":
-      return reason.run.canApprove ? (
+      return reason.run.can.approve.allowed ? (
         <RunAction
           appearance={appearance}
           run={reason.run}
@@ -196,7 +192,7 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
       ) : null;
     case "SuppressedForOperator": {
       const attempt = reason.run.attempts.at(-1);
-      if (!reason.run.canResolveFailure || attempt === undefined) return null;
+      if (!reason.run.can.resolveFailure.allowed || attempt === undefined) return null;
       const question =
         attempt.outcome?._tag === "Failed" && attempt.outcome.failure._tag === "QuestionFailure";
       return (
@@ -210,7 +206,7 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
     }
     case "ConfigurationHeld":
       // The Agent is unchanged, so only a harness update on the worker makes Retry succeed.
-      return reason.run.canRetry ? (
+      return reason.run.can.retry.allowed ? (
         <RunAction
           appearance={appearance}
           run={reason.run}
@@ -219,30 +215,35 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
         />
       ) : null;
     case "CycleBudgetUsedUp":
-      return <ResetBudgetAction appearance={appearance} reason={reason} />;
+      return reason.can.resetCycleBudget.allowed ? (
+        <ResetBudgetAction appearance={appearance} reason={reason} />
+      ) : null;
     case "RunFailed":
-      if (!reason.run.canRetry) return null;
-      return reason.agentChangedSinceConfigurationFailure ? (
-        <RunAction
-          appearance={appearance}
-          run={reason.run}
-          request={{ action: "retryWithCurrentAgent" }}
-          label={runActionLabel.retryWithCurrentAgent}
-        />
-      ) : (
+      if (reason.agentChangedSinceConfigurationFailure)
+        return reason.run.can.retryWithCurrentAgent.allowed ? (
+          <RunAction
+            appearance={appearance}
+            run={reason.run}
+            request={{ action: "retryWithCurrentAgent" }}
+            label={runActionLabel.retryWithCurrentAgent}
+          />
+        ) : null;
+      return reason.run.can.retry.allowed ? (
         <RunAction
           appearance={appearance}
           run={reason.run}
           request={{ action: "retry" }}
           label={runActionLabel.retry}
         />
-      );
+      ) : null;
     case "ClosedUnchanged":
-      return reason.run.canRunAgain ? (
+      return reason.run.can.runAgain.allowed ? (
         <RunAgainAction appearance={appearance} run={reason.run} />
       ) : null;
     case "LoopPaused":
-      return <ResumeAction appearance={appearance} loop={stalled.loop} />;
+      return reason.can.unpause.allowed ? (
+        <ResumeAction appearance={appearance} loop={stalled.loop} />
+      ) : null;
     case "WaitingForStop":
     case "WaitingForUpgrade":
     case "QueuedForWorker":

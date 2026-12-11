@@ -1,4 +1,4 @@
-import { useCan } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
 import { DismissedNeeds } from "~/features/overview/components/dismissed-needs";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import type { NeedView } from "@usine/api/needs";
@@ -27,14 +27,14 @@ import { showsStatistics, useShowsView } from "~/hooks/use-web-pages";
 
 const NoProjects = () => {
   const linked = useShowsView("configuration");
-  const admin = useCan("admin");
+  const can = useInstanceCan();
   return (
     <section className="flex flex-col items-start gap-3">
       <div className="flex max-w-prose flex-col gap-1">
         <h2 className="text-md font-medium">{noProjectsCopy.title}</h2>
         <p className="text-muted-foreground">{noProjectsCopy.description}</p>
       </div>
-      {linked && admin && (
+      {linked && can.createEntity.project.allowed && (
         <Button variant="outline" render={<Link to="/projects/new" />}>
           {noProjectsCopy.action}
         </Button>

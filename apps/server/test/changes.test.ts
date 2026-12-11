@@ -1,3 +1,4 @@
+import { testViewer } from "./support/viewer.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
@@ -22,7 +23,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope, Stream } f
 import { HttpServerRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Operator } from "@usine/orchestrator/operator";
-import { ChangeAccess } from "../src/changes/access.ts";
+import { ChangeAccess, PermissionsChanged } from "../src/changes/access.ts";
 import { AuthError } from "../src/auth/model.ts";
 import { Changes } from "../src/changes/changes.ts";
 
@@ -93,6 +94,7 @@ it.effect("keeps a connected stream idle for 30 seconds without reading projecti
         reads[key]++;
       }).pipe(Effect.andThen(unused()));
     const operator = Layer.mock(Operator)({
+      viewer: testViewer(),
       overview: failRead("overview"),
       desk: failRead("desk"),
       configuration: failRead("configuration"),
@@ -222,6 +224,37 @@ it.effect("revalidates credentials before a write can reveal an identifier", () 
       const exit = yield* Fiber.await(reader);
       assert.strictEqual(exit._tag, "Failure");
       assert.notInclude(frames.join(""), "hidden-after-revocation");
+    }).pipe(Effect.provide((yield* live).pipe(Layer.provideMerge(changeBusLayer))), Effect.scoped);
+  }),
+);
+
+it.effect("sends a reset and ends the stream when the member's permissions change", () =>
+  Effect.gen(function* () {
+    return yield* Effect.gen(function* () {
+      let changed = false;
+      const verify = Effect.suspend(() =>
+        changed ? Effect.fail(PermissionsChanged.make({})) : Effect.void,
+      );
+      const stream = yield* open().pipe(Effect.provideService(ChangeAccess, verify));
+      const frames: string[] = [];
+      const reader = yield* stream.pipe(
+        Stream.runForEach((frame) =>
+          Effect.sync(() => {
+            frames.push(frame);
+          }),
+        ),
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+      changed = true;
+      yield* (yield* ChangeBus).publish([
+        { audience: InstanceScope.make(), target: { kind: "worker", id: "after-binding-change" } },
+      ]);
+      const exit = yield* Fiber.await(reader);
+      assert.strictEqual(exit._tag, "Success");
+      const sent = frames.join("");
+      assert.notInclude(sent, "after-binding-change");
+      assert.strictEqual(sent.match(/"reset":true/gu)?.length, 2);
     }).pipe(Effect.provide((yield* live).pipe(Layer.provideMerge(changeBusLayer))), Effect.scoped);
   }),
 );

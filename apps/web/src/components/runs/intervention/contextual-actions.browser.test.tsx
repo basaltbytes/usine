@@ -1,13 +1,6 @@
-import { ProjectId } from "@usine/core/project";
-import { taskOverview } from "~/lib/tasks/fixture";
-import { overviewQuery } from "~/lib/overview";
-import {
-  administratorPermissions,
-  RoleBinding,
-  GitHubUserId,
-  ProjectScope,
-} from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { adminAccess } from "~/lib/testing/access";
+import { runCan } from "~/lib/testing/run-can";
+import { AccessContext } from "~/lib/permissions";
 import { CommandPalette } from "~/components/command-palette/palette";
 import { PageCommandsProvider } from "~/components/command-palette/context";
 import { WithRouter } from "~/lib/testing/memory-router";
@@ -26,9 +19,11 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Claimed } from "@usine/core/run/submission";
 import { RunAgainResult } from "@usine/core/run/again";
-import { ReadyOverview, ProjectView } from "@usine/api/overview";
+import { ReadyOverview } from "@usine/api/overview";
 import { RunView } from "@usine/api/run";
-import { Schema } from "effect";
+import { Record, Schema } from "effect";
+import { refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -71,18 +66,31 @@ const failedRun = RunView.make({
   runAgain: null,
   resultMessage: null,
   pullRequestUrl: null,
-  canApprove: false,
-  canRetry: true,
-  canResolveFailure: true,
-  canCancel: false,
-  canRunAgain: false,
+  failureUnresolved: true,
+  can: runCan({
+    approve: false,
+    retry: true,
+    retryWithCurrentAgent: true,
+    editAndRetry: true,
+    resolveFailure: true,
+    cancel: false,
+    runAgain: false,
+  }),
 });
 const succeededRun = RunView.make({
   ...failedRun,
   state: "Succeeded",
-  canRetry: false,
-  canResolveFailure: false,
-  canRunAgain: true,
+  failureUnresolved: false,
+  can: runCan(
+    {
+      retry: false,
+      retryWithCurrentAgent: false,
+      editAndRetry: false,
+      resolveFailure: false,
+      runAgain: true,
+    },
+    failedRun.can,
+  ),
 });
 const runAgainBody = (result: RunAgainResult) =>
   JSON.stringify(Schema.encodeSync(RunAgainResult)(result));
@@ -92,9 +100,9 @@ let client: QueryClient;
 const mount = (children: ReactNode) =>
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 beforeEach(async () => {
@@ -341,10 +349,18 @@ it("offers the run's overflow actions in the palette and retains cancellation co
   const run = RunView.make({
     ...failedRun,
     state: "Waiting",
-    canApprove: true,
-    canCancel: true,
-    canRetry: false,
-    canResolveFailure: false,
+    failureUnresolved: false,
+    can: runCan(
+      {
+        approve: true,
+        cancel: true,
+        retry: false,
+        retryWithCurrentAgent: false,
+        editAndRetry: false,
+        resolveFailure: false,
+      },
+      failedRun.can,
+    ),
   });
   mount(
     <WithRouter>
@@ -383,66 +399,25 @@ it("offers the run's overflow actions in the palette and retains cancellation co
   expect(await commands.recordedInterventions()).toEqual([]);
 });
 
-it("hides run mutations from a member without operate permission", () => {
+it("shows why a member can't act on a run instead of its actions", async () => {
+  const denied = refused(
+    Message.make({
+      code: MessageCode.make("access.denied"),
+      data: { needs: "operate", project: "alpha" },
+      message: "You need the operate permission on alpha.",
+    }),
+  );
+  const run = RunView.make({
+    ...failedRun,
+    can: Record.map(failedRun.can, () => denied),
+  });
   mount(
-    <PermissionsContext.Provider value={[]}>
-      <ContextualActions
-        detail={{ run: failedRun, agentDefinitionChanged: false }}
-        onEdit={() => undefined}
-        openRun={() => undefined}
-      />
-    </PermissionsContext.Provider>,
+    <ContextualActions
+      detail={{ run, agentDefinitionChanged: false }}
+      onEdit={() => undefined}
+      openRun={() => undefined}
+    />,
   );
+  await expect.element(page.getByText("You need the operate permission on alpha.")).toBeVisible();
   expect(host.querySelector("button")).toBeNull();
-});
-
-it("updates run actions when repository ownership changes without changing the historical loop", async () => {
-  const run = RunView.make({ ...failedRun, loop: LoopName.make("alpha/implement") });
-  const grants = RoleBinding.make({
-    name: "alpha-operator",
-    member: GitHubUserId.make(1),
-    role: "operator",
-    scope: ProjectScope.make({ project: ProjectId.make("alpha") }),
-  }).permissions;
-  const overview = (project: "alpha" | "beta") =>
-    ReadyOverview.make({
-      ...taskOverview(),
-      projects: taskOverview().projects.map((value) =>
-        ProjectView.make({ ...value, id: ProjectId.make(project) }),
-      ),
-    });
-  client.setQueryDefaults(overviewQuery().queryKey, { staleTime: Infinity });
-  client.setQueryData(overviewQuery().queryKey, overview("alpha"));
-  const render = (permissions: typeof grants) =>
-    mount(
-      <PermissionsContext.Provider value={permissions}>
-        <ContextualActions
-          detail={{ run, agentDefinitionChanged: false }}
-          onEdit={() => undefined}
-          openRun={() => undefined}
-        />
-      </PermissionsContext.Provider>,
-    );
-  render(grants);
-  await expect.element(page.getByRole("group", { name: "Run actions" })).toBeVisible();
-  client.setQueryData(overviewQuery().queryKey, overview("beta"));
-  await expect.element(page.getByRole("group", { name: "Run actions" })).not.toBeInTheDocument();
-  render(
-    RoleBinding.make({
-      name: "beta-operator",
-      member: GitHubUserId.make(1),
-      role: "operator",
-      scope: ProjectScope.make({ project: ProjectId.make("beta") }),
-    }).permissions,
-  );
-  await expect.element(page.getByRole("group", { name: "Run actions" })).toBeVisible();
-  render(
-    RoleBinding.make({
-      name: "beta-viewer",
-      member: GitHubUserId.make(1),
-      role: "viewer",
-      scope: ProjectScope.make({ project: ProjectId.make("beta") }),
-    }).permissions,
-  );
-  await expect.element(page.getByRole("group", { name: "Run actions" })).not.toBeInTheDocument();
 });

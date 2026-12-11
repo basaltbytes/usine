@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
@@ -67,19 +68,20 @@ const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
     runAgain: null,
     resultMessage: null,
     pullRequestUrl: null,
-    canApprove: false,
-    canRetry: false,
-    canResolveFailure: false,
-    canCancel: false,
-    canRunAgain: false,
     ...fields,
+    can: fields.can ?? runCan({}),
   });
-const failed = (failure: FailedAttemptView["failure"], canResolveFailure = true) =>
+const failed = (failure: FailedAttemptView["failure"], unresolved = true) =>
   run({
     state: "Failed",
     attempts: [attempt(FailedAttemptView.make({ failure }))],
-    canRetry: true,
-    canResolveFailure,
+    failureUnresolved: unresolved,
+    can: runCan({
+      retry: true,
+      retryWithCurrentAgent: true,
+      editAndRetry: true,
+      resolveFailure: unresolved,
+    }),
   });
 
 /** Returns the plan as button labels, so a case reads like the header it renders. */
@@ -99,16 +101,19 @@ const changedAgentLabels = (view: RunView) => labelsOf({ run: view, agentDefinit
 
 describe("contextual run actions", () => {
   it("leads with Approve on a waiting run and keeps Cancel run in the menu", () => {
-    assert.deepStrictEqual(labels(run({ state: "Waiting", canApprove: true, canCancel: true })), {
-      primary: "Approve",
-      secondary: null,
-      more: ["Cancel run"],
-    });
+    assert.deepStrictEqual(
+      labels(run({ state: "Waiting", can: runCan({ approve: true, cancel: true }) })),
+      {
+        primary: "Approve",
+        secondary: null,
+        more: ["Cancel run"],
+      },
+    );
   });
 
   it("offers only Cancel run as the secondary action on an open run", () => {
     for (const state of ["Pending", "Queued", "Running"] as const)
-      assert.deepStrictEqual(labels(run({ state, canCancel: true })), {
+      assert.deepStrictEqual(labels(run({ state, can: runCan({ cancel: true }) })), {
         primary: null,
         secondary: "Cancel run",
         more: [],
@@ -174,17 +179,20 @@ describe("contextual run actions", () => {
   });
 
   it("offers no Retry with current agent on a Run that can't be retried", () => {
-    assert.deepStrictEqual(changedAgentLabels(run({ state: "Running", canCancel: true })), {
-      primary: null,
-      secondary: "Cancel run",
-      more: [],
-    });
+    assert.deepStrictEqual(
+      changedAgentLabels(run({ state: "Running", can: runCan({ cancel: true }) })),
+      {
+        primary: null,
+        secondary: "Cancel run",
+        more: [],
+      },
+    );
     assert.deepStrictEqual(
       changedAgentLabels(
         run({
           state: "Succeeded",
           attempts: [attempt(SucceededAttemptView.make())],
-          canRunAgain: true,
+          can: runCan({ runAgain: true }),
         }),
       ),
       { primary: null, secondary: "Run again", more: ["Edit and run again"] },
@@ -201,7 +209,10 @@ describe("contextual run actions", () => {
   it("leads with Mark resolved on a failure that can't be retried", () => {
     const view = RunView.make({
       ...failed(AgentFailureView.make({ message: "Tests failed." })),
-      canRetry: false,
+      can: runCan(
+        { retry: false, retryWithCurrentAgent: false, editAndRetry: false },
+        failed(AgentFailureView.make({ message: "Tests failed." })).can,
+      ),
     });
     assert.deepStrictEqual(labels(view), { primary: "Mark resolved", secondary: null, more: [] });
   });
@@ -209,7 +220,13 @@ describe("contextual run actions", () => {
   it("offers Run again as the secondary action on a closed run", () => {
     for (const state of ["Succeeded", "Canceled"] as const)
       assert.deepStrictEqual(
-        labels(run({ state, attempts: [attempt(SucceededAttemptView.make())], canRunAgain: true })),
+        labels(
+          run({
+            state,
+            attempts: [attempt(SucceededAttemptView.make())],
+            can: runCan({ runAgain: true }),
+          }),
+        ),
         { primary: null, secondary: "Run again", more: ["Edit and run again"] },
       );
   });

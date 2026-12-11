@@ -11,7 +11,7 @@ import {
 import { entityKey, repositoryProject } from "~/features/configuration/lib/entities";
 import { projectCopy, repositoryCount } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
-import { useCan } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 
 type ProjectDetailProps = {
@@ -25,7 +25,8 @@ type ProjectDetailProps = {
  * ID, the repositories, and the lanes to read.
  */
 export const ProjectDetail = ({ project, configuration }: ProjectDetailProps) => {
-  const admin = useCan("admin");
+  // Registering repositories and assigning them to projects is the instance admin's.
+  const admin = useInstanceCan().createEntity.repository.allowed;
   const entity = entityKey("project", project.id);
   const editable = useCanEditEntity(entity);
   const repositories = configuration.repositories.filter(

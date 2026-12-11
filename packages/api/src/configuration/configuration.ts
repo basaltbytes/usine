@@ -24,6 +24,7 @@ export {
   SettingsView,
   StreamView,
   StateLaneSourceView,
+  WorkerCan,
   WorkerConfigurationView,
   WorkerPreflightView,
   WorkerSlotsView,
@@ -36,11 +37,14 @@ export {
   WorkerSummaryView,
 } from "./summary.ts";
 export {
+  ConfigurationDraft,
+  ConfigurationDraftView,
   ConfigurationEntityRequest,
   ConfigurationEntityView,
   ConfigurationReplacement,
   ConfigurationRevisionPage,
   ConfigurationRevisionQuery,
+  ConfigurationRevisionDetailView,
   ConfigurationRevisionSummary,
   ConfigurationRevisionView,
   ConfigurationWrite,
@@ -51,4 +55,12 @@ export {
   RestartBlock,
   RevisionStep,
 } from "./instance.ts";
-export { LoopCheck, LoopDraft, LoopPreview, LoopPreviewItem, LoopPreviewRequest } from "./loops.ts";
+export {
+  FlowLoopJson,
+  LoopCheck,
+  LoopDraft,
+  LoopPreview,
+  LoopPreviewItem,
+  LoopPreviewRequest,
+} from "./loops.ts";
+export { ConfigurationCapabilitiesView, KeyedProviderView } from "./capabilities.ts";

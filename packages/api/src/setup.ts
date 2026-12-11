@@ -1,3 +1,4 @@
+import { StaleOn } from "./changes.ts";
 import { GitHubIdentityKind } from "@usine/core/github-identity";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
@@ -5,7 +6,8 @@ import { WorkerKind, WorkerName, WriterLogin } from "@usine/core/worker";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
 import { AuthenticationHttpPolicy, authenticationErrors } from "./auth.ts";
-import { AccessProblem, GitHubAccount, TokenSource, WorkflowAccess } from "./github/records.ts";
+import { AccessProblemEntry } from "./github/access.ts";
+import { GitHubAccount, TokenSource, WorkflowAccess } from "./github/records.ts";
 
 /** The registry before the App exists: its repositories, and the account that owns each. */
 const RegistryOwners = {
@@ -15,7 +17,7 @@ const RegistryOwners = {
 };
 
 /** The access problems of registry repositories that don't stop setup. */
-const Warnings = { problems: Schema.Array(AccessProblem) };
+const Warnings = { problems: Schema.Array(AccessProblemEntry) };
 
 /** usine can act on GitHub as the account of the operator's token. */
 const PersonalReady = Schema.TaggedStruct("PersonalReady", {
@@ -66,7 +68,9 @@ export const SetupState = Schema.Union([
    * The App can't work on any registry repository: a problem affects every repository, or no
    * registry repository is covered.
    */
-  Schema.TaggedStruct("NeedsInstallation", { problems: Schema.NonEmptyArray(AccessProblem) }),
+  Schema.TaggedStruct("NeedsInstallation", {
+    problems: Schema.NonEmptyArray(AccessProblemEntry),
+  }),
   Schema.TaggedStruct("Repositories", {
     signIn: Schema.Boolean,
     github: Schema.Boolean,
@@ -115,6 +119,7 @@ export const SetupApi = HttpApiGroup.make("setup")
   .annotate(OpenApi.Title, "Setup")
   .add(
     HttpApiEndpoint.get("status", "/api/setup", { success: SetupState, error })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read setup progress")
       .annotate(
         OpenApi.Description,
@@ -144,6 +149,7 @@ export const SetupApi = HttpApiGroup.make("setup")
       query: Schema.Struct({ state: Schema.String, code: Schema.String }),
       success: HttpApiSchema.Empty(302),
     })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Complete GitHub App creation")
       .annotate(
         OpenApi.Description,
@@ -175,6 +181,7 @@ export const SetupApi = HttpApiGroup.make("setup")
       success: Schema.Struct({ ready: Schema.Boolean }),
       error,
     })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Check runtime readiness")
       .annotate(OpenApi.Description, "Returns true when the instance serves the active runtime."),
   )

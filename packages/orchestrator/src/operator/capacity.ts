@@ -3,15 +3,15 @@ import { capacityGroupKey } from "@usine/core/attempt";
 import type { CapacityWait } from "@usine/engine/engine";
 import { DateTime, Effect } from "effect";
 import { partitionNeeds } from "./attention.ts";
-import { ProviderCapacityNeed } from "@usine/api/needs";
+import { ProviderCapacityFact } from "./needs/fact.ts";
 import { ReadyOverview } from "@usine/api/overview";
 
 /** Returns one attention entry for each capacity group at capacity, in place of a failure per Run. */
 export const capacityNeeds = (
   waits: ReadonlyArray<CapacityWait>,
-): ReadonlyArray<ProviderCapacityNeed> =>
+): ReadonlyArray<ProviderCapacityFact> =>
   waits.map(({ group, message, since, nextTryAt, probes, runIds }) =>
-    ProviderCapacityNeed.make({
+    ProviderCapacityFact.make({
       id: `provider-capacity:${capacityGroupKey(group)}`,
       group,
       message,
@@ -34,7 +34,11 @@ export const capacityAttentionFor = (
       groups: needs.map(({ id, waitingRuns, nextTryAt }) => ({ id, waitingRuns, nextTryAt })),
     });
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements);
+    const { needsYou, dismissedNeeds } = partitionNeeds(
+      needs,
+      storedAcknowledgements,
+      overview.projects,
+    );
     return ReadyOverview.make({
       ...overview,
       needsYou: [...overview.needsYou, ...needsYou],

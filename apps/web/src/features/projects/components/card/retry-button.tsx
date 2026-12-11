@@ -11,7 +11,7 @@ type RetryButtonProps = {
 
 export const RetryButton = ({ failure, action }: RetryButtonProps) => {
   const harnessLabel = useHarnessLabel();
-  return action !== null && failure.run.canRetry && !action.isPending ? (
+  return action !== null && failure.run.can.retry.allowed && !action.isPending ? (
     <Button
       variant="outline"
       size="xs"

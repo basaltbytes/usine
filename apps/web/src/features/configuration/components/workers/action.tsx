@@ -1,12 +1,10 @@
 import type { WorkerConfigurationView } from "@usine/api/configuration";
+import { refusal } from "@usine/core/can";
 import { CommandButton } from "~/components/command-palette/button";
 import { Spinner } from "~/components/ui/spinner";
 import { useWorkerPreflight } from "~/features/configuration/queries";
 import {
-  preflightBusyReason,
   preflightCommand,
-  preflightRunningReason,
-  preflightSetupReason,
   runningPreflightLabel,
   runPreflightLabel,
 } from "~/features/configuration/strings";
@@ -17,22 +15,16 @@ type PreflightActionProps = { readonly worker: WorkerConfigurationView };
 export const PreflightAction = ({ worker }: PreflightActionProps) => {
   const mutation = useWorkerPreflight(worker.name);
   const running = mutation.isPending || worker.preflightRunning;
-  const reason = running
-    ? preflightRunningReason
-    : worker.slots === null
-      ? preflightSetupReason
-      : worker.slots.leased > 0
-        ? preflightBusyReason
-        : null;
+  const reason = refusal(worker.can.runPreflight);
   return (
     <div className="flex flex-col items-start gap-1">
       <CommandButton
         command={preflightCommand(worker.name)}
         variant="ghost"
         size="sm"
-        disabled={reason !== null}
+        disabled={mutation.isPending || reason !== undefined}
         aria-label={preflightCommand(worker.name)}
-        aria-describedby={reason === null ? undefined : `preflight-${worker.name}-reason`}
+        aria-describedby={reason === undefined ? undefined : `preflight-${worker.name}-reason`}
         onClick={(event) => {
           event.stopPropagation();
           mutation.mutate();
@@ -41,7 +33,7 @@ export const PreflightAction = ({ worker }: PreflightActionProps) => {
         {running && <Spinner />}
         {running ? runningPreflightLabel : runPreflightLabel}
       </CommandButton>
-      {reason !== null && (
+      {reason !== undefined && (
         <p
           id={`preflight-${worker.name}-reason`}
           className="text-xs text-muted-foreground"

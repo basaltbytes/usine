@@ -24,10 +24,5 @@ export {
   type RepositoryProbe,
   classifyAccess,
 } from "./classify.ts";
-export {
-  FIX_GITHUB_ACCESS_GUIDE,
-  type AccessProblemCopy,
-  accessProblemCopy,
-  accessProblemText,
-} from "./copy.ts";
+export { type AccessProblemCopy, accessProblemCopy, accessProblemText } from "./copy.ts";
 export { type AccessInspectionError, GitHubAccessInspector } from "./inspector.ts";

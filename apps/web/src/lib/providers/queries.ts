@@ -1,4 +1,3 @@
-import { changes } from "~/lib/query-changes";
 import { queryOptions } from "@tanstack/react-query";
 import { providersApi } from "~/lib/api";
 
@@ -14,6 +13,6 @@ export const providersQuery = () =>
         : 60000,
     meta: {
       refreshLabel: "Provider connections",
-      changes: changes.kind("configuration", "worker"),
+      read: { operation: "providers.status" },
     },
   });

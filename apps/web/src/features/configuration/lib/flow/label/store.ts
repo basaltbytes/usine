@@ -26,10 +26,11 @@ export const readDeclarations = (project: Project): ReadonlyArray<LabelFields> =
   project.labels.map(labelFields);
 
 /** Returns the key of the `label` entity of the label `name` that `project` declares. */
-const labelKey = (project: ProjectId, name: string) => entityKey("label", `${project}/${name}`);
+export const labelKey = (project: ProjectId, name: string) =>
+  entityKey("label", `${project}/${name}`);
 
 /** Returns the form JSON of a label entity, which leaves out a color or description it hasn't. */
-const labelJson = ({ name, color, description }: LabelFields): Schema.JsonObject => {
+export const labelJson = ({ name, color, description }: LabelFields): Schema.JsonObject => {
   const entries: Array<readonly [string, string]> = [["name", name]];
   if (color !== null) entries.push(["color", color]);
   if (description !== null) entries.push(["description", description]);

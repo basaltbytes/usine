@@ -1,10 +1,11 @@
+import { runCan } from "~/lib/testing/run-can";
+import { cardRuns } from "~/lib/testing/card";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { HandedOff } from "@usine/core/run/state";
 import { LoopName } from "@usine/core/loop";
-import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
-import { BoardTaskView } from "@usine/api/board";
+import { BoardTaskView, boardTaskRuns } from "@usine/api/board";
 import { RunSummaryView } from "@usine/api/run";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, it } from "vitest";
@@ -26,26 +27,24 @@ it("keeps a handed-off task in flight with the fix run status and link", () => {
     loop: LoopName.make("fix"),
     state: "Running",
     closedAt: null,
-    canCancel: true,
-    canResolveFailure: false,
-    canApprove: false,
+    failureUnresolved: false,
+    can: runCan({ cancel: true, resolveFailure: false, approve: false }, base.can),
   });
   const source = RunSummaryView.make({
     ...base,
     state: "HandedOff",
-    canCancel: false,
-    canResolveFailure: false,
-    canApprove: false,
     handoff: HandedOff.make({
       reason: "CI failed: ci.",
       head: CommitSha.make("a".repeat(40)),
       fixLoop: fix.loop,
       fixRunId: fix.id,
     }),
+    failureUnresolved: false,
+    can: runCan({ cancel: false, resolveFailure: false, approve: false }, base.can),
   });
   const item = BoardTaskView.make({
     ...task,
-    ...boardRunSummary([source, fix], fix, task.items),
+    ...cardRuns([source, fix], fix),
     run: fix,
     needsYou: false,
   });

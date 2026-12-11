@@ -1,9 +1,14 @@
+import { refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
+import { adminGrants, adminSession, sessionJsonOf, sessionOf } from "~/lib/testing/access";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import {
-  administratorPermissions,
   GitHubUserId,
   InstanceScope,
+  PermissionGrant,
   ProjectScope,
   RoleBinding,
 } from "@usine/core/access";
@@ -20,12 +25,11 @@ import {
 import { ConfigurationView } from "@usine/api/configuration";
 import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { AttemptTask } from "@usine/core/attempt";
-import { Schema } from "effect";
+import { Record, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { configurationFixture } from "~/lib/configuration/fixture";
 import { taskOverview, fullTask } from "~/lib/tasks/fixture";
 import { sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
@@ -33,7 +37,7 @@ import "~/index.css";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
-    accessResponses: (configuration: string, permissions: string) => Promise<void>;
+    accessResponses: (configuration: string, session: string) => Promise<void>;
   }
 }
 
@@ -65,7 +69,7 @@ it.each([390])(
     const configuration = ConfigurationView.make({ ...configurationFixture(), bindings });
     const configurationJson = JSON.stringify(Schema.encodeSync(ConfigurationView)(configuration));
     await commands.configurationEditorResponses([], configurationJson);
-    await commands.accessResponses(configurationJson, JSON.stringify(administratorPermissions));
+    await commands.accessResponses(configurationJson, sessionJsonOf(JSON.stringify(adminGrants)));
     const template = fullTask().runs[0];
     if (template === undefined) throw new Error("Missing waiting run fixture");
     const run = RunView.make({
@@ -105,11 +109,43 @@ it.each([390])(
       earlierTranscript: [],
     });
     const detailJson = JSON.stringify(Schema.encodeSync(RunDetailView)(detail));
+    // A viewer reads the same run with every action refused, as the server personalizes it.
+    const denied = refused(
+      Message.make({
+        code: MessageCode.make("access.denied"),
+        data: { needs: "operate", project: "usine" },
+        message: "You need the operate permission on usine.",
+      }),
+    );
+    const viewerDetailJson = JSON.stringify(
+      Schema.encodeSync(RunDetailView)(
+        RunDetailView.make({
+          ...detail,
+          run: RunView.make({ ...run, can: Record.map(run.can, () => denied) }),
+        }),
+      ),
+    );
+    const viewerOverviewJson = JSON.stringify(
+      Schema.encodeSync(FactoryOverview)(
+        ReadyOverview.make({
+          ...overview,
+          projects: overview.projects.map((project) =>
+            ProjectView.make({
+              ...project,
+              runs: (project.runs ?? []).map((summary) =>
+                RunSummaryView.make({ ...summary, can: Record.map(summary.can, () => denied) }),
+              ),
+            }),
+          ),
+        }),
+      ),
+    );
     await commands.approvalResponses(overviewJson, overviewJson, detailJson, detailJson);
     await commands.githubChangesResponse('{"attempts":[]}');
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
+    client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
     const router = createRouter({
       routeTree,
       context: { queryClient: client },
@@ -130,8 +166,29 @@ it.each([390])(
       );
       for (const theme of ["dark", "light"]) {
         document.documentElement.classList.toggle("dark", theme === "dark");
-        await commands.accessResponses(configurationJson, JSON.stringify(administratorPermissions));
-        client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+        // An admin may give a token admin, or any permission on each project.
+        const session = {
+          ...adminSession,
+          csrf: "",
+          grantable: [
+            ...adminGrants,
+            ...(["read", "operate", "maintain"] as const).map((permission) =>
+              PermissionGrant.make({
+                permission,
+                scope: ProjectScope.make({ project: ProjectId.make("usine") }),
+              }),
+            ),
+          ],
+        };
+        await commands.accessResponses(configurationJson, JSON.stringify(session));
+        client.setQueryData(sessionQuery().queryKey, session);
+        // The admin reads the run again after the viewer of the previous theme.
+        await commands.approvalResponses(overviewJson, overviewJson, detailJson, detailJson);
+        await client.resetQueries({
+          predicate: ({ queryKey }) =>
+            JSON.stringify(queryKey).includes(run.id) ||
+            JSON.stringify(queryKey).includes("overview"),
+        });
         await router.navigate({ to: "/members" });
         await expect.element(page.getByRole("columnheader", { name: "Bindings" })).toBeVisible();
         for (const [role, href] of [
@@ -190,8 +247,22 @@ it.each([390])(
         await userEvent.keyboard("{Escape}");
         const viewer = bindings[2];
         if (viewer === undefined) throw new Error("Missing viewer fixture");
-        await commands.accessResponses(configurationJson, JSON.stringify(viewer.permissions));
-        client.setQueryData(sessionQuery().queryKey, { permissions: viewer.permissions });
+        await commands.accessResponses(
+          configurationJson,
+          sessionJsonOf(JSON.stringify(viewer.permissions)),
+        );
+        client.setQueryData(sessionQuery().queryKey, sessionOf(viewer.permissions));
+        await commands.approvalResponses(
+          viewerOverviewJson,
+          viewerOverviewJson,
+          viewerDetailJson,
+          viewerDetailJson,
+        );
+        await client.resetQueries({
+          predicate: ({ queryKey }) =>
+            JSON.stringify(queryKey).includes(run.id) ||
+            JSON.stringify(queryKey).includes("overview"),
+        });
         await router.navigate({
           to: "/projects/$project/runs/$run",
           params: { project: "usine", run: run.id },

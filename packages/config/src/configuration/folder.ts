@@ -24,7 +24,10 @@ import { configurationWarnings } from "./commit.ts";
 import { ConfigurationInvalid, ConfigurationStoreError } from "./model.ts";
 
 export {
+  checkConfigurationDraft,
   ConfigurationFormKind,
+  formatConfigurationForm,
+  parseConfigurationDraft,
   parseConfigurationForm,
   validateConfigurationForm,
 } from "./forms.ts";

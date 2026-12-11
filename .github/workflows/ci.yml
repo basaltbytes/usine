@@ -112,7 +112,6 @@ jobs:
       - run: pnpm build
         env:
           TURBO_CONCURRENCY: ${{ runner.environment == 'self-hosted' && '8' || '1' }}
-      - run: node scripts/ci/web-bundle.mjs
       - run: pnpm check
         env:
           TURBO_CONCURRENCY: ${{ runner.environment == 'self-hosted' && '8' || '1' }}

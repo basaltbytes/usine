@@ -19,7 +19,7 @@ import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
-import { attentionKey, partitionNeeds, projectAttention, poolAttentionFor } from "../attention.ts";
+import { partitionNeeds, projectAttention, poolAttentionFor } from "../attention.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { BillingPools, type PoolDescriptor } from "@usine/core/agent/pool";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -65,19 +65,18 @@ import { GitHubTokenRecord, type TokenUnavailability } from "../../github-client
 import type { PluginName } from "@usine/core/plugin";
 import { CORE_SOURCE, CiReconciler } from "../../ci/reconciler.ts";
 import { PluginRegistry } from "../../plugins/registry.ts";
+import { OutcomePickView, LabelChangeFailureView } from "@usine/api/needs";
 import {
-  ApprovalNeed,
-  ConfigFileNeed,
-  CycleBudgetNeed,
-  BoardProjectionNeed,
-  GitHubTokenNeed,
-  OutcomePickView,
-  RunFailureNeed,
-  LabelChangeFailureView,
-  UnconfiguredWorkerNeed,
-  UnconfirmedStopNeed,
-  type NeedView,
-} from "@usine/api/needs";
+  ApprovalFact,
+  BoardProjectionFact,
+  ConfigFileFact,
+  CycleBudgetFact,
+  GitHubTokenFact,
+  type NeedFact,
+  RunFailureFact,
+  UnconfiguredWorkerFact,
+  UnconfirmedStopFact,
+} from "../needs/fact.ts";
 import {
   BoardTaskView,
   BoardView,
@@ -377,7 +376,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const managedRuns: Array<(typeof views)[number]> = [];
     for (const run of allRuns.values()) {
       if (managed.has(canonicalRepositoryName(run.repository))) managedRuns.push(run);
-      else if (run.state === "Waiting" || run.canResolveFailure)
+      else if (run.state === "Waiting" || run.failureUnresolved)
         yield* Effect.logDebug(
           "Run's repository is not in usine.yaml; left out of Needs attention",
           { runId: run.id, repository: run.repository, state: run.state },
@@ -385,7 +384,7 @@ const makeOverviewReader = Effect.gen(function* () {
     }
     const failedItems = new Set(
       managedRuns.flatMap((run) =>
-        run.state !== "Waiting" && run.canResolveFailure ? [run.itemKey] : [],
+        run.state !== "Waiting" && run.failureUnresolved ? [run.itemKey] : [],
       ),
     );
     // The Items of failed Runs that are closed, merged, or gone, with their state.
@@ -431,19 +430,19 @@ const makeOverviewReader = Effect.gen(function* () {
         paused: paused.has(loop.name),
       }),
     );
-    const needsYou: Array<NeedView> = [
+    const needsYou: Array<NeedFact> = [
       ...accessNeeds(access.report),
       ...accessCheckNeeds(access.failure),
       ...Option.toArray(
         Option.map(tokenUnavailable, ({ message, since }) =>
-          GitHubTokenNeed.make({ id: "github-token", message, since: DateTime.formatIso(since) }),
+          GitHubTokenFact.make({ id: "github-token", message, since: DateTime.formatIso(since) }),
         ),
       ),
     ];
     for (const ask of cycleAsks) {
       const item = Schema.decodeOption(GitHubItemKey)(ask.itemKey);
       needsYou.push(
-        CycleBudgetNeed.make({
+        CycleBudgetFact.make({
           id: `cycle-budget:${ask.id}`,
           ask,
           itemLabel: Option.match(item, {
@@ -468,11 +467,11 @@ const makeOverviewReader = Effect.gen(function* () {
       Effect.provideService(ItemProjectionReader, itemReader),
     );
     const fixRuns = yield* reader.ciFixRuns(
-      managedRuns.filter(({ canResolveFailure }) => canResolveFailure).map(({ id }) => id),
+      managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
-    const failedAttemptIds = managedRuns.flatMap(({ canResolveFailure, attempts }) => {
+    const failedAttemptIds = managedRuns.flatMap(({ failureUnresolved, attempts }) => {
       const last = attempts.at(-1);
-      return canResolveFailure && last !== undefined ? [last.id] : [];
+      return failureUnresolved && last !== undefined ? [last.id] : [];
     });
     // Oldest first, so the newest refused change of each Attempt wins.
     const refusedLabels = new Map(
@@ -493,7 +492,7 @@ const makeOverviewReader = Effect.gen(function* () {
     for (const run of managedRuns) {
       if (run.state === "Waiting") {
         needsYou.push(
-          ApprovalNeed.make({
+          ApprovalFact.make({
             id: `approval:${run.id}`,
             repository: run.repository,
             runId: run.id,
@@ -502,7 +501,7 @@ const makeOverviewReader = Effect.gen(function* () {
             item: approvalItems.get(run.itemKey) ?? null,
           }),
         );
-      } else if (run.canResolveFailure) {
+      } else if (run.failureUnresolved) {
         const attempt = run.attempts.at(-1);
         if (attempt?.outcome?._tag !== "Failed") {
           return yield* Effect.die(new Error(`Failed run ${run.id} has no failed attempt`));
@@ -529,14 +528,14 @@ const makeOverviewReader = Effect.gen(function* () {
           fixRun: fixRuns.get(run.id) ?? null,
         };
         // The keys stay absent for other failures, so their attention revisions don't change.
-        const withCi = run.canApplyCiLabels
+        const withCi = run.can.applyCiLabels.allowed
           ? { ...failed, unfinishedCiAttemptId: attempt.id }
           : failed;
         const labelChangeFailure = refusedLabels.get(attempt.id);
         const withLabels =
           labelChangeFailure === undefined ? withCi : { ...withCi, labelChangeFailure };
         needsYou.push(
-          RunFailureNeed.make(
+          RunFailureFact.make(
             run.pickableOutcomes === undefined
               ? withLabels
               : {
@@ -553,7 +552,7 @@ const makeOverviewReader = Effect.gen(function* () {
     for (const project of projects) {
       for (const failure of project.board.failures) {
         needsYou.push(
-          BoardProjectionNeed.make({
+          BoardProjectionFact.make({
             id: `board-projection:${failure.repository}:${failure.itemKey}`,
             failure,
           }),
@@ -571,16 +570,16 @@ const makeOverviewReader = Effect.gen(function* () {
       );
     }
     for (const { file, error } of instance.invalidAgents) {
-      needsYou.push(ConfigFileNeed.make({ id: `config-file:${file}`, kind: "agent", error }));
+      needsYou.push(ConfigFileFact.make({ id: `config-file:${file}`, kind: "agent", error }));
     }
     for (const { file, error } of instance.quarantinedLoops) {
-      needsYou.push(ConfigFileNeed.make({ id: `config-file:${file}`, kind: "loop", error }));
+      needsYou.push(ConfigFileFact.make({ id: `config-file:${file}`, kind: "loop", error }));
     }
     const configuredWorkers = new Set(instance.config.workers.map(({ name }) => name));
     for (const { worker, attempts, running } of workerAttempts) {
       if (configuredWorkers.has(worker)) continue;
       needsYou.push(
-        UnconfiguredWorkerNeed.make({
+        UnconfiguredWorkerFact.make({
           id: `unconfigured-worker:${worker}`,
           worker,
           attempts,
@@ -606,7 +605,7 @@ const makeOverviewReader = Effect.gen(function* () {
         continue;
       }
       needsYou.push(
-        UnconfirmedStopNeed.make({
+        UnconfirmedStopFact.make({
           id: `unconfirmed-stop:${attemptId}`,
           repository: run.repository,
           runId,
@@ -617,7 +616,7 @@ const makeOverviewReader = Effect.gen(function* () {
       );
     }
     const saved = yield* acknowledgements.list;
-    const { needsYou: visible, dismissedNeeds } = partitionNeeds(needsYou, saved);
+    const { needsYou: visible, dismissedNeeds } = partitionNeeds(needsYou, saved, projects);
     const overview = ReadyOverview.make({
       projects: projectAttention(projects, visible),
       loops,
@@ -786,7 +785,9 @@ const makeOverviewReader = Effect.gen(function* () {
           Effect.flatMap((view) => checkRunAttention(view, instance.loops)),
           Effect.tap(({ needsYou, dismissedNeeds }) =>
             reports.sourcesReported && reports.accessReported
-              ? acknowledgements.prune([...needsYou, ...dismissedNeeds].map(attentionKey))
+              ? acknowledgements.prune(
+                  [...needsYou, ...dismissedNeeds].map(({ attention }) => attention),
+                )
               : Effect.logDebug(
                   "Deferred attention pruning until trigger sources and the GitHub access check report",
                   reports,

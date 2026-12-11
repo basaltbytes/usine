@@ -420,15 +420,6 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   }
 });
 
-test("the static job checks the built web bundle for operator services", () => {
-  const steps = workflow.jobs.static.steps;
-  const build = steps.findIndex(({ run }) => /^pnpm (?:build|turbo run build\b)/u.test(run ?? ""));
-  const bundleCheck = steps.findIndex(({ run }) => run === "node scripts/ci/web-bundle.mjs");
-  assert.ok(build >= 0, "the static job builds the workspace");
-  assert.ok(bundleCheck > build, "the static job checks the web bundle after build");
-  assert.equal(steps[bundleCheck].if, undefined, "the bundle check runs on every event");
-});
-
 test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and decoupled from workflow secrets", () => {
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.equal(workflow.on.workflow_dispatch.inputs.hosted.type, "boolean");

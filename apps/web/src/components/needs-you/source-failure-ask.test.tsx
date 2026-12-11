@@ -7,37 +7,56 @@ import { Option } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
 import { SourceFailureAsk } from "~/components/needs-you/source-failure-ask";
+import { completion } from "~/lib/needs-you/fixture";
+
+const status = "https://status.example/pager";
+const settings = "https://pager.example/settings";
 
 /**
  * A failure of the `test` plugin with `severity`, two repairs that open an address, and one that
- * names an operation.
+ * names an operation, with the notice the server writes for it: a button for each address.
+ * `located` gives it a loop and a repository.
  */
-const need = (severity: SourceFailure["severity"]) =>
-  SourceFailureNeed.make({
-    id: "source-failure:test:reach:pager.example",
+const need = (severity: SourceFailure["severity"], located = true) => {
+  const id = "source-failure:test:reach:pager.example";
+  const title = "pager.example is unreachable";
+  const message = "No answer from **pager.example** after 3 attempts\\.";
+  return SourceFailureNeed.make({
+    id,
     source: PluginName.make("test"),
     failure: SourceFailure.make({
       key: "reach:pager.example",
       code: "test.unreachable",
       data: { host: "pager.example", attempts: 3 },
       severity,
-      title: "pager.example is unreachable",
-      message: "usine couldn't reach pager.example after 3 attempts.",
-      repository: Option.some(RepositoryName.make("acme/demo")),
-      loop: Option.some(LoopName.make("pong")),
+      title,
+      message,
+      repository: located ? Option.some(RepositoryName.make("acme/demo")) : Option.none(),
+      loop: located ? Option.some(LoopName.make("pong")) : Option.none(),
       repairs: [
-        { _tag: "Open", label: "Status page", url: new URL("https://status.example/pager") },
+        { _tag: "Open", label: "Status page", url: new URL(status) },
         { _tag: "Operation", operation: OperationName.make("test.recheck"), parameters: {} },
-        { _tag: "Open", label: "Settings", url: new URL("https://pager.example/settings") },
+        { _tag: "Open", label: "Settings", url: new URL(settings) },
       ],
       cause: Option.none(),
     }),
+    ...completion(id, {
+      code: "test.unreachable",
+      severity,
+      title,
+      message,
+      actions: [
+        ["Status page", status],
+        ["Settings", settings],
+      ],
+    }),
   });
+};
 
-const render = (severity: SourceFailure["severity"]) =>
+const render = (severity: SourceFailure["severity"], located = true) =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
-      <SourceFailureAsk need={need(severity)} />
+      <SourceFailureAsk need={need(severity, located)} />
     </QueryClientProvider>,
   );
 
@@ -65,8 +84,12 @@ describe("SourceFailureAsk", () => {
       ([, href, label]) => [href, text(label ?? "")],
     );
     assert.deepStrictEqual(links, [
-      ["https://status.example/pager", "Status page(opens in a new tab)"],
-      ["https://pager.example/settings", "Settings(opens in a new tab)"],
+      [status, "Status page(opens in a new tab)"],
+      [settings, "Settings(opens in a new tab)"],
     ]);
+  });
+
+  it("shows the sentence as plain text on the row of a failure without a loop or repository", () => {
+    assert.include(text(render("error", false)), "No answer from pager.example after 3 attempts.");
   });
 });

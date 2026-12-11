@@ -1,8 +1,9 @@
+import { adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
+import { PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
@@ -18,7 +19,7 @@ import "~/index.css";
 
 it("opens access granted while the No project access page stays focused", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(sessionQuery().queryKey, { permissions: [] });
+  client.setQueryData(sessionQuery().queryKey, sessionOf([]));
   let granted = false;
   let reads = 0;
   const originalFetch = globalThis.fetch;
@@ -26,11 +27,7 @@ it("opens access granted while the No project access page stays focused", async 
     if (new URL(String(input), location.href).pathname !== "/api/auth/session")
       return originalFetch(input, init);
     reads += 1;
-    return Response.json({
-      member: null,
-      csrf: "",
-      permissions: granted ? administratorPermissions : [],
-    });
+    return Response.json({ ...sessionOf(granted ? adminGrants : []), csrf: "" });
   };
   const router = memoryRouter(() => (
     <MemberShell>
@@ -80,9 +77,9 @@ it("shows why a personal identity refuses the member, with sign-out and no token
     requests.push(`${init?.method ?? "GET"} ${path}`);
     if (path === "/api/auth/session")
       return Response.json({
+        ...sessionOf([]),
         member: { id: 2, login: "bob", addedAt: 0, addedBy: "octocat" },
         csrf: "",
-        permissions: [],
         refusal,
       });
     if (path === "/api/auth/sign-out")
@@ -146,7 +143,7 @@ for (const [permission, initial] of [
       defaultOptions: { queries: { staleTime: Infinity, retry: false } },
     });
     if (initial === "revoked") {
-      client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+      client.setQueryData(sessionQuery().queryKey, adminSession);
       client.setQueryData(
         overviewQuery().queryKey,
         ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
@@ -169,7 +166,7 @@ for (const [permission, initial] of [
       const path = new URL(String(input), location.href).pathname;
       requests.push(`${init?.method ?? "GET"} ${path}`);
       if (path === "/api/auth/session")
-        return Response.json({ member: null, csrf: "", permissions });
+        return Response.json({ ...sessionOf(permissions), csrf: "" });
       if (path === "/api/tokens") return Response.json(tokens);
       if (path === "/api/tokens/device" && init?.method === "DELETE") {
         tokens = [];

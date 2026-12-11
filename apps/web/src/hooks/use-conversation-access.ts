@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { type AccessScope, InstanceScope, permits, ProjectScope } from "@usine/core/access";
+import { type AccessScope, InstanceScope, ProjectScope } from "@usine/core/access";
 import { TurnMember } from "@usine/core/conversation";
 import { instanceScope, readOnlyNote } from "~/lib/conversations/strings";
 import { overviewQuery, projectId, projectName } from "~/lib/overview";
-import { sessionQuery, usePermissions } from "~/lib/permissions";
+import { sessionQuery, useInstanceCan } from "~/lib/permissions";
 
 /** Returns the name of a conversation's scope: the project's display name, or the instance. */
 export const useScopeName = (scope: AccessScope): string => {
@@ -26,24 +26,29 @@ export type ScopeChoice = {
 /** The value of the instance in the scope picker; project IDs are kebab-case, so none is equal. */
 export const INSTANCE_CHOICE = "instance";
 
-/** Returns the scopes the member can operate on: the instance, then each project. */
+/** Returns the scopes the member may talk to the supervisor in: the instance, then each project. */
 export const useScopeChoices = (): ReadonlyArray<ScopeChoice> => {
-  const grants = usePermissions();
+  const can = useInstanceCan();
   const { data: projects = [] } = useQuery({
     ...overviewQuery(),
     select: (overview) => overview.projects,
   });
   const instance = InstanceScope.make();
   return [
-    ...(permits(grants, "operate", instance)
+    ...(can.converse.allowed
       ? [{ value: INSTANCE_CHOICE, label: instanceScope, scope: instance }]
       : []),
-    ...projects.flatMap((project) => {
-      const scope = ProjectScope.make({ project: projectId(project) });
-      return permits(grants, "operate", scope)
-        ? [{ value: projectId(project), label: projectName(project), scope }]
-        : [];
-    }),
+    ...projects.flatMap((project) =>
+      project.can.converse.allowed
+        ? [
+            {
+              value: projectId(project),
+              label: projectName(project),
+              scope: ProjectScope.make({ project: projectId(project) }),
+            },
+          ]
+        : [],
+    ),
   ];
 };
 
@@ -54,12 +59,20 @@ export const useMember = (): TurnMember | undefined => {
 };
 
 /**
- * Returns why the signed-in member can't post in `scope`, or `undefined` when they can: posting
- * needs a member and operate access on the scope.
+ * Returns why the signed-in member can't post in `scope`, or `undefined` when they can, from the
+ * `converse` entry of the instance or of the scope's project.
  */
 export const useReadOnlyReason = (scope: AccessScope): string | undefined => {
-  const grants = usePermissions();
+  const can = useInstanceCan();
   const member = useMember();
+  const project = scope._tag === "Project" ? scope.project : undefined;
+  const { data: projectCan } = useQuery({
+    ...overviewQuery(),
+    select: (overview) =>
+      overview.projects.find((entry) => projectId(entry) === project)?.can.converse,
+  });
   const name = useScopeName(scope);
-  return member !== undefined && permits(grants, "operate", scope) ? undefined : readOnlyNote(name);
+  const entry = scope._tag === "Instance" ? can.converse : projectCan;
+  // Posting needs a signed-in member, whom the reply names, as well as the converse entry.
+  return member !== undefined && entry?.allowed === true ? undefined : readOnlyNote(name);
 };

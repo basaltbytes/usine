@@ -6,7 +6,7 @@ import { RepositoriesTable } from "~/features/configuration/components/repositor
 import { DetailSection } from "~/features/configuration/components/section";
 import { repositoryProject } from "~/features/configuration/lib/entities";
 import { editorCopy, repositoryCount, unassignedCopy } from "~/features/configuration/strings";
-import { useCan } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
 
 type UnassignedRepositoriesProps = { readonly configuration: ConfigurationView };
 
@@ -16,7 +16,8 @@ type UnassignedRepositoriesProps = { readonly configuration: ConfigurationView }
  * while it lists a repository.
  */
 export const UnassignedRepositories = ({ configuration }: UnassignedRepositoriesProps) => {
-  const admin = useCan("admin");
+  // Registering repositories and assigning them to projects is the instance admin's.
+  const admin = useInstanceCan().createEntity.repository.allowed;
   const [creating, setCreating] = useState(false);
   const repositories = configuration.repositories.filter(
     ({ name }) => repositoryProject(configuration, name) === undefined,

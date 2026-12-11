@@ -1,4 +1,4 @@
-// The reserved markers at the start of an Agent's final answer (see @usine/agents).
+// The reserved markers at the start of an agent's final answer, which the agents package writes.
 const MARKER = /^\s*\[usine:(blocked|question|failed|provider-capacity)\]/u;
 
 /** Returns the `blocked` or `question` marker at the start of an Agent message, or `null`. */

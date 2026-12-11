@@ -1,5 +1,6 @@
-import { catalog } from "@usine/agents/harness";
-import { BillingPool, declaredPool } from "@usine/core/agent/pool";
+import { runCan } from "~/lib/testing/run-can";
+import { cardRuns } from "~/lib/testing/card";
+import { BillingPool } from "@usine/core/agent/pool";
 import {
   isSettledItemState,
   LabelLaneSource,
@@ -16,7 +17,6 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import {
   AgentFailureView,
   AttemptView,
@@ -46,6 +46,7 @@ import {
   LabelView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
+  boardTaskRuns,
 } from "@usine/api/board";
 import { LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
 
@@ -132,12 +133,24 @@ const run = (
     approval: null,
     runAgain: null,
     pullRequestUrl: null,
-    canApprove: state === "Waiting",
-    canRetry: state === "Failed",
-    canResolveFailure: state === "Failed",
-    canCancel: state === "Waiting" || state === "Queued" || state === "Running",
-    canRunAgain: state === "Succeeded" || state === "Canceled",
+    failureUnresolved: state === "Failed",
+    can: runCan({
+      approve: state === "Waiting",
+      retry: state === "Failed",
+      retryWithCurrentAgent: state === "Failed",
+      editAndRetry: state === "Failed",
+      resolveFailure: state === "Failed",
+      cancel: state === "Waiting" || state === "Queued" || state === "Running",
+      runAgain: state === "Succeeded" || state === "Canceled",
+    }),
   });
+
+/** The labels of the billing pools that the fixture's runs use, as the harness catalog gives them. */
+const poolLabels = new Map([
+  ["apiKeys", "API keys"],
+  ["chatgptPlan", "ChatGPT plan"],
+  ["claudePlan", "Claude plan"],
+]);
 
 /** Returns one billing pool's tokens, priced dollars, and whether some usage has no price. */
 const pool = (
@@ -145,22 +158,21 @@ const pool = (
   tokens: number,
   usd: number | null = null,
   unpriced = false,
-): TaskPoolUsageView => {
-  const declared = declaredPool(catalog.pools, BillingPool.make(name));
-  return TaskPoolUsageView.make({
-    pool: declared.id,
-    label: declared.label,
+): TaskPoolUsageView =>
+  TaskPoolUsageView.make({
+    pool: BillingPool.make(name),
+    label: poolLabels.get(name) ?? name,
     tokens: TokenCount.make(tokens),
     cost:
       usd === null
         ? null
         : UsageCostView.make({
             usd: UsdAmount.make(usd),
-            estimate: declared.billing !== "metered",
+            // Only the metered API keys have an exact price; a plan's share is an estimate.
+            estimate: name !== "apiKeys",
           }),
     unpriced,
   });
-};
 
 /** Returns a Task's usage as the server computes it: its Runs' Attempt time and billing pools. */
 export const taskUsageOf = (
@@ -218,8 +230,8 @@ const task = (
   const state = extra.state ?? (current.kind === "pr" ? "pr-open" : "issue-open");
   // As the server does, a failed Run on a closed or merged Item doesn't need the operator.
   const needsYou = (run: RunSummaryView) =>
-    run.canApprove ||
-    (run.canResolveFailure &&
+    run.can.approve.allowed ||
+    (run.can.resolveFailure.allowed &&
       !members.some(({ itemKey, state }) => itemKey === run.itemKey && isSettledItemState(state)));
   const preferred = [...runs].reverse().find(needsYou) ?? runs.at(-1);
   return BoardTaskView.make({
@@ -234,7 +246,7 @@ const task = (
       current.kind === "pr" && (state === "pr-open" || state === "pr-merged")
         ? BoardPullRequestView.make({ number: current.number, url: current.url, state })
         : null,
-    ...boardRunSummary(runs, preferred ?? null, members),
+    ...cardRuns(runs, preferred ?? null),
     run: preferred ?? null,
     needsYou: runs.some(needsYou),
     conflicting: extra.conflicting ?? false,
@@ -457,11 +469,15 @@ export const boardOverviewResolved = () =>
   changeTasks(boardOverview(), (task) => {
     if (task.itemKey !== pinned.itemKey) return task;
     const runs = boardTaskRuns(task).map((run) =>
-      RunSummaryView.make({ ...run, canResolveFailure: false }),
+      RunSummaryView.make({
+        ...run,
+        failureUnresolved: false,
+        can: runCan({ resolveFailure: false }, run.can),
+      }),
     );
     return BoardTaskView.make({
       ...task,
-      ...boardRunSummary(runs, null, task.items),
+      ...cardRuns(runs, null),
       run: null,
       needsYou: false,
     });
@@ -500,7 +516,7 @@ export const boardOverviewUntimed = () =>
     ]);
     return BoardTaskView.make({
       ...task,
-      ...boardRunSummary([untimed], untimed, task.items),
+      ...cardRuns([untimed], untimed),
       run: untimed,
       usage: taskUsageOf([untimed]),
     });
@@ -518,7 +534,7 @@ const documentedPackages = new Map([
 
 /**
  * Returns the Board with each Task that ran titled like `Document the public API of
- * @usine/orchestrator in TSDoc`, so titles differ only in the package name near the end. The
+ * a package in TSDoc`, so titles differ only in the package name near the end. The
  * merged Task (#5) has wide figures: its Run finished 28 minutes ago after 1 h 21 min of Attempts,
  * and $12.62 on the Claude plan with a session not priced yet.
  */
@@ -537,7 +553,7 @@ export const boardOverviewDocumented = () =>
       ...task,
       title,
       items,
-      ...boardRunSummary([finished], finished, items),
+      ...cardRuns([finished], finished),
       run: finished,
       usage: taskUsageOf([finished], [pool("claudePlan", 1284000, 12.62, true)]),
     });

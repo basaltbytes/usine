@@ -1,4 +1,3 @@
-import { useCanOperateRepository } from "~/lib/permissions";
 import { usePageCommands } from "~/components/command-palette/context";
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { RunId } from "@usine/core/run";
@@ -36,7 +35,11 @@ import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 /** Returns the action shown as a button next to the menu, or `null` if none. */
 const primaryAction = (run: RunSummaryView): "approve" | "retry" | null =>
-  run.canApprove ? "approve" : run.canRetry && run.canResolveFailure ? "retry" : null;
+  run.can.approve.allowed
+    ? "approve"
+    : run.can.retry.allowed && run.can.resolveFailure.allowed
+      ? "retry"
+      : null;
 
 interface MenuEntry {
   readonly label: string;
@@ -55,7 +58,6 @@ type RowActionsProps = {
 /** While an action is pending, shows its progress instead of the actions. */
 export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) => {
   const harnessLabel = useHarnessLabel();
-  const permitted = useCanOperateRepository(run.repository);
   const action = useRunAction();
   const again = useRunAgain();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -85,32 +87,33 @@ export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) =>
   const question =
     latest?.outcome?._tag === "Failed" && latest.outcome.failure._tag === "QuestionFailure";
   const entries: Array<MenuEntry> = [];
-  if (run.canApprove && primary !== "approve")
+  if (run.can.approve.allowed && primary !== "approve")
     entries.push({ label: runActionLabel.approve, select: () => act({ action: "approve" }) });
-  if (run.canRetry && primary !== "retry")
+  if (run.can.retry.allowed && primary !== "retry")
     entries.push({
       label: runActionLabel.retry,
       description: retryDescription(run.agentBrain, harnessLabel),
       select: () => act({ action: "retry" }),
     });
-  if (run.canRetry) entries.push({ label: "Edit and retry", select: () => onEdit("retry") });
-  if (run.canRunAgain) {
+  if (run.can.editAndRetry.allowed)
+    entries.push({ label: "Edit and retry", select: () => onEdit("retry") });
+  if (run.can.runAgain.allowed) {
     entries.push({ label: runActionLabel.runAgain, select: runAgain });
     entries.push({ label: "Edit and run again", select: () => onEdit("runAgain") });
   }
-  if (run.canResolveFailure && latest !== undefined)
+  if (run.can.resolveFailure.allowed && latest !== undefined)
     entries.push({
       label: question ? "Mark answered" : "Mark resolved",
       select: () => act({ action: "resolveFailure", attemptId: latest.id }),
     });
-  if (run.canCancel)
+  if (run.can.cancel.allowed)
     entries.push({
       label: runActionLabel.cancel,
       destructive: true,
       select: () => setConfirmingCancel(true),
     });
   usePageCommands(
-    !permitted || action.isPending || again.isPending || confirmingCancel
+    action.isPending || again.isPending || confirmingCancel
       ? []
       : [
           ...(primary === null
@@ -122,7 +125,6 @@ export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) =>
           run: select,
         })),
   );
-  if (!permitted) return null;
   if (action.isPending && action.variables !== undefined)
     return (
       <span role="status" className="text-xs text-muted-foreground">
@@ -171,7 +173,7 @@ export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) =>
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      {run.canCancel && (
+      {run.can.cancel.allowed && (
         <AlertDialog open={confirmingCancel} onOpenChange={setConfirmingCancel}>
           <AlertDialogContent>
             <AlertDialogHeader>

@@ -1,4 +1,4 @@
-import { boardTaskRuns } from "@usine/orchestrator/operator";
+import { boardTaskRuns } from "@usine/api/board";
 import { isSettledItemState } from "@usine/core/project";
 import type { CommentKind } from "@usine/core/step/result";
 import type {
@@ -139,7 +139,7 @@ const keepsInFlight = ({ reason }: StalledItemView): boolean =>
     SuppressedForOperator: () => true,
     ConfigurationHeld: () => true,
     CycleBudgetUsedUp: () => true,
-    RunFailed: ({ run }) => run.canResolveFailure,
+    RunFailed: ({ run }) => run.failureUnresolved,
     ClosedUnchanged: () => false,
     LoopPaused: () => false,
     AwaitingPoll: () => false,

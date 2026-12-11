@@ -1,7 +1,9 @@
+import { adminAccess } from "~/lib/testing/access";
+import { runCan } from "~/lib/testing/run-can";
+import { cardRuns } from "~/lib/testing/card";
 import { BillingPool } from "@usine/core/agent/pool";
 import { HandedOff } from "@usine/core/run/state";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { overviewQuery } from "~/lib/overview";
 import { LaneName, type SettledItemState } from "@usine/core/project";
@@ -42,7 +44,6 @@ import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { WorkerName } from "@usine/core/worker";
-import { boardRunSummary } from "@usine/orchestrator/operator";
 import {
   AgentFailureView,
   ApprovalView,
@@ -126,12 +127,8 @@ const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
     runAgain: null,
     resultMessage: "Opened the pull request.",
     pullRequestUrl: null,
-    canApprove: false,
-    canRetry: false,
-    canResolveFailure: false,
-    canCancel: false,
-    canRunAgain: false,
     ...fields,
+    can: fields.can ?? runCan({}),
   });
 const detail = (view: RunView, transcript: ReadonlyArray<TranscriptEventView> = []) =>
   RunDetailView.make({
@@ -188,7 +185,7 @@ const overviewWith = (members: readonly [BoardItemLink, ...Array<BoardItemLink>]
                   labels: [],
                   items: members,
                   pullRequest: null,
-                  ...boardRunSummary([], null, members),
+                  ...cardRuns([], null),
                   run: null,
                   needsYou: false,
                   conflicting: false,
@@ -717,29 +714,32 @@ describe("drawer summary", () => {
         direction: "outbound",
         payload,
       });
-    const markup = summary(run({ state: "Running", attempts: [attempt(null)], canCancel: true }), [
-      event(
-        1,
-        SessionEvent.make({ event: TextOutput.make({ session: child, text: "First step." }) }),
-      ),
-      event(
-        2,
-        SessionEvent.make({
-          event: TextOutput.make({ session: child, text: "Running the **tests** now." }),
-        }),
-      ),
-      event(
-        3,
-        SessionEvent.make({
-          event: ToolStarted.make({
-            session: child,
-            callId: "call",
-            tool: "bash",
-            input: { command: "pnpm test" },
+    const markup = summary(
+      run({ state: "Running", attempts: [attempt(null)], can: runCan({ cancel: true }) }),
+      [
+        event(
+          1,
+          SessionEvent.make({ event: TextOutput.make({ session: child, text: "First step." }) }),
+        ),
+        event(
+          2,
+          SessionEvent.make({
+            event: TextOutput.make({ session: child, text: "Running the **tests** now." }),
           }),
-        }),
-      ),
-    ]);
+        ),
+        event(
+          3,
+          SessionEvent.make({
+            event: ToolStarted.make({
+              session: child,
+              callId: "call",
+              tool: "bash",
+              input: { command: "pnpm test" },
+            }),
+          }),
+        ),
+      ],
+    );
     assert.include(markup, "Running command");
     assert.include(markup, "pnpm test");
     assert.include(markup, "Running the tests now.");
@@ -755,32 +755,35 @@ describe("drawer summary", () => {
       brain,
     });
     const lastAnsweredAt = "2026-09-01T12:01:00.000Z";
-    const markup = summary(run({ state: "Running", attempts: [attempt(null)], canCancel: true }), [
-      TranscriptEventView.make({
-        sequence: TranscriptSequence.make(1),
-        attemptId,
-        receivedAt: "2026-09-01T12:02:00.000Z",
-        direction: "outbound",
-        payload: WorkerUnresponsive.make({
-          worker: WorkerName.make("usine-worker-1"),
-          lastAnsweredAt: DateTime.makeUnsafe(lastAnsweredAt),
-          reason: "No answer within 45 seconds",
-        }),
-      }),
-      TranscriptEventView.make({
-        sequence: TranscriptSequence.make(2),
-        attemptId,
-        receivedAt: "2026-09-01T12:03:00.000Z",
-        direction: "outbound",
-        payload: SessionEvent.make({
-          event: ProviderRetrying.make({
-            session: child,
-            message: "Reconnecting... waiting for network",
-            retries: ProviderRetries.make(4),
+    const markup = summary(
+      run({ state: "Running", attempts: [attempt(null)], can: runCan({ cancel: true }) }),
+      [
+        TranscriptEventView.make({
+          sequence: TranscriptSequence.make(1),
+          attemptId,
+          receivedAt: "2026-09-01T12:02:00.000Z",
+          direction: "outbound",
+          payload: WorkerUnresponsive.make({
+            worker: WorkerName.make("usine-worker-1"),
+            lastAnsweredAt: DateTime.makeUnsafe(lastAnsweredAt),
+            reason: "No answer within 45 seconds",
           }),
         }),
-      }),
-    ]);
+        TranscriptEventView.make({
+          sequence: TranscriptSequence.make(2),
+          attemptId,
+          receivedAt: "2026-09-01T12:03:00.000Z",
+          direction: "outbound",
+          payload: SessionEvent.make({
+            event: ProviderRetrying.make({
+              session: child,
+              message: "Reconnecting... waiting for network",
+              retries: ProviderRetries.make(4),
+            }),
+          }),
+        }),
+      ],
+    );
     assert.include(markup, `usine-worker-1 silent since ${clockLabel(lastAnsweredAt)}`);
     assert.include(markup, "reviewer: provider unreachable, 4 retries since");
     assert.include(markup, "Reconnecting... waiting for network");
@@ -802,13 +805,13 @@ describe("Run approval", () => {
       overviewWith([member(33, "issue", "issue-open")]),
     );
     const html = renderToStaticMarkup(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <WithRouter>
             <EventDocument detail={detail(view)} />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     );
     client.clear();
     return html;

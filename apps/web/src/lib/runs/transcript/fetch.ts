@@ -1,3 +1,4 @@
+import { isOpenTag } from "@usine/core/run/state";
 import { type ColdTranscriptRequest, TailTranscriptRequest } from "@usine/api/transcript";
 import { RunDetailView } from "@usine/api/run";
 import { mergeTranscript } from "~/lib/runs/transcript/cache";
@@ -15,7 +16,7 @@ export const fetchRunDetail = async (
   let page = await read(request);
   if (request._tag === "ColdTranscriptRequest") return page;
   let transcript = page.transcript;
-  while (!page.run.canCancel) {
+  while (!isOpenTag(page.run.state)) {
     const last = page.transcript.at(-1);
     if (last === undefined) break;
     page = await read(TailTranscriptRequest.make({ after: last.sequence }));

@@ -1,12 +1,13 @@
-import { useCan } from "~/lib/permissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { attentionKey, projectAttention } from "@usine/orchestrator/operator";
-import { type FactoryOverview, ReadyOverview, NeedsSetupOverview } from "@usine/api/overview";
 import { type NeedView } from "@usine/api/needs";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import { Button } from "~/components/ui/button";
-import { api } from "~/lib/api";
-import { attentionActionLabel, attentionActionProgress } from "~/lib/needs-you/strings";
+import { api, rejectionMessage } from "~/lib/api";
+import {
+  attentionActionLabel,
+  attentionActionProgress,
+  attentionOverviewUnread,
+} from "~/lib/needs-you/strings";
 import { overviewQuery } from "~/lib/overview";
 
 type DismissNeedProps = {
@@ -14,41 +15,25 @@ type DismissNeedProps = {
   readonly action: "dismissNeed" | "undoDismissNeed";
 };
 
+/**
+ * Dismisses `need`, or undoes its dismissal, by the attention key that the server gave it. The
+ * action stays pending until the overview is read again, so the entry moves with what the server
+ * then allows for it. If that read fails, the error says that the change is saved.
+ */
 export const DismissNeed = ({ need, action }: DismissNeedProps) => {
-  const admin = useCan("admin");
   const queries = useQueryClient();
-  const key = attentionKey(need);
+  const key = need.attention;
   const mutation = useMutation({
-    mutationFn: () => api((client) => client[action]({ payload: key })),
-    onSuccess: async () => {
-      await queries.cancelQueries({ queryKey: overviewQuery().queryKey });
-      queries.setQueriesData<FactoryOverview>(
-        { queryKey: overviewQuery().queryKey },
-        (overview) => {
-          if (overview === undefined) return overview;
-          const source = action === "dismissNeed" ? overview.needsYou : overview.dismissedNeeds;
-          const matching = source.filter(
-            (entry) => entry.id === key.id && attentionKey(entry).revision === key.revision,
-          );
-          const remaining = source.filter((entry) => !matching.includes(entry));
-          const needsYou =
-            action === "dismissNeed" ? remaining : [...overview.needsYou, ...matching];
-          const dismissedNeeds =
-            action === "dismissNeed" ? [...overview.dismissedNeeds, ...matching] : remaining;
-          const fields = {
-            needsYou,
-            dismissedNeeds,
-            projects: projectAttention(overview.projects, needsYou),
-          };
-          return overview._tag === "Ready"
-            ? ReadyOverview.make({ ...overview, ...fields })
-            : NeedsSetupOverview.make({ ...overview, ...fields });
-        },
-      );
-      await queries.invalidateQueries({ queryKey: overviewQuery().queryKey });
+    mutationFn: async () => {
+      await api((client) => client[action]({ payload: key }));
+      await queries
+        .refetchQueries({ queryKey: overviewQuery().queryKey }, { throwOnError: true })
+        .catch((cause: unknown) => {
+          throw new Error(attentionOverviewUnread[action](rejectionMessage(cause)));
+        });
     },
   });
-  if (!admin) return null;
+  if (!need.can[action].allowed) return null;
   return (
     <span className="flex flex-col items-end gap-1">
       {action === "dismissNeed" ? (

@@ -230,6 +230,14 @@
     "./message": {
       "types": "./dist/message.d.ts",
       "default": "./dist/message.js"
+    },
+    "./can": {
+      "types": "./dist/can.d.ts",
+      "default": "./dist/can.js"
+    },
+    "./display": {
+      "types": "./dist/display.d.ts",
+      "default": "./dist/display.js"
     }
   },
   "publishConfig": {

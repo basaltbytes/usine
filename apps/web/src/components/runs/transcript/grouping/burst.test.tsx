@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import type { ReactNode } from "react";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
@@ -569,11 +570,16 @@ it("renders a held child from session state when its activity is outside the loa
     runAgain: null,
     resultMessage: null,
     pullRequestUrl: null,
-    canApprove: false,
-    canRetry: false,
-    canResolveFailure: false,
-    canCancel: true,
-    canRunAgain: false,
+    failureUnresolved: false,
+    can: runCan({
+      approve: false,
+      retry: false,
+      retryWithCurrentAgent: false,
+      editAndRetry: false,
+      resolveFailure: false,
+      cancel: true,
+      runAgain: false,
+    }),
   });
   const outline = (sessionState: ReadonlyArray<TranscriptEventView>) =>
     renderMarkup(

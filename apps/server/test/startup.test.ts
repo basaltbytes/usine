@@ -1,3 +1,4 @@
+import { testViewer } from "./support/viewer.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { Event, EventId, DedupKey } from "@usine/core/event";
@@ -174,7 +175,7 @@ it.live(
       const auth = yield* authFixture();
       yield* Layer.build(
         serverLayer(
-          Layer.mock(Operator)({}),
+          Layer.mock(Operator)({ viewer: testViewer() }),
           directory,
           listener,
           auth,
@@ -211,9 +212,14 @@ it.live("restores the startup responses when the installed routes close", () =>
     const client = yield* HttpClient.HttpClient;
     const routes = yield* Scope.make();
     yield* Layer.buildWithScope(
-      serverLayer(Layer.mock(Operator)({}), "", listener, auth, Layer.empty, Layer.empty).pipe(
-        Layer.provide(apiCatalogs),
-      ),
+      serverLayer(
+        Layer.mock(Operator)({ viewer: testViewer() }),
+        "",
+        listener,
+        auth,
+        Layer.empty,
+        Layer.empty,
+      ).pipe(Layer.provide(apiCatalogs)),
       routes,
     );
     const unstarted = yield* client.get("/api/overview");

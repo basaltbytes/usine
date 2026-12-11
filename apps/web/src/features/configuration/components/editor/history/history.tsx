@@ -1,4 +1,3 @@
-import { useCan } from "~/lib/permissions";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type {
@@ -18,7 +17,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/component
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { configurationDiff } from "~/features/configuration/lib/diff";
-import { changesInProject, entityHref } from "~/features/configuration/lib/entities";
+import { entityHref } from "~/features/configuration/lib/entities";
 import { configurationQuery } from "~/lib/configuration/queries";
 import {
   configurationHeadQuery,
@@ -35,33 +34,15 @@ type RevisionDetailProps = {
   readonly entity?: ConfigurationEntityKey | undefined;
   /** Shows only the revision's changes to this project. */
   readonly project?: ProjectId | undefined;
-  readonly configuration: ConfigurationView | undefined;
 };
 
-const RevisionDetail = ({ number, entity, project, configuration }: RevisionDetailProps) => {
-  const revision = useQuery(revisionQuery(number));
+const RevisionDetail = ({ number, entity, project }: RevisionDetailProps) => {
+  const revision = useQuery(revisionQuery(number, entity === undefined ? project : undefined));
   const changes = revision.data?.changes ?? [];
   const shown =
-    entity !== undefined
-      ? changes.filter(({ key }) => key.key === entity.key)
-      : project === undefined
-        ? changes
-        : changesInProject(configuration, project, changes);
+    entity === undefined ? changes : changes.filter(({ key }) => key.key === entity.key);
   const current = useQuery(configurationHeadQuery());
-  const admin = useCan("admin");
-  const maintain = useCan(
-    "maintain",
-    entity?.kind === "project"
-      ? entity.identifier
-      : entity?.kind === "loop"
-        ? entity.identifier.split("/")[0]
-        : undefined,
-  );
-  const canRevert =
-    admin ||
-    (maintain &&
-      entity !== undefined &&
-      revision.data?.entities.every((key) => key.key === entity.key));
+  const canRevert = revision.data?.can.revertConfigurationRevision.allowed === true;
   const [confirm, setConfirm] = useState(false);
   const [message, setMessage] = useState("");
   const write = useConfigurationWrite();
@@ -230,12 +211,7 @@ const RevisionRow = ({
         />
       </div>
       <CollapsibleContent className="collapsible-motion sm:pl-15">
-        <RevisionDetail
-          number={revision.number}
-          entity={entity}
-          project={project}
-          configuration={configuration}
-        />
+        <RevisionDetail number={revision.number} entity={entity} project={project} />
       </CollapsibleContent>
     </Collapsible>
   );

@@ -1,6 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
 import type { SqliteReader } from "@usine/engine/local-sqlite";
-import { ChangeAccess } from "../changes/access.ts";
+import { ChangeAccess, PermissionsChanged } from "../changes/access.ts";
+import { grantableScopes, instanceCan } from "./session-can.ts";
+import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { appCreationRedirect, setupHandlers, UNVERIFIED_APP_CREATION } from "../setup/http.ts";
 import { providerHandlers } from "../providers/http.ts";
 import { AccountApi } from "@usine/api";
@@ -77,8 +79,32 @@ const refusedRoutes: ReadonlySet<string> = new Set([
   AuthApi.endpoints.session.path,
   AuthApi.endpoints.signOut.path,
 ]);
+/**
+ * Checks a change stream's credential again: one that may no longer read changes loses its
+ * stream, and another change of its grants or ceiling resets the stream, so the client reads its
+ * new can entries.
+ */
+const streamAccess = (
+  opened: Access,
+  current: Access,
+): Effect.Effect<void, AuthError | PermissionsChanged> => {
+  if (!ceilingAdmits(current.operations, "operator.changes"))
+    return Effect.fail(authFailure("Permissions changed. Reconnect to continue.", 403));
+  const unchanged =
+    jsonKey(current.permissions) === jsonKey(opened.permissions) &&
+    current.operations.pipe(Option.getOrNull, jsonKey) ===
+      opened.operations.pipe(Option.getOrNull, jsonKey);
+  return unchanged ? Effect.void : Effect.fail(PermissionsChanged.make({}));
+};
 const accessEffect = Effect.flatMap(RequestAccess, (access) =>
   Effect.fromOption(access, () => authFailure("Sign in to continue.")),
+);
+/** The configured projects' IDs; none before the instance runs, as in setup. */
+const configuredProjects = Effect.flatMap(Effect.serviceOption(CurrentInstance), (instances) =>
+  Option.match(instances, {
+    onNone: () => Effect.succeed([]),
+    onSome: ({ get }) => Effect.map(get, ({ config }) => config.projects.map(({ id }) => id)),
+  }),
 );
 const STATE_COOKIE = "usine_sign_in_state";
 const UNVERIFIED_SIGN_IN = "GitHub sign-in could not be verified. Start sign-in again.";
@@ -191,10 +217,12 @@ const authHandlers = (services: AuthServices) => {
         Effect.map(auth.githubAvailable, (available) => ({ github: available })),
       )
       .handle("session", () =>
-        Effect.map(accessEffect, (access) => ({
+        Effect.map(Effect.all([accessEffect, configuredProjects]), ([access, projects]) => ({
           member: Option.getOrNull(access.member),
           csrf: access.csrf,
           permissions: access.permissions,
+          can: instanceCan(access),
+          grantable: grantableScopes(access, projects),
           ...Option.match(access.operations, {
             onNone: () => ({}),
             onSome: (operations) => ({ operations }),
@@ -486,15 +514,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
           ChangeAccess,
           auth
             .authenticate(secretOf(request))
-            .pipe(
-              Effect.flatMap((current) =>
-                jsonKey(current.permissions) === jsonKey(access.permissions) &&
-                current.operations.pipe(Option.getOrNull, jsonKey) ===
-                  access.operations.pipe(Option.getOrNull, jsonKey)
-                  ? Effect.void
-                  : Effect.fail(authFailure("Permissions changed. Reconnect to continue.", 403)),
-              ),
-            ),
+            .pipe(Effect.flatMap((current) => streamAccess(access, current))),
         ),
         Effect.provideService(RequestAccess, Option.some(access)),
         Effect.provideService(RequestMember, access.member),

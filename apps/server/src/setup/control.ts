@@ -1,5 +1,5 @@
 import {
-  accessProblemView,
+  accessProblemEntry,
   ConfigurationEditor,
   type ConfigurationEditorError,
   gitHubAccountView,
@@ -478,7 +478,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         const context = yield* Layer.build(inspectorLayer(loaded.success));
         const repositories = yield* registry;
         const report = yield* Context.get(context, GitHubAccessInspector).inspect(repositories);
-        const problems = Arr.map(report.problems, accessProblemView);
+        const problems = Arr.map(report.problems, accessProblemEntry);
         const signIn = (yield* auth.store.members).length === 0;
         const state: SetupState =
           stopsSetup(report, repositories) && Arr.isReadonlyArrayNonEmpty(problems)

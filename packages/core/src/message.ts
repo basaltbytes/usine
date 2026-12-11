@@ -36,6 +36,19 @@ export const MessageCode = Schema.String.check(
 export type MessageCode = typeof MessageCode.Type;
 
 /**
+ * A text that usine writes for a person. `message` is the default English sentence, as Markdown;
+ * a client shows it as it is, or uses `code` and `data` to translate or rephrase.
+ */
+export class Message extends Schema.Class<Message, Brand.Brand<"@usine/core/message/Message">>(
+  "@usine/core/Message",
+)({
+  code: MessageCode,
+  /** The values that the sentence is built from. */
+  data: Schema.JsonObject,
+  message: Schema.String,
+}) {}
+
+/**
  * An English sentence as an ICU MessageFormat pattern, such as
  * `"{count, plural, one {# run} other {# runs}} failed in {repository}"`. A pattern takes plain
  * arguments, `plural` with the `=<n>`, `one`, and `other` selectors and `#`, and `select`; any

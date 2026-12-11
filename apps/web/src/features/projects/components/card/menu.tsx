@@ -117,7 +117,7 @@ export const CardMenu = ({
   const subject = itemName(item);
   const pastCount = item.runCount - (run === null ? 0 : 1);
   // If the latest Run succeeded or was canceled, there is no Run line, so Run again shows the Loop.
-  const ended = item.run?.canRunAgain === true ? item.run : null;
+  const ended = item.run?.can.runAgain.allowed === true ? item.run : null;
   const groups: Array<{ readonly key: string; readonly content: ReactNode }> = [
     {
       key: "links",
@@ -150,20 +150,21 @@ export const CardMenu = ({
   // While an action is pending, the card shows its progress and the menu offers no actions.
   const sending = action.isPending || again.isPending;
   const offered =
-    ended !== null || (run !== null && (run.canApprove || run.canRetry || run.canCancel));
+    ended !== null ||
+    (run !== null && (run.can.approve.allowed || run.can.retry.allowed || run.can.cancel.allowed));
   if (!readOnly && !sending && offered)
     groups.push({
       key: "actions",
       content: (
         <>
-          {run?.canApprove && (
+          {run?.can.approve.allowed === true && (
             <DropdownMenuItem
               onClick={() => action.mutate({ runId: run.id, request: { action: "approve" } })}
             >
               {runActionLabel.approve}
             </DropdownMenuItem>
           )}
-          {run?.canRetry && (
+          {run?.can.retry.allowed === true && (
             <DropdownMenuItem
               title={retryDescription(run.agentBrain, harnessLabel)}
               onClick={() => action.mutate({ runId: run.id, request: { action: "retry" } })}
@@ -179,7 +180,7 @@ export const CardMenu = ({
               </span>
             </DropdownMenuItem>
           )}
-          {run?.canCancel && (
+          {run?.can.cancel.allowed === true && (
             <DropdownMenuItem variant="destructive" onClick={() => setConfirmingCancel(true)}>
               {runActionLabel.cancel}
             </DropdownMenuItem>

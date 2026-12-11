@@ -1,3 +1,4 @@
+import { withoutCan } from "./support/can.ts";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { OperatorLogin } from "@usine/core/operator";
@@ -62,7 +63,10 @@ it.effect(
       );
       const dismissed = yield* attention(overview, config);
       assert.strictEqual(dismissed.needsYou.length, 0);
-      assert.deepStrictEqual(dismissed.dismissedNeeds, warning.needsYou);
+      assert.deepStrictEqual(
+        dismissed.dismissedNeeds.map(withoutCan),
+        warning.needsYou.map(withoutCan),
+      );
       yield* Ref.set(saved, []);
 
       assert.strictEqual((yield* attention(overview, config)).needsYou.length, 1);

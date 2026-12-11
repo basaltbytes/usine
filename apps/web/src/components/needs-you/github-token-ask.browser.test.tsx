@@ -1,4 +1,5 @@
-import { administratorPermissions } from "@usine/core/access";
+import { adminAccess } from "~/lib/testing/access";
+import { completion } from "~/lib/needs-you/fixture";
 import { GitHubTokenNeed } from "@usine/api/needs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
@@ -6,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { NeedsYou } from "~/components/needs-you/needs-you";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { WithRouter } from "~/lib/testing/memory-router";
 import "~/index.css";
 
@@ -31,16 +32,21 @@ it("shows the GitHub token entry with since when and the whole message in its de
   const signedOut =
     "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.";
   const since = new Date(Date.now() - 5 * 60_000).toISOString();
-  const need = GitHubTokenNeed.make({ id: "github-token", message: signedOut, since });
+  const need = GitHubTokenNeed.make({
+    id: "github-token",
+    message: signedOut,
+    since,
+    ...completion("github-token", { title: "GitHub token unavailable", message: signedOut }),
+  });
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <NeedsYou needs={[need]} />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   const entries = page.getByRole("region", { name: "GitHub token (1)" });

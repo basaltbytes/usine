@@ -23,8 +23,6 @@ import {
 import { cardLabels, type LabelCatalog } from "~/lib/projects/card";
 import { useBoardMoves } from "~/hooks/projects/moves";
 import { moveProgressMessage } from "~/lib/projects/strings";
-import { projectId } from "~/lib/overview";
-import { useCan } from "~/lib/permissions";
 import { MergeButton } from "~/features/tasks/components/merge";
 import { useMergePullRequest } from "~/features/tasks/hooks/merge";
 import { mergeFailed } from "~/features/tasks/strings";
@@ -37,17 +35,16 @@ type TaskHeaderProps = {
 };
 
 /**
- * Shows Move to only if another writable lane exists and no move of this Task is pending, and Merge
- * for each open pull request to a member who can maintain the project.
+ * Shows Move to only if the card's `can.move` allows it, another writable lane exists, and no move
+ * of this Task is pending, and Merge for each open pull request to a member who can maintain the
+ * project.
  */
 export const TaskHeader = ({ task, project, disabled }: TaskHeaderProps) => {
   const moves = useBoardMoves(project);
   const merge = useMergePullRequest(task);
-  const maintainer = useCan("maintain", projectId(project));
-  const open =
-    disabled || !maintainer
-      ? []
-      : task.items.filter(({ kind, state }) => kind === "pr" && state === "pr-open");
+  const open = disabled
+    ? []
+    : task.items.filter(({ kind, state }) => kind === "pr" && state === "pr-open");
   const [first] = task.items;
   const current = task.items.find(({ itemKey }) => itemKey === task.current) ?? first;
   const placed = project.board.lanes
@@ -78,7 +75,12 @@ export const TaskHeader = ({ task, project, disabled }: TaskHeaderProps) => {
           (label) => pending === undefined || !laneLabels.has(label),
         );
   const catalog: LabelCatalog = new Map((project.labels ?? []).map((label) => [label.name, label]));
-  const movable = !disabled && !moves.isPending && pending === undefined && targets.length > 0;
+  const movable =
+    !disabled &&
+    placed?.card.can.move.allowed === true &&
+    !moves.isPending &&
+    pending === undefined &&
+    targets.length > 0;
   usePageCommands(
     placed !== undefined && movable
       ? targets.map((lane) => ({

@@ -223,7 +223,8 @@ export const BoardColumn = ({
               const item = items[row.index];
               if (item === undefined) return null;
               const phase = moves.find(({ itemKey }) => itemKey === item.itemKey)?.phase;
-              const moveDisabled = pending || phase !== undefined;
+              const moveDisabled =
+                readOnly || !item.can.move.allowed || pending || phase !== undefined;
               return (
                 <div
                   key={item.itemKey}

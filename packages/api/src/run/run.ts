@@ -4,6 +4,7 @@ export {
   PersonalTokenView,
   RunDetailView,
   RunDurationView,
+  RunCan,
   RunStateTag,
   RunSummaryView,
   RunView,

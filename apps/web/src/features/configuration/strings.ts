@@ -298,6 +298,7 @@ export const editorCopy = {
   name: "Name",
   source: "Configuration text",
   draft: "Unsaved draft",
+  unreadable: "This text doesn't load in the form. Fix it here, or save it as text.",
   reload: "Reload text",
   deletedConflict:
     "This entity was deleted. Reload text to start a new version; your draft remains available below.",
@@ -660,9 +661,6 @@ export const upgradeCancel = "Cancel pending upgrade";
 export const upgradeTarget = (version: string): string => `Requested version: ${version}`;
 export const runPreflightLabel = "Run preflight";
 export const runningPreflightLabel = "Running preflight…";
-export const preflightBusyReason = "Available after all attempts end";
-export const preflightSetupReason = "Available after GitHub App setup";
-export const preflightRunningReason = "A preflight is already running";
 export const preflightCommand = (worker: string) => `Run preflight on ${worker}`;
 
 export const grantCopy = {

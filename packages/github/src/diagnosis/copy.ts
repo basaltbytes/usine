@@ -1,9 +1,8 @@
+import { FIX_GITHUB_ACCESS_GUIDE } from "@usine/core/github-identity";
 import { type RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import { DateTime, Match, Option } from "effect";
 import type { GitHubAccount } from "../account.ts";
 import type { AccessProblem } from "./problem.ts";
-
-export const FIX_GITHUB_ACCESS_GUIDE = "https://docs.usine.dev/guides/fix-github-access/";
 
 /** The text that explains an access problem and its fix. */
 export interface AccessProblemCopy {

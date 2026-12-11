@@ -1,13 +1,11 @@
-import { changes } from "~/lib/query-changes";
 import type { WorkerName } from "@usine/core/worker";
 import type { RepositoryName } from "@usine/core/repository";
 import {
   type ConfigurationEntityKey,
   type ConfigurationRevisionNumber,
 } from "@usine/core/configuration";
-import { ConfigurationEntity } from "@usine/config/configuration";
-import { formatRevisionEntity } from "@usine/config/folder-codec";
 import {
+  type ConfigurationDraft,
   type ConfigurationReplacement,
   ConfigurationSaveId,
   type LoopDraft,
@@ -15,7 +13,7 @@ import {
   ConfigurationWrite,
 } from "@usine/api/configuration";
 import { OperatorHttpError } from "@usine/api/operator";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { agentsQuery } from "~/lib/configuration/queries";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailKeys } from "~/lib/runs/queries";
@@ -50,7 +48,7 @@ export const upgradeQuery = () =>
   queryOptions({
     queryKey: ["upgrade"] as const,
     queryFn: () => api((client) => client.upgradeStatus({})),
-    meta: { refreshLabel: "Upgrades", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Upgrades", read: { operation: "operator.upgradeStatus" } },
     staleTime: 30_000,
     retry: 3,
   });
@@ -60,8 +58,33 @@ const configurationEditorKeys = ["configuration-editor"] as const;
 export const entityQuery = (key: ConfigurationEntityKey) =>
   queryOptions({
     queryKey: [...configurationEditorKeys, "entity", key.kind, key.identifier],
-    meta: { refreshLabel: "Configuration", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Configuration", read: { operation: "operator.configurationEntity" } },
     queryFn: () => api((client) => client.configurationEntity({ params: key })),
+  });
+
+/**
+ * The server's reading of a draft of the entity `key`: its form JSON, its text, and the problems
+ * of its schema. Nothing is stored.
+ */
+export const entityDraftQuery = (key: ConfigurationEntityKey, draft: ConfigurationDraft) =>
+  queryOptions({
+    queryKey: [...configurationEditorKeys, "draft", key.kind, key.identifier, draft],
+    queryFn: ({ signal }) =>
+      api(
+        (client) => client.draftConfigurationEntity({ params: key, payload: draft }),
+        undefined,
+        signal,
+      ),
+    retry: false,
+    // The key holds the whole draft, and every edit makes a new one: drop old answers soon.
+    gcTime: 30_000,
+  });
+
+/** The draft that a new entity `key` starts from. */
+export const entityTemplateQuery = (key: ConfigurationEntityKey) =>
+  queryOptions({
+    queryKey: [...configurationEditorKeys, "template", key.kind, key.identifier],
+    queryFn: () => api((client) => client.configurationTemplate({ params: key })),
   });
 
 /**
@@ -71,7 +94,7 @@ export const entityQuery = (key: ConfigurationEntityKey) =>
 export const revisionsQuery = (key?: ConfigurationEntityKey, project?: ProjectId) =>
   infiniteQueryOptions({
     queryKey: [...configurationEditorKeys, "history", key?.kind, key?.identifier, project],
-    meta: { refreshLabel: "Configuration", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Configuration", read: { operation: "operator.configurationRevisions" } },
     initialPageParam: undefined,
     queryFn: ({ pageParam }: { readonly pageParam: ConfigurationRevisionNumber | undefined }) => {
       const filter = project === undefined ? { ...key } : { ...key, project };
@@ -90,38 +113,24 @@ export const revisionsQuery = (key?: ConfigurationEntityKey, project?: ProjectId
 export const latestRevisionQuery = (key: ConfigurationEntityKey) =>
   queryOptions({
     queryKey: [...configurationEditorKeys, "latest-revision", key.kind, key.identifier],
-    meta: { refreshLabel: "Configuration", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Configuration", read: { operation: "operator.configurationRevisions" } },
     queryFn: () => api((client) => client.configurationRevisions({ query: { ...key, limit: 1 } })),
   });
 
-export const revisionQuery = (number: ConfigurationRevisionNumber) =>
+/**
+ * A revision with the text of each change, or with `project`, its changes to that project, or
+ * every change when none is to it.
+ */
+export const revisionQuery = (number: ConfigurationRevisionNumber, project?: ProjectId) =>
   queryOptions({
-    queryKey: [...configurationEditorKeys, "revision", number],
-    queryFn: async () => {
-      const revision = await api((client) => client.configurationRevision({ params: { number } }));
-      const changes = await Promise.all(
-        revision.changes.map(async (change) => ({
-          ...change,
-          beforeText:
-            change.before === null
-              ? ""
-              : await Effect.runPromise(
-                  formatRevisionEntity(
-                    ConfigurationEntity.make({ key: change.key, value: change.before }),
-                  ),
-                ),
-          afterText:
-            change.after === null
-              ? ""
-              : await Effect.runPromise(
-                  formatRevisionEntity(
-                    ConfigurationEntity.make({ key: change.key, value: change.after }),
-                  ),
-                ),
-        })),
-      );
-      return { ...revision, changes };
-    },
+    queryKey: [...configurationEditorKeys, "revision", number, project],
+    queryFn: () =>
+      api((client) =>
+        client.configurationRevision({
+          params: { number },
+          query: project === undefined ? {} : { project },
+        }),
+      ),
   });
 
 type ConfigurationAction =
@@ -301,7 +310,10 @@ export const configurationWritesQuery = () =>
     queryFn: () => api((client) => client.configurationWrites({})),
     refetchInterval: 1000,
     staleTime: 0,
-    meta: { refreshLabel: "Configuration saves", changes: changes.kind("configuration") },
+    meta: {
+      refreshLabel: "Configuration saves",
+      read: { operation: "operator.configurationWrites" },
+    },
   });
 
 export const configurationHeadQuery = () =>
@@ -315,5 +327,5 @@ export const workersQuery = () =>
     queryKey: ["configuration", "workers"] as const,
     queryFn: () => api((client) => client.workers()),
     staleTime: 30_000,
-    meta: { refreshLabel: "Workers", changes: changes.kind("configuration", "worker") },
+    meta: { refreshLabel: "Workers", read: { operation: "operator.workers" } },
   });

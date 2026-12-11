@@ -1,4 +1,3 @@
-import { changes } from "~/lib/query-changes";
 import { queryOptions } from "@tanstack/react-query";
 import { ConfigurationView } from "@usine/api/configuration";
 import { Effect, Schema } from "effect";
@@ -21,7 +20,7 @@ export const configurationQuery = () =>
             ),
         "full",
       ),
-    meta: { refreshLabel: "Configuration", changes: changes.kind("configuration", "worker") },
+    meta: { refreshLabel: "Configuration", read: { operation: "operator.configuration" } },
     staleTime: 60_000,
   });
 
@@ -29,6 +28,6 @@ export const agentsQuery = () =>
   queryOptions({
     queryKey: ["agents"] as const,
     staleTime: 60_000,
-    meta: { refreshLabel: "Agents", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Agents", read: { operation: "operator.agents" } },
     queryFn: () => api((client) => client.agents()),
   });

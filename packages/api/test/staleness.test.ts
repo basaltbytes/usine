@@ -1,0 +1,90 @@
+import { describe, expect, it } from "@effect/vitest";
+import { Schema } from "effect";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import { UsineApi } from "../src/api.ts";
+import {
+  isStale,
+  isStaleAfter,
+  StaleOn,
+  staleOn,
+  staleness,
+  unannotatedReads,
+} from "../src/changes.ts";
+
+const table = staleness(UsineApi);
+const entry = (key: Parameters<typeof table.get>[0]) => {
+  const found = table.get(key);
+  if (found === undefined) throw new Error(`No staleness for ${key}`);
+  return found;
+};
+const itemKey = (repository: string, number: number) => `["github","${repository}",${number}]`;
+
+describe("staleness", () => {
+  it("is declared by every GET endpoint of the contract", () => {
+    expect(unannotatedReads(UsineApi)).toEqual([]);
+  });
+
+  it("finds a GET endpoint without StaleOn, and no write", () => {
+    const api = HttpApi.make("Example").add(
+      HttpApiGroup.make("example")
+        .add(HttpApiEndpoint.get("declared", "/declared").annotate(StaleOn, "never"))
+        .add(HttpApiEndpoint.get("forgotten", "/forgotten"))
+        .add(HttpApiEndpoint.post("write", "/write")),
+    );
+    expect(unannotatedReads(api)).toEqual(["example.forgotten"]);
+    expect([...staleness(api).keys()]).toEqual(["example.declared"]);
+  });
+
+  it("keys the overview by view, and uses the full view without the header", () => {
+    expect(entry("operator.overview:shell")).toEqual(
+      staleOn({ kind: "navigation" }, { kind: "configuration" }),
+    );
+    expect(entry("operator.overview:attention")).toEqual(staleOn({ kind: "attention" }));
+    expect(entry("operator.overview")).toEqual(entry("operator.overview:full"));
+  });
+
+  it("makes a run page stale on a change of its own run only", () => {
+    const detail = entry("operator.detail");
+    expect(isStale(detail, { runId: "run-a" }, { kind: "run", id: "run-b" })).toBe(false);
+    expect(isStale(detail, { runId: "run-a" }, { kind: "run", id: "run-a" })).toBe(true);
+    expect(isStale(detail, { runId: "run-a" }, { kind: "configuration", id: "x" })).toBe(true);
+  });
+
+  it("makes a task stale on an item of its repository, whatever the case of its name", () => {
+    const task = entry("operator.task");
+    const params = { owner: "Acme", repository: "API", item: "7" };
+    expect(isStale(task, params, { kind: "item", id: itemKey("acme/api", 12) })).toBe(true);
+    expect(isStale(task, params, { kind: "item", id: itemKey("acme/web", 7) })).toBe(false);
+    expect(isStale(task, params, { kind: "item", id: "not a key" })).toBe(false);
+  });
+
+  it("makes every read but the never ones stale on a reset, the session included", () => {
+    const reset = { reset: true, changes: [] };
+    expect(isStaleAfter(entry("authentication.session"), {}, reset)).toBe(true);
+    expect(isStaleAfter(entry("operator.configurationCapabilities"), {}, reset)).toBe(false);
+    expect(
+      isStaleAfter(
+        entry("authentication.session"),
+        {},
+        { reset: false, changes: [{ kind: "run", id: "a" }] },
+      ),
+    ).toBe(false);
+  });
+
+  it("makes the session stale on a configuration change, which can add a grantable project", () => {
+    expect(
+      isStale(entry("authentication.session"), {}, { kind: "configuration", id: "workspace" }),
+    ).toBe(true);
+  });
+
+  it("refreshes the statistics when the UTC day changes", () => {
+    const statistics = entry("operator.statistics");
+    expect(statistics !== "never" && statistics.utcDayRollover).toBe(true);
+    const detail = entry("operator.detail");
+    expect(detail !== "never" && detail.utcDayRollover).toBe(false);
+  });
+
+  it("has an entry that encodes to JSON", () => {
+    expect(Schema.is(Schema.Json)(Object.fromEntries(table))).toBe(true);
+  });
+});

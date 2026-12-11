@@ -4,6 +4,7 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubLabelName } from "@usine/core/label";
 import { type Brand, Effect, Schema } from "effect";
+import { allowed, Can } from "@usine/core/can";
 import { RunStateTag, RunSummaryView } from "./run/view.ts";
 import { TaskUsageView } from "./run/usage.ts";
 
@@ -107,7 +108,22 @@ export class BoardTaskView extends Schema.Class<
   loops: Schema.Array(LoopName),
   /** The summed attempt time, tokens, and cost across every saved run. */
   usage: TaskUsageView,
+  /**
+   * Whether this member may move the card to another lane of the project now. The lanes it can
+   * move to are the board's writable lanes.
+   */
+  can: Schema.Struct({ move: Can }).pipe(
+    Schema.withConstructorDefault(Effect.succeed({ move: allowed })),
+  ),
 }) {}
+
+/** Returns the runs that a card retains, in run-opening order. Full history is on task detail. */
+export const boardTaskRuns = (
+  task: Pick<BoardTaskView, "run" | "runContext">,
+): ReadonlyArray<RunSummaryView> =>
+  [...task.runContext, ...(task.run === null ? [] : [task.run])].sort(
+    (a, b) => a.openedAt.localeCompare(b.openedAt) || a.id.localeCompare(b.id),
+  );
 
 const BoardLaneViewFields = {
   id: BoardLaneId,

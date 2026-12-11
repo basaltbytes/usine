@@ -1,12 +1,9 @@
+import { adminGrants, sessionJsonOf } from "~/lib/testing/access";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import {
-  administratorPermissions,
-  GitHubUserId,
-  InstanceScope,
-  ProjectScope,
-  RoleBinding,
-} from "@usine/core/access";
+import { GitHubUserId, InstanceScope, ProjectScope, RoleBinding } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { ConfigurationView } from "@usine/api/configuration";
 import { Schema } from "effect";
@@ -14,7 +11,6 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
-import { configurationFixture } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
@@ -68,6 +64,7 @@ it.each([390])(
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
+    client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
     const router = createRouter({
       routeTree,
       context: { queryClient: client },
@@ -86,7 +83,7 @@ it.each([390])(
     };
     try {
       await commands.configurationEditorResponses([], configuration);
-      await commands.accessResponses(configuration, JSON.stringify(administratorPermissions));
+      await commands.accessResponses(configuration, sessionJsonOf(JSON.stringify(adminGrants)));
       await commands.bindingEditorResponses(configuration);
       await router.load();
       flushSync(() =>
@@ -212,11 +209,12 @@ it("starts a binding from the instance Access page with an explicit member choic
     Schema.encodeSync(ConfigurationView)(configurationFixture()),
   );
   await commands.configurationEditorResponses([], configuration);
-  await commands.accessResponses(configuration, JSON.stringify(administratorPermissions));
+  await commands.accessResponses(configuration, sessionJsonOf(JSON.stringify(adminGrants)));
   await commands.bindingEditorResponses(configuration);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
+  client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   const router = createRouter({
     routeTree,
     context: { queryClient: client },

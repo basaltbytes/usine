@@ -1,3 +1,4 @@
+import { accessOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { InstanceScope, PermissionGrant } from "@usine/core/access";
 import { ReadyOverview } from "@usine/api/overview";
@@ -6,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { overviewQuery } from "~/lib/overview";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { useShowsView } from "./use-web-pages";
 
 const Configuration = () => <p>{useShowsView("configuration") ? "shown" : "hidden"}</p>;
@@ -31,11 +32,11 @@ const render = async (
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={permissions}>
+        <AccessContext.Provider value={accessOf(permissions)}>
           <QueryClientProvider client={client}>
             <Configuration />
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     await expect.element(page.getByText(expected, { exact: true })).toBeVisible();

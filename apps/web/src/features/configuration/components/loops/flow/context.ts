@@ -1,6 +1,7 @@
 import type { BrainSpec } from "@usine/core/agent/brain";
 import type { GitHubLabelName } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
+import type { ProjectId } from "@usine/core/project";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
 import type { Schema } from "effect";
 import { createContext, use } from "react";
@@ -33,6 +34,8 @@ export type ShownLoop = {
 
 /** The label editing of the Flow view, for a member who can maintain the project. */
 export type LabelEditor = {
+  /** The project whose labels the editor declares. */
+  readonly project: ProjectId;
   /** The declared labels as the page read them. */
   readonly stored: ReadonlyArray<LabelFields>;
   /** The declared labels, as edited. */

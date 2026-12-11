@@ -1,26 +1,20 @@
-import { changes } from "~/lib/query-changes";
-import type { RepositoryName } from "@usine/core/repository";
-import { overviewQuery, projectForRepository } from "./overview";
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import {
-  PermissionGrant,
-  InstanceScope,
-  ProjectScope,
-  permits,
-  type Permission,
-} from "@usine/core/access";
-import { ProjectId } from "@usine/core/project";
-import { Option, Schema } from "effect";
+import { queryOptions } from "@tanstack/react-query";
+import type { InstanceCan, Member } from "@usine/api/auth";
+import type { PermissionGrant } from "@usine/core/access";
+import { type Can, refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 import { createContext, useContext } from "react";
-import type { Member } from "@usine/api/auth";
 import { authApi } from "./api";
 
 /**
- * What the web reads of the session: the effective permissions, and the signed-in member and the
- * refusal when the server sends them.
+ * What the web reads of the session: the effective permissions, what the member may do on the
+ * instance, the grants they may give a token, and the signed-in member and the refusal when the
+ * server sends them.
  */
 export type Session = {
   readonly permissions: ReadonlyArray<PermissionGrant>;
+  readonly can: InstanceCan;
+  readonly grantable: ReadonlyArray<PermissionGrant>;
   /** The signed-in member; null for the local admin token or setup. */
   readonly member?: Pick<Member, "id" | "login"> | null;
   /** Why the member can't sign in while the instance acts as a personal identity. */
@@ -34,32 +28,59 @@ export const sessionQuery = () =>
     staleTime: 60_000,
     refetchInterval: (query) =>
       canReadOverview(query.state.data?.permissions ?? []) ? false : 60_000,
-    meta: { refreshLabel: "Session", changes: changes.kind() },
+    meta: { refreshLabel: "Session", read: { operation: "authentication.session" } },
   });
-export const PermissionsContext = createContext<ReadonlyArray<PermissionGrant>>([]);
+
+/** What the signed-in member may do, as their session gives it. */
+export type Access = Pick<Session, "permissions" | "can" | "grantable">;
+
+const unread: Can = refused(
+  Message.make({
+    code: MessageCode.make("auth.session_unread"),
+    data: {},
+    message: "Your session hasn't loaded yet.",
+  }),
+);
+
+/** The access of a member whose session hasn't loaded: no permission, and every entry refused. */
+const noAccess: Access = {
+  permissions: [],
+  grantable: [],
+  can: {
+    members: unread,
+    addMember: unread,
+    removeMember: unread,
+    tokens: unread,
+    createToken: unread,
+    setScopes: unread,
+    revokeToken: unread,
+    upgradeStatus: unread,
+    requestUpgrade: unread,
+    cancelUpgrade: unread,
+    checkGitHubAccess: unread,
+    githubAccess: unread,
+    workers: unread,
+    configurationRepositories: unread,
+    setup: unread,
+    createEntity: {
+      settings: unread,
+      worker: unread,
+      repository: unread,
+      project: unread,
+      label: unread,
+      loop: unread,
+      agent: unread,
+      binding: unread,
+    },
+    converse: unread,
+  },
+};
+
+export const AccessContext = createContext<Access>(noAccess);
 export const canReadOverview = (grants: ReadonlyArray<PermissionGrant>) =>
   grants.some(({ permission }) => permission === "read" || permission === "admin");
-export const usePermissions = () => useContext(PermissionsContext);
-export const useCan = (permission: Permission, project?: string) => {
-  const grants = usePermissions();
-  const parsed = Schema.decodeUnknownOption(ProjectId)(project);
-  return permits(
-    grants,
-    permission,
-    Option.match(parsed, {
-      onNone: () => InstanceScope.make(),
-      onSome: (project) => ProjectScope.make({ project }),
-    }),
-  );
-};
-export const useCanOperateLoop = (loop: string) =>
-  useCan("operate", loop.includes("/") ? loop.split("/")[0] : undefined);
-
-export const useCanOperateRepository = (repository: RepositoryName) => {
-  const permissions = usePermissions();
-  const { data } = useQuery({
-    ...overviewQuery(),
-    enabled: canReadOverview(permissions) && !permits(permissions, "admin", InstanceScope.make()),
-  });
-  return useCan("operate", projectForRepository(data?.projects ?? [], repository)?.id);
-};
+export const usePermissions = () => useContext(AccessContext).permissions;
+/** Returns what the signed-in member may do on the instance now. */
+export const useInstanceCan = () => useContext(AccessContext).can;
+/** Returns the grants that the signed-in member may give a device token. */
+export const useGrantable = () => useContext(AccessContext).grantable;

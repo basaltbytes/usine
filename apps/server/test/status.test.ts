@@ -166,13 +166,23 @@ const incident = AppOwnedByOtherAccount.make({
 // @effect-diagnostics-next-line schemaSync:off
 const encodedIncident = Schema.encodeSync(AccessProblem)(incident);
 
-/** Returns an access check that ended `minutes` ago, with `problems`. */
+/** Returns an access check that ended `minutes` ago, with `problems` and a notice for each. */
 const checkedAgo = (minutes: number, problems: ReadonlyArray<Schema.Json>) =>
   Effect.map(DateTime.now, (now): Answer => ({
     status: 200,
     body: {
       checkedAt: DateTime.formatIso(DateTime.subtract(now, { minutes })),
-      problems,
+      problems: problems.map((problem) => ({
+        problem,
+        notice: {
+          code: "code_host.problem",
+          data: {},
+          severity: "error",
+          title: "A problem",
+          message: "The server's sentence, which the CLI doesn't print.",
+          actions: [],
+        },
+      })),
     },
   }));
 
