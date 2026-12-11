@@ -1,3 +1,10 @@
+import { StoreFailed } from "./errors.ts";
+import {
+  observationErrors,
+  projectErrors,
+  pullRequestFilesErrors,
+  taskErrors,
+} from "./operator/errors.ts";
 import { ItemNumber } from "@usine/core/item";
 import { FileChanges } from "@usine/core/files";
 import { ProjectId } from "@usine/core/project";
@@ -59,21 +66,30 @@ export const ViewsGroup = HttpApiGroup.make("views")
     "The screens of a client, one endpoint each. Each returns the whole shape that its screen draws, so an answer can be large; an agent reads the bounded operator reads instead.",
   )
   .add(
-    HttpApiEndpoint.get("navigation", "/api/views/navigation", { success: NavigationView })
+    HttpApiEndpoint.get("navigation", "/api/views/navigation", {
+      error: observationErrors,
+      success: NavigationView,
+    })
       .annotate(StaleOn, staleOn({ kind: "navigation" }, { kind: "configuration" }))
       .annotate(OpenApi.Summary, "Read navigation")
       .annotate(
         OpenApi.Description,
         "Returns each project with its runs, the identities of its task cards, the loops, and whether the instance is set up, without boards or attention entries.",
       ),
-    HttpApiEndpoint.get("attention", "/api/views/attention", { success: AttentionView })
+    HttpApiEndpoint.get("attention", "/api/views/attention", {
+      error: observationErrors,
+      success: AttentionView,
+    })
       .annotate(StaleOn, staleOn({ kind: "attention" }))
       .annotate(OpenApi.Summary, "Read the attention entries")
       .annotate(
         OpenApi.Description,
         "Returns the entries that need the operator's attention, and those dismissed for their current revision.",
       ),
-    HttpApiEndpoint.get("overview", "/api/views/overview", { success: FactoryOverview })
+    HttpApiEndpoint.get("overview", "/api/views/overview", {
+      error: observationErrors,
+      success: FactoryOverview,
+    })
       .annotate(
         StaleOn,
         staleOn({ kind: "project" }, { kind: "configuration" }, { kind: "navigation" }),
@@ -84,6 +100,7 @@ export const ViewsGroup = HttpApiGroup.make("views")
         "Returns each project with every card, run, and label, the loops, the attention entries, and whether the instance is set up.",
       ),
     HttpApiEndpoint.get("projectBoard", "/api/views/projects/:project/board", {
+      error: projectErrors,
       params: projectParams,
       success: ProjectBoardView,
     })
@@ -94,6 +111,7 @@ export const ViewsGroup = HttpApiGroup.make("views")
         "Returns the project with its runs and labels, the cards of every lane except the lanes of closed and merged items, which have their counts, and the item keys of every card.",
       ),
     HttpApiEndpoint.get("project", "/api/views/projects/:project", {
+      error: projectErrors,
       params: projectParams,
       success: ProjectView,
     })
@@ -104,6 +122,7 @@ export const ViewsGroup = HttpApiGroup.make("views")
         "Returns the project with every card, run, and label across its member repositories.",
       ),
     HttpApiEndpoint.get("taskPage", "/api/views/tasks/:owner/:repository/:item", {
+      error: taskErrors,
       params: taskParams,
       success: TaskPageView,
     })
@@ -114,6 +133,7 @@ export const ViewsGroup = HttpApiGroup.make("views")
         "Returns the task that contains the item with its newest 25 runs, the identities of every run, and the comments, commit ranges, trigger lanes, and step outputs of every run.",
       ),
     HttpApiEndpoint.get("taskHistory", "/api/views/tasks/:owner/:repository/:item/history", {
+      error: taskErrors,
       params: taskParams,
       success: TaskView,
     })
@@ -126,7 +146,12 @@ export const ViewsGroup = HttpApiGroup.make("views")
     HttpApiEndpoint.get(
       "pullRequestFiles",
       "/api/views/projects/:project/pull-requests/:repository/:item/files",
-      { params: fileChangesParams, query: FileChangesQuery, success: FileChanges },
+      {
+        error: pullRequestFilesErrors,
+        params: fileChangesParams,
+        query: FileChangesQuery,
+        success: FileChanges,
+      },
     )
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read every changed file")
@@ -136,6 +161,7 @@ export const ViewsGroup = HttpApiGroup.make("views")
       )
       .annotate(OpenApi.Transform, describeFileChangesQuery),
     HttpApiEndpoint.get("run", "/api/views/runs/:runId", {
+      error: observationErrors,
       params: runParams,
       query: transcriptQuery,
       success: RunDetailView,
@@ -148,6 +174,7 @@ export const ViewsGroup = HttpApiGroup.make("views")
       )
       .annotate(OpenApi.Transform, transcriptCursors),
     HttpApiEndpoint.get("configuration", "/api/views/configuration", {
+      error: [StoreFailed],
       success: ConfigurationView,
     })
       .annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "worker" }))
@@ -156,7 +183,7 @@ export const ViewsGroup = HttpApiGroup.make("views")
         OpenApi.Description,
         "Returns the configuration as the configuration editor shows it: every entity with its prompts, personas, lanes, and preflight results.",
       ),
-    HttpApiEndpoint.get("desk", "/api/views/desk", { success: DeskView })
+    HttpApiEndpoint.get("desk", "/api/views/desk", { error: observationErrors, success: DeskView })
       .annotate(StaleOn, staleOn({ kind: "worker" }, { kind: "activity" }))
       .annotate(OpenApi.Summary, "Read the whole desk")
       .annotate(

@@ -1,7 +1,6 @@
 import { ItemNumber } from "@usine/core/item";
 import { Can } from "@usine/core/can";
 import { MergeMethod } from "@usine/core/merge";
-import { Message } from "@usine/core/message";
 import { OperatorActor } from "@usine/core/operator";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
@@ -69,18 +68,3 @@ export class TaskMergeView extends Schema.Class<
   /** The merge time as an ISO 8601 timestamp. */
   mergedAt: Schema.String,
 }) {}
-
-/** An HTTP 409 response when usine refuses a merge; `reason` has the code that `mergeCheck` gives. */
-export class MergeRefusedRefusal extends Schema.Error<
-  MergeRefusedRefusal,
-  Brand.Brand<"@usine/api/task/merge/MergeRefusedRefusal">
->("MergeRefusedRefusal")(
-  {
-    /** The fixed domain error tag that identifies this refusal. */
-    error: Schema.Literal("MergeRefused"),
-    /** The refusal's sentence. */
-    message: Schema.String,
-    reason: Message,
-  },
-  { httpApiStatus: 409 },
-) {}

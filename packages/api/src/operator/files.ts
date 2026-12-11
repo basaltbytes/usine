@@ -1,3 +1,4 @@
+import { blobErrors, pullRequestFilesErrors } from "./errors.ts";
 import { StaleOn } from "../changes.ts";
 import { ItemNumber } from "@usine/core/item";
 import { ProjectId } from "@usine/core/project";
@@ -92,7 +93,12 @@ export const describeFileChangesQuery = listParameters(selectionParameters);
 export const pullRequestFilesRead = HttpApiEndpoint.get(
   "pullRequestFiles",
   "/api/projects/:project/pull-requests/:repository/:item/files",
-  { params: fileChangesParams, query: PagedFileChangesQuery, success: FileChangesPage },
+  {
+    error: pullRequestFilesErrors,
+    params: fileChangesParams,
+    query: PagedFileChangesQuery,
+    success: FileChangesPage,
+  },
 )
   .annotate(StaleOn, "never")
   .annotate(OpenApi.Summary, "Read pull request or attempt changes")
@@ -106,6 +112,7 @@ export const projectBlobRead = HttpApiEndpoint.get(
   "projectBlob",
   "/api/projects/:project/:repository/blobs/:sha",
   {
+    error: blobErrors,
     params: Schema.Struct({ project: ProjectId, repository: RepositoryName, sha: BlobSha }),
     success: Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/plain; charset=utf-8" })),
   },

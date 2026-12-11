@@ -23,6 +23,14 @@
       "types": "./dist/changes.d.ts",
       "default": "./dist/changes.js"
     },
+    "./errors": {
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
+    "./messages": {
+      "types": "./dist/messages/messages.d.ts",
+      "default": "./dist/messages/messages.js"
+    },
     "./operator": {
       "types": "./dist/operator/operator.d.ts",
       "default": "./dist/operator/operator.js"

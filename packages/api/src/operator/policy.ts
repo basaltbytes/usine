@@ -1,15 +1,15 @@
 import { HttpApiMiddleware } from "effect/http-api";
-import { operatorErrors } from "./errors.ts";
+import { sharedErrors } from "../errors.ts";
 
 /**
- * Server middleware for the operator API that refuses cross-site origins before decoding requests
- * and maps failures to operator envelopes. Servers must provide it; generated clients don't need
- * it.
+ * Server middleware for the operator API that checks each request's credential and permission,
+ * refuses cross-site origins, and answers a request that doesn't decode. Servers must provide it;
+ * generated clients don't need it.
  */
 export class OperatorHttpPolicy extends HttpApiMiddleware.Service<OperatorHttpPolicy>()(
   "@usine/api/OperatorHttpPolicy",
   {
-    /** The operator error envelopes that this middleware can return. */
-    error: operatorErrors,
+    /** The errors that every operator endpoint can answer: `access.denied`, `request.invalid`, `auth.unauthenticated`, and `auth.cross_site_request`. */
+    error: sharedErrors,
   },
 ) {}

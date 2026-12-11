@@ -270,7 +270,6 @@ export class TaskPageView extends Schema.Class<
 
 export { Count, ItemEntryCursor, ItemEntryKind, ItemEntryView, ItemView } from "./item.ts";
 export {
-  MergeRefusedRefusal,
   PullRequestMerge,
   PullRequestMergeCheckView,
   PullRequestMergePayload,
