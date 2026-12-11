@@ -2,7 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { unpublishedPackages } from "./registry.mjs";
+import { unknownPackages, unpublishedPackages } from "./registry.mjs";
 
 const maxAttempts = 3;
 const maxUploadTries = 8;
@@ -15,6 +15,16 @@ export async function publishNext(
   { run, sha, runAttempt, packages },
   { command, wait, registry, warn },
 ) {
+  const unknown = await unknownPackages(
+    packages.map(({ manifest }) => manifest.name),
+    registry,
+  );
+  if (unknown.length > 0) {
+    log("next_publish_unknown_packages", { packages: unknown });
+    throw new Error(
+      `Snapshot publish stopped: npm doesn't know ${unknown.join(", ")}. Trusted publishing can't create a package, so publish each one once by hand and add release.yml as its trusted publisher.`,
+    );
+  }
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const suffix = `next.${run}.g${sha.slice(0, 7)}.${runAttempt}.${attempt}`;
     const versions = packages.map(({ file, manifest }) => {

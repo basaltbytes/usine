@@ -36,7 +36,7 @@ const twoPackages = [
 ];
 const threePackages = [...twoPackages, ["@usine-test/cli", "0.4.0"]];
 
-async function fixture(t, outcomes, members = twoPackages) {
+async function fixture(t, outcomes, members = twoPackages, unknown = []) {
   const directory = await mkdtemp(join(tmpdir(), "usine-next-test-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const packages = [];
@@ -56,8 +56,17 @@ async function fixture(t, outcomes, members = twoPackages) {
       visible.set(`/${manifest.name}/${manifest.version}`, manifest);
     unrevealed = [];
   };
+  const known = new Set(
+    members.map(([name]) => `/${name}`).filter((path) => !unknown.includes(path.slice(1))),
+  );
   const server = createServer((request, response) => {
-    const manifest = visible.get(decodeURIComponent(request.url));
+    const path = decodeURIComponent(request.url);
+    if (known.has(path)) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ name: path.slice(1) }));
+      return;
+    }
+    const manifest = visible.get(path);
     response.writeHead(manifest ? 200 : 404, { "content-type": "application/json" });
     response.end(JSON.stringify(manifest ?? { error: "Not found" }));
   });
@@ -280,4 +289,25 @@ test("a successful snapshot that becomes public raises no warning", async (t) =>
   events(t);
   await publishNext(f.input, f.services);
   assert.deepEqual(f.warnings, []);
+});
+
+test("stops before building when npm doesn't know a package yet", async (t) => {
+  const f = await fixture(t, [], threePackages, ["@usine-test/cli"]);
+  const logged = events(t);
+  await assert.rejects(publishNext(f.input, f.services), (error) => {
+    assert.match(error.message, /@usine-test\/cli/);
+    assert.doesNotMatch(error.message, /@usine-test\/(core|app)/);
+    return true;
+  });
+  assert.deepEqual(f.builds, []);
+  assert.deepEqual(f.publishes, []);
+  assert.deepEqual(
+    await Promise.all(
+      f.input.packages.map(async ({ file }) => JSON.parse(await readFile(file, "utf8"))),
+    ),
+    f.input.packages.map(({ manifest }) => manifest),
+  );
+  assert.deepEqual(logged, [
+    { event: "next_publish_unknown_packages", packages: ["@usine-test/cli"] },
+  ]);
 });
