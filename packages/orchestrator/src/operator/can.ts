@@ -196,15 +196,7 @@ const callOperation = "operations.callOperation";
  */
 const operationsRouteEntry = (viewer: Pick<Viewer, "admits" | "member">): Can =>
   !viewer.member
-    ? refused(
-        coreMessage("access.denied", {
-          reason: "member_required",
-          permission: operationsPermissions.callOperation,
-          operation: callOperation,
-          scope: "any",
-          project: "",
-        }),
-      )
+    ? refused(coreMessage("auth.member_required", { action: "call_operation" }))
     : viewer.admits(callOperation)
       ? allowed
       : refused(operationNotGranted(callOperation, operationsPermissions.callOperation));

@@ -450,6 +450,11 @@ describe("PullRequestMerger", () => {
             pattern: BranchPattern.make("changeset-release/*"),
           }),
         );
+        // The log's text, without the sentence's Markdown escapes.
+        assert.include(
+          release.result.message,
+          "matches the release branch pattern changeset-release/*, which usine never merges.",
+        );
         assert.deepStrictEqual(release.merges, []);
       }),
   );

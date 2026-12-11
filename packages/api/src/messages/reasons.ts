@@ -10,8 +10,11 @@ const NoData = Schema.Struct({});
 /** The data of the reasons that the core gives in a refused `can` entry, by code. */
 export const reasonData = {
   "auth.member_required": Schema.Struct({
-    /** What the credential would do as a member: talk to the supervisor, or manage tokens. */
-    action: Schema.Literals(["converse", "manage_tokens"]),
+    /**
+     * What the credential would do as a member: talk to the supervisor, manage tokens, or run an
+     * operation through its button.
+     */
+    action: Schema.Literals(["converse", "manage_tokens", "call_operation"]),
   }),
   "auth.browser_session_required": NoData,
   "run.not_waiting": Schema.Struct({
@@ -49,7 +52,7 @@ export const reasonEntries: {
 } = entries(reasonData, {
   "auth.member_required": {
     template:
-      "{action, select, converse {Sign in as a member to talk to the supervisor.} other {Sign in as a member to manage tokens.}}",
+      "{action, select, converse {Sign in as a member to talk to the supervisor.} call_operation {Sign in as a member to run this operation.} other {Sign in as a member to manage tokens.}}",
   },
   "auth.browser_session_required": {
     template: "Sign in with a browser session to manage tokens.",

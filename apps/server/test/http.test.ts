@@ -381,15 +381,7 @@ const overview = ReadyOverview.make({
             parameters: { runId },
             repository: Option.none(),
             confirm: false,
-            can: refused(
-              coreMessage("access.denied", {
-                reason: "member_required",
-                permission: "read",
-                operation: "operations.callOperation",
-                scope: "any",
-                project: "",
-              }),
-            ),
+            can: refused(coreMessage("auth.member_required", { action: "call_operation" })),
           }),
         ],
       }),
@@ -2945,10 +2937,14 @@ describe("what the operator HTTP API answers for the caller", () => {
       assert.deepStrictEqual(full.loops[0]?.can.unpause, notGranted("unpause"));
       // A button calls the operations route, which a credential without a member can't call.
       const approveButton = buttonCan(full.needsYou[0]?.notice.actions, "usine.approve");
-      assert.strictEqual(approveButton?.allowed, false);
+      assert.deepStrictEqual(
+        approveButton,
+        refused(coreMessage("auth.member_required", { action: "call_operation" })),
+      );
+      assert(approveButton?.allowed === false);
       assert.strictEqual(
-        approveButton?.allowed === false ? approveButton.reason.data.reason : undefined,
-        "member_required",
+        approveButton.reason.message,
+        "Sign in as a member to run this operation.",
       );
 
       const check = yield* read(
