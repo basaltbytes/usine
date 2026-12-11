@@ -30,7 +30,7 @@ import {
 } from "@usine/orchestrator/operator";
 import { Effect, Option } from "effect";
 import { ceilingAdmits } from "../auth/model.ts";
-import { RequestMember, RequestOperations } from "../auth/request.ts";
+import { RequestMember, RequestOperations, RequestPluginOperations } from "../auth/request.ts";
 import {
   attentionView,
   boundedDesk,
@@ -57,9 +57,11 @@ const forCaller =
       const operator = yield* Effect.serviceOption(Operator);
       if (Option.isNone(operator)) return value;
       const ceiling = yield* RequestOperations;
+      const listed = yield* RequestPluginOperations;
       const member = yield* RequestMember;
       const viewer = yield* operator.value.viewer({
         admits: (id) => ceilingAdmits(ceiling, id),
+        lists: (operation) => Option.isNone(ceiling) || listed.includes(operation),
         member: Option.isSome(member),
       });
       return personal(viewer, value);

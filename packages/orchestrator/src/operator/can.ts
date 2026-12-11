@@ -7,6 +7,7 @@ import {
   permits,
 } from "@usine/core/access";
 import { type Can, allowed, refused } from "@usine/core/can";
+import { Notice, OperationAction } from "@usine/core/display";
 import type { Message } from "@usine/core/message";
 import { coreMessage } from "@usine/api/messages";
 import type { RepositoryName } from "@usine/core/repository";
@@ -81,6 +82,8 @@ import type { ProjectId } from "@usine/core/project";
 import { conversationPermissions, operationsPermissions } from "./http.ts";
 import { stallAction, withNeedActions } from "./core-operations/actions.ts";
 import type { LoadedInstance } from "@usine/config/instance";
+import type { OperationName } from "@usine/core/plugin";
+import type { LoadedPluginOperation } from "../plugins/operations/operations.ts";
 import { Match, Option, Record } from "effect";
 import {
   type EntityWrite,
@@ -130,12 +133,19 @@ export const operationNotGranted = (operation: string, permission: Permission): 
 export interface Viewer extends Caller {
   readonly grants: ReadonlyArray<PermissionGrant>;
   readonly instance: LoadedInstance;
+  /** The operations that the loaded plugins declare, by name. */
+  readonly pluginOperations: ReadonlyMap<OperationName, LoadedPluginOperation>;
 }
 
 /** What the server knows of a request's credential beyond its grants. */
 export interface Caller {
   /** Whether the credential may call an operation, by ID such as `operator.approve`. */
   readonly admits: (operation: string) => boolean;
+  /**
+   * Whether the credential may call a plugin's operation through the operations route: one
+   * without an operation ceiling may, and a token with one when it lists the operation.
+   */
+  readonly lists: (operation: OperationName) => boolean;
   /** Whether a member signed in with the credential, which talking to the supervisor needs. */
   readonly member: boolean;
 }
@@ -418,12 +428,58 @@ const loopCan = (viewer: Viewer, loop: Pick<LoopView, "name" | "paused">) =>
  * its run or cycle-budget ask on the scope of their repository; and with the buttons of the core's
  * operations in its notice, each with its entry for `viewer`.
  */
-const personalNeed = (viewer: Viewer, need: NeedView): NeedView =>
-  withNeedActions(
-    needCan(viewer, need),
-    instanceEntry(viewer, "checkGitHubAccess"),
-    operationsRouteEntry(viewer),
+const personalNeed = (viewer: Viewer, need: NeedView): NeedView => {
+  const route = operationsRouteEntry(viewer);
+  return personalRepairs(
+    viewer,
+    withNeedActions(needCan(viewer, need), instanceEntry(viewer, "checkGitHubAccess"), route),
+    route,
   );
+};
+
+/**
+ * Returns whether `viewer` may call the plugin's operation of `action` now: refused when no loaded
+ * plugin declares it, when they lack its permission on its scope, the project of the action's
+ * repository or the instance, or when their credential doesn't list it; otherwise `route`, their
+ * entry of the operations route.
+ */
+const pluginOperationEntry = (viewer: Viewer, action: OperationAction, route: Can): Can => {
+  const declared = viewer.pluginOperations.get(action.operation);
+  if (declared === undefined)
+    return refused(coreMessage("operation.unknown", { operation: action.operation }));
+  const { permission } = declared.descriptor;
+  const scope = Option.match(action.repository, {
+    onNone: () => InstanceScope.make(),
+    onSome: (repository) => repositoryScope(viewer.instance, repository),
+  });
+  if (!permits(viewer.grants, permission, scope))
+    return refused(accessDenied(permission, scope, action.operation));
+  if (!viewer.lists(action.operation))
+    return refused(operationNotGranted(action.operation, permission));
+  return route;
+};
+
+/**
+ * Returns a source failure's need with the `can` of each button of its plugin's operations for
+ * `viewer`; a need of another kind comes back as it is.
+ */
+const personalRepairs = (viewer: Viewer, need: NeedView, route: Can): NeedView =>
+  need._tag === "SourceFailureNeed"
+    ? SourceFailureNeed.make({
+        ...need,
+        notice: Notice.make({
+          ...need.notice,
+          actions: need.notice.actions.map((action) =>
+            action._tag === "Operation"
+              ? OperationAction.make({
+                  ...action,
+                  can: pluginOperationEntry(viewer, action, route),
+                })
+              : action,
+          ),
+        }),
+      })
+    : need;
 
 /** Returns a need with its `can` for `viewer`. */
 const needCan = (viewer: Viewer, need: NeedView): NeedView => {

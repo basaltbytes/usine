@@ -112,6 +112,7 @@ import { itemPage } from "./item/projection.ts";
 import { labelMutationForBoardMove, projectBoard } from "../board/projection.ts";
 import { LoopMatches } from "../loop-matches.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
+import { loadedOperations, PluginOperations } from "../plugins/operations/operations.ts";
 import { subscribedLoop } from "../plugins/intake/intake.ts";
 import { GitHubRequestBackoff } from "../plugins/bundled/github/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
@@ -227,6 +228,8 @@ const makeOperatorObservation = Effect.gen(function* () {
   const configuration = yield* OperatorConfiguration;
   const instances = yield* CurrentInstance;
   const reviews = yield* WalkthroughReviews;
+  const plugins = yield* Effect.serviceOption(PluginOperations);
+  const pluginOperations = loadedOperations(plugins);
 
   const taskSummary = Effect.fn("Operator.taskSummary")(function* (
     repository: RepositoryName,
@@ -315,7 +318,7 @@ const makeOperatorObservation = Effect.gen(function* () {
   const viewer = Effect.fn("Operator.viewer")(function* (caller: Caller) {
     const instance = yield* instances.get;
     const grants = yield* RequestPermissions;
-    return { ...caller, grants, instance } satisfies Viewer;
+    return { ...caller, grants, instance, pluginOperations } satisfies Viewer;
   });
 
   return {

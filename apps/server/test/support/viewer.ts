@@ -31,5 +31,5 @@ export const testViewer =
   (caller: Caller) =>
     Effect.gen(function* () {
       const grants = yield* RequestPermissions;
-      return { ...caller, grants, instance: yield* instance };
+      return { ...caller, grants, instance: yield* instance, pluginOperations: new Map() };
     });

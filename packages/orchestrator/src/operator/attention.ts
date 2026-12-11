@@ -35,6 +35,8 @@ import {
 import { needNotice } from "./needs/notice.ts";
 import { withNeedActions } from "./core-operations/actions.ts";
 import { allowed } from "@usine/core/can";
+import type { OperationName } from "@usine/core/plugin";
+import type { LoadedPluginOperation } from "../plugins/operations/operations.ts";
 
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off
@@ -187,13 +189,14 @@ export const projectAttention = (
 
 /**
  * Completes each of `needs` with its attention key, the projects among `projects` that it affects,
- * and its notice, and splits them into those that need you and those that `acknowledgements`
- * dismissed.
+ * and its notice, in which a source failure's repairs call operations of `pluginOperations`, and
+ * splits them into those that need you and those that `acknowledgements` dismissed.
  */
 export const partitionNeeds = (
   needs: ReadonlyArray<NeedFact>,
   acknowledgements: ReadonlyArray<Pick<AttentionKey, "id" | "revision">>,
   projects: ReadonlyArray<ProjectView>,
+  pluginOperations: ReadonlyMap<OperationName, LoadedPluginOperation> = new Map(),
 ) => {
   const dismissed = new Set(acknowledgements.map(({ id, revision }) => jsonKey([id, revision])));
   const needsYou: Array<NeedView> = [];
@@ -206,7 +209,7 @@ export const partitionNeeds = (
       completeNeed(fact, {
         attention,
         projects: needProjects(fact, projects),
-        notice: needNotice(fact),
+        notice: needNotice(fact, pluginOperations),
         can: dismissalCan(isDismissed),
       }),
       allowed,

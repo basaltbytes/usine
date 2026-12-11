@@ -4406,8 +4406,10 @@ describe("what a member can do with a run", () => {
       const viewer = (grants: ReadonlyArray<PermissionGrant>) => ({
         grants,
         admits: () => true,
+        lists: () => true,
         member: true,
         instance,
+        pluginOperations: new Map(),
       });
       const maintained = personalRun(viewer(grantsOf("read", "maintain")));
       assert.deepStrictEqual(maintained.can.cancel, {
@@ -4445,7 +4447,7 @@ describe("what a member can do with a run", () => {
         const operator = yield* Operator;
         const read = (grants: ReadonlyArray<PermissionGrant>) =>
           operator
-            .viewer({ admits: () => true, member: true })
+            .viewer({ admits: () => true, lists: () => true, member: true })
             .pipe(Effect.map(personalRun), Effect.provideService(RequestPermissions, grants));
         const bound = yield* read(grantsOf("read", "operate"));
         assert.deepStrictEqual(bound.can.cancel, { allowed: true });
@@ -4486,8 +4488,10 @@ describe("what a member can do with a run", () => {
       const run = personalRun({
         grants: grantsOf("read", "operate"),
         admits: (id) => id !== "operator.cancel",
+        lists: () => true,
         member: true,
         instance,
+        pluginOperations: new Map(),
       });
       assert(!run.can.cancel.allowed);
       assert.strictEqual(run.can.cancel.reason.message, "This token can't call operator.cancel.");

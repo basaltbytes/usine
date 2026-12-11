@@ -1,12 +1,21 @@
 import { harnessPresentations } from "@usine/agents/harness";
 import type { Harness } from "@usine/core/agent/brain";
-import { type Action, Notice, type NoticeSeverity, OpenAction } from "@usine/core/display";
+import {
+  type Action,
+  Notice,
+  type NoticeSeverity,
+  OpenAction,
+  OperationAction,
+} from "@usine/core/display";
+import { allowed } from "@usine/core/can";
+import type { OperationName, SourceFailure } from "@usine/core/plugin";
 import { type CoreMessageData, type NeedCode, renderCore } from "@usine/api/messages";
 import { MessageCode } from "@usine/core/message";
 import type { FailureView } from "@usine/api/run";
 import type { LabelChangeFailureView } from "@usine/api/needs";
 import { DateTime, Match, Option } from "effect";
 import { accessProblemNotice } from "../../github-access/explanation.ts";
+import type { LoadedPluginOperation } from "../../plugins/operations/operations.ts";
 import type { NeedFact, RunFailureFact } from "./fact.ts";
 
 // The notice of each need kind: one code, the data that the code's catalog entry builds its title
@@ -167,11 +176,42 @@ const runFailureNotice = ({
   );
 
 /**
- * Returns the notice of `need`: its code, data, severity, title, sentence, and the buttons that
- * open its fix. No sentence holds an instant; a client shows the need's timestamps from its typed
- * fields.
+ * Returns the buttons of the repairs of `failure`, in their order: an `Open` repair opens its
+ * address, and an `Operation` repair calls its operation of `pluginOperations` through the
+ * operations route, with the label and the confirmation of the operation's descriptor, its
+ * parameters, and the failure's repository. A repair whose operation no loaded plugin declares
+ * gets no button. An operation's button is allowed here; a member's view gives its `can` for the
+ * member who reads.
  */
-export const needNotice = (need: NeedFact): Notice =>
+const repairActions = (
+  failure: SourceFailure,
+  pluginOperations: ReadonlyMap<OperationName, LoadedPluginOperation>,
+): ReadonlyArray<Action> =>
+  failure.repairs.flatMap((repair): ReadonlyArray<Action> => {
+    if (repair._tag === "Open") return [OpenAction.make({ label: repair.label, url: repair.url })];
+    const declared = pluginOperations.get(repair.operation);
+    if (declared === undefined) return [];
+    return [
+      OperationAction.make({
+        label: declared.label,
+        operation: repair.operation,
+        parameters: repair.parameters,
+        repository: declared.descriptor.scope === "repository" ? failure.repository : Option.none(),
+        confirm: declared.descriptor.confirm,
+        can: allowed,
+      }),
+    ];
+  });
+
+/**
+ * Returns the notice of `need`: its code, data, severity, title, sentence, and the buttons that
+ * open its fix, those of a source failure's operations from `pluginOperations`. No sentence holds
+ * an instant; a client shows the need's timestamps from its typed fields.
+ */
+export const needNotice = (
+  need: NeedFact,
+  pluginOperations: ReadonlyMap<OperationName, LoadedPluginOperation> = new Map(),
+): Notice =>
   Match.valueTags(need, {
     GitHubAccessNeed: ({ problem }) => accessProblemNotice(problem),
     GitHubAccessCheckFailedNeed: ({ failures, since, message, errorTag }) =>
@@ -278,10 +318,7 @@ export const needNotice = (need: NeedFact): Notice =>
         data: failure.data,
         title: failure.title,
         message: failure.message,
-        // A repair that names an operation gets its button with the operations route (#1633).
-        actions: failure.repairs.flatMap((repair) =>
-          repair._tag === "Open" ? [OpenAction.make({ label: repair.label, url: repair.url })] : [],
-        ),
+        actions: repairActions(failure, pluginOperations),
       }),
     ConfigFileNeed: ({ kind, error }) =>
       notice("usine.config_file_not_loaded", "error", {

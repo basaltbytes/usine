@@ -563,7 +563,12 @@ const observation: OperatorObservation["Service"] = {
   viewer: (caller) =>
     Effect.gen(function* () {
       const grants = yield* RequestPermissions;
-      return { ...caller, grants, instance: yield* Effect.orDie(instance) };
+      return {
+        ...caller,
+        grants,
+        instance: yield* Effect.orDie(instance),
+        pluginOperations: new Map(),
+      };
     }),
   desk: Effect.succeed(desk),
   statistics: (window) => Effect.succeed(statisticsOf(window)),

@@ -25,9 +25,14 @@ import { Deferred, Effect, Fiber, Layer, Logger, Option, Ref, Schema, Stream } f
 import { TestClock } from "effect/testing";
 import { sourceFailureNeeds } from "../../src/operator/source-failures.ts";
 import {
+  loadedOperations,
   type OperationCallRefused,
   PluginOperations,
 } from "../../src/plugins/operations/operations.ts";
+import { partitionNeeds } from "../../src/operator/attention.ts";
+import { personalOverview } from "../../src/operator/can.ts";
+import { ReadyOverview } from "@usine/api/overview";
+import { allowed } from "@usine/core/can";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { repository, supervisedRuntime, testPlugin, unreachableMessage } from "./support.ts";
@@ -246,6 +251,76 @@ describe("PluginOperations", () => {
         );
       }),
     ),
+  );
+
+  it.effect(
+    "draws an operation repair as the operation's button, with its can for each reader",
+    () =>
+      withTool(() =>
+        Effect.gen(function* () {
+          const operations = yield* PluginOperations;
+          const failures = yield* SourceFailures.use(({ current }) => current);
+          const { needsYou } = partitionNeeds(
+            sourceFailureNeeds(failures),
+            [],
+            [],
+            loadedOperations(Option.some(operations)),
+          );
+          const overview = ReadyOverview.make({
+            projects: [],
+            loops: [],
+            needsYou,
+            dismissedNeeds: [],
+            webPages: "all",
+          });
+          const instance = yield* projectInstance;
+          const actionsFor = (
+            granted: ReadonlyArray<PermissionGrant>,
+            lists: (operation: OperationName) => boolean = () => true,
+          ) => {
+            const personal = personalOverview(
+              {
+                grants: granted,
+                admits: () => true,
+                lists,
+                member: true,
+                instance,
+                pluginOperations: loadedOperations(Option.some(operations)),
+              },
+              overview,
+            );
+            return personal.needsYou.flatMap(({ notice }) => notice.actions);
+          };
+          const [open, operation, ...others] = actionsFor(grants("operate"));
+          assert.deepStrictEqual(others, []);
+          assert.strictEqual(open?._tag, "Open");
+          assert(operation?._tag === "Operation");
+          assert.deepStrictEqual(
+            [
+              operation.label,
+              operation.operation,
+              operation.parameters,
+              operation.repository,
+              operation.confirm,
+              operation.can,
+            ],
+            [
+              "Check again now",
+              recheck,
+              { scope: "token" },
+              Option.some(repository),
+              true,
+              allowed,
+            ],
+          );
+          const [, readOnly] = actionsFor(grants("read"));
+          assert(readOnly?._tag === "Operation" && !readOnly.can.allowed);
+          assert.strictEqual(readOnly.can.reason.data.reason, "permission");
+          const [, unlisted] = actionsFor(grants("operate"), () => false);
+          assert(unlisted?._tag === "Operation" && !unlisted.can.allowed);
+          assert.strictEqual(unlisted.can.reason.data.reason, "token_ceiling");
+        }),
+      ),
   );
 
   it.effect("runs a handler with the decoded parameters for a caller with the right", () =>

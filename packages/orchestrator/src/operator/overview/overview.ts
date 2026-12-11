@@ -61,6 +61,7 @@ import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
 import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source/failures.ts";
+import { loadedOperations, PluginOperations } from "../../plugins/operations/operations.ts";
 import type { TokenUnavailability } from "../../plugins/bundled/github/polling/cycle.ts";
 import { ScheduleReports } from "../../plugins/bundled/schedule/reports.ts";
 import { OutcomePickView, LabelChangeFailureView } from "@usine/api/needs";
@@ -183,6 +184,9 @@ const makeOverviewReader = Effect.gen(function* () {
     onSome: ({ current }) => current,
   });
   const loopMatches = yield* LoopMatches;
+  // Without plugins' operations, as in setup mode, a repair that names one gets no button.
+  const plugins = yield* Effect.serviceOption(PluginOperations);
+  const pluginOperations = loadedOperations(plugins);
   const cache = yield* SynchronizedRef.make(Option.none<CachedOverview>());
   const usageReader = yield* RunUsageReader;
   const stops = yield* UnconfirmedStops;
@@ -595,7 +599,12 @@ const makeOverviewReader = Effect.gen(function* () {
       );
     }
     const saved = yield* acknowledgements.list;
-    const { needsYou: visible, dismissedNeeds } = partitionNeeds(needsYou, saved, projects);
+    const { needsYou: visible, dismissedNeeds } = partitionNeeds(
+      needsYou,
+      saved,
+      projects,
+      pluginOperations,
+    );
     const overview = ReadyOverview.make({
       projects: projectAttention(projects, visible),
       loops,
