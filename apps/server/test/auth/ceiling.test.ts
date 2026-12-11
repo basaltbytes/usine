@@ -194,20 +194,6 @@ describe("operation ceiling guard", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("admits a view to a token whose ceiling lists the read the view replaces", () =>
-    Effect.gen(function* () {
-      const { device, outcomes } = yield* fixture;
-      const desk = yield* device(Option.some(["operator.desk"]));
-      const overview = yield* device(Option.some(["operator.overview"]));
-      const [admitted, refused] = yield* outcomes([
-        [desk, "GET", "/api/views/desk"],
-        [overview, "GET", "/api/views/desk"],
-      ]);
-      assert.notEqual(admitted, "403 views.desk");
-      assert.equal(refused, "403 views.desk");
-    }).pipe(Effect.scoped),
-  );
-
   it.live("keeps a ceiling token from widening another token through a scope edit", () =>
     Effect.gen(function* () {
       const { services, device, tokenId, outcomes } = yield* fixture;

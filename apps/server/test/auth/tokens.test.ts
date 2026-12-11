@@ -1,5 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import { jsonKey } from "@usine/core/json-key";
+import { MessageCode } from "@usine/core/message";
+import { OperationName, PluginName } from "@usine/core/plugin";
+import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { Clock, Effect, Layer, Logger, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
@@ -15,6 +18,7 @@ type TokenBody = {
     readonly scope: { readonly _tag: string };
   }>;
   readonly operations?: ReadonlyArray<string> | null;
+  readonly pluginOperations?: ReadonlyArray<string>;
   readonly expiresAt?: number;
 };
 const adminScopes = [{ permission: "admin", scope: { _tag: "Instance" } }];
@@ -134,6 +138,66 @@ it.live("creates, lists, and edits a device token's operation ceiling and expiry
       200,
     );
   }).pipe(Effect.scoped),
+);
+
+it.live(
+  "keeps a device token's plugin operations when a scope edit omits them, and replaces them",
+  () =>
+    Effect.gen(function* () {
+      const services = yield* authFixture();
+      const recheck = OperationName.make("tool.recheck");
+      const declared = Layer.mock(PluginOperations)({
+        loaded: [
+          {
+            plugin: PluginName.make("tool"),
+            label: "Check again",
+            descriptor: {
+              name: recheck,
+              label: MessageCode.make("tool.recheck_label"),
+              parameters: Schema.Struct({}),
+              permission: "operate",
+              scope: "repository",
+              confirm: false,
+            },
+          },
+        ],
+      });
+      const { routes } = authenticatedRoutes(services);
+      const app = HttpRouter.toWebHandler(routes.pipe(HttpRouter.provideRequest(declared)), {
+        disableLogger: true,
+      });
+      yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
+      const { write } = yield* signInWithLink(services, app);
+      const scopes = adminScopes;
+      const created = yield* write("/api/tokens", "POST", {
+        name: "Checker",
+        scopes,
+        pluginOperations: [recheck],
+      });
+      assert.equal(created.status, 200);
+      const listed = () =>
+        Effect.map(
+          services.store.tokens(alice.id),
+          (tokens) => tokens.find(({ name }) => name === "Checker")?.pluginOperations,
+        );
+      const issued = yield* listed();
+      assert.deepEqual(issued, [recheck]);
+      const tokens = yield* services.store.tokens(alice.id);
+      const id = encodeURIComponent(tokens.find(({ name }) => name === "Checker")?.id ?? "");
+      // Returns the status of the edit and the token's plugin operations after it.
+      const edit = (body: TokenBody) =>
+        write(`/api/tokens/${id}/scopes`, "PUT", body).pipe(
+          Effect.flatMap(({ status }) =>
+            Effect.map(listed(), (pluginOperations) => ({ status, pluginOperations })),
+          ),
+        );
+      const kept = yield* edit({ scopes });
+      assert.deepEqual(kept, { status: 200, pluginOperations: [recheck] }, "an edit without them");
+      const emptied = yield* edit({ scopes, pluginOperations: [] });
+      assert.deepEqual(emptied, { status: 200, pluginOperations: [] }, "an empty list");
+      const replaced = yield* edit({ scopes, pluginOperations: [recheck] });
+      assert.deepEqual(replaced, { status: 200, pluginOperations: [recheck] }, "a full list");
+    }).pipe(Effect.scoped),
 );
 
 it.live("warns once about a stored ceiling's unknown operation IDs and lists them", () =>

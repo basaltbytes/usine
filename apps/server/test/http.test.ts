@@ -208,7 +208,10 @@ import {
   type StatisticsWindow,
 } from "@usine/api/statistics";
 import { isApiError } from "@usine/api/errors";
-import { OperatorApi } from "@usine/api/operator";
+import { OperatorApi, viewReads } from "@usine/api/operator";
+import { FileChanges } from "@usine/github/file-changes";
+import { GitHubFiles } from "@usine/github/files";
+import { TokenName } from "../src/auth/model.ts";
 import {
   Context,
   DateTime,
@@ -900,6 +903,84 @@ it.live(
   // It requests every route up to seven times and validates each refusal against the document:
   // about 0.5 s alone, and more than vitest's 5 s default in a full run on a loaded machine.
   { timeout: 30_000 },
+);
+
+it.live(
+  "admits each view to a device token whose ceiling lists the read that it replaces, and refuses it to another",
+  () =>
+    Effect.gen(function* () {
+      const services = yield* authFixture();
+      const base = CommitSha.make("a".repeat(40));
+      const head = CommitSha.make("b".repeat(40));
+      const files = Layer.mock(GitHubFiles)({
+        read: () =>
+          Effect.succeed(FileChanges.make({ base, head, files: [], filesTruncated: false })),
+      });
+      const guarded = HttpRouter.toWebHandler(
+        operatorRoutes.pipe(
+          Layer.provide(authenticatedRoutes(services).guard.layer),
+          HttpRouter.provideRequest(Layer.merge(backend, files)),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => guarded.dispose()));
+      const currentLink = yield* services.authentication.link;
+      const link = new URL(currentLink);
+      const browser = yield* services.authentication.consumeLink(
+        new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+      );
+      const device = (operation: string) =>
+        services.authentication
+          .createToken(Redacted.value(browser.secret), {
+            name: TokenName.make("Agent"),
+            scopes: administratorPermissions,
+            operations: Option.some([OperationId.make(operation)]),
+            expiresAt: Option.none(),
+          })
+          .pipe(Effect.map(({ secret }) => Redacted.value(secret)));
+      // Returns the status and, for a refusal by the operation ceiling, the operation it names.
+      const outcome = (token: string, path: string) =>
+        Effect.gen(function* () {
+          const response = yield* Effect.promise(() =>
+            guarded.handler(
+              new Request(`http://localhost${path}`, {
+                headers: { authorization: `Bearer ${token}` },
+              }),
+            ),
+          );
+          const text = yield* Effect.promise(() => response.text());
+          // A view's `can` entries quote the ceiling's refusals too, so only a 403 is read.
+          const refused =
+            response.status === 403
+              ? /This token can(?:not|'t) call ([a-zA-Z.]+)\./u.exec(text)?.[1]
+              : undefined;
+          return refused === undefined ? response.status : `${response.status} ${refused}`;
+        });
+      const files42 = `/api/views/projects/workspace/pull-requests/${encodeURIComponent(repositoryName)}/42/files`;
+      const paths = {
+        "views.navigation": "/api/views/navigation",
+        "views.attention": "/api/views/attention",
+        "views.overview": "/api/views/overview",
+        "views.projectBoard": "/api/views/projects/workspace/board",
+        "views.project": "/api/views/projects/workspace",
+        "views.taskPage": `/api/views/tasks/${repositoryName}/31`,
+        "views.taskHistory": `/api/views/tasks/${repositoryName}/31/history`,
+        "views.pullRequestFiles": `${files42}?scope=PullRequestFiles&base=${base}&head=${head}`,
+        "views.run": `/api/views/runs/${runId}`,
+        "views.configuration": "/api/views/configuration",
+        "views.desk": "/api/views/desk",
+      } satisfies Record<keyof typeof viewReads, string>;
+      const other = yield* device("operator.statistics");
+      for (const [view, path] of Object.entries(paths)) {
+        // SAFETY: `paths` has the keys of `viewReads`, as its `satisfies` checks.
+        const read = viewReads[view as keyof typeof paths];
+        const admitting = yield* device(read);
+        const admitted = yield* outcome(admitting, path);
+        assert.strictEqual(admitted, 200, `${read} reads ${view}`);
+        const refused = yield* outcome(other, path);
+        assert.strictEqual(refused, `403 ${view}`, view);
+      }
+    }).pipe(Effect.scoped),
 );
 
 it("keeps the newest desk entries that fit one page and counts the ones it leaves out", () => {
