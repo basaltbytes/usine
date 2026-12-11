@@ -20,7 +20,10 @@ export type OperationCeilingChange = Data.TaggedEnum<{
 }>;
 export const OperationCeilingChange = Data.taggedEnum<OperationCeilingChange>();
 const replacedRead = (operation: string): string | undefined =>
-  Object.hasOwn(viewReads, operation) ? viewReads[operation as keyof typeof viewReads] : undefined;
+  Object.hasOwn(viewReads, operation)
+    ? // SAFETY: `Object.hasOwn` checked that `operation` is a key of `viewReads`.
+      viewReads[operation as keyof typeof viewReads]
+    : undefined;
 /**
  * Reports whether an operation ceiling admits `operation`; `None` admits every operation. A
  * ceiling that lists the `operator` read a view replaces also admits the view.
