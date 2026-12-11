@@ -38,4 +38,5 @@ export const scopeCopy = {
   pluginOperationsHint:
     "Operations of loaded plugins that this token may call, and that an agent with it may call through the MCP tool callOperation. Each call also needs the operation's permission.",
   noPluginOperations: "No loaded plugin declares an operation.",
+  pluginOperationsUnread: "The plugins' operations couldn't be read.",
 };

@@ -12,6 +12,7 @@ import { AttemptNumber, AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
 import { ItemKey, ItemNumber, GitHubItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
+import { Message, MessageCode } from "@usine/core/message";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -231,6 +232,30 @@ describe("Board Run failure copy", () => {
       null,
     );
     assert.isNull(currentRun(closed));
+  });
+});
+
+describe("The card's Run", () => {
+  it("keeps a Run in a state that this client doesn't know while it is open", () => {
+    const card = itemWithRun("Succeeded", [attempt(1, null)]);
+    const withState = (closedAt: string | null) => {
+      const run = RunSummaryView.make({
+        ...runOnItem("Succeeded", [attempt(1, null)]),
+        state: {
+          _tag: "Unknown",
+          tag: "Paused",
+          label: Message.make({
+            code: MessageCode.make("run.state.paused"),
+            data: {},
+            message: "paused",
+          }),
+        },
+        closedAt,
+      });
+      return BoardTaskView.make({ ...card, ...cardRuns([run], run), run });
+    };
+    assert.strictEqual(currentRun(withState(null))?.id, RunId.make("run-33"));
+    assert.isNull(currentRun(withState("2026-09-01T12:30:01.000Z")));
   });
 });
 

@@ -152,3 +152,14 @@ it("reports each change as the value of its field's key", async () => {
       labels: ["a", "b"],
     });
 });
+
+it("keeps a cleared Number or Choice empty instead of showing its default again", async () => {
+  flushSync(() => root.render(<Form />));
+  const limit = page.getByRole("spinbutton", { name: "Limit" });
+  const level = page.getByRole("combobox", { name: "Level" });
+  await userEvent.clear(limit);
+  await userEvent.selectOptions(level, "");
+  await expect.poll(() => Object.fromEntries(changes)).toEqual({ limit: null, level: null });
+  await expect.element(limit).toHaveValue(null);
+  await expect.element(level).toHaveValue("");
+});

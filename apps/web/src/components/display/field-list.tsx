@@ -21,9 +21,18 @@ const fieldHelp = (field: Field, stream: StreamName | undefined): string | undef
   return parts.length === 0 ? undefined : parts.join(" ");
 };
 
+/**
+ * Returns the value of `field` in `values`, or its default while the person hasn't set it: a
+ * cleared Number or Choice keeps its `null`. A secret has no default.
+ */
+const valueOf = (field: Field, values: FieldValues): Schema.Json => {
+  if (Object.hasOwn(values, field.key)) return values[field.key] ?? null;
+  return field.input._tag === "Secret" ? null : field.default;
+};
+
 type FieldListProps = {
   readonly fields: ReadonlyArray<Field>;
-  /** The values that the person set; a field without one shows its default. */
+  /** The values that the person set; a field without a key here shows its default. */
   readonly values: FieldValues;
   readonly onChange: (key: string, value: Schema.Json) => void;
   /** The stream whose environment completes the form's expressions, such as a loop's trigger. */
@@ -58,7 +67,7 @@ export const FieldList = ({
             <FieldInput
               id={id}
               field={field}
-              value={values[field.key] ?? (field.input._tag === "Secret" ? null : field.default)}
+              value={valueOf(field, values)}
               disabled={disabled}
               onChange={(value) => onChange(field.key, value)}
             />

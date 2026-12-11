@@ -6,10 +6,17 @@ import { failedRun, failureNeedsYou } from "~/lib/projects/failure";
 
 export type LabelCatalog = ReadonlyMap<string, LabelView>;
 
+/**
+ * Returns whether `run` is open. A Run in a state that this client doesn't know is open until it
+ * has closed.
+ */
+const isOpenRun = (run: RunSummaryView): boolean =>
+  run.state._tag === "Unknown" ? run.closedAt === null : isOpenTag(run.state._tag);
+
 /** Returns the card's Run: an open Run or a failed Run that needs the operator, else `null`. */
 export const currentRun = (item: BoardTaskView): RunSummaryView | null => {
   const run = item.run;
-  return run !== null && (isOpenTag(run.state._tag) || failureNeedsYou(item, run)) ? run : null;
+  return run !== null && (isOpenRun(run) || failureNeedsYou(item, run)) ? run : null;
 };
 
 /** Returns when the Run opened while it waits, when the current Attempt started while it runs, or
