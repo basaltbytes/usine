@@ -13,7 +13,7 @@ The server accepts request bodies up to 4 MiB (returning HTTP 413 for larger ope
 
 Authenticate with `Authorization: Bearer <token>` or a browser `usine_session` cookie (cookie writes also require `X-Usine-CSRF`). See [Sign in to an instance](/guides/sign-in/) and [Create a device token](/guides/create-a-device-token/). Each operation's `x-usine-permission` extension indicates its required level (`public`, `read`, `operate`, `maintain`, `admin`, `session`, `tokens`, `local`, or `setup`), and `GET /api/auth/session` returns effective `{permission, scope}` grants plus any `operations` ceiling. Forbidden requests return HTTP 403, and list responses omit projects without read access. See [Roles](/reference/access/#roles).
 
-`POST /api/tokens` creates a device token (accepting `name`, `scopes`, optional `operations`, and optional `expiresAt` in epoch milliseconds) and returns the secret once. `PUT /api/tokens/:id/scopes` updates an owned token's scopes and operation ceiling (`null` removes the ceiling; omitting the key preserves it). Neither accepts scopes, operations, or expiration times wider than the caller's own token. Token listings flag unrecognized operation IDs under `unknownOperations`. Local admin token writes record `local admin` as the actor.
+`POST /api/tokens` creates a device token (accepting `name`, `scopes`, optional `operations`, and optional `expiresAt` in epoch milliseconds) and returns the secret once. `PUT /api/tokens/:id/scopes` updates an owned token's scopes and operation ceiling (`null` removes the ceiling; omitting the key preserves it). Neither accepts scopes, operations, or expiration times wider than the caller's own token: they answer HTTP 403 `auth.scopes_exceeded`, `auth.operations_exceeded`, or `auth.expiry_beyond_caller`, and an operation ID that no route has gets HTTP 400 `auth.unknown_operations`. Token listings flag unrecognized operation IDs under `unknownOperations`. Local admin token writes record `local admin` as the actor.
 
 Use HTTPS behind a reverse proxy for remote access, and URL-encode path segments containing slashes (such as `owner/name` repository IDs and `project/loop` identifiers).
 
@@ -23,7 +23,7 @@ Use HTTPS behind a reverse proxy for remote access, and URL-encode path segments
 
 ## Errors
 
-An operator route answers a refusal or a failure with its HTTP status and a JSON body of three fields:
+An operator route, and a route of sign-in, members, tokens, setup, or provider connections, answers a refusal or a failure with its HTTP status and a JSON body of three fields:
 
 ```json
 {
@@ -33,11 +33,11 @@ An operator route answers a refusal or a failure with its HTTP status and a JSON
 }
 ```
 
-- `code` names the error, as `<namespace>.<name>`. The namespaces are `access`, `auth`, `request`, `usine`, `run`, `merge`, `code_host` (the instance's GitHub identity), `configuration`, and `conversation`. A code has one status.
+- `code` names the error, as `<namespace>.<name>`. The namespaces are `access`, `auth` (sign-in, members, and tokens), `request`, `usine`, `run`, `merge`, `code_host` (the instance's GitHub identity), `configuration`, `conversation`, `setup`, and `provider` (provider connections). A code has one status.
 - `data` holds every value that the sentence names, and the fields that a client acts on, such as the `problems` of `configuration.invalid`.
 - `message` is the English sentence that the code's entry in the message catalog of `@usine/api/messages` builds from `data`, as Markdown: a value copied from outside usine, such as GitHub's answer, is quoted in a field named `detail`, and its Markdown characters are escaped. A client shows the sentence as it is, or builds its own from the code and the data.
 
-Each operation lists the codes that it can answer in the [operation reference](#operations). Every operator route can also answer `access.denied` (403: `data.reason` is `permission` for a missing permission, `supervisor_turn` for a supervisor turn's read-only credential, `token_ceiling` for a token whose operation ceiling leaves the operation out, or `member_required`, with the `permission`, the `operation`, and the `scope`: `project` with the `project`, `instance`, or `any` when the refusal names none), `request.invalid` (400, with the `part` of the request and the decoder's `issue`), `auth.unauthenticated` (401), and `auth.cross_site_request` (403, for a request from another origin or a session write without its `X-Usine-CSRF` header). A response that the server can't encode answers an empty HTTP 500. The MCP tools start an error's text with `HTTP <status> <code>: <message>`, then the body.
+Each operation, sign-in, member, token, setup, and provider routes included, lists the codes that it can answer in the [operation reference](#operations). Every one of these routes can also answer `access.denied` (403: `data.reason` is `permission` for a missing permission, `supervisor_turn` for a supervisor turn's read-only credential, `operator_api_only` for a supervisor credential outside the operator API, `token_ceiling` for a token whose operation ceiling leaves the operation out, `member_required` for a credential without a member, `local` for a route that only the local admin token calls, `setup_incomplete` for the setup session outside setup, `browser_session_required` for a device token that manages tokens, or `personal_identity` for a member whom the instance's [personal identity](/reference/access/#personal-identity) keeps from signing in, with the `permission`, the `operation`, and the `scope`: `project` with the `project`, `instance`, or `any` when the refusal names none), `request.invalid` (400, with the `part` of the request and the decoder's `issue`), `auth.unauthenticated` (401), and `auth.cross_site_request` (403, for a request from another origin or a session write without its `X-Usine-CSRF` header). A response that the server can't encode answers an empty HTTP 500. The MCP tools start an error's text with `HTTP <status> <code>: <message>`, then the body.
 
 ## Paths and versions
 
