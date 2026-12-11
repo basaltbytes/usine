@@ -127,16 +127,7 @@ export const ViewsGroup = HttpApiGroup.make("views")
         OpenApi.Description,
         "Returns the run with its prompts, event payload, and the latest transcript page. Use after for updates, or before and attempt together for earlier messages.",
       )
-      .annotate(
-        OpenApi.Transform,
-        transcriptCursors({
-          after: "Return messages after this sequence. Cannot be combined with before or attempt.",
-          before:
-            "Return messages before this sequence. Requires attempt; cannot be combined with after.",
-          attempt:
-            "The attempt to read earlier messages from. Requires before; cannot be combined with after.",
-        }),
-      ),
+      .annotate(OpenApi.Transform, transcriptCursors),
     HttpApiEndpoint.get("configuration", "/api/views/configuration", {
       success: ConfigurationView,
     })

@@ -98,11 +98,11 @@ import {
 
 import { configurationWriteErrors } from "./errors.ts";
 import { OperatorHttpPolicy } from "./policy.ts";
-import { queryValue, transcriptCursors, transcriptQuery } from "./transcript.ts";
+import { queryValue } from "./transcript.ts";
 import { ViewsGroup } from "../views.ts";
 
 const taskDescription =
-  "Returns the task's items, its lane, whether it needs the operator, `runsTotal`, and its newest runs that fit 10 KB of JSON, without task prompts or result text. Read the other runs with taskRuns from offset `runs.length`, a run's prompt and transcript with detail, and an item's body and comments with item. `X-Usine-View: task` returns the first 25 runs with the comments and commit ranges of every run, and `X-Usine-View: full` returns every run with them.";
+  "Returns the task's items, its lane, whether it needs the operator, `runsTotal`, and its newest runs that fit 10 KB of JSON, without task prompts or result text. Read the other runs with taskRuns from offset `runs.length`, a run's prompt and transcript with detail, and an item's body and comments with item.";
 
 const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
   title: "Acknowledgement",
@@ -376,7 +376,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read the instance overview")
         .annotate(
           OpenApi.Description,
-          "Returns each project with its lanes and their card counts, the loops, the attention items, and whether the instance is set up. It has no cards, and no project runs or labels: read a lane's cards with boardLaneItems, a task with task, and the running attempts with desk. `X-Usine-View: full` returns every card, run, and label.",
+          "Returns each project with its lanes and their card counts, the loops, the attention items, and whether the instance is set up. It has no cards, and no project runs or labels: read a lane's cards with boardLaneItems, a task with task, and the running attempts with desk.",
         ),
       HttpApiEndpoint.post("dismissNeed", "/api/attention/dismiss", {
         payload: AttentionKey,
@@ -453,25 +453,13 @@ export const OperatorApi = operatorApi.add(
         ),
       HttpApiEndpoint.get("detail", "/api/runs/:runId", {
         params: runParams,
-        query: transcriptQuery,
         success: RunBriefView,
       })
         .annotate(StaleOn, staleOn({ kind: "run", param: "runId" }, { kind: "configuration" }))
         .annotate(OpenApi.Summary, "Read a run")
         .annotate(
           OpenApi.Description,
-          "Returns the run's brief: its state, waits, and attempts with their outcomes and failure messages, the beginnings of its task prompt, result message, and newest kept report, and its duration and usage, without the event payload or the transcript. Read an attempt's transcript with runTranscript, newest entry first, and the whole task prompt, result message, report, or event payload with runText. `X-Usine-View: full` returns the run with its prompts, event payload, and the latest transcript page; with it, use after for updates, or before and attempt together for earlier messages.",
-        )
-        .annotate(
-          OpenApi.Transform,
-          transcriptCursors({
-            after:
-              "With `X-Usine-View: full`, return messages after this sequence. Cannot be combined with before or attempt.",
-            before:
-              "With `X-Usine-View: full`, return messages before this sequence. Requires attempt; cannot be combined with after.",
-            attempt:
-              "With `X-Usine-View: full`, the attempt to read earlier messages from. Requires before; cannot be combined with after.",
-          }),
+          "Returns the run's brief: its state, waits, and attempts with their outcomes and failure messages, the beginnings of its task prompt, result message, and newest kept report, and its duration and usage, without the event payload or the transcript. Read an attempt's transcript with runTranscript, newest entry first, and the whole task prompt, result message, report, or event payload with runText.",
         ),
       HttpApiEndpoint.get("runTranscript", "/api/runs/:runId/transcript", {
         params: runParams,
@@ -612,7 +600,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read a project board")
         .annotate(
           OpenApi.Description,
-          "Returns the project with its lanes and their card counts across member repositories, without cards, runs, or labels. Read a lane's cards with boardLaneItems. `X-Usine-View: full` returns every card, run, and label, and `X-Usine-View: board` returns the cards of every lane except the lanes of closed and merged items, which have their counts.",
+          "Returns the project with its lanes and their card counts across member repositories, without cards, runs, or labels. Read a lane's cards with boardLaneItems.",
         ),
       boardLaneItemsRead,
       pullRequestFilesRead,
@@ -990,7 +978,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read instance configuration")
         .annotate(
           OpenApi.Description,
-          "Returns the configuration entities by kind: projects, repositories, loops with their trigger stream and pause state, agents with their harness and model, workers with their slots, label names, and settings. Prompts, personas, lanes, and preflight results are left out; read one entity with configurationEntity, with the entity's kind and its name as identifier. `X-Usine-View: full` returns the configuration as the configuration editor shows it.",
+          "Returns the configuration entities by kind: projects, repositories, loops with their trigger stream and pause state, agents with their harness and model, workers with their slots, label names, and settings. Prompts, personas, lanes, and preflight results are left out; read one entity with configurationEntity, with the entity's kind and its name as identifier.",
         ),
     )
     .add(
@@ -999,7 +987,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read overview attention and activity")
         .annotate(
           OpenApi.Description,
-          "Returns attention items, active attempts, recent runs, and worker slots. The running attempts, then the items not moving, then the last outcomes fill 20 KB of JSON; `omitted` counts the entries of each list left out. `X-Usine-View: full` returns every entry.",
+          "Returns attention items, active attempts, recent runs, and worker slots. The running attempts, then the items not moving, then the last outcomes fill 20 KB of JSON; `omitted` counts the entries of each list left out.",
         ),
     )
     .add(

@@ -68,29 +68,38 @@ export const transcriptQuery = Schema.Union([
 ]);
 
 /**
- * Returns an OpenAPI transform that lists the cursors of {@link transcriptQuery}, each with the
- * text of `descriptions`. Effect omits the parameters of a union query schema.
+ * An OpenAPI transform that lists the cursors of {@link transcriptQuery}, each with its
+ * description. Effect omits the parameters of a union query schema.
  */
-export const transcriptCursors =
-  (descriptions: {
-    readonly after: string;
-    readonly before: string;
-    readonly attempt: string;
-  }): OpenApi.Transform["Service"] =>
-  (operation) => ({
-    ...operation,
-    parameters: [
-      ...operation.parameters,
-      ...[
-        { name: "after", schema: TranscriptSequence, description: descriptions.after },
-        { name: "before", schema: TranscriptSequence, description: descriptions.before },
-        { name: "attempt", schema: AttemptId, description: descriptions.attempt },
-      ].map(({ name, schema, description }) => ({
-        name,
-        in: "query",
-        required: false,
-        description,
-        schema: Schema.toJsonSchemaDocument(schema).schema,
-      })),
-    ],
-  });
+export const transcriptCursors: OpenApi.Transform["Service"] = (operation) => ({
+  ...operation,
+  parameters: [
+    ...operation.parameters,
+    ...[
+      {
+        name: "after",
+        schema: TranscriptSequence,
+        description:
+          "Return messages after this sequence. Cannot be combined with before or attempt.",
+      },
+      {
+        name: "before",
+        schema: TranscriptSequence,
+        description:
+          "Return messages before this sequence. Requires attempt; cannot be combined with after.",
+      },
+      {
+        name: "attempt",
+        schema: AttemptId,
+        description:
+          "The attempt to read earlier messages from. Requires before; cannot be combined with after.",
+      },
+    ].map(({ name, schema, description }) => ({
+      name,
+      in: "query",
+      required: false,
+      description,
+      schema: Schema.toJsonSchemaDocument(schema).schema,
+    })),
+  ],
+});

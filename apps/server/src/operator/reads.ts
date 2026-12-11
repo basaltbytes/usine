@@ -163,19 +163,11 @@ export const taskRunsRead = (repository: RepositoryName, item: ItemNumber, offse
     return { runs, total: page.total, nextOffset: page.nextOffset };
   });
 
-/** Serves `GET /api/runs/:runId`: the run's brief for the caller. It takes no transcript cursor. */
-export const runRead = (runId: RunId, request: TranscriptRequest) =>
-  Effect.gen(function* () {
-    if (request._tag !== "ColdTranscriptRequest")
-      return yield* OperatorHttpError.make({
-        error: "InvalidRequestError",
-        message:
-          "detail takes no transcript cursor. Read a transcript page by page with runTranscript.",
-      });
-    return yield* fromOperator((operator) => operator.brief(runId)).pipe(
-      Effect.flatMap(forCaller(personalRunBrief)),
-    );
-  });
+/** Serves `GET /api/runs/:runId`: the run's brief for the caller. */
+export const runRead = (runId: RunId) =>
+  fromOperator((operator) => operator.brief(runId)).pipe(
+    Effect.flatMap(forCaller(personalRunBrief)),
+  );
 
 /** Serves `GET /api/views/runs/:runId`: the run's detail with the transcript page of `request`. */
 export const runDetailRead = (runId: RunId, request: TranscriptRequest) =>

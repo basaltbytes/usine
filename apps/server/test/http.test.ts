@@ -750,6 +750,10 @@ it.live(
       assert.deepEqual(createToken && operationPermission(createToken), Option.some("tokens"));
       const staleOnOf = (operation: OpenApi.OpenAPISpecOperation | undefined) =>
         Object.entries(operation ?? {}).find(([key]) => key === STALE_ON_EXTENSION)?.[1];
+      assert.deepEqual(
+        generated.paths["/api/runs/{runId}"]?.get?.parameters?.map(({ name }) => name),
+        ["runId"],
+      );
       assert.deepEqual(staleOnOf(generated.paths["/api/runs/{runId}"]?.get), {
         on: [{ kind: "run", param: "runId" }, { kind: "configuration" }],
         utcDayRollover: false,
@@ -1124,15 +1128,6 @@ describe("operator HTTP API", () => {
           );
           assert.strictEqual(repeated.status, 200, search);
         }
-        const cursorBrief = yield* Effect.promise(() =>
-          app.handler(new Request(`http://localhost/api/runs/${runId}?after=2`)),
-        );
-        assert.strictEqual(cursorBrief.status, 400);
-        assert.include(
-          (yield* Effect.promise(() => cursorBrief.json())).message,
-          "Read a transcript page by page with runTranscript.",
-        );
-
         const action = yield* Effect.promise(() =>
           app.handler(
             new Request(`http://localhost/api/runs/${runId}/approve`, { method: "POST" }),
@@ -1154,7 +1149,7 @@ describe("operator HTTP API", () => {
         assert.deepStrictEqual(actual29, configurationView);
 
         const invalidCursor = yield* Effect.promise(() =>
-          app.handler(new Request(`http://localhost/api/runs/${runId}?after=0`)),
+          app.handler(new Request(`http://localhost/api/views/runs/${runId}?after=0`)),
         );
         assert.strictEqual(invalidCursor.status, 400);
         assert.strictEqual(
@@ -1170,7 +1165,7 @@ describe("operator HTTP API", () => {
           "after=2&attempt=a&before=3",
         ]) {
           const invalid = yield* Effect.promise(() =>
-            app.handler(new Request(`http://localhost/api/runs/${runId}?${search}`)),
+            app.handler(new Request(`http://localhost/api/views/runs/${runId}?${search}`)),
           );
           assert.strictEqual(invalid.status, 400, search);
           assert.strictEqual((yield* Effect.promise(() => invalid.json())).error, "SchemaError");
@@ -2117,7 +2112,7 @@ it.live("compresses authorized reads and returns an empty 304 for unchanged ones
       ),
     );
     assert.strictEqual(navigation.status, 200);
-    assert.notInclude(navigation.headers.get("vary") ?? "", "x-usine-view");
+    assert.notStrictEqual(navigation.headers.get("etag"), etag);
   }),
 );
 

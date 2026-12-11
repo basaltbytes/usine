@@ -98,7 +98,7 @@ export const pullRequestFilesRead = HttpApiEndpoint.get(
   .annotate(OpenApi.Summary, "Read pull request or attempt changes")
   .annotate(
     OpenApi.Description,
-    "Returns commit-pinned files for a whole pull request or a comparison from an attempt checkout base to its pushed head, from `offset`: the files and patches that fit 20 KB of JSON, with `total` and the `nextOffset` of the next page, which is null after the last file. A patch that alone doesn't fit the page is cut and marked truncated; read the file in the repository instead. Reports missing patches and truncated file lists. `X-Usine-View: full` returns every file with its whole patch. Requires read access to the repository's project.",
+    "Returns commit-pinned files for a whole pull request or a comparison from an attempt checkout base to its pushed head, from `offset`: the files and patches that fit 20 KB of JSON, with `total` and the `nextOffset` of the next page, which is null after the last file. A patch that alone doesn't fit the page is cut and marked truncated; read the file in the repository instead. Reports missing patches and truncated file lists. Requires read access to the repository's project.",
   )
   .annotate(OpenApi.Transform, listParameters([...selectionParameters, offsetParameter]));
 

@@ -1,6 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Logger, Result, Schema } from "effect";
+import { Effect, Logger, Predicate, Result, Schema } from "effect";
 import { McpSchema } from "effect/ai";
 import { operatorOpenApi } from "../../src/openapi.ts";
 import { PAGE_BYTES } from "@usine/orchestrator/operator";
@@ -39,18 +39,56 @@ const fanOutSchemas = Object.fromEntries(
 describe("operator MCP tools", () => {
   it.effect("encodes path and query arguments and refuses unknown ones", () =>
     Effect.gen(function* () {
-      const detail = (yield* tools).find(({ name }) => name === "detail");
-      assert.isDefined(detail);
-      if (detail === undefined) return;
-      const request = operatorRequest(detail, { runId: "run/1", after: 3 });
+      const transcript = (yield* tools).find(({ name }) => name === "runTranscript");
+      assert.isDefined(transcript);
+      if (transcript === undefined) return;
+      const request = operatorRequest(transcript, { runId: "run/1", offset: 3 });
       assert.isTrue(Result.isSuccess(request));
       if (Result.isSuccess(request)) {
         assert.equal(request.success.method, "GET");
-        assert.equal(request.success.url, "/api/runs/run%2F1?after=3");
+        assert.equal(request.success.url, "/api/runs/run%2F1/transcript?offset=3");
       }
-      assert.isTrue(Result.isFailure(operatorRequest(detail, { after: 3 })));
-      assert.isTrue(Result.isFailure(operatorRequest(detail, { runId: "run-1", other: 1 })));
+      assert.isTrue(Result.isFailure(operatorRequest(transcript, { offset: 3 })));
+      assert.isTrue(Result.isFailure(operatorRequest(transcript, { runId: "run-1", other: 1 })));
     }),
+  );
+
+  it.effect("gives detail the run as its only input, without transcript cursors", () =>
+    Effect.gen(function* () {
+      const detail = (yield* tools).find(({ name }) => name === "detail");
+      assert.isDefined(detail);
+      if (detail === undefined) return;
+      assert.deepStrictEqual(detail.pathParameters, ["runId"]);
+      assert.deepStrictEqual(detail.queryParameters, []);
+      assert.deepStrictEqual(Object.keys(detail.descriptor.inputSchema.properties ?? {}), [
+        "runId",
+      ]);
+      for (const cursor of [{ after: 3 }, { before: 3 }, { attempt: "attempt-1" }])
+        assert.isTrue(Result.isFailure(operatorRequest(detail, { runId: "run-1", ...cursor })));
+    }),
+  );
+
+  it.effect("builds no tool from the views group", () =>
+    Effect.gen(function* () {
+      const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi());
+      const views = Object.values(document.paths).flatMap((item) =>
+        Object.values(item).flatMap((operation) =>
+          Predicate.hasProperty(operation, "operationId") &&
+          String(operation.operationId).startsWith("views.")
+            ? [String(operation.operationId)]
+            : [],
+        ),
+      );
+      assert.isNotEmpty(views);
+      const generated = yield* tools;
+      assert.deepStrictEqual(
+        generated.filter(
+          ({ operationId, path }) =>
+            !String(operationId).startsWith("operator.") || path.startsWith("/api/views/"),
+        ),
+        [],
+      );
+    }).pipe(Effect.orDie),
   );
 
   it.effect(

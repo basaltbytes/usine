@@ -443,7 +443,10 @@ const narrower = new Map([
   ["project", "Read a lane's cards with boardLaneItems."],
   ["projectTask", "Read the task's runs with taskRuns and an item's text with item."],
   ["task", "Read the task's runs with taskRuns and an item's text with item."],
-  ["detail", "Call detail with the before and attempt cursors, or call githubChanges."],
+  [
+    "detail",
+    "Read the transcript with runTranscript and a whole text with runText, or call githubChanges.",
+  ],
   ["configuration", "Read one entity with configurationEntity."],
   ["configurationRevisions", "Call configurationRevisions with a smaller limit."],
   ["statistics", "Call statistics with a shorter window."],

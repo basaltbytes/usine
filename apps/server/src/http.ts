@@ -399,7 +399,7 @@ const handlers = HttpApiBuilder.group(
       .handle("resetCycleBudget", ({ payload }) =>
         fromOperator((operator) => operator.resetCycleBudget(payload.askId)),
       )
-      .handle("detail", ({ params, query }) => runRead(params.runId, query))
+      .handle("detail", ({ params }) => runRead(params.runId))
       .handle("runTranscript", ({ params, query }) =>
         fromOperator((operator) =>
           operator.transcriptPage(
