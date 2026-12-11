@@ -1,6 +1,6 @@
 import { csrfToken } from "./auth";
 import { UsineApi } from "@usine/api";
-import { apiErrors, type ApiErrorValue } from "@usine/api/errors";
+import { apiErrors, OperationRefused } from "@usine/api/errors";
 import { plainText } from "@usine/core/message";
 import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -39,14 +39,17 @@ export type Client = Clients["operator"];
 /** The views group of the operator API client: one screen each. */
 export type ViewsClient = Clients["views"];
 
-/** Whether a value is an operator API error that the client decoded. */
-const isDecodedApiError = Schema.is(Schema.Union(apiErrors));
+/**
+ * Whether a value is an operator API error that the client decoded, or an operation's own refusal,
+ * which carries the operation's code.
+ */
+const isDecodedApiError = Schema.is(Schema.Union([...apiErrors, OperationRefused]));
 
 /**
  * Returns the operator API error `error` as an `Error` that keeps its `code` and `data`, with the
  * plain text of its sentence as `message`. Returns any other failure as it is.
  */
-const plainApiError = <E>(error: E): E | ApiErrorValue =>
+const plainApiError = <E>(error: E): E | Error =>
   isDecodedApiError(error)
     ? Object.assign(new Error(plainText(error.message)), { code: error.code, data: error.data })
     : error;
@@ -122,6 +125,11 @@ export const setupApi = <A, E>(
 export const providersApi = <A, E>(
   request: (client: Clients["providers"]) => Effect.Effect<A, E>,
 ): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.providers)));
+
+/** Runs a request of the operations group, as `api` does. */
+export const operationsApi = <A, E>(
+  request: (client: Clients["operations"]) => Effect.Effect<A, E>,
+): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.operations)));
 
 /** Returns the message of the value an `api` request rejected with. */
 export const rejectionMessage = (cause: unknown): string =>

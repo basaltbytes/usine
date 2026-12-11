@@ -32,5 +32,3 @@ export const expressionHelp = (stream: StreamName | undefined) =>
   stream === undefined
     ? "A CEL expression."
     : `A CEL expression on the payload of the ${stream} stream.`;
-/** Refuses an operation's call in a web UI that has no route to call it through. */
-export const operationsUnavailable = "This version of usine can't run this action yet.";
