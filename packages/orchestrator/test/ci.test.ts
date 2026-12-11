@@ -87,7 +87,11 @@ import {
 import { TestClock } from "effect/testing";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
-import { gitHubSourcesLayer } from "./support/sources.ts";
+import { attachedSourcesLayer, gitHubSourcesLayer } from "./support/sources.ts";
+import { gitHubPlugin } from "@usine/plugin-github";
+import { schedulePlugin } from "@usine/plugin-schedule";
+import { Orchestrator } from "../src/orchestrator.ts";
+import { PluginSupervisor } from "../src/plugins/supervisor.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { CiReconciler } from "../src/ci/reconciler.ts";
@@ -201,6 +205,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   ),
   report: "handoff" | "prose" = "handoff",
   green: Readonly<Record<string, LoopGreenLabels>> = { development: developmentGreen },
+  sources: typeof gitHubSourcesLayer = gitHubSourcesLayer,
 ) {
   const fixtureInstance = yield* instance;
   const fixturePayload = yield* payload;
@@ -418,7 +423,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     Layer.provide(
       triggerConditionLayer.pipe(
         Layer.provide(CiFixRecheck.layer),
-        Layer.provide(gitHubSourcesLayer),
+        Layer.provide(sources),
         Layer.provide(polling),
         Layer.provide(celWithStreams),
         Layer.provide(
@@ -794,6 +799,63 @@ it.live(
         );
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("the core reconciles a CI wait to green while no plugin source is attached", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      // The github plugin is registered, but no source is attached, as when it keeps failing.
+      const setup = yield* scenario(
+        3600,
+        undefined,
+        undefined,
+        "handoff",
+        undefined,
+        attachedSourcesLayer([gitHubPlugin, schedulePlugin], []),
+      );
+      const stopped = Layer.succeed(PluginSupervisor)({ run: Effect.never });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const runId = yield* openWait(setup.timeoutSeconds);
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
+        );
+        yield* Effect.forkScoped((yield* Orchestrator).run);
+        const settled = yield* engine.inspect(runId).pipe(
+          Effect.repeat({
+            until: ({ run }) => run.state._tag !== "AwaitingCi",
+            schedule: Schedule.spaced("10 millis"),
+          }),
+          Effect.timeout("5 seconds"),
+        );
+        assert.strictEqual(settled.run.state._tag, "Succeeded");
+        const applied = yield* Ref.get(setup.mutations);
+        assert.strictEqual(applied.length, 1);
+      }).pipe(
+        Effect.provide(
+          Orchestrator.layer.pipe(
+            Layer.provide(stopped),
+            Layer.provide(
+              CiReconciler.layer.pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    SourceFailures.layer,
+                    SourceStatus.layer,
+                    GitHubBackoff.layer,
+                    GitHubTokenRecord.layer,
+                    Layer.succeed(CurrentInstance)(fixedInstance(fixtureInstance)),
+                  ),
+                ),
+              ),
+            ),
+            Layer.provideMerge(setup.runtime),
+          ),
+        ),
+      );
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("polling an open CI wait releases response bodies across six simulated hours", () =>

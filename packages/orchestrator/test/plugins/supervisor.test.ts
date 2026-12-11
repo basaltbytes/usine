@@ -14,6 +14,7 @@ import {
   Option,
   Ref,
   Schema,
+  Stream,
   SubscriptionRef,
 } from "effect";
 import { CursorStore } from "@usine/engine/cursor";
@@ -722,6 +723,36 @@ describe("TriggerSources.refresh", () => {
             failures: [],
           },
         );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a running plugin with its settings when the settings source ends", () =>
+    Effect.gen(function* () {
+      const starts = yield* Ref.make(0);
+      const steady = testPlugin("steady", {
+        settings: Schema.Struct({ level: Schema.Int }),
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([StreamName.make("steady.ping")], () =>
+              Ref.update(starts, (count) => count + 1).pipe(Effect.andThen(Effect.never)),
+            ),
+          ),
+        }),
+      });
+      // The settings stream gives the settings once, then ends.
+      const settings = Layer.succeed(PluginSettingsSource, {
+        settings: () => Effect.succeed({ level: 1 }),
+        changes: () => Stream.make({ level: 1 }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([steady], instance, [], undefined, settings);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const started = yield* Ref.get(starts);
+        const failures = yield* failuresOf("steady");
+        assert.deepStrictEqual({ started, failures }, { started: 1, failures: [] });
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

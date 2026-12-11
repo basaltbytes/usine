@@ -319,6 +319,8 @@ export class TestPolling extends Context.Service<
     ) => Effect.Effect<void>;
     /** The source's `refresh`. */
     readonly refresh: (hint: RefreshHint) => Effect.Effect<void>;
+    /** Moves the instance's GitHub backoff, as a core request that meets a rate limit does. */
+    readonly defer: (until: Option.Option<DateTime.Utc>) => Effect.Effect<void>;
     /** Runs the source over `instances` until interrupted. */
     readonly run: (instances: WatchedInstance) => Effect.Effect<never, PluginError>;
   }
@@ -591,6 +593,7 @@ export const testPollingLayer = (settings: GitHubSettings = testGitHubSettings) 
             ),
           ),
         refresh: source.refresh,
+        defer: github.defer,
         run: (instances) => Effect.flatMap(contextOf(instances), source.run),
       });
     }),

@@ -25,15 +25,16 @@ import {
   Clock,
   Context,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Equal,
-  Fiber,
   Layer,
   Option,
   Ref,
   Result,
   Schema,
+  Scope,
   Semaphore,
 } from "effect";
 import type { DeclaredLabel } from "@usine/core/label";
@@ -164,6 +165,15 @@ const watchedRepositories = (
 const sameWatches = (left: ReadonlyArray<WatchKey>, right: ReadonlyArray<WatchKey>): boolean =>
   left.length === right.length && left.every((value, index) => value === right[index]);
 
+/**
+ * Completes on a reload after a poll's read of the subscriptions. Unlike `SourceContext.changed`,
+ * it survives the hints' reads and the next poll's wait for the GitHub backoff.
+ */
+interface ReloadWatch {
+  readonly scope: Scope.Scope;
+  readonly reloaded: Ref.Ref<Option.Option<Deferred.Deferred<void>>>;
+}
+
 /** The reason a wait between cycles ends. */
 type PollWake =
   | { readonly _tag: "Due" }
@@ -211,7 +221,7 @@ export class PollingTriggers extends Context.Service<
       const hints = yield* ItemHints;
       const ownership = yield* Semaphore.make(1);
       // A failing Item is fetched again only on its repository's first completed cycle after the
-      // source starts or the subscriptions change.
+      // source starts or the instance is reloaded.
       const retriedFailingItems = yield* Ref.make<ReadonlySet<CursorKey>>(new Set());
       // When each repository's open issues were last successfully checked against GitHub.
       const openIssueChecks = yield* Ref.make<ReadonlyMap<CursorKey, number>>(new Map());
@@ -498,10 +508,39 @@ export class PollingTriggers extends Context.Service<
         );
       });
 
-      const poll = Effect.fn("PollingTriggers.poll")(
-        function* (context: SourceContext) {
+      /**
+       * Returns whether the instance was reloaded since the previous poll's read, and watches for
+       * the next reload. A watch that hasn't completed stays: when it completes after this read, the
+       * wait ends and the next poll counts the reload.
+       */
+      const watchReloads = Effect.fnUntraced(function* (
+        context: SourceContext,
+        watch: ReloadWatch,
+      ) {
+        const previous = yield* Ref.get(watch.reloaded);
+        if (Option.isSome(previous) && !(yield* Deferred.isDone(previous.value))) return false;
+        const reloaded = yield* Deferred.make<void>();
+        // `changed` waits for a change after the last read of the subscriptions, and a hint reads
+        // them too. Started now, under the poll's permit, it waits for a change after this read,
+        // so a reload that a hint reads first still counts.
+        yield* context.changed.pipe(
+          Effect.andThen(Deferred.succeed(reloaded, undefined)),
+          Effect.forkIn(watch.scope, { startImmediately: true }),
+        );
+        yield* Ref.set(watch.reloaded, Option.some(reloaded));
+        return Option.isSome(previous);
+      });
+
+      const pollWith = Effect.fn("PollingTriggers.poll")(
+        function* (context: SourceContext, reloads: Option.Option<ReloadWatch>) {
           yield* hints.awaitBackoff;
           const subscriptions = yield* context.subscriptions;
+          if (Option.isSome(reloads) && (yield* watchReloads(context, reloads.value))) {
+            yield* Ref.set(retriedFailingItems, new Set());
+            yield* Effect.logInfo(
+              "Instance reloaded since the previous poll; failing Items are evaluated again",
+            );
+          }
           // The intake returns the resets that the core's CI reconcile has seen, so the CI fixes
           // they replayed are admitted first. The read also acknowledges the resets of unregistered
           // repositories.
@@ -523,6 +562,8 @@ export class PollingTriggers extends Context.Service<
         Effect.provideService(PluginGitHub, github),
         ownership.withPermits(1),
       );
+
+      const poll = (context: SourceContext) => pollWith(context, Option.none());
 
       const refreshHint = Effect.fn("PollingTriggers.refreshHint")(
         function* (context: SourceContext, hint: ItemHint) {
@@ -607,15 +648,16 @@ export class PollingTriggers extends Context.Service<
           ),
       );
 
-      // A change of the subscriptions ends the wait for `intervalAt`, never the wait for
-      // `requestedAt`, the time GitHub asked for.
-      const waitForNextPoll = (context: SourceContext, intervalAt: number, requestedAt: number) =>
+      // A reload ends the wait for `intervalAt`, never the wait for `requestedAt`, the time GitHub
+      // asked for. The next poll resets the failing Items' retries.
+      const waitForNextPoll = (
+        context: SourceContext,
+        reloaded: Option.Option<Deferred.Deferred<void>>,
+        intervalAt: number,
+        requestedAt: number,
+      ) =>
         Effect.gen(function* () {
           let target = Math.max(intervalAt, requestedAt);
-          // `changed` waits for a change after the last read of the subscriptions, and a hint reads
-          // them too. Started before any hint, it waits for a change after the poll's read, so a
-          // reload that a hint reads first still ends the wait.
-          const reloaded = yield* Effect.forkScoped(context.changed, { startImmediately: true });
           let changed = false;
           while (true) {
             const remaining = target - (yield* Clock.currentTimeMillis);
@@ -625,11 +667,15 @@ export class PollingTriggers extends Context.Service<
                 Effect.map((): PollWake => ({ _tag: "Due" })),
               ),
               hints.take.pipe(Effect.map((hint): PollWake => ({ _tag: "Hint", hint }))),
-              // Once the subscriptions changed, the next cycle reads them, so the completed change
+              // Once the instance was reloaded, the next cycle reads it, so the completed watch
               // isn't raced again.
-              ...(changed
+              ...(changed || Option.isNone(reloaded)
                 ? []
-                : [Fiber.join(reloaded).pipe(Effect.map((): PollWake => ({ _tag: "Reloaded" })))]),
+                : [
+                    Deferred.await(reloaded.value).pipe(
+                      Effect.map((): PollWake => ({ _tag: "Reloaded" })),
+                    ),
+                  ]),
             ]);
             if (wake._tag === "Due") return;
             if (wake._tag === "Hint") {
@@ -637,7 +683,6 @@ export class PollingTriggers extends Context.Service<
               continue;
             }
             changed = true;
-            yield* Ref.set(retriedFailingItems, new Set());
             target = requestedAt;
             const sleepMs = requestedAt - (yield* Clock.currentTimeMillis);
             if (sleepMs > 0) {
@@ -651,7 +696,7 @@ export class PollingTriggers extends Context.Service<
               );
             }
           }
-        }).pipe(Effect.scoped);
+        });
 
       const intervalMs = pollInterval * 1_000;
 
@@ -659,35 +704,42 @@ export class PollingTriggers extends Context.Service<
       // never closes; `poll` opens the span for each cycle.
       const run = (context: SourceContext): Effect.Effect<never> =>
         Effect.gen(function* () {
-          const startedAt = yield* Clock.currentTimeMillis;
-          const result = yield* Effect.result(poll(context));
-          if (Result.isFailure(result)) {
-            yield* Effect.logError("Poll cycle could not read its subscriptions; retrying", {
-              message: result.failure.message,
-              sleepMs: intervalMs,
+          const watch: ReloadWatch = {
+            scope: yield* Effect.scope,
+            reloaded: yield* Ref.make(Option.none<Deferred.Deferred<void>>()),
+          };
+          return yield* Effect.gen(function* () {
+            const startedAt = yield* Clock.currentTimeMillis;
+            const result = yield* Effect.result(pollWith(context, Option.some(watch)));
+            if (Result.isFailure(result)) {
+              yield* Effect.logError("Poll cycle could not read its subscriptions; retrying", {
+                message: result.failure.message,
+                sleepMs: intervalMs,
+              });
+              yield* Effect.sleep(Duration.millis(intervalMs));
+              return;
+            }
+            const cycle = result.success;
+            const intervalAt = startedAt + intervalMs;
+            const requestedAt = Option.match(cycle.nextPollAt, {
+              onNone: () => 0,
+              onSome: DateTime.toEpochMillis,
             });
-            yield* Effect.sleep(Duration.millis(intervalMs));
-            return;
-          }
-          const cycle = result.success;
-          const intervalAt = startedAt + intervalMs;
-          const requestedAt = Option.match(cycle.nextPollAt, {
-            onNone: () => 0,
-            onSome: DateTime.toEpochMillis,
-          });
-          const now = yield* Clock.currentTimeMillis;
-          const sleepMs = Math.max(0, Math.max(intervalAt, requestedAt) - now);
-          yield* Effect.logInfo("Poll cycle complete", {
-            repositories: cycle.repositories,
-            changedItems: cycle.changedItems,
-            submissions: cycle.submissions.length,
-            revokedRuns: cycle.revokedRuns,
-            failures: cycle.failures.length,
-            preflightFindings: cycle.preflightFindings.length,
-            sleepMs,
-          });
-          yield* waitForNextPoll(context, intervalAt, requestedAt);
-        }).pipe(Effect.forever);
+            const now = yield* Clock.currentTimeMillis;
+            const sleepMs = Math.max(0, Math.max(intervalAt, requestedAt) - now);
+            yield* Effect.logInfo("Poll cycle complete", {
+              repositories: cycle.repositories,
+              changedItems: cycle.changedItems,
+              submissions: cycle.submissions.length,
+              revokedRuns: cycle.revokedRuns,
+              failures: cycle.failures.length,
+              preflightFindings: cycle.preflightFindings.length,
+              sleepMs,
+            });
+            const reloaded = yield* Ref.get(watch.reloaded);
+            yield* waitForNextPoll(context, reloaded, intervalAt, requestedAt);
+          }).pipe(Effect.forever);
+        }).pipe(Effect.scoped);
 
       return { poll, run, hint: hints.offer };
     }),

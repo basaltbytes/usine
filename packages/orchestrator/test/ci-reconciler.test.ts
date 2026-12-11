@@ -147,29 +147,6 @@ describe("CiReconciler", () => {
   );
 
   it.effect(
-    "reconciles CI waits while no plugin source runs, such as a stopped github plugin",
-    () =>
-      Effect.gen(function* () {
-        const { calls, layer } = yield* reconcilerLayer;
-        // A supervisor whose github plugin keeps failing: no source ever runs.
-        const stopped = Layer.succeed(PluginSupervisor)({ run: Effect.never });
-        yield* Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator;
-          const fiber = yield* Effect.forkChild(orchestrator.run);
-          yield* TestClock.adjust("120 seconds");
-          const recorded = yield* Ref.get(calls);
-          assert.deepStrictEqual(
-            recorded.map(([, at]) => at),
-            [0, 60_000, 120_000],
-          );
-          yield* Fiber.interrupt(fiber);
-        }).pipe(
-          Effect.provide(Orchestrator.layer.pipe(Layer.provide(Layer.merge(layer, stopped)))),
-        );
-      }),
-  );
-
-  it.effect(
     "keeps reconciling after a reconcile dies, and reports the defect until one completes",
     () =>
       Effect.gen(function* () {
@@ -229,6 +206,53 @@ describe("CiReconciler", () => {
         return yield* Effect.exit(orchestrator.run);
       }).pipe(Effect.provide(Orchestrator.layer.pipe(Layer.provide(Layer.merge(layer, died)))));
       assert.isTrue(Exit.hasDies(exit));
+    }),
+  );
+
+  it.effect("advances the failure streaks only on a reconcile of every repository", () =>
+    Effect.gen(function* () {
+      const { answer, layer } = yield* reconcilerLayer;
+      yield* Effect.gen(function* () {
+        const ci = yield* CiReconciler;
+        const failures = yield* SourceFailures;
+        const failure = RepositoryPollFailure.make({
+          repository,
+          errorTag: "GitHubApiError",
+          message: "GitHub returned HTTP status 502",
+          status: 502,
+        });
+        const reconcileFailing = (scope: Option.Option<RepositoryName>) =>
+          Ref.set(answer, {
+            nextPollAt: Option.none(),
+            outcomes: [{ _tag: "Failed", repository, failure, failures: [failure] }],
+          }).pipe(Effect.andThen(ci.reconcile(scope)));
+        const reportedKeys = failures.current.pipe(
+          Effect.map((current) => current.map(({ failure: { key } }) => key)),
+        );
+
+        // Three webhook deliveries within seconds while GitHub answers 5xx.
+        for (let delivery = 0; delivery < 3; delivery++) {
+          yield* reconcileFailing(Option.some(repository));
+        }
+        const afterHints = yield* reportedKeys;
+        assert.deepStrictEqual(afterHints, []);
+
+        yield* reconcileFailing(Option.none());
+        yield* reconcileFailing(Option.none());
+        const belowStreak = yield* reportedKeys;
+        assert.deepStrictEqual(belowStreak, []);
+        yield* reconcileFailing(Option.none());
+        const reported = yield* reportedKeys;
+        assert.deepStrictEqual(reported, [`ci:${repository}`]);
+
+        // A hinted reconcile that succeeds leaves the report until a full one clears it.
+        yield* ci.reconcile(Option.some(repository));
+        const afterHintedSuccess = yield* reportedKeys;
+        assert.deepStrictEqual(afterHintedSuccess, [`ci:${repository}`]);
+        yield* ci.reconcile(Option.none());
+        const cleared = yield* reportedKeys;
+        assert.deepStrictEqual(cleared, []);
+      }).pipe(Effect.provide(layer));
     }),
   );
 

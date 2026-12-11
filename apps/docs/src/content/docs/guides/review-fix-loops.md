@@ -76,7 +76,7 @@ When the reviewer reports findings, `act-on-findings` runs. After the developer 
 
 ## CI wait behavior
 
-usine reads CI of the pull requests that wait for it every [`settings.poll_interval`](/reference/configuration/settings/) seconds, and at once for a repository when GitHub tells usine that it changed. These reads don't depend on the GitHub plugin: CI waits complete while the plugin restarts. When the reads of a repository's CI fail three times in a row, **Needs attention** shows **CI of acme/api not read** until a read succeeds.
+usine reads CI of the pull requests that wait for it every [`settings.poll_interval`](/reference/configuration/settings/) seconds, and at once for a repository when GitHub tells usine that it changed. These reads don't depend on the GitHub plugin: CI waits complete while the plugin restarts. When three of the reads every `settings.poll_interval` seconds fail in a row for a repository, **Needs attention** shows **CI of acme/api not read** until one of them succeeds. The reads that a change of the repository starts don't count toward these three, and don't clear the entry.
 
 - **Pushed head verification**: usine verifies that the open pull request's head matches the commit pushed by the attempt. A newer push supersedes the active wait; merging the pull request ends the wait as passed, and closing it without merging cancels the run.
 - **Merge conflicts**: GitHub does not run pull request checks on conflicting branches. When the recorded head has no checks and reports `CONFLICTING`, usine starts the fix loop with instructions to resolve conflicts and push.

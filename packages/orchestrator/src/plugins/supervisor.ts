@@ -570,6 +570,26 @@ const makeSupervisor = Effect.gen(function* () {
   };
 
   /**
+   * Completes once the settings of `plugin` differ from `current`. Never completes when the
+   * settings source ends, so that the plugin keeps the settings it has.
+   */
+  const settingsChange = (plugin: AnyPlugin, current: Schema.JsonObject) =>
+    settingsSource.changes(plugin.name).pipe(
+      Stream.filter((next) => jsonKey(next) !== jsonKey(current)),
+      Stream.runHead,
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.logWarning(
+              "The plugin's settings source ended; the plugin keeps its current settings",
+              { plugin: plugin.name },
+            ).pipe(Effect.andThen(Effect.never)),
+          onSome: () => Effect.void,
+        }),
+      ),
+    );
+
+  /**
    * Checks `plugin`'s settings, then builds and runs it until it stops, and returns why it
    * stopped. A check without a result doesn't keep the plugin from starting: its entry was
    * accepted when it was stored. `shown` holds the keys of the failures of the problems that the
@@ -618,9 +638,7 @@ const makeSupervisor = Effect.gen(function* () {
         source: Option.isSome(source),
       });
       // A plugin reads its settings when its layer is built, so a change starts it again.
-      const resettled = settingsSource.changes(plugin.name).pipe(
-        Stream.filter((next) => jsonKey(next) !== jsonKey(encoded)),
-        Stream.runHead,
+      const resettled = settingsChange(plugin, encoded).pipe(
         Effect.as<Stopped>({ _tag: "Resettled" }),
       );
       if (Option.isNone(source)) return yield* resettled;
@@ -697,11 +715,7 @@ const makeSupervisor = Effect.gen(function* () {
       "Plugin not started: its settings check found problems; it starts once its settings change",
       { plugin: plugin.name, problems: keys },
     );
-    const checked = jsonKey(unsettled.settings);
-    yield* settingsSource.changes(plugin.name).pipe(
-      Stream.filter((settings) => jsonKey(settings) !== checked),
-      Stream.runHead,
-    );
+    yield* settingsChange(plugin, unsettled.settings);
     yield* Effect.logInfo("The plugin's settings changed; the supervisor checks them again", {
       plugin: plugin.name,
     });

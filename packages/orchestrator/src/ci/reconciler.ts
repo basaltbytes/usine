@@ -45,13 +45,6 @@ const CI_DIED_KEY = "ci";
 const ciFailureKey = (repository: RepositoryName): string =>
   `ci:${canonicalRepositoryName(repository)}`;
 
-/** What the reconciles left for each repository, by canonical name. */
-interface ReconcileState {
-  readonly streaks: ReadonlyMap<string, FailureStreak<RepositoryPollFailure>>;
-  /** The failures to report, after the streak rule. */
-  readonly reported: ReadonlyMap<string, ReadonlyArray<RepositoryPollFailure>>;
-}
-
 /** Returns the failure that the core reports for a repository whose CI waits failed `failures`. */
 const ciSourceFailure = (
   failures: readonly [RepositoryPollFailure, ...RepositoryPollFailure[]],
@@ -78,30 +71,27 @@ const make = Effect.gen(function* () {
   // Without a GitHub App, as with a personal identity, there is no access check to request.
   const access = yield* Effect.serviceOption(GitHubAccess);
   const refused = Option.match(access, { onNone: () => Effect.void, onSome: ({ hint }) => hint });
-  const state = yield* Ref.make<ReconcileState>({ streaks: new Map(), reported: new Map() });
+  // The failure streak of each repository, by canonical name.
+  const streaks = yield* Ref.make<ReadonlyMap<string, FailureStreak<RepositoryPollFailure>>>(
+    new Map(),
+  );
   const ownership = yield* Semaphore.make(1);
 
   /**
-   * Advances the streaks of the repositories in `scope`, all of them for `None`, with `outcomes`,
-   * and returns the failures to report for every repository.
+   * Advances the streaks of every repository with `outcomes`, the outcomes of a reconcile of every
+   * repository, and returns the failures to report.
    */
   const settle = Effect.fn("CiReconciler.settle")(function* (
-    scope: Option.Option<RepositoryName>,
     outcomes: ReadonlyArray<RepositoryOutcome<RepositoryPollFailure>>,
   ) {
-    const inScope = (key: string) =>
-      Option.match(scope, {
-        onNone: () => true,
-        onSome: (repository) => canonicalRepositoryName(repository) === key,
-      });
     // A rate limit only delays the next reconcile; it isn't a failure of the repository.
     const observed = outcomes.map((outcome) => ({
       ...outcome,
       failures: outcome.failures.filter(({ errorTag }) => errorTag !== RATE_LIMITED),
     }));
-    const previous = yield* Ref.get(state);
+    const previous = yield* Ref.get(streaks);
     const advanced = advance(
-      new Map([...previous.streaks].filter(([key]) => inScope(key))),
+      previous,
       observed.map(({ repository }) => repository),
       observed,
     );
@@ -109,20 +99,13 @@ const make = Effect.gen(function* () {
       const { level, ...fields } = decisionLogFields(decision);
       yield* Effect.logWithLevel(level)("CI reconcile failure streak updated", fields);
     }
-    const reported = new Map([...previous.reported].filter(([key]) => !inScope(key)));
+    const reported = new Map<string, ReadonlyArray<RepositoryPollFailure>>();
     for (const failure of advanced.failures) {
       const key = canonicalRepositoryName(failure.repository);
       reported.set(key, [...(reported.get(key) ?? []), failure]);
     }
-    const next: ReconcileState = {
-      streaks: new Map([
-        ...[...previous.streaks].filter(([key]) => !inScope(key)),
-        ...advanced.streaks,
-      ]),
-      reported,
-    };
-    yield* Ref.set(state, next);
-    return next.reported;
+    yield* Ref.set(streaks, advanced.streaks);
+    return reported;
   });
 
   /** Reports `reported` as the core's CI failures, one per repository. */
@@ -187,8 +170,17 @@ const make = Effect.gen(function* () {
       yield* refused;
     }
     yield* recordToken(outcomes);
-    const reported = yield* settle(repository, outcomes);
-    yield* report(reported);
+    // A hinted reconcile can run several times within seconds, so only a reconcile of every
+    // repository counts toward a failure streak.
+    if (Option.isNone(repository)) {
+      const reported = yield* settle(outcomes);
+      yield* report(reported);
+    } else {
+      yield* Effect.logDebug("Hinted CI reconcile leaves the failure streaks as they are", {
+        repository: repository.value,
+        failures: outcomes.reduce((sum, { failures }) => sum + failures.length, 0),
+      });
+    }
     yield* Effect.logDebug("CI reconcile complete", {
       repository: Option.getOrUndefined(repository),
       repositories: outcomes.length,
@@ -264,13 +256,17 @@ const make = Effect.gen(function* () {
  * any plugin: every `settings.poll_interval` seconds for every repository, and at once for a
  * repository that a source's signal or a refresh names. It waits for the instance's GitHub
  * backoff before each reconcile, and reports a repository whose CI waits it couldn't read as a
- * failure of `usine` with the key `ci:<repository>`, after the streak rule. A reconcile that dies
+ * failure of `usine` with the key `ci:<repository>`, after the streak rule. Only a reconcile of
+ * every repository advances the streaks and reports. A reconcile that dies
  * is logged and reported under the key `ci`, and the next one runs as planned.
  */
 export class CiReconciler extends Context.Service<
   CiReconciler,
   {
-    /** Reconciles the CI waits of `repository`, or of every repository, and reports failures. */
+    /**
+     * Reconciles the CI waits of `repository`, or of every repository. A reconcile of every
+     * repository also advances the failure streaks and reports the failures.
+     */
     readonly reconcile: (repository: Option.Option<RepositoryName>) => Effect.Effect<void>;
     /** Reconciles at the poll interval and for each hinted repository, until interrupted. */
     readonly run: Effect.Effect<never>;

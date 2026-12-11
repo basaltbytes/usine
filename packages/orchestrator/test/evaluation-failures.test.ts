@@ -560,6 +560,68 @@ describe("Loop evaluation failures", () => {
       }),
   );
 
+  it.effect(
+    "retries a failing issue after a reload while the poll waits for the GitHub backoff",
+    () =>
+      Effect.gen(function* () {
+        submissions.length = 0;
+        const cursors = memoryCursorStore();
+        const fetched: Array<number> = [];
+        const github: GitHubPolling["Service"] = {
+          itemLabels: () => Effect.die("unused item labels"),
+          baseRefHead: unmovedBaseRefHead,
+          missingIssues: () => Effect.succeed([]),
+          labels: () =>
+            Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
+          changes: changesOnce([ChangedIssue.make({ number: 28, updatedAt })]),
+          snapshot: (_repository, item) =>
+            Effect.sync(() => {
+              fetched.push(item.number);
+              return IssueSnapshot.make({
+                payload: issuePayload(item.number, null),
+                contentHash: ContentHash.make("c".repeat(64)),
+              });
+            }),
+        };
+        const condition = 'item.labels.nodes.exists(label, label.name == "ready")';
+        const broken = yield* instanceWith([
+          loop("plan", condition, "Plan {{ item.milestone.title }}."),
+        ]);
+        const fixed = yield* instanceWith([
+          loop(
+            "plan",
+            condition,
+            'Plan {{ item.milestone != null ? item.milestone.title : "no milestone" }}.',
+          ),
+        ]);
+
+        yield* Effect.gen(function* () {
+          const polling = yield* TestPolling;
+          const current = yield* SubscriptionRef.make(broken);
+          const fiber = yield* Effect.forkChild(
+            polling.run({
+              get: SubscriptionRef.get(current),
+              changes: SubscriptionRef.changes(current),
+            }),
+          );
+          yield* TestClock.adjust("1 millis");
+          assert.deepStrictEqual(fetched, [28]);
+          // A core request meets a rate limit, so the poll due at 60 s waits until 90 s.
+          yield* TestClock.adjust("50 seconds");
+          yield* polling.defer(Option.some(DateTime.makeUnsafe(90_000)));
+          yield* TestClock.adjust("20 seconds");
+          assert.deepStrictEqual(fetched, [28]);
+          yield* SubscriptionRef.set(current, fixed);
+          yield* TestClock.adjust("20 seconds");
+          assert.deepStrictEqual(fetched, [28, 28]);
+          assert.deepStrictEqual(submissions, ["plan"]);
+          const retried = yield* storedFailingItems(cursors);
+          assert.deepStrictEqual(retried, []);
+          yield* Fiber.interrupt(fiber);
+        }).pipe(Effect.provide(processLayer(github, cursors.store)));
+      }),
+  );
+
   it.effect("drops a failing Item it can no longer fetch instead of stalling the repository", () =>
     Effect.gen(function* () {
       submissions.length = 0;
