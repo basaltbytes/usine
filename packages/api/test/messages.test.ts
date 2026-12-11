@@ -7,7 +7,7 @@ import {
   isApiError,
   RunOperationRejected,
   sharedErrors,
-} from "../src/errors.ts";
+} from "../src/errors/errors.ts";
 import {
   apiError,
   catalog,

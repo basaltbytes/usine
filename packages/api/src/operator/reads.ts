@@ -1,4 +1,4 @@
-import { StoreFailed } from "../errors.ts";
+import { StoreFailed } from "../errors/errors.ts";
 import { laneErrors, taskErrors } from "./errors.ts";
 import { StaleOn, staleOn, type Staleness } from "../changes.ts";
 import { ItemNumber } from "@usine/core/item";

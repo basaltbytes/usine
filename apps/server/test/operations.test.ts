@@ -294,7 +294,10 @@ const withServer = <A, E>(
                   Option.some(credential.turn === true ? ("turn" as const) : ("member" as const)),
                 ),
                 Layer.succeed(RequestOperations, credential.ceiling ?? Option.none()),
-                Layer.succeed(RequestPluginOperations, credential.pluginOperations ?? Option.none()),
+                Layer.succeed(
+                  RequestPluginOperations,
+                  credential.pluginOperations ?? Option.none(),
+                ),
                 Layer.succeed(RequestMember, Option.some(alice)),
               ),
             ),
@@ -596,33 +599,35 @@ describe("the operations route", () => {
     ),
   );
 
-  it.live("refuses a plugin's operation to a device token without a ceiling that doesn't list it", () =>
-    withServer({ running: true }, (post, state, calls) =>
-      Effect.gen(function* () {
-        const pluginCall = { parameters: {}, repository };
-        const unlisted = yield* post(`/api/operations/${recheck}`, pluginCall, {
-          pluginOperations: Option.some([]),
-        });
-        assert.strictEqual(unlisted.status, 403, unlisted.text);
-        assert.strictEqual(unlisted.body.code, "access.denied");
-        assert.strictEqual(unlisted.body.data?.reason, "token_ceiling");
-        assert.strictEqual(unlisted.body.data?.operation, recheck);
-        const unlistedCalls = yield* Ref.get(calls);
-        assert.deepStrictEqual(unlistedCalls, []);
+  it.live(
+    "refuses a plugin's operation to a device token without a ceiling that doesn't list it",
+    () =>
+      withServer({ running: true }, (post, state, calls) =>
+        Effect.gen(function* () {
+          const pluginCall = { parameters: {}, repository };
+          const unlisted = yield* post(`/api/operations/${recheck}`, pluginCall, {
+            pluginOperations: Option.some([]),
+          });
+          assert.strictEqual(unlisted.status, 403, unlisted.text);
+          assert.strictEqual(unlisted.body.code, "access.denied");
+          assert.strictEqual(unlisted.body.data?.reason, "token_ceiling");
+          assert.strictEqual(unlisted.body.data?.operation, recheck);
+          const unlistedCalls = yield* Ref.get(calls);
+          assert.deepStrictEqual(unlistedCalls, []);
 
-        const listed = yield* post(`/api/operations/${recheck}`, pluginCall, {
-          pluginOperations: Option.some([recheck]),
-        });
-        assert.strictEqual(listed.status, 200, listed.text);
+          const listed = yield* post(`/api/operations/${recheck}`, pluginCall, {
+            pluginOperations: Option.some([recheck]),
+          });
+          assert.strictEqual(listed.status, 200, listed.text);
 
-        // Without a ceiling, the token still stands for its member for the core's operations.
-        const core = yield* post("/api/operations/usine.retry", operationCall({ runId }), {
-          pluginOperations: Option.some([]),
-        });
-        assert.strictEqual(core.status, 200, core.text);
-        assert.deepStrictEqual(state.actions, [`retry:${runId}`]);
-      }),
-    ),
+          // Without a ceiling, the token still stands for its member for the core's operations.
+          const core = yield* post("/api/operations/usine.retry", operationCall({ runId }), {
+            pluginOperations: Option.some([]),
+          });
+          assert.strictEqual(core.status, 200, core.text);
+          assert.deepStrictEqual(state.actions, [`retry:${runId}`]);
+        }),
+      ),
   );
 
   it.live("runs one of two concurrent calls with the same parameters, and refuses the other", () =>

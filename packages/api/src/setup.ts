@@ -31,7 +31,7 @@ import {
   SetupUnavailable,
   SignInRateLimited,
   StoreFailed,
-} from "./errors.ts";
+} from "./errors/errors.ts";
 import { configurationErrors } from "./operator/errors.ts";
 import { AccessProblemEntry } from "./github/access.ts";
 import { GitHubAccount, TokenSource, WorkflowAccess } from "./github/records.ts";

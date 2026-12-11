@@ -1,4 +1,4 @@
-import { StoreFailed } from "./errors.ts";
+import { StoreFailed } from "./errors/errors.ts";
 import {
   observationErrors,
   projectErrors,

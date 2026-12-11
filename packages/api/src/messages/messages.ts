@@ -24,7 +24,7 @@ import {
   MergePullRequestNotOpen,
   MergeReleasePullRequest,
   MergeabilityUnknown,
-} from "../errors.ts";
+} from "../errors/errors.ts";
 import { type AccessProblemCode, accessProblemData, accessProblemEntries } from "./access.ts";
 import { errorEntries } from "./errors.ts";
 import { type NeedCode, needData, needEntries } from "./needs.ts";

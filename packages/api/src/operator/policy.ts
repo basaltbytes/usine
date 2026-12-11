@@ -1,5 +1,5 @@
 import { HttpApiMiddleware } from "effect/http-api";
-import { sharedErrors } from "../errors.ts";
+import { sharedErrors } from "../errors/errors.ts";
 
 /**
  * Server middleware for the operator API that checks each request's credential and permission,

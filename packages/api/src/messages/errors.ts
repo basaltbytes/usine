@@ -130,7 +130,7 @@ import {
   AccessCheckFailed,
   ProviderUnavailable,
   ProviderRequestFailed,
-} from "../errors.ts";
+} from "../errors/errors.ts";
 import { entry, runStateWords } from "./entry.ts";
 
 const error = <Code extends ApiErrorCode, Data>(

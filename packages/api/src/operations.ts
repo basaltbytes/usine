@@ -5,7 +5,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import { StaleOn } from "./changes.ts";
-import { operationErrors, Unavailable } from "./errors.ts";
+import { operationErrors, Unavailable } from "./errors/errors.ts";
 import { OperatorHttpPolicy } from "./operator/policy.ts";
 
 /** What a client sends to call an operation: the fields of its `OperationAction` as they are. */

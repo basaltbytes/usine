@@ -38,7 +38,7 @@ import {
   TokenNotFound,
   UnknownOperations,
   UnknownPluginOperations,
-} from "./errors.ts";
+} from "./errors/errors.ts";
 import { type Brand, Effect, Schema, Struct } from "effect";
 import {
   HttpApi,

@@ -55,7 +55,7 @@ import {
   UpgradeRefused,
   WalkthroughStampMismatch,
   WorkerPreflightRejected,
-} from "../errors.ts";
+} from "../errors/errors.ts";
 
 // The errors that each operator endpoint declares beside the shared ones of `OperatorHttpPolicy`,
 // grouped by the domain failures that its handler maps.

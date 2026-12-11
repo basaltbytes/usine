@@ -382,7 +382,10 @@ it.live("keeps a device token from listing a plugin operation that it doesn't li
       const refused = yield* auth
         .createToken(
           Redacted.value(issued.secret),
-          { ...deviceToken(`${name}-child`, instanceGrant("operate")), pluginOperations: [recheck] },
+          {
+            ...deviceToken(`${name}-child`, instanceGrant("operate")),
+            pluginOperations: [recheck],
+          },
           declared,
         )
         .pipe(Effect.flip);

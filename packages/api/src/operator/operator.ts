@@ -121,7 +121,7 @@ import {
   StoreFailed,
   Unavailable,
   WorkerPreflightRejected,
-} from "../errors.ts";
+} from "../errors/errors.ts";
 import { OperatorHttpPolicy } from "./policy.ts";
 import { queryValue } from "./transcript.ts";
 import { ViewsGroup } from "../views.ts";

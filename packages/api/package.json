@@ -30,8 +30,8 @@
       "default": "./dist/catalog.js"
     },
     "./errors": {
-      "types": "./dist/errors.d.ts",
-      "default": "./dist/errors.js"
+      "types": "./dist/errors/errors.d.ts",
+      "default": "./dist/errors/errors.js"
     },
     "./messages": {
       "types": "./dist/messages/messages.d.ts",

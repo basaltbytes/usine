@@ -3,7 +3,7 @@ import { OpenApi } from "effect/http-api";
 import { UsineApi } from "./api.ts";
 import { AuthApi } from "./auth.ts";
 import { declaredStaleness } from "./changes.ts";
-import { CrossSiteRequest, VersionMismatch } from "./errors.ts";
+import { CrossSiteRequest, VersionMismatch } from "./errors/errors.ts";
 import { OperatorApi } from "./operator/operator.ts";
 import {
   OperationPermission,

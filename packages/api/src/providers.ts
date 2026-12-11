@@ -3,7 +3,7 @@ import { ProviderConnection, SubscriptionLogin } from "@usine/core/agent/provide
 import { Schema, Struct } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import { AuthenticationHttpPolicy } from "./auth.ts";
-import { providerErrors } from "./errors.ts";
+import { providerErrors } from "./errors/errors.ts";
 
 /** A provider whose status could not be read on its destination, such as a missing harness. */
 const ProviderUnavailable = Schema.Struct({

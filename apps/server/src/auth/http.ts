@@ -32,7 +32,8 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { Clock, Effect, Layer, Option, Predicate, Redacted, Schema } from "effect";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import type { Access, Authentication, DeclaredPluginOperations } from "./authentication.ts";
+import type { Access, Authentication } from "./authentication.ts";
+import type { DeclaredPluginOperations } from "./tokens/tokens.ts";
 import { loadedOperations, PluginOperations } from "@usine/orchestrator/plugins/operations";
 import type { GitHubSignIn } from "./github.ts";
 import {
