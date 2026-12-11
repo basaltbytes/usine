@@ -12,8 +12,8 @@ import { gitHubApproval } from "@usine/plugin-github";
 import { gitHubCurrent } from "@usine/plugin-github";
 import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
-import { gitHubHostFacts } from "../../src/github-client/github-client.ts";
-import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
+import type { AnyPlugin } from "../../src/plugins/registry.ts";
+import { bundledRegistry } from "./registry.ts";
 import { sourceStateLayer } from "./intake.ts";
 import { celWithStreams } from "./streams.ts";
 import { type GitHubCycle, gitHubCycleReports } from "./github-failures.ts";
@@ -177,7 +177,7 @@ export const attachedSourcesLayer = (
     }),
   ).pipe(
     Layer.provideMerge(TriggerSources.layer),
-    Layer.provide(PluginRegistry.layer(plugins).pipe(Layer.provide(gitHubHostFacts))),
+    Layer.provide(bundledRegistry(plugins)),
     Layer.provideMerge(sourceStateLayer),
     Layer.orDie,
   );

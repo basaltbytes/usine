@@ -52,23 +52,6 @@ export class LoadedPlugins extends Context.Service<
   /** Provides `loads`. */
   static readonly layer = (loads: ReadonlyArray<PluginLoad>): Layer.Layer<LoadedPlugins> =>
     Layer.succeed(LoadedPlugins, { loads });
-
-  /** Provides every plugin of `plugins` as a loaded plugin bundled with the server. */
-  static readonly bundled = (plugins: ReadonlyArray<AnyPlugin>): Layer.Layer<LoadedPlugins> =>
-    LoadedPlugins.layer(
-      plugins.map((plugin) => ({
-        _tag: "Loaded",
-        origin: {
-          name: plugin.name,
-          bundled: true,
-          package: `@usine/plugin-${plugin.name}`,
-          version: Option.none(),
-        },
-        plugin,
-        level: "0",
-        adapter: Option.none(),
-      })),
-    );
 }
 
 /**

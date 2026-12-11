@@ -35,10 +35,11 @@ import { TestClock } from "effect/testing";
 import { settingsCheckFailed } from "../../src/plugins/core-messages.ts";
 import { gitHubHostFacts } from "../../src/github-client/github-client.ts";
 import { HostServices } from "../../src/plugins/host/services.ts";
-import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
+import type { AnyPlugin } from "../../src/plugins/registry.ts";
 import { pluginCheckedStore } from "../../src/plugins/settings-check/save.ts";
 import { PluginSettingsChecks } from "../../src/plugins/settings-check/settings-check.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
+import { bundledRegistry } from "../support/registry.ts";
 import { instanceWith, testPlugin } from "./support.ts";
 
 const Settings = Schema.Struct({ project: Schema.String });
@@ -106,7 +107,7 @@ const unreachable = HttpClient.make((request) =>
  */
 const stores = (plugins: ReadonlyArray<AnyPlugin>, services: Layer.Layer<HostServices>) =>
   Effect.gen(function* () {
-    const registry = PluginRegistry.layer(plugins).pipe(Layer.provideMerge(services));
+    const registry = bundledRegistry(plugins).pipe(Layer.provideMerge(services));
     const parser = ConfigParser.layer.pipe(
       Layer.provide(MarcbachmannCelLayer),
       Layer.provideMerge(registry),

@@ -6,7 +6,7 @@ import {
   shippedStreamCatalog,
 } from "../../../packages/orchestrator/test/support/shipped-plugins.ts";
 import { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
-import { Layer } from "effect";
+import { Layer, Option } from "effect";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
 
 /** Provides the CEL engine and the catalog of the bundled streams, which loops on them need. */
@@ -23,6 +23,19 @@ export const celWithSources = Layer.merge(celWithStreams, TriggerSources.empty);
 
 /** Provides the bundled plugins as loaded, and the failures of the plugins' sources. */
 export const loadedBundledPlugins = Layer.merge(
-  LoadedPlugins.bundled(shippedPlugins),
+  LoadedPlugins.layer(
+    shippedPlugins.map((plugin) => ({
+      _tag: "Loaded",
+      origin: {
+        name: plugin.name,
+        bundled: true,
+        package: `@usine/plugin-${plugin.name}`,
+        version: Option.none(),
+      },
+      plugin,
+      level: "0",
+      adapter: Option.none(),
+    })),
+  ),
   SourceFailures.layer,
 );

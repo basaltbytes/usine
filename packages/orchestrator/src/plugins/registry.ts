@@ -5,15 +5,14 @@ import type { PluginName, StreamName } from "@usine/core/plugin";
 import type { Plugin } from "@usine/plugin";
 import { manifestJson } from "@usine/plugin/manifest";
 import { type Brand, Context, Effect, Layer, Option, Predicate, Schema } from "effect";
-import { HostServices } from "./host/services.ts";
 import { loadedPlugins, LoadedPlugins } from "./loaded/loaded.ts";
 
 /** A plugin of any settings and optional services, as the registry holds it. */
 // oxlint-disable-next-line typescript/no-explicit-any -- a list of plugins has one settings type per plugin
 export type AnyPlugin = Plugin<any, any, any>;
 
-/** A plugin that the registry refuses at startup; no plugin is loaded. */
-export class PluginLoadError extends Schema.TaggedError<
+/** Why {@link admitPlugins} refuses a plugin. */
+class PluginLoadError extends Schema.TaggedError<
   PluginLoadError,
   Brand.Brand<"@usine/orchestrator/plugins/registry/PluginLoadError">
 >()("PluginLoadError", {
@@ -253,21 +252,6 @@ const registryContext = Effect.fn("PluginRegistry.context")(function* (
   );
 });
 
-/**
- * Checks `plugins` and returns the registry, the catalog of their streams, and the catalog of
- * their settings. Fails with the first plugin that {@link admitPlugins} refuses.
- */
-const register = Effect.fn("PluginRegistry.register")(function* (
-  plugins: ReadonlyArray<AnyPlugin>,
-  bundled: ReadonlySet<string>,
-) {
-  const { entries } = yield* HostServices;
-  const { refused } = yield* admitPlugins(plugins, new Set(entries.map(({ name }) => name)));
-  const first = refused[0];
-  if (first !== undefined) return yield* refuse(first.plugin.name, first.message);
-  return yield* registryContext(plugins, bundled);
-});
-
 /** The plugins that the server loaded, checked at startup. */
 export class PluginRegistry extends Context.Service<
   PluginRegistry,
@@ -278,17 +262,6 @@ export class PluginRegistry extends Context.Service<
     readonly get: (name: PluginName) => Option.Option<AnyPlugin>;
   }
 >()("@usine/orchestrator/plugins/registry/PluginRegistry") {
-  /**
-   * Provides the registry of `plugins`, the catalog of their streams, and the catalog of their
-   * settings, in which every plugin ships with the server unless `bundled` names those that do.
-   * Fails with `PluginLoadError`, and builds no plugin's layer, when a plugin is refused.
-   */
-  static readonly layer = (
-    plugins: ReadonlyArray<AnyPlugin>,
-    bundled: ReadonlySet<string> = new Set(plugins.map(({ name }) => name)),
-  ): Layer.Layer<PluginRegistry | StreamCatalog, PluginLoadError, HostServices> =>
-    Layer.effectContext(register(plugins, bundled));
-
   /**
    * Provides the registry of the plugins that `LoadedPlugins` holds as loaded, which the loader
    * admitted, with the catalogs of their streams and settings.

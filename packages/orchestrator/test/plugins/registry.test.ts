@@ -5,33 +5,26 @@ import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
 import { SecretId } from "@usine/plugin/host";
 import type { OperationDescriptor } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
-import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
-import { HostServices, hostService } from "../../src/plugins/host/services.ts";
-import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
-import { LoadedPlugins } from "../../src/plugins/loaded/loaded.ts";
+import { Effect, Layer, Option, Ref, Schema } from "effect";
+import { admitPlugins, type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
 import { configurationPluginRegistry } from "../../src/runtime.ts";
+import { bundledRegistry, loadedBundled } from "../support/registry.ts";
 import { shippedPlugins } from "../support/shipped-plugins.ts";
 import { pingStream, testPlugin, unreachableMessage } from "./support.ts";
-
-class Echo extends Context.Service<Echo, { readonly echo: string }>()(
-  "@usine/orchestrator/test/plugins/registry.test/Echo",
-) {}
 
 const load = (plugins: ReadonlyArray<AnyPlugin>) =>
   Effect.gen(function* () {
     const registry = yield* PluginRegistry;
     const catalog = yield* StreamCatalog;
     return { registry, catalog };
-  }).pipe(
-    Effect.provide(
-      PluginRegistry.layer(plugins).pipe(
-        Layer.provide(HostServices.layer([hostService("echo", Echo, { echo: "hi" })])),
-      ),
-    ),
-  );
+  }).pipe(Effect.provide(bundledRegistry(plugins)));
 
+/** Returns the first plugin that `admitPlugins` refuses, with the host service `echo` provided. */
 const refusal = (plugins: ReadonlyArray<AnyPlugin>) =>
-  Effect.flip(load(plugins)).pipe(Effect.map(({ plugin, message }) => ({ plugin, message })));
+  Effect.map(admitPlugins(plugins, new Set(["echo"])), ({ refused: [first] }) => {
+    assert(first !== undefined, "admitPlugins refuses a plugin");
+    return { plugin: first.plugin.name, message: first.message };
+  });
 
 describe("PluginRegistry", () => {
   it.effect("builds the catalog of every plugin's streams", () =>
@@ -285,7 +278,7 @@ describe("The bundled plugins", () => {
       );
     }).pipe(
       Effect.provide(
-        configurationPluginRegistry.pipe(Layer.provide(LoadedPlugins.bundled(shippedPlugins))),
+        configurationPluginRegistry.pipe(Layer.provide(loadedBundled(shippedPlugins))),
       ),
     ),
   );

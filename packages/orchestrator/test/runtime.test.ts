@@ -63,7 +63,7 @@ import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { gitHubSourceStreams } from "@usine/plugin-github";
 import { RunningSources } from "../src/plugins/supervisor.ts";
-import { LoadedPlugins } from "../src/plugins/loaded/loaded.ts";
+import { loadedBundled } from "./support/registry.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { shippedPlugins } from "./support/shipped-plugins.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
@@ -123,7 +123,7 @@ it.live("installs the HTTP dispatcher before it reads the instance for the paren
       ).pipe(
         Layer.provide(Layer.succeed(CurrentInstance, instance)),
         Layer.provide(Layer.succeed(BillingPools)([])),
-        Layer.provide(Layer.merge(LoadedPlugins.bundled(shippedPlugins), SourceFailures.layer)),
+        Layer.provide(Layer.merge(loadedBundled(shippedPlugins), SourceFailures.layer)),
         Layer.provide(
           Layer.succeed(ConfigurationStore)({
             read: Effect.die(STOP),
@@ -218,7 +218,7 @@ Work on #{{ item.number }}.
           ),
       ).pipe(
         Layer.provideMerge(reloadableInstanceLayer(root)),
-        Layer.provide(Layer.merge(LoadedPlugins.bundled(shippedPlugins), SourceFailures.layer)),
+        Layer.provide(Layer.merge(loadedBundled(shippedPlugins), SourceFailures.layer)),
         Layer.provide(catalogPools),
         Layer.provide(memoryConfigurationLayer),
         Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
@@ -352,7 +352,7 @@ it.live("keeps a member's walkthrough review marks in the runtime database acros
         Effect.provide(
           operatorObservationLayer(directory).pipe(
             Layer.provide(fixedInstanceLayer(loaded)),
-            Layer.provide(LoadedPlugins.bundled(shippedPlugins)),
+            Layer.provide(loadedBundled(shippedPlugins)),
             Layer.provide(catalogPools),
             Layer.provide(memoryConfigurationLayer),
             Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
