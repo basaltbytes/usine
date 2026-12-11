@@ -6,8 +6,7 @@ import { Console, Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { readAdminToken } from "../auth/local.ts";
 import { HttpApiClient } from "effect/http-api";
-import { packageVersion, type UpgradeCommand } from "../cli.ts";
-import { ApiVersionHeader } from "@usine/api/versions";
+import type { UpgradeCommand } from "../cli.ts";
 import { compareVersions, SERVER_PACKAGE } from "../instance/manifest.ts";
 import type { InstanceRecord } from "../instance/record.ts";
 import { resolveVersion } from "../registry.ts";
@@ -16,14 +15,8 @@ import { UpgradeError } from "./control.ts";
 export const requestSystemUpgrade = Effect.fn("Cli.requestSystemUpgrade")(
   function* (directory: InstanceDirectory, record: InstanceRecord, command: UpgradeCommand) {
     const token = yield* readAdminToken(directory);
-    const release = yield* packageVersion();
     const client = yield* HttpApiClient.make(OperatorApi, {
-      transformClient: HttpClient.mapRequest((request) =>
-        request.pipe(
-          HttpClientRequest.bearerToken(token),
-          HttpClientRequest.setHeader(ApiVersionHeader, release),
-        ),
-      ),
+      transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
       baseUrl: `http://127.0.0.1:${record.launch.port}`,
     });
     const status = yield* client.operator.upgradeStatus({});

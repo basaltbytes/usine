@@ -4,14 +4,13 @@ import { RunId } from "@usine/core/run";
 import { plainText } from "@usine/core/message";
 import { type Brand, type DateTime, Effect, Option, Redacted, Schema, SchemaGetter } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { type Port, SERVER_HOST, packageVersion } from "../cli.ts";
-import { ApiVersionHeader } from "@usine/api/versions";
+import { type Port, SERVER_HOST } from "../cli.ts";
 
 const OPERATOR_API_TIMEOUT = "5 seconds";
 
-// The CLI sends its release in the version header, which an instance of another release refuses.
-// It decodes only the fields that it reads, so that it reads an instance of an earlier version,
-// which doesn't check the header.
+// The CLI decodes only the fields that it reads, so that it reads an instance of another engine
+// version, as across an upgrade. For the same reason, it sends no `X-Usine-Api-Version` header,
+// which an instance of another release would refuse.
 
 /**
  * The tag of a Run's state, such as `Running`: the `_tag` of the state that a view answers, or the
@@ -128,11 +127,9 @@ const getJson = <A, I>(
   const url = apiUrl(port, path);
   const read = Effect.gen(function* () {
     const token = yield* readAdminToken(directory);
-    const release = yield* packageVersion();
     const client = yield* HttpClient.HttpClient;
-    // An instance of another release refuses the request with `api.version_mismatch`.
     const response = yield* client.get(url, {
-      headers: { authorization: `Bearer ${Redacted.value(token)}`, [ApiVersionHeader]: release },
+      headers: { authorization: `Bearer ${Redacted.value(token)}` },
     });
     if (response.status >= 200 && response.status < 300)
       return yield* HttpClientResponse.schemaBodyJson(schema)(response);
@@ -155,10 +152,6 @@ const getJson = <A, I>(
       HttpClientError: unanswered,
       SchemaError: unanswered,
       TimeoutError: unanswered,
-      CliVersionError: () =>
-        Effect.fail(
-          OperatorApiError.make({ url, reason: "this CLI couldn't read its own version" }),
-        ),
     }),
   );
 };

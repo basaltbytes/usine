@@ -18,7 +18,7 @@ import { AppSlug } from "@usine/github/github-app";
 import { AccessProblem as AccessProblemView } from "@usine/api/github";
 import { Notice } from "@usine/core/display";
 import { accessProblemNotice } from "@usine/orchestrator/operator";
-import { DateTime, Effect, FileSystem, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, assert, describe, it } from "@effect/vitest";
 import { Port, SERVER_HOST } from "../src/cli.ts";
@@ -366,30 +366,28 @@ describe("usine status", () => {
     }),
   );
 
-  it.live("sends this CLI's release, and shows the refusal of an instance of another release", () =>
+  it.live("lists the runs of an instance of another release, without a version header", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
-      const release = yield* FileSystem.FileSystem.pipe(
-        Effect.flatMap((fileSystem) =>
-          fileSystem.readFileString(new URL("../package.json", import.meta.url).pathname),
-        ),
-        Effect.flatMap(
-          Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ version: Schema.String }))),
-        ),
-        Effect.map(({ version }) => version),
-        Effect.provide(services),
-      );
       const sent: Array<string | Array<string> | undefined> = [];
-      const message = `This app (${release}) and this instance (usine 9.9.9) must have the same version.`;
+      // Refuses a version header as an instance of another release does.
       const server = createServer((request, response) => {
         sent.push(request.headers["x-usine-api-version"]);
-        response.writeHead(426, { "content-type": "application/json" });
+        if (request.headers["x-usine-api-version"] !== undefined) {
+          response.writeHead(426, { "content-type": "application/json" });
+          response.end(
+            jsonKey({
+              code: "api.version_mismatch",
+              data: { server: "9.9.9", client: "0.0.1" },
+              message:
+                "This app (0.0.1) and this instance (usine 9.9.9) must have the same version.",
+            }),
+          );
+          return;
+        }
+        response.writeHead(200, { "content-type": "application/json" });
         response.end(
-          jsonKey({
-            code: "api.version_mismatch",
-            data: { server: "9.9.9", client: release },
-            message,
-          }),
+          jsonKey({ projects: [{ runs: [{ id: "run-1", state: { _tag: "Running" } }] }] }),
         );
       });
       servers.push(server);
@@ -397,10 +395,12 @@ describe("usine status", () => {
         server.listen({ host: SERVER_HOST, port: 0 }, () => resume(Effect.void));
       });
       const { port } = yield* Schema.decodeUnknownEffect(PortAddress)(server.address());
-      const error = yield* listRuns(port, directory).pipe(Effect.flip, Effect.provide(services));
-      assert.deepStrictEqual(sent, [release]);
-      assert.instanceOf(error, OperatorApiError);
-      assert.strictEqual(error.reason, `${message} (api.version_mismatch)`);
+      const runs = yield* listRuns(port, directory).pipe(Effect.provide(services));
+      assert.deepStrictEqual(
+        runs.map(({ id, state }) => [id, state]),
+        [["run-1", "Running"]],
+      );
+      assert.deepStrictEqual(sent, [undefined]);
     }),
   );
 
