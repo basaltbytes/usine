@@ -39,17 +39,14 @@ import type { StreamDescriptor } from "@usine/plugin/stream";
 import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import { bundledStreams } from "../src/plugins/bundled/bundled.ts";
-import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import {
-  gitHubHandlers,
-  gitHubPluginName,
-  gitHubSourceStreams,
-} from "../src/plugins/bundled/github/source.ts";
-import { issueStream } from "../src/plugins/bundled/github/streams.ts";
+import { shippedStreams } from "../src/shipped-plugins.ts";
+import { observedGitHubItem } from "./support/observations.ts";
+import { gitHubPluginName } from "@usine/github/items";
+import { gitHubSourceStreams } from "@usine/plugin-github";
+import { issueStream } from "@usine/plugin-github";
 import { type SourceHandlers, TriggerIntakes } from "../src/plugins/intake/intake.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
+import { gitHubItemKey } from "@usine/github/items";
+import { gitHubHandlers, sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
 import {
   emptyCycleBudgets,
   repositoryLabelProjectionReaderLayer,
@@ -186,7 +183,7 @@ const withIntake = <A, E, R>(
           });
         }),
     });
-    const catalog = StreamCatalog.make([...bundledStreams, alertStream]).pipe(Layer.orDie);
+    const catalog = StreamCatalog.make([...shippedStreams, alertStream]).pipe(Layer.orDie);
     const runtime = Layer.mergeAll(LoopControl.layer, LoopSubscriptions.layer).pipe(
       Layer.provide(localSqliteLayer(directory)),
       Layer.provide(NodeServices.layer),
@@ -301,7 +298,7 @@ describe("Backfill", () => {
           gitHubHandlers("app"),
           loopOn(issueStream.name),
         );
-        const observation = yield* gitHubObservation(
+        const observation = yield* observedGitHubItem(
           repository,
           {
             stream: issueStream.name,

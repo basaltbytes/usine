@@ -224,6 +224,7 @@ describe("Item cycle budgets", () => {
             ALTER TABLE usine_trigger_events DROP COLUMN cycle_limit;
             ALTER TABLE usine_trigger_events DROP COLUMN cycle_generation;
             DELETE FROM usine_migrations WHERE name = '20260905150403_item_cycle_budgets';
+            DELETE FROM usine_migrations WHERE name = '20261210202151_reset_ci_seen';
           `);
             } finally {
               database.close();

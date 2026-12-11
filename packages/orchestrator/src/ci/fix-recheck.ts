@@ -10,9 +10,9 @@ import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { GitHubIdentity } from "@usine/github/identity";
 import { ChangedPullRequest, GitHubPolling, PullRequestSnapshot } from "@usine/github/polling";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
-import { bundledApprovalNotes } from "../plugins/bundled/bundled.ts";
-import { needsCiFix } from "../plugins/bundled/github/polling/ci-fix-state.ts";
-import { repositoryFailureLogFields } from "../plugins/bundled/github/polling/cycle.ts";
+import { needsCiFix } from "@usine/github/items";
+import { itemApprovalNotes } from "../item-labels.ts";
+import { repositoryFailureLogFields } from "../repository-failure.ts";
 import {
   loopSettings,
   recordedPrompt,
@@ -88,7 +88,7 @@ export class CiFixRecheck extends Context.Service<
         const settings = yield* loopSettings(
           expressions,
           (policy) =>
-            bundledApprovalNotes(identity.kind, loop.trigger.on)(policy, submission.event.payload),
+            itemApprovalNotes(identity.kind, loop.trigger.on)(policy, submission.event.payload),
           stream,
           resolved.success,
           repository,

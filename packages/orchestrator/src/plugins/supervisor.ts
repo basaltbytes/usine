@@ -1,4 +1,3 @@
-import { labelsForRepository } from "@usine/config/project";
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
@@ -12,10 +11,8 @@ import {
   type CurrentItem,
   type ObservedItem,
   type RefreshHint,
-  type SourceContext,
   Sources,
   type SubscribedLoop,
-  type TriggerIntake,
   type TriggerSource,
 } from "@usine/plugin/source";
 import type { DeliveryRefused, WebhookDelivery } from "@usine/plugin/webhook";
@@ -49,11 +46,12 @@ import {
   pluginRefused,
   pluginServiceUndeclared,
 } from "./core-messages.ts";
-import { hostContext, PluginSettingsSource } from "./host/host.ts";
+import { hostContext, PluginSettingsSource, runtimeReferences } from "./host/host.ts";
 import { type HostServiceEntry, HostServices } from "./host/services.ts";
-import { type IntakeSubscriptions, type SourceHandlers, TriggerIntakes } from "./intake/intake.ts";
+import { type SourceHandlers, TriggerIntakes } from "./intake/intake.ts";
 import { type AnyPlugin, PluginRegistry } from "./registry.ts";
 import { type CheckedProblem, PluginSettingsChecks } from "./settings-check/settings-check.ts";
+import { openSourceContext } from "./source/context.ts";
 import { SourceFailures } from "./source/failures.ts";
 import { SourceStatus } from "./source/status.ts";
 
@@ -109,6 +107,8 @@ const settingsKey = (path: ReadonlyArray<string | number>) => `settings:${path.j
 /** Why a plugin's run ended. */
 type Stopped =
   | { readonly _tag: "Failed"; readonly reason: string }
+  /** The running plugin's settings changed; it starts again with the new ones at once. */
+  | { readonly _tag: "Resettled" }
   | { readonly _tag: "Refused"; readonly reason: string }
   | { readonly _tag: "Undeclared"; readonly service: string }
   | {
@@ -213,11 +213,6 @@ const unavailable = (
   handler: SourceHandler,
   message: string,
 ) => SourceHandlerError.make({ ...target, handler, reason: "unavailable", message });
-
-const isPluginError = Schema.is(PluginError);
-
-const toPluginError = (error: { readonly message: string }): PluginError =>
-  isPluginError(error) ? error : PluginError.make({ message: error.message, cause: error });
 
 /**
  * Calls the handlers of the sources that the supervisor attaches while their plugins run, and
@@ -336,7 +331,7 @@ const makeSources = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ plugin, hint: hint._tag, repository: hint.repository });
     const { source } = yield* runningSource(plugin, "refresh");
-    yield* status.refreshed(plugin);
+    yield* status.refreshed(plugin, hint.repository);
     yield* supervised(plugin, "refresh", source.refresh(hint));
   });
 
@@ -542,73 +537,12 @@ const makeSupervisor = Effect.gen(function* () {
   const sources = yield* TriggerSources;
   const checks = yield* PluginSettingsChecks;
   const { attach } = yield* RunningSources;
-  // A plugin's layer is built with the services this layer was built with, so that a bundled
-  // plugin reaches the orchestrator's own services through its access service.
-  const ambientAtBuild = yield* Effect.context<never>();
-  const captured = Context.omit(Scope.Scope)(ambientAtBuild);
 
   /** What the core gives `plugin`'s source: its subscriptions and its intake. */
-  const sourceContext = Effect.fn("PluginSupervisor.sourceContext")(function* (
-    plugin: AnyPlugin,
-    source: TriggerSource,
-  ) {
-    const latest = yield* Ref.make(Option.none<IntakeSubscriptions>());
-    const read = Effect.gen(function* () {
-      const instance = yield* instances.get;
-      const paused = new Set(
-        (yield* loops.states).filter((state) => state.paused).map((state) => state.loop),
-      );
-      const subscriptions = yield* intakes.reconcile(plugin.name, source.streams, {
-        instance,
-        paused,
-      });
-      yield* Ref.set(latest, Option.some(subscriptions));
-      return subscriptions;
-    }).pipe(Effect.mapError(toPluginError));
-    const intake = Effect.gen(function* () {
-      const last = yield* Ref.get(latest);
-      const subscriptions = yield* Option.match(last, {
-        onNone: () => read,
-        onSome: Effect.succeed,
-      });
-      return intakes.make(plugin.name, sources.handlers(plugin.name), subscriptions).contract;
-    });
-    const contract: TriggerIntake = {
-      generation: (item) => Effect.flatMap(intake, (value) => value.generation(item)),
-      observe: (observation) => Effect.flatMap(intake, (value) => value.observe(observation)),
-      gone: (stream, repository, item) =>
-        Effect.flatMap(intake, (value) => value.gone(stream, repository, item)),
-      unsettled: (stream, repository) =>
-        Effect.flatMap(intake, (value) => value.unsettled(stream, repository)),
-      resets: Effect.flatMap(intake, (value) => value.resets),
-      acknowledge: (resets) => Effect.flatMap(intake, (value) => value.acknowledge(resets)),
-      labelCatalog: (repository, catalog) =>
-        Effect.flatMap(intake, (value) => value.labelCatalog(repository, catalog)),
-      completed: (repository) =>
-        Effect.flatMap(intake, (value) => value.completed(repository)).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not record the source's full read", {
-              plugin: plugin.name,
-              repository,
-              message: error.message,
-            }),
-          ),
-        ),
-      signal: (repository) => status.signal(plugin.name, repository),
-    };
-    return {
-      subscriptions: read.pipe(
-        Effect.map(({ instance, loops: subscribed }) => ({
-          loops: subscribed,
-          repositories: instance.config.repos.map(({ name }) => ({
-            repository: name,
-            labels: labelsForRepository(instance.config, name),
-          })),
-        })),
-      ),
-      intake: contract,
-    } satisfies SourceContext;
-  });
+  const sourceContext = (plugin: AnyPlugin, source: TriggerSource) =>
+    openSourceContext({ intakes, instances, loops, status }, plugin.name, source.streams, () =>
+      sources.handlers(plugin.name),
+    );
 
   /** Builds `plugin`'s layer in `scope`, lending it the optional host services it lists. */
   const build = <Settings>(plugin: AnyPlugin, scope: Scope.Scope, settings: Settings) => {
@@ -620,20 +554,40 @@ const makeSupervisor = Effect.gen(function* () {
         (context, entry) => Context.merge(context, entry.context),
         hostContext(plugin, settings, { cursors, failures, http }),
       );
-    const withoutUnlisted = Context.omit(...unlisted.map(({ tag }) => tag));
-    // The plugin's layer reads its requirements from the context below, which `lent` completes.
+    // The plugin's layer reads its requirements from `lent` only, beside the runtime's references:
+    // no service of the core reaches it.
     // SAFETY: the context below provides the host services of every plugin and the optional
     // services that this plugin lists, which are all that `definePlugin` lets its layer require.
     // @effect-diagnostics-next-line anyUnknownInErrorContext:off
     const layer = plugin.layer as Layer.Layer<PluginHandlers, PluginError>;
     return Layer.buildWithScope(layer, scope).pipe(
       Effect.updateContext((ambient: Context.Context<never>) =>
-        Context.merge(withoutUnlisted(Context.merge(ambient, captured)), lent),
+        Context.merge(runtimeReferences(ambient), lent),
       ),
       Effect.exit,
       Effect.map((exit) => ({ exit, unlisted })),
     );
   };
+
+  /**
+   * Completes once the settings of `plugin` differ from `current`. Never completes when the
+   * settings source ends, so that the plugin keeps the settings it has.
+   */
+  const settingsChange = (plugin: AnyPlugin, current: Schema.JsonObject) =>
+    settingsSource.changes(plugin.name).pipe(
+      Stream.filter((next) => jsonKey(next) !== jsonKey(current)),
+      Stream.runHead,
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.logWarning(
+              "The plugin's settings source ended; the plugin keeps its current settings",
+              { plugin: plugin.name },
+            ).pipe(Effect.andThen(Effect.never)),
+          onSome: () => Effect.void,
+        }),
+      ),
+    );
 
   /**
    * Checks `plugin`'s settings, then builds and runs it until it stops, and returns why it
@@ -683,13 +637,19 @@ const makeSupervisor = Effect.gen(function* () {
         streams: plugin.streams.map(({ name }) => name),
         source: Option.isSome(source),
       });
-      if (Option.isNone(source)) return yield* Effect.never;
+      // A plugin reads its settings when its layer is built, so a change starts it again.
+      const resettled = settingsChange(plugin, encoded).pipe(
+        Effect.as<Stopped>({ _tag: "Resettled" }),
+      );
+      if (Option.isNone(source)) return yield* resettled;
       const context = yield* sourceContext(plugin, source.value);
-      const stopped = yield* Effect.exit(source.value.run(context));
-      return {
-        _tag: "Failed",
-        reason: Exit.isFailure(stopped) ? reasonOf(stopped.cause) : "its source returned",
-      } as const;
+      const running = Effect.exit(source.value.run(context)).pipe(
+        Effect.map((stopped): Stopped => ({
+          _tag: "Failed",
+          reason: Exit.isFailure(stopped) ? reasonOf(stopped.cause) : "its source returned",
+        })),
+      );
+      return yield* Effect.raceFirst(running, resettled);
     });
 
   /** Reports why `plugin` isn't started, and keeps it stopped. */
@@ -713,6 +673,8 @@ const makeSupervisor = Effect.gen(function* () {
       plugin: plugin.name,
       message: failure.message,
     });
+    // The plugin reports no failure of its own until the server restarts, so its list is empty.
+    yield* failures.replace(plugin.name, []);
     yield* failures.report(plugin.name, failure);
   });
 
@@ -753,11 +715,7 @@ const makeSupervisor = Effect.gen(function* () {
       "Plugin not started: its settings check found problems; it starts once its settings change",
       { plugin: plugin.name, problems: keys },
     );
-    const checked = jsonKey(unsettled.settings);
-    yield* settingsSource.changes(plugin.name).pipe(
-      Stream.filter((settings) => jsonKey(settings) !== checked),
-      Stream.runHead,
-    );
+    yield* settingsChange(plugin, unsettled.settings);
     yield* Effect.logInfo("The plugin's settings changed; the supervisor checks them again", {
       plugin: plugin.name,
     });
@@ -778,6 +736,12 @@ const makeSupervisor = Effect.gen(function* () {
         if (stopped._tag === "Unsettled") {
           yield* awaitSettled(plugin, stopped, shown);
           delay = FIRST_RESTART;
+          continue;
+        }
+        if (stopped._tag === "Resettled") {
+          yield* Effect.logInfo("The plugin's settings changed; the supervisor starts it again", {
+            plugin: plugin.name,
+          });
           continue;
         }
         if (stopped._tag !== "Failed") {

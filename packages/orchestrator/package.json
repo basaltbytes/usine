@@ -79,10 +79,6 @@
       "types": "./dist/idle-triggers.d.ts",
       "default": "./dist/idle-triggers.js"
     },
-    "./label-reconciler": {
-      "types": "./dist/label-reconciler.d.ts",
-      "default": "./dist/label-reconciler.js"
-    },
     "./local": {
       "types": "./dist/local.d.ts",
       "default": "./dist/local.js"
@@ -102,10 +98,6 @@
     "./orchestrator": {
       "types": "./dist/orchestrator.d.ts",
       "default": "./dist/orchestrator.js"
-    },
-    "./plugins/bundled": {
-      "types": "./dist/plugins/bundled/bundled.d.ts",
-      "default": "./dist/plugins/bundled/bundled.js"
     },
     "./plugins/operations": {
       "types": "./dist/plugins/operations/operations.d.ts",
@@ -127,10 +119,6 @@
       "types": "./dist/plugins/webhook/webhook.d.ts",
       "default": "./dist/plugins/webhook/webhook.js"
     },
-    "./polling-triggers": {
-      "types": "./dist/plugins/bundled/github/polling-triggers.d.ts",
-      "default": "./dist/plugins/bundled/github/polling-triggers.js"
-    },
     "./run-checks": {
       "types": "./dist/run-checks.d.ts",
       "default": "./dist/run-checks.js"
@@ -142,6 +130,10 @@
     "./scheduler": {
       "types": "./dist/scheduler/scheduler.d.ts",
       "default": "./dist/scheduler/scheduler.js"
+    },
+    "./shipped-plugins": {
+      "types": "./dist/shipped-plugins.d.ts",
+      "default": "./dist/shipped-plugins.js"
     },
     "./ssh": {
       "types": "./dist/ssh.d.ts",
@@ -160,8 +152,8 @@
       "default": "./dist/walkthrough-review/sqlite.js"
     },
     "./webhooks": {
-      "types": "./dist/plugins/bundled/github/webhooks.d.ts",
-      "default": "./dist/plugins/bundled/github/webhooks.js"
+      "types": "./dist/webhook-health.d.ts",
+      "default": "./dist/webhook-health.js"
     },
     "./worker-status": {
       "types": "./dist/worker-status.d.ts",
@@ -192,7 +184,9 @@
     "@usine/executor": "workspace:*",
     "@usine/expression": "workspace:*",
     "@usine/github": "workspace:*",
-    "@usine/plugin": "workspace:*"
+    "@usine/plugin": "workspace:*",
+    "@usine/plugin-github": "workspace:*",
+    "@usine/plugin-schedule": "workspace:*"
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",

@@ -11,7 +11,7 @@ import type { ProjectedItem } from "../src/board/items.ts";
 import { ItemEntryCursor, type ItemView } from "@usine/api/task";
 import { itemPage } from "../src/operator/item/projection.ts";
 import { jsonBytes, PAGE_BYTES, pageOf } from "../src/operator/page.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey } from "@usine/github/items";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const author = (login: string) => ({ login });

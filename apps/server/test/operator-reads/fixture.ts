@@ -14,7 +14,7 @@ import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemKey, ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
@@ -58,7 +58,6 @@ import {
   RunSummaryView,
 } from "@usine/api/run";
 import { ProjectId } from "@usine/core/project";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
 import { WorkerStatus } from "@usine/orchestrator/worker-status";
 import {
   Clock,

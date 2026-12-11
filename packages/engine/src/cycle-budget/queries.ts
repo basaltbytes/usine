@@ -27,6 +27,7 @@ const budgetSelection = {
   generation: itemCycleBudgets.generation,
   ask: itemCycleBudgets.askJson,
   resetPending: itemCycleBudgets.resetPending,
+  ciSeen: itemCycleBudgets.resetCiSeen,
 };
 const decodeBudget = Schema.decodeUnknownEffect(Schema.Array(BudgetRow), {
   onExcessProperty: "error",

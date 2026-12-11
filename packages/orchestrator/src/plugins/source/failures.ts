@@ -1,7 +1,7 @@
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
 import { jsonKey } from "@usine/core/json-key";
 import type { PluginName, SourceFailure } from "@usine/core/plugin";
-import { Context, Effect, Layer, Option, SynchronizedRef } from "effect";
+import { Context, Effect, Layer, Option, Ref, SynchronizedRef } from "effect";
 
 /** A current failure of one plugin's source. */
 export interface PluginSourceFailure {
@@ -86,6 +86,8 @@ export class SourceFailures extends Context.Service<
     readonly clear: (plugin: PluginName, keys: ReadonlyArray<string>) => Effect.Effect<void>;
     /** The current failures of every plugin, in the order each plugin reported them. */
     readonly current: Effect.Effect<ReadonlyArray<PluginSourceFailure>>;
+    /** The plugins that replaced their failures at least once in this process. */
+    readonly reported: Effect.Effect<ReadonlySet<PluginName>>;
   }
 >()("@usine/orchestrator/plugins/source/failures/SourceFailures") {
   /** Keeps the failures in memory, and publishes an attention change when a list changes. */
@@ -94,6 +96,7 @@ export class SourceFailures extends Context.Service<
     Effect.gen(function* () {
       const bus = yield* ChangeBus;
       const state = yield* SynchronizedRef.make<FailuresByPlugin>(new Map());
+      const replaced = yield* Ref.make<ReadonlySet<PluginName>>(new Set());
 
       const update = (
         plugin: PluginName,
@@ -123,6 +126,9 @@ export class SourceFailures extends Context.Service<
         yield* Effect.annotateCurrentSpan({ plugin, failures: failures.length });
         const byKey = new Map(failures.map((failure) => [failure.key, failure]));
         yield* update(plugin, (lists) => ({ ...lists, reported: [...byKey.values()] }));
+        yield* Ref.update(replaced, (plugins) =>
+          plugins.has(plugin) ? plugins : new Set([...plugins, plugin]),
+        );
       });
 
       const report = Effect.fn("SourceFailures.report")(function* (
@@ -159,7 +165,7 @@ export class SourceFailures extends Context.Service<
         ),
       );
 
-      return { replace, report, clear, current };
+      return { replace, report, clear, current, reported: Ref.get(replaced) };
     }),
   );
 }

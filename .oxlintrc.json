@@ -217,6 +217,35 @@
                 ],
                 "message": "A plugin imports only @usine/plugin, @usine/core, and the package of each host service it declares in uses, such as @usine/github for github."
               }
+            ],
+            "paths": [
+              {
+                "name": "@usine/github/identity",
+                "importNames": ["GitHubIdentity"],
+                "allowTypeImports": true,
+                "message": "A plugin reaches GitHub through PluginGitHub, the github host service, and never holds the instance's identity: it may import GitHubIdentity and GitHubApp only as types, and no layer of @usine/github."
+              },
+              {
+                "name": "@usine/github/github-app",
+                "importNames": ["GitHubApp"],
+                "allowTypeImports": true,
+                "message": "A plugin reaches GitHub through PluginGitHub, the github host service, and never holds the instance's identity: it may import GitHubIdentity and GitHubApp only as types, and no layer of @usine/github."
+              },
+              {
+                "name": "@usine/github/identity/app",
+                "allowTypeImports": true,
+                "message": "A plugin reaches GitHub through PluginGitHub, the github host service, and never holds the instance's identity: it may import GitHubIdentity and GitHubApp only as types, and no layer of @usine/github."
+              },
+              {
+                "name": "@usine/github/identity/personal",
+                "allowTypeImports": true,
+                "message": "A plugin reaches GitHub through PluginGitHub, the github host service, and never holds the instance's identity: it may import GitHubIdentity and GitHubApp only as types, and no layer of @usine/github."
+              },
+              {
+                "name": "@usine/github/local-secrets",
+                "allowTypeImports": true,
+                "message": "A plugin reaches GitHub through PluginGitHub, the github host service, and never holds the instance's identity: it may import GitHubIdentity and GitHubApp only as types, and no layer of @usine/github."
+              }
             ]
           }
         ]

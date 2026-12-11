@@ -2,7 +2,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { PluginName } from "@usine/core/plugin";
 import type { GitHubApp } from "@usine/github/github-app";
 import type { CurrentInstance } from "@usine/orchestrator/current-instance";
-import { gitHubPluginName } from "@usine/orchestrator/plugins/bundled";
+import { gitHubPluginName } from "@usine/github/items";
 import type { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import type { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
 import {
@@ -57,7 +57,8 @@ export interface WebhookServices {
   readonly instances: Pick<CurrentInstance["Service"], "get" | "changes">;
   readonly registry: Pick<PluginRegistry["Service"], "get">;
   readonly sources: Pick<TriggerSources["Service"], "delivered" | "attached">;
-  readonly health: Pick<WebhookHealth["Service"], "reset">;
+  /** The health of the `github` plugin's endpoint, which each delivery it takes keeps alive. */
+  readonly health: Pick<WebhookHealth["Service"], "reset" | "received">;
   /** The value of a plugin's secret, or `None` when it isn't set. */
   readonly secret: (
     plugin: PluginName,
@@ -199,7 +200,9 @@ const makeGitHubHandler: (
       if ((yield* instances.get).config.webhooks.mode !== "endpoint") {
         return HttpServerResponse.empty({ status: 404 });
       }
-      return yield* receive(services, gitHubPluginName, Effect.succeedSome(secret));
+      const response = yield* receive(services, gitHubPluginName, Effect.succeedSome(secret));
+      yield* services.health.received;
+      return response;
     });
     // The caller runs the prepared webhook response action.
     // @effect-diagnostics-next-line returnEffectInGen:off

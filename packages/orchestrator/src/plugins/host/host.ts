@@ -18,7 +18,21 @@ import {
 } from "@usine/plugin/host";
 import type { OperationDescriptor } from "@usine/plugin/operation";
 import type { CandidateHost } from "@usine/plugin/settings-check";
-import { Context, Effect, Layer, Option, type Redacted, type Schema, Stream } from "effect";
+import {
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Random,
+  type Redacted,
+  References,
+  type Schema,
+  Scheduler,
+  Stream,
+  Tracer,
+} from "effect";
 import type { HttpClient } from "effect/http";
 import type { SourceFailures } from "../source/failures.ts";
 
@@ -157,3 +171,31 @@ export const hostContext = <Settings>(
     Context.add(PluginCursors, pluginCursors(plugin.name, cursors)),
     Context.add(PluginFailures, pluginFailures(plugin, failures)),
   );
+
+/**
+ * Returns the Effect runtime's references that `ambient` sets: the clock, randomness, the
+ * scheduler, and the logging and tracing settings with the current span. A plugin's layer and
+ * settings check run with these and their host services only, so they log and trace as the core
+ * does and reach no service of the core.
+ */
+export const runtimeReferences = Context.pick(
+  Clock.Clock,
+  Random.Random,
+  Scheduler.Scheduler,
+  Scheduler.MaxOpsBeforeYield,
+  Scheduler.PreventSchedulerYield,
+  Tracer.Tracer,
+  Tracer.ParentSpan,
+  Logger.CurrentLoggers,
+  Logger.LogToStderr,
+  References.CurrentLogAnnotations,
+  References.CurrentLogLevel,
+  References.CurrentLogSpans,
+  References.CurrentStackFrame,
+  References.MinimumLogLevel,
+  References.TracerEnabled,
+  References.TracerSpanAnnotations,
+  References.TracerSpanLinks,
+  References.TracerTimingEnabled,
+  References.UnhandledLogLevel,
+);

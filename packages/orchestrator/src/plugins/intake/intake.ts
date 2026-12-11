@@ -96,7 +96,7 @@ export interface IntakeSubscriptions extends IntakeInstance {
 }
 
 /** The failures of an intake's reads and writes. */
-export type IntakeError = EnginePersistenceError | RunEngineError | PluginError;
+type IntakeError = EnginePersistenceError | RunEngineError | PluginError;
 
 /** What `gone` did about an item that no longer exists in its tool. */
 interface GoneItem {
@@ -106,8 +106,8 @@ interface GoneItem {
 }
 
 /**
- * The intake of one plugin's source, with the core's own errors: the bundled sources hand their
- * observations to it, and `contract` is the same intake as the plugin contract states it.
+ * The intake of one plugin's source, with the core's own errors. `contract` is the same intake as
+ * the plugin contract states it, which the plugin's source receives.
  */
 export interface SourceIntake {
   readonly generation: (item: ItemKey) => Effect.Effect<CycleGeneration, EnginePersistenceError>;
@@ -766,8 +766,19 @@ const makeIntakes = Effect.gen(function* () {
       const registered = new Set(
         subscriptions.instance.config.repos.map(({ name }) => canonicalRepositoryName(name)),
       );
+      // A reset is handed to the source, or acknowledged for a repository that is no longer
+      // registered, once the core's CI reconcile has seen it, so that the CI fixes it replayed are
+      // admitted first.
       const pending = yield* budgets.pendingResets;
-      const unregistered = pending.filter(
+      const unseen = pending.filter(({ ciSeen }) => !ciSeen);
+      if (unseen.length > 0) {
+        yield* Effect.logInfo("Cycle budget resets wait for the CI reconcile", {
+          plugin,
+          itemKeys: unseen.map(({ itemKey }) => itemKey).join(", "),
+        });
+      }
+      const seen = pending.filter(({ ciSeen }) => ciSeen);
+      const unregistered = seen.filter(
         (reset) => !registered.has(canonicalRepositoryName(reset.repository)),
       );
       if (unregistered.length > 0) {
@@ -790,7 +801,7 @@ const makeIntakes = Effect.gen(function* () {
         );
       }
       return yield* Effect.forEach(
-        pending.filter((reset) => registered.has(canonicalRepositoryName(reset.repository))),
+        seen.filter((reset) => registered.has(canonicalRepositoryName(reset.repository))),
         (reset) =>
           projections.get(reset.itemKey).pipe(
             Effect.map((projection): PendingReset => ({
@@ -812,8 +823,10 @@ const makeIntakes = Effect.gen(function* () {
       yield* Effect.forEach(
         acknowledged,
         ({ item, repository, generation }) =>
+          // The intake hands out only resets that the CI reconcile has seen; the store leaves an
+          // unseen one pending.
           budgets.acknowledgeReset(
-            CycleBudgetReset.make({ itemKey: item, repository, generation }),
+            CycleBudgetReset.make({ itemKey: item, repository, generation, ciSeen: true }),
           ),
         { discard: true },
       );

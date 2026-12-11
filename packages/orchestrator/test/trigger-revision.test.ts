@@ -6,12 +6,13 @@ import { UsineConfig } from "@usine/config/factory";
 import { InstancePath } from "@usine/config/file";
 import { ConfigParser } from "@usine/config/parser";
 import { LoadedInstance } from "@usine/config/instance";
+import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StreamName } from "@usine/core/plugin";
 import { Claimed, type Submission } from "@usine/engine/engine";
-import { Effect, Layer, Schema } from "effect";
-import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { Effect, Layer, Option, Schema } from "effect";
+import { observedGitHubItem } from "./support/observations.ts";
+import { gitHubItemKey } from "@usine/github/items";
 import { emptyCycleBudgets } from "./support/polling.ts";
 import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";
 import { celWithStreams } from "./support/streams.ts";
@@ -56,11 +57,15 @@ it.effect.each(["github.issue", "github.pr"] as const)(
             });
           }),
       });
-      // Hands one state of item 63 to the GitHub source's intake.
-      const observe = (contentHash: string, payload: Schema.JsonObject) =>
+      // Hands one state of item 63, whose runs check out `revision`, to the GitHub source's intake.
+      const observe = (
+        contentHash: string,
+        payload: Schema.JsonObject,
+        revision: Option.Option<CommitSha>,
+      ) =>
         Effect.gen(function* () {
           const intake = yield* openGitHubIntake(instance);
-          const observation = yield* gitHubObservation(
+          const observation = yield* observedGitHubItem(
             repository.name,
             {
               stream: StreamName.make(source),
@@ -68,6 +73,7 @@ it.effect.each(["github.issue", "github.pr"] as const)(
               number: 63,
               contentHash,
               payload,
+              revision,
             },
             CycleGeneration.make(0),
           );
@@ -81,19 +87,11 @@ it.effect.each(["github.issue", "github.pr"] as const)(
           source === "github.pr"
             ? { number: 63, updatedAt, headRefOid: sha }
             : { number: 63, updatedAt },
+          source === "github.pr" ? Option.some(CommitSha.make(sha)) : Option.none(),
         );
         assert.strictEqual(submissions.at(-1)?.revision, source === "github.pr" ? sha : "HEAD");
       }
       assert.strictEqual(submissions.length, 2);
       assert.notStrictEqual(submissions[0]?.event.id, submissions[1]?.event.id);
-      if (source === "github.pr") {
-        const error = yield* observe("c".repeat(64), {
-          number: 63,
-          updatedAt,
-          headRefOid: "missing-head",
-        }).pipe(Effect.flip);
-        assert.strictEqual(error._tag, "InvalidGitHubResponseError");
-        assert.strictEqual(submissions.length, 2);
-      }
     }).pipe(Effect.provide([ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams))])),
 );

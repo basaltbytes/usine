@@ -42,7 +42,7 @@ import {
   TaskView,
 } from "@usine/api/task";
 import type { TaskReadError } from "../errors.ts";
-import { kindStream } from "../../plugins/bundled/github/streams.ts";
+import { kindStream } from "@usine/github/items";
 import { TriggerSources } from "../../plugins/supervisor.ts";
 
 const isoOrNull = Option.match({ onNone: () => null, onSome: DateTime.formatIso });

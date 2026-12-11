@@ -50,6 +50,7 @@ import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import {
   ItemContentHash,
   ItemProjection,
+  ItemProjectionSource,
   ItemProjectionWriter,
 } from "@usine/engine/item-projection";
 import {
@@ -76,18 +77,12 @@ import {
   resolveTriggerLoops,
   triggerSubmission,
 } from "../trigger-submission.ts";
-import {
-  type RepositoryPollError,
-  latestPollAt,
-  repositoryFailureLogFields,
-} from "../plugins/bundled/github/polling/cycle.ts";
+import { type RepositoryPollError, repositoryFailureLogFields } from "../repository-failure.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
-import { failureStatus } from "../github-access/github-access.ts";
-import type { RepositoryOutcome } from "../plugins/bundled/github/polling/failure-streaks.ts";
-import { gitHubItemKey } from "../plugins/bundled/github/polling/repository-sync.ts";
-import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
-import { bundledApprovalNotes } from "../plugins/bundled/bundled.ts";
-import { payloadLabels } from "../item-labels.ts";
+import { failureStatus, latestPollAt } from "@usine/github/failure";
+import type { RepositoryOutcome } from "@usine/github/failure-streaks";
+import { gitHubItemKey, issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import { itemApprovalNotes, payloadLabels } from "../item-labels.ts";
 import { StreamCatalog } from "@usine/config/stream";
 import {
   failuresAfterRunRead,
@@ -176,7 +171,9 @@ const observeItem = Effect.fn("CiMonitor.observeItem")(function* (
   const projection = ItemProjection.make({
     itemKey,
     repository,
-    source: changed._tag === "ChangedIssue" ? issueSource : pullRequestSource,
+    source: ItemProjectionSource.make(
+      changed._tag === "ChangedIssue" ? issueStreamName : pullRequestStreamName,
+    ),
     number: ItemNumber.make(changed.number),
     contentHash: ItemContentHash.make(snapshot.contentHash),
     payload: snapshot.payload,
@@ -203,7 +200,7 @@ export class CiMonitor extends Context.Service<
     ) => Effect.Effect<
       {
         /** Settled observations and paused repositories with persisted CI waits. */
-        readonly outcomes: ReadonlyArray<RepositoryOutcome>;
+        readonly outcomes: ReadonlyArray<RepositoryOutcome<RepositoryPollFailure>>;
         readonly failures: ReadonlyArray<RepositoryPollFailure>;
         readonly nextPollAt: Option.Option<DateTime.Utc>;
       },
@@ -692,7 +689,7 @@ export class CiMonitor extends Context.Service<
           stream: fixStream,
           labels,
           approvalNotes: (policy) =>
-            bundledApprovalNotes(identity.kind, fix.loop.trigger.on)(
+            itemApprovalNotes(identity.kind, fix.loop.trigger.on)(
               policy,
               observation.projection.payload,
             ),
@@ -846,20 +843,33 @@ export class CiMonitor extends Context.Service<
       });
 
       // A cycle reset returns blocked CI fixes to the queue; admitting them here spares them the
-      // wait for the periodic reconcile.
+      // wait for the periodic reconcile. Polling acknowledges a reset only once it is seen, so the
+      // fixes are admitted before the reset's item is read again. A reset is marked seen even when
+      // the admission fails: the engine's periodic reconcile retries it.
       const admitReplayedCiFixes = Effect.gen(function* () {
-        const resets = yield* budgets.pendingResets;
-        if (resets.length === 0) return;
-        const opened = yield* engine.admitCiFixes;
-        yield* Effect.logDebug("Admitted the queued CI fixes while cycle resets are pending", {
-          itemKeys: resets.map(({ itemKey }) => itemKey),
-          openedRunIds: opened,
-        });
+        const unseen = (yield* budgets.pendingResets).filter(({ ciSeen }) => !ciSeen);
+        if (unseen.length === 0) return;
+        const itemKeys = unseen.map(({ itemKey }) => itemKey).join(", ");
+        yield* engine.admitCiFixes.pipe(
+          Effect.tap((opened) =>
+            Effect.logInfo("Admitted the queued CI fixes of the cycle resets that are pending", {
+              itemKeys,
+              openedRunIds: opened.join(", "),
+            }),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning(
+              "Could not admit the CI fixes replayed by a cycle reset; the periodic reconcile retries them",
+              { itemKeys, errorTag: error._tag },
+            ),
+          ),
+        );
+        yield* budgets.markResetsSeen(unseen);
       }).pipe(
         Effect.tapError((error) =>
           Effect.logWarning(
-            "Could not admit the CI fixes replayed by a cycle reset; the periodic reconcile retries them",
-            { errorTag: error._tag },
+            "Could not record that the CI reconcile has seen the pending cycle resets; the next reconcile retries",
+            { errorTag: error._tag, message: error.message },
           ),
         ),
         Effect.ignore,
@@ -918,9 +928,8 @@ export class CiMonitor extends Context.Service<
                 ...new Map(
                   waits.map((wait) => [canonicalRepositoryName(wait.repository), wait.repository]),
                 ).entries(),
-              ].map(([key, repository]): RepositoryOutcome => ({
+              ].map(([key, repository]): RepositoryOutcome<RepositoryPollFailure> => ({
                 _tag: polled.has(key) ? "Polled" : "RateLimited",
-                source: "Ci",
                 repository,
                 failures: failures.filter(
                   (failure) => canonicalRepositoryName(failure.repository) === key,

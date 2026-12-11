@@ -20,11 +20,11 @@ import {
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import type { LoopEvaluationFailure } from "@usine/plugin/source";
 import { evaluateTrigger, evaluateTriggerOnEach } from "../src/plugins/intake/evaluation.ts";
-import { gitHubLabels } from "../src/plugins/bundled/github/labels.ts";
-import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import { issueStream } from "../src/plugins/bundled/github/streams.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { payloadLabels as gitHubLabels } from "@usine/github/items";
+import { observedGitHubItem } from "./support/observations.ts";
+import { issueStream } from "@usine/plugin-github";
+import { TestPolling } from "./support/polling.ts";
+import { gitHubItemKey } from "@usine/github/items";
 import { emptyCycleBudgets } from "./support/polling.ts";
 import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";
 import {
@@ -66,7 +66,7 @@ const payload = ({ number, state, labels }: Item) =>
  * Parses an issue Loop named `develop` with `trigger` and returns an instance that runs it on a
  * repository whose Board has the lanes "Ready", for the label `ready`, and "Doing", for `doing`.
  */
-const instanceWith = (trigger: string) =>
+const instanceWith = (trigger: string, name = "develop") =>
   Effect.gen(function* () {
     const config = yield* Schema.decodeEffect(UsineConfig)({
       version: 1,
@@ -82,7 +82,7 @@ const instanceWith = (trigger: string) =>
     });
     const parser = yield* ConfigParser;
     const loop = yield* parser.parseLoopFile(
-      InstancePath.make("loops/develop.md"),
+      InstancePath.make(`loops/${name}.md`),
       `---\ntrigger:\n  on: github.issue\n${trigger}agent: developer\n---\nImplement issue {{ item.number }}.`,
     );
     const agent = yield* Schema.decodeEffect(AgentFile)({
@@ -131,7 +131,7 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
     for (const item of items) {
       const cycle = yield* Effect.gen(function* () {
         const intake = yield* openGitHubIntake(instance);
-        const observation = yield* gitHubObservation(
+        const observation = yield* observedGitHubItem(
           repository.name,
           {
             stream: issueStream.name,
@@ -379,7 +379,7 @@ describe("trigger labels", () => {
 
 describe("poll watch key", () => {
   it.effect(
-    "re-polls from scratch when trigger labels or backfill change, and not for a trigger without them",
+    "re-polls from scratch when trigger labels or backfill change, and not for an unchanged trigger",
     () =>
       Effect.gen(function* () {
         const condition = 'item.state == "OPEN"';
@@ -413,13 +413,18 @@ describe("poll watch key", () => {
           snapshot: () => Effect.die("no changed item"),
         };
         yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           yield* polling.poll(conditionOnly);
-          // A trigger without labels keeps the watch key written before `label` and `without`.
+          // A watch is the loop's name and the key of its trigger.
           const stored = yield* Schema.decodeUnknownEffect(
             Schema.Struct({ watches: Schema.Array(Schema.String) }),
           )(cursors.stored.get("plugin:github:poll:acme/demo"));
-          assert.deepStrictEqual(stored.watches, [jsonKey(["develop", "issue", condition])]);
+          assert.strictEqual(stored.watches.length, 1);
+          const [name, key] = yield* Schema.decodeUnknownEffect(
+            Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+          )(stored.watches[0]);
+          assert.strictEqual(name, "develop");
+          assert.include(key, condition.replaceAll('"', '\\"'));
           yield* polling.poll(conditionOnly);
           yield* polling.poll(labelled);
           yield* polling.poll(labelled);
@@ -440,6 +445,66 @@ describe("poll watch key", () => {
           // Setting `backfill` resets it too, so a loop that turns backfill on reads every item.
           Option.none(),
           Option.some(EntityTag.make('W/"7"')),
+        ]);
+      }),
+  );
+
+  it.effect(
+    "keeps a cursor whose watches an earlier version wrote for the same loops, and rewrites them",
+    () =>
+      Effect.gen(function* () {
+        const condition = 'item.state == "OPEN"';
+        const conditionOnly = yield* instanceWith(`  if: '${condition}'\n`);
+        const renamed = yield* instanceWith(`  if: '${condition}'\n`, "deploy");
+        const cursors = memoryCursorStore();
+        // The cursor that a version before the plugin contract wrote: its watch holds the loop's
+        // name, its stream's earlier name and its `if`.
+        cursors.stored.set("plugin:github:poll:acme/demo", {
+          boardVersion: 5,
+          openPullRequests: [],
+          cursor: { entityTag: 'W/"0"', watermark: null },
+          labelEntityTag: null,
+          watches: [jsonKey(["develop", "issue", condition])],
+        });
+        const seen: Array<Option.Option<EntityTag>> = [];
+        const github: GitHubPolling["Service"] = {
+          itemLabels: () => Effect.die("unused item labels"),
+          baseRefHead: unmovedBaseRefHead,
+          missingIssues: () => Effect.succeed([]),
+          labels: () =>
+            Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
+          changes: (_repository, cursor) =>
+            Effect.sync(() => {
+              seen.push(cursor.entityTag);
+              return RepositoryNotModified.make({ cursor, nextPollAt: Option.none() });
+            }),
+          snapshot: () => Effect.die("no changed item"),
+        };
+        yield* Effect.gen(function* () {
+          const polling = yield* TestPolling;
+          yield* polling.poll(conditionOnly);
+          const stored = yield* Schema.decodeUnknownEffect(
+            Schema.Struct({ watches: Schema.Array(Schema.String) }),
+          )(cursors.stored.get("plugin:github:poll:acme/demo"));
+          // The watch takes the current form: the loop's name and its trigger's key.
+          yield* Schema.decodeUnknownEffect(
+            Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+          )(stored.watches[0]);
+          yield* polling.poll(conditionOnly);
+          // Another loop's name isn't the same loops, so the repository is polled from scratch.
+          cursors.stored.set("plugin:github:poll:acme/demo", {
+            boardVersion: 5,
+            openPullRequests: [],
+            cursor: { entityTag: 'W/"0"', watermark: null },
+            labelEntityTag: null,
+            watches: [jsonKey(["develop", "issue", condition])],
+          });
+          yield* polling.poll(renamed);
+        }).pipe(Effect.provide(pollingTestLayer(github, [], undefined, undefined, cursors.store)));
+        assert.deepStrictEqual(seen, [
+          Option.some(EntityTag.make('W/"0"')),
+          Option.some(EntityTag.make('W/"0"')),
+          Option.none(),
         ]);
       }),
   );

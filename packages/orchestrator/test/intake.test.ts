@@ -20,19 +20,11 @@ import type { ItemProjection } from "@usine/engine/item-projection";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
-import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import {
-  gitHubHandlers,
-  gitHubPluginName,
-  gitHubSourceStreams,
-} from "../src/plugins/bundled/github/source.ts";
-import { issueStream } from "../src/plugins/bundled/github/streams.ts";
-import {
-  scheduleHandlers,
-  schedulePluginName,
-  scheduleSourceStreams,
-} from "../src/plugins/bundled/schedule/source.ts";
-import { scheduleStream } from "../src/plugins/bundled/schedule/streams.ts";
+import { observedGitHubItem } from "./support/observations.ts";
+import { gitHubPluginName } from "@usine/github/items";
+import { gitHubSourceStreams } from "@usine/plugin-github";
+import { issueStream } from "@usine/plugin-github";
+import { schedulePlugin, scheduleStream } from "@usine/plugin-schedule";
 import {
   evaluationFailureKey,
   type IntakeInstance,
@@ -42,11 +34,14 @@ import {
 } from "../src/plugins/intake/intake.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { lastHintAt, SourceStatus } from "../src/plugins/source/status.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
+import { gitHubItemKey } from "@usine/github/items";
+import { gitHubHandlers, intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
 
 const repository = RepositoryName.make("BasaltBytes/Usine");
+const schedulePluginName = schedulePlugin.name;
+/** The schedule source reads no labels and adds nothing to an approval. */
+const scheduleHandlers = { labels: Option.none(), approval: Option.none() };
 const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
@@ -100,7 +95,7 @@ const issuePayload = (number: number, milestone: string | null): Schema.JsonObje
 
 /** Returns the GitHub observation of issue `number` in its state with `milestone`. */
 const observedIssue = (number: number, milestone: string | null, generation = 0) =>
-  gitHubObservation(
+  observedGitHubItem(
     repository,
     {
       stream: issueStream.name,
@@ -308,7 +303,7 @@ describe("TriggerIntake", () => {
 
       yield* github.completed(repository);
       yield* github.contract.signal(repository);
-      yield* status.refreshed(gitHubPluginName);
+      yield* status.refreshed(gitHubPluginName, repository);
       const report = yield* status.report(gitHubPluginName);
       const read = report.repositories.get("basaltbytes/usine");
       assert(read !== undefined && Option.isSome(read.completedAt) && Option.isSome(read.signalAt));
@@ -317,7 +312,10 @@ describe("TriggerIntake", () => {
       assert.strictEqual(unreported.repositories.size, 0);
 
       const githubResets = yield* github.resets;
-      assert.strictEqual(githubResets.length, 1);
+      assert.deepStrictEqual(
+        githubResets.map(({ item }) => item),
+        [gitHubItemKey(repository, 28)],
+      );
       const scheduleResets = yield* schedule.resets;
       assert.deepStrictEqual(scheduleResets, []);
     }).pipe(
@@ -330,6 +328,14 @@ describe("TriggerIntake", () => {
                 itemKey: gitHubItemKey(repository, 28),
                 repository,
                 generation: CycleGeneration.make(1),
+                ciSeen: true,
+              }),
+              // No CI reconcile has seen this reset yet, so the source doesn't get it.
+              CycleBudgetReset.make({
+                itemKey: gitHubItemKey(repository, 29),
+                repository,
+                generation: CycleGeneration.make(1),
+                ciSeen: false,
               }),
             ]),
           },
@@ -358,7 +364,7 @@ describe("TriggerIntake", () => {
       assert.deepStrictEqual(signalled, Option.some("1970-01-01T00:01:00.000Z"));
 
       yield* TestClock.adjust("1 minute");
-      yield* status.refreshed(gitHubPluginName);
+      yield* status.refreshed(gitHubPluginName, repository);
       yield* status.signal(schedulePluginName, repository);
       const refreshed = yield* hintAt;
       assert.deepStrictEqual(refreshed, Option.some("1970-01-01T00:02:00.000Z"));
@@ -398,7 +404,7 @@ describe("TriggerIntake", () => {
       ]);
       const subscribed = yield* intakes.reconcile(
         schedulePluginName,
-        scheduleSourceStreams,
+        [scheduleStream.name],
         current,
       );
       const intake = intakes.make(schedulePluginName, scheduleHandlers, subscribed);

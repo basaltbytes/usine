@@ -35,7 +35,7 @@ export interface ResolvedLoop {
 }
 
 /** The Agent of a loaded Loop is no longer in the roster. */
-export class LoopAgentResolutionError extends Schema.TaggedError<
+class LoopAgentResolutionError extends Schema.TaggedError<
   LoopAgentResolutionError,
   Brand.Brand<"@usine/orchestrator/trigger-submission/LoopAgentResolutionError">
 >("@usine/orchestrator/LoopAgentResolutionError")("LoopAgentResolutionError", {

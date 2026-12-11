@@ -21,7 +21,7 @@ import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import { RunEngine } from "@usine/engine/engine";
 import { ItemProjectionReader, ItemProjectionSource } from "@usine/engine/item-projection";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey } from "@usine/github/items";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Source } from "@usine/expression/expression-engine";
@@ -40,10 +40,10 @@ import {
 import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { projectBoard } from "../src/board/projection.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import {
   alwaysHoldsLayer,
-  inertLabelReconcilerLayer,
+  inertGitHubLabelWriterLayer,
   pollingTestLayer,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
@@ -143,12 +143,12 @@ const processLayer = (directory: InstanceDirectory, github: GitHubPolling["Servi
     ),
     celWithStreams,
     ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
-    inertLabelReconcilerLayer,
+    inertGitHubLabelWriterLayer,
     Layer.succeed(GitHubPolling, github),
   );
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(
+    testPollingLayer().pipe(
       Layer.provide(gitHubHostOverStore),
       Layer.provide(intakeLayer),
       Layer.provide(idleCiMonitor),
@@ -170,7 +170,7 @@ const waitForState = Effect.fn("test.waitForState")(function* (
   return yield* Effect.die(`Run ${runId} did not reach ${tag}`);
 });
 
-describe("PollingTriggers open-issue check", () => {
+describe("TestPolling open-issue check", () => {
   it.live(
     "marks an open issue GitHub no longer has as gone and moves its card out of the open lanes",
     () =>
@@ -217,7 +217,7 @@ describe("PollingTriggers open-issue check", () => {
         };
 
         const runId = yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const cycle = yield* polling.poll(instance);
           const submission = cycle.submissions[0];
           assert(submission?._tag === "Claimed");
@@ -230,12 +230,11 @@ describe("PollingTriggers open-issue check", () => {
         // checks the open issue on its first cycle.
         deleted = true;
         yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const items = yield* ItemProjectionReader;
           const cycle = yield* polling.poll(instance);
           assert.deepStrictEqual(cycle.failures, []);
           assert.strictEqual(cycle.changedItems, 0);
-          assert.strictEqual(cycle.revokedRuns, 1);
           const revoked = yield* waitForState(runId, "Canceled");
           assert(revoked.run.state._tag === "Canceled");
           assert.strictEqual(revoked.run.state.reason._tag, "Revoked");
@@ -298,7 +297,7 @@ describe("PollingTriggers open-issue check", () => {
         };
 
         return yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const failed = yield* polling.poll(instance);
           assert.strictEqual(requests, 1);
           assert.deepStrictEqual(failed.failures, []);

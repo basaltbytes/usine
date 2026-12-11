@@ -18,7 +18,7 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 import { DateTime, Effect, Logger, Option, Schema, Layer } from "effect";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { TestPolling } from "./support/polling.ts";
 import { baseBranches, memoryCursorStore, pollingTestLayer } from "./support/polling.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
@@ -147,7 +147,7 @@ const fakeRepository = (
   };
   const poll = Effect.gen(function* () {
     const fixtureInstance = yield* instance;
-    const polling = yield* PollingTriggers;
+    const polling = yield* TestPolling;
     changes = 0;
     baseRefReads.length = 0;
     snapshots.length = 0;

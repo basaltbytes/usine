@@ -1,0 +1,1 @@
+ALTER TABLE `usine_item_cycle_budgets` ADD `reset_ci_seen` integer DEFAULT false NOT NULL;
