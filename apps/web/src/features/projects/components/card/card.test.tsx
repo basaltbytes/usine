@@ -1,4 +1,5 @@
 import { adminAccess } from "~/lib/testing/access";
+import { coreAction } from "~/lib/display/fixture";
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { CardFrame } from "./frame";
@@ -480,18 +481,25 @@ describe("Board card stall note", () => {
       loop: LoopName.make("review"),
       item: issueLink(33, "Board lanes"),
       reason: SuppressedForOperatorView.make({ run: suppressingRun }),
+      action: coreAction(
+        "usine.resolve_failure",
+        { runId: suppressingRun.id, attemptId: suppressingRun.attempts.at(-1)?.id ?? "missing" },
+        { question: true },
+      ),
     }),
     StalledItemView.make({
       repository,
       loop: LoopName.make("start-dev"),
       item: canceledLink,
       reason: ClosedUnchangedView.make({ run: canceledRun }),
+      action: coreAction("usine.run_again", { runId: canceledRun.id }, {}),
     }),
     StalledItemView.make({
       repository,
       loop: LoopName.make("review-fix"),
       item: pausedLink,
       reason: LoopPausedView.make(),
+      action: coreAction("usine.unpause", { loop: "review-fix" }, {}),
     }),
   ];
   const render = (
@@ -557,6 +565,10 @@ describe("Board card stall note", () => {
       loop: LoopName.make("start-dev"),
       item: heldLink,
       reason,
+      action:
+        reason._tag === "RunFailed" && reason.agentChangedSinceConfigurationFailure
+          ? coreAction("usine.retry_with_current_agent", { runId: heldRun.id }, {})
+          : coreAction("usine.retry", { runId: heldRun.id }, {}),
     }),
   ];
 

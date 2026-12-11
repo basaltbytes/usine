@@ -18,12 +18,16 @@ import {
 import { BoardItemLink } from "@usine/api/board";
 import { ConfigurationHeldView, RunFailedView, StalledItemView } from "@usine/api/desk";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { refused } from "@usine/core/can";
+import type { OperationAction } from "@usine/core/display";
+import { Message, MessageCode } from "@usine/core/message";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { StallAction } from "~/components/stall/action";
+import { completedOutcome, coreAction, outcomeBody } from "~/lib/display/fixture";
 import { AccessContext } from "~/lib/permissions";
 import "~/index.css";
 
@@ -89,14 +93,14 @@ const run = RunSummaryView.make({
   }),
 });
 
-// The HTTP client keeps the first `fetch` it reads, so one stub serves every test in the file.
-const requests: Array<string> = [];
+const calls: Array<{ readonly path: string; readonly body: unknown }> = [];
 const browserFetch = globalThis.fetch;
 beforeAll(() => {
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
-    requests.push(`${request.method} ${new URL(request.url).pathname}`);
-    return new Response(JSON.stringify({ ok: true }), {
+    const path = new URL(request.url).pathname;
+    calls.push({ path, body: await request.json() });
+    return new Response(outcomeBody(completedOutcome("usine.retry_with_current_agent")), {
       headers: { "content-type": "application/json" },
     });
   };
@@ -105,13 +109,17 @@ afterAll(() => {
   globalThis.fetch = browserFetch;
 });
 
-/** Clicks the stall action named `button` for `reason`, and expects it to send `expected`. */
+/**
+ * Clicks the stall action named `button` for `reason`, which carries `action`, and expects it to
+ * call the operations route at `path` with the action's parameters.
+ */
 const clickStallAction = async (
   reason: StalledItemView["reason"],
+  action: OperationAction,
   button: string,
-  expected: string,
+  path: string,
 ) => {
-  requests.length = 0;
+  calls.length = 0;
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -121,7 +129,7 @@ const clickStallAction = async (
         <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={new QueryClient()}>
             <StallAction
-              stalled={StalledItemView.make({ repository, loop: run.loop, item, reason })}
+              stalled={StalledItemView.make({ repository, loop: run.loop, item, reason, action })}
               readOnly={false}
               appearance="card"
             />
@@ -130,7 +138,9 @@ const clickStallAction = async (
       ),
     );
     await page.getByRole("button", { name: button, exact: true }).click();
-    await expect.poll(() => requests).toContain(expected);
+    await expect
+      .poll(() => calls)
+      .toEqual([{ path, body: { parameters: action.parameters, repository: null } }]);
   } finally {
     flushSync(() => root.unmount());
     host.remove();
@@ -138,11 +148,74 @@ const clickStallAction = async (
 };
 
 it("retries a held Item's Run with its unchanged agent from its stall action", () =>
-  clickStallAction(ConfigurationHeldView.make({ run }), "Retry", "POST /api/runs/run-20/retry"));
+  clickStallAction(
+    ConfigurationHeldView.make({ run }),
+    coreAction("usine.retry", { runId: run.id }, {}),
+    "Retry",
+    "/api/operations/usine.retry",
+  ));
 
 it("retries a failed Run with the current agent once the agent changed after a configuration failure", () =>
   clickStallAction(
     RunFailedView.make({ run, agentChangedSinceConfigurationFailure: true }),
+    coreAction("usine.retry_with_current_agent", { runId: run.id }, {}),
     "Retry with current agent",
-    "POST /api/runs/run-20/retry-with-current-agent",
+    "/api/operations/usine.retry_with_current_agent",
   ));
+
+it("shows a refused action disabled with its reason, and draws nothing for an item without one", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const stalled = (action: OperationAction | null) =>
+    StalledItemView.make({
+      repository,
+      loop: run.loop,
+      item,
+      reason: ConfigurationHeldView.make({ run }),
+      action,
+    });
+  const refusal = "You can't operate runs of basaltbytes/usine.";
+  try {
+    flushSync(() =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <StallAction
+            stalled={stalled(
+              coreAction(
+                "usine.retry",
+                { runId: run.id },
+                {},
+                {
+                  can: refused(
+                    Message.make({
+                      code: MessageCode.make("access.denied"),
+                      data: {},
+                      message: refusal,
+                    }),
+                  ),
+                },
+              ),
+            )}
+            readOnly={false}
+            appearance="row"
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await expect.element(retry).toBeDisabled();
+    await expect.element(retry).toHaveAccessibleDescription(refusal);
+    flushSync(() =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <StallAction stalled={stalled(null)} readOnly={false} appearance="row" />
+        </QueryClientProvider>,
+      ),
+    );
+    expect(host.childElementCount).toBe(0);
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+  }
+});

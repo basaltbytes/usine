@@ -1,4 +1,5 @@
 import { runCan } from "~/lib/testing/run-can";
+import { coreAction } from "~/lib/display/fixture";
 import { cardRuns } from "~/lib/testing/card";
 import { BillingPool } from "@usine/core/agent/pool";
 import {
@@ -617,21 +618,38 @@ export const boardOverviewReviewing = () => {
   });
 };
 
-const stalled = (loopName: string, item: BoardItemLink, reason: StalledItemView["reason"]) =>
+const stalled = (
+  loopName: string,
+  item: BoardItemLink,
+  reason: StalledItemView["reason"],
+  action: StalledItemView["action"],
+) =>
   StalledItemView.make({
     repository: boardRepository,
     loop: LoopName.make(loopName),
     item,
     reason,
+    action,
   });
 
-/** Returns the desk's stalled Items for the Board's Items, in desk order. */
+/** Returns the desk's stalled Items for the Board's Items, in desk order, with their buttons. */
 export const boardStalled = () => [
-  stalled("implement", salvage, AwaitingApprovalView.make({ run: salvageRun })),
+  stalled(
+    "implement",
+    salvage,
+    AwaitingApprovalView.make({ run: salvageRun }),
+    coreAction("usine.approve", { runId: salvageRun.id }, {}),
+  ),
   stalled(
     "review",
     pinned,
     RunFailedView.make({ run: pinnedRun, agentChangedSinceConfigurationFailure: false }),
+    coreAction("usine.retry", { runId: pinnedRun.id }, {}),
   ),
-  stalled("implement", dropped, ClosedUnchangedView.make({ run: droppedRun })),
+  stalled(
+    "implement",
+    dropped,
+    ClosedUnchangedView.make({ run: droppedRun }),
+    coreAction("usine.run_again", { runId: droppedRun.id }, {}),
+  ),
 ];
