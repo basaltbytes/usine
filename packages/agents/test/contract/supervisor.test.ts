@@ -559,7 +559,7 @@ describe("the supervisor role", () => {
 
           const replayTape = new Tape({
             protocol: "codex-app-server",
-            harnessVersion: "0.172.0",
+            harnessVersion: "0.177.1",
             model: "gpt-6.2-astra",
             scenario: "supervisor",
             environment: {},

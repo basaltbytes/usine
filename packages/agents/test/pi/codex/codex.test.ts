@@ -4045,7 +4045,7 @@ describe("Codex child backend", () => {
     },
   );
 
-  for (const cliVersion of ["0.172.0", undefined]) {
+  for (const cliVersion of ["0.177.1", undefined]) {
     const release =
       cliVersion === undefined ? "Codex CLI (version unreported)" : `Codex CLI ${cliVersion}`;
     for (const offeredModels of [["gpt-5.6-sol", "gpt-5.5"], []]) {
@@ -4188,13 +4188,13 @@ describe("Codex child backend", () => {
       assert(matchesError);
       assert.strictEqual(
         error.message,
-        'Codex CLI 0.172.0 has no model "gpt-never-existed". Offered models: gpt-5.6-sol.',
+        'Codex CLI 0.177.1 has no model "gpt-never-existed". Offered models: gpt-5.6-sol.',
       );
     }).pipe(
       Effect.provide(
         connectionLayer({
           ...successfulResponses([{ id: "gpt-5.6-sol", model: "gpt-5.6-sol" }]),
-          initialize: { userAgent: "usine/0.172.0 (Linux; x86_64) (usine; 0.0.1)" },
+          initialize: { userAgent: "usine/0.177.1 (Linux; x86_64) (usine; 0.0.1)" },
         }),
       ),
     ),
