@@ -71,7 +71,8 @@ const importAll = `
 let failed = 0;
 for (const specifier of ${JSON.stringify(specifiers)}) {
   try {
-    await import(specifier);
+    // A JSON export, such as @usine/api/openapi.json, is a build output that the tarball ships.
+    await import(specifier, specifier.endsWith(".json") ? { with: { type: "json" } } : undefined);
     console.log("ok      " + specifier);
   } catch (error) {
     failed += 1;

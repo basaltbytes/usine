@@ -10,7 +10,9 @@
   },
   "files": [
     "dist",
-    "!dist/tsconfig.tsbuildinfo"
+    "!dist/tsconfig.tsbuildinfo",
+    "openapi.json",
+    "messages"
   ],
   "type": "module",
   "sideEffects": false,
@@ -22,6 +24,10 @@
     "./changes": {
       "types": "./dist/changes.d.ts",
       "default": "./dist/changes.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "default": "./dist/catalog.js"
     },
     "./errors": {
       "types": "./dist/errors.d.ts",
@@ -118,13 +124,15 @@
     "./permissions": {
       "types": "./dist/permissions.d.ts",
       "default": "./dist/permissions.js"
-    }
+    },
+    "./openapi.json": "./openapi.json",
+    "./messages/en.json": "./messages/en.json"
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node scripts/artifacts.mjs",
     "check": "effect-tsgo tsc -p tsconfig.check.json",
     "test": "vitest run"
   },
