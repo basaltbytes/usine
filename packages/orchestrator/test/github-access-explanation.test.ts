@@ -48,7 +48,10 @@ const copyOf = (problem: AccessProblem) => {
   return {
     title,
     detail: plainText(message),
-    link: action === undefined ? null : { label: action.label, url: action.url.href },
+    link:
+      action === undefined
+        ? null
+        : { label: action.label, url: action._tag === "Open" ? action.url.href : null },
   };
 };
 

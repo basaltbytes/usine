@@ -458,7 +458,12 @@ describe("needNotice", () => {
     const actions = (tag: NeedView["_tag"]) =>
       needs
         .filter((need) => need._tag === tag)
-        .flatMap(({ notice }) => notice.actions.map(({ label, url }) => [label, url.href]));
+        .flatMap(({ notice }) =>
+          notice.actions.map((action) => [
+            action.label,
+            action._tag === "Open" ? action.url.href : action.operation,
+          ]),
+        );
     assert.deepStrictEqual(actions("SourceFailureNeed"), [
       ["Open github.com", "https://github.com/orgs/acme/sso"],
     ]);

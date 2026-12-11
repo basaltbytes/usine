@@ -25315,6 +25315,9 @@
               "anyOf": [
                 {
                   "$ref": "#/components/schemas/Action_OpenEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/Action_OperationEncoded"
                 }
               ]
             }
@@ -25327,6 +25330,111 @@
           "title",
           "message",
           "actions"
+        ],
+        "additionalProperties": false
+      },
+      "Action_OperationEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "Operation"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "operation": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+          },
+          "parameters": {
+            "type": "object"
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "can": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "allowed": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                },
+                "required": [
+                  "allowed"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "allowed": {
+                    "type": "boolean",
+                    "enum": [
+                      false
+                    ]
+                  },
+                  "reason": {
+                    "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                  }
+                },
+                "required": [
+                  "allowed",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "_tag",
+          "label",
+          "operation",
+          "parameters",
+          "repository",
+          "confirm",
+          "can"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_core_MessageEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
+          },
+          "data": {
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
         ],
         "additionalProperties": false
       },
@@ -26482,27 +26590,6 @@
           "message": {
             "type": "string",
             "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
-          }
-        },
-        "required": [
-          "code",
-          "data",
-          "message"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_core_MessageEncoded": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
-          },
-          "data": {
-            "type": "object"
-          },
-          "message": {
-            "type": "string"
           }
         },
         "required": [
