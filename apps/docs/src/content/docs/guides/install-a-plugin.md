@@ -79,7 +79,7 @@ Open **Needs attention**. A plugin that loads shows no entry. When usine doesn't
 | The plugin would load a second copy of `effect` or `@usine/plugin`. | Reinstall the plugin so that it uses the instance's copies, and ask its author to declare both as peer dependencies. |
 | A setting or a secret of the entry is invalid. | Fix the entry with `usine config edit plugin <name>`, then restart. |
 
-usine runs without a plugin that it doesn't load, and quarantines the loops on that plugin's streams. A plugin whose preflight fails stays stopped and shows an entry such as **Plugin echo: preflight failed**, with the findings. usine checks it again after a delay, and at once when you change its entry, such as when you map a missing secret. See [Preflight](/reference/configuration/plugins/#preflight).
+usine runs without a plugin that it doesn't load, and quarantines the loops on that plugin's streams while its entry stays in the configuration. A plugin whose preflight fails stays stopped and shows an entry such as **Plugin echo: preflight failed**, with the findings. usine checks it again after a delay, and at once when you change its entry, such as when you map a missing secret. See [Preflight](/reference/configuration/plugins/#preflight).
 
 ## Change a plugin's settings
 

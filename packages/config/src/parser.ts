@@ -1115,11 +1115,15 @@ export class ConfigParser extends Context.Service<
     ) => Option.Option<ConfigFileError>;
     /**
      * Returns the problem of a loop `value`, in either form, whose `trigger.on` names a stream of
-     * a plugin that declares no registered stream, so that the plugin isn't loaded, or `None`.
+     * a plugin that isn't loaded, or `None`: a plugin that ships with the server or one of
+     * `declared`, which the configuration has an entry for, and that declares no registered
+     * stream. A stream of any other unregistered plugin returns `None`, so that validation
+     * refuses it.
      */
     readonly unloadedStream: (
       file: InstancePath,
       value: Schema.Json,
+      declared: ReadonlySet<string>,
     ) => Option.Option<ConfigFileError>;
     /**
      * Evaluates the loop's `{{ ... }}` expressions with `context.item` as the trigger payload and
@@ -1166,14 +1170,18 @@ export const makeConfigParser = (
           ? Option.none()
           : Option.some(unknownStreamError(file, streams, stream)),
     ),
-  unloadedStream: (file, value) =>
+  unloadedStream: (file, value, declared) =>
     Option.flatMap(
       Option.map(decodeStreamName(value), ({ trigger }) => trigger.on),
-      (stream) =>
-        Option.isSome(streams.get(stream)) ||
-        streams.streams.some(({ name }) => pluginOfStream(name) === pluginOfStream(stream))
+      (stream) => {
+        const plugin = pluginOfStream(stream) ?? stream;
+        const named = declared.has(plugin) || plugins.bundled.some((bundled) => bundled === plugin);
+        return !named ||
+          Option.isSome(streams.get(stream)) ||
+          streams.streams.some(({ name }) => pluginOfStream(name) === plugin)
           ? Option.none()
-          : Option.some(unknownStreamError(file, streams, stream)),
+          : Option.some(unknownStreamError(file, streams, stream));
+      },
     ),
   renderPrompt: Effect.fn("ConfigParser.renderPrompt")(
     (loop: LoopFile, context: Schema.JsonObject) => render(engine, streams, loop, context),

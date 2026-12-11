@@ -186,6 +186,7 @@ export const testPlugins: KnownPlugins = {
     testGitHubPlugin,
     { name: PluginName.make("schedule"), bundled: true, settings: Schema.Struct({}), secrets: [] },
   ],
+  bundled: [PluginName.make("github"), PluginName.make("schedule")],
 };
 
 /** Provides a parser on the CEL engine, the test streams, and the bundled plugins. */

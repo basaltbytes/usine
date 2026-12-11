@@ -13,7 +13,7 @@ import {
 import { Context, DateTime, Effect, Layer, Option } from "effect";
 import { CurrentInstance } from "../../current-instance/current-instance.ts";
 import { pluginEntry, secretValues, unconfigured } from "../../plugins/host/host.ts";
-import { LoadedPlugins, type PluginLoad } from "../../plugins/loaded/loaded.ts";
+import { importedPlugin, LoadedPlugins, type PluginLoad } from "../../plugins/loaded/loaded.ts";
 import { PluginPreflights, type PreflightResult } from "../../plugins/preflight/preflight.ts";
 import type { AnyPlugin } from "../../plugins/registry.ts";
 import { PluginSupervisor, TriggerSources } from "../../plugins/supervisor.ts";
@@ -107,14 +107,6 @@ const manifestView = Effect.fn("Operator.pluginManifest")(function* (
   };
   return Option.some(manifest);
 });
-
-/** The plugin whose manifest the server read: a loaded one, or one that failed after its import. */
-const importedPlugin = (load: PluginLoad): Option.Option<AnyPlugin> =>
-  load._tag === "Loaded"
-    ? Option.some(load.plugin)
-    : load._tag === "Failed"
-      ? load.plugin
-      : Option.none();
 
 const make = Effect.gen(function* () {
   const instances = yield* CurrentInstance;

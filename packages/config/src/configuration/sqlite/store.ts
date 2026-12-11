@@ -12,6 +12,7 @@ import {
   projectLabelMessage,
   projectLabelUpgrade,
   type ProjectLabelUpgrade,
+  movesGitHubSettings,
   removedKeyUpgrades,
   retiredLoops,
   upgradeMessage,
@@ -135,7 +136,11 @@ export const sqliteConfigurationLayer = Layer.effect(
         // A version 1 configuration has no project yet: its labels stay until the commit that
         // converts its repositories to projects, which moves them.
         if (instanceLabels.length === 0 || stored.config.version === 1)
-          return { changes: [], labels: Option.none<ProjectLabelUpgrade>() };
+          return {
+            changes: [],
+            labels: Option.none<ProjectLabelUpgrade>(),
+            applied: upgrades,
+          };
         const labels = projectLabelUpgrade(
           instanceLabels,
           stored,
@@ -153,24 +158,40 @@ export const sqliteConfigurationLayer = Layer.effect(
             after.set(key.key, ConfigurationEntity.make({ key, value: value.value }));
           else after.delete(key.key);
         yield* validateConfiguration(parser, [...after.values()]);
-        return { changes, labels: Option.some(labels) };
+        return { changes, labels: Option.some(labels), applied: upgrades };
       }).pipe(
         Effect.asSome,
-        Effect.catchTag("ConfigurationInvalid", ({ problems }) =>
-          Effect.logWarning(KEPT_STORED_VALUES, {
+        Effect.catchTag("ConfigurationInvalid", ({ problems }) => {
+          // The parser refuses the GitHub keys in their old places on every read, so their move
+          // is written even into a configuration that is invalid for another reason.
+          const applied = upgrades.filter(movesGitHubSettings);
+          return Effect.logWarning(KEPT_STORED_VALUES, {
             entities: [
-              ...upgrades.map(({ change }) => change.key.key),
+              ...upgrades
+                .filter((upgrade) => !applied.includes(upgrade))
+                .map(({ change }) => change.key.key),
               ...instanceLabels.map(({ key }) => key.key),
             ],
+            moved: applied.map(({ change }) => change.key.key),
             problems: problems.map(({ file, message }) => `${file}: ${message}`),
-          }).pipe(Effect.as(Option.none())),
-        ),
+          }).pipe(
+            Effect.as(
+              applied.length === 0
+                ? Option.none()
+                : Option.some({
+                    changes: [],
+                    labels: Option.none<ProjectLabelUpgrade>(),
+                    applied,
+                  }),
+            ),
+          );
+        }),
       );
       if (Option.isNone(moved)) return;
-      const { labels } = moved.value;
+      const { labels, applied } = moved.value;
       // One change for each entity: a copy can take the identifier of an instance label.
       const changes = mergedChanges([
-        ...upgrades.map(({ change }) => change),
+        ...applied.map(({ change }) => change),
         ...moved.value.changes,
       ]);
       if (changes.length === 0) return;
@@ -180,7 +201,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         time: yield* DateTime.now,
         message: Option.some(
           [
-            ...(upgrades.length === 0 ? [] : [upgradeMessage(upgrades)]),
+            ...(applied.length === 0 ? [] : [upgradeMessage(applied)]),
             ...Option.match(labels, {
               onNone: () => [],
               onSome: (upgrade) => [projectLabelMessage(upgrade)],
@@ -211,7 +232,7 @@ export const sqliteConfigurationLayer = Layer.effect(
           yield* sql`INSERT INTO ${sql(entityTable)} ${sql.insert({ key: change.key.key, position, value: encoded })}`;
         }
       }
-      for (const { change, removed } of upgrades)
+      for (const { change, removed } of applied)
         yield* Effect.logInfo("Removed stored keys that usine ignores", {
           revision: revision.number,
           entity: change.key.key,

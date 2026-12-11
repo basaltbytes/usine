@@ -45,7 +45,7 @@ Run the repository checks and push before finishing. Do not merge.
 | `cron` | five-field cron string | required for `schedule` | Recurring schedule (accepted only with `on: schedule`). |
 | `tz` | IANA time zone | `UTC` | Time zone for `cron`. |
 
-Every other key of a trigger is a setting of its stream, and a key that the stream doesn't declare fails validation at that key: `cron` on a `github.issue` loop fails at `trigger.cron`. A loop on a stream that no plugin registers is quarantined, with a problem at `trigger.on` that lists the registered streams.
+Every other key of a trigger is a setting of its stream, and a key that the stream doesn't declare fails validation at that key: `cron` on a `github.issue` loop fails at `trigger.cron`. A loop on a stream that no plugin registers fails at `trigger.on`, with a problem that lists the registered streams. When the stream belongs to a plugin that isn't loaded, and the configuration has an entry for that plugin or the plugin ships with usine, the loop is quarantined with that problem instead.
 
 An issue or pull request trigger matches when the item satisfies `label` (case-insensitive, at least one present), `without` (none present), and `if` (evaluated only after the label checks pass). A label cannot appear in both `label` and `without`, and a trigger with neither `label` nor `if` fails validation:
 

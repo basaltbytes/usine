@@ -41,6 +41,14 @@ export type PluginLoad =
 export const loadedPlugins = (loads: ReadonlyArray<PluginLoad>): ReadonlyArray<AnyPlugin> =>
   loads.flatMap((load) => (load._tag === "Loaded" ? [load.plugin] : []));
 
+/** The plugin whose manifest the server read: a loaded one, or one that failed after its import. */
+export const importedPlugin = (load: PluginLoad): Option.Option<AnyPlugin> =>
+  load._tag === "Loaded"
+    ? Option.some(load.plugin)
+    : load._tag === "Failed"
+      ? load.plugin
+      : Option.none();
+
 /** The key of the failure that a plugin that wasn't loaded, or runs through an adapter, shows. */
 const LOAD_KEY = "loader:load";
 

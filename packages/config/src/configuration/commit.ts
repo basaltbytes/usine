@@ -446,11 +446,15 @@ const apply = (
     }
     if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
     // The quarantined loops that no change replaces stay quarantined and out of validation, and
-    // so does a changed loop on a stream of a plugin that isn't loaded, which never stops the save.
+    // so does a changed loop on a stream of a declared or bundled plugin that isn't loaded, which
+    // never stops the save.
+    const declared = new Set<string>(
+      [...entities.values()].flatMap(({ key }) => (key.kind === "plugin" ? [key.identifier] : [])),
+    );
     const unregistered = [...entities.values()].flatMap((entity) => {
       if (entity.key.kind !== "loop" || !seen.has(entity.key.key)) return [];
       const file = loopPath(LoopName.make(entity.key.identifier));
-      return Option.match(parser.unloadedStream(file, entity.value), {
+      return Option.match(parser.unloadedStream(file, entity.value, declared), {
         onNone: () => [],
         onSome: (error) => [QuarantinedStoredLoop.make({ file, error, entity })],
       });

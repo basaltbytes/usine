@@ -35,7 +35,7 @@ A save or an import checks each entry against the plugin's manifest and refuses 
 - A required secret that the entry doesn't map, or a secret that the plugin doesn't declare, is refused at `plugins.<name>.secrets.<id>`.
 - A `package` on a bundled plugin, or an entry without `package` for a plugin that doesn't ship with usine, is refused at `plugins.<name>.package`.
 
-An entry for a plugin that isn't loaded, such as one added since the last start, is saved as written. usine checks it when it loads the plugin at the next start, and a problem then is the plugin's need in **Needs attention**. A loop on a stream of a plugin that isn't loaded is quarantined, and the rest of the configuration loads.
+An entry for a plugin that isn't loaded, such as one added since the last start, is saved as written. usine checks it when it loads the plugin at the next start, and a problem then is the plugin's need in **Needs attention**. A plugin that usine imported and then failed, such as on its entry's settings, still checks its entry with its manifest. The entry of a bundled plugin that isn't loaded has no `package`. A loop on a stream of a plugin that the configuration has an entry for, or that ships with usine, and that isn't loaded is quarantined, and the rest of the configuration loads. A loop on a stream of any other plugin, such as `githb.issue`, is refused.
 
 Only instance admins can change plugin entries. To change an entry, run `usine config edit plugin <name>`, such as `usine config edit plugin github`. To add or remove an entry, export the configuration, edit `plugins` in `usine.yaml`, and import it. See [`usine config`](/reference/configuration/config/).
 
@@ -103,7 +103,7 @@ The GitHub plugin's settings belong to its entry. A saved or imported configurat
 | `webhooks` | `plugins.github.webhooks`, with the same `mode` and `public_url`. |
 | The `USINE_GITHUB_WEBHOOK_SECRET` variable | `plugins.github.secrets.webhook_secret`, which names the variable. usine reads the webhook secret only from the variable that this key names. |
 
-When usine opens a stored configuration that holds `settings.poll_interval` or `webhooks`, it rewrites the configuration once, in one revision: it copies `settings.poll_interval` to `plugins.github.poll_interval` and `settings.ci_poll_interval`, moves `webhooks` to `plugins.github.webhooks`, and, in `endpoint` mode, maps `webhook_secret` to `USINE_GITHUB_WEBHOOK_SECRET`. An instance that set neither key gets no `github` entry and runs with the defaults.
+When usine opens a stored configuration that holds `settings.poll_interval` or `webhooks`, it rewrites the configuration once, in one revision: it copies `settings.poll_interval` to `plugins.github.poll_interval` and `settings.ci_poll_interval`, moves `webhooks` to `plugins.github.webhooks`, and, in `endpoint` mode, maps `webhook_secret` to `USINE_GITHUB_WEBHOOK_SECRET`. An instance that set neither key gets no `github` entry and runs with the defaults. usine writes this move even when the rewritten configuration has another problem, because it refuses both keys in their old places.
 
 ## Loading
 

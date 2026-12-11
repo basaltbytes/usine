@@ -5,7 +5,7 @@ import type { PluginName, StreamName } from "@usine/core/plugin";
 import type { Plugin } from "@usine/plugin";
 import { manifestJson } from "@usine/plugin/manifest";
 import { type Brand, Context, Effect, Layer, Option, Predicate, Schema } from "effect";
-import { loadedPlugins, LoadedPlugins } from "./loaded/loaded.ts";
+import { importedPlugin, loadedPlugins, LoadedPlugins, type PluginLoad } from "./loaded/loaded.ts";
 
 /** A plugin of any settings and optional services, as the registry holds it. */
 // oxlint-disable-next-line typescript/no-explicit-any -- a list of plugins has one settings type per plugin
@@ -211,26 +211,33 @@ export const admitPlugins = Effect.fn("PluginRegistry.admit")(function* (
   return { admitted, refused } as const;
 });
 
-/** The settings and secrets of `plugins`, which a configuration's entries are checked against. */
-const knownPlugins = (
-  plugins: ReadonlyArray<AnyPlugin>,
-  bundled: ReadonlySet<string>,
-): KnownPlugins => ({
-  plugins: plugins.map(({ name, settings, secrets }) => ({
-    name,
-    settings,
-    secrets,
-    bundled: bundled.has(name),
-  })),
+/**
+ * The settings and secrets that a configuration's entries are checked against: those of each
+ * plugin that the loader imported, loaded or failed after its import under its own name, with the
+ * names of the plugins that ship with the server, whatever their load.
+ */
+const knownPlugins = (loads: ReadonlyArray<PluginLoad>): KnownPlugins => ({
+  plugins: loads.flatMap((load) =>
+    Option.match(
+      Option.filter(importedPlugin(load), ({ name }) => name === load.origin.name),
+      {
+        onNone: () => [],
+        onSome: ({ name, settings, secrets }) => [
+          { name, settings, secrets, bundled: load.origin.bundled },
+        ],
+      },
+    ),
+  ),
+  bundled: loads.filter(({ origin }) => origin.bundled).map(({ origin }) => origin.name),
 });
 
 /**
- * Returns the registry of `plugins`, the catalog of their streams, and the catalog of their
- * settings, in which the plugins named in `bundled` ship with the server.
+ * Returns the registry of `plugins`, the catalog of their streams, and `known`, which the
+ * configuration's plugin entries are checked against.
  */
 const registryContext = Effect.fn("PluginRegistry.context")(function* (
   plugins: ReadonlyArray<AnyPlugin>,
-  bundled: ReadonlySet<string>,
+  known: KnownPlugins,
 ) {
   const catalog = yield* makeStreamCatalog(plugins.flatMap(({ streams }) => streams)).pipe(
     Effect.orDie,
@@ -246,10 +253,7 @@ const registryContext = Effect.fn("PluginRegistry.context")(function* (
     plugins,
     owner: (stream) => Option.fromUndefinedOr(owners.get(stream)),
     get: (name) => Option.fromUndefinedOr(plugins.find((plugin) => plugin.name === name)),
-  }).pipe(
-    Context.add(StreamCatalog, catalog),
-    Context.add(PluginCatalog, knownPlugins(plugins, bundled)),
-  );
+  }).pipe(Context.add(StreamCatalog, catalog), Context.add(PluginCatalog, known));
 });
 
 /** The plugins that the server loaded, checked at startup. */
@@ -270,10 +274,7 @@ export class PluginRegistry extends Context.Service<
     Layer.effectContext(
       Effect.gen(function* () {
         const { loads } = yield* LoadedPlugins;
-        return yield* registryContext(
-          loadedPlugins(loads),
-          new Set(loads.filter(({ origin }) => origin.bundled).map(({ origin }) => origin.name)),
-        );
+        return yield* registryContext(loadedPlugins(loads), knownPlugins(loads));
       }),
     );
 }

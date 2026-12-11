@@ -277,6 +277,15 @@ const movedGitHubSettings = (value: Schema.Json) =>
     });
   });
 
+const movedKeys: ReadonlySet<string> = new Set(MOVED_KEYS);
+
+/**
+ * Whether `upgrade` moves `settings.poll_interval` or `webhooks` to the `github` plugin's entry.
+ * The parser refuses both keys in their old places, so a store keeps no such value.
+ */
+export const movesGitHubSettings = ({ change, removed }: StoredUpgrade): boolean =>
+  change.key.key === githubEntryKey.key || removed.some((key) => movedKeys.has(key));
+
 const githubEntryKey = ConfigurationEntityKey.make({
   kind: "plugin",
   identifier: ConfigurationEntityId.make("github"),

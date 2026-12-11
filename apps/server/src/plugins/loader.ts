@@ -274,7 +274,11 @@ const checkPlugin = Effect.fn("PluginLoader.checkPlugin")(function* (
     secrets: plugin.secrets,
     bundled: origin.bundled,
   };
-  const problems = pluginEntryProblems({ plugins: [known] }, plugin.name, decoded.value);
+  const problems = pluginEntryProblems(
+    { plugins: [known], bundled: [] },
+    plugin.name,
+    decoded.value,
+  );
   if (problems.length > 0) {
     return failed(
       origin,

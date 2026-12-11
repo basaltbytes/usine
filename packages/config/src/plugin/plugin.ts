@@ -115,16 +115,22 @@ export interface KnownPlugin {
 
 /**
  * The plugins whose manifests the server holds, which a configuration's entries are checked
- * against. Empty by default: every entry then needs a `package` and is kept as written.
+ * against, and the names of the plugins that ship with the server. Empty by default: every entry
+ * then needs a `package` and is kept as written.
  */
 export const PluginCatalog: Context.Reference<KnownPlugins> = Context.Reference<KnownPlugins>(
   "@usine/config/plugin/plugin/PluginCatalog",
-  { defaultValue: () => ({ plugins: [] }) },
+  { defaultValue: () => ({ plugins: [], bundled: [] }) },
 );
 
 /** What {@link PluginCatalog} holds. */
 export interface KnownPlugins {
   readonly plugins: ReadonlyArray<KnownPlugin>;
+  /**
+   * The names of the plugins that ship with the server, whether the server loaded them or not,
+   * so that the entry of one whose manifest the server doesn't hold needs no `package`.
+   */
+  readonly bundled: ReadonlyArray<PluginName>;
 }
 
 const problem = (path: Problem["path"], message: string): Problem => ({
@@ -151,7 +157,8 @@ const settingsProblems = (
  * on a bundled plugin, an entry without one for a plugin that isn't bundled, settings that the
  * manifest's schema doesn't decode, a required secret that isn't mapped, and a mapped secret that
  * the manifest doesn't declare. An entry of a plugin whose manifest `catalog` doesn't hold is
- * kept as written: it is checked when the plugin is loaded.
+ * kept as written, without a `package` for a plugin that ships with the server: it is checked
+ * when the plugin is loaded.
  */
 export const pluginEntryProblems = (
   catalog: KnownPlugins,
@@ -159,26 +166,29 @@ export const pluginEntryProblems = (
   entry: PluginEntry,
 ): ReadonlyArray<Problem> => {
   const known = Option.fromUndefinedOr(catalog.plugins.find((plugin) => plugin.name === name));
-  if (Option.isNone(known)) {
-    return Option.isSome(entry.package)
-      ? []
-      : [
-          problem(
-            ["package"],
-            `Expected package: the plugin ${name} doesn't ship with the server, so its entry names the package installed in the instance folder`,
-          ),
-        ];
-  }
-  const plugin = known.value;
-  const packageProblem =
-    plugin.bundled && Option.isSome(entry.package)
+  const bundled = Option.match(known, {
+    onNone: () => catalog.bundled.includes(name),
+    onSome: (plugin) => plugin.bundled,
+  });
+  const packageProblem = bundled
+    ? Option.isSome(entry.package)
       ? [
           problem(
             ["package"],
             `The plugin ${name} ships with the server, so its entry has no package`,
           ),
         ]
+      : []
+    : Option.isNone(entry.package) && Option.isNone(known)
+      ? [
+          problem(
+            ["package"],
+            `Expected package: the plugin ${name} doesn't ship with the server, so its entry names the package installed in the instance folder`,
+          ),
+        ]
       : [];
+  if (Option.isNone(known)) return packageProblem;
+  const plugin = known.value;
   const declared = new Set<string>(plugin.secrets.map(({ id }) => id));
   const unmapped = plugin.secrets
     .filter(({ id, required }) => required && !Object.hasOwn(entry.secrets, id))

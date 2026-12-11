@@ -3,7 +3,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { OperatorLogin } from "@usine/core/operator";
 import { PluginName } from "@usine/core/plugin";
-import { makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
+import { MarcbachmannCelLayer, makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
 import { SecretId } from "@usine/plugin/host";
 import { Context, DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -19,6 +19,7 @@ import {
   ConfigurationEntity,
   ConfigurationEntityId,
   ConfigurationEntityKey,
+  ConfigurationInvalid,
   ConfigurationRevision,
   ConfigurationRevisionNumber,
   ConfigurationStore,
@@ -26,14 +27,21 @@ import {
 import { InstancePath } from "../src/file.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
 import { ConfigParser, makeConfigParser } from "../src/parser.ts";
+import { makeStreamCatalog } from "../src/stream/stream.ts";
 import { ConfigurationFolder } from "../src/configuration/folder.ts";
 import { InstanceDirectory } from "@usine/core/instance";
 import {
   type KnownPlugins,
   MOVED_POLL_INTERVAL_MESSAGE,
+  PluginCatalog,
   MOVED_WEBHOOKS_MESSAGE,
 } from "../src/plugin/plugin.ts";
-import { testParserLayer, testPlugins, testStreamCatalog } from "./support/streams.ts";
+import {
+  testParserLayer,
+  testPlugins,
+  testStreamCatalog,
+  testStreamsLayer,
+} from "./support/streams.ts";
 
 /** A plugin installed in the instance folder, with a required secret. */
 const sentry = {
@@ -46,7 +54,7 @@ const sentry = {
   secrets: [{ id: SecretId.make("token"), description: "Reads issues", required: true }],
 };
 
-const catalog: KnownPlugins = { plugins: [...testPlugins.plugins, sentry] };
+const catalog: KnownPlugins = { ...testPlugins, plugins: [...testPlugins.plugins, sentry] };
 const parser = makeConfigParser(makeExpressionEngine(), testStreamCatalog, catalog);
 const file = InstancePath.make("usine.yaml");
 
@@ -307,13 +315,14 @@ describe("plugin entries", () => {
       }),
   );
 
-  it.effect("quarantines a changed loop on a stream of a plugin that isn't loaded", () =>
+  /** A configuration with the `developer` agent and the `usine.yaml` contents `lines`. */
+  const withDeveloper = (lines: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const developer = yield* parser.parseAgentFile(
         InstancePath.make("agents/developer.md"),
         "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nWork.\n",
       );
-      const config = yield* parse([]);
+      const config = yield* parse(lines);
       const entities = configurationEntities(
         LoadedInstance.make({
           config,
@@ -331,22 +340,89 @@ describe("plugin entries", () => {
         configurationDiff([], entities),
         metadata,
       );
-      const loop = ConfigurationChange.make({
-        key: ConfigurationEntityKey.make({
-          kind: "loop",
-          identifier: ConfigurationEntityId.make("pings"),
-        }),
-        before: Option.none(),
-        after: Option.some({
-          name: "pings",
-          trigger: { on: "echo.ping" },
-          agent: "developer",
-          prompt: "Answer the ping.",
-        }),
-      });
-      const saved = yield* commit(parser, configuration, configuration.number, [loop], metadata);
+      return configuration;
+    });
+
+  /** The change that adds the loop `pings` on `stream`. */
+  const loopOn = (stream: string) =>
+    ConfigurationChange.make({
+      key: ConfigurationEntityKey.make({
+        kind: "loop",
+        identifier: ConfigurationEntityId.make("pings"),
+      }),
+      before: Option.none(),
+      after: Option.some({
+        name: "pings",
+        trigger: { on: stream },
+        agent: "developer",
+        prompt: "Answer the ping.",
+      }),
+    });
+
+  it.effect("refuses a loop on a stream of a plugin that the instance doesn't declare", () =>
+    Effect.gen(function* () {
+      const configuration = yield* withDeveloper([]);
+      for (const stream of ["githb.issue", "echo.ping"]) {
+        const refused = yield* commit(
+          parser,
+          configuration,
+          configuration.number,
+          [loopOn(stream)],
+          metadata,
+        ).pipe(Effect.flip);
+        expect(refused._tag).toBe("ConfigurationInvalid");
+        assert(refused._tag === "ConfigurationInvalid");
+        const problems = refused.problems.flatMap(({ file: at, details }) =>
+          (details ?? []).map(({ path, message }) => [at, path, message]),
+        );
+        expect(problems.filter(([, path]) => String(path) === "trigger,on")).toEqual([
+          ["loops/pings.md", ["trigger", "on"], expect.stringContaining(`${stream} isn't one`)],
+        ]);
+      }
+    }),
+  );
+
+  it.effect("quarantines a changed loop on a stream of a declared plugin that isn't loaded", () =>
+    Effect.gen(function* () {
+      const configuration = yield* withDeveloper([
+        "plugins:",
+        "  echo:",
+        "    package: usine-plugin-echo",
+      ]);
+      const saved = yield* commit(
+        parser,
+        configuration,
+        configuration.number,
+        [loopOn("echo.ping")],
+        metadata,
+      );
       assert(Option.isSome(saved.configuration.instance));
       expect(saved.configuration.instance.value.loops).toEqual([]);
+      expect(saved.configuration.instance.value.quarantinedLoops.map(({ file: at }) => at)).toEqual(
+        ["loops/pings.md"],
+      );
+    }),
+  );
+
+  it.effect("quarantines a changed loop on a stream of a bundled plugin that isn't loaded", () =>
+    Effect.gen(function* () {
+      // A server whose schedule plugin didn't load holds neither its manifest nor its streams.
+      const streams = yield* makeStreamCatalog(
+        testStreamCatalog.streams.filter(({ name }) => name !== "schedule"),
+      );
+      const unloaded = makeConfigParser(makeExpressionEngine(), streams, {
+        ...catalog,
+        plugins: catalog.plugins.filter(({ name }) => name !== "schedule"),
+      });
+      const configuration = yield* withDeveloper([]);
+      const saved = yield* commit(
+        unloaded,
+        configuration,
+        configuration.number,
+        [loopOn("schedule")],
+        metadata,
+      );
+      assert(Option.isSome(saved.configuration.instance));
       expect(saved.configuration.instance.value.quarantinedLoops.map(({ file: at }) => at)).toEqual(
         ["loops/pings.md"],
       );
@@ -369,54 +445,69 @@ const withOldKeys = (value: Schema.Json): Schema.Json => {
   };
 };
 
-it.live("moves a stored poll_interval and webhooks to the github entry once", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
-    const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
-    const open = Effect.map(
-      Layer.build(
-        sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer), Layer.provide(sqlite)),
-      ),
+/** The parser of a server that holds `catalog`, with the test streams. */
+const parserWith = (catalog: KnownPlugins) =>
+  ConfigParser.layer.pipe(
+    Layer.provide(Layer.mergeAll(MarcbachmannCelLayer, testStreamsLayer)),
+    Layer.provide(Layer.succeed(PluginCatalog, catalog)),
+  );
+
+/**
+ * Writes a store into a new temporary folder and rewrites its settings and revision 1 as an
+ * earlier version wrote them, with `poll_interval` and `webhooks`. Returns how to open the store
+ * with a parser layer.
+ */
+const legacyStore = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
+  const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
+  const openWith = (parserLayer: typeof testParserLayer) =>
+    Effect.map(
+      Layer.build(sqliteConfigurationLayer.pipe(Layer.provide(parserLayer), Layer.provide(sqlite))),
       (services) => Context.get(services, ConfigurationStore),
     );
-    const store = yield* open;
-    const entities = yield* instanceEntities([]);
-    yield* store.commit({
-      expected: zero,
-      changes: configurationDiff([], entities),
-      ...metadata,
-    });
+  const store = yield* openWith(testParserLayer);
+  const entities = yield* instanceEntities([]);
+  yield* store.commit({
+    expected: zero,
+    changes: configurationDiff([], entities),
+    ...metadata,
+  });
 
-    // Rewrites the stored settings and revision 1 as an earlier version wrote them.
-    const sqlServices = yield* Layer.build(sqlite);
-    const sql = Context.get(sqlServices, SqlClient.SqlClient);
-    const [row] = yield* sql<{
-      readonly value: string;
-    }>`SELECT value FROM usine_configuration_entities WHERE key = 'settings:instance'`;
-    assert(row !== undefined);
-    const settings = yield* Schema.decodeEffect(StoredEntity)(row.value);
-    const legacy = yield* Schema.encodeEffect(StoredEntity)(
-      ConfigurationEntity.make({ key: settings.key, value: withOldKeys(settings.value) }),
-    );
-    yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = 'settings:instance'`;
-    const [first] = yield* sql<{
-      readonly value: string;
-    }>`SELECT value FROM usine_configuration_revisions WHERE number = 1`;
-    assert(first !== undefined);
-    const revision = yield* Schema.decodeEffect(StoredRevision)(first.value);
-    const legacyRevision = yield* Schema.encodeEffect(StoredRevision)(
-      ConfigurationRevision.make({
-        ...revision,
-        changes: revision.changes.map((change) =>
-          change.key.kind === "settings"
-            ? ConfigurationChange.make({ ...change, after: Option.map(change.after, withOldKeys) })
-            : change,
-        ),
-      }),
-    );
-    yield* sql`UPDATE usine_configuration_revisions SET value = ${legacyRevision} WHERE number = 1`;
+  const sqlServices = yield* Layer.build(sqlite);
+  const sql = Context.get(sqlServices, SqlClient.SqlClient);
+  const [row] = yield* sql<{
+    readonly value: string;
+  }>`SELECT value FROM usine_configuration_entities WHERE key = 'settings:instance'`;
+  assert(row !== undefined);
+  const settings = yield* Schema.decodeEffect(StoredEntity)(row.value);
+  const legacy = yield* Schema.encodeEffect(StoredEntity)(
+    ConfigurationEntity.make({ key: settings.key, value: withOldKeys(settings.value) }),
+  );
+  yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = 'settings:instance'`;
+  const [first] = yield* sql<{
+    readonly value: string;
+  }>`SELECT value FROM usine_configuration_revisions WHERE number = 1`;
+  assert(first !== undefined);
+  const revision = yield* Schema.decodeEffect(StoredRevision)(first.value);
+  const legacyRevision = yield* Schema.encodeEffect(StoredRevision)(
+    ConfigurationRevision.make({
+      ...revision,
+      changes: revision.changes.map((change) =>
+        change.key.kind === "settings"
+          ? ConfigurationChange.make({ ...change, after: Option.map(change.after, withOldKeys) })
+          : change,
+      ),
+    }),
+  );
+  yield* sql`UPDATE usine_configuration_revisions SET value = ${legacyRevision} WHERE number = 1`;
+  return { openWith };
+});
 
+it.live("moves a stored poll_interval and webhooks to the github entry once", () =>
+  Effect.gen(function* () {
+    const { openWith } = yield* legacyStore;
+    const open = openWith(testParserLayer);
     const reopened = yield* open;
     const loaded = yield* reopened.read;
     expect(loaded.number).toBe(2);
@@ -456,6 +547,50 @@ it.live("moves a stored poll_interval and webhooks to the github entry once", ()
     assert(Option.isSome(replayed.instance));
     expect(replayed.instance.value.config.plugins).toEqual(config.plugins);
     expect(replayed.instance.value.config.settings).toEqual(config.settings);
+  }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
+
+it.live("moves the GitHub keys of a store opened while the github plugin isn't loaded", () =>
+  Effect.gen(function* () {
+    const { openWith } = yield* legacyStore;
+    // The server ships github, and the loader didn't load it: it holds no manifest of it.
+    const store = yield* openWith(
+      parserWith({
+        ...testPlugins,
+        plugins: testPlugins.plugins.filter(({ name }) => name !== "github"),
+      }),
+    );
+    const loaded = yield* store.read;
+    expect(loaded.number).toBe(2);
+    assert(Option.isSome(loaded.instance));
+    const entry = loaded.instance.value.config.plugins[PluginName.make("github")];
+    assert(entry !== undefined);
+    expect(entry.package).toEqual(Option.none());
+    expect(entry.settings).toEqual({
+      poll_interval: 45,
+      webhooks: { mode: "endpoint", public_url: "https://usine.example.com" },
+    });
+  }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
+
+it.live("moves the GitHub keys of a store that is invalid after the move for another reason", () =>
+  Effect.gen(function* () {
+    const { openWith } = yield* legacyStore;
+    // A parser that knows no bundled plugin refuses the github entry that the move writes.
+    const store = yield* openWith(parserWith({ plugins: [], bundled: [] }));
+    const refused = yield* store.read.pipe(Effect.flip);
+    assert(Schema.is(ConfigurationInvalid)(refused.cause));
+    const messages = refused.cause.problems
+      .flatMap(({ message, details }) => [message, ...(details ?? []).map((at) => at.message)])
+      .join("\n");
+    expect(messages).toContain("Expected package: the plugin github");
+    expect(messages).not.toContain("moved");
+    const upgrade = yield* store.revision(ConfigurationRevisionNumber.make(2));
+    assert(Option.isSome(upgrade));
+    expect(upgrade.value.changes.map(({ key }) => key.key).sort()).toEqual([
+      "plugin:github",
+      "settings:instance",
+    ]);
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 
