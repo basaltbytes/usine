@@ -16,7 +16,9 @@ import {
   defaultFormat,
   MemberPost,
   MessageBody,
+  type PostingCredential,
   PostedWithSession,
+  PostedWithToken,
   TurnId,
   TurnMember,
 } from "@usine/core/conversation";
@@ -63,7 +65,7 @@ import { HttpRouter } from "effect/http";
 import { AuthApi } from "@usine/api/auth";
 import { Authentication } from "../../src/auth/authentication.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
-import { OperationId } from "../../src/auth/model.ts";
+import { OperationId, TokenName } from "../../src/auth/model.ts";
 import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
@@ -82,6 +84,7 @@ import {
 import {
   project,
   recheck,
+  refuse,
   runToolPlugin,
   toolInstance,
   toolPlugin,
@@ -247,17 +250,16 @@ const fixture = (
     const editorService = yield* Layer.build(editor).pipe(
       Effect.map((built) => Context.get(built, ConfigurationEditor)),
     );
-    // A turn's tools in `scope`; each call of a gated tool lands in `calls` as a waiting request.
+    // A turn's tools in `scope` for a message posted with `credential`; each call of a gated
+    // tool lands in `calls` as a waiting request.
     const toolsOfTurn = (
       scope: AccessScope,
       ceiling: Option.Option<ReadonlyArray<OperationId>> = Option.none(),
+      credential: PostingCredential = PostedWithSession.make({}),
     ) =>
       Effect.gen(function* () {
-        const secret = yield* services.authentication.turnCredential(
-          alice.id,
-          scope,
-          PostedWithSession.make({}),
-        );
+        const posting = yield* services.authentication.postingAccess(alice.id, credential);
+        const secret = yield* services.authentication.turnCredential(alice.id, scope, credential);
         const calls: Array<OperationCall> = [];
         const toolkit = yield* turnToolkit(
           {
@@ -286,6 +288,7 @@ const fixture = (
                 });
               }),
           },
+          posting.pluginOperations,
         );
         // Calls the tool `name` as the model does and returns the text that the model reads.
         const handle = (name: string, params: Schema.Json) =>
@@ -306,11 +309,15 @@ const fixture = (
     return { approvals, services, stores, tools, session, request, toolsOfTurn };
   });
 
-/** Stores a conversation in `scope` with a turn, and a waiting request of `call`. */
+/**
+ * Stores a conversation in `scope` with a turn, whose message was posted with `credential`, and a
+ * waiting request of `call`.
+ */
 const waitingRequest = (
   stores: Context.Context<ConversationStore | PermissionStore>,
   call: OperationCall = approve,
   scope: AccessScope = alpha,
+  credential: PostingCredential = PostedWithSession.make({}),
 ) =>
   Effect.gen(function* () {
     const conversations = Context.get(stores, ConversationStore);
@@ -328,7 +335,7 @@ const waitingRequest = (
         conversation: conversation.id,
         turn: TurnId.make("t-1"),
         member: aliceMember,
-        credential: PostedWithSession.make({}),
+        credential,
         format: defaultFormat,
         body: MessageBody.make("Approve run 1"),
         reply: defaultFormat,
@@ -698,5 +705,101 @@ describe("a supervisor turn's calls that need more than read", () => {
           );
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped),
+  );
+
+  it.live("offer and run a plugin's operation only when the posting device token lists it", () =>
+    Effect.gen(function* () {
+      const pluginCalls = yield* Ref.make<ReadonlyArray<PluginOperationCall>>([]);
+      const loaded = yield* toolInstance;
+      const { layer } = supervisedRuntime([toolPlugin(pluginCalls)], loaded);
+      yield* Effect.gen(function* () {
+        yield* runToolPlugin;
+        const plugins = yield* PluginOperations;
+        const demo = ProjectScope.make({ project });
+        const scopes = [grant("read", demo), grant("operate", demo)];
+        const { request, services, session, stores, toolsOfTurn } = yield* fixture(
+          { current: scopes },
+          loopCheckEditor,
+          Option.some(plugins),
+        );
+        const declared = new Map([
+          [recheck, "operate" as const],
+          [refuse, "operate" as const],
+        ]);
+        // A device token of alice, without an operation ceiling, that lists `listed`.
+        const deviceToken = (name: string, listed: ReadonlyArray<typeof recheck>) =>
+          Effect.gen(function* () {
+            const { secret } = yield* services.authentication.createToken(
+              Redacted.value(session),
+              {
+                name: TokenName.make(name),
+                scopes,
+                operations: Option.none(),
+                pluginOperations: listed,
+                expiresAt: Option.none(),
+              },
+              declared,
+            );
+            const access = yield* services.authentication.authenticate(Redacted.value(secret));
+            const token = yield* Effect.fromOption(access.token);
+            return { secret, posted: PostedWithToken.make({ tokenId: token.id }) };
+          });
+        const empty = yield* deviceToken("Empty", []);
+        const listing = yield* deviceToken("Listing", [recheck]);
+        const unlisted = yield* toolsOfTurn(demo, Option.none(), empty.posted);
+        assert.notInclude(unlisted.names, "callOperation", "an empty list offers no operation");
+        const listed = yield* toolsOfTurn(demo, Option.none(), listing.posted);
+        assert.include(listed.names, "callOperation");
+        const withheld = yield* listed.handle("callOperation", {
+          operation: refuse,
+          parameters: {},
+          repository,
+        });
+        assert.match(withheld, /^No loaded plugin offers the operation tool\.refuse/);
+        const stored = yield* listed.handle("callOperation", {
+          operation: recheck,
+          parameters: { times: "3" },
+          repository,
+        });
+        assert.include(stored, "stored permission request r-1");
+        const [call] = listed.calls;
+        if (call === undefined) return assert.fail("The call stored no request");
+        assert.lengthOf(listed.calls, 1, "a withheld operation makes no request");
+        // An allowed call runs with the credential that answered it, within that token's list.
+        const waiting = yield* waitingRequest(stores, call, demo, listing.posted);
+        const answered = yield* request(empty.secret)({
+          method: "POST",
+          url: `/api/conversations/c-1/requests/${waiting.id}/answer`,
+          body: Option.some({ answer: "once" }),
+        });
+        assert.include(answered.text, '"_tag":"Failed"', answered.text);
+        assert.include(answered.text, "access.denied", answered.text);
+        const afterAnswer = yield* Ref.get(pluginCalls);
+        assert.isEmpty(afterAnswer, "an unlisted operation runs nothing");
+        const callWith = (credential: PostingCredential) =>
+          Effect.gen(function* () {
+            const secret = yield* services.authentication.callCredential(
+              alice.id,
+              credential,
+              callCeiling(call),
+              OperationId.make("operations.callOperation"),
+              recheck,
+            );
+            return yield* request(secret)({
+              method: "POST",
+              url: `/api/operations/${recheck}`,
+              body: Option.some({ parameters: {}, repository }),
+            });
+          });
+        const refused = yield* callWith(empty.posted);
+        assert.strictEqual(refused.status, 403, refused.text);
+        const afterRefusal = yield* Ref.get(pluginCalls);
+        assert.isEmpty(afterRefusal);
+        const ran = yield* callWith(listing.posted);
+        assert.strictEqual(ran.status, 200, ran.text);
+        const afterRun = yield* Ref.get(pluginCalls);
+        assert.lengthOf(afterRun, 1);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
   );
 });

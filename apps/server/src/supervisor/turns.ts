@@ -76,7 +76,7 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
   secret: Redacted.Redacted<string>,
   ceiling: Option.Option<ReadonlyArray<OperationId>>,
   requests: TurnRequests,
-  pluginOperations: Option.Option<ReadonlyArray<PluginOperationName>> = Option.none(),
+  pluginOperations: Option.Option<ReadonlyArray<PluginOperationName>>,
 ) {
   const { authentication, operator, editor } = services;
   const resolution = (

@@ -279,8 +279,8 @@ export class Authentication extends Context.Service<
      * scope of the returned effect closes. At each request it has the current access of
      * `credential`, within `ceiling`, and can call only `operation`, if the credential's own
      * operation ceiling admits it, and, through the operations route, only `pluginOperation`, if
-     * the credential has no operation ceiling or lists it. It lives only in this process; the auth
-     * guard refuses it outside the operator group.
+     * `credential` is a session or a device token that lists it. It lives only in this process;
+     * the auth guard refuses it outside the operator group.
      */
     readonly callCredential: (
       member: GitHubUserId,

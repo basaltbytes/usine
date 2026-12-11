@@ -144,8 +144,9 @@ export interface Caller {
   /** Whether the credential may call an operation, by ID such as `operator.approve`. */
   readonly admits: (operation: string) => boolean;
   /**
-   * Whether the credential may call a plugin's operation through the operations route: one
-   * without an operation ceiling may, and a token with one when it lists the operation.
+   * Whether the credential may call a plugin's operation through the operations route: a device
+   * token only when it lists the operation, with or without an operation ceiling, and a session
+   * always.
    */
   readonly lists: (operation: OperationName) => boolean;
   /** Whether a member signed in with the credential, which talking to the supervisor needs. */
