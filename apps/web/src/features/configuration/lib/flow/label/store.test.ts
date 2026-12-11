@@ -4,7 +4,8 @@ import { GitHubLabelName } from "@usine/core/label";
 import { ProjectId } from "@usine/core/project";
 import { ConfigurationView } from "@usine/api/configuration";
 import { ConfigurationEntityView } from "@usine/api/configuration";
-import { StaleRevisionRefusal } from "@usine/api/operator";
+import { StaleRevisionRefusal } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { Option, Schema } from "effect";
 import { expect, it } from "vitest";
 import { entityKey } from "~/features/configuration/lib/entities";
@@ -69,9 +70,7 @@ const memoryStore = (values: Map<string, Schema.Json>, stale: ReadonlyArray<stri
   const writes: Array<string> = [];
   const refuse = (key: string) => {
     if (stale.includes(key))
-      throw StaleRevisionRefusal.make({
-        error: "StaleRevision",
-        message: "The configuration changed.",
+      throw apiError(StaleRevisionRefusal, {
         expected: revision,
         current: ConfigurationRevisionNumber.make(8),
       });

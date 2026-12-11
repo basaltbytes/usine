@@ -4,7 +4,7 @@ import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
 } from "@usine/core/configuration";
-import { OperatorHttpError } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 import { CodeBlock } from "~/components/ai-elements/code-block";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";
@@ -39,8 +39,7 @@ export const Conflict = ({
   disabled = false,
 }: ConflictProps) => {
   const current = useQuery({ ...entityQuery(entity), staleTime: 0, refetchOnMount: "always" });
-  const deleted =
-    Schema.is(OperatorHttpError)(current.error) && current.error.error === "ConfigurationNotFound";
+  const deleted = isApiError(current.error, "configuration.not_found");
   // After a 404 the query still holds the entity that it read before.
   const text = deleted ? "" : current.data?.text;
   const value = deleted ? null : (current.data?.value ?? null);

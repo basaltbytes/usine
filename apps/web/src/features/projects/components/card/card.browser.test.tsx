@@ -409,11 +409,15 @@ it("keeps a card's Run again through a move to another lane and opens the new Ru
 it("says on the card why Run again opened no Run: a refusal, then a used-up cycle budget", async () => {
   const card = page.elementLocator(cardOf(/^Cache the label catalog/u));
   const refusal =
-    "Cannot run Run run-dropped again: Run run-newer of Loop implement is open on the same Item. Cancel Run run-newer, or try again after it closes.";
+    "Run run-dropped can't run again while run run-newer of its loop is open on the same item. Cancel run run-newer, or try again after it closes.";
   await runDroppedAgain();
   await commands.releaseRunAgain(
     409,
-    JSON.stringify({ error: "RunRetryBlockedError", message: refusal }),
+    JSON.stringify({
+      code: "run.retry_blocked",
+      data: { runId: "run-dropped", openRunId: "run-newer" },
+      message: refusal,
+    }),
   );
   await expect.element(card.getByText(refusal, { exact: true })).toBeVisible();
 

@@ -87,13 +87,18 @@ const overviewAnswer = async (route: Route, overview: string) => {
   const { overviewViewAnswer } = await import("./src/lib/testing/views.ts");
   const { Schema } = await import("effect");
   const view = Schema.decodeSync(Schema.fromJsonString(FactoryOverview))(overview);
-  const answer = overviewViewAnswer(view, new URL(route.request().url()).pathname);
-  return answer === undefined
-    ? route.fulfill({
-        status: 404,
-        json: { error: "BoardProjectNotFoundError", message: "No project" },
-      })
-    : route.fulfill({ json: answer });
+  const path = new URL(route.request().url()).pathname;
+  const answer = overviewViewAnswer(view, path);
+  if (answer !== undefined) return route.fulfill({ json: answer });
+  const project = path.split("/")[4];
+  return route.fulfill({
+    status: 404,
+    json: {
+      code: "usine.project_not_found",
+      data: { project },
+      message: `Project ${project} was not found.`,
+    },
+  });
 };
 
 /** Answers each project's board page and whole project from the overview that `overview` returns. */
@@ -294,7 +299,11 @@ export default mergeConfig(
                     route.fulfill({
                       status: 404,
                       contentType: "application/json",
-                      body: '{"error":"BoardItemNotFoundError","message":"Task not found"}',
+                      body: JSON.stringify({
+                        code: "usine.item_not_found",
+                        data: { repository: "resolution/project", item: 1 },
+                        message: "Item resolution/project#1 isn't on the board.",
+                      }),
                     }),
                   );
                   await page.route("**/api/runs/resolution-run/retry", (route) =>
@@ -302,9 +311,10 @@ export default mergeConfig(
                       status: 409,
                       contentType: "application/json",
                       body: JSON.stringify({
-                        error: "RunRetryBlockedError",
+                        code: "run.retry_blocked",
+                        data: { runId: "resolution-run", openRunId: "newer-run" },
                         message:
-                          'Cannot retry run resolution-run: run newer-run of loop "implement" is open on the same item. Cancel run newer-run, or try again after it closes.',
+                          "Run resolution-run can't run again while run newer-run of its loop is open on the same item. Cancel run newer-run, or try again after it closes.",
                       }),
                     }),
                   );
@@ -332,8 +342,9 @@ export default mergeConfig(
                       body: accepted
                         ? '{"ok":true}'
                         : JSON.stringify({
-                            error: "UpgradeError",
-                            message: rejection || "Unexpected upgrade timing",
+                            code: "usine.upgrade_refused",
+                            data: { detail: rejection || "Unexpected upgrade timing" },
+                            message: `usine refused the upgrade request: "${rejection || "Unexpected upgrade timing"}"`,
                           }),
                     });
                   });
@@ -360,7 +371,12 @@ export default mergeConfig(
                       body: JSON.stringify(
                         status === 200
                           ? { ok: true }
-                          : { error: "BackendUnavailableError", message: "Worker is disconnected" },
+                          : {
+                              code: "usine.unavailable",
+                              data: { feature: "operator_actions" },
+                              message:
+                                "GitHub isn't connected. Finish setup to use operator actions.",
+                            },
                       ),
                     });
                   });
@@ -601,7 +617,12 @@ export default mergeConfig(
                       body: JSON.stringify(
                         moveStatus === 200
                           ? { ok: true }
-                          : { error: "BackendUnavailableError", message: "GitHub is unavailable" },
+                          : {
+                              code: "usine.unavailable",
+                              data: { feature: "operator_actions" },
+                              message:
+                                "GitHub isn't connected. Finish setup to use operator actions.",
+                            },
                       ),
                     });
                   });

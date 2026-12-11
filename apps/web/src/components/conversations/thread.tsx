@@ -7,8 +7,8 @@ import {
   MessageBody,
   type TurnId,
 } from "@usine/core/conversation";
-import { OperatorHttpError } from "@usine/api/operator";
-import { DateTime, Schema } from "effect";
+import { isApiError } from "@usine/api/errors";
+import { DateTime } from "effect";
 import { type RefObject, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { PageFact } from "~/components/page";
@@ -85,7 +85,7 @@ const ThreadFacts = ({ conversation }: ThreadFactsProps) => {
 };
 
 const notReadyMessage = (cause: unknown) =>
-  Schema.is(OperatorHttpError)(cause) && cause.error === "SupervisorNotReady"
+  isApiError(cause, "conversation.supervisor_not_ready")
     ? { title: notReadyTitle, message: cause.message }
     : { message: rejectionMessage(cause) };
 
@@ -224,8 +224,7 @@ export const Thread = ({ id, composerRef, back }: ThreadProps) => {
       >
         {record.isError ? (
           <p className="text-sm text-muted-foreground">
-            {Schema.is(OperatorHttpError)(record.error) &&
-            record.error.error === "ConversationNotFound"
+            {isApiError(record.error, "conversation.not_found")
               ? conversationMissingDetail
               : rejectionMessage(record.error)}
           </p>

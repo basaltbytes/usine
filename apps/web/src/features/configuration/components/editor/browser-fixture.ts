@@ -436,7 +436,11 @@ export const configurationEditorResponses = async (
       await route.fulfill({
         status: 404,
         contentType: "application/json",
-        body: JSON.stringify({ error: "ConfigurationNotFound", message: "Entity not found" }),
+        body: JSON.stringify({
+          code: "configuration.not_found",
+          data: { detail: "Entity not found" },
+          message: 'Not found: "Entity not found"',
+        }),
       });
       return;
     }

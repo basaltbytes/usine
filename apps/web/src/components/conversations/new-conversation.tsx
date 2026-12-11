@@ -2,8 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AccessScope } from "@usine/core/access";
 import { type ConversationId, defaultFormat, MessageBody } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
-import { OperatorHttpError } from "@usine/api/operator";
-import { Schema } from "effect";
+import { isApiError } from "@usine/api/errors";
 import { type RefObject, useId, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Bubble, BubbleContent } from "~/components/ui/bubble";
@@ -71,7 +70,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
     },
   });
   const failure = start.isError
-    ? Schema.is(OperatorHttpError)(start.error) && start.error.error === "SupervisorNotReady"
+    ? isApiError(start.error, "conversation.supervisor_not_ready")
       ? { title: notReadyTitle, message: start.error.message }
       : { message: rejectionMessage(start.error) }
     : undefined;

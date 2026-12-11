@@ -132,7 +132,11 @@ it("keeps the rollback reason visible and explains a refused retry", async () =>
     await expect.element(page.getByText(/Restored 1.0.1-next.41.gabcdef0/)).toBeVisible();
     await page.getByRole("button", { name: "Upgrade when idle" }).click();
     await expect
-      .element(page.getByText("Install usine-upgrade.service before upgrading."))
+      .element(
+        page.getByText(
+          'usine refused the upgrade request: "Install usine-upgrade.service before upgrading."',
+        ),
+      )
       .toBeVisible();
   } finally {
     flushSync(() => root.unmount());
@@ -172,7 +176,7 @@ it("cancels a waiting upgrade and reports a cancellation rejected after installa
     await page.getByRole("button", { name: "Cancel pending upgrade" }).click();
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Installation already started.");
+      .toHaveTextContent('usine refused the upgrade request: "Installation already started."');
     await commands.upgradeResponses(json(waiting), json(available), "cancel", "");
     await page.getByRole("button", { name: "Cancel pending upgrade" }).click();
     await expect.element(page.getByRole("button", { name: "Upgrade when idle" })).toBeVisible();

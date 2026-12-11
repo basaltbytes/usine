@@ -265,8 +265,9 @@ it("holds the Run's approval in Needs attention while the drawer approves it, an
 
 // Server response when the Run was already approved elsewhere.
 const rejection = JSON.stringify({
-  error: "RunOperationRejectedError",
-  message: "Cannot approve Run approval-run while it is Running.",
+  code: "run.operation_rejected",
+  data: { runId: "approval-run", operation: "approve", state: "Running" },
+  message: "Run approval-run can't be approved while it is running.",
 });
 
 it("explains in the drawer an approve refused because the Run was approved elsewhere", async () => {
@@ -278,7 +279,7 @@ it("explains in the drawer an approve refused because the Run was approved elsew
   await drawer.getByRole("button", { name: "Approve", exact: true }).click();
   await commands.answerApproval(409, rejection);
   await expect
-    .element(drawer.getByText("Cannot approve Run approval-run while it is Running."), {
+    .element(drawer.getByText("Run approval-run can't be approved while it is running."), {
       timeout: 10_000,
     })
     .toBeVisible();
@@ -382,10 +383,16 @@ it("applies the CI labels of a stalled CI wait and shows why CI hasn't passed ye
     detail(running),
     detail(running),
   );
-  const pending = `CI on head ${"a".repeat(40)} is still pending. usine applied no completion labels.`;
+  const head = "a".repeat(40);
+  const unsettled = "1 check is still pending.";
+  const pending = `CI on head ${head} hasn't passed in full, so usine applied no completion labels: "${unsettled}"`;
   await commands.ciLabelsResponse(
     409,
-    JSON.stringify({ error: "CiNotPassedError", message: pending }),
+    JSON.stringify({
+      code: "run.ci_not_passed",
+      data: { runId: "approval-run", head, detail: unsettled },
+      message: pending,
+    }),
   );
   await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
   const held = entry("start-dev");

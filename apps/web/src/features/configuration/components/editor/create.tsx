@@ -7,7 +7,7 @@ import { RepositoryPicker } from "~/features/configuration/components/forms/repo
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfigurationEntityId, type ConfigurationEntityKind } from "@usine/core/configuration";
-import { OperatorHttpError } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 import { Option, Schema } from "effect";
 import { createContext, useContext, useId, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
@@ -122,11 +122,7 @@ export const CreationForm = ({
               .then(
                 () => setError(editorCopy.alreadyExists),
                 (cause: unknown) => {
-                  if (
-                    Schema.is(OperatorHttpError)(cause) &&
-                    cause.error === "ConfigurationNotFound"
-                  )
-                    setEditing(identifier.value);
+                  if (isApiError(cause, "configuration.not_found")) setEditing(identifier.value);
                   else setError(rejectionMessage(cause));
                 },
               )

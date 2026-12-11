@@ -282,7 +282,7 @@ it("resolves a failure from Needs attention while retaining unrelated attention,
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect
       .element(
-        page.getByText('run newer-run of loop "implement" is open on the same item', {
+        page.getByText("while run newer-run of its loop is open on the same item", {
           exact: false,
         }),
       )

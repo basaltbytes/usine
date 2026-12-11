@@ -41,10 +41,14 @@ const list = "/projects/board-test-repo/tasks";
 
 // Task pages request their Task; this fake server returns not found, so only the URL is checked.
 const missingTask = async () =>
-  new Response(JSON.stringify({ error: "BoardItemNotFoundError", message: "No Task" }), {
-    status: 404,
-    headers: { "content-type": "application/json" },
-  });
+  new Response(
+    JSON.stringify({
+      code: "usine.item_not_found",
+      data: { repository: "board-test/repo", item: 9 },
+      message: "Item board-test/repo#9 isn't on the board.",
+    }),
+    { status: 404, headers: { "content-type": "application/json" } },
+  );
 
 let respond: typeof globalThis.fetch = missingTask;
 globalThis.fetch = (...args) => respond(...args);
@@ -102,17 +106,27 @@ const mount = async (path: string, width = 1440) => {
 
 const table = () => page.getByRole("table", { name: "board-test/repo tasks" });
 
-it.each([404, 503])(
+it.each([404, 500])(
   "shows Project not found only for a removed task list (HTTP %s)",
   async (status) => {
     await mount(list);
     const originalFetch = respond;
     respond = async () =>
       new Response(
-        JSON.stringify({
-          error: status === 404 ? "BoardProjectNotFoundError" : "BackendUnavailableError",
-          message: status === 404 ? "Project removed" : "Temporarily unavailable",
-        }),
+        JSON.stringify(
+          status === 404
+            ? {
+                code: "usine.project_not_found",
+                data: { project: "board-test-repo" },
+                message: "Project board-test-repo was not found.",
+              }
+            : {
+                code: "usine.store_failed",
+                data: { store: "runtime", operation: "read project" },
+                message:
+                  "usine couldn't use its runtime store. Try again; the server log has the cause.",
+              },
+        ),
         { status, headers: { "content-type": "application/json" } },
       );
     try {

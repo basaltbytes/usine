@@ -104,9 +104,10 @@ it("says how many attempts still run on a removed worker and offers no discard u
 it("offers Discard leftovers once no attempt runs on the worker, and shows why a discard is refused", async () => {
   await commands.refuseDiscardLeftovers(
     JSON.stringify({
-      error: "LeftoversDiscardRejectedError",
+      code: "usine.leftovers_discard_rejected",
+      data: { worker: "usine-worker-2", running: 1 },
       message:
-        '1 attempt is still running on worker "usine-worker-2". Discard its leftovers after they end.',
+        "1 attempt is still running on worker usine-worker-2. Discard its leftovers after it ends.",
     }),
   );
   renderNeeds(removedWorker(0));
@@ -120,7 +121,7 @@ it("offers Discard leftovers once no attempt runs on the worker, and shows why a
   await expect
     .element(
       needs().getByText(
-        '1 attempt is still running on worker "usine-worker-2". Discard its leftovers after they end.',
+        "1 attempt is still running on worker usine-worker-2. Discard its leftovers after it ends.",
         { exact: true },
       ),
     )

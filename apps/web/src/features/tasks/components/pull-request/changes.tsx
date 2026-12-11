@@ -4,8 +4,7 @@ import type { ItemNumber } from "@usine/core/item";
 import type { ProjectId } from "@usine/core/project";
 import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
 import type { TaskAttemptChangesView, TaskItemView, TaskPageView } from "@usine/api/task";
-import { OperatorHttpError } from "@usine/api/operator";
-import { Schema } from "effect";
+import { isApiError } from "@usine/api/errors";
 import { lazy, Suspense, useId, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
@@ -64,10 +63,7 @@ const PullRequestFiles = ({ project, task, number, state, attempts }: PullReques
   const files = useQuery(pullRequestFilesQuery(project, repository, number, selection));
   // A changed PR answers 409 until the task supplies its new base and head.
   const retry = async () => {
-    if (
-      Schema.is(OperatorHttpError)(files.error) &&
-      files.error.error === "PullRequestFilesChangedError"
-    )
+    if (isApiError(files.error, "code_host.pull_request_files_changed"))
       await queryClient.invalidateQueries({
         queryKey: taskQuery(task.repository, task.number).queryKey,
         exact: true,

@@ -341,7 +341,13 @@ it("retains unsent guidance and displays a delivery failure", async () => {
     .not.toBeInTheDocument();
   await page.getByLabelText("Message the parent").fill("Keep this guidance");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect.element(page.getByText("Worker is disconnected", { exact: true })).toBeVisible();
+  await expect
+    .element(
+      page.getByText("GitHub isn't connected. Finish setup to use operator actions.", {
+        exact: true,
+      }),
+    )
+    .toBeVisible();
   await expect.element(page.getByLabelText("Message the parent")).toHaveValue("Keep this guidance");
 });
 

@@ -5,14 +5,13 @@ import {
   useMutationState,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Schema } from "effect";
 import { type AttemptId, AttemptTask } from "@usine/core/attempt";
 import type { OutcomeName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
 import { ColdTranscriptRequest } from "@usine/api/transcript";
 import { EditAndRetry, type RunView } from "@usine/api/run";
 import { AttentionView } from "@usine/api/overview";
-import { OperatorHttpError } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 import { attentionQuery, overviewQuery } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { readRunDetail, runDetailKey } from "~/lib/runs/queries";
@@ -50,7 +49,7 @@ const withoutRunNeeds = (attention: AttentionView, runId: RunId): AttentionView 
  * example approving a Run that another screen already approved.
  */
 export const isRunOperationRejected = (error: Error): boolean =>
-  Schema.is(OperatorHttpError)(error) && error.error === "RunOperationRejectedError";
+  isApiError(error, "run.operation_rejected");
 
 const useRefreshRun = () => {
   const queryClient = useQueryClient();

@@ -2,7 +2,7 @@ import { projectTasksQuery } from "~/lib/tasks/queries";
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
-import { OperatorHttpError } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 import { Option, Schema } from "effect";
 import { RouteError, RoutePending } from "~/components/route-status";
 import { TaskPage, TaskTab } from "~/features/tasks/task.page";
@@ -94,8 +94,7 @@ export const Route = createFileRoute("/projects/$project/tasks/$number")({
         context.queryClient.ensureQueryData(projectTasksQuery(projectId(project))),
       ]);
     } catch (error) {
-      if (Schema.is(OperatorHttpError)(error) && error.error === "BoardItemNotFoundError")
-        throw notFound();
+      if (isApiError(error, "usine.item_not_found")) throw notFound();
       throw error;
     }
     return { number: number.value, repository };

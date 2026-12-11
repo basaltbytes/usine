@@ -291,13 +291,14 @@ it("shows a server busy refusal and keeps the last checks", async () => {
   await commands.finishWorkerPreflight(
     encodeConfiguration(configuration),
     JSON.stringify({
-      error: "WorkerPreflightRejectedError",
-      message: "An attempt started on this worker. Try again after it ends.",
+      code: "usine.worker_preflight_rejected",
+      data: { worker: "eu-1", reason: "attempt_running" },
+      message: "An attempt is running on worker eu-1. Run preflight after all attempts end.",
     }),
     409,
   );
   await expect
-    .element(page.getByRole("alert").filter({ hasText: "An attempt started" }))
+    .element(page.getByRole("alert").filter({ hasText: "An attempt is running on worker eu-1" }))
     .toBeVisible();
   await expect.element(action).toBeEnabled();
 });

@@ -1,6 +1,8 @@
 import { csrfToken } from "./auth";
 import { UsineApi } from "@usine/api";
-import { Effect } from "effect";
+import { apiErrors, type ApiErrorValue } from "@usine/api/errors";
+import { plainText } from "@usine/core/message";
+import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
@@ -37,12 +39,26 @@ export type Client = Clients["operator"];
 /** The views group of the operator API client: one screen each. */
 export type ViewsClient = Clients["views"];
 
+/** Whether a value is an operator API error that the client decoded. */
+const isDecodedApiError = Schema.is(Schema.Union(apiErrors));
+
+/**
+ * Returns the operator API error `error` as an `Error` that keeps its `code` and `data`, with the
+ * plain text of its sentence as `message`. Returns any other failure as it is.
+ */
+const plainApiError = <E>(error: E): E | ApiErrorValue =>
+  isDecodedApiError(error)
+    ? Object.assign(new Error(plainText(error.message)), { code: error.code, data: error.data })
+    : error;
+
+/** Runs `request`, until `signal` aborts, and rejects with its failure, through `plainApiError`. */
 const run = <A, E>(
   request: Effect.Effect<A, E, HttpClient.HttpClient>,
   signal?: AbortSignal,
 ): Promise<A> =>
   Effect.runPromise(
     request.pipe(
+      Effect.mapError(plainApiError),
       // No exporter sees the browser's spans, so a trace header would give each request span a
       // parent that no collector has.
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
@@ -56,7 +72,7 @@ const run = <A, E>(
 
 /**
  * Runs an operator API request, until `signal` aborts, and returns a Promise that rejects with the
- * decoded API error.
+ * API error as an `Error` that keeps its `code` and `data`, which `isApiError` checks.
  */
 export const api = <A, E>(
   request: (client: Client) => Effect.Effect<A, E>,

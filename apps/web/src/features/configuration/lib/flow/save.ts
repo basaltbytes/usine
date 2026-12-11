@@ -2,7 +2,7 @@ import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
 } from "@usine/core/configuration";
-import { ConfigurationInvalidRefusal, StaleRevisionRefusal } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 import { Schema } from "effect";
 import { rejectionMessage } from "~/lib/api";
 import type { FormProblem } from "~/features/configuration/lib/forms";
@@ -103,14 +103,14 @@ export const sameJson = (left: Schema.Json, right: Schema.Json): boolean => {
 
 /** Returns the result of a save that the store rejected with `error`. */
 const refusal = ({ id, key }: EntitySave, error: Error): SaveResult => {
-  if (Schema.is(StaleRevisionRefusal)(error)) return { _tag: "Stale", id, key };
-  if (Schema.is(ConfigurationInvalidRefusal)(error))
+  if (isApiError(error, "configuration.stale_revision")) return { _tag: "Stale", id, key };
+  if (isApiError(error, "configuration.invalid"))
     return {
       _tag: "Invalid",
       id,
       key,
       message: error.message,
-      problems: error.problems.filter(
+      problems: error.data.problems.filter(
         ({ entity }) => entity.kind === key.kind && entity.identifier === key.identifier,
       ),
     };

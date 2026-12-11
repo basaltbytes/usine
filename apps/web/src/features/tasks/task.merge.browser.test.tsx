@@ -140,12 +140,16 @@ it("closes the confirmation when the head moves, and says so", async () => {
 
 it("shows why a merge failed", async () => {
   fake.tasks.set("40", taskWithChanges());
-  fake.mergeRejection = "usine can't merge basaltbytes/usine#42: A check on the head failed.";
+  fake.mergeRejection = {
+    code: "merge.checks_failed",
+    data: {},
+    message: "A check on the head failed.",
+  };
   await mount(40);
   await mergeButton().click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Merge", exact: true }).click();
   await expect.element(page.getByText("Could not merge the pull request")).toBeVisible();
-  await expect.element(page.getByText(fake.mergeRejection)).toBeVisible();
+  await expect.element(page.getByText("A check on the head failed.")).toBeVisible();
   await expect.element(mergeButton()).toBeVisible();
 });
 

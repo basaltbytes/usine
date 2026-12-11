@@ -48,6 +48,7 @@ interface Sent {
 interface FakeServer {
   sent: Array<Sent>;
   tasks: Map<string, TaskView>;
+  /** Whether every task read fails, as when the runtime store fails. */
   taskUnavailable: boolean;
   /** Holds every task read until it resolves. */
   taskDelay: Promise<void> | undefined;
@@ -68,8 +69,10 @@ interface FakeServer {
   mergeCheckDelay: Promise<void> | undefined;
   mergeChecks: Array<string>;
   merges: Array<{ readonly path: string; readonly head: string }>;
-  /** The message of the error that the merge answers, if it fails. */
-  mergeRejection: string | undefined;
+  /** The API error that the merge answers with 409, if it fails. */
+  mergeRejection:
+    | { readonly code: string; readonly data: object; readonly message: string }
+    | undefined;
 }
 
 const initialServer = (): FakeServer => ({
@@ -117,6 +120,9 @@ export const app = {
 };
 
 export const prHead = CommitSha.make("a".repeat(40));
+/** The message of a task read that fails while `taskUnavailable` holds. */
+export const storeFailed =
+  "usine couldn't use its runtime store. Try again; the server log has the cause.";
 const attemptHead = CommitSha.make("c".repeat(40));
 export const attemptId = AttemptId.make("attempt-changes");
 const changesOf = (head: CommitSha) =>
@@ -211,16 +217,25 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
     fake.fileRequests.push(url.toString());
     if (fake.fileFailure)
       return json(
-        JSON.stringify({ error: "GitHubApiError", message: "GitHub is unavailable" }),
+        JSON.stringify({
+          code: "code_host.request_failed",
+          data: {
+            operation: "read-pull-request-files",
+            status: 502,
+            detail: "GitHub is unavailable",
+          },
+          message: 'A GitHub request (read-pull-request-files) failed: "GitHub is unavailable"',
+        }),
         502,
       );
     const head = CommitSha.make(url.searchParams.get("head") ?? prHead);
     if (head === fake.staleHead)
       return json(
         JSON.stringify({
-          error: "PullRequestFilesChangedError",
+          code: "code_host.pull_request_files_changed",
+          data: {},
           message:
-            "The pull request base or head changed. Refresh the task to load the latest changes.",
+            "The pull request changed while usine read its files. Refresh the task to load the latest changes.",
         }),
         409,
       );
@@ -233,7 +248,11 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
     const merge = fake.mergeCan;
     if (merge === "failure")
       return json(
-        JSON.stringify({ error: "GitHubApiError", message: "GitHub is unavailable" }),
+        JSON.stringify({
+          code: "code_host.request_failed",
+          data: { operation: "read-merge-state", status: 502, detail: "GitHub is unavailable" },
+          message: 'A GitHub request (read-merge-state) failed: "GitHub is unavailable"',
+        }),
         502,
       );
     return json(
@@ -254,11 +273,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       input instanceof Request ? await input.text() : await new Response(init?.body).text();
     const { head } = Schema.decodeUnknownSync(Schema.Struct({ head: CommitSha }))(JSON.parse(body));
     fake.merges.push({ path: url.pathname, head });
-    if (fake.mergeRejection !== undefined)
-      return json(
-        JSON.stringify({ error: "MergeRefusedError", message: fake.mergeRejection }),
-        409,
-      );
+    if (fake.mergeRejection !== undefined) return json(JSON.stringify(fake.mergeRejection), 409);
     return json(
       JSON.stringify(
         Schema.encodeSync(PullRequestMergedView)(
@@ -393,15 +408,20 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
     await fake.taskDelay;
     if (fake.taskUnavailable)
       return json(
-        JSON.stringify({ error: "BackendUnavailableError", message: "GitHub is unavailable" }),
-        503,
+        JSON.stringify({
+          code: "usine.store_failed",
+          data: { store: "runtime", operation: "read task" },
+          message: storeFailed,
+        }),
+        500,
       );
     const task = fake.tasks.get(number);
     return task === undefined
       ? json(
           JSON.stringify({
-            error: "BoardItemNotFoundError",
-            message: `Item ${taskRepository}#${number} was not found on the Board.`,
+            code: "usine.item_not_found",
+            data: { repository: taskRepository, item: Number(number) },
+            message: `Item ${taskRepository}#${number} isn't on the board.`,
           }),
           404,
         )

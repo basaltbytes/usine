@@ -42,10 +42,14 @@ globalThis.fetch = async (input) => {
     ? new Response(JSON.stringify(encodeOverview(searchable)), {
         headers: { "content-type": "application/json" },
       })
-    : new Response(JSON.stringify({ error: "BoardItemNotFoundError", message: "No task" }), {
-        status: 404,
-        headers: { "content-type": "application/json" },
-      });
+    : new Response(
+        JSON.stringify({
+          code: "usine.item_not_found",
+          data: { repository: "board-test/repo", item: 9 },
+          message: "Item board-test/repo#9 isn't on the board.",
+        }),
+        { status: 404, headers: { "content-type": "application/json" } },
+      );
 };
 
 beforeEach(async () => {

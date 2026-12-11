@@ -953,15 +953,17 @@ describe("the Supervisor section", () => {
     ready({
       refusal: Response.json(
         {
-          error: "ConfigurationInvalid",
+          code: "configuration.invalid",
+          data: {
+            problems: [
+              {
+                entity: { kind: "settings", identifier: "instance" },
+                path: ["settings", "supervisor", "harness"],
+                message: "settings.supervisor: codex cannot run as supervisor at orchestrator",
+              },
+            ],
+          },
           message: "The configuration is invalid.",
-          problems: [
-            {
-              entity: { kind: "settings", identifier: "instance" },
-              path: ["settings", "supervisor", "harness"],
-              message: "settings.supervisor: codex cannot run as supervisor at orchestrator",
-            },
-          ],
         },
         { status: 422 },
       ),
@@ -991,10 +993,10 @@ describe("the Supervisor section", () => {
 
   it("shows a refusal that names no field, and expects the newer revision at the next save", async () => {
     await page.viewport(1280, 900);
-    const stale = "The configuration changed since you read it. Read it again.";
+    const stale = "The configuration changed. Read it again before saving.";
     ready({
       refusal: Response.json(
-        { error: "StaleRevision", message: stale, expected: 4, current: 5 },
+        { code: "configuration.stale_revision", data: { expected: 4, current: 5 }, message: stale },
         { status: 409 },
       ),
     });

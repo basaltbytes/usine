@@ -64,7 +64,11 @@ export const loopEditorResponses = async (
                   deleteConfigurationEntity: { allowed: true },
                 },
               }
-            : { error: "ConfigurationNotFound", message: "Entity not found" },
+            : {
+                code: "configuration.not_found",
+                data: { detail: "Entity not found" },
+                message: 'Not found: "Entity not found"',
+              },
         ),
       });
   });

@@ -22,6 +22,7 @@ import {
   mount,
   prHead,
   setupTaskPage,
+  storeFailed,
   taskWithChanges,
 } from "./task.page.fixture";
 
@@ -350,7 +351,7 @@ it("shows pending navigation, then renders the loader's task without a second re
 it("retries a failed direct link and retains the task during a failed refresh", async () => {
   fake.taskUnavailable = true;
   await mount(40);
-  await expect.element(page.getByText("GitHub is unavailable", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(storeFailed, { exact: true })).toBeVisible();
   fake.taskUnavailable = false;
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect
@@ -509,7 +510,9 @@ it("refreshes the task when Retry follows a pull request whose head changed", as
   await (await pullRequestsSection()).getByText("Changes", { exact: true }).nth(1).click();
   const changes = page.getByRole("region", { name: "Changes for pull request #42", exact: true });
   await expect
-    .element(changes.getByText("The pull request base or head changed.", { exact: false }))
+    .element(
+      changes.getByText("The pull request changed while usine read its files.", { exact: false }),
+    )
     .toBeVisible();
   const pushed = CommitSha.make("e".repeat(40));
   fake.tasks.set(

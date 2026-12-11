@@ -419,7 +419,9 @@ for (const method of ["menu", "keyboard"] as const) {
 it("restores the original lane and explains a failed GitHub write", async () => {
   await respond(overview(), 503);
   await move(1, "Ready");
-  await expect.element(page.getByText("GitHub is unavailable")).toBeVisible();
+  await expect
+    .element(page.getByText("GitHub isn't connected. Finish setup to use operator actions."))
+    .toBeVisible();
   await expect.element(taskIn("Backlog")).toBeVisible();
   await expect.element(taskIn("Ready")).not.toBeInTheDocument();
 });

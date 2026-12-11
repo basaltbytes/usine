@@ -12,8 +12,7 @@ import {
   LoopPreviewRequest,
   ConfigurationWrite,
 } from "@usine/api/configuration";
-import { OperatorHttpError } from "@usine/api/operator";
-import { Schema } from "effect";
+import { isApiError } from "@usine/api/errors";
 import { agentsQuery } from "~/lib/configuration/queries";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailKeys } from "~/lib/runs/queries";
@@ -223,8 +222,7 @@ export const useSaveEntities = () => {
             return { value, number };
           } catch (error) {
             // An entity that doesn't exist reads as none, at the current revision.
-            if (!Schema.is(OperatorHttpError)(error) || error.error !== "ConfigurationNotFound")
-              throw error;
+            if (!isApiError(error, "configuration.not_found")) throw error;
             const { number } = await client.fetchQuery({
               ...configurationHeadQuery(),
               staleTime: 0,

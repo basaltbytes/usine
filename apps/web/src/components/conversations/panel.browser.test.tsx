@@ -310,7 +310,14 @@ it("stops from the keyboard, keeps focus in the message box, and shows a refusal
   const reply = answer;
   answer = (input, init) =>
     String(input instanceof Request ? input.url : input).endsWith("/turns/t-1/cancel")
-      ? Promise.resolve(errorResponse("TurnNotFound", "Turn t-1 already ended.", 404))
+      ? Promise.resolve(
+          errorResponse(
+            "conversation.turn_not_found",
+            { conversation: conversationId, turn: "t-1" },
+            "Turn t-1 was not found in this conversation.",
+            404,
+          ),
+        )
       : reply(input, init);
   await mount(`/tokens?conversation=${conversationId}`);
   await expect.element(stopButton()).toBeEnabled();
@@ -318,7 +325,9 @@ it("stops from the keyboard, keeps focus in the message box, and shows a refusal
   await userEvent.tab();
   await expect.element(stopButton()).toHaveFocus();
   await userEvent.keyboard("{Enter}");
-  await expect.element(panel().getByText("Turn t-1 already ended.")).toBeVisible();
+  await expect
+    .element(panel().getByText("Turn t-1 was not found in this conversation."))
+    .toBeVisible();
   await expect.element(composer()).toHaveFocus();
   await expect.element(stopButton()).toBeEnabled();
 });
@@ -335,7 +344,12 @@ it("sends a message typed during a running turn, which queues after it, and keep
     const [, turn] = record.turns;
     return message?.role === "member" && turn !== undefined
       ? encodedResponse(PostedView, { message, turn })
-      : errorResponse("ConversationNotFound", "Not found", 404);
+      : errorResponse(
+          "conversation.not_found",
+          { conversation: conversationId },
+          `Conversation ${conversationId} was not found.`,
+          404,
+        );
   };
   await mount(`/tokens?conversation=${conversationId}`);
   await expect.element(stopButton()).toBeVisible();
@@ -570,8 +584,9 @@ it("shows a posted message at once and rolls it back with the refusal", async ()
       refuse = () =>
         resolve(
           errorResponse(
-            "SupervisorNotReady",
-            "No supervisor is configured. Set settings.supervisor.",
+            "conversation.supervisor_not_ready",
+            { detail: "No supervisor is configured. Set settings.supervisor." },
+            'The supervisor isn\'t ready: "No supervisor is configured. Set settings.supervisor."',
             409,
           ),
         );
@@ -587,7 +602,11 @@ it("shows a posted message at once and rolls it back with the refusal", async ()
   refuse();
   await expect.element(panel().getByText("Message not sent")).toBeVisible();
   await expect
-    .element(panel().getByText("No supervisor is configured. Set settings.supervisor."))
+    .element(
+      panel().getByText(
+        'The supervisor isn\'t ready: "No supervisor is configured. Set settings.supervisor."',
+      ),
+    )
     .toBeVisible();
   await expect.element(composer()).toHaveValue("Follow-up question");
   expect(messages().getByText("Not sent", { exact: true }).elements()).toHaveLength(0);

@@ -1,4 +1,3 @@
-import { Schema } from "effect";
 import { ProjectId } from "@usine/core/project";
 import { projectQuery } from "~/features/projects/queries";
 import { useSuspenseQuery } from "@tanstack/react-query";
@@ -9,7 +8,7 @@ import { ProjectBoard } from "~/features/projects/board.page";
 import { deskQuery } from "~/lib/desk/queries";
 import { overviewQuery } from "~/lib/overview";
 import { useOpenRun } from "~/hooks/use-open-run";
-import { OperatorHttpError } from "@usine/api/operator";
+import { isApiError } from "@usine/api/errors";
 
 const BoardRoute = () => {
   const { project: slug } = Route.useParams();
@@ -20,7 +19,7 @@ const BoardRoute = () => {
   const desk = useSuspenseQuery(deskQuery());
   const openRun = useOpenRun();
   const { data: project, error } = useSuspenseQuery(projectQuery(ProjectId.make(slug)));
-  if (Schema.is(OperatorHttpError)(error) && error.error === "BoardProjectNotFoundError")
+  if (isApiError(error, "usine.project_not_found"))
     return <ProjectNotFound description={missingProjectDescription(slug)} />;
   return (
     <ProjectBoard

@@ -181,7 +181,7 @@ it("scrolls every lane inside a narrow viewport without moving the page beneath 
   await visitBothEnds();
 });
 
-it.each([404, 503])(
+it.each([404, 500])(
   "shows Project not found only for a removed board (HTTP %s)",
   async (status) => {
     await mountBoard(1024);
@@ -190,10 +190,20 @@ it.each([404, 503])(
       const url = new URL(input instanceof Request ? input.url : String(input), location.href);
       if (!url.pathname.startsWith("/api/views/projects/")) return originalFetch(input, init);
       return new Response(
-        JSON.stringify({
-          error: status === 404 ? "BoardProjectNotFoundError" : "BackendUnavailableError",
-          message: status === 404 ? "Project removed" : "Temporarily unavailable",
-        }),
+        JSON.stringify(
+          status === 404
+            ? {
+                code: "usine.project_not_found",
+                data: { project: projectId(project) },
+                message: `Project ${projectId(project)} was not found.`,
+              }
+            : {
+                code: "usine.store_failed",
+                data: { store: "runtime", operation: "read project" },
+                message:
+                  "usine couldn't use its runtime store. Try again; the server log has the cause.",
+              },
+        ),
         { status, headers: { "content-type": "application/json" } },
       );
     };

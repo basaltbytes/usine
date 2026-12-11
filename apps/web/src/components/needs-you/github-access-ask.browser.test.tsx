@@ -129,7 +129,15 @@ it("lets an instance admin check again", async () => {
 it("shows why a check failed", async () => {
   await commands.githubAccessCheckResponses(
     502,
-    JSON.stringify({ error: "GitHubApiError", message: "GitHub returned HTTP status 502" }),
+    JSON.stringify({
+      code: "code_host.request_failed",
+      data: {
+        operation: "list-installations",
+        status: 502,
+        detail: "GitHub returned HTTP status 502",
+      },
+      message: 'A GitHub request (list-installations) failed: "GitHub returned HTTP status 502"',
+    }),
   );
   renderNeed(adminGrants);
   await entries()
@@ -137,7 +145,12 @@ it("shows why a check failed", async () => {
     .click();
   await page.getByRole("menuitem", { name: "Check again", exact: true }).click();
   await expect
-    .element(entries().getByText("GitHub returned HTTP status 502", { exact: true }))
+    .element(
+      entries().getByText(
+        'A GitHub request (list-installations) failed: "GitHub returned HTTP status 502"',
+        { exact: true },
+      ),
+    )
     .toBeVisible();
 });
 
