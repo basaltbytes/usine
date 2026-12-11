@@ -2,11 +2,18 @@ import type { Notice } from "@usine/core/display";
 import { jsonKey } from "@usine/core/json-key";
 import { Option } from "effect";
 import { useCallOperation } from "~/hooks/use-call-operation";
-import { ActionButton } from "./action-button";
+import { ActionButton, type ActionVariant } from "./action-button";
 
 type NoticeActionsProps = {
   readonly notice: Notice;
-  readonly variant: "ghost" | "outline";
+  readonly variant: ActionVariant;
+  /**
+   * What the command palette names after each operation button's label, such as the object the
+   * notice is about; the buttons register no command when undefined.
+   */
+  readonly command?: string | undefined;
+  /** Draws only the buttons that call an operation, for a layout that shows addresses its own way. */
+  readonly operationsOnly?: boolean | undefined;
 };
 
 /**
@@ -14,9 +21,17 @@ type NoticeActionsProps = {
  * section of a fix, in a new tab, or calls its operation. Renders nothing for a notice without
  * buttons.
  */
-export const NoticeActions = ({ notice, variant }: NoticeActionsProps) => {
+export const NoticeActions = ({
+  notice,
+  variant,
+  command,
+  operationsOnly = false,
+}: NoticeActionsProps) => {
   const call = useCallOperation();
-  return notice.actions.map((action) => (
+  const actions = operationsOnly
+    ? notice.actions.filter((action) => action._tag === "Operation")
+    : notice.actions;
+  return actions.map((action) => (
     <ActionButton
       key={
         action._tag === "Open"
@@ -26,6 +41,7 @@ export const NoticeActions = ({ notice, variant }: NoticeActionsProps) => {
       action={action}
       variant={variant}
       call={call}
+      command={command}
     />
   ));
 };

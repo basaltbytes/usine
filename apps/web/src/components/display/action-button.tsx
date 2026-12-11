@@ -5,6 +5,7 @@ import type { Action, OpenAction, OperationAction } from "@usine/core/display";
 import { plainText } from "@usine/core/message";
 import { useId, useState } from "react";
 import { ButtonAnchor } from "~/components/button-link";
+import { CommandButton } from "~/components/command-palette/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,16 +27,24 @@ import {
   opensInNewTab,
 } from "~/lib/display/strings";
 
-type ActionVariant = "default" | "ghost" | "outline";
+export type ActionVariant = "default" | "ghost" | "outline";
+type ActionSize = "default" | "xs";
 
 type OpenButtonProps = {
   readonly action: OpenAction;
   readonly variant: ActionVariant;
+  readonly size?: ActionSize | undefined;
 };
 
 /** A link that looks like a button and opens the action's address in a new tab. */
-export const OpenButton = ({ action, variant }: OpenButtonProps) => (
-  <ButtonAnchor variant={variant} href={action.url.href} target="_blank" rel="noreferrer">
+export const OpenButton = ({ action, variant, size }: OpenButtonProps) => (
+  <ButtonAnchor
+    variant={variant}
+    size={size}
+    href={action.url.href}
+    target="_blank"
+    rel="noreferrer"
+  >
     {action.label}
     <ArrowSquareOutIcon aria-hidden="true" />
     <span className="sr-only">{opensInNewTab}</span>
@@ -45,7 +54,9 @@ export const OpenButton = ({ action, variant }: OpenButtonProps) => (
 type OperationButtonProps = {
   readonly action: OperationAction;
   readonly variant: ActionVariant;
+  readonly size?: ActionSize | undefined;
   readonly call: CallOperation;
+  readonly command?: string | undefined;
 };
 
 /**
@@ -53,7 +64,7 @@ type OperationButtonProps = {
  * confirms when the action asks to. It is disabled, with the reason's sentence beside it, when the
  * member may not call the operation, and from the click until the answer.
  */
-const OperationButton = ({ action, variant, call }: OperationButtonProps) => {
+const OperationButton = ({ action, variant, size, call, command }: OperationButtonProps) => {
   const reasonId = useId();
   const [confirming, setConfirming] = useState(false);
   const mutation = useMutation({
@@ -68,17 +79,26 @@ const OperationButton = ({ action, variant, call }: OperationButtonProps) => {
   // The reason's sentence is Markdown; a line beside a button shows it as plain text.
   const reason = refused === undefined ? undefined : plainText(refused);
   const start = () => (action.confirm ? setConfirming(true) : mutation.mutate());
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-      <Button
-        variant={variant}
-        disabled={reason !== undefined || mutation.isPending}
-        aria-describedby={reason === undefined ? undefined : reasonId}
-        onClick={start}
-      >
+  const button = {
+    variant,
+    size,
+    disabled: reason !== undefined || mutation.isPending,
+    "aria-describedby": reason === undefined ? undefined : reasonId,
+    onClick: start,
+    children: (
+      <>
         {mutation.isPending && <Spinner aria-hidden="true" />}
         {action.label}
-      </Button>
+      </>
+    ),
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+      {command === undefined ? (
+        <Button {...button} />
+      ) : (
+        <CommandButton command={`${action.label} · ${command}`} {...button} />
+      )}
       {reason !== undefined && (
         <span id={reasonId} className="text-xs text-muted-foreground">
           {reason}
@@ -117,14 +137,20 @@ const OperationButton = ({ action, variant, call }: OperationButtonProps) => {
 type ActionButtonProps = {
   readonly action: Action;
   readonly variant: ActionVariant;
+  readonly size?: ActionSize | undefined;
   /** Calls the operation of an `OperationAction`. */
   readonly call: CallOperation;
+  /**
+   * What the command palette names after the label of an `OperationAction`, such as the object it
+   * acts on, to offer the button there while it is enabled; no command when undefined.
+   */
+  readonly command?: string | undefined;
 };
 
 /** Draws either form of action from its block alone, with no code for any particular one. */
-export const ActionButton = ({ action, variant, call }: ActionButtonProps) =>
+export const ActionButton = ({ action, variant, size, call, command }: ActionButtonProps) =>
   action._tag === "Open" ? (
-    <OpenButton action={action} variant={variant} />
+    <OpenButton action={action} variant={variant} size={size} />
   ) : (
-    <OperationButton action={action} variant={variant} call={call} />
+    <OperationButton action={action} variant={variant} size={size} call={call} command={command} />
   );
