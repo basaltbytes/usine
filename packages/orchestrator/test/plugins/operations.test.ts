@@ -628,6 +628,136 @@ describe("PluginOperations", () => {
       ),
   );
 
+  it.effect(
+    "runs calls with other parameters or on another repository beside each other, and refuses the same parameters in another key order",
+    () =>
+      withTool((calls) =>
+        Effect.gen(function* () {
+          const operations = yield* PluginOperations;
+          const gate = yield* Deferred.make<void>();
+          const started = yield* Ref.make<ReadonlyArray<unknown>>([]);
+          yield* operations.register(
+            "usine",
+            [
+              {
+                ...descriptor(coreRecheck),
+                label: MessageCode.make(coreRecheck),
+                parameters: Schema.Struct({ scope: Schema.String, note: Schema.String }),
+                scope: "instance",
+              },
+            ],
+            new Map([
+              [
+                coreRecheck,
+                {
+                  authorize: Option.none(),
+                  run: ({ parameters }: OperationCall) =>
+                    Ref.update(started, (previous) => [...previous, parameters]).pipe(
+                      Effect.andThen(Deferred.await(gate)),
+                      Effect.as({
+                        code: MessageCode.make("operation.completed"),
+                        data: { operation: coreRecheck, label: "Check GitHub access again" },
+                      }),
+                    ),
+                },
+              ],
+            ]),
+          );
+          const instanceOperate = [
+            PermissionGrant.make({ permission: "operate", scope: InstanceScope.make() }),
+          ];
+          const callCore = (parameters: Schema.JsonObject) =>
+            operations
+              .call(coreRecheck, parameters, Option.none(), caller)
+              .pipe(Effect.provideService(RequestPermissions, instanceOperate));
+          const startedCount = (count: number) =>
+            Ref.get(started).pipe(
+              Effect.tap(() => Effect.yieldNow),
+              Effect.repeat({ until: (made) => made.length === count }),
+            );
+          const first = yield* callCore({ scope: "app", note: "x" }).pipe(Effect.forkChild);
+          yield* startedCount(1);
+          // The same parameters in another key order are the same call.
+          const reordered = yield* Effect.flip(callCore({ note: "x", scope: "app" }));
+          assert.strictEqual(codeOf(reordered), "operation.in_progress");
+          // Other parameters are another call, which runs beside the first.
+          const other = yield* callCore({ scope: "token", note: "x" }).pipe(Effect.forkChild);
+          yield* startedCount(2);
+          yield* Deferred.succeed(gate, undefined);
+          const answers = yield* Fiber.joinAll([first, other]);
+          assert.deepStrictEqual(
+            answers.map(({ message }) => message),
+            ["Done: Check GitHub access again.", "Done: Check GitHub access again."],
+          );
+
+          // Another repository is another call of the plugin's operation too.
+          const both = [
+            PermissionGrant.make({ permission: "operate", scope: ProjectScope.make({ project }) }),
+            PermissionGrant.make({
+              permission: "operate",
+              scope: ProjectScope.make({ project: otherProject }),
+            }),
+          ];
+          const onDemo = yield* call(hang).pipe(Effect.forkChild);
+          yield* Ref.get(calls).pipe(
+            Effect.tap(() => Effect.yieldNow),
+            Effect.repeat({ until: (made) => made.length === 1 }),
+          );
+          const onOther = yield* PluginOperations.use((plugins) =>
+            plugins.call(hang, { scope: "token" }, Option.some(otherRepository), caller),
+          ).pipe(Effect.provideService(RequestPermissions, both), Effect.forkChild);
+          yield* Ref.get(calls).pipe(
+            Effect.tap(() => Effect.yieldNow),
+            Effect.repeat({ until: (made) => made.length === 2 }),
+          );
+          const received = yield* Ref.get(calls);
+          assert.deepStrictEqual(
+            received.map(({ repository: named }) => Option.getOrNull(named)),
+            [repository, otherRepository],
+          );
+          yield* Fiber.interruptAll([onDemo, onOther]);
+        }),
+      ),
+  );
+
+  it.effect("doesn't bound the core's operations by the plugins' 30 seconds", () =>
+    withTool(() =>
+      Effect.gen(function* () {
+        const operations = yield* PluginOperations;
+        yield* operations.register(
+          "usine",
+          [{ ...descriptor(coreRecheck), label: MessageCode.make(coreRecheck), scope: "instance" }],
+          new Map([
+            [
+              coreRecheck,
+              {
+                authorize: Option.none(),
+                run: () =>
+                  Effect.sleep("2 minutes").pipe(
+                    Effect.as({
+                      code: MessageCode.make("operation.completed"),
+                      data: { operation: coreRecheck, label: "Check GitHub access again" },
+                    }),
+                  ),
+              },
+            ],
+          ]),
+        );
+        const pending = yield* operations
+          .call(coreRecheck, { scope: "app" }, Option.none(), caller)
+          .pipe(
+            Effect.provideService(RequestPermissions, [
+              PermissionGrant.make({ permission: "operate", scope: InstanceScope.make() }),
+            ]),
+            Effect.forkChild,
+          );
+        yield* TestClock.adjust("2 minutes");
+        const answer = yield* Fiber.join(pending);
+        assert.strictEqual(answer.message, "Done: Check GitHub access again.");
+      }),
+    ),
+  );
+
   it.effect("refuses an operation of a plugin that isn't running", () =>
     Effect.gen(function* () {
       const calls = yield* Ref.make<ReadonlyArray<OperationCall>>([]);

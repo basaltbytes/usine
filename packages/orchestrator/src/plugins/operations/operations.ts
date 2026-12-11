@@ -51,7 +51,10 @@ import { PluginRegistry } from "../registry.ts";
 import { SourceFailures } from "../source/failures.ts";
 import { RunningSources } from "../supervisor.ts";
 
-/** How long an operation's handler may take. */
+/**
+ * How long a plugin's operation handler may take. The core's operations have no bound, as their
+ * typed endpoints have none.
+ */
 const OPERATION_TIMEOUT = Duration.seconds(30);
 
 /** The name under which the core declares its own operations. */
@@ -502,10 +505,13 @@ const make = Effect.gen(function* () {
       Effect.orDie,
     );
     const key = jsonKey([name, encoded, Option.getOrNull(named)]);
+    const run = handler.value.run(request);
     const exit = yield* alone(
       name,
       key,
-      Effect.exit(answerWithin(handler.value.run(request), OPERATION_TIMEOUT)),
+      Effect.exit(
+        owner._tag === "Core" ? Effect.asSome(run) : answerWithin(run, OPERATION_TIMEOUT),
+      ),
     );
     if (Exit.isSuccess(exit)) {
       if (Option.isNone(exit.value)) {

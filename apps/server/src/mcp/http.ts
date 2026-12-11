@@ -272,7 +272,8 @@ export const mcpRoutes = (allowedOrigins: ReadonlyArray<string>) =>
         yield* sweep(request, csrf, now);
         const grants = yield* RequestPermissions;
         const ceiling = yield* RequestOperations;
-        const listed = yield* RequestPluginOperations;
+        const tokenList = yield* RequestPluginOperations;
+        const listed = Option.getOrElse(tokenList, () => []);
         const operations = yield* Effect.serviceOption(PluginOperations);
         for (const operation of pluginOperationViews(operations))
           described.set(operation.name, operation);

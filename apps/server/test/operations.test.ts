@@ -36,7 +36,7 @@ import { registerCoreOperations } from "@usine/orchestrator/operator/core-operat
 import { operatorPermissions } from "@usine/api/permissions";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import type { OperationCall } from "@usine/plugin/operation";
-import { Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Ref, Schema, type Scope } from "effect";
 import { HttpRouter } from "effect/http";
 import {
   repository,
@@ -46,7 +46,8 @@ import { RunDetailView, RunView } from "@usine/api/run";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { ItemKey } from "@usine/core/item";
 import { runCan, stateView } from "./support/can.ts";
-import { alice } from "./auth/fixture.ts";
+import { alice, authFixture, localSecret } from "./auth/fixture.ts";
+import { authenticatedRoutes } from "../src/auth/http.ts";
 import {
   RequestCredentialKind,
   RequestMember,
@@ -242,7 +243,8 @@ interface Credential {
   readonly grants?: ReadonlyArray<PermissionGrant>;
   readonly turn?: boolean;
   readonly ceiling?: Option.Option<ReadonlyArray<OperationId>>;
-  readonly pluginOperations?: ReadonlyArray<OperationName>;
+  /** The device token's plugin operations; `None`, the default, stands for a session. */
+  readonly pluginOperations?: Option.Option<ReadonlyArray<OperationName>>;
 }
 
 /**
@@ -260,7 +262,13 @@ const withServer = <A, E>(
     ) => Effect.Effect<Answer>,
     state: OperatorState,
     calls: Ref.Ref<ReadonlyArray<OperationCall>>,
-  ) => Effect.Effect<A, E>,
+    /** Sends a request through the real auth guard with the bearer `secret`. */
+    postGuarded: (
+      path: string,
+      payload: Schema.JsonObject,
+      secret: string,
+    ) => Effect.Effect<Answer, never, Scope.Scope>,
+  ) => Effect.Effect<A, E, Scope.Scope>,
 ) =>
   Effect.gen(function* () {
     const state: OperatorState = { actions: [], refusing: false, gate: Option.none() };
@@ -286,25 +294,33 @@ const withServer = <A, E>(
                   Option.some(credential.turn === true ? ("turn" as const) : ("member" as const)),
                 ),
                 Layer.succeed(RequestOperations, credential.ceiling ?? Option.none()),
-                Layer.succeed(RequestPluginOperations, credential.pluginOperations ?? []),
+                Layer.succeed(RequestPluginOperations, credential.pluginOperations ?? Option.none()),
                 Layer.succeed(RequestMember, Option.some(alice)),
               ),
             ),
           ),
           { disableLogger: true },
         );
-      const post = (path: string, payload: Schema.JsonObject, credential: Credential = {}) =>
+      const send = (
+        path: string,
+        payload: Schema.JsonObject,
+        web: () => {
+          readonly handler: (request: Request) => Promise<Response>;
+          readonly dispose: () => Promise<void>;
+        },
+        headers: Record<string, string> = {},
+      ) =>
         Effect.gen(function* () {
           const sent = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.JsonObject))(
             payload,
           ).pipe(Effect.orDie);
           return yield* Effect.acquireUseRelease(
-            Effect.sync(() => handlerFor(credential)),
+            Effect.sync(web),
             ({ handler }) =>
               Effect.gen(function* () {
                 const request = new Request(`http://localhost${path}`, {
                   method: "POST",
-                  headers: { "content-type": "application/json" },
+                  headers: { "content-type": "application/json", ...headers },
                   body: sent,
                 });
                 const response = yield* Effect.promise(() => handler(request));
@@ -317,7 +333,25 @@ const withServer = <A, E>(
             ({ dispose }) => Effect.promise(() => dispose()),
           );
         });
-      return yield* body(post, state, calls);
+      const post = (path: string, payload: Schema.JsonObject, credential: Credential = {}) =>
+        send(path, payload, () => handlerFor(credential));
+      const postGuarded = (path: string, payload: Schema.JsonObject, secret: string) =>
+        Effect.gen(function* () {
+          const services = yield* Effect.orDie(authFixture());
+          const { guard } = authenticatedRoutes(services);
+          const guarded = () =>
+            HttpRouter.toWebHandler(
+              routes.pipe(
+                Layer.provide(guard.layer),
+                HttpRouter.provideRequest(
+                  Layer.merge(operator, Layer.succeed(PluginOperations, operations)),
+                ),
+              ),
+              { disableLogger: true },
+            );
+          return yield* send(path, payload, guarded, { authorization: `Bearer ${secret}` });
+        });
+      return yield* body(post, state, calls, postGuarded);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped);
 
@@ -523,15 +557,70 @@ describe("the operations route", () => {
         const pluginCall = { parameters: {}, repository };
         const unlistedPlugin = yield* post(`/api/operations/${recheck}`, pluginCall, {
           ceiling: Option.some([route]),
+          pluginOperations: Option.some([]),
         });
         assert.strictEqual(unlistedPlugin.body.data?.reason, "token_ceiling");
         const pluginCalls = yield* Ref.get(calls);
         assert.deepStrictEqual(pluginCalls, []);
         const listedPlugin = yield* post(`/api/operations/${recheck}`, pluginCall, {
           ceiling: Option.some([route]),
-          pluginOperations: [recheck],
+          pluginOperations: Option.some([recheck]),
         });
         assert.strictEqual(listedPlugin.status, 200, listedPlugin.text);
+      }),
+    ),
+  );
+
+  it.live("refuses the local admin secret with member_required before any handler runs", () =>
+    withServer({ running: true }, (_post, state, calls, postGuarded) =>
+      Effect.gen(function* () {
+        const core = yield* postGuarded(
+          "/api/operations/usine.retry",
+          operationCall({ runId }),
+          localSecret,
+        );
+        assert.strictEqual(core.status, 403, core.text);
+        assert.strictEqual(core.body.code, "access.denied");
+        assert.strictEqual(core.body.data?.reason, "member_required");
+        const plugin = yield* postGuarded(
+          `/api/operations/${recheck}`,
+          { parameters: {}, repository },
+          localSecret,
+        );
+        assert.strictEqual(plugin.status, 403, plugin.text);
+        assert.strictEqual(plugin.body.data?.reason, "member_required");
+        assert.deepStrictEqual(state.actions, []);
+        const pluginCalls = yield* Ref.get(calls);
+        assert.deepStrictEqual(pluginCalls, []);
+      }),
+    ),
+  );
+
+  it.live("refuses a plugin's operation to a device token without a ceiling that doesn't list it", () =>
+    withServer({ running: true }, (post, state, calls) =>
+      Effect.gen(function* () {
+        const pluginCall = { parameters: {}, repository };
+        const unlisted = yield* post(`/api/operations/${recheck}`, pluginCall, {
+          pluginOperations: Option.some([]),
+        });
+        assert.strictEqual(unlisted.status, 403, unlisted.text);
+        assert.strictEqual(unlisted.body.code, "access.denied");
+        assert.strictEqual(unlisted.body.data?.reason, "token_ceiling");
+        assert.strictEqual(unlisted.body.data?.operation, recheck);
+        const unlistedCalls = yield* Ref.get(calls);
+        assert.deepStrictEqual(unlistedCalls, []);
+
+        const listed = yield* post(`/api/operations/${recheck}`, pluginCall, {
+          pluginOperations: Option.some([recheck]),
+        });
+        assert.strictEqual(listed.status, 200, listed.text);
+
+        // Without a ceiling, the token still stands for its member for the core's operations.
+        const core = yield* post("/api/operations/usine.retry", operationCall({ runId }), {
+          pluginOperations: Option.some([]),
+        });
+        assert.strictEqual(core.status, 200, core.text);
+        assert.deepStrictEqual(state.actions, [`retry:${runId}`]);
       }),
     ),
   );

@@ -52,6 +52,7 @@ import {
 import { apiError } from "@usine/api/messages";
 import {
   ceilingAdmits,
+  listsPluginOperation,
   GitHubUser,
   type GitHubUserId,
   InstanceToken,
@@ -76,10 +77,11 @@ export interface Access {
   /** The operations a device token may call; `None` when the credential has no operation ceiling. */
   readonly operations: Option.Option<ReadonlyArray<OperationId>>;
   /**
-   * The plugins' operations that a device token lists, which a credential with an operation
-   * ceiling needs to call one; empty for other credentials.
+   * The plugins' operations that a credential from a device token may call: the token's list,
+   * whether or not it has an operation ceiling. `None` for a credential that stands for its
+   * member, such as a browser session, which may call every operation its permissions allow.
    */
-  readonly pluginOperations: ReadonlyArray<OperationName>;
+  readonly pluginOperations: Option.Option<ReadonlyArray<OperationName>>;
   /**
    * Why a personal identity keeps this member from signing in. Such a credential has no
    * permissions; it can only read its session and sign out.
@@ -97,7 +99,8 @@ export interface PostingAccess {
   readonly member: Member;
   readonly permissions: ReadonlyArray<PermissionGrant>;
   readonly operations: Option.Option<ReadonlyArray<OperationId>>;
-  readonly pluginOperations: ReadonlyArray<OperationName>;
+  /** The posting device token's plugin operations; `None` for a browser session. */
+  readonly pluginOperations: Option.Option<ReadonlyArray<OperationName>>;
 }
 /** A device token that a member creates for a client. */
 export interface TokenRequest {
@@ -174,7 +177,8 @@ export class Authentication extends Context.Service<
      * Replaces a device token's scopes and applies `operations` and `pluginOperations`, which
      * keeps the listed plugin operations by default. A plugin operation that the token doesn't list
      * yet must be one of `declared`, whose permission the caller holds in some scope; one that it
-     * lists stays, even once its plugin is gone.
+     * lists stays, even once its plugin is gone. A caller's device token must list every operation
+     * of the resulting list, kept ones included.
      */
     readonly setScopes: (
       secret: string,
@@ -484,7 +488,12 @@ export const authenticationLayer = (options: {
         }
         const grants = yield* access.permissions(member.id);
         if (credential._tag === "PostedWithSession")
-          return { member, permissions: grants, operations: Option.none(), pluginOperations: [] };
+          return {
+            member,
+            permissions: grants,
+            operations: Option.none(),
+            pluginOperations: Option.none(),
+          };
         const now = yield* Clock.currentTimeMillis;
         const token = (yield* store.tokens(member.id)).find(
           ({ id, kind, expiresAt }) =>
@@ -500,7 +509,7 @@ export const authenticationLayer = (options: {
           member,
           permissions: intersectPermissions(grants, token.scopes),
           operations: token.operations,
-          pluginOperations: token.pluginOperations,
+          pluginOperations: Option.some(token.pluginOperations),
         };
       });
       const identify = Effect.fn("Authentication.identify")(function* (secret: string) {
@@ -516,7 +525,7 @@ export const authenticationLayer = (options: {
             csrf: csrf(secret),
             permissions: hash === localHash ? administratorPermissions : [],
             operations: Option.none(),
-            pluginOperations: [],
+            pluginOperations: Option.none(),
             refusal: Option.none(),
           };
         }
@@ -546,12 +555,10 @@ export const authenticationLayer = (options: {
             operations: Option.some(
               ceilingAdmits(posting.operations, call.operation) ? [call.operation] : [],
             ),
-            pluginOperations: Option.toArray(
-              Option.filter(
-                call.pluginOperation,
-                (name) =>
-                  Option.isNone(posting.operations) || posting.pluginOperations.includes(name),
-              ),
+            pluginOperations: call.pluginOperation.pipe(
+              Option.filter((name) => listsPluginOperation(posting.pluginOperations, name)),
+              Option.toArray,
+              Option.some,
             ),
             refusal: Option.none(),
           };
@@ -573,7 +580,7 @@ export const authenticationLayer = (options: {
             csrf: csrf(secret),
             permissions: [],
             operations: Option.some([]),
-            pluginOperations: [],
+            pluginOperations: Option.some([]),
             refusal,
           };
         const grants = yield* access.permissions(member.id);
@@ -592,7 +599,8 @@ export const authenticationLayer = (options: {
           csrf: csrf(secret),
           permissions,
           operations: token.kind === "device" ? token.operations : Option.none(),
-          pluginOperations: token.kind === "device" ? token.pluginOperations : [],
+          pluginOperations:
+            token.kind === "device" ? Option.some(token.pluginOperations) : Option.none(),
           refusal: Option.none<PersonalIdentityOnly>(),
         };
       });
@@ -619,10 +627,31 @@ export const authenticationLayer = (options: {
         return yield* apiError(OperationsExceeded, {});
       });
       /**
+       * Refuses with `auth.operations_exceeded` a token list `listed` that holds an operation the
+       * caller's device token doesn't list, kept names included; a caller that stands for its
+       * member may list any.
+       */
+      const withinCallerList = Effect.fn("Authentication.withinCallerList")(function* (
+        caller: Access,
+        listed: ReadonlyArray<OperationName>,
+      ) {
+        const exceeding = listed.filter(
+          (operation) => !listsPluginOperation(caller.pluginOperations, operation),
+        );
+        if (exceeding.length === 0) return;
+        yield* Effect.logWarning(
+          "Token plugin operations refused: they exceed the caller's token",
+          {
+            memberId: Option.getOrUndefined(Option.map(caller.member, ({ id }) => id)),
+            exceeding: exceeding.join(", "),
+          },
+        );
+        return yield* apiError(OperationsExceeded, {});
+      });
+      /**
        * Checks the plugin operations that a token lists: each one that `kept` doesn't hold must be
-       * one of `declared`, whose permission the caller holds in some scope, and a caller with an
-       * operation ceiling can't list one that its own token doesn't. Returns the list without
-       * repeats.
+       * one of `declared`, whose permission the caller holds in some scope, and the caller's own
+       * device token must list each one, kept names included. Returns the list without repeats.
        */
       const checkPluginOperations = Effect.fn("Authentication.checkPluginOperations")(function* (
         caller: Access,
@@ -661,16 +690,7 @@ export const authenticationLayer = (options: {
             count: lacking.length,
           });
         }
-        if (
-          Option.isSome(caller.operations) &&
-          !added.every((operation) => caller.pluginOperations.includes(operation))
-        ) {
-          yield* Effect.logWarning(
-            "Token plugin operations refused: they exceed the caller's token",
-            { memberId },
-          );
-          return yield* apiError(OperationsExceeded, {});
-        }
+        yield* withinCallerList(caller, listed);
         return listed;
       });
       /** Refuses the `authentication` operation `endpoint` to a credential without a member. */
@@ -845,7 +865,11 @@ export const authenticationLayer = (options: {
             Replace: ({ operations }) => narrowCeiling(caller, Option.some(operations)),
           });
           const listed = yield* PluginOperationsChange.$match(pluginChange, {
-            Keep: () => Effect.succeed(pluginChange),
+            // The list the edit keeps must fit the caller's too, as the kept ceiling does.
+            Keep: () =>
+              current === undefined
+                ? Effect.succeed(pluginChange)
+                : withinCallerList(caller, current.pluginOperations).pipe(Effect.as(pluginChange)),
             Replace: ({ operations }) =>
               checkPluginOperations(
                 caller,

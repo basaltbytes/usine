@@ -46,6 +46,14 @@ export const ceilingAdmits = (
       return operations.some((allowed) => allowed === operation || allowed === read);
     },
   });
+/**
+ * Reports whether a credential's plugin operations admit `operation`: `None`, a credential that
+ * stands for its member, admits every operation; a device token's list admits the ones it holds.
+ */
+export const listsPluginOperation = (
+  listed: Option.Option<ReadonlyArray<OperationName>>,
+  operation: OperationName,
+): boolean => Option.match(listed, { onNone: () => true, onSome: (names) => names.includes(operation) });
 /** A device token without an expiry stores this `expiresAt`. */
 export const NO_EXPIRY = Number.MAX_SAFE_INTEGER;
 export class InstanceToken extends Schema.Class<

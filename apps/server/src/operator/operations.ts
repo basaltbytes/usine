@@ -25,7 +25,7 @@ import {
 import type { OperationCaller, OperationDescriptor } from "@usine/plugin/operation";
 import { Effect, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { ceilingAdmits } from "../auth/model.ts";
+import { ceilingAdmits, listsPluginOperation } from "../auth/model.ts";
 import {
   RequestMember,
   RequestOperations,
@@ -41,20 +41,21 @@ const denied = (
 ) => apiError(AccessDenied, { reason, permission, operation, scope: "any", project: "" });
 
 /**
- * Checks that the request's device token may call `descriptor`. A token without an operation
- * ceiling, and a session, stand for the member. A token with a ceiling needs, for an operation of
- * the core, the ID of its typed endpoint in the ceiling, such as `operator.retry`, so that one
- * entry admits or refuses the same action through both doors; and, for a plugin's operation, the
- * operation's name in its list of plugin operations.
+ * Checks that the request's device token may call `descriptor`. A session stands for the member.
+ * For an operation of the core, a token without an operation ceiling stands for the member too,
+ * and a token with a ceiling needs the ID of its typed endpoint in the ceiling, such as
+ * `operator.retry`, so that one entry admits or refuses the same action through both doors. For a
+ * plugin's operation, every device token needs the operation's name in its list of plugin
+ * operations, which is empty by default.
  */
 const admitCeiling = Effect.fn("Http.admitOperationCeiling")(function* (
   descriptor: OperationDescriptor,
 ) {
-  const ceiling = yield* RequestOperations;
-  if (Option.isNone(ceiling)) return;
   const { name, permission } = descriptor;
   const endpoint = coreOperationEndpoint(name);
   if (Option.isSome(endpoint)) {
+    const ceiling = yield* RequestOperations;
+    if (Option.isNone(ceiling)) return;
     const typed = `operator.${endpoint.value}`;
     if (ceilingAdmits(ceiling, typed)) return;
     yield* Effect.logWarning("Operation refused by the token's operation ceiling", {
@@ -64,7 +65,7 @@ const admitCeiling = Effect.fn("Http.admitOperationCeiling")(function* (
     return yield* denied("token_ceiling", permission, typed);
   }
   const listed = yield* RequestPluginOperations;
-  if (listed.includes(name)) return;
+  if (listsPluginOperation(listed, name)) return;
   yield* Effect.logWarning("Operation refused: the token doesn't list the plugin's operation", {
     operation: name,
   });

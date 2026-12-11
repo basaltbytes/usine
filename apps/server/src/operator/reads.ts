@@ -29,7 +29,7 @@ import {
   type Viewer,
 } from "@usine/orchestrator/operator";
 import { Effect, Option } from "effect";
-import { ceilingAdmits } from "../auth/model.ts";
+import { ceilingAdmits, listsPluginOperation } from "../auth/model.ts";
 import { RequestMember, RequestOperations, RequestPluginOperations } from "../auth/request.ts";
 import {
   attentionView,
@@ -61,7 +61,7 @@ const forCaller =
       const member = yield* RequestMember;
       const viewer = yield* operator.value.viewer({
         admits: (id) => ceilingAdmits(ceiling, id),
-        lists: (operation) => Option.isNone(ceiling) || listed.includes(operation),
+        lists: (operation) => listsPluginOperation(listed, operation),
         member: Option.isSome(member),
       });
       return personal(viewer, value);

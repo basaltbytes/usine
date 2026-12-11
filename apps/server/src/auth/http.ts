@@ -132,7 +132,8 @@ const streamAccess = (
     jsonKey(current.permissions) === jsonKey(opened.permissions) &&
     current.operations.pipe(Option.getOrNull, jsonKey) ===
       opened.operations.pipe(Option.getOrNull, jsonKey) &&
-    jsonKey(current.pluginOperations) === jsonKey(opened.pluginOperations);
+    current.pluginOperations.pipe(Option.getOrNull, jsonKey) ===
+      opened.pluginOperations.pipe(Option.getOrNull, jsonKey);
   return unchanged ? Effect.void : Effect.fail(PermissionsChanged.make({}));
 };
 const accessEffect = Effect.flatMap(RequestAccess, (access) =>
@@ -289,13 +290,10 @@ const authHandlers = (services: AuthServices) => {
             onSome: (operations) => ({ operations }),
           }),
           // A device token lists plugin operations; another credential has no list to show.
-          ...Option.match(
-            Option.filter(access.token, ({ kind }) => kind === "device"),
-            {
-              onNone: () => ({}),
-              onSome: () => ({ pluginOperations: access.pluginOperations }),
-            },
-          ),
+          ...Option.match(access.pluginOperations, {
+            onNone: () => ({}),
+            onSome: (pluginOperations) => ({ pluginOperations }),
+          }),
           ...Option.match(access.refusal, {
             onNone: () => ({}),
             onSome: (refusal) => ({ refusal: plainText(refusal.message) }),

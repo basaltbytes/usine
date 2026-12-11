@@ -11,10 +11,13 @@ import {
 import { ProjectId } from "@usine/core/project";
 import { alice, authFixture, localSecret } from "./fixture.ts";
 import type { StoreFailed } from "@usine/api/errors";
+import { InstanceScope } from "@usine/core/access";
+import { OperationName } from "@usine/core/plugin";
 import {
   InstanceToken,
   OperationCeilingChange,
   OperationId,
+  PluginOperationsChange,
   TokenId,
   TokenName,
 } from "../../src/auth/model.ts";
@@ -347,4 +350,115 @@ it.effect("expires a device token at the expiry set at creation", () =>
     yield* TestClock.adjust("1 hour");
     assert.equal((yield* auth.authenticate(device).pipe(Effect.flip)).code, "auth.unauthenticated");
   }).pipe(Effect.provide(TestClock.layer()), Effect.scoped),
+);
+
+const recheck = OperationName.make("tool.recheck");
+const declared = new Map([[recheck, "operate" as const]]);
+const instanceGrant = (permission: "read" | "operate") => [
+  PermissionGrant.make({ permission, scope: InstanceScope.make() }),
+];
+
+it.live("keeps a device token from listing a plugin operation that it doesn't list itself", () =>
+  Effect.gen(function* () {
+    const services = yield* authFixture();
+    const auth = services.authentication;
+    const secret = yield* browserSession(auth);
+    const tokenEdits = ["authentication.setScopes", "authentication.createToken"].map((id) =>
+      OperationId.make(id),
+    );
+    const callers = {
+      ceiling: yield* auth.createToken(
+        secret,
+        deviceToken("Ceiling", administratorPermissions, Option.some(tokenEdits)),
+        declared,
+      ),
+      unbounded: yield* auth.createToken(
+        secret,
+        deviceToken("Unbounded", administratorPermissions),
+        declared,
+      ),
+    };
+    for (const [name, issued] of Object.entries(callers)) {
+      const refused = yield* auth
+        .createToken(
+          Redacted.value(issued.secret),
+          { ...deviceToken(`${name}-child`, instanceGrant("operate")), pluginOperations: [recheck] },
+          declared,
+        )
+        .pipe(Effect.flip);
+      assert.equal(refused.code, "auth.operations_exceeded", name);
+    }
+    // A token that lists the operation may pass it on, and the browser session may list any.
+    const listing = yield* auth.createToken(
+      secret,
+      { ...deviceToken("Listing", administratorPermissions), pluginOperations: [recheck] },
+      declared,
+    );
+    const child = yield* auth.createToken(
+      Redacted.value(listing.secret),
+      { ...deviceToken("Child", instanceGrant("operate")), pluginOperations: [recheck] },
+      declared,
+    );
+    const childAccess = yield* auth.authenticate(Redacted.value(child.secret));
+    assert.deepEqual(childAccess.pluginOperations, Option.some([recheck]));
+  }).pipe(Effect.scoped),
+);
+
+it.live("keeps a device token from widening a token whose list it doesn't hold", () =>
+  Effect.gen(function* () {
+    const services = yield* authFixture();
+    const auth = services.authentication;
+    const secret = yield* browserSession(auth);
+    const ceiling = [
+      "authentication.setScopes",
+      "authentication.createToken",
+      "authentication.tokens",
+    ].map((id) => OperationId.make(id));
+    const caller = yield* auth.createToken(
+      secret,
+      deviceToken("Caller", administratorPermissions, Option.some(ceiling)),
+      declared,
+    );
+    const callerSecret = Redacted.value(caller.secret);
+    yield* auth.createToken(
+      secret,
+      {
+        ...deviceToken(
+          "Target",
+          instanceGrant("read"),
+          Option.some([OperationId.make("authentication.tokens")]),
+        ),
+        pluginOperations: [recheck],
+      },
+      declared,
+    );
+    const tokens = yield* services.store.tokens(alice.id);
+    const target = tokens.find(({ name }) => name === "Target");
+    assert.isDefined(target);
+    if (target === undefined) return;
+    const edit = (change: PluginOperationsChange, by = callerSecret) =>
+      auth.setScopes(
+        by,
+        target.id,
+        instanceGrant("operate"),
+        OperationCeilingChange.Keep(),
+        change,
+        declared,
+      );
+    const kept = yield* Effect.flip(edit(PluginOperationsChange.Keep()));
+    assert.equal(kept.code, "auth.operations_exceeded");
+    const replaced = yield* Effect.flip(
+      edit(PluginOperationsChange.Replace({ operations: [recheck] })),
+    );
+    assert.equal(replaced.code, "auth.operations_exceeded");
+    const unchanged = (yield* services.store.tokens(alice.id)).find(({ id }) => id === target.id);
+    assert.deepEqual(unchanged?.scopes, instanceGrant("read"));
+    // Emptying the list fits the caller's; the browser session may keep it.
+    yield* edit(PluginOperationsChange.Replace({ operations: [] }));
+    yield* edit(PluginOperationsChange.Replace({ operations: [recheck] }), secret);
+    yield* edit(PluginOperationsChange.Keep(), secret);
+    const widened = (yield* services.store.tokens(alice.id)).find(({ id }) => id === target.id);
+    assert.deepEqual(widened?.pluginOperations, [recheck]);
+    assert.deepEqual(widened?.scopes, instanceGrant("operate"));
+  }).pipe(Effect.scoped),
 );

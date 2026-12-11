@@ -24,7 +24,7 @@ import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Authentication } from "../auth/authentication.ts";
-import { ceilingAdmits, type OperationId } from "../auth/model.ts";
+import { ceilingAdmits, listsPluginOperation, type OperationId } from "../auth/model.ts";
 import { routedOperatorCall } from "../mcp/http.ts";
 import {
   CALL_OPERATION,
@@ -69,16 +69,15 @@ export interface TurnServices {
  *
  * Within a ceiling that admits `operations.callOperation`, the toolkit also offers the tool
  * `callOperation` with every operation of the loaded plugins that needs more than `read`, or,
- * for a posting token with a ceiling, with those of them that the token lists in
- * `pluginOperations`. A call of it is a request too, whose permission and scope come from the
- * operation's descriptor.
+ * for a posting device token, with those of them that the token lists in `pluginOperations`. A
+ * call of it is a request too, whose permission and scope come from the operation's descriptor.
  */
 export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
   services: TurnServices,
   secret: Redacted.Redacted<string>,
   ceiling: Option.Option<ReadonlyArray<OperationId>>,
   requests: TurnRequests,
-  pluginOperations: ReadonlyArray<PluginOperationName> = [],
+  pluginOperations: Option.Option<ReadonlyArray<PluginOperationName>> = Option.none(),
 ) {
   const { authentication, operator, editor } = services;
   const resolution = (
@@ -120,12 +119,13 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
           ),
         ),
     });
-  const offered = pluginOperationViews(services.plugins).filter(
-    ({ name, permission }) =>
-      needsMoreThanRead(permission) && (Option.isNone(ceiling) || pluginOperations.includes(name)),
+  const writes = pluginOperationViews(services.plugins).filter(({ permission }) =>
+    needsMoreThanRead(permission),
   );
+  const offered = writes.filter(({ name }) => listsPluginOperation(pluginOperations, name));
+  const admitted = ceilingAdmits(ceiling, CALL_OPERATION);
   const callOperation =
-    offered.length > 0 && ceilingAdmits(ceiling, CALL_OPERATION)
+    offered.length > 0 && admitted
       ? operationTool(
           services.document,
           offered,
@@ -133,8 +133,16 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
           "supervisor",
         )
       : Option.none<OperatorTool>();
-  yield* Effect.logDebug("Offered the plugins' operations to the turn", {
-    operations: Option.isSome(callOperation) ? offered.length : 0,
+  const offeredNames = Option.isSome(callOperation) ? offered.map(({ name }) => name) : [];
+  yield* Effect.logInfo("Offered the plugins' operations to the turn", {
+    ceiling: Option.isSome(ceiling) ? "listed" : "none",
+    callOperationAdmitted: admitted,
+    tokenList: Option.isSome(pluginOperations) ? "device_token" : "member",
+    offered: offeredNames.join(", "),
+    withheld: writes
+      .map(({ name }) => name)
+      .filter((name) => !offeredNames.includes(name))
+      .join(", "),
   });
   const gate: GatedCall = (tool, args, toolCall) =>
     (tool.name === CALL_OPERATION_TOOL

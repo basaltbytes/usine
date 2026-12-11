@@ -9,14 +9,13 @@ export const RequestOperations = Context.Reference<Option.Option<ReadonlyArray<O
   { defaultValue: Option.none },
 );
 /**
- * The operations of plugins that the request's device token lists, which a token with an
- * operation ceiling needs to call one through the operations route, and which the MCP tool
- * `callOperation` admits; empty for other credentials.
+ * The operations of plugins that the request's device token lists, the only ones it may call
+ * through the operations route or the MCP tool `callOperation`; `None` for a credential that
+ * stands for its member, such as a browser session.
  */
-export const RequestPluginOperations = Context.Reference<ReadonlyArray<OperationName>>(
-  "@usine/server/RequestPluginOperations",
-  { defaultValue: () => [] },
-);
+export const RequestPluginOperations = Context.Reference<
+  Option.Option<ReadonlyArray<OperationName>>
+>("@usine/server/RequestPluginOperations", { defaultValue: Option.none });
 /** The kind of credential that authenticated the request; `None` outside the auth guard. */
 export const RequestCredentialKind = Context.Reference<Option.Option<Access["credential"]>>(
   "@usine/server/RequestCredentialKind",
