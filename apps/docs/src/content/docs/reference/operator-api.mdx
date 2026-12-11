@@ -133,7 +133,7 @@ Once every request in a turn has an answer, usine posts the outcomes as a `usine
 Each object that has actions carries `can`, a record with one entry per operation that acts on it, named by the operation's ID. An entry is `{ "allowed": true }`, or `{ "allowed": false, "reason": { "code", "data", "message" } }`, where `message` is the sentence to show and `code` and `data` let a client rephrase it. Each reason's code has an entry in the message catalog, so `message` is the sentence that the entry builds from `data`. An entry answers for the caller: a missing permission refuses it with `access.denied`, whose data is that of the `access.denied` error (`reason` `permission`, the `permission`, the `operation`, and the `scope`), a device token whose operation ceiling leaves the operation out refuses it with `access.denied` and the reason `token_ceiling`, and otherwise the object's state decides, such as `run.not_waiting` for an approval of a run that isn't waiting. The server stays the authority: an allowed action can still be refused when the state changed in between, with the same code.
 
 - A run has `approve`, `retry`, `retryWithCurrentAgent`, `editAndRetry`, `resolveFailure`, `applyCiLabels`, `pickOutcome`, `cancel`, `runAgain`, and `intervene`, and `failureUnresolved` says whether its latest failure still needs a person.
-- A board card has `move`; a stalled item whose loop is paused has `unpause`, and one whose cycle budget is used up has `resetCycleBudget`.
+- A board card has `move`; a stalled item whose loop is paused has `unpause`, and one whose cycle budget is used up has `resetCycleBudget`. A stalled item's `action` and a need's `Operation` buttons each carry their own `can`.
 - A need has `dismissNeed` and `undoDismissNeed`; an approval need also `approve` and `cancel`, a run failure need `retry`, `resolveFailure`, `applyCiLabels`, and `pickOutcome`, a cycle budget need `resetCycleBudget`, and an unconfigured worker need `discardLeftovers`.
 - A worker of `/api/configuration` and `/api/workers` has `runPreflight`: refused with `usine.worker_preflight_running` while a preflight runs on it, `usine.worker_attempts_running` while an attempt runs on it, and `usine.worker_preflight_unavailable` before the GitHub App is set up.
 - A loop of the overview or of `/api/configuration` has `pause` and `unpause`, a configuration entity has `replaceConfigurationEntity` and `deleteConfigurationEntity`, a configuration revision has `revertConfigurationRevision`, and a project has `createEntity.loop`, `createEntity.label`, and `converse`. These entries follow the rule that the editor checks when it saves: a project's maintainer may change only its lanes, so on a project `replaceConfigurationEntity` allows them and the save refuses a change of anything else with `access.denied`, while `deleteConfigurationEntity` and `createEntity.project` need `admin` on the instance. A revision's `revertConfigurationRevision` allows a maintainer the revert of a change of lanes.
@@ -148,9 +148,40 @@ Each entry of `needsYou` and `dismissedNeeds` on `/api/overview` is a typed need
 
 - `attention`: the `id` and `revision` that `POST /api/attention/dismiss` and `POST /api/attention/undo` take.
 - `projects`: the IDs of the projects that the need affects, among those that the caller can read. A GitHub token entry, a GitHub access entry whose problem names no repository, and failing access checks affect every project; another need that names no repository affects none. A project's `status` is `needs-you` when a need that the caller receives lists it.
-- `notice`: what to show for the need: a `code`, the `data` that its text is built from, a `severity` (`error`, `warning`, or `information`), a `title`, a `message`, and `actions`, each a button with a `label` and the `url` that it opens. A client that doesn't know a need's kind draws it from its notice.
+- `notice`: what to show for the need: a `code`, the `data` that its text is built from, a `severity` (`error`, `warning`, or `information`), a `title`, a `message`, and `actions`, its buttons. An `Open` button has a `label` and the `url` that it opens. An `Operation` button has a `label`, the `operation`, its `parameters`, the `repository` that the call names (or `null`), `confirm`, and a `can` entry for the caller; a client calls it through [the operations route](#calling-an-operation) with these fields as they are. The buttons of the core's operations come first. A client that doesn't know a need's kind draws it from its notice.
 
 `GET /api/github/access`, `POST /api/github/access/check`, and setup's access problems answer each problem as `{ problem, notice }`.
+
+## Calling an operation
+
+`POST /api/operations/:operation` calls an operation that a loaded plugin declares, or one of the core's operations, whose names start with `usine.`. It takes `{ "parameters": {...}, "repository": null }`, the fields of the `Operation` button, and answers a message: `operation.completed` with `{ operation }` for an operation of the core, and a code of the plugin's catalog for a plugin's. The route returns no view; the change notices of what the operation did make your reads stale.
+
+The route finds the operation, decodes `parameters` with its schema, checks your right, and runs it:
+
+- `operation.unknown` (404) when nothing declares it, and `operation.parameters_invalid` (400) for parameters that don't decode, a missing repository for an operation that runs on one, a repository for one that doesn't, or a repository that isn't registered.
+- The right: the operation's permission on its scope. A plugin's operation runs on the instance or on a repository's project. An operation of the core checks the permission of its typed endpoint on the object that its parameters name, as the endpoint does. A missing permission answers `access.denied` with the reason `permission`, and the operation doesn't run.
+- Who may call: a member, through a session or a device token. A supervisor turn's credential and a credential without a member get `access.denied` (`supervisor_turn`, `member_required`). A device token with an operation ceiling needs `operations.callOperation` in it, and, for an operation of the core, the ID of its typed endpoint, such as `operator.retry` for `usine.retry`; otherwise it gets `access.denied` with the reason `token_ceiling`. A plugin's operation also needs its name in the token's list of plugin operations; until tokens carry that list, a token with a ceiling can't call a plugin's operation.
+- One call of an operation with the same parameters and repository runs at a time: a second call while the first runs gets `operation.in_progress` (409) and runs nothing.
+- `plugin.not_running` (503) when the plugin that declares it isn't running, and `plugin.operation_failed` (502) when its handler failed or didn't answer within 30 seconds. In setup mode, the route answers `usine.unavailable` (503).
+- An operation's own refusal answers 409 with the operation's code, data, and sentence: a code of the plugin's catalog, or, for an operation of the core, the code that its typed endpoint answers, such as `run.operation_rejected`.
+
+The core's operations are the actions that usine picks for you as a button, and each calls the same function as its typed endpoint, after the same right check:
+
+| Operation                        | Typed endpoint          | Parameters                      | Button of                                                                     |
+| -------------------------------- | ----------------------- | ------------------------------- | ----------------------------------------------------------------------------- |
+| `usine.approve`                  | `approve`               | `runId`                         | an approval need; an item stalled on an approval                              |
+| `usine.retry`                    | `retry`                 | `runId`                         | an item stalled on a failed run or on held configuration                      |
+| `usine.retry_with_current_agent` | `retryWithCurrentAgent` | `runId`                         | an item stalled on a run that failed before its agent changed                 |
+| `usine.resolve_failure`          | `resolveFailure`        | `runId`, `attemptId`            | an item stalled on a failure kept for you                                     |
+| `usine.apply_ci_labels`          | `applyCiLabels`         | `runId`, `attemptId`            | a run failure need whose CI wait didn't finish                                |
+| `usine.pick_outcome`             | `pickOutcome`           | `runId`, `attemptId`, `outcome` | a run failure need without an outcome, one button per outcome                 |
+| `usine.run_again`                | `runAgain`              | `runId`                         | an item stalled on a run that closed unchanged, with the run's task and agent |
+| `usine.reset_cycle_budget`       | `resetCycleBudget`      | `askId`                         | a cycle budget need; an item stalled on a used-up budget                      |
+| `usine.unpause`                  | `unpause`               | `loop`                          | an item stalled on a paused loop                                              |
+| `usine.check_github_access`      | `checkGitHubAccess`     | none                            | the GitHub access, access check, and token needs                              |
+| `usine.discard_leftovers`        | `discardLeftovers`      | `worker`                        | an unconfigured worker need; `confirm` is true                                |
+
+A button's `can` is your entry of the typed endpoint, refused with `access.denied` when your credential can't call the operations route. Each button's label is the catalog entry whose code is the operation's name. Each stalled item of the desk has `action`, the button that unblocks it, or `null` when usine moves it on without you.
 
 ## Change notices and conditional reads
 

@@ -17019,6 +17019,177 @@
         }
       }
     },
+    "/api/operations/{operation}": {
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "operationId": "operations.callOperation",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "@usine/core/Message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "operation.parameters_invalid | request.invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/operation.parameters_invalidEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/request.invalidEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "auth.unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/auth.unauthenticatedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access.denied | auth.cross_site_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/access.deniedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "operation.unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/operation.unknownEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "operation.in_progress | OperationRefused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/operation.in_progressEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationRefusedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "plugin.operation_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/plugin.operation_failedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "plugin.not_running | usine.unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/plugin.not_runningEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/usine.unavailableEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "description": "Finds the operation, decodes `parameters` with its schema, checks the caller's right, and runs it. Returns the outcome as a message: an operation of the core answers `operation.completed`, and a plugin's operation a code of its catalog. One call of an operation with the same parameters and repository runs at a time: a second call while the first runs gets 409 `operation.in_progress` and runs nothing. Returns 404 `operation.unknown`, 400 `operation.parameters_invalid`, 503 `plugin.not_running`, and 502 `plugin.operation_failed` for a handler that timed out or failed. An operation's own refusal, such as the `run.operation_rejected` of an operation of the core, comes as 409 with the operation's code, data, and sentence. Returns 503 `usine.unavailable` in setup mode.",
+        "summary": "Call an operation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parameters": {
+                    "type": "object"
+                  },
+                  "repository": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "parameters",
+                  "repository"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-usine-permission": "read"
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -26599,6 +26770,206 @@
         ],
         "additionalProperties": false
       },
+      "plugin.operation_failedEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "plugin.operation_failed"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+              }
+            },
+            "required": [
+              "operation"
+            ],
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string",
+            "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "plugin.not_runningEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "plugin.not_running"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+              },
+              "plugin": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation",
+              "plugin"
+            ],
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string",
+            "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "OperationRefusedEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
+          },
+          "data": {
+            "type": "object"
+          },
+          "message": {
+            "type": "string",
+            "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "operation.in_progressEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "operation.in_progress"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+              }
+            },
+            "required": [
+              "operation"
+            ],
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string",
+            "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "operation.parameters_invalidEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "operation.parameters_invalid"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+              },
+              "issues": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation",
+              "issues"
+            ],
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string",
+            "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "operation.unknownEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "operation.unknown"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$"
+              }
+            },
+            "required": [
+              "operation"
+            ],
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string",
+            "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
       "run.retry_blockedEncoded": {
         "type": "object",
         "properties": {
@@ -29171,13 +29542,27 @@
                 "$ref": "#/components/schemas/_usine_orchestrator_AwaitingPollViewEncoded"
               }
             ]
+          },
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Action_OpenEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/Action_OperationEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "repository",
           "loop",
           "item",
-          "reason"
+          "reason",
+          "action"
         ],
         "additionalProperties": false
       },
@@ -49404,6 +49789,10 @@
     {
       "name": "Views",
       "description": "The screens of a client, one endpoint each. Each returns the whole shape that its screen draws, so an answer can be large; an agent reads the bounded operator reads instead."
+    },
+    {
+      "name": "Operations",
+      "description": "Calls a declared operation of a loaded plugin or of the core, such as the button of a need. Each call needs the operation's permission on its scope: the instance, the project of the named repository, or, for an operation of the core, the object that its parameters name, as its typed endpoint checks it. A device token with an operation ceiling also needs `operations.callOperation` in it, and, for an operation of the core, the ID of the operation's typed endpoint, such as `operator.retry`. A supervisor turn can't call it."
     },
     {
       "name": "Sign-in and members",
