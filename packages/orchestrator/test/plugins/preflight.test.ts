@@ -89,7 +89,8 @@ const probePlugin = (outcome: Ref.Ref<unknown>) =>
       Layer.succeed(Sources, {
         source: Option.some(testSource([StreamName.make("probe.ping")])),
       }),
-      // The cast stands for plugin code, such as plain JavaScript, that returns any value.
+      // SAFETY: none; the assertion stands for plugin code, such as plain JavaScript, that returns
+      // any value, which the server decodes.
       preflight(Ref.get(outcome) as Effect.Effect<PluginPreflight>),
     ),
   });
@@ -310,10 +311,7 @@ describe("A preflight's result", () => {
       const outcome = yield* Ref.make<unknown>({ _tag: "Failed" });
       const builds = yield* Ref.make(0);
       const instance = yield* instanceWith([]);
-      const { layer } = supervisedRuntime(
-        [probePlugin(outcome), quietPlugin(builds)],
-        instance,
-      );
+      const { layer } = supervisedRuntime([probePlugin(outcome), quietPlugin(builds)], instance);
       yield* Effect.gen(function* () {
         const supervisor = yield* Effect.forkScoped((yield* PluginSupervisor).run);
         yield* settle;

@@ -113,10 +113,7 @@ export const preflightSupervision = Effect.gen(function* () {
       "Plugin not started: its preflight failed; the supervisor checks it again after a delay",
       { plugin: plugin.name, delayMs },
     );
-    yield* Effect.raceFirst(
-      preflights.awaitRetry(plugin.name, Duration.millis(delayMs)),
-      changed,
-    );
+    yield* Effect.raceFirst(preflights.awaitRetry(plugin.name, Duration.millis(delayMs)), changed);
   });
 
   /**
