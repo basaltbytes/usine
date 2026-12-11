@@ -244,7 +244,7 @@ describe("A preflight on demand", () => {
         yield* settle;
         const runningAfter = yield* runningPlugins;
         const needs = yield* failuresOf("probe");
-        assert.deepStrictEqual(
+        assert.deepStrictEqual<unknown>(
           {
             outcome: Option.map(failed, ({ outcome }) => outcome),
             runningBefore,
@@ -286,7 +286,7 @@ describe("A preflight on demand", () => {
         yield* settle;
         const runningAfter = yield* runningPlugins;
         const last = yield* (yield* PluginPreflights).last(PluginName.make("probe"));
-        assert.deepStrictEqual(
+        assert.deepStrictEqual<unknown>(
           {
             returned: Option.map(result, ({ outcome }) => outcome),
             last: Option.map(last, ({ outcome }) => outcome),
@@ -318,7 +318,7 @@ describe("A preflight's result", () => {
         const running = yield* runningPlugins;
         const last = yield* (yield* PluginPreflights).last(PluginName.make("probe"));
         const needs = yield* failuresOf("probe");
-        assert.deepStrictEqual(
+        assert.deepStrictEqual<unknown>(
           {
             supervising: supervisor.pollUnsafe() === undefined,
             running,
