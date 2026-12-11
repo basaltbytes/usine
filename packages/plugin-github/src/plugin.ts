@@ -8,7 +8,11 @@ import { definePlugin } from "@usine/plugin";
 import { SecretId } from "@usine/plugin/host";
 import { Operations } from "@usine/plugin/operation";
 import { RefreshHint, type SourceContext, Sources } from "@usine/plugin/source";
-import { MAX_WEBHOOK_BODY, type WebhookDeclaration } from "@usine/plugin/webhook";
+import {
+  MAX_WEBHOOK_BODY,
+  type WebhookDeclaration,
+  type WebhookDelivery,
+} from "@usine/plugin/webhook";
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { gitHubApproval } from "./approval.ts";
 import { gitHubCurrent } from "./current.ts";
@@ -19,12 +23,13 @@ import { PollingTriggers } from "./polling/polling.ts";
 import { checkGitHubSettings, GitHubSettings } from "./settings.ts";
 import { gitHubSourceStreams } from "./source.ts";
 import { githubStreams } from "./streams.ts";
+import { WebhookEndpoint } from "./webhook-endpoint.ts";
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 
 /**
- * The secret that verifies the GitHub App's webhook deliveries. The server reads it from
- * `USINE_GITHUB_WEBHOOK_SECRET` until #1639 maps plugin secrets.
+ * The secret that verifies the GitHub App's webhook deliveries, which `plugins.github.secrets`
+ * maps to the variable that holds it.
  */
 const gitHubWebhookSecret = SecretId.make("webhook_secret");
 
@@ -45,6 +50,7 @@ const gitHubSource = Layer.effect(
   Effect.gen(function* () {
     const polling = yield* PollingTriggers;
     const deliveries = yield* WebhookDeliveries;
+    const endpoint = yield* WebhookEndpoint;
     const github = yield* PluginGitHub;
 
     // An item hint fetches the issue or the pull request of its stream; a key that isn't a GitHub
@@ -124,17 +130,31 @@ const gitHubSource = Layer.effect(
         labels: Option.some(payloadLabels),
         approval: Option.some(gitHubApproval(github.kind)),
         refresh,
-        delivered: Option.some(
-          gitHubDelivered({
-            registered: registeredRepositories,
-            signal,
-            refresh: (repository) => refresh(RefreshHint.Repository({ repository })),
-          }),
-        ),
+        // Only the endpoint mode takes deliveries; the server answers 404 in the others.
+        delivered: endpoint.active
+          ? Option.some((delivery: WebhookDelivery) =>
+              endpoint.received.pipe(
+                Effect.andThen(
+                  gitHubDelivered({
+                    registered: registeredRepositories,
+                    signal,
+                    refresh: (repository) => refresh(RefreshHint.Repository({ repository })),
+                  })(delivery),
+                ),
+              ),
+            )
+          : Option.none(),
       }),
     };
   }),
-).pipe(Layer.provide(WebhookDeliveries.layer.pipe(Layer.provideMerge(PollingTriggers.layer))));
+).pipe(
+  Layer.provide(
+    WebhookDeliveries.layer.pipe(
+      Layer.provideMerge(PollingTriggers.layer),
+      Layer.provideMerge(WebhookEndpoint.layer),
+    ),
+  ),
+);
 
 /**
  * The `github` plugin: the `github.issue` and `github.pr` streams and their source, which reaches
@@ -167,7 +187,7 @@ export default gitHubPlugin;
 export { gitHubApproval } from "./approval.ts";
 export { gitHubCurrent } from "./current.ts";
 export { gitHubDelivered } from "./delivered.ts";
-export { checkGitHubSettings, GitHubSettings } from "./settings.ts";
+export { checkGitHubSettings, GitHubSettings, GitHubWebhooks } from "./settings.ts";
 export { gitHubSourceStreams } from "./source.ts";
 export {
   githubStreams,

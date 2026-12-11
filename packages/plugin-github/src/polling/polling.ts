@@ -40,6 +40,7 @@ import {
 import type { DeclaredLabel } from "@usine/core/label";
 import { latestPollAt } from "@usine/github/failure";
 import { pollCycleReports } from "../failures.ts";
+import { WebhookEndpoint } from "../webhook-endpoint.ts";
 import type { GitHubSettings } from "../settings.ts";
 import {
   type InterruptedRepositoryCycle,
@@ -214,6 +215,7 @@ export class PollingTriggers extends Context.Service<
       const github = yield* PluginGitHub;
       const cursors = yield* PluginCursors;
       const failures = yield* PluginFailures;
+      const endpoint = yield* WebhookEndpoint;
       const { pollInterval } = yield* PluginSettings<GitHubSettings>();
       const failureStreaks: PollFailureStreaks = yield* Ref.make<
         ReadonlyMap<string, FailureStreak<PollFailure>>
@@ -550,7 +552,7 @@ export class PollingTriggers extends Context.Service<
             pollRepository,
             defer: hints.defer,
           });
-          yield* failures.replace(pollCycleReports(cycle)).pipe(
+          yield* failures.replace([...pollCycleReports(cycle), ...(yield* endpoint.reports)]).pipe(
             Effect.catch((error) =>
               Effect.logError("Could not report the poll cycle's failures", {
                 message: error.message,

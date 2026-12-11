@@ -46,9 +46,18 @@ export const webhooksNeedApp = failure(
   "github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
 );
 
+/** An endpoint that has received no verified delivery for ten minutes since it started. */
+export const webhookSilent = failure(
+  "github.webhook_silent",
+  Schema.Struct({ publicUrl: Schema.String }),
+  "No webhook delivery received",
+  "No verified delivery since the endpoint started or its settings last changed. Check {publicUrl}, the App's webhook active setting, and the variable that plugins.github.secrets.webhook_secret names. Polling continues.",
+);
+
 /** The catalog of the `github` plugin. */
 export const gitHubMessages: ReadonlyArray<MessageDeclaration> = [
   pollFailed,
   labelNotCreated,
   webhooksNeedApp,
+  webhookSilent,
 ];
