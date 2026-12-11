@@ -359,7 +359,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const managedRuns: Array<(typeof views)[number]> = [];
     for (const run of allRuns.values()) {
       if (managed.has(canonicalRepositoryName(run.repository))) managedRuns.push(run);
-      else if (run.state === "Waiting" || run.failureUnresolved)
+      else if (run.state._tag === "Waiting" || run.failureUnresolved)
         yield* Effect.logDebug(
           "Run's repository is not in usine.yaml; left out of Needs attention",
           { runId: run.id, repository: run.repository, state: run.state },
@@ -367,7 +367,7 @@ const makeOverviewReader = Effect.gen(function* () {
     }
     const failedItems = new Set(
       managedRuns.flatMap((run) =>
-        run.state !== "Waiting" && run.failureUnresolved ? [run.itemKey] : [],
+        run.state._tag !== "Waiting" && run.failureUnresolved ? [run.itemKey] : [],
       ),
     );
     // The Items of failed Runs that are closed, merged, or gone, with their state.
@@ -473,7 +473,7 @@ const makeOverviewReader = Effect.gen(function* () {
       ),
     );
     for (const run of managedRuns) {
-      if (run.state === "Waiting") {
+      if (run.state._tag === "Waiting") {
         needsYou.push(
           ApprovalFact.make({
             id: `approval:${run.id}`,
@@ -619,7 +619,11 @@ const makeOverviewReader = Effect.gen(function* () {
       dismissedNeeds: dismissedNeeds.length,
       runsAtWork: usage.working.length,
     });
-    return { overview, usage, running: views.filter((run) => run.state === "Running") } as const;
+    return {
+      overview,
+      usage,
+      running: views.filter((run) => run.state._tag === "Running"),
+    } as const;
   });
 
   // Each session keeps its highest report, so a Run's usage changes only with more tokens or

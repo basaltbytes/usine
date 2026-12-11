@@ -1,7 +1,7 @@
 import { isOpenTag } from "@usine/core/run/state";
 import { LoopName } from "@usine/core/loop";
 import { isSettledItemState } from "@usine/config/board";
-import { RunStateTag, RunSummaryView } from "@usine/api/run";
+import { type RunStateView, RunSummaryView } from "@usine/api/run";
 import { BoardItemLink } from "@usine/api/board";
 
 /** Summarizes task history while retaining runs that affect current actions and status. */
@@ -21,7 +21,7 @@ export const boardRunSummary = (
         (run) =>
           attentionRuns.has(run.id) ||
           run.id === latest?.id ||
-          isOpenTag(run.state) ||
+          isOpenTag(run.state._tag) ||
           (run.failureUnresolved && !settled.has(run.itemKey)),
       )
       .map((run) => [run.id, run]),
@@ -33,7 +33,7 @@ export const boardRunSummary = (
     const source = newestFirst.find(({ handoff }) => handoff?.fixRunId === run.id);
     if (source !== undefined) retained.set(source.id, source);
   }
-  const states = new Map<LoopName, RunStateTag>();
+  const states = new Map<LoopName, RunStateView>();
   for (const { loop, state } of runs) states.set(loop, state);
   return {
     run: runs.find(({ id }) => id === preferred?.id) ?? preferred,

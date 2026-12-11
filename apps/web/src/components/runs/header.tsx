@@ -138,7 +138,7 @@ export const RunHeader = ({
               shared && "[view-transition-name:run-state]",
             )}
           >
-            <StateMark state={run.state} className="ml-0.75" />
+            <StateMark state={run.state._tag} className="ml-0.75" />
             {run.handoff !== null ? (
               <CiHandoffLine run={run} />
             ) : run.ciWait === null ? (

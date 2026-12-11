@@ -25,6 +25,7 @@ import {
   type PlannedRun,
   type RunAction,
 } from "~/lib/runs/intervention/action-plan";
+import { runState } from "~/lib/testing/run-state";
 
 const attemptId = AttemptId.make("attempt-1");
 const attempt = (outcome: AttemptView["outcome"]) =>
@@ -58,7 +59,7 @@ const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
     loop: LoopName.make("start-dev"),
     repository: RepositoryName.make("basaltbytes/usine"),
     agent: AgentName.make("developer"),
-    state: "Running",
+    state: runState("Running"),
     loopPaused: false,
     openedAt: "2026-09-01T11:59:00.000Z",
     closedAt: null,
@@ -73,7 +74,7 @@ const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
   });
 const failed = (failure: FailedAttemptView["failure"], unresolved = true) =>
   run({
-    state: "Failed",
+    state: runState("Failed"),
     attempts: [attempt(FailedAttemptView.make({ failure }))],
     failureUnresolved: unresolved,
     can: runCan({
@@ -102,7 +103,7 @@ const changedAgentLabels = (view: RunView) => labelsOf({ run: view, agentDefinit
 describe("contextual run actions", () => {
   it("leads with Approve on a waiting run and keeps Cancel run in the menu", () => {
     assert.deepStrictEqual(
-      labels(run({ state: "Waiting", can: runCan({ approve: true, cancel: true }) })),
+      labels(run({ state: runState("Waiting"), can: runCan({ approve: true, cancel: true }) })),
       {
         primary: "Approve",
         secondary: null,
@@ -113,11 +114,14 @@ describe("contextual run actions", () => {
 
   it("offers only Cancel run as the secondary action on an open run", () => {
     for (const state of ["Pending", "Queued", "Running"] as const)
-      assert.deepStrictEqual(labels(run({ state, can: runCan({ cancel: true }) })), {
-        primary: null,
-        secondary: "Cancel run",
-        more: [],
-      });
+      assert.deepStrictEqual(
+        labels(run({ state: runState(state), can: runCan({ cancel: true }) })),
+        {
+          primary: null,
+          secondary: "Cancel run",
+          more: [],
+        },
+      );
   });
 
   it("leads with Mark answered when the agent asked a question", () => {
@@ -180,7 +184,7 @@ describe("contextual run actions", () => {
 
   it("offers no Retry with current agent on a Run that can't be retried", () => {
     assert.deepStrictEqual(
-      changedAgentLabels(run({ state: "Running", can: runCan({ cancel: true }) })),
+      changedAgentLabels(run({ state: runState("Running"), can: runCan({ cancel: true }) })),
       {
         primary: null,
         secondary: "Cancel run",
@@ -190,7 +194,7 @@ describe("contextual run actions", () => {
     assert.deepStrictEqual(
       changedAgentLabels(
         run({
-          state: "Succeeded",
+          state: runState("Succeeded"),
           attempts: [attempt(SucceededAttemptView.make())],
           can: runCan({ runAgain: true }),
         }),
@@ -222,7 +226,7 @@ describe("contextual run actions", () => {
       assert.deepStrictEqual(
         labels(
           run({
-            state,
+            state: runState(state),
             attempts: [attempt(SucceededAttemptView.make())],
             can: runCan({ runAgain: true }),
           }),

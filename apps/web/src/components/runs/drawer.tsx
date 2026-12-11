@@ -176,7 +176,7 @@ const RunDrawerBody = ({ detail, overview }: RunDrawerBodyProps) => {
               />
             )}
             {/* The header shows the outcome, so a succeeded Run shows its message alone. */}
-            {run.state === "Succeeded" ? (
+            {run.state._tag === "Succeeded" ? (
               <ResultMessage result={result} />
             ) : (
               <RunSummary detail={detail} />

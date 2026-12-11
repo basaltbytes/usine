@@ -17,6 +17,7 @@ import {
 import { agoLabel, timestampLabel } from "~/lib/strings";
 import { EmptyLine, RunPageLink, RunRow } from "~/components/overview/section";
 import { TextTooltip } from "~/components/text-tooltip";
+import { runStateName } from "~/lib/runs/strings";
 
 type OutcomeRowProps = {
   readonly closed: ClosedRunView;
@@ -63,7 +64,7 @@ const OutcomeRow = ({ closed, overview, now }: OutcomeRowProps) => {
         {run.loop}
       </TableCell>
       <TableCell size="roomy">
-        <StatusBadge state={run.state} />
+        <StatusBadge state={run.state._tag} label={runStateName(run.state)} />
       </TableCell>
       <TableCell size="roomy" className="text-right max-sm:hidden">
         <TextTooltip text={timestampLabel(closedAt)}>

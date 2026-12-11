@@ -1,7 +1,7 @@
 import type { Harness } from "@usine/core/agent/brain";
 import type { StalledItemView } from "@usine/api/desk";
 import { Match } from "effect";
-import { handedOff, waitingForCi } from "~/lib/runs/strings";
+import { handedOff, runStateName, waitingForCi } from "~/lib/runs/strings";
 import { stallNamesLoop, stallSentence } from "~/lib/stall/strings";
 import { runActivityAt, type TaskRow } from "~/lib/tasks/model";
 
@@ -13,10 +13,10 @@ const stallTone = ({ reason }: StalledItemView): string =>
     ConfigurationHeld: () => "needs-you",
     CycleBudgetUsedUp: () => "needs-you",
     RunFailed: () => "Failed",
-    ClosedUnchanged: ({ run }) => run.state,
+    ClosedUnchanged: ({ run }) => run.state._tag,
     LoopPaused: () => "paused",
-    WaitingForStop: ({ run }) => run.state,
-    QueuedForWorker: ({ run }) => run.state,
+    WaitingForStop: ({ run }) => run.state._tag,
+    QueuedForWorker: ({ run }) => run.state._tag,
     WaitingForUpgrade: () => "Waiting",
     AwaitingPoll: () => "Pending",
   });
@@ -46,14 +46,14 @@ export const statusLine = (
     AwaitingCi: () => ({ state: "AwaitingCi", words: waitingForCi, at }),
     Running: ({ run }) => ({ state: "Running", words: `Running ${run.loop}`, at }),
     AwaitingApproval: () => ({ state: "Waiting", words: "Waiting for approval", at }),
-    Queued: ({ run }) => ({ state: run.state, words: run.state, at }),
+    Queued: ({ run }) => ({ state: run.state._tag, words: runStateName(run.state), at }),
     Stalled: ({ stall }) => stallLine(stall),
     Idle: ({ stall }) => stallLine(stall),
     NeedsAttention: () => ({ state: "needs-you", words: "Needs attention", at }),
     Done: () => ({ state: "Done", words: "Done", at }),
     Ended: ({ run }) => ({
-      state: run.state,
-      words: run.state === "HandedOff" ? handedOff : run.state,
+      state: run.state._tag,
+      words: run.state._tag === "HandedOff" ? handedOff : runStateName(run.state),
       at,
     }),
   });

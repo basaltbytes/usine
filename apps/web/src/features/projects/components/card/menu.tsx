@@ -32,7 +32,7 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { elapsedLabel } from "~/lib/strings";
-import { openedTitle, retryDescription, runActionLabel } from "~/lib/runs/strings";
+import { openedTitle, retryDescription, runActionLabel, runStateName } from "~/lib/runs/strings";
 import type { RunActions } from "~/hooks/runs/actions";
 import type { CardRunAgain } from "~/hooks/projects/run-again";
 import { TextTooltip } from "~/components/text-tooltip";
@@ -72,8 +72,8 @@ const RunHistory = ({ item, displayedRun, openRun }: RunHistoryProps) => {
             <span className="truncate">{run.loop}</span>
             <span className="ml-auto flex shrink-0 items-center gap-2 pl-4 text-xs text-muted-foreground">
               <span className="flex items-center gap-2">
-                <StateMark state={run.state} />
-                {run.state}
+                <StateMark state={run.state._tag} />
+                {runStateName(run.state)}
               </span>
               <TextTooltip text={openedTitle(run.openedAt)}>
                 <time dateTime={run.openedAt} className="font-mono tabular-nums">

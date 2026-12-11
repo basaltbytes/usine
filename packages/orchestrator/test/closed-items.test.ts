@@ -439,7 +439,7 @@ describe("Items no Loop acts on", () => {
             const task = yield* operator.task(repository, ItemNumber.make(number));
             assert.strictEqual(task.number, number);
             assert.strictEqual(task.lane.name, "Ready");
-            assert.strictEqual(task.runs[0]?.state, "Waiting");
+            assert.strictEqual(task.runs[0]?.state._tag, "Waiting");
           }
           yield* operator.moveBoardItem(
             BoardMove.make({
@@ -484,7 +484,7 @@ describe("Items no Loop acts on", () => {
           );
           const relabeled = yield* operator.task(repository, ItemNumber.make(182));
           assert.strictEqual(relabeled.lane.name, "Triage");
-          assert.strictEqual(relabeled.runs[0]?.state, "Waiting");
+          assert.strictEqual(relabeled.runs[0]?.state._tag, "Waiting");
           yield* writer.upsert(
             ItemProjection.make({
               itemKey: gitHubItemKey(repository, 702),

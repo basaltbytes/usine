@@ -1,4 +1,4 @@
-import { runCan } from "./support/can.ts";
+import { runCan, stateView } from "./support/can.ts";
 import { catalog } from "@usine/agents/harness";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { assert, describe, it } from "@effect/vitest";
@@ -128,7 +128,7 @@ const run = (item: ItemProjection, loop: string, state: RunStateTag) =>
     loop: LoopName.make(loop),
     repository,
     agent: AgentName.make("developer"),
-    state,
+    state: stateView(state),
     loopPaused: false,
     openedAt: "2026-10-21T17:55:00.000Z",
     closedAt: isOpen(state) ? null : "2026-10-21T18:10:00.000Z",

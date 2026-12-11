@@ -1,6 +1,7 @@
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
-import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
+import { RunSummaryView, AttemptSummaryView, type RunStateTag } from "@usine/api/run";
+import { runState } from "~/lib/testing/run-state";
 import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
 import { AgentName } from "@usine/core/agent";
@@ -91,7 +92,7 @@ const run = (
   id: string,
   number: number,
   loop: string,
-  state: RunSummaryView["state"],
+  state: RunStateTag,
   openedAt: string,
   attempts: ReadonlyArray<AttemptSummaryView>,
   extra: Partial<
@@ -105,7 +106,7 @@ const run = (
     loop: LoopName.make(loop),
     repository: taskRepository,
     agent: AgentName.make(loop === "review-pr" ? "reviewer" : "developer"),
-    state,
+    state: runState(state),
     loopPaused: false,
     openedAt,
     closedAt:

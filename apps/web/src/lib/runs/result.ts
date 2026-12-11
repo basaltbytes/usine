@@ -1,5 +1,6 @@
 import type { AttemptSummaryView, RunSummaryView } from "@usine/api/run";
 import { Option, Schema } from "effect";
+import { runStateName } from "~/lib/runs/strings";
 
 /** What a Run asked usine to do once CI passed on the head it pushed. */
 interface CiWait {
@@ -96,7 +97,7 @@ type VerdictRun = Pick<RunSummaryView, "state"> & {
 export const runVerdict = (run: VerdictRun, outcome: string | null = null): Verdict => {
   const ended = run.attempts.at(-1)?.outcome;
   const named = (ended?._tag === "Succeeded" ? ended.outcome : null) ?? outcome;
-  switch (run.state) {
+  switch (run.state._tag) {
     case "Succeeded":
       return named === null
         ? { text: "Done", state: "Succeeded", quiet: true }
@@ -107,7 +108,9 @@ export const runVerdict = (run: VerdictRun, outcome: string | null = null): Verd
       return { text: "Waiting for CI", state: "AwaitingCi", quiet: false };
     case "HandedOff":
       return { text: "Handed off", state: "HandedOff", quiet: false };
+    case "Unknown":
+      return { text: runStateName(run.state), state: "Unknown", quiet: false };
     default:
-      return { text: run.state, state: run.state, quiet: run.state === "Failed" };
+      return { text: run.state._tag, state: run.state._tag, quiet: run.state._tag === "Failed" };
   }
 };

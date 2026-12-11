@@ -1,5 +1,5 @@
 import { testViewer } from "./support/viewer.ts";
-import { runCan } from "./support/can.ts";
+import { runCan, stateView } from "./support/can.ts";
 import { allowed, type Can, refused } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
 import { fileURLToPath } from "node:url";
@@ -261,7 +261,7 @@ const run = RunView.make({
   loop: loopName,
   repository: repositoryName,
   agent: agentName,
-  state: "Waiting",
+  state: stateView("Waiting"),
   loopPaused: true,
   openedAt: "2026-09-01T12:00:00.000Z",
   closedAt: null,
@@ -279,7 +279,7 @@ const detail = RunDetailView.make({
   // An approved Run that the operator ran again, so the detail round trip includes both records.
   run: RunView.make({
     ...run,
-    state: "Queued",
+    state: stateView("Queued"),
     can: runCan([]),
     runAgain: RunAgain.make({
       from: RunId.make("run-0"),

@@ -30,6 +30,7 @@ import { StallAction } from "~/components/stall/action";
 import { completedOutcome, coreAction, outcomeBody } from "~/lib/display/fixture";
 import { AccessContext } from "~/lib/permissions";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const brain = BrainSpec.make({
@@ -52,7 +53,7 @@ const run = RunSummaryView.make({
   loop: LoopName.make("start-dev"),
   repository,
   agent: AgentName.make("developer"),
-  state: "Failed",
+  state: runState("Failed"),
   loopPaused: false,
   openedAt: "2026-09-01T12:00:00.000Z",
   closedAt: "2026-09-01T12:01:00.000Z",

@@ -150,7 +150,7 @@ describe("Task view", () => {
       assert.strictEqual(task.current, gitHubItemKey(repository, 42));
       assert.strictEqual(task.lane.name, "In review");
       assert.deepStrictEqual(
-        task.runs.map(({ id, state }) => [id, state]),
+        task.runs.map(({ id, state }) => [id, state._tag]),
         [
           ["run-fix-again", "Running"],
           ["run-fix", "Canceled"],

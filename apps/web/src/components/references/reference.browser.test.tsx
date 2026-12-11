@@ -159,7 +159,9 @@ const stalledBoard = () => {
         ? BoardTaskView.make({
             ...task,
             ...cardRuns(
-              boardTaskRuns(task).filter(({ state }) => state !== "Running" && state !== "Waiting"),
+              boardTaskRuns(task).filter(
+                ({ state }) => state._tag !== "Running" && state._tag !== "Waiting",
+              ),
               null,
             ),
           })
@@ -179,7 +181,8 @@ const stalledBoard = () => {
   return { view, desk: DeskView.make({ ...emptyDesk, notMoving: [stall] }) };
 };
 
-const isFailed = ({ state }: { readonly state: string }) => state === "Failed";
+const isFailed = ({ state }: { readonly state: { readonly _tag: string } }) =>
+  state._tag === "Failed";
 
 it("gives a task the mark, tone, and status that the Tasks list gives it, stalls included", async () => {
   for (const { view, desk, expected } of [

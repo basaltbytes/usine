@@ -85,7 +85,7 @@ const makeMerger = Effect.gen(function* () {
       releaseBranches:
         instance.config.projects.find((project) => project.includes(repository))?.releaseBranches ??
         [],
-      active: task.runs.flatMap(({ id, state }) =>
+      active: task.runs.flatMap(({ id, state: { _tag: state } }) =>
         state === "Queued" || state === "Running" ? [{ id, state }] : [],
       ),
       configured,

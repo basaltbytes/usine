@@ -82,6 +82,7 @@ import { TranscriptDisclosureProvider } from "~/components/runs/transcript/group
 import { MessageScrollerProvider } from "~/components/ui/message-scroller";
 import { presentTool, type ToolSection } from "~/lib/runs/transcript/tool/presentation";
 import { fetchRunDetail } from "~/lib/runs/transcript/fetch";
+import { runState } from "~/lib/testing/run-state";
 
 /** Puts the capabilities query of a client into each state that a render can start from. */
 const capabilitiesStates = {
@@ -745,7 +746,7 @@ describe("run transcript", () => {
         loop: LoopName.make("develop"),
         repository: RepositoryName.make("basaltbytes/usine"),
         agent: parent.agent,
-        state: "Running",
+        state: runState("Running"),
         loopPaused: false,
         openedAt: liveAttempt.startedAt,
         closedAt: null,
@@ -775,7 +776,7 @@ describe("run transcript", () => {
       ...stale,
       run: RunView.make({
         ...stale.run,
-        state: "Succeeded",
+        state: runState("Succeeded"),
         attempts: [AttemptView.make({ ...liveAttempt, outcome: SucceededAttemptView.make() })],
         approval: null,
         resultMessage: "Delivered",
@@ -811,7 +812,7 @@ describe("run transcript", () => {
         loop: LoopName.make("develop"),
         repository: RepositoryName.make("basaltbytes/usine"),
         agent: parent.agent,
-        state: "Succeeded",
+        state: runState("Succeeded"),
         loopPaused: false,
         openedAt: liveAttempt.startedAt,
         closedAt: liveAttempt.startedAt,
@@ -857,7 +858,7 @@ describe("run transcript", () => {
       ...detail,
       run: RunView.make({
         ...detail.run,
-        state: "Running",
+        state: runState("Running"),
         attempts: [liveAttempt],
         approval: null,
         resultMessage: null,

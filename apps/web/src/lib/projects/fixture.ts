@@ -31,7 +31,9 @@ import {
   TaskUsageView,
   UsageCostView,
   LocalWorkerAccess,
+  type RunStateTag,
 } from "@usine/api/run";
+import { runState } from "~/lib/testing/run-state";
 import {
   AwaitingApprovalView,
   ClosedUnchangedView,
@@ -103,7 +105,7 @@ const attempt = (
     salvage: null,
   });
 
-const isClosed = (state: RunView["state"]) =>
+const isClosed = (state: RunStateTag) =>
   state === "Succeeded" || state === "Failed" || state === "Canceled";
 
 /** Returns a Run opened `minutes` ago; a closed Run closed when its last Attempt ended, else when it opened. */
@@ -111,7 +113,7 @@ const run = (
   id: string,
   item: BoardItemLink,
   loop: string,
-  state: RunView["state"],
+  state: RunStateTag,
   minutes: number,
   attempts: ReadonlyArray<AttemptView>,
 ) =>
@@ -126,7 +128,7 @@ const run = (
     loop: LoopName.make(loop),
     repository: boardRepository,
     agent: AgentName.make(loop === "review" ? "reviewer" : "developer"),
-    state,
+    state: runState(state),
     loopPaused: loop === "review",
     openedAt: minutesAgo(minutes),
     closedAt: isClosed(state) ? (attempts.at(-1)?.endedAt ?? minutesAgo(minutes)) : null,

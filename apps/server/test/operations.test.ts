@@ -45,7 +45,7 @@ import {
 import { RunDetailView, RunView } from "@usine/api/run";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { ItemKey } from "@usine/core/item";
-import { runCan } from "./support/can.ts";
+import { runCan, stateView } from "./support/can.ts";
 import { alice } from "./auth/fixture.ts";
 import {
   RequestCredentialKind,
@@ -98,7 +98,7 @@ const detail = RunDetailView.make({
     loop,
     repository,
     agent,
-    state: "Succeeded",
+    state: stateView("Succeeded"),
     loopPaused: false,
     openedAt: "2026-09-01T12:00:00.000Z",
     closedAt: "2026-09-01T12:30:00.000Z",

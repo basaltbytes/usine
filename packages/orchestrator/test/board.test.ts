@@ -1,4 +1,4 @@
-import { runCan } from "./support/can.ts";
+import { runCan, stateView } from "./support/can.ts";
 import { catalog } from "@usine/agents/harness";
 import { jsonKey } from "@usine/core/json-key";
 import { boardRunSummary } from "../src/operator/operator.ts";
@@ -137,7 +137,7 @@ const runForBoard = (id: string, state: "Waiting" | "Running" | "Failed" | "Succ
     loop: LoopName.make(`loop-${id}`),
     repository,
     agent: AgentName.make("developer"),
-    state,
+    state: stateView(state),
     loopPaused: false,
     openedAt: "2026-09-01T12:00:00.000Z",
     closedAt: state === "Failed" || state === "Succeeded" ? "2026-09-01T12:30:00.000Z" : null,

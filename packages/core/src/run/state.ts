@@ -221,9 +221,11 @@ export const OPEN_STATE_TAGS = tagsOf<Open>()(
   "AwaitingCi",
 );
 
-/** Returns whether `tag` names an open state, including a CI wait. */
-export const isOpenTag = (tag: RunState["_tag"]): boolean =>
-  OPEN_STATE_TAGS.some((open) => open === tag);
+/**
+ * Returns whether `tag` names an open state, including a CI wait. False for any other string, such
+ * as the tag of a state that a view's reader doesn't know.
+ */
+export const isOpenTag = (tag: string): boolean => OPEN_STATE_TAGS.some((open) => open === tag);
 
 /** The `_tag` values of `RunState`. */
 export const STATE_TAGS = tagsOf<RunState>()(

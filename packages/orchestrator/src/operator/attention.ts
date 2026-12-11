@@ -163,7 +163,7 @@ export const projectAttention = (
       ...project,
       status: marked.has(projectIdOf(project))
         ? "needs-you"
-        : project.runs.some(({ state }) => isOpenTag(state))
+        : project.runs.some(({ state }) => isOpenTag(state._tag))
           ? "active"
           : "clear",
       board: BoardView.make({

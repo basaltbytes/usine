@@ -5,7 +5,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { GitHubLabelName } from "@usine/core/label";
 import { type Brand, Effect, Schema } from "effect";
 import { allowed, Can } from "@usine/core/can";
-import { RunStateTag, RunSummaryView } from "./run/view.ts";
+import { RunStateView, RunSummaryView } from "./run/view.ts";
 import { TaskUsageView } from "./run/usage.ts";
 
 /** The ID of a lane on a Project's Board. */
@@ -91,7 +91,7 @@ export class BoardTaskView extends Schema.Class<
   /** Additional runs needed for current actions, latest activity, and CI handoffs. */
   runContext: Schema.Array(RunSummaryView),
   /** Each loop in first-run order, with its latest state. */
-  loopStates: Schema.Array(Schema.Struct({ loop: LoopName, state: RunStateTag })),
+  loopStates: Schema.Array(Schema.Struct({ loop: LoopName, state: RunStateView })),
   /**
    * The newest Run that needs the operator, else the open Run, else the newest Run, or null if
    * there are no Runs. A failed Run on a closed or merged Item doesn't need the operator.

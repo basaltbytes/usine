@@ -31,6 +31,7 @@ import {
   RunSummaryView,
   SucceededAttemptView,
   LocalWorkerAccess,
+  type RunStateTag,
 } from "@usine/api/run";
 import {
   BoardTaskView,
@@ -69,6 +70,7 @@ import { WithRouter } from "~/lib/testing/memory-router";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { boardOverview, taskUsageOf } from "~/lib/projects/fixture";
+import { runState } from "~/lib/testing/run-state";
 
 // @ts-expect-error needsYou controls the attention ring
 void (<CardFrame needsYou={false} tone="attention" />);
@@ -120,7 +122,7 @@ const runOnItem = (state: "Failed" | "Succeeded", attempts: ReadonlyArray<Attemp
     loop: LoopName.make("review"),
     repository,
     agent: AgentName.make("developer"),
-    state,
+    state: runState(state),
     loopPaused: false,
     openedAt: "2026-09-01T12:00:00.000Z",
     closedAt: attempts.at(-1)?.endedAt ?? "2026-09-01T12:00:00.000Z",
@@ -242,7 +244,7 @@ describe("Runs without a Board card", () => {
       id: RunId.make("run-schedule"),
       itemKey: ItemKey.make('["github","basaltbytes/usine"]'),
       loop: LoopName.make("nightly"),
-      state: "Running",
+      state: runState("Running"),
       can: runCan({ cancel: true }, cardedRun.can),
     });
     const project = ProjectView.make({
@@ -358,7 +360,7 @@ describe("Board flow arrows", () => {
   const card = itemWithRun("Succeeded", [attempt(1, null)]);
   const waiting = RunSummaryView.make({
     ...runOnItem("Succeeded", []),
-    state: "Waiting",
+    state: runState("Waiting"),
     loop: LoopName.make("start-dev"),
   });
   const lane = (name: string, items: ReadonlyArray<BoardTaskView>) =>
@@ -428,7 +430,7 @@ describe("Board card stall note", () => {
     id: RunId.make("run-18"),
     itemKey: canceledLink.itemKey,
     loop: LoopName.make("start-dev"),
-    state: "Canceled",
+    state: runState("Canceled"),
     can: runCan({ runAgain: true }, runOnItem("Succeeded", [attempt(1, null)]).can),
   });
   const canceled = BoardTaskView.make({
@@ -696,18 +698,18 @@ describe("Board card Run line", () => {
 
   it("shows an open Run or a failure that still needs the operator, and no closed Run", () => {
     const card = itemWithRun("Failed", [failed]);
-    const shown = (state: RunSummaryView["state"], unresolved = false) =>
+    const shown = (state: RunStateTag, unresolved = false) =>
       currentRun(
         BoardTaskView.make({
           ...card,
           run: RunSummaryView.make({
             ...runOnItem("Failed", [failed]),
-            state,
+            state: runState(state),
             failureUnresolved: unresolved,
             can: runCan({ resolveFailure: unresolved }, runOnItem("Failed", [failed]).can),
           }),
         }),
-      )?.state ?? null;
+      )?.state._tag ?? null;
     assert.strictEqual(shown("Failed", true), "Failed");
     assert.strictEqual(shown("Failed"), null);
     assert.strictEqual(shown("Waiting"), "Waiting");
@@ -721,16 +723,21 @@ describe("Board card Run line", () => {
     const run = runOnItem("Failed", [failed]);
     const live = AttemptSummaryView.make({ ...attempt(2, null), outcome: null, endedAt: null });
     assert.strictEqual(
-      runLineSince(RunSummaryView.make({ ...run, state: "Waiting" })),
+      runLineSince(RunSummaryView.make({ ...run, state: runState("Waiting") })),
       run.openedAt,
     );
     assert.strictEqual(
-      runLineSince(RunSummaryView.make({ ...run, state: "Running", attempts: [failed, live] })),
+      runLineSince(
+        RunSummaryView.make({ ...run, state: runState("Running"), attempts: [failed, live] }),
+      ),
       live.startedAt,
     );
     assert.strictEqual(runLineSince(run), failed.endedAt);
     // A retried Run is Running before its next Attempt starts.
-    assert.strictEqual(runLineSince(RunSummaryView.make({ ...run, state: "Running" })), null);
+    assert.strictEqual(
+      runLineSince(RunSummaryView.make({ ...run, state: runState("Running") })),
+      null,
+    );
     // Attempts that ended before end times were recorded have no end time.
     const unrecorded = AttemptSummaryView.make({ ...failed, endedAt: null });
     assert.strictEqual(runLineSince(RunSummaryView.make({ ...run, attempts: [unrecorded] })), null);
@@ -740,7 +747,7 @@ describe("Board card Run line", () => {
 it("links the waiting board run to its pushed pull request checks", () => {
   const run = RunSummaryView.make({
     ...runOnItem("Succeeded", [attempt(1, null)]),
-    state: "AwaitingCi",
+    state: runState("AwaitingCi"),
     closedAt: null,
     ciWait: CiHandoff.make({
       pullRequest: ItemNumber.make(815),

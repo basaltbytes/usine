@@ -882,7 +882,7 @@ export const checkReads = ({
         yield* Effect.logInfo("Overview response size", measurement);
         const firstRun = overview.projects
           .flatMap(({ runs }) => runs ?? [])
-          .find(({ state }) => state === "Running");
+          .find(({ state }) => state._tag === "Running");
         assert(firstRun !== undefined);
         const detailResponse = yield* read(`/api/views/runs/${firstRun.id}`);
         const detail = yield* Schema.decodeEffect(Schema.fromJsonString(RunDetailView))(

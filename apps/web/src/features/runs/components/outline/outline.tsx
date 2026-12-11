@@ -97,7 +97,7 @@ export const Outline = ({
 }: OutlineProps) => {
   const navRef = useRef<HTMLElement>(null);
   const awaitedMachine =
-    run.state === "Queued" &&
+    run.state._tag === "Queued" &&
     machine !== null &&
     (machine.state === "creating" ||
       machine.state === "preparing" ||

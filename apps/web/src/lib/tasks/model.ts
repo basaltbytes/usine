@@ -45,7 +45,7 @@ export const runFailure = (
   },
 ): Option.Option<FailureView> => {
   const outcome = run.attempts.at(-1)?.outcome;
-  return run.state === "Failed" && outcome?._tag === "Failed"
+  return run.state._tag === "Failed" && outcome?._tag === "Failed"
     ? Option.some(outcome.failure)
     : Option.none();
 };
@@ -147,8 +147,9 @@ const keepsInFlight = ({ reason }: StalledItemView): boolean =>
 
 const newestIn = (
   runs: ReadonlyArray<RunSummaryView>,
-  ...states: ReadonlyArray<RunSummaryView["state"]>
-): RunSummaryView | undefined => [...runs].reverse().find(({ state }) => states.includes(state));
+  ...states: ReadonlyArray<RunSummaryView["state"]["_tag"]>
+): RunSummaryView | undefined =>
+  [...runs].reverse().find(({ state }) => states.includes(state._tag));
 
 /**
  * Returns the first status that applies: a running Run, a Run waiting for approval, a pending or

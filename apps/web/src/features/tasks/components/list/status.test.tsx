@@ -13,6 +13,7 @@ import { boardOverview } from "~/lib/projects/fixture";
 import { WithRouter } from "~/lib/testing/memory-router";
 import { taskCounts, taskRows } from "~/lib/tasks/model";
 import { Status } from "./status";
+import { runState } from "~/lib/testing/run-state";
 
 it("keeps a handed-off task in flight with the fix run status and link", () => {
   const lane = boardOverview().projects[0]?.board.lanes.find(({ items }) =>
@@ -25,14 +26,14 @@ it("keeps a handed-off task in flight with the fix run status and link", () => {
     ...base,
     id: RunId.make("fix-run-828"),
     loop: LoopName.make("fix"),
-    state: "Running",
+    state: runState("Running"),
     closedAt: null,
     failureUnresolved: false,
     can: runCan({ cancel: true, resolveFailure: false, approve: false }, base.can),
   });
   const source = RunSummaryView.make({
     ...base,
-    state: "HandedOff",
+    state: runState("HandedOff"),
     handoff: HandedOff.make({
       reason: "CI failed: ci.",
       head: CommitSha.make("a".repeat(40)),

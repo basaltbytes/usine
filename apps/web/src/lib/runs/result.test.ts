@@ -49,7 +49,7 @@ describe("runVerdict", () => {
   // SAFETY: `runVerdict` reads only the Run's state and its last Attempt's outcome tag and name.
   const run = (state: "Succeeded" | "Failed" | "Waiting", outcome: string | null = null) =>
     ({
-      state,
+      state: { _tag: state },
       attempts: [{ outcome: state === "Succeeded" ? { _tag: "Succeeded", outcome } : null }],
     }) as never;
 

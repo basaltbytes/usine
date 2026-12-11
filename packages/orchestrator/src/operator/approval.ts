@@ -13,7 +13,7 @@ export const readApprovalItems = Effect.fn("Operator.readApprovalItems")(functio
   const reader = yield* ItemProjectionReader;
   const missing = new Set(
     runs.flatMap((run) =>
-      run.state === "Waiting" && !cardedItems.has(run.itemKey) ? [run.itemKey] : [],
+      run.state._tag === "Waiting" && !cardedItems.has(run.itemKey) ? [run.itemKey] : [],
     ),
   );
   const read = Effect.fn("Operator.readApprovalItem")(function* (itemKey: ItemKey) {

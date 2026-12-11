@@ -86,6 +86,7 @@ import { projectTranscript } from "~/lib/runs/transcript/model";
 import { SalvageLine } from "~/components/runs/transcript/outcome";
 import { machineFixture } from "~/lib/runs/machine-fixture";
 import { WithRouter } from "~/lib/testing/memory-router";
+import { runState } from "~/lib/testing/run-state";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const itemKey = Schema.encodeSync(GitHubItemKey)(["github", repository, ItemNumber.make(33)]);
@@ -118,7 +119,7 @@ const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
     loop: LoopName.make("start-dev"),
     repository,
     agent: AgentName.make("developer"),
-    state: "Succeeded",
+    state: runState("Succeeded"),
     loopPaused: false,
     openedAt: "2026-09-01T11:59:00.000Z",
     closedAt: "2026-09-01T12:25:00.000Z",
@@ -261,7 +262,7 @@ describe("Run header", () => {
 
   it("names the state, Loop, and Agent, and shows no pull request if the Run opened none", () => {
     const failed = run({
-      state: "Failed",
+      state: runState("Failed"),
       attempts: [
         attempt(FailedAttemptView.make({ failure: AgentFailureView.make({ message: "Blocked" }) })),
         AttemptView.make({
@@ -294,7 +295,7 @@ describe("Run header", () => {
 
   it("marks the Item with its settled state while the Board doesn't show its Task", () => {
     const failed = run({
-      state: "Failed",
+      state: runState("Failed"),
       attempts: [
         attempt(FailedAttemptView.make({ failure: AgentFailureView.make({ message: "x" }) })),
       ],
@@ -505,7 +506,7 @@ describe("provisioned machine", () => {
     );
 
   it("shows the machine being created for a queued Run's next Attempt as its own step", () => {
-    const queued = run({ state: "Queued", closedAt: null, attempts: [failed] });
+    const queued = run({ state: runState("Queued"), closedAt: null, attempts: [failed] });
     const machine = machineFixture({
       runId: queued.id,
       since: new Date(Date.now() - 2 * 60_000).toISOString(),
@@ -526,7 +527,7 @@ describe("provisioned machine", () => {
   });
 
   it("names the provider ID of the running Attempt's machine beside its Worker", () => {
-    const running = run({ state: "Running", closedAt: null, attempts: [attempt(null)] });
+    const running = run({ state: runState("Running"), closedAt: null, attempts: [attempt(null)] });
     const machine = machineFixture({
       runId: running.id,
       state: "ready",
@@ -564,7 +565,7 @@ describe("Attempt start", () => {
     started(5, StartedByEditAndRetry.make({ operator: Option.none() })),
     started(6, null),
   ];
-  const view = run({ state: "Failed", attempts });
+  const view = run({ state: runState("Failed"), attempts });
 
   it("says beside each Attempt's time why it began, and when a restart reattached it", () => {
     const markup = renderToStaticMarkup(
@@ -661,14 +662,20 @@ describe("drawer summary", () => {
     );
 
   it("states what an open Run waits for", () => {
-    assert.include(summary(run({ state: "Waiting", attempts: [] })), "Waiting for approval");
-    assert.include(summary(run({ state: "Queued", attempts: [] })), "waiting for a free worker");
+    assert.include(
+      summary(run({ state: runState("Waiting"), attempts: [] })),
+      "Waiting for approval",
+    );
+    assert.include(
+      summary(run({ state: runState("Queued"), attempts: [] })),
+      "waiting for a free worker",
+    );
   });
 
   it("shows a failed Run's typed reason, message and salvage in one paragraph", () => {
     const markup = summary(
       run({
-        state: "Failed",
+        state: runState("Failed"),
         attempts: [
           attempt(
             FailedAttemptView.make({
@@ -692,7 +699,7 @@ describe("drawer summary", () => {
     assert.include(succeeded, "Succeeded");
     assert.include(succeeded, "Opened the pull request.");
     const canceled = summary(
-      run({ state: "Canceled", attempts: [attempt(CanceledAttemptView.make())] }),
+      run({ state: runState("Canceled"), attempts: [attempt(CanceledAttemptView.make())] }),
     );
     assert.include(canceled, "Canceled");
     assert.include(canceled, "No salvage branch");
@@ -719,7 +726,7 @@ describe("drawer summary", () => {
         payload,
       });
     const markup = summary(
-      run({ state: "Running", attempts: [attempt(null)], can: runCan({ cancel: true }) }),
+      run({ state: runState("Running"), attempts: [attempt(null)], can: runCan({ cancel: true }) }),
       [
         event(
           1,
@@ -760,7 +767,7 @@ describe("drawer summary", () => {
     });
     const lastAnsweredAt = "2026-09-01T12:01:00.000Z";
     const markup = summary(
-      run({ state: "Running", attempts: [attempt(null)], can: runCan({ cancel: true }) }),
+      run({ state: runState("Running"), attempts: [attempt(null)], can: runCan({ cancel: true }) }),
       [
         TranscriptEventView.make({
           sequence: TranscriptSequence.make(1),
@@ -886,7 +893,7 @@ describe("Run approval", () => {
 it("renders a CI handoff neutrally and links to the fix run in the run header", () => {
   const fixRunId = RunId.make("fix-run-828");
   const source = run({
-    state: "HandedOff",
+    state: runState("HandedOff"),
     handoff: HandedOff.make({
       reason: "CI failed: ci.",
       head: CommitSha.make("a".repeat(40)),

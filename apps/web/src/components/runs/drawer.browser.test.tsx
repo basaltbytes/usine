@@ -58,6 +58,7 @@ import {
 } from "~/lib/conversations/fixture";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -115,7 +116,7 @@ const run = RunView.make({
   repository,
   loop,
   agent,
-  state: "Failed",
+  state: runState("Failed"),
   loopPaused: false,
   openedAt: "2026-09-17T00:00:00Z",
   closedAt: "2026-09-17T00:20:00Z",
@@ -463,7 +464,7 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
 it("refreshes an open queued run during machine preparation and quota backoff", async () => {
   const queued = RunView.make({
     ...run,
-    state: "Queued",
+    state: runState("Queued"),
     closedAt: null,
     attempts: [],
     failureUnresolved: false,
@@ -855,7 +856,7 @@ const passedRun = (id: RunId) =>
     repository: taskRepository,
     loop: LoopName.make("basaltbytes-usine/review-pr"),
     itemKey: ItemKey.make('["github","basaltbytes/usine",12]'),
-    state: "Succeeded",
+    state: runState("Succeeded"),
     task: "Review the **cycle budget** change.",
     resultMessage: "[usine:outcome passed]\n\nThe reset is documented.\n\nNo change was needed.",
     attempts: run.attempts.map((attempt) =>
@@ -993,6 +994,43 @@ it("shows a passed run's result without its outcome marker, and its transcript, 
       .toBeVisible();
     await expect
       .element(panel("Trigger").getByRole("heading", { name: "Trigger", exact: true }))
+      .not.toBeInTheDocument();
+  } finally {
+    close();
+  }
+});
+
+it("shows the label of a run state it doesn't know, and only the actions of the run's can that it knows", async () => {
+  // A later release's state, with a can entry that this client doesn't know beside the cancel.
+  const wire = Schema.encodeSync(RunView)(
+    RunView.make({
+      ...passedRun(RunId.make("parked-run")),
+      can: runCan({ cancel: true }),
+      closedAt: null,
+    }),
+  );
+  const parked = Schema.decodeUnknownSync(RunView)({
+    ...wire,
+    state: {
+      _tag: "Parked",
+      label: {
+        code: "run.state.parked",
+        data: { until: "Monday" },
+        message: "Parked until Monday",
+      },
+      until: "Monday",
+    },
+    can: { ...wire.can, unpark: { allowed: true } },
+  });
+  const { close } = await openDrawer(parked);
+  try {
+    const drawer = page.getByRole("dialog");
+    await expect
+      .element(drawer.getByRole("heading", { name: "review-pr Parked until Monday", exact: true }))
+      .toBeVisible();
+    await expect.element(drawer.getByRole("button", { name: "Cancel run" })).toBeVisible();
+    await expect
+      .element(drawer.getByRole("button", { name: /Retry|Unpark/ }))
       .not.toBeInTheDocument();
   } finally {
     close();

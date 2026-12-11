@@ -12,6 +12,7 @@ import { boardRunSummary } from "../operator/board/projection.ts";
 import type { RunSummaryView } from "@usine/api/run";
 import type { RunUsageView } from "@usine/api/run";
 import { taskUsage, taskHistoryUsage } from "../operator/usage/projection.ts";
+import { runStateView } from "../operator/run-state.ts";
 import { type ProjectedItem, runNeedsAttention } from "./items.ts";
 
 const decodeUrl = Schema.decodeUnknownOption(Schema.URLFromString);
@@ -119,7 +120,7 @@ export const taskCards = (
         ({ run: a }, { run: b }) =>
           b.openedAt.localeCompare(a.openedAt) || b.id.localeCompare(a.id),
       );
-    const active = history.find(({ run }) => isOpenTag(run.state));
+    const active = history.find(({ run }) => isOpenTag(run.state._tag));
     const prs = members
       .filter(({ item }) => item.kind === "pr")
       .sort(
@@ -165,7 +166,7 @@ export const taskCards = (
       summary.attemptCount = totals.reduce((sum, item) => sum + item.attemptCount, 0);
       summary.loopStates = [...latestLoops.values()].map(({ loop, state }) => ({
         loop,
-        state: state._tag,
+        state: runStateView(state),
       }));
     }
     const view = BoardTaskView.make({
@@ -187,7 +188,7 @@ export const taskCards = (
           ? taskUsage(pools, runs, runUsage)
           : taskHistoryUsage(pools, totals, runUsage),
     });
-    cards.push({ view, running: active?.run.state === "Running" ? active.run : undefined });
+    cards.push({ view, running: active?.run.state._tag === "Running" ? active.run : undefined });
   }
   return cards;
 };

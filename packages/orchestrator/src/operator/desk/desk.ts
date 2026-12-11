@@ -125,15 +125,15 @@ const stallReason = ({
   stop,
   configurationFailure,
 }: StallFacts): Option.Option<StallReasonView> => {
-  const open = runs.find(({ state }) => RunState.OPEN_STATE_TAGS.some((tag) => tag === state));
+  const open = runs.find(({ state }) => RunState.isOpenTag(state._tag));
   if (open !== undefined) {
     // The engine doesn't stop an Attempt that already runs, but starts no other one.
     const running = open.attempts.at(-1)?.outcome === null;
-    if (Option.isSome(stop) && open.state !== "Waiting" && !running)
+    if (Option.isSome(stop) && open.state._tag !== "Waiting" && !running)
       return Option.some(WaitingForStopView.make({ run: open, stop: stop.value }));
     if (open.upgradeWait !== null)
       return Option.some(WaitingForUpgradeView.make({ run: open, wait: open.upgradeWait }));
-    switch (open.state) {
+    switch (open.state._tag) {
       case "Running":
         // A paused Loop holds a Run between Attempts, such as one waiting for a retry.
         return paused && !running ? Option.some(LoopPausedView.make()) : Option.none();
@@ -175,7 +175,7 @@ const stallReason = ({
   );
   if (Option.isSome(owner)) {
     return Option.some(
-      owner.value.state === "Failed"
+      owner.value.state._tag === "Failed"
         ? RunFailedView.make({
             run: owner.value,
             agentChangedSinceConfigurationFailure: Option.exists(
@@ -550,7 +550,7 @@ const makeDesk = Effect.gen(function* () {
     const running = yield* Effect.forEach(
       newestFirst.flatMap((run) => {
         const attempt = run.attempts.at(-1);
-        return run.state === "Running" && attempt !== undefined && attempt.outcome === null
+        return run.state._tag === "Running" && attempt !== undefined && attempt.outcome === null
           ? [{ run, attempt }]
           : [];
       }),

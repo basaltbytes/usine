@@ -33,6 +33,7 @@ import { SessionComposer } from "~/components/runs/intervention/session-composer
 import { ContextualActions } from "~/components/runs/intervention/contextual-actions";
 import { EditAndRetry } from "~/components/runs/intervention/edit-and-retry";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -56,7 +57,7 @@ const failedRun = RunView.make({
   loop: LoopName.make("implement"),
   repository: RepositoryName.make("basaltbytes/usine"),
   agent: AgentName.make("developer"),
-  state: "Failed",
+  state: runState("Failed"),
   loopPaused: false,
   openedAt: "2026-09-12T00:00:00Z",
   closedAt: "2026-09-12T00:30:00Z",
@@ -79,7 +80,7 @@ const failedRun = RunView.make({
 });
 const succeededRun = RunView.make({
   ...failedRun,
-  state: "Succeeded",
+  state: runState("Succeeded"),
   failureUnresolved: false,
   can: runCan(
     {
@@ -354,7 +355,7 @@ it("retains unsent guidance and displays a delivery failure", async () => {
 it("offers the run's overflow actions in the palette and retains cancellation confirmation", async () => {
   const run = RunView.make({
     ...failedRun,
-    state: "Waiting",
+    state: runState("Waiting"),
     failureUnresolved: false,
     can: runCan(
       {

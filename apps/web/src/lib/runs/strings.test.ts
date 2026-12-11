@@ -8,6 +8,7 @@ import { MachineQuotaWait } from "@usine/api/workers";
 import { DateTime } from "effect";
 import { assert, describe, it } from "vitest";
 import { conflictingSalvageMessage, runStateLine } from "~/lib/runs/strings";
+import { runState } from "~/lib/testing/run-state";
 
 describe("salvage copy in the reader", () => {
   it("names the conflicting salvage a retry starts without", () => {
@@ -32,7 +33,7 @@ describe("run state while a parent task isn't confirmed stopped", () => {
     });
   const run = {
     id: RunId.make("retrying"),
-    state: "Running",
+    state: runState("Running"),
     attempts: [],
     upgradeWait: null,
     loopPaused: false,
@@ -59,7 +60,7 @@ it("shows the provider refusal and the scheduled attempt in the run header", () 
   const message = "Selected model is at capacity. Please try a different model.";
   const line = runStateLine({
     id: RunId.make("capacity"),
-    state: "Running",
+    state: runState("Running"),
     attempts: [],
     upgradeWait: null,
     loopPaused: false,
@@ -77,7 +78,7 @@ it("shows the provider refusal and the scheduled attempt in the run header", () 
 it("shows that another run's attempt tests the provider in place of a past next try", () => {
   const line = runStateLine({
     id: RunId.make("capacity"),
-    state: "Pending",
+    state: runState("Pending"),
     attempts: [],
     upgradeWait: null,
     loopPaused: false,
@@ -98,7 +99,7 @@ it("shows that another run's attempt tests the provider in place of a past next 
 it("shows the assigned worker quota refusal while a persisted attempt waits for its machine", () => {
   const line = runStateLine({
     id: RunId.make("quota"),
-    state: "Running",
+    state: runState("Running"),
     attempts: [],
     upgradeWait: null,
     loopPaused: false,
@@ -114,7 +115,7 @@ it("shows the assigned worker quota refusal while a persisted attempt waits for 
 describe("run state while its loop is paused", () => {
   const held = {
     id: RunId.make("held"),
-    state: "Queued",
+    state: runState("Queued"),
     attempts: [],
     upgradeWait: null,
     loopPaused: true,
@@ -130,7 +131,7 @@ describe("run state while its loop is paused", () => {
     assert.strictEqual(
       runStateLine({
         ...held,
-        state: "Running",
+        state: runState("Running"),
         attempts: [
           {
             number: AttemptNumber.make(1),
@@ -148,7 +149,7 @@ describe("run state while its loop is paused", () => {
     assert.strictEqual(
       runStateLine({
         ...held,
-        state: "Running",
+        state: runState("Running"),
         attempts: [{ number: AttemptNumber.make(1), outcome: null }],
       }),
       "Running, attempt 1",

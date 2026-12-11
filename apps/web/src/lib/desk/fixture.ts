@@ -30,7 +30,9 @@ import {
   SucceededAttemptView,
   UnconfirmedStopView,
   LocalWorkerAccess,
+  type RunStateTag,
 } from "@usine/api/run";
+import { runState } from "~/lib/testing/run-state";
 import { ApprovalNeed, CycleBudgetNeed, RunFailureNeed } from "@usine/api/needs";
 import {
   AwaitingApprovalView,
@@ -141,7 +143,7 @@ export const deskFixture = (now: number) => {
     id: string,
     item: BoardItemLink,
     loop: string,
-    state: RunSummaryView["state"],
+    state: RunStateTag,
     opened: number,
     attempts: ReadonlyArray<AttemptSummaryView>,
     pullRequest: number | null = null,
@@ -153,7 +155,7 @@ export const deskFixture = (now: number) => {
       loop: LoopName.make(loop),
       repository: deskRepository,
       agent: AgentName.make(loop === "review-fix" ? "reviewer" : "developer"),
-      state,
+      state: runState(state),
       loopPaused: loop === "review-fix",
       openedAt: ago(opened),
       closedAt:

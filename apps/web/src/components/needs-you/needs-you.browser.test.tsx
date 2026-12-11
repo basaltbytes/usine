@@ -60,6 +60,7 @@ import { overviewQuery } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
 import { NotificationTray } from "./notification-tray";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -95,7 +96,7 @@ const waiting = RunView.make({
   repository,
   loop,
   agent: AgentName.make("developer"),
-  state: "Waiting",
+  state: runState("Waiting"),
   loopPaused: false,
   openedAt: "2026-10-21T14:40:00Z",
   closedAt: null,
@@ -119,7 +120,7 @@ const waiting = RunView.make({
 });
 const running = RunView.make({
   ...waiting,
-  state: "Running",
+  state: runState("Running"),
   can: runCan({ approve: false }, waiting.can),
 });
 const approvalOf = (id: RunId, number: number, title: string) =>

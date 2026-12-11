@@ -6,10 +6,12 @@ import type { AttemptStart } from "@usine/core/attempt/start";
 import type { ApprovalChannel } from "@usine/core/run/approval";
 import type {
   FailureView,
+  RunStateView,
   RunSummaryView,
   AttemptSummaryView,
   UnconfirmedStopView,
 } from "@usine/api/run";
+import { plainText } from "@usine/core/message";
 import type { MachineView, MachineQuotaWait } from "@usine/api/workers";
 import { DateTime, Match, Option } from "effect";
 import type { RunActionRequest } from "~/hooks/runs/actions";
@@ -23,6 +25,13 @@ export const ciFailedOn = (head: string): string => `CI failed on ${head.slice(0
 export const continuesTheWork = " continues the work";
 
 export const waitingForCi = "Waiting for CI";
+
+/**
+ * Returns the name of a run state: its tag for a state that the web knows, or the sentence of the
+ * label that the server gave a state that it doesn't know.
+ */
+export const runStateName = (state: RunStateView): string =>
+  state._tag === "Unknown" ? plainText(state.label.message) : state._tag;
 
 export const runActionLabel = {
   approve: "Approve",
@@ -86,9 +95,9 @@ const heldByPause = (
     readonly attempts: ReadonlyArray<Pick<AttemptSummaryView, "outcome">>;
   },
 ): boolean =>
-  run.state === "Pending" ||
-  run.state === "Queued" ||
-  (run.state === "Running" && run.attempts.at(-1)?.outcome !== null);
+  run.state._tag === "Pending" ||
+  run.state._tag === "Queued" ||
+  (run.state._tag === "Running" && run.attempts.at(-1)?.outcome !== null);
 
 /**
  * Returns the run state, including a paused Loop, a stop, or machine creation that prevents
@@ -108,8 +117,8 @@ export const runStateLine = (
   if (run.upgradeWait !== null) return upgradeWaitLine(run.upgradeWait);
   if (run.loopPaused && heldByPause(run)) return heldByPauseLine;
   if (run.machineWait !== null) return machineWaitLine(run.machineWait);
-  if (run.state === "Queued" && machine?.state === "preparing") return preparingAttemptImage;
-  if (run.state === "Queued" && machine?.state === "creating")
+  if (run.state._tag === "Queued" && machine?.state === "preparing") return preparingAttemptImage;
+  if (run.state._tag === "Queued" && machine?.state === "creating")
     return `Queued, creating a ${providerLabel[machine.provider]} machine`;
   if (run.providerRetry !== null) {
     const { message, nextAttempt, retryAt, testedByAnotherRun } = run.providerRetry;
@@ -121,7 +130,7 @@ export const runStateLine = (
   const attempts = run.attempts.length;
   const after =
     attempts === 0 ? "" : ` after ${attempts} ${attempts === 1 ? "attempt" : "attempts"}`;
-  switch (run.state) {
+  switch (run.state._tag) {
     case "Pending":
       return "Pending";
     case "Waiting":
@@ -140,6 +149,8 @@ export const runStateLine = (
       return `Failed${after}`;
     case "Canceled":
       return `Canceled${after}`;
+    case "Unknown":
+      return runStateName(run.state);
   }
 };
 

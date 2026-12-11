@@ -1513,7 +1513,7 @@ describe("Operator", () => {
           assert.deepStrictEqual(decodedValue15.needsYou, []);
 
           const detail = yield* operator.detail(runId);
-          assert.strictEqual(detail.run.state, "Waiting");
+          assert.strictEqual(detail.run.state._tag, "Waiting");
           assert.strictEqual(detail.run.can.approve.allowed, true);
           const approvedState = yield* Ref.get(approved);
           assert.deepStrictEqual(approvedState, []);
@@ -2305,7 +2305,7 @@ describe("Operator", () => {
           const detail = yield* operator.detail(runId);
           assert.strictEqual(detail.run.can.resolveFailure.allowed, needsAttention);
           assert.strictEqual(detail.run.can.retry.allowed, true);
-          assert.strictEqual(detail.run.state, "Failed");
+          assert.strictEqual(detail.run.state._tag, "Failed");
           const failureNeed = overview.needsYou.find((need) => need._tag === "RunFailureNeed");
           if (failureNeed !== undefined) {
             assert(failureNeed.failure._tag === "GitHubPushFailure");
@@ -3286,7 +3286,7 @@ describe("Operator", () => {
           assert(overview._tag === "Ready");
           const run = overview.projects[0]?.runs?.[0];
           assert(run !== undefined);
-          assert.strictEqual(run.state, "Queued");
+          assert.strictEqual(run.state._tag, "Queued");
           assert.strictEqual(run.can.approve.allowed, false);
           assert.strictEqual(run.can.cancel.allowed, true);
           // The overview and the detail both show who approved, when, and from where.

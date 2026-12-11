@@ -44,6 +44,7 @@ import { memoryRouter } from "~/lib/testing/memory-router";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { runLineTimeTitle } from "~/features/projects/strings";
 import "~/index.css";
+import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -271,8 +272,10 @@ it("times a running Run from its current Attempt, on one line with the running m
   const startedAt = runOf("run-redesign").attempts[1]?.startedAt ?? "";
   const time = row.querySelector("time");
   expect(time?.dateTime).toBe(startedAt);
-  expect(runLineTimeTitle("Running", startedAt)).toBe(`Running since ${timestampLabel(startedAt)}`);
-  expect(runLineTimeTitle("Running", startedAt)).toMatch(
+  expect(runLineTimeTitle(runState("Running"), startedAt)).toBe(
+    `Running since ${timestampLabel(startedAt)}`,
+  );
+  expect(runLineTimeTitle(runState("Running"), startedAt)).toMatch(
     /^Running since \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u,
   );
   // Earlier Attempts and their failures are shown only in the Run drawer.
