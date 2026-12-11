@@ -7,7 +7,7 @@ import {
   ProjectScope,
 } from "@usine/core/access";
 import { allowed, type Can, refused } from "@usine/core/can";
-import { Message, MessageCode } from "@usine/core/message";
+import { coreMessage } from "@usine/api/messages";
 import type { ProjectId } from "@usine/core/project";
 import {
   converseEntry,
@@ -42,24 +42,13 @@ export const instanceCan = (access: Access): InstanceCan => {
   const tokens = (operation: "tokens" | "createToken" | "setScopes" | "revokeToken"): Can =>
     Option.exists(access.token, ({ kind }) => kind === "device") &&
     !permits(access.permissions, "admin", instance)
-      ? refused(
-          Message.make({
-            code: MessageCode.make("auth.browser_session_required"),
-            data: {},
-            message: "Sign in with a browser session to manage tokens.",
-          }),
-        )
+      ? refused(coreMessage("auth.browser_session_required", {}))
       : Option.isNone(access.member)
-        ? refused(
-            Message.make({
-              code: MessageCode.make("auth.member_required"),
-              data: {},
-              message: "Sign in as a member to manage tokens.",
-            }),
-          )
+        ? refused(coreMessage("auth.member_required", { action: "manage_tokens" }))
         : who.admits(`authentication.${operation}`)
           ? allowed
-          : refused(operationNotGranted(`authentication.${operation}`));
+          : // Any member manages their own tokens, so the operation needs only read.
+            refused(operationNotGranted(`authentication.${operation}`, "read"));
   const none = Option.none<ProjectId>();
   return {
     members: auth("members"),

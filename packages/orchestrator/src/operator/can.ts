@@ -7,7 +7,8 @@ import {
   permits,
 } from "@usine/core/access";
 import { type Can, allowed, refused } from "@usine/core/can";
-import { Message, MessageCode } from "@usine/core/message";
+import type { Message } from "@usine/core/message";
+import { coreMessage } from "@usine/api/messages";
 import type { RepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { RunBriefView, type RunCan, RunDetailView, RunSummaryView, RunView } from "@usine/api/run";
@@ -79,7 +80,7 @@ import type { WorkerName } from "@usine/core/worker";
 import type { ProjectId } from "@usine/core/project";
 import { conversationPermissions } from "./http.ts";
 import type { LoadedInstance } from "@usine/config/instance";
-import { Match, Option, Record, type Schema } from "effect";
+import { Match, Option, Record } from "effect";
 import {
   type EntityWrite,
   entityWriteOf,
@@ -90,26 +91,35 @@ import {
 } from "./access.ts";
 import { type WriteOperation, writeDeclarations } from "./operations/declarations.ts";
 
-const message = (code: string, data: Schema.JsonObject, sentence: string) =>
-  Message.make({ code: MessageCode.make(code), data, message: sentence });
+/**
+ * The reason `operation` is refused to a member who lacks `permission` on `scope`, with the data
+ * of the `access.denied` error that the operator API answers.
+ */
+export const accessDenied = (
+  permission: Permission,
+  scope: AccessScope,
+  operation: string,
+): Message =>
+  coreMessage("access.denied", {
+    reason: "permission",
+    permission,
+    operation,
+    scope: scope._tag === "Project" ? "project" : "instance",
+    project: scope._tag === "Project" ? scope.project : "",
+  });
 
-/** The reason an action is refused to a member who lacks `permission` on `scope`. */
-export const accessDenied = (permission: Permission, scope: AccessScope): Message =>
-  scope._tag === "Project"
-    ? message(
-        "access.denied",
-        { needs: permission, project: scope.project },
-        `You need the ${permission} permission on ${scope.project}.`,
-      )
-    : message(
-        "access.denied",
-        { needs: permission },
-        `You need the ${permission} permission on the instance.`,
-      );
-
-/** The reason an action is refused to a token whose operation ceiling leaves `operation` out. */
-export const operationNotGranted = (operation: string): Message =>
-  message("access.denied", { operation }, `This token can't call ${operation}.`);
+/**
+ * The reason `operation` is refused to a token whose operation ceiling leaves it out; `permission`
+ * is the permission that the operation needs.
+ */
+export const operationNotGranted = (operation: string, permission: Permission): Message =>
+  coreMessage("access.denied", {
+    reason: "token_ceiling",
+    permission,
+    operation,
+    scope: "any",
+    project: "",
+  });
 
 /**
  * The member who reads a response: their grants, which operations their credential may call
@@ -141,8 +151,9 @@ export const entryFor = (
   scope: AccessScope,
   state: Can,
 ): Can => {
-  if (!permits(viewer.grants, permission, scope)) return refused(accessDenied(permission, scope));
-  if (!viewer.admits(operation)) return refused(operationNotGranted(operation));
+  if (!permits(viewer.grants, permission, scope))
+    return refused(accessDenied(permission, scope, operation));
+  if (!viewer.admits(operation)) return refused(operationNotGranted(operation, permission));
   return state;
 };
 
@@ -201,11 +212,7 @@ export const converseEntry = (
     "conversation.startConversation",
     conversationPermissions.startConversation,
     scope,
-    member
-      ? allowed
-      : refused(
-          message("auth.member_required", {}, "Sign in as a member to talk to the supervisor."),
-        ),
+    member ? allowed : refused(coreMessage("auth.member_required", { action: "converse" })),
   );
 
 /** What a run's state allows besides its stored state: its failure and its capacity wait. */
@@ -217,69 +224,35 @@ export interface RunFacts {
   readonly waitingForCapacity: boolean;
 }
 
-const stateData = (state: RunState.RunState) => ({ state: state._tag });
-
 /**
  * Returns what a run's state allows, by operation ID, before any member's permission. Every
  * member reads the same entries; the `personal*` functions add the member's permission.
  */
 export const runStateCan = ({ state, unresolved, waitingForCapacity }: RunFacts): RunCan => {
   const actions = RunState.operatorActions(state);
-  const notFailed = refused(message("run.not_failed", {}, "This run hasn't failed."));
-  const resolved = refused(
-    message("run.failure_resolved", {}, "The latest failure of this run is already resolved."),
-  );
+  const notFailed = refused(coreMessage("run.not_failed", {}));
+  const resolved = refused(coreMessage("run.failure_resolved", {}));
   const retry =
-    actions.retry || waitingForCapacity
-      ? allowed
-      : refused(
-          message(
-            "run.not_retryable",
-            {},
-            "Only a failed run, or one waiting for provider capacity, can be retried.",
-          ),
-        );
+    actions.retry || waitingForCapacity ? allowed : refused(coreMessage("run.not_retryable", {}));
   /** The entry of an action on the latest failure, which `applies` narrows further. */
   const onFailure = (applies: boolean, otherwise: Can): Can =>
     !actions.resolveFailure ? notFailed : !unresolved ? resolved : applies ? allowed : otherwise;
   return {
     approve: actions.approve
       ? allowed
-      : refused(
-          message("run.not_waiting", stateData(state), "This run isn't waiting for approval."),
-        ),
+      : refused(coreMessage("run.not_waiting", { state: state._tag })),
     retry,
     retryWithCurrentAgent: retry,
     editAndRetry: retry,
     resolveFailure: onFailure(true, allowed),
     applyCiLabels: onFailure(
       actions.applyCiLabels,
-      refused(
-        message(
-          "run.ci_not_unfinished",
-          {},
-          "This run's failure didn't end a CI wait whose CI didn't finish.",
-        ),
-      ),
+      refused(coreMessage("run.ci_not_unfinished", {})),
     ),
-    pickOutcome: onFailure(
-      actions.pickOutcome,
-      refused(
-        message(
-          "run.no_outcome_to_pick",
-          {},
-          "This run's failure isn't a report without an outcome that usine could apply.",
-        ),
-      ),
-    ),
-    cancel: actions.cancel ? allowed : refused(message("run.closed", {}, "This run is closed.")),
-    runAgain: actions.runAgain
-      ? allowed
-      : refused(message("run.not_finished", {}, "Only a succeeded or canceled run can run again.")),
-    intervene:
-      state._tag === "Running"
-        ? allowed
-        : refused(message("run.not_running", {}, "This run has no running attempt.")),
+    pickOutcome: onFailure(actions.pickOutcome, refused(coreMessage("run.no_outcome_to_pick", {}))),
+    cancel: actions.cancel ? allowed : refused(coreMessage("run.closed", {})),
+    runAgain: actions.runAgain ? allowed : refused(coreMessage("run.not_finished", {})),
+    intervene: state._tag === "Running" ? allowed : refused(coreMessage("run.not_running", {})),
   };
 };
 
@@ -298,30 +271,17 @@ export interface WorkerFacts {
  */
 export const workerStateCan = ({ name, preflightRunning, leased }: WorkerFacts): WorkerCan => ({
   runPreflight: preflightRunning
-    ? refused(
-        message(
-          "usine.worker_preflight_running",
-          { worker: name },
-          `A preflight is already running on worker ${name}.`,
-        ),
-      )
+    ? refused(coreMessage("usine.worker_preflight_running", { worker: name }))
     : Option.match(leased, {
-        onNone: () =>
-          refused(
-            message(
-              "usine.worker_preflight_unavailable",
-              { worker: name },
-              "Preflight is available after the GitHub App is set up.",
-            ),
-          ),
+        onNone: () => refused(coreMessage("usine.worker_preflight_unavailable", { worker: name })),
         onSome: (running) =>
           running > 0
             ? refused(
-                message(
-                  "usine.worker_attempts_running",
-                  { worker: name, running },
-                  `Attempts still run on worker ${name}. Run preflight after they end.`,
-                ),
+                coreMessage("usine.worker_attempts_running", {
+                  worker: name,
+                  running,
+                  action: "preflight",
+                }),
               )
             : allowed,
       }),
@@ -407,18 +367,18 @@ const entityEntry = (
   write: EntityWrite,
 ): Can =>
   Option.match(entityWriteRequirement(key, write), {
-    onNone: () => refused(accessDenied("admin", InstanceScope.make())),
+    onNone: () => refused(accessDenied("admin", InstanceScope.make(), `operator.${operation}`)),
     onSome: ({ permission, scope }) =>
       entryFor(viewer, `operator.${operation}`, permission, scope, allowed),
   });
 
 /** Returns what a loop's pause state allows, before any member's permission. */
 export const loopStateCan = (loop: Pick<LoopView, "name" | "paused">) => {
-  const state = (paused: boolean, code: string, sentence: string): Can =>
-    paused === loop.paused ? allowed : refused(message(code, { loop: loop.name }, sentence));
+  const state = (paused: boolean, code: "usine.loop_paused" | "usine.loop_not_paused"): Can =>
+    paused === loop.paused ? allowed : refused(coreMessage(code, { loop: loop.name }));
   return {
-    pause: state(false, "usine.loop_paused", `Loop ${loop.name} is already paused.`),
-    unpause: state(true, "usine.loop_not_paused", `Loop ${loop.name} isn't paused.`),
+    pause: state(false, "usine.loop_paused"),
+    unpause: state(true, "usine.loop_not_paused"),
   };
 };
 
@@ -695,5 +655,9 @@ export const personalMergeCheck = (
     ? check
     : PullRequestMergeCheckView.make({
         ...check,
-        can: { merge: refused(operationNotGranted(mergeOperation)) },
+        can: {
+          merge: refused(
+            operationNotGranted(mergeOperation, writeDeclarations.mergePullRequest.permission),
+          ),
+        },
       });

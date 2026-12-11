@@ -90,6 +90,13 @@ export class AccessDenied extends ApiError<AccessDenied>()("access.denied", 403,
   permission: Permission,
   /** The operation ID, such as `operator.approve`. */
   operation: Schema.String,
+  /**
+   * Where the member lacks `permission`: on the project `project`, on the instance, or `any` when
+   * the refusal doesn't name a scope.
+   */
+  scope: Schema.Literals(["project", "instance", "any"]),
+  /** The project of a `project` scope, and `""` for the others. */
+  project: Schema.String,
 }) {}
 
 /** A part of the request doesn't decode. */

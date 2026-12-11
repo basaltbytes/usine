@@ -457,7 +457,13 @@ describe("PullRequestMerger", () => {
         assert.strictEqual(result.can.merge.reason.code, "access.denied");
         assert.deepStrictEqual(
           result.can.merge,
-          refused(accessDenied("maintain", repositoryScope(loaded, repository))),
+          refused(
+            accessDenied(
+              "maintain",
+              repositoryScope(loaded, repository),
+              "operator.mergePullRequest",
+            ),
+          ),
         );
       }),
   );

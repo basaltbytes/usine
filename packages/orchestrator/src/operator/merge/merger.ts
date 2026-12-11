@@ -152,7 +152,7 @@ const makeMerger = Effect.gen(function* () {
         pullRequest: number,
         head: null,
         method: null,
-        can: { merge: refused(accessDenied(permission, scope)) },
+        can: { merge: refused(accessDenied(permission, scope, "operator.mergePullRequest")) },
       });
     }
     const { candidate, method, decision } = yield* inspect(instance, repository, number, expected);

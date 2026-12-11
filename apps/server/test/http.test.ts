@@ -27,7 +27,8 @@ import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-sche
 import { operationPermission, operatorOpenApi, STALE_ON_EXTENSION } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
 import { Notice } from "@usine/core/display";
-import { Message, MessageCode } from "@usine/core/message";
+import { coreMessage } from "@usine/api/messages";
+import { MessageCode } from "@usine/core/message";
 import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";
 import { RequestCredentialKind, RequestOperations } from "../src/auth/request.ts";
@@ -107,6 +108,7 @@ import {
   MergeRefusedError,
   PAGE_BYTES,
   accessDenied,
+  operationNotGranted,
 } from "@usine/orchestrator/operator";
 import {
   ApprovalNeed,
@@ -329,13 +331,7 @@ const overview = ReadyOverview.make({
       preflightFindings: [],
       can: {
         createEntity: { loop: allowed, label: allowed },
-        converse: refused(
-          Message.make({
-            code: MessageCode.make("auth.member_required"),
-            data: {},
-            message: "Sign in as a member to talk to the supervisor.",
-          }),
-        ),
+        converse: refused(coreMessage("auth.member_required", { action: "converse" })),
       },
     }),
   ],
@@ -347,13 +343,7 @@ const overview = ReadyOverview.make({
       agent: agentName,
       paused: true,
       can: {
-        pause: refused(
-          Message.make({
-            code: MessageCode.make("usine.loop_paused"),
-            data: { loop: loopName },
-            message: `Loop ${loopName} is already paused.`,
-          }),
-        ),
+        pause: refused(coreMessage("usine.loop_paused", { loop: loopName })),
         unpause: allowed,
       },
     }),
@@ -2789,32 +2779,29 @@ describe("what the operator HTTP API answers for the caller", () => {
         ]),
       );
       yield* Effect.addFinalizer(() => Effect.promise(() => token.dispose()));
-      const notGranted = (operation: string) =>
-        refused(
-          Message.make({
-            code: MessageCode.make("access.denied"),
-            data: { operation },
-            message: `This token can't call ${operation}.`,
-          }),
-        );
+      const notGranted = (name: keyof typeof operatorPermissions) => {
+        const permission = operatorPermissions[name];
+        assert(permission !== "public");
+        return refused(operationNotGranted(`operator.${name}`, permission));
+      };
 
       const full = yield* read(token.handler, "/api/views/overview", ReadyOverview);
       const tokenRun = full.projects[0]?.runs?.[0];
       assert(tokenRun !== undefined);
       assert.deepStrictEqual(tokenRun.can.approve, { allowed: true });
-      assert.deepStrictEqual(tokenRun.can.cancel, notGranted("operator.cancel"));
+      assert.deepStrictEqual(tokenRun.can.cancel, notGranted("cancel"));
       assert.deepStrictEqual(
         full.projects[0]?.board.lanes[0]?.items[0]?.can.move,
-        notGranted("operator.moveProjectItem"),
+        notGranted("moveProjectItem"),
       );
-      assert.deepStrictEqual(full.loops[0]?.can.unpause, notGranted("operator.unpause"));
+      assert.deepStrictEqual(full.loops[0]?.can.unpause, notGranted("unpause"));
 
       const check = yield* read(
         token.handler,
         `/api/projects/basaltbytes/usine/pulls/${pullRequestNumber}/merge`,
         PullRequestMergeCheckView,
       );
-      assert.deepStrictEqual(check.can.merge, notGranted("operator.mergePullRequest"));
+      assert.deepStrictEqual(check.can.merge, notGranted("mergePullRequest"));
 
       const configuration = yield* read(
         token.handler,
@@ -2823,7 +2810,7 @@ describe("what the operator HTTP API answers for the caller", () => {
       );
       assert.deepStrictEqual(
         configuration.workers[0]?.can.runPreflight,
-        notGranted("operator.runWorkerPreflight"),
+        notGranted("runWorkerPreflight"),
       );
 
       const workers = yield* read(
@@ -2833,7 +2820,7 @@ describe("what the operator HTTP API answers for the caller", () => {
       );
       assert.deepStrictEqual(
         workers.workers[0]?.can.runPreflight,
-        notGranted("operator.runWorkerPreflight"),
+        notGranted("runWorkerPreflight"),
       );
     }),
   );
@@ -2858,7 +2845,9 @@ describe("what the operator HTTP API answers for the caller", () => {
       assert.deepStrictEqual(memberProject.can.createEntity.label, yes);
       assert.deepStrictEqual(full.loops[0]?.can.unpause, yes);
       // A need's dismissal is an instance operation, whatever the need's subject.
-      const instanceAdmin = refused(accessDenied("admin", InstanceScope.make()));
+      const instanceAdmin = refused(
+        accessDenied("admin", InstanceScope.make(), "operator.dismissNeed"),
+      );
       for (const need of full.needsYou)
         assert.deepStrictEqual(need.can.dismissNeed, instanceAdmin, need._tag);
       const budget = full.needsYou.find((need) => need._tag === "CycleBudgetNeed");
@@ -2877,7 +2866,10 @@ describe("what the operator HTTP API answers for the caller", () => {
         ConfigurationEntityView,
       );
       assert.deepStrictEqual(project.can.replaceConfigurationEntity, yes);
-      assert.deepStrictEqual(project.can.deleteConfigurationEntity, instanceAdmin);
+      assert.deepStrictEqual(
+        project.can.deleteConfigurationEntity,
+        refused(accessDenied("admin", InstanceScope.make(), "operator.deleteConfigurationEntity")),
+      );
     }),
   );
 

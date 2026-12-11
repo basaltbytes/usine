@@ -50,6 +50,8 @@ const refusal = (error: ConfigurationEditorError, operation: string) => {
         reason: "permission",
         permission: error.permission,
         operation,
+        scope: "any",
+        project: "",
       });
     case "StaleRevision":
       return apiError(StaleRevisionRefusal, { expected: error.expected, current: error.actual });

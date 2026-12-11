@@ -27,6 +27,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
 import { type MessageEntry, MessageCode, renderMessageResult } from "@usine/core/message";
 import { catalog } from "@usine/api/messages";
+import { assertCatalogReason } from "../support/can.ts";
 import { OperationName, PluginName, SourceFailure } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
@@ -435,6 +436,21 @@ describe("needNotice", () => {
         assert.strictEqual(title, Option.getOrUndefined(rendered.success.title), code);
       }
     }
+  });
+
+  it("refuses an action with the reason that the catalog renders from its code and data", () => {
+    const busy = UnconfiguredWorkerFact.make({ id: "busy", worker, attempts: 2, running: 1 });
+    const given = new Set(
+      complete([...everyKind(), busy]).flatMap((need) =>
+        Object.values(need.can).map(assertCatalogReason),
+      ),
+    );
+    for (const code of ["usine.worker_attempts_running", "usine.need_not_dismissed"])
+      assert.isTrue(given.has(code), `a need's action is refused with ${code}`);
+    assert.isTrue(
+      given.has("run.ci_not_unfinished") || given.has("run.no_outcome_to_pick"),
+      "a run failure's action that its kind doesn't offer is refused",
+    );
   });
 
   it("opens the fix of an access problem and the repairs of a source failure that open an address", () => {

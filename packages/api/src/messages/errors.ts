@@ -89,7 +89,7 @@ const error = <Code extends ApiErrorCode, Data>(
 export const errorEntries = {
   "access.denied": error(
     AccessDenied,
-    "{reason, select, supervisor_turn {A supervisor turn can only read, so it can't call {operation}.} token_ceiling {This token can't call {operation}.} member_required {Sign in as a member to call {operation}.} other {You need the {permission} permission to call {operation}.}}",
+    "{reason, select, supervisor_turn {A supervisor turn can only read, so it can't call {operation}.} token_ceiling {This token can't call {operation}.} member_required {Sign in as a member to call {operation}.} other {You need the {permission} permission{scope, select, project { on {project}} instance { on the instance} other {}} to call {operation}.}}",
   ),
   "request.invalid": error(
     RequestInvalid,

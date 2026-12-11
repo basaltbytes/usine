@@ -30075,12 +30075,25 @@
               },
               "operation": {
                 "type": "string"
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "project",
+                  "instance",
+                  "any"
+                ]
+              },
+              "project": {
+                "type": "string"
               }
             },
             "required": [
               "reason",
               "permission",
-              "operation"
+              "operation",
+              "scope",
+              "project"
             ],
             "additionalProperties": false
           },

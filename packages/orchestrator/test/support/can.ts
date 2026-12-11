@@ -1,5 +1,8 @@
+import { assert } from "@effect/vitest";
+import { catalog } from "@usine/api/messages";
 import { type Can, allowed, refused } from "@usine/core/can";
-import { Message, MessageCode } from "@usine/core/message";
+import { Message, MessageCode, type MessageEntry, renderMessageResult } from "@usine/core/message";
+import { Result, Schema } from "effect";
 import type { RunCan } from "@usine/api/run";
 import type { NeedView } from "@usine/api/needs";
 
@@ -35,3 +38,30 @@ export const withoutCan = ({ can: _can, ...need }: NeedView) => need;
 /** Returns needs without `can`, ordered by ID, to compare them as sets. */
 export const byId = (needs: ReadonlyArray<NeedView>) =>
   needs.map(withoutCan).sort((a, b) => a.id.localeCompare(b.id));
+
+/**
+ * Asserts that the reason of a refused `entry` comes from the core's catalog: its code has an
+ * entry, its data is exactly what the entry's schema encodes, and its message is the sentence that
+ * the entry renders from that data. Returns the reason's code, or `allowed`.
+ */
+export const assertCatalogReason = (entry: Can): string => {
+  if (entry.allowed) return "allowed";
+  const { code, data, message } = entry.reason;
+  assert.isTrue(Object.hasOwn(catalog, code), `${code} is in the core's catalog`);
+  // SAFETY: the assertion above checks that the code is in the catalog, and the test checks the
+  // reason's data against the entry's schema, whatever its type.
+  const messages = catalog[code as keyof typeof catalog] as MessageEntry;
+  const decoded = Schema.decodeResult(messages.data)(data);
+  assert.isTrue(Result.isSuccess(decoded), `${code}: the data decodes`);
+  if (Result.isSuccess(decoded)) {
+    assert.deepStrictEqual(
+      Result.getOrUndefined(Schema.encodeResult(messages.data)(decoded.success)),
+      data,
+      `${code}: the data holds the keys of the entry's schema and no other`,
+    );
+  }
+  const rendered = renderMessageResult(messages, data);
+  assert.isTrue(Result.isSuccess(rendered), `${code}: the data renders`);
+  if (Result.isSuccess(rendered)) assert.strictEqual(message, rendered.success.message, code);
+  return code;
+};

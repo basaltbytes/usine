@@ -28,6 +28,7 @@ import {
 import { type AccessProblemCode, accessProblemData, accessProblemEntries } from "./access.ts";
 import { errorEntries } from "./errors.ts";
 import { type NeedCode, needData, needEntries } from "./needs.ts";
+import { type ReasonCode, reasonData, reasonEntries } from "./reasons.ts";
 
 export {
   type AccessProblemCode,
@@ -36,13 +37,14 @@ export {
   accessProblemMessage,
 } from "./access.ts";
 export { type NeedCode, needData, RunFailureData } from "./needs.ts";
+export { type ReasonCode, reasonData } from "./reasons.ts";
 
 /**
- * Every code that the core emits: the API errors, which include the `merge.*` refusals, the
- * notices of the core's needs and of GitHub access problems, and the failures that the core
- * reports about plugins.
+ * Every code that the core emits: the API errors, which include `access.denied` and the `merge.*`
+ * refusals, the notices of the core's needs and of GitHub access problems, the failures that the
+ * core reports about plugins, and the reasons of refused `can` entries.
  */
-export type CoreMessageCode = ApiErrorCode | NeedCode | AccessProblemCode;
+export type CoreMessageCode = ApiErrorCode | NeedCode | AccessProblemCode | ReasonCode;
 
 /** The decoded data of the core's code `Code`. */
 export type CoreMessageData<Code extends CoreMessageCode> = Code extends ApiErrorCode
@@ -51,7 +53,9 @@ export type CoreMessageData<Code extends CoreMessageCode> = Code extends ApiErro
     ? (typeof needData)[Code]["Type"]
     : Code extends AccessProblemCode
       ? (typeof accessProblemData)[Code]["Type"]
-      : never;
+      : Code extends ReasonCode
+        ? (typeof reasonData)[Code]["Type"]
+        : never;
 
 /** The entry of each core code, whose data is the code's. */
 export type CoreCatalog = {
@@ -62,7 +66,12 @@ export type CoreCatalog = {
  * The core's message catalog: for each code, the schema of its data, its English sentence as an
  * ICU MessageFormat pattern, and the title of a code that a notice uses.
  */
-export const catalog: CoreCatalog = { ...errorEntries, ...needEntries, ...accessProblemEntries };
+export const catalog: CoreCatalog = {
+  ...errorEntries,
+  ...needEntries,
+  ...accessProblemEntries,
+  ...reasonEntries,
+};
 
 /** The catalog's entries, as a list. */
 export const catalogEntries: ReadonlyArray<MessageEntry> = Object.values(catalog);
@@ -100,6 +109,22 @@ export const renderCore = <Code extends CoreMessageCode>(
 };
 
 /**
+ * Returns the message of the core's code `code` with `data`: the encoded data, and the sentence
+ * that the code's catalog entry builds from it. A refused `can` entry gives it as its reason.
+ */
+export const coreMessage = <Code extends CoreMessageCode>(
+  code: Code,
+  data: CoreMessageData<Code>,
+): Message => {
+  const rendered = renderCore(code, data);
+  return Message.make({
+    code: MessageCode.make(code),
+    data: rendered.data,
+    message: rendered.message,
+  });
+};
+
+/**
  * Returns the API error `type` with `data`, and the sentence that the catalog entry of its code
  * builds from that data as its `message`.
  */
@@ -134,11 +159,10 @@ export const mergeRefusalError = (refusal: MergeRefusal) =>
   });
 
 /**
- * Returns why usine refuses a merge as a message: the code and the sentence of the refusal's API
- * error, and the refusal's fields as data.
+ * Returns why usine refuses a merge as a message: the code, the data, and the sentence of the
+ * refusal's API error, whose data fields are all strings.
  */
 export const mergeRefusalReason = (refusal: MergeRefusal): Message => {
-  const { _tag, ...data } = refusal;
-  const { code, message } = mergeRefusalError(refusal);
+  const { code, data, message } = mergeRefusalError(refusal);
   return Message.make({ code: MessageCode.make(code), data, message });
 };

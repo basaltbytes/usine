@@ -104,6 +104,8 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
         reason: "permission",
         permission: error.permission,
         operation,
+        scope: "any",
+        project: "",
       });
     case "RunNotFoundError":
       return apiError(RunNotFound, { runId: error.runId });

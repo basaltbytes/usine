@@ -4414,8 +4414,14 @@ describe("what a member can do with a run", () => {
         allowed: false,
         reason: Message.make({
           code: MessageCode.make("access.denied"),
-          data: { needs: "operate", project: "alpha" },
-          message: "You need the operate permission on alpha.",
+          data: {
+            reason: "permission",
+            permission: "operate",
+            operation: "operator.cancel",
+            scope: "project",
+            project: "alpha",
+          },
+          message: "You need the operate permission on alpha to call operator.cancel.",
         }),
       });
       assert.instanceOf(maintained, RunSummaryView);

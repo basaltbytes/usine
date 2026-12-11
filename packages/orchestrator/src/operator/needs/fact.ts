@@ -25,7 +25,7 @@ import {
 } from "@usine/api/needs";
 import { Match, Schema, Struct } from "effect";
 import { allowed, refused } from "@usine/core/can";
-import { Message, MessageCode } from "@usine/core/message";
+import { coreMessage } from "@usine/api/messages";
 
 /** The fields of a need without those that the server adds once it knows the reader's projects. */
 const fact = <
@@ -115,39 +115,17 @@ export type NeedCompletion = Pick<NeedView, "attention" | "projects" | "notice">
 
 /** Returns what a need's dismissal state allows: dismissing it, or undoing its dismissal. */
 export const dismissalCan = (dismissed: boolean) => ({
-  dismissNeed: dismissed
-    ? refused(
-        Message.make({
-          code: MessageCode.make("usine.need_dismissed"),
-          data: {},
-          message: "This need is already dismissed.",
-        }),
-      )
-    : allowed,
-  undoDismissNeed: dismissed
-    ? allowed
-    : refused(
-        Message.make({
-          code: MessageCode.make("usine.need_not_dismissed"),
-          data: {},
-          message: "This need isn't dismissed.",
-        }),
-      ),
+  dismissNeed: dismissed ? refused(coreMessage("usine.need_dismissed", {})) : allowed,
+  undoDismissNeed: dismissed ? allowed : refused(coreMessage("usine.need_not_dismissed", {})),
 });
 
 /** The entry of an operation that a run failure's kind doesn't offer. */
 const notOffered = (operation: "applyCiLabels" | "pickOutcome") =>
   refused(
-    Message.make({
-      code: MessageCode.make(
-        operation === "applyCiLabels" ? "run.ci_not_unfinished" : "run.no_outcome_to_pick",
-      ),
-      data: {},
-      message:
-        operation === "applyCiLabels"
-          ? "This run's failure didn't end a CI wait whose CI didn't finish."
-          : "This run's failure isn't a report without an outcome that usine could apply.",
-    }),
+    coreMessage(
+      operation === "applyCiLabels" ? "run.ci_not_unfinished" : "run.no_outcome_to_pick",
+      {},
+    ),
   );
 
 /** Returns the need of `fact` with `completion`. */
@@ -203,10 +181,10 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): NeedVi
             need.running === 0
               ? allowed
               : refused(
-                  Message.make({
-                    code: MessageCode.make("usine.worker_attempts_running"),
-                    data: { worker: need.worker, running: need.running },
-                    message: `Attempts still run on worker ${need.worker}. Discard its leftovers after they end.`,
+                  coreMessage("usine.worker_attempts_running", {
+                    worker: need.worker,
+                    running: need.running,
+                    action: "discard_leftovers",
                   }),
                 ),
         },

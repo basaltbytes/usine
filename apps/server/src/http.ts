@@ -155,12 +155,20 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
     // An operation without a declared permission is refused as if it needed the strongest one.
     const permission =
       requirement === undefined ? "admin" : requirement === "public" ? "read" : requirement;
+    const params = yield* HttpRouter.params;
+    const project = Schema.decodeUnknownOption(ProjectId)(params.project);
     const denied = (reason: AccessDenied["data"]["reason"]) =>
-      apiError(AccessDenied, { reason, permission, operation });
+      apiError(AccessDenied, {
+        reason,
+        permission,
+        operation,
+        ...Option.match(project, {
+          onNone: () => ({ scope: "any" as const, project: "" }),
+          onSome: (id) => ({ scope: "project" as const, project: id }),
+        }),
+      });
     if (requirement !== "public") {
       const grants = yield* RequestPermissions;
-      const params = yield* HttpRouter.params;
-      const project = Schema.decodeUnknownOption(ProjectId)(params.project);
       const allowed =
         requirement !== undefined &&
         (Option.isSome(project)
@@ -588,6 +596,8 @@ const handlers = HttpApiBuilder.group(
               reason: "permission",
               permission: "read",
               operation: yield* CurrentOperation,
+              scope: "any",
+              project: "",
             });
           return yield* configurationLabels(params.repository);
         }),

@@ -76,6 +76,8 @@ const toApiError = (error: ConversationFailure, operation: string) => {
         reason: "permission",
         permission: error.permission,
         operation,
+        scope: "any",
+        project: "",
       });
     case "SupervisorNotReady":
       return apiError(SupervisorNotReadyError, { detail: error.message });
@@ -141,6 +143,8 @@ const requireMember = Effect.flatMap(RequestMember, (current) =>
               reason: "member_required",
               permission: "read",
               operation,
+              scope: "any",
+              project: "",
             }),
           ),
         ),
