@@ -30,6 +30,7 @@ const adminCan: InstanceCan = {
     loop: allowed,
     agent: allowed,
     binding: allowed,
+    plugin: allowed,
   },
   converse: allowed,
 };

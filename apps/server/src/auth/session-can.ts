@@ -86,6 +86,7 @@ export const instanceCan = (access: Access): InstanceCan => {
       loop: createEntityEntry(who, "loop", none),
       agent: createEntityEntry(who, "agent", none),
       binding: createEntityEntry(who, "binding", none),
+      plugin: createEntityEntry(who, "plugin", none),
     },
     converse: converseEntry(who, instance, Option.isSome(access.member)),
   };
