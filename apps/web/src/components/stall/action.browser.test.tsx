@@ -16,7 +16,13 @@ import {
   RunSummaryView,
 } from "@usine/api/run";
 import { BoardItemLink } from "@usine/api/board";
-import { ConfigurationHeldView, RunFailedView, StalledItemView } from "@usine/api/desk";
+import {
+  ClosedUnchangedView,
+  ConfigurationHeldView,
+  RunFailedView,
+  StalledItemView,
+} from "@usine/api/desk";
+import { coreMessage } from "@usine/api/messages";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { refused } from "@usine/core/can";
 import type { OperationAction } from "@usine/core/display";
@@ -24,7 +30,7 @@ import { Message, MessageCode } from "@usine/core/message";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { StallAction } from "~/components/stall/action";
 import { completedOutcome, coreAction, outcomeBody } from "~/lib/display/fixture";
@@ -95,16 +101,22 @@ const run = RunSummaryView.make({
 });
 
 const calls: Array<{ readonly path: string; readonly body: unknown }> = [];
+/** What the operations route answers: an outcome by default. */
+let answer = { status: 200, body: outcomeBody(completedOutcome("usine.retry", {})) };
 const browserFetch = globalThis.fetch;
 beforeAll(() => {
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
     calls.push({ path, body: await request.json() });
-    return new Response(outcomeBody(completedOutcome("usine.retry_with_current_agent", {})), {
+    return new Response(answer.body, {
+      status: answer.status,
       headers: { "content-type": "application/json" },
     });
   };
+});
+afterEach(() => {
+  answer = { status: 200, body: outcomeBody(completedOutcome("usine.retry", {})) };
 });
 afterAll(() => {
   globalThis.fetch = browserFetch;
@@ -119,6 +131,7 @@ const clickStallAction = async (
   action: OperationAction,
   button: string,
   path: string,
+  answered: () => Promise<void> = async () => {},
 ) => {
   calls.length = 0;
   const host = document.createElement("div");
@@ -142,6 +155,7 @@ const clickStallAction = async (
     await expect
       .poll(() => calls)
       .toEqual([{ path, body: { parameters: action.parameters, repository: null } }]);
+    await answered();
   } finally {
     flushSync(() => root.unmount());
     host.remove();
@@ -163,6 +177,25 @@ it("retries a failed Run with the current agent once the agent changed after a c
     "Retry with current agent",
     "/api/operations/usine.retry_with_current_agent",
   ));
+
+it("shows beside Run again that no run opened when the item's cycle budget is used up", () => {
+  const blocked = coreMessage("run.cycle_blocked", { runId: run.id, askId: "exhausted" });
+  answer = { status: 409, body: JSON.stringify(blocked) };
+  return clickStallAction(
+    ClosedUnchangedView.make({ run }),
+    coreAction("usine.run_again", { runId: run.id }, {}),
+    "Run again",
+    "/api/operations/usine.run_again",
+    async () => {
+      await expect
+        .element(page.getByRole("alert"))
+        .toHaveTextContent(
+          "No run opened: the item's cycle budget is used up. Reset it in Needs attention, then run it again.",
+        );
+      await expect.element(page.getByText("Done: Run again.")).not.toBeInTheDocument();
+    },
+  );
+});
 
 it("shows a refused action disabled with its reason, and draws nothing for an item without one", async () => {
   const host = document.createElement("div");

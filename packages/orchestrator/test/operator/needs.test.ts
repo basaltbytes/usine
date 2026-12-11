@@ -71,6 +71,7 @@ import {
   WorkerPreflightFact,
   WorkerQuotaFact,
 } from "../../src/operator/needs/fact.ts";
+import { needNotice } from "../../src/operator/needs/notice.ts";
 import { accessReport, personalApp } from "../support/github-access.ts";
 
 const alphaRepository = RepositoryName.make("acme/alpha");
@@ -540,7 +541,6 @@ describe("the buttons of the core's operations", () => {
     assert.deepStrictEqual(buttons, [
       button("GitHubAccessNeed", check, "usine.check_github_access", {}),
       button("GitHubAccessCheckFailedNeed", check, "usine.check_github_access", {}),
-      button("GitHubTokenNeed", check, "usine.check_github_access", {}),
       button("CycleBudgetNeed", "Reset cycle budget", "usine.reset_cycle_budget", {
         askId: "ask",
       }),
@@ -564,6 +564,15 @@ describe("the buttons of the core's operations", () => {
         outcome: "closed",
       }),
     ]);
+  });
+
+  it("offers no GitHub access check for an unavailable GitHub token, which exists only without an App", () => {
+    const [need] = complete([token]);
+    assert.strictEqual(need?._tag, "GitHubTokenNeed");
+    assert.deepStrictEqual(
+      need?.notice.actions.flatMap((action) => (action._tag === "Operation" ? [action] : [])),
+      [],
+    );
   });
 
   it("refuses the button that the need's state refuses, with the same reason", () => {
@@ -620,6 +629,64 @@ describe("the notice of a source failure", () => {
       },
     );
     assert.deepStrictEqual(need?.projects, [alpha]);
+  });
+
+  it("offers a repair that runs on a repository only for a failure that names one", () => {
+    const loaded = (name: string, scope: "instance" | "repository") => {
+      const operation = OperationName.make(name);
+      return [
+        operation,
+        {
+          plugin: PluginName.make("tool"),
+          label: `Label of ${name}`,
+          descriptor: {
+            name: operation,
+            label: MessageCode.make(`${name}_label`),
+            parameters: Schema.Struct({}),
+            permission: "operate" as const,
+            scope,
+            confirm: false,
+          },
+        },
+      ] as const;
+    };
+    const operations = new Map([
+      loaded("tool.recheck_repository", "repository"),
+      loaded("tool.recheck_instance", "instance"),
+    ]);
+    const buttons = (repository: Option.Option<RepositoryName>) =>
+      needNotice(
+        SourceFailureFact.make({
+          id: "source-failure:tool:poll",
+          source: PluginName.make("tool"),
+          failure: SourceFailure.make({
+            key: "poll",
+            code: "tool.unreachable",
+            data: {},
+            severity: "error",
+            title: "The tool is unreachable",
+            message: "usine couldn't reach the tool.",
+            repository,
+            loop: Option.none(),
+            repairs: [...operations.keys()].map((operation) => ({
+              _tag: "Operation" as const,
+              operation,
+              parameters: {},
+            })),
+            cause: Option.none(),
+          }),
+        }),
+        operations,
+      ).actions.map((action) =>
+        action._tag === "Operation"
+          ? [action.operation, Option.getOrNull(action.repository)]
+          : [action.label, null],
+      );
+    assert.deepStrictEqual(buttons(Option.none()), [["tool.recheck_instance", null]]);
+    assert.deepStrictEqual(buttons(Option.some(alphaRepository)), [
+      ["tool.recheck_repository", alphaRepository],
+      ["tool.recheck_instance", null],
+    ]);
   });
 
   it("lists no project for a failure that names no repository", () => {

@@ -1,4 +1,4 @@
-import { apiErrorMessage, catalogEntries } from "@usine/api/messages";
+import { apiErrorMessage, catalogEntries, type CoreOperationName } from "@usine/api/messages";
 import { EditAndRetry } from "@usine/api/run";
 import { ColdTranscriptRequest } from "@usine/api/transcript";
 import { AttemptId, AttemptTask } from "@usine/core/attempt";
@@ -11,16 +11,17 @@ import { WorkerName } from "@usine/core/worker";
 import {
   type OperationCall,
   type OperationDescriptor,
+  type OperationOutcome,
   OperationRefusal,
 } from "@usine/plugin/operation";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Match, Option, Schema } from "effect";
 import {
   CORE_OPERATIONS,
   type CoreOperationHandler,
   PluginOperations,
 } from "../../plugins/operations/operations.ts";
 import { toApiError } from "../api-errors.ts";
-import { type CoreOperationName, confirms } from "./actions.ts";
+import { confirms } from "./actions.ts";
 import {
   writeDeclarations,
   type WriteOperation,
@@ -47,7 +48,10 @@ interface CoreOperation {
  * The answer of the core's operation `operation` that ran, with its label, which the catalog
  * entry of its name builds from `labelData`.
  */
-const completed = (operation: OperationName, labelData: Schema.JsonObject) =>
+const completed = (
+  operation: OperationName,
+  labelData: Schema.JsonObject,
+): Effect.Effect<OperationOutcome> =>
   renderFromCatalog(catalogEntries, operation, labelData).pipe(
     // The catalog's tests render every label from the data that its schema accepts.
     Effect.orDie,
@@ -63,7 +67,7 @@ const completed = (operation: OperationName, labelData: Schema.JsonObject) =>
  * on, and `run` calls the member. A failure of the member is the refusal that the endpoint
  * answers, with its code and data.
  */
-const coreOperation = <Parameters>(spec: {
+const coreOperation = <Parameters, Result>(spec: {
   readonly name: CoreOperationName;
   readonly endpoint: WriteOperation;
   readonly parameters: Schema.Codec<Parameters, Schema.JsonObject>;
@@ -73,7 +77,15 @@ const coreOperation = <Parameters>(spec: {
   readonly run: (
     operator: Operator["Service"],
     parameters: Parameters,
-  ) => Effect.Effect<unknown, OperatorError>;
+  ) => Effect.Effect<Result, OperatorError>;
+  /**
+   * The outcome of `result`, the success of the typed endpoint, or the refusal when the endpoint
+   * succeeded without doing the action; `operation.completed` with the label by default.
+   */
+  readonly answer?: (
+    result: Result,
+    parameters: Parameters,
+  ) => Effect.Effect<OperationOutcome, OperationRefusal>;
 }): CoreOperation => {
   const name = OperationName.make(spec.name);
   const endpointId = `operator.${spec.endpoint}`;
@@ -118,7 +130,11 @@ const coreOperation = <Parameters>(spec: {
                   code: refused.code,
                 }),
               ),
-              Effect.andThen(completed(name, spec.labelData?.(parameters) ?? {})),
+              Effect.flatMap((result) =>
+                spec.answer === undefined
+                  ? completed(name, spec.labelData?.(parameters) ?? {})
+                  : spec.answer(result, parameters),
+              ),
             ),
           ),
           Effect.withSpan("CoreOperations.run", { attributes: { operation: name } }),
@@ -195,6 +211,25 @@ export const coreOperations: ReadonlyArray<CoreOperation> = [
             ),
           ),
         ),
+    // A used-up cycle budget opens no run: the endpoint answers the ask that it opened instead.
+    answer: (result, { runId }) =>
+      Match.valueTags(result, {
+        Claimed: () => completed(OperationName.make("usine.run_again"), {}),
+        CycleBlocked: ({ ask }) =>
+          Effect.logInfo("Run again opened no run; the item's cycle budget is used up", {
+            runId,
+            askId: ask.id,
+          }).pipe(
+            Effect.andThen(
+              Effect.fail(
+                OperationRefusal.make({
+                  code: MessageCode.make("run.cycle_blocked"),
+                  data: { runId, askId: ask.id },
+                }),
+              ),
+            ),
+          ),
+      }),
   }),
   coreOperation({
     name: "usine.reset_cycle_budget",
@@ -202,6 +237,14 @@ export const coreOperations: ReadonlyArray<CoreOperation> = [
     parameters: Schema.Struct({ askId: CycleBudgetAskId }),
     request: ({ askId }) => ({ operation: "resetCycleBudget", input: askId }),
     run: (operator, { askId }) => operator.resetCycleBudget(askId),
+    answer: ({ replayedCiFixEventIds }) =>
+      Effect.succeed({
+        code: MessageCode.make("operation.cycle_budget_reset"),
+        data: {
+          replayedCiFixEventIds: [...replayedCiFixEventIds],
+          replayedCiFixes: replayedCiFixEventIds.length,
+        },
+      }),
   }),
   coreOperation({
     name: "usine.unpause",

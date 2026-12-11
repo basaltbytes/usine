@@ -39,7 +39,12 @@ export {
   accessProblemMessage,
 } from "./access.ts";
 export { type NeedCode, needData, RunFailureData } from "./needs.ts";
-export { type OperationMessageCode, operationData } from "./operations.ts";
+export {
+  type CoreOperationName,
+  coreOperationNames,
+  type OperationMessageCode,
+  operationData,
+} from "./operations.ts";
 export { type ReasonCode, reasonData } from "./reasons.ts";
 
 /**

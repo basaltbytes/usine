@@ -236,7 +236,7 @@ Each entry of `needsYou` and `dismissedNeeds` on `/api/overview` is a typed need
 
 ## Calling an operation
 
-`POST /api/operations/:operation` calls an operation that a loaded plugin declares, or one of the core's operations, whose names start with `usine.`. It takes `{ "parameters": {...}, "repository": null }`, the fields of the `Operation` button, and answers a message: `operation.completed` with `{ operation, label }` for an operation of the core, whose sentence is "Done: \<label\>.", and a code of the plugin's catalog for a plugin's. `GET /api/operations` lists the loaded plugins' operations. The route returns no view; the change notices of what the operation did make your reads stale.
+`POST /api/operations/:operation` calls an operation that a loaded plugin declares, or one of the core's operations, whose names start with `usine.`. It takes `{ "parameters": {...}, "repository": null }`, the fields of the `Operation` button, and answers a message: `operation.completed` with `{ operation, label }` for an operation of the core, whose sentence is "Done: \<label\>.", and a code of the plugin's catalog for a plugin's. `usine.reset_cycle_budget` answers `operation.cycle_budget_reset` instead, with `replayedCiFixEventIds`, the blocked CI fix events that the reset replayed, and their count in `replayedCiFixes`. `GET /api/operations` lists the loaded plugins' operations. The route returns no view; the change notices of what the operation did make your reads stale.
 
 The route finds the operation, decodes `parameters` with its schema, checks your right, and runs it:
 
@@ -245,7 +245,7 @@ The route finds the operation, decodes `parameters` with its schema, checks your
 - Who may call: a member, through a session or a device token. A supervisor turn's credential and a credential without a member get `access.denied` (`supervisor_turn`, `member_required`). A device token with an operation ceiling needs `operations.callOperation` in it, and, for an operation of the core, the ID of its typed endpoint, such as `operator.retry` for `usine.retry`; otherwise it gets `access.denied` with the reason `token_ceiling`. A plugin's operation needs its name in the token's [`pluginOperations`](#authentication), whether or not the token has a ceiling; otherwise it gets `token_ceiling` too.
 - One call of an operation with the same parameters and repository runs at a time: a second call while the first runs gets `operation.in_progress` (409) and runs nothing.
 - `plugin.not_running` (503) when the plugin that declares it isn't running, and `plugin.operation_failed` (502) when its handler failed or, for a plugin's operation, didn't answer within 30 seconds. The core's operations have no time limit, as their typed endpoints have none. In setup mode, the route answers `usine.unavailable` (503).
-- An operation's own refusal answers 409 with the operation's code, data, and sentence: a code of the plugin's catalog, or, for an operation of the core, the code that its typed endpoint answers, such as `run.operation_rejected`.
+- An operation's own refusal answers 409 with the operation's code, data, and sentence: a code of the plugin's catalog, or, for an operation of the core, the code that its typed endpoint answers, such as `run.operation_rejected`. `usine.run_again` on an item whose cycle budget is used up opens no run: where `runAgain` answers `CycleBlocked` with the ask that it opened, the route answers 409 `run.cycle_blocked` with `{ runId, askId }`.
 
 The core's operations are the actions that usine picks for you as a button, and each calls the same function as its typed endpoint, after the same right check:
 
@@ -260,12 +260,12 @@ The core's operations are the actions that usine picks for you as a button, and 
 | `usine.run_again`                | `runAgain`              | `runId`                         | an item stalled on a run that closed unchanged, with the run's task and agent |
 | `usine.reset_cycle_budget`       | `resetCycleBudget`      | `askId`                         | a cycle budget need; an item stalled on a used-up budget                      |
 | `usine.unpause`                  | `unpause`               | `loop`                          | an item stalled on a paused loop                                              |
-| `usine.check_github_access`      | `checkGitHubAccess`     | none                            | the GitHub access, access check, and token needs                              |
+| `usine.check_github_access`      | `checkGitHubAccess`     | none                            | the GitHub access and access check needs                                      |
 | `usine.discard_leftovers`        | `discardLeftovers`      | `worker`                        | an unconfigured worker need; `confirm` is true                                |
 
 A button's `can` is your entry of the typed endpoint, refused with `access.denied` when your credential can't call the operations route. Each button's label is the catalog entry whose code is the operation's name. Each stalled item of the desk has `action`, the button that unblocks it, or `null` when usine moves it on without you.
 
-A plugin's `SourceFailure` need draws each `Operation` repair that the plugin reports as an `Operation` button: its label and `confirm` come from the operation's descriptor, its `repository` from the failure, and its `can` is your entry: `access.denied` without the operation's permission on the repository's project or the instance, or with the reason `token_ceiling` when your token can't call the operation. A repair whose operation no loaded plugin declares gets no button.
+A plugin's `SourceFailure` need draws each `Operation` repair that the plugin reports as an `Operation` button: its label and `confirm` come from the operation's descriptor, its `repository` from the failure, and its `can` is your entry: `access.denied` without the operation's permission on the repository's project or the instance, or with the reason `token_ceiling` when your token can't call the operation. A repair whose operation no loaded plugin declares gets no button, nor does a repair whose operation runs on a repository when the failure names none.
 
 ## Open kinds
 

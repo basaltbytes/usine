@@ -1,7 +1,7 @@
 import {
   type CoreMessageData,
   coreMessage,
-  type OperationMessageCode,
+  type CoreOperationName,
   renderCore,
 } from "@usine/api/messages";
 import { allowed, type Can } from "@usine/core/can";
@@ -9,9 +9,6 @@ import { OperationAction } from "@usine/core/display";
 import { type Message, plainText } from "@usine/core/message";
 import { OperationName } from "@usine/core/plugin";
 import { Option, type Schema } from "effect";
-
-/** The name of one of the core's operations, such as `usine.retry`. */
-type CoreOperationName = Exclude<OperationMessageCode, "operation.completed">;
 
 /**
  * Returns the button of the core's operation `name` with `parameters`, as the server sends it: the

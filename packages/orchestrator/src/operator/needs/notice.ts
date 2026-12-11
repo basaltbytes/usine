@@ -180,8 +180,9 @@ const runFailureNotice = ({
  * address, and an `Operation` repair calls its operation of `pluginOperations` through the
  * operations route, with the label and the confirmation of the operation's descriptor, its
  * parameters, and the failure's repository. A repair whose operation no loaded plugin declares
- * gets no button. An operation's button is allowed here; a member's view gives its `can` for the
- * member who reads.
+ * gets no button, nor does a repair whose operation runs on a repository when the failure names
+ * none, since the operations route refuses that call. An operation's button is allowed here; a
+ * member's view gives its `can` for the member who reads.
  */
 const repairActions = (
   failure: SourceFailure,
@@ -191,12 +192,14 @@ const repairActions = (
     if (repair._tag === "Open") return [OpenAction.make({ label: repair.label, url: repair.url })];
     const declared = pluginOperations.get(repair.operation);
     if (declared === undefined) return [];
+    const onRepository = declared.descriptor.scope === "repository";
+    if (onRepository && Option.isNone(failure.repository)) return [];
     return [
       OperationAction.make({
         label: declared.label,
         operation: repair.operation,
         parameters: repair.parameters,
-        repository: declared.descriptor.scope === "repository" ? failure.repository : Option.none(),
+        repository: onRepository ? failure.repository : Option.none(),
         confirm: declared.descriptor.confirm,
         can: allowed,
       }),

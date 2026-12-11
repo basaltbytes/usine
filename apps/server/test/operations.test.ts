@@ -16,7 +16,13 @@ import {
 } from "@usine/core/access";
 import { AgentName } from "@usine/core/agent";
 import { AttemptId } from "@usine/core/attempt";
-import { CycleBudgetAskId } from "@usine/core/cycle-budget";
+import {
+  CycleBudgetAsk,
+  CycleBudgetAskId,
+  CycleCount,
+  CycleLimit,
+  LoopCycleCount,
+} from "@usine/core/cycle-budget";
 import { LoopName, OutcomeName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { OperationName } from "@usine/core/plugin";
@@ -26,6 +32,7 @@ import { LoopRuntimeState } from "@usine/engine/loop-control";
 import { CycleBudgetResetRejectedError } from "@usine/engine/cycle-budget";
 import {
   Claimed,
+  CycleBlocked,
   LeftoversDiscardRejectedError,
   RunOperationRejectedError,
   RunRetryBlockedError,
@@ -117,6 +124,18 @@ const detail = RunDetailView.make({
   earlierTranscript: [],
 });
 
+/** The ask that a run again opens on an item whose cycle budget is used up. */
+const blockingAsk = CycleBudgetAsk.make({
+  id: askId,
+  itemKey: detail.run.itemKey,
+  repository,
+  loop,
+  limit: CycleLimit.make(1),
+  counts: [
+    LoopCycleCount.make({ loop, admitted: CycleCount.make(1), completed: CycleCount.make(1) }),
+  ],
+});
+
 /**
  * The state of the fake Operator: the actions it took, whether it refuses each one as the engine
  * refuses an action in the wrong state, and the gate that holds `retry` until it opens.
@@ -125,6 +144,10 @@ interface OperatorState {
   readonly actions: Array<string>;
   refusing: boolean;
   gate: Option.Option<Deferred.Deferred<void>>;
+  /** Whether `runAgain` finds the item's cycle budget used up and opens an ask, not a run. */
+  cycleBlocked: boolean;
+  /** The blocked CI fix events that `resetCycleBudget` replays. */
+  replayed: ReadonlyArray<EventId>;
 }
 
 /**
@@ -189,14 +212,16 @@ const fakeOperator = (state: OperatorState) => {
         "runAgain",
         `run-again:${id}:${edit.task}:${edit.agent}`,
         rejected("runAgain"),
-        Claimed.make({ eventId: EventId.make("event-2"), runId: RunId.make("run-2") }),
+        state.cycleBlocked
+          ? CycleBlocked.make({ eventId: EventId.make("event-2"), ask: blockingAsk })
+          : Claimed.make({ eventId: EventId.make("event-2"), runId: RunId.make("run-2") }),
       ),
     resetCycleBudget: (id) =>
       act(
         "resetCycleBudget",
         `reset:${id}`,
         CycleBudgetResetRejectedError.make({ askId: id }),
-        CycleBudgetResetView.make({ replayedCiFixEventIds: [] }),
+        CycleBudgetResetView.make({ replayedCiFixEventIds: state.replayed }),
       ),
     unpause: (name) =>
       act(
@@ -271,7 +296,13 @@ const withServer = <A, E>(
   ) => Effect.Effect<A, E, Scope.Scope>,
 ) =>
   Effect.gen(function* () {
-    const state: OperatorState = { actions: [], refusing: false, gate: Option.none() };
+    const state: OperatorState = {
+      actions: [],
+      refusing: false,
+      gate: Option.none(),
+      cycleBlocked: false,
+      replayed: [],
+    };
     const operator = fakeOperator(state);
     const calls = yield* Ref.make<ReadonlyArray<OperationCall>>([]);
     const loaded = yield* toolInstance;
@@ -369,6 +400,8 @@ const rows: ReadonlyArray<{
   readonly parameters: Record<string, string>;
   readonly path: string;
   readonly payload: Schema.JsonObject;
+  /** The outcome, when it isn't `operation.completed` with the label. */
+  readonly outcome?: typeof AnswerBody.Type;
 }> = [
   {
     operation: "usine.approve",
@@ -425,6 +458,11 @@ const rows: ReadonlyArray<{
     parameters: { askId },
     path: "/api/cycle-budgets/reset",
     payload: { askId },
+    outcome: {
+      code: "operation.cycle_budget_reset",
+      data: { replayedCiFixEventIds: [], replayedCiFixes: 0 },
+      message: "Done: Reset cycle budget.",
+    },
   },
   {
     operation: "usine.unpause",
@@ -467,9 +505,14 @@ describe("the operations route", () => {
           const typedActions = state.actions.splice(0);
           const called = yield* post(route, operationCall(row.parameters), credential);
           assert.strictEqual(called.status, 200, called.text);
-          assert.deepStrictEqual(called.body.code, "operation.completed");
-          assert.deepStrictEqual(called.body.data, { operation: row.operation, label: row.label });
-          assert.strictEqual(called.body.message, `Done: ${row.label}.`);
+          assert.deepStrictEqual(
+            called.body,
+            row.outcome ?? {
+              code: "operation.completed",
+              data: { operation: row.operation, label: row.label },
+              message: `Done: ${row.label}.`,
+            },
+          );
           assert.deepStrictEqual(state.actions.splice(0), typedActions);
           assert.strictEqual(typedActions.length, 1);
 
@@ -485,6 +528,46 @@ describe("the operations route", () => {
       ),
     );
   }
+
+  it.live("refuses a run again that opened no run because the item's cycle budget is used up", () =>
+    withServer({ running: false }, (post, state) =>
+      Effect.gen(function* () {
+        state.cycleBlocked = true;
+        const typed = yield* post(`/api/runs/${runId}/run-again`, {
+          task: detail.run.task,
+          agent,
+        });
+        assert.strictEqual(typed.status, 200, typed.text);
+        assert.include(typed.text, `"_tag":"CycleBlocked"`);
+        const called = yield* post("/api/operations/usine.run_again", operationCall({ runId }));
+        assert.strictEqual(called.status, 409, called.text);
+        assert.deepStrictEqual(called.body, {
+          code: "run.cycle_blocked",
+          data: { runId, askId },
+          message:
+            "No run opened: the item's cycle budget is used up. Reset it in Needs attention, then run it again.",
+        });
+      }),
+    ),
+  );
+
+  it.live("counts the CI fixes that a cycle budget reset replayed in its outcome", () =>
+    withServer({ running: false }, (post, state) =>
+      Effect.gen(function* () {
+        state.replayed = [EventId.make("blocked-ci-fix")];
+        const called = yield* post(
+          "/api/operations/usine.reset_cycle_budget",
+          operationCall({ askId }),
+        );
+        assert.strictEqual(called.status, 200, called.text);
+        assert.deepStrictEqual(called.body, {
+          code: "operation.cycle_budget_reset",
+          data: { replayedCiFixEventIds: ["blocked-ci-fix"], replayedCiFixes: 1 },
+          message: "Done: Reset cycle budget. Replayed 1 CI fix.",
+        });
+      }),
+    ),
+  );
 
   it.live("refuses a member without the operation's permission, and runs nothing", () =>
     withServer({ running: false }, (post, state) =>

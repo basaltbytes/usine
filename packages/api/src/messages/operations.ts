@@ -2,18 +2,34 @@ import type { MessageEntry } from "@usine/core/message";
 import { Schema } from "effect";
 import { entries } from "./entry.ts";
 
-// The outcome of the core's operations, and the label of each one: the catalog entry whose code is
-// the operation's name, which the server renders as the text of the operation's button.
+// The outcomes and refusals of the core's operations that their typed endpoints' errors don't
+// cover, and the label of each operation: the catalog entry whose code is the operation's name,
+// which the server renders as the text of the operation's button.
 
 const NoData = Schema.Struct({});
 
-/** The data of the outcome and of the labels of the core's operations, by code. */
-export const operationData = {
+/** The data of the outcomes and refusals of the core's operations, by code. */
+const operationOutcomeData = {
   "operation.completed": Schema.Struct({
     operation: Schema.String,
     /** The operation's label, as its button shows it, such as "Reset cycle budget". */
     label: Schema.String,
   }),
+  "operation.cycle_budget_reset": Schema.Struct({
+    /** The blocked CI fix events that the reset replayed. */
+    replayedCiFixEventIds: Schema.Array(Schema.String),
+    /** The number of events in `replayedCiFixEventIds`. */
+    replayedCiFixes: Schema.Int,
+  }),
+  "run.cycle_blocked": Schema.Struct({
+    runId: Schema.String,
+    /** The open cycle budget ask that a member resets before the item runs again. */
+    askId: Schema.String,
+  }),
+};
+
+/** The data of the labels of the core's operations, by operation name. */
+const operationLabelData = {
   "usine.approve": NoData,
   "usine.retry": NoData,
   "usine.retry_with_current_agent": NoData,
@@ -30,14 +46,31 @@ export const operationData = {
   "usine.discard_leftovers": NoData,
 };
 
-/** A code of the outcome or of the label of a core operation. */
+/** The data of the outcomes, the refusals, and the labels of the core's operations, by code. */
+export const operationData = { ...operationOutcomeData, ...operationLabelData };
+
+/** A code of an outcome, a refusal, or the label of a core operation. */
 export type OperationMessageCode = keyof typeof operationData;
+
+/** The name of one of the core's operations, such as `usine.retry`: the code of its label. */
+export type CoreOperationName = keyof typeof operationLabelData;
+
+/** The names of the core's operations. */
+export const coreOperationNames: ReadonlySet<string> = new Set(Object.keys(operationLabelData));
 
 /** The catalog entries of the outcome and of the labels of the core's operations, one per code. */
 export const operationEntries: {
   readonly [Code in OperationMessageCode]: MessageEntry<(typeof operationData)[Code]["Type"]>;
 } = entries(operationData, {
   "operation.completed": { template: "Done: {label}." },
+  "operation.cycle_budget_reset": {
+    template:
+      "Done: Reset cycle budget.{replayedCiFixes, plural, =0 {} one { Replayed # CI fix.} other { Replayed # CI fixes.}}",
+  },
+  "run.cycle_blocked": {
+    template:
+      "No run opened: the item's cycle budget is used up. Reset it in Needs attention, then run it again.",
+  },
   "usine.approve": { template: "Approve" },
   "usine.retry": { template: "Retry" },
   "usine.retry_with_current_agent": { template: "Retry with current agent" },

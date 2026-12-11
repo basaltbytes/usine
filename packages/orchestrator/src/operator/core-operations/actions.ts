@@ -1,8 +1,8 @@
 import type { StallReasonView } from "@usine/api/desk";
 import {
   type CoreMessageData,
-  type OperationMessageCode,
-  operationData,
+  type CoreOperationName,
+  coreOperationNames,
   renderCore,
 } from "@usine/api/messages";
 import {
@@ -10,7 +10,6 @@ import {
   CycleBudgetNeed,
   GitHubAccessCheckFailedNeed,
   GitHubAccessNeed,
-  GitHubTokenNeed,
   type KnownNeedView,
   RunFailureNeed,
   UnconfiguredWorkerNeed,
@@ -24,9 +23,6 @@ import { Option, type Schema } from "effect";
 
 // The buttons of the core's operations that the server picks for a person: those of a need's
 // notice, and the one action that unblocks a stalled item.
-
-/** The name of one of the core's operations, such as `usine.retry`. */
-export type CoreOperationName = Exclude<OperationMessageCode, "operation.completed">;
 
 /** The core's operations that a client confirms before it calls them. */
 const confirmed: ReadonlySet<CoreOperationName> = new Set<CoreOperationName>([
@@ -139,11 +135,6 @@ export const stallAction = (
   }
 };
 
-/** The core's operations, by name: the codes of their labels. */
-const coreOperationNames: ReadonlySet<string> = new Set(
-  Object.keys(operationData).filter((code) => code !== "operation.completed"),
-);
-
 /** Returns `notice` with `actions` first, in place of the buttons of the core's operations it had. */
 const withActions = (notice: Notice, actions: ReadonlyArray<OperationAction>): Notice =>
   Notice.make({
@@ -160,7 +151,8 @@ const withActions = (notice: Notice, actions: ReadonlyArray<OperationAction>): N
  * Returns `need` with the buttons of the core's operations that its kind offers first in its
  * notice, each with the entry of `need`'s `can`, or `checkGitHubAccess` for a GitHub access
  * check. `route` is the reader's entry of the operations route. A need of another kind comes back
- * as it is.
+ * as it is, including an unavailable GitHub token: it exists only without a GitHub App, which a
+ * GitHub access check refuses.
  */
 export const withNeedActions = (
   need: KnownNeedView,
@@ -230,16 +222,13 @@ export const withNeedActions = (
         ]),
       });
     case "GitHubAccessNeed":
-    case "GitHubAccessCheckFailedNeed":
-    case "GitHubTokenNeed": {
+    case "GitHubAccessCheckFailedNeed": {
       const notice = withActions(need.notice, [
         coreAction("usine.check_github_access", {}, through(checkGitHubAccess, route), {}),
       ]);
       return need._tag === "GitHubAccessNeed"
         ? GitHubAccessNeed.make({ ...need, notice })
-        : need._tag === "GitHubAccessCheckFailedNeed"
-          ? GitHubAccessCheckFailedNeed.make({ ...need, notice })
-          : GitHubTokenNeed.make({ ...need, notice });
+        : GitHubAccessCheckFailedNeed.make({ ...need, notice });
     }
     default:
       return need;
