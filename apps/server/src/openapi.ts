@@ -5,7 +5,8 @@ import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
 import { authPermissions, publicAuthPaths } from "./auth/permissions.ts";
 import { setupPermissions } from "./setup/permissions.ts";
-import { CrossSiteRequest } from "@usine/api/errors";
+import { CrossSiteRequest, VersionMismatch } from "@usine/api/errors";
+import { VersionsApi } from "@usine/api/versions";
 import {
   conversationPermissions,
   operationsPermissions,
@@ -60,6 +61,7 @@ const groupPermissions = {
     Object.keys(ProviderApi.endpoints).map((identifier) => [identifier, "setup" as const]),
   ),
   [DocumentationApi.identifier]: { openapi: "public" },
+  [VersionsApi.identifier]: { read: "public" },
 } satisfies Record<string, Readonly<Record<string, OperationPermission>>>;
 
 /** The permission of every published operation, keyed by OpenAPI operation ID (`operator.approve`). */
@@ -76,7 +78,14 @@ export const publicOperatorPaths = new Set<string>([
   OperatorApi.groups.operator.endpoints.serverVersion.path,
   OperatorApi.groups.operator.endpoints.serverReady.path,
   DocumentationApi.endpoints.openapi.path,
+  VersionsApi.endpoints.read.path,
   SetupApi.endpoints.callback.path,
+]);
+
+/** The routes that tell a client of any version which versions the server runs. */
+export const versionReadPaths: ReadonlySet<string> = new Set([
+  OperatorApi.groups.operator.endpoints.serverVersion.path,
+  VersionsApi.endpoints.read.path,
 ]);
 
 const addForbiddenResponse = (
@@ -156,6 +165,17 @@ export const operatorOpenApi = () => {
           Schema.Struct(CrossSiteRequest.fields),
           "Requests with an Origin header require an allowed origin. Unknown origins receive no CORS headers.",
         );
+      // The version check answers every route but the two that a client of any version reads.
+      if (versionReadPaths.has(path)) delete operation.responses[VersionMismatch.status];
+      else if (!guarded)
+        operation.responses[VersionMismatch.status] = {
+          description: "The X-Usine-Api-Version header names another version than the server's.",
+          content: {
+            "application/json": {
+              schema: Schema.toJsonSchemaDocument(Schema.Struct(VersionMismatch.fields)).schema,
+            },
+          },
+        };
       if (publicAuthPaths.has(path) || (method === "get" && publicOperatorPaths.has(path)))
         continue;
       operation.security = [{ bearer: [] }, { session: [] }];

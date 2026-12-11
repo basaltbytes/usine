@@ -50,6 +50,7 @@ import { DocumentationApi } from "@usine/api";
 import { operationPermissions, operatorOpenApi } from "./openapi.ts";
 import { Setup } from "./setup/control.ts";
 import { securityMiddleware } from "./security.ts";
+import { versionRoutes } from "./versions.ts";
 import { ProjectId } from "@usine/core/project";
 import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
 import { RequestCredentialKind, RequestOperations } from "./auth/request.ts";
@@ -795,6 +796,7 @@ export const serverLayer = (
     staticRoutes(webRoot),
     authenticated.routes,
     webhooks,
+    versionRoutes,
     securityMiddleware(auth.authentication),
     responseCompression,
     requestBodyLimit,

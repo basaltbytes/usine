@@ -79,6 +79,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "usine.unavailable",
             "content": {
@@ -188,6 +198,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "usine.unavailable",
             "content": {
@@ -285,6 +305,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/usine.upgrade_refusedEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -468,6 +498,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Error",
             "content": {
@@ -563,6 +603,16 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Streams authorized entity identifiers and monotonic revisions. Resumes from Last-Event-ID or requests a cache reset.",
@@ -649,6 +699,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -815,6 +875,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "usine.unavailable | code_host.identity_unreadable",
             "content": {
@@ -898,6 +968,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -1019,6 +1099,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -1251,6 +1341,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/run.output_prunedEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -1536,6 +1636,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed | run.cancellation_unconfirmed",
             "content": {
@@ -1678,6 +1788,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -1904,6 +2024,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/run.output_prunedEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -2199,6 +2329,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed | run.cancellation_unconfirmed",
             "content": {
@@ -2469,6 +2609,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/run.output_prunedEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -2764,6 +2914,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed | run.cancellation_unconfirmed",
             "content": {
@@ -3031,6 +3191,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed | run.cancellation_unconfirmed",
             "content": {
@@ -3227,6 +3397,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -3392,6 +3572,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -3550,6 +3740,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -3699,6 +3899,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -3819,6 +4029,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -4103,6 +4323,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed | run.cancellation_unconfirmed",
             "content": {
@@ -4380,6 +4610,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/run.output_prunedEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -4685,6 +4925,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed | run.cancellation_unconfirmed",
             "content": {
@@ -4982,6 +5232,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/run.output_prunedEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -5292,6 +5552,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed | run.cancellation_unconfirmed",
             "content": {
@@ -5573,6 +5843,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed | run.cancellation_unconfirmed",
             "content": {
@@ -5748,6 +6028,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -5940,6 +6230,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -6126,6 +6426,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/code_host.pull_request_files_changedEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -6321,6 +6631,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -6511,6 +6831,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -6665,6 +6995,16 @@
                       "$ref": "#/components/schemas/usine.lane_read_onlyEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -6859,6 +7199,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -6987,6 +7337,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/usine.loop_not_foundEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -7160,6 +7520,16 @@
                       "$ref": "#/components/schemas/usine.lane_read_onlyEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -7376,6 +7746,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -7615,6 +7995,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -7777,6 +8167,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "usine.unavailable",
             "content": {
@@ -7852,6 +8252,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -8108,6 +8518,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed | run.cancellation_unconfirmed",
             "content": {
@@ -8274,6 +8694,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -8393,6 +8823,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/usine.loop_not_foundEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -8591,6 +9031,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -8742,6 +9192,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -8924,6 +9384,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -9061,6 +9531,16 @@
                       "$ref": "#/components/schemas/configuration.load_failedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -9255,6 +9735,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -9415,6 +9905,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -9558,6 +10058,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -9651,6 +10161,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -9793,6 +10313,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -9883,6 +10413,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -9986,6 +10526,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -10251,6 +10801,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -10431,6 +10991,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -10585,6 +11155,16 @@
                       "$ref": "#/components/schemas/configuration.load_failedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -10748,6 +11328,16 @@
                       "$ref": "#/components/schemas/configuration.load_failedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -10982,6 +11572,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -11145,6 +11745,16 @@
                       "$ref": "#/components/schemas/configuration.load_failedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -11338,6 +11948,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -11433,6 +12053,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -11557,6 +12187,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -11710,6 +12350,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -11855,6 +12505,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -12064,6 +12724,16 @@
                       "$ref": "#/components/schemas/conversation.request_answeredEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -12344,6 +13014,16 @@
                       "$ref": "#/components/schemas/conversation.request_answeredEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -12698,6 +13378,16 @@
                       "$ref": "#/components/schemas/conversation.request_answeredEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -13143,6 +13833,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -13343,6 +14043,16 @@
                       "$ref": "#/components/schemas/conversation.request_answeredEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -13568,6 +14278,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -13764,6 +14484,16 @@
                       "$ref": "#/components/schemas/conversation.request_answeredEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -13993,6 +14723,16 @@
                       "$ref": "#/components/schemas/conversation.request_answeredEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -14267,6 +15007,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -14505,6 +15255,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -14719,6 +15479,16 @@
                       "$ref": "#/components/schemas/conversation.request_answeredEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -14987,6 +15757,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -15201,6 +15981,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -15355,6 +16145,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/run.output_prunedEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -15556,6 +16356,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -15676,6 +16486,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -15804,6 +16624,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -15948,6 +16778,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -16082,6 +16922,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -16241,6 +17091,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -16392,6 +17252,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -16571,6 +17441,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/code_host.pull_request_files_changedEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -16777,6 +17657,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -16864,6 +17754,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -16988,6 +17888,16 @@
                       "$ref": "#/components/schemas/run.retry_blockedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -17122,6 +18032,16 @@
                       "$ref": "#/components/schemas/OperationRefusedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -17300,6 +18220,16 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Returns each operation that a loaded plugin declares, with its label, its permission and scope, whether a client confirms it, and the JSON Schema of its parameters: the operations that a device token can list. Returns an empty list in setup mode.",
@@ -17383,6 +18313,16 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Public liveness check with the SQLite reader state; does not require instance setup.",
@@ -17452,6 +18392,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -18532,6 +19482,16 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Returns the signed-in member, effective permissions, the device token's operation ceiling and the plugin operations that it lists, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
@@ -18615,6 +19575,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -18747,6 +19717,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "auth.rate_limited",
             "content": {
@@ -18855,6 +19835,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "auth.rate_limited",
             "content": {
@@ -18957,6 +19947,16 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Verifies state against the browser cookie, sets a session, and redirects to the UI. Failed sign-ins redirect to the sign-in page.",
@@ -19041,6 +20041,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -19222,6 +20232,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "auth.rate_limited | auth.poll_too_soon",
             "content": {
@@ -19384,6 +20404,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -19462,6 +20492,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -19573,6 +20613,16 @@
                       "$ref": "#/components/schemas/auth.setup_completedEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -19721,6 +20771,16 @@
                       "$ref": "#/components/schemas/auth.last_adminEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -19937,6 +20997,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -20054,6 +21124,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -20249,6 +21329,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -20393,6 +21483,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -20788,6 +21888,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "setup.files_unreadable | usine.store_failed",
             "content": {
@@ -21044,6 +22154,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "usine.store_failed",
             "content": {
@@ -21199,6 +22319,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "auth.rate_limited",
             "content": {
@@ -21325,6 +22455,16 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Verifies the single-use state and browser cookie, exchanges GitHub's code, and saves credentials. Redirects to setup on success or failure.",
@@ -21424,6 +22564,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/setup.app_existsEncoded"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -21566,6 +22716,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "setup.app_set_aside_failed",
             "content": {
@@ -21684,6 +22844,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "setup.unavailable",
             "content": {
@@ -21768,6 +22938,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -23202,6 +24382,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "provider.unavailable | provider.request_failed",
             "content": {
@@ -23419,6 +24609,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "provider.unavailable | provider.request_failed",
             "content": {
@@ -23538,6 +24738,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -23672,6 +24882,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "provider.unavailable | provider.request_failed",
             "content": {
@@ -23763,6 +24983,16 @@
                       "$ref": "#/components/schemas/auth.cross_site_requestEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
                 }
               }
             }
@@ -23894,6 +25124,16 @@
               }
             }
           },
+          "426": {
+            "description": "api.version_mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.version_mismatchEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "provider.unavailable | provider.request_failed",
             "content": {
@@ -24008,6 +25248,50 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "The X-Usine-Api-Version header names another version than the server's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "api.version_mismatch"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "server": {
+                          "type": "string"
+                        },
+                        "client": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "server",
+                        "client"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
           }
         },
         "description": "Public OpenAPI 3.1 document generated from the registered API contracts.",
@@ -24015,10 +25299,177 @@
         "x-usine-permission": "public",
         "x-usine-stale-on": "never"
       }
+    },
+    "/api/versions": {
+      "get": {
+        "tags": [
+          "versions"
+        ],
+        "operationId": "versions.read",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "release": {
+                      "type": "string",
+                      "description": "The server's usine release, the version of `@usine/server`. Before v1, a client must have this version."
+                    },
+                    "api": {
+                      "type": "string",
+                      "description": "The version of the `@usine/api` contract that the server was built with."
+                    },
+                    "major": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The major version of the API that the server serves; `null` before v1."
+                    },
+                    "revision": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The minor version of `@usine/api` within `major`; `null` before v1."
+                    },
+                    "minimumClientRevision": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The lowest revision of `major` that the server serves; `null` before v1."
+                    }
+                  },
+                  "required": [
+                    "release",
+                    "api",
+                    "major",
+                    "revision",
+                    "minimumClientRevision"
+                  ],
+                  "additionalProperties": false,
+                  "title": "ApiVersions"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Requests with an Origin header require an allowed origin. Unknown origins receive no CORS headers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "auth.cross_site_request"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "origin",
+                            "method",
+                            "headers",
+                            "csrf"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "reason"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "description": "Public. Returns the server's release and the version of its API contract. A client reads it before any other request, and stops when its own version doesn't match.",
+        "summary": "Read the server's versions",
+        "x-usine-permission": "public",
+        "x-usine-stale-on": "never"
+      }
     }
   },
   "components": {
     "schemas": {
+      "api.version_mismatchEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "api.version_mismatch"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": "string"
+              },
+              "client": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "server",
+              "client"
+            ],
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string",
+            "description": "The sentence, as Markdown, that the catalog entry of `code` builds from `data`."
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "message"
+        ],
+        "additionalProperties": false
+      },
       "auth.unauthenticatedEncoded": {
         "type": "object",
         "properties": {
@@ -52109,6 +53560,9 @@
     },
     {
       "name": "documentation"
+    },
+    {
+      "name": "versions"
     }
   ]
 }

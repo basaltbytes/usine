@@ -18,13 +18,20 @@ import {
 } from "@usine/core/access";
 import { operatorPermissions, viewsPermissions } from "@usine/orchestrator/operator/http";
 import { DocumentationApi } from "@usine/api";
+import { VersionsApi } from "@usine/api/versions";
+import { versionRoutes } from "../src/versions.ts";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
 import { Setup } from "../src/setup/control.ts";
 import { AuthApi, OperationId } from "@usine/api/auth";
 import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
-import { operationPermission, operatorOpenApi, STALE_ON_EXTENSION } from "../src/openapi.ts";
+import {
+  operationPermission,
+  operatorOpenApi,
+  STALE_ON_EXTENSION,
+  versionReadPaths,
+} from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
 import { OperationName } from "@usine/core/plugin";
 import { type Action, Notice, OperationAction } from "@usine/core/display";
@@ -655,6 +662,7 @@ it.live(
         Layer.mergeAll(
           operatorRoutes.pipe(Layer.provide(auth.guard.layer)),
           auth.routes,
+          versionRoutes.pipe(Layer.provide(NodeServices.layer)),
           securityMiddleware(services.authentication),
         ).pipe(HttpRouter.provideRequest(Layer.merge(fixtureBackend, setup))),
         { disableLogger: true },
@@ -690,6 +698,7 @@ it.live(
       const publicRoutes = new Set([
         "GET /api/health",
         "GET /api/version",
+        "GET /api/versions",
         "GET /api/ready",
         "GET /api/openapi.json",
         "GET /api/auth/info",
@@ -704,6 +713,7 @@ it.live(
         ...Object.values(OperatorApi.groups).flatMap((group) => Object.values(group.endpoints)),
         ...Object.values(AuthApi.endpoints),
         ...Object.values(DocumentationApi.endpoints),
+        ...Object.values(VersionsApi.endpoints),
         ...Object.values(SetupApi.endpoints),
         ...Object.values(ProviderApi.endpoints),
       ];
@@ -829,6 +839,28 @@ it.live(
           refusedValidation.valid,
           `${endpoint.method} ${path}: ${jsonKey(refusedBody)}`,
         );
+        // Every route but the version reads refuses another version, with the body it documents.
+        const mismatched = yield* Effect.promise(() =>
+          secured.handler(
+            new Request(`http://127.0.0.1${path}`, {
+              method: endpoint.method,
+              headers: { "x-usine-api-version": "0.0.1-other" },
+            }),
+          ),
+        );
+        if (versionReadPaths.has(endpoint.path))
+          assert.notEqual(mismatched.status, 426, `${endpoint.method} ${path}`);
+        else {
+          assert.equal(mismatched.status, 426, `${endpoint.method} ${path}`);
+          const mismatchedBody = yield* Effect.promise(() => mismatched.json());
+          const mismatchedValidation = yield* Effect.promise(() =>
+            validate(responseSchema.replace("/responses/403/", "/responses/426/"), mismatchedBody),
+          );
+          assert.isTrue(
+            mismatchedValidation.valid,
+            `${endpoint.method} ${path}: ${jsonKey(mismatchedBody)}`,
+          );
+        }
         if (publicRoutes.has(`${endpoint.method} ${endpoint.path}`)) continue;
         for (const spelling of [
           path,

@@ -6,6 +6,7 @@ import { Duration, type Effect, Match, Option, Schema } from "effect";
 import type { signIn } from "./auth/cli.ts";
 import type { backup } from "./backup.ts";
 import type { CliUsageError, CliVersionError } from "./cli.ts";
+import type { ApiVersionError } from "./versions.ts";
 import { LaunchdService } from "./instance/launchd.ts";
 import { type ServiceUnit, serviceOutput, serviceStartCommand } from "./instance/service.ts";
 import type { upDetached } from "./detach.ts";
@@ -25,6 +26,7 @@ export type CliFailure =
   | Effect.Error<ReturnType<typeof configCommand>>
   | CliUsageError
   | CliVersionError
+  | ApiVersionError
   | Effect.Error<ReturnType<typeof instanceEnvironment>>
   | Effect.Error<ReturnType<typeof up>>
   | Effect.Error<ReturnType<typeof upDetached>>
@@ -189,6 +191,8 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
     CliUsageError: ({ message }) => message,
     CliVersionError: ({ cause }) =>
       `Could not read the installed @usine/server version${because(cause)}. Reinstall @usine/server.`,
+    ApiVersionError: ({ cause }) =>
+      `Could not read the installed @usine/api version${because(cause)}. Reinstall @usine/server.`,
     EnvironmentFileError: ({ path, reason }) =>
       `usine did nothing: could not read ${path} (${clause(reason)}). usine reads it for the variables that the environment doesn't set. Make it readable, or remove it.`,
     ReplaceAppError: ({ message }) => message,
