@@ -5,7 +5,6 @@ import { gitHubPluginName, payloadLabels, pullRequestStreamName } from "@usine/g
 import { type GitHubFacts, PluginGitHub } from "@usine/github/plugin";
 import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { definePlugin } from "@usine/plugin";
-import { SecretId } from "@usine/plugin/host";
 import { Operations } from "@usine/plugin/operation";
 import { RefreshHint, type SourceContext, Sources } from "@usine/plugin/source";
 import {
@@ -20,18 +19,12 @@ import { gitHubDelivered } from "./delivered.ts";
 import { gitHubMessages } from "./messages.ts";
 import { WebhookDeliveries } from "./polling/deliveries.ts";
 import { PollingTriggers } from "./polling/polling.ts";
-import { checkGitHubSettings, GitHubSettings } from "./settings.ts";
+import { checkGitHubSettings, GitHubSettings, gitHubWebhookSecret } from "./settings.ts";
 import { gitHubSourceStreams } from "./source.ts";
 import { githubStreams } from "./streams.ts";
 import { WebhookEndpoint } from "./webhook-endpoint.ts";
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
-
-/**
- * The secret that verifies the GitHub App's webhook deliveries, which `plugins.github.secrets`
- * maps to the variable that holds it.
- */
-const gitHubWebhookSecret = SecretId.make("webhook_secret");
 
 /** GitHub signs each delivery's body with HMAC-SHA256 in `x-hub-signature-256`. */
 const gitHubWebhook: WebhookDeclaration = {
@@ -166,7 +159,8 @@ export const gitHubPlugin = definePlugin<GitHubSettings, PluginGitHub, GitHubFac
   secrets: [
     {
       id: gitHubWebhookSecret,
-      description: "The GitHub App's webhook secret, which signs each delivery",
+      description:
+        "The GitHub App's webhook secret, which signs each delivery; required with webhooks.mode: endpoint",
       required: false,
     },
   ],

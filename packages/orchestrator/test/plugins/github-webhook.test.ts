@@ -7,7 +7,7 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 import type { WebhookDelivery } from "@usine/plugin/webhook";
-import { Clock, DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
+import { Clock, ConfigProvider, DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { PluginEntries } from "@usine/config/plugin";
@@ -61,9 +61,13 @@ describe("The bundled GitHub plugin's delivered handler", () => {
     () =>
       Effect.gen(function* () {
         const base = yield* instanceWith([]);
-        // The plugin takes deliveries at its endpoint only with `webhooks.mode: endpoint`.
+        // The plugin takes deliveries at its endpoint only with `webhooks.mode: endpoint`, which
+        // needs the webhook secret.
         const plugins = yield* Schema.decodeEffect(PluginEntries)({
-          github: { webhooks: { mode: "endpoint", public_url: "https://usine.example.com" } },
+          github: {
+            secrets: { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" },
+            webhooks: { mode: "endpoint", public_url: "https://usine.example.com" },
+          },
         });
         const instance = LoadedInstance.make({
           ...base,
@@ -117,6 +121,13 @@ describe("The bundled GitHub plugin's delivered handler", () => {
           );
           assert.deepStrictEqual(signalAt, Option.some(DateTime.makeUnsafe(1_000)));
         }).pipe(Effect.provide(layer));
-      }).pipe(Effect.scoped),
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { USINE_GITHUB_WEBHOOK_SECRET: "webhook-secret" } }),
+          ),
+        ),
+      ),
   );
 });

@@ -65,7 +65,7 @@ The `github` plugin polls the registered repositories and, with a GitHub App, ta
 | `poll_interval` | integer ≥ 1 | `60` | Seconds between GitHub poll cycle starts (longer under rate-limit backoff). |
 | `webhooks.mode` | `off`, `deliveries`, or `endpoint` | `off` | Source of GitHub webhook hints. |
 | `webhooks.public_url` | URL | required for `endpoint` | URL that GitHub delivers to: the instance's public HTTPS origin followed by `/webhooks/github`. Allowed only in `endpoint` mode. |
-| `secrets.webhook_secret` | environment variable name | unset | Variable that holds the GitHub App's webhook secret, which verifies each delivery in `endpoint` mode. |
+| `secrets.webhook_secret` | environment variable name | required for `endpoint` | Variable that holds the GitHub App's webhook secret, which verifies each delivery in `endpoint` mode. |
 
 ```yaml
 plugins:
@@ -79,12 +79,18 @@ plugins:
 ### Webhook hints
 
 - **`deliveries`** reads the GitHub App's delivery summaries about every ten seconds and reads each registered repository that they name. The App webhook must be active, but it doesn't need a reachable endpoint.
-- **`endpoint`** receives signed deliveries at `POST /webhooks/github`. It needs the variable that `secrets.webhook_secret` names, set to the App's webhook secret, an HTTPS address (see [Expose an instance over HTTPS](/guides/expose-an-instance/)), and an active App webhook subscribed to the issue, pull request, comment, review, push, and check events that your loops use. When the plugin starts in this mode, and after its settings change, it sets the App's webhook URL to `public_url`. If no verified delivery arrives within ten minutes, **Needs attention** shows **No webhook delivery received** (`github.webhook_silent`) until one arrives. Without the secret, the endpoint answers 503 and polling continues.
+- **`endpoint`** receives signed deliveries at `POST /webhooks/github`. It needs the variable that `secrets.webhook_secret` names, set to the App's webhook secret, an HTTPS address (see [Expose an instance over HTTPS](/guides/expose-an-instance/)), and an active App webhook subscribed to the issue, pull request, comment, review, push, and check events that your loops use. When the plugin starts in this mode, and after its settings change, it sets the App's webhook URL to `public_url`. If no verified delivery arrives within ten minutes, **Needs attention** shows **No webhook delivery received** (`github.webhook_silent`) until one arrives. If the variable is unset after the save, the endpoint answers 503 and polling continues.
 
 Both modes need a GitHub App. With a [personal identity](/reference/configuration/settings/#github-identity), the GitHub plugin's settings check refuses a save or an import whose `webhooks.mode` isn't `off`, at `plugins.github.webhooks.mode`, whichever of the two settings the save changes:
 
 ```text
 github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.
+```
+
+In `endpoint` mode, the GitHub plugin's settings check refuses a save or an import when `secrets.webhook_secret` names no variable, or names a variable that isn't set, at `plugins.github.secrets.webhook_secret`:
+
+```text
+webhooks.mode: endpoint requires secrets.webhook_secret to name an environment variable that is set to the GitHub App's webhook secret.
 ```
 
 ### Moved keys

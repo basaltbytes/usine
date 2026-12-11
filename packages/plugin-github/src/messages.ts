@@ -46,6 +46,17 @@ export const webhooksNeedApp = failure(
   "github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
 );
 
+/**
+ * The endpoint mode without a webhook secret, which it needs to verify each delivery; `mode` is
+ * the setting.
+ */
+export const webhookSecretMissing = failure(
+  "github.webhook_secret_missing",
+  Schema.Struct({ mode: Schema.Literal("endpoint") }),
+  "Webhook secret not set",
+  "webhooks.mode: {mode} requires secrets.webhook_secret to name an environment variable that is set to the GitHub App's webhook secret.",
+);
+
 /** An endpoint that has received no verified delivery for ten minutes since it started. */
 export const webhookSilent = failure(
   "github.webhook_silent",
@@ -59,5 +70,6 @@ export const gitHubMessages: ReadonlyArray<MessageDeclaration> = [
   pollFailed,
   labelNotCreated,
   webhooksNeedApp,
+  webhookSecretMissing,
   webhookSilent,
 ];

@@ -1,8 +1,14 @@
 import { GitHubFacts } from "@usine/github/plugin";
-import { PluginSettings } from "@usine/plugin/host";
+import { PluginSecrets, PluginSettings, SecretId } from "@usine/plugin/host";
 import type { SettingsProblem } from "@usine/plugin/settings-check";
-import { Effect, Schema } from "effect";
-import { webhooksNeedApp } from "./messages.ts";
+import { Effect, Option, Schema } from "effect";
+import { webhookSecretMissing, webhooksNeedApp } from "./messages.ts";
+
+/**
+ * The secret that verifies the GitHub App's webhook deliveries, which `plugins.github.secrets`
+ * maps to the variable that holds it.
+ */
+export const gitHubWebhookSecret = SecretId.make("webhook_secret");
 
 /**
  * Where the `github` plugin's early-poll hints come from: `off`, the GitHub App's delivery history
@@ -35,23 +41,39 @@ export const GitHubSettings = Schema.Struct({
 export type GitHubSettings = typeof GitHubSettings.Type;
 
 /**
- * Checks the `github` plugin's settings against the instance's GitHub identity: webhook hints
- * need a GitHub App, so a personal identity with `webhooks` other than `off` is one problem at
- * `webhooks.mode`.
+ * Checks the `github` plugin's settings against the instance. Webhook hints need a GitHub App, so
+ * a personal identity with `webhooks` other than `off` is a problem at `webhooks.mode`. The
+ * endpoint verifies each delivery with the webhook secret, so `endpoint` mode without a value for
+ * `webhook_secret`, unmapped or mapped to an unset variable, is a problem at
+ * `secrets.webhook_secret`.
  */
 export const checkGitHubSettings = Effect.gen(function* () {
   const { webhooks } = yield* PluginSettings<GitHubSettings>();
   const { kind } = yield* GitHubFacts;
+  const secrets = yield* PluginSecrets;
   const { mode } = webhooks;
-  yield* Effect.annotateCurrentSpan({ identity: kind, webhooks: mode });
-  if (kind !== "personal" || mode === "off") {
-    return [] satisfies ReadonlyArray<SettingsProblem>;
+  // The manifest declares the secret, so reading it can't fail.
+  const secret = yield* secrets.get(gitHubWebhookSecret).pipe(Effect.orDie);
+  const secretSet = Option.isSome(secret);
+  yield* Effect.annotateCurrentSpan({ identity: kind, webhooks: mode, webhookSecret: secretSet });
+  const problems: Array<SettingsProblem> = [];
+  if (kind === "personal" && mode !== "off") {
+    yield* Effect.logInfo("Webhook hints need a GitHub App; the settings check found a problem", {
+      identity: kind,
+      webhooks: mode,
+    });
+    problems.push({ path: ["webhooks", "mode"], code: webhooksNeedApp.code, data: { mode } });
   }
-  yield* Effect.logInfo("Webhook hints need a GitHub App; the settings check found a problem", {
-    identity: kind,
-    webhooks: mode,
-  });
-  return [
-    { path: ["webhooks", "mode"], code: webhooksNeedApp.code, data: { mode } },
-  ] satisfies ReadonlyArray<SettingsProblem>;
+  if (mode === "endpoint" && !secretSet) {
+    yield* Effect.logInfo(
+      "The webhook endpoint needs the webhook secret; the settings check found a problem",
+      { webhooks: mode },
+    );
+    problems.push({
+      path: ["secrets", gitHubWebhookSecret],
+      code: webhookSecretMissing.code,
+      data: { mode },
+    });
+  }
+  return problems;
 }).pipe(Effect.withSpan("GitHubPlugin.checkSettings"));

@@ -18,7 +18,7 @@ import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { PluginSettings } from "@usine/plugin/host";
 import type { SettingsCheck } from "@usine/plugin/settings-check";
 import { gitHubPlugin } from "@usine/plugin-github";
-import { Context, Effect, Fiber, Layer, Option, Ref, Result, Schema } from "effect";
+import { ConfigProvider, Context, Effect, Fiber, Layer, Option, Ref, Result, Schema } from "effect";
 import { HttpClient, HttpClientError } from "effect/http";
 import { TestClock } from "effect/testing";
 import { settingsCheckFailed } from "../../src/plugins/core-messages.ts";
@@ -99,6 +99,11 @@ const stores = (plugins: ReadonlyArray<AnyPlugin>, services: Layer.Layer<HostSer
       store: Context.get(wrapped, ConfigurationStore),
     };
   });
+
+/** The environment of the GitHub tests, where the conventional webhook secret variable is set. */
+const environment = ConfigProvider.layer(
+  ConfigProvider.fromEnv({ env: { USINE_GITHUB_WEBHOOK_SECRET: "webhook-secret" } }),
+);
 
 const zero = ConfigurationRevisionNumber.make(0);
 const metadata = { actor: Option.none(), message: Option.none() };
@@ -274,6 +279,7 @@ describe("The plugins' settings checks at a save", () => {
             "github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
         };
         const endpoint = {
+          secrets: { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" },
           webhooks: { mode: "endpoint", public_url: "https://usine.example.com" },
         };
 
@@ -299,6 +305,47 @@ describe("The plugins' settings checks at a save", () => {
           entryChange("github", Option.none(), Option.some(endpoint)),
         ]);
         assert.deepStrictEqual(refusal(entry), [refused]);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect(
+    "refuse the GitHub endpoint unless its webhook secret maps to a variable that is set",
+    () =>
+      Effect.gen(function* () {
+        const { seed: base, store } = yield* stores([gitHubPlugin], gitHubHostFacts);
+        yield* seed(base, {});
+        const webhooks = { mode: "endpoint", public_url: "https://usine.example.com" };
+        const refused = {
+          entity: InstancePath.make("plugin:github"),
+          path: ["secrets", "webhook_secret"],
+          code: MessageCode.make("github.webhook_secret_missing"),
+          message:
+            "webhooks.mode: endpoint requires secrets.webhook_secret to name an environment variable that is set to the GitHub App's webhook secret.",
+        };
+
+        // Without a mapping, the endpoint is refused at the secret.
+        const unmapped = yield* commitPastTimeout(store, [
+          entryChange("github", Option.none(), Option.some({ webhooks })),
+        ]);
+        assert.deepStrictEqual(refusal(unmapped), [refused]);
+        // A mapping to a variable that isn't set is refused too.
+        const unset = yield* commitPastTimeout(store, [
+          entryChange(
+            "github",
+            Option.none(),
+            Option.some({ secrets: { webhook_secret: "UNSET_WEBHOOK_SECRET" }, webhooks }),
+          ),
+        ]);
+        assert.deepStrictEqual(refusal(unset), [refused]);
+        // A mapping to a variable that is set is saved.
+        const mapped = yield* commitPastTimeout(store, [
+          entryChange(
+            "github",
+            Option.none(),
+            Option.some({ secrets: { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" }, webhooks }),
+          ),
+        ]);
+        assert.isTrue(Result.isSuccess(mapped));
+      }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 });

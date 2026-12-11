@@ -52,7 +52,7 @@ Publish the loopback listener over HTTPS at a canonical instance URL.
          public_url: https://usine.example.com/webhooks/github
    ```
 
-   Edit an existing entry with `usine config edit plugin github`, or add the entry with `usine config export` and `usine config import`. Set the variable in `.env` and restart. See [Webhook hints](/reference/configuration/plugins/#webhook-hints).
+   Set the variable in `.env` and restart usine first: in `endpoint` mode, the GitHub plugin refuses an entry whose variable isn't set. Then edit an existing entry with `usine config edit plugin github`, or add the entry with `usine config export` and `usine config import`. See [Webhook hints](/reference/configuration/plugins/#webhook-hints).
 
    Each plugin that declares a webhook receives its deliveries at `/webhooks/<plugin name>` in the same way, verified with the secret that its entry maps; `github` is the only bundled plugin that has one. See [Webhooks](/reference/configuration/plugins/#webhooks).
 
