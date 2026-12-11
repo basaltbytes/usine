@@ -20,6 +20,15 @@ export const WriteFailure = ({ error }: WriteFailureProps) => (
         ))}
       </ul>
     )}
+    {isApiError(error, "configuration.restart_required") && (
+      <ul className="space-y-1 text-destructive">
+        {error.data.fields.map((field) => (
+          <li key={field}>
+            <code>{field}</code>
+          </li>
+        ))}
+      </ul>
+    )}
     {isApiError(error, "configuration.revert_blocked") && (
       <ul className="text-destructive">
         {error.data.entities.map((key) => (

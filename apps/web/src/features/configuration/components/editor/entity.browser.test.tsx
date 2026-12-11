@@ -19,6 +19,7 @@ import { Schema } from "effect";
 import { hashKey, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ConfigurationView } from "@usine/api/configuration";
+import { renderCore } from "@usine/api/messages";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -302,13 +303,15 @@ it("creates from a template and refuses to replace an existing name through New"
 });
 
 it("names the entity and affected projects before deleting, and displays refusals", async () => {
+  const restart = { blocks: ["workers"], fields: ["workers.local", "workers.local.kind"] } as const;
+  const restartSentence = renderCore("configuration.restart_required", restart).message;
   await mount(undefined, [
     {
       status: 409,
       body: JSON.stringify({
         code: "configuration.restart_required",
-        data: { blocks: ["workers"], fields: ["workers.local"] },
-        message: "This change to usine.yaml takes effect after usine up restarts.",
+        data: restart,
+        message: restartSentence,
       }),
     },
   ]);
@@ -319,9 +322,10 @@ it("names the entity and affected projects before deleting, and displays refusal
     .toBeVisible();
   expect(await commands.configurationEditorRequests()).toHaveLength(0);
   await button("Confirm delete").click();
-  await expect
-    .element(page.getByText("This change to usine.yaml takes effect after usine up restarts."))
-    .toBeVisible();
+  await expect.element(page.getByText(restartSentence)).toBeVisible();
+  expect(restartSentence).toContain("This change wasn't saved");
+  for (const field of restart.fields)
+    await expect.element(page.getByText(field, { exact: true })).toBeVisible();
   await button("Confirm delete").click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
   expect((await commands.configurationEditorRequests())[1]).toMatchObject({

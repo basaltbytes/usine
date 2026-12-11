@@ -182,6 +182,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(supervisor)) {
       yield* Effect.logInfo("Preflight refused: no plugin runs", { plugin: name });
       return yield* BackendUnavailableError.make({
+        feature: "plugins",
         message: "No plugin runs until the server's runtime starts.",
       });
     }

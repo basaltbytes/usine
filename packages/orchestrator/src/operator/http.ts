@@ -41,7 +41,8 @@ export {
 
 /**
  * Returns the refusal of a configuration write for `error`, with the sentence of its code. The
- * worker preflight failure keeps its diagnostic text, without the check's observation.
+ * worker preflight failure and the load failure keep their diagnostic text, without the check's
+ * observation.
  */
 export const reloadRefusal = (error: InstanceReloadError): ReloadRefusal =>
   Match.valueTags(error, {
@@ -70,5 +71,6 @@ export const reloadRefusal = (error: InstanceReloadError): ReloadRefusal =>
           }),
         }),
       }),
-    FactoryConfigError: ({ file, stage }) => apiError(FactoryConfigRefusal, { file, stage }),
+    FactoryConfigError: ({ file, stage, message }) =>
+      apiError(FactoryConfigRefusal, { file, stage, detail: message }),
   });

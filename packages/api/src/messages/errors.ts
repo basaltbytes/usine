@@ -163,7 +163,7 @@ export const errorEntries = {
   ),
   "usine.unavailable": error(
     Unavailable,
-    "{feature, select, operator_actions {GitHub isn't connected. Finish setup to use operator actions.} github_access_check {usine acts on GitHub without a GitHub App, so there is no App access to check.} github_identity {The GitHub identity is unavailable until setup connects GitHub.} pull_request_files {Pull request changes are unavailable. Check the GitHub App credentials.} file_contents {File contents are unavailable. Check the GitHub App credentials.} configuration_choices {GitHub configuration choices are unavailable. Check the GitHub credentials.} configuration_editing {Configuration editing is unavailable.} upgrades {Upgrades are unavailable until the factory is running.} other {This part of usine is unavailable.}}",
+    "{feature, select, operator_actions {GitHub isn't connected. Finish setup to use operator actions.} github_access_check {usine acts on GitHub without a GitHub App, so there is no App access to check.} github_identity {The GitHub identity is unavailable until setup connects GitHub.} pull_request_files {Pull request changes are unavailable. Check the GitHub App credentials.} file_contents {File contents are unavailable. Check the GitHub App credentials.} configuration_choices {GitHub configuration choices are unavailable. Check the GitHub credentials.} configuration_editing {Configuration editing is unavailable.} upgrades {Upgrades are unavailable until the factory is running.} plugins {No plugin runs until the server's runtime starts.} other {This part of usine is unavailable.}}",
   ),
   "usine.store_failed": error(
     StoreFailed,
@@ -334,7 +334,7 @@ export const errorEntries = {
   ),
   "configuration.restart_required": error(
     RestartRequiredRefusal,
-    "This change to usine.yaml takes effect after usine up restarts.",
+    "This change wasn't saved: it changes usine.yaml fields that take effect only when usine up starts. The running configuration is unchanged. Make the change with usine config edit, then run usine restart.",
   ),
   "configuration.reload_preflight_failed": error(
     ReloadPreflightRefusal,
@@ -342,7 +342,7 @@ export const errorEntries = {
   ),
   "configuration.load_failed": error(
     FactoryConfigRefusal,
-    "usine couldn't load {file}: the {stage} check failed.",
+    'usine couldn\'t load {file}. The {stage} check failed: "{detail}"',
   ),
   "conversation.not_found": error(
     ConversationNotFound,

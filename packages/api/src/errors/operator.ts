@@ -38,6 +38,7 @@ export class Unavailable extends ApiError<Unavailable>()("usine.unavailable", 50
     "configuration_choices",
     "configuration_editing",
     "upgrades",
+    "plugins",
   ]),
 }) {}
 
@@ -490,11 +491,14 @@ export class ReloadPreflightRefusal extends ApiError<ReloadPreflightRefusal>()(
   },
 ) {}
 
-/** A reload refused because `usine.yaml` or a file it depends on couldn't be loaded. */
+/**
+ * A reload refused because `usine.yaml` or a file it depends on couldn't be loaded; `detail` is
+ * the loader's diagnostic.
+ */
 export class FactoryConfigRefusal extends ApiError<FactoryConfigRefusal>()(
   "configuration.load_failed",
   422,
-  { file: InstancePath, stage: FileStage },
+  { file: InstancePath, stage: FileStage, detail: Schema.String },
 ) {}
 
 /** The reason a reload kept the running instance. */

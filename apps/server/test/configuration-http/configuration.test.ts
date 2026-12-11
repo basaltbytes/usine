@@ -393,7 +393,11 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
       });
       expect(nextResponse).toMatchObject({
         status: 409,
-        body: { code: "configuration.restart_required", data: { fields: ["tracing"] } },
+        body: {
+          code: "configuration.restart_required",
+          data: { fields: ["tracing"] },
+          message: expect.stringContaining("This change wasn't saved"),
+        },
       });
       const preflight = yield* request("PUT", "/entities/worker/broken", {
         expected: 1,
