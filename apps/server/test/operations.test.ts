@@ -2,8 +2,6 @@ import { assert, describe, it } from "@effect/vitest";
 import { OperationId } from "@usine/api/auth";
 import { GitHubAccessView } from "@usine/api/github";
 import { CycleBudgetResetView } from "@usine/api/needs";
-import { UsineConfig } from "@usine/config/factory";
-import { LoadedInstance } from "@usine/config/instance";
 import {
   type AccessDenied,
   administratorPermissions,
@@ -20,10 +18,8 @@ import { AgentName } from "@usine/core/agent";
 import { AttemptId } from "@usine/core/attempt";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { LoopName, OutcomeName } from "@usine/core/loop";
-import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { OperatorLogin } from "@usine/core/operator";
-import { OperationName, PluginName } from "@usine/core/plugin";
-import { ProjectId } from "@usine/core/project";
+import { OperationName } from "@usine/core/plugin";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { LoopRuntimeState } from "@usine/engine/loop-control";
@@ -39,16 +35,12 @@ import { BackendUnavailableError, LoopNotFoundError, Operator } from "@usine/orc
 import { registerCoreOperations } from "@usine/orchestrator/operator/core-operations";
 import { operatorPermissions } from "@usine/orchestrator/operator/http";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
-import { PluginSupervisor, TriggerSources } from "@usine/orchestrator/plugins/supervisor";
-import { type OperationCall, OperationRefusal, Operations } from "@usine/plugin/operation";
-import { Sources } from "@usine/plugin/source";
-import { Deferred, Effect, Fiber, Layer, Option, Ref, Schema, Stream } from "effect";
+import type { OperationCall } from "@usine/plugin/operation";
+import { Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import {
   repository,
   supervisedRuntime,
-  testPlugin,
-  unreachableMessage,
 } from "../../../packages/orchestrator/test/plugins/support.ts";
 import { RunDetailView, RunView } from "@usine/api/run";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
@@ -63,34 +55,21 @@ import {
 } from "../src/auth/request.ts";
 import { apiRoutes } from "../src/http.ts";
 import { apiCatalogs } from "./streams.ts";
+import {
+  project,
+  recheck,
+  refuse,
+  runToolPlugin,
+  toolInstance,
+  toolPlugin,
+} from "./support/tool-plugin.ts";
 
-const project = ProjectId.make("demo");
 const runId = RunId.make("run-1");
 const attemptId = AttemptId.make("attempt-1");
 const loop = LoopName.make("review-issue");
 const askId = CycleBudgetAskId.make("ask-1");
 const worker = WorkerName.make("local");
 const agent = AgentName.make("developer");
-const recheck = OperationName.make("tool.recheck");
-const refuse = OperationName.make("tool.refuse");
-
-/** An instance whose `acme/demo` belongs to the project `demo`. */
-const instance = Effect.map(
-  Schema.decodeEffect(UsineConfig)({
-    version: 2,
-    repos: [{ name: repository }],
-    projects: [{ id: project, name: "Demo", repositories: [repository] }],
-  }),
-  (config) =>
-    LoadedInstance.make({
-      config,
-      agents: [],
-      invalidAgents: [],
-      loops: [],
-      quarantinedLoops: [],
-      warnings: [],
-    }),
-);
 
 /** The grants of a member with `role` on the project `demo`. */
 const grantsOf = (role: ProjectRole) =>
@@ -244,72 +223,6 @@ const fakeOperator = (state: OperatorState) => {
   });
 };
 
-/** A catalog entry of the tool plugin. */
-const entry = (code: string, template: string, data: Schema.Codec<unknown, Schema.JsonObject>) => ({
-  code: MessageCode.make(code),
-  data,
-  title: Option.none(),
-  template: MessageTemplate.make(template),
-});
-
-/**
- * A plugin with `tool.recheck`, which records each call and answers `tool.rechecked`, and
- * `tool.refuse`, which refuses with `tool.refused`; both run on a repository.
- */
-const toolPlugin = (calls: Ref.Ref<ReadonlyArray<OperationCall>>) =>
-  testPlugin("tool", {
-    messages: [
-      unreachableMessage("tool.unreachable"),
-      entry("tool.recheck_label", "Check again", Schema.Struct({})),
-      entry(
-        "tool.rechecked",
-        "Checked {repository} again.",
-        Schema.Struct({ repository: Schema.String }),
-      ),
-      entry("tool.refused", "The tool is {state}.", Schema.Struct({ state: Schema.String })),
-    ],
-    operations: [recheck, refuse].map((name) => ({
-      name,
-      label: MessageCode.make("tool.recheck_label"),
-      parameters: Schema.Struct({}),
-      permission: "operate" as const,
-      scope: "repository" as const,
-      confirm: false,
-    })),
-    layer: Layer.merge(
-      Layer.succeed(Sources, { source: Option.none() }),
-      Layer.succeed(Operations, {
-        handlers: new Map([
-          [
-            recheck,
-            {
-              run: (call: OperationCall) =>
-                Ref.update(calls, (previous) => [...previous, call]).pipe(
-                  Effect.as({
-                    code: MessageCode.make("tool.rechecked"),
-                    data: { repository: Option.getOrElse(call.repository, () => "") },
-                  }),
-                ),
-            },
-          ],
-          [
-            refuse,
-            {
-              run: () =>
-                Effect.fail(
-                  OperationRefusal.make({
-                    code: MessageCode.make("tool.refused"),
-                    data: { state: "busy" },
-                  }),
-                ),
-            },
-          ],
-        ]),
-      }),
-    ),
-    streams: [],
-  });
-
 /** The body of an answer: a message, or an API error. */
 const AnswerBody = Schema.Struct({
   code: Schema.optional(Schema.String),
@@ -353,18 +266,10 @@ const withServer = <A, E>(
     const state: OperatorState = { actions: [], refusing: false, gate: Option.none() };
     const operator = fakeOperator(state);
     const calls = yield* Ref.make<ReadonlyArray<OperationCall>>([]);
-    const loaded = yield* instance;
+    const loaded = yield* toolInstance;
     const { layer } = supervisedRuntime([toolPlugin(calls)], loaded);
     return yield* Effect.gen(function* () {
-      if (options.running) {
-        const supervisor = yield* PluginSupervisor;
-        yield* Effect.forkScoped(supervisor.run);
-        const sources = yield* TriggerSources;
-        yield* sources.attachedChanges.pipe(
-          Stream.filter((attached) => attached.has(PluginName.make("tool"))),
-          Stream.runHead,
-        );
-      }
+      if (options.running) yield* runToolPlugin;
       yield* registerCoreOperations.pipe(Effect.provide(operator));
       const operations = yield* PluginOperations;
       const routes = apiRoutes.pipe(Layer.provide(apiCatalogs));
