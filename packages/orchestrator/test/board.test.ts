@@ -1,3 +1,4 @@
+import { runCan } from "./support/can.ts";
 import { catalog } from "@usine/agents/harness";
 import { jsonKey } from "@usine/core/json-key";
 import { boardRunSummary } from "../src/operator/operator.ts";
@@ -144,11 +145,12 @@ const runForBoard = (id: string, state: "Waiting" | "Running" | "Failed" | "Succ
     approval: null,
     runAgain: null,
     pullRequestUrl: null,
-    canApprove: state === "Waiting",
-    canRetry: state === "Failed",
-    canResolveFailure: state === "Failed",
-    canCancel: state === "Waiting" || state === "Running",
-    canRunAgain: false,
+    can: runCan([
+      ...(state === "Waiting" ? (["approve"] as const) : []),
+      ...(state === "Failed" ? (["retry", "retryWithCurrentAgent", "editAndRetry"] as const) : []),
+      ...(state === "Failed" ? (["resolveFailure"] as const) : []),
+      ...(state === "Waiting" || state === "Running" ? (["cancel"] as const) : []),
+    ]),
   });
 
 describe("Board projection", () => {

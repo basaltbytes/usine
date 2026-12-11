@@ -1,6 +1,6 @@
+import { adminAccess } from "~/lib/testing/access";
 import { DndContext } from "@dnd-kit/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { administratorPermissions } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { type BoardLaneView, ReadOnlyBoardLaneView } from "@usine/api/board";
 import { flushSync } from "react-dom";
@@ -10,7 +10,7 @@ import { page } from "vitest/browser";
 import { BoardColumn } from "~/features/projects/components/column";
 import { laneFoldMemory } from "~/features/projects/lib/folds";
 import { boardOverview } from "~/lib/projects/fixture";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { WithRouter } from "~/lib/testing/memory-router";
 import "~/index.css";
 
@@ -31,7 +31,7 @@ const show = (lane: BoardLaneView, project = ProjectId.make("board-test")) => {
   root = mounted;
   flushSync(() =>
     mounted.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={new QueryClient()}>
           <WithRouter>
             <DndContext>
@@ -54,7 +54,7 @@ const show = (lane: BoardLaneView, project = ProjectId.make("board-test")) => {
             </DndContext>
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 };

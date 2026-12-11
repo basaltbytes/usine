@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { accessProblemCopy } from "~/lib/github-access";
 import type { GitHubAccessCheckFailedNeed, GitHubAccessNeed } from "@usine/api/needs";
-import { Option } from "effect";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import {
   Dialog,
@@ -13,10 +11,10 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { useGitHubAccessCheck } from "~/hooks/use-github-access-check";
-import { useCan } from "~/lib/permissions";
-import { checkAccess, checkingAccess, needCopy, needDetailsLabel } from "~/lib/needs-you/strings";
-import { FixLink } from "./fix-link";
+import { useInstanceCan } from "~/lib/permissions";
+import { checkAccess, checkingAccess, needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
+import { NoticeActions } from "./notice-actions";
 
 type GitHubAccessAskProps = {
   readonly need: GitHubAccessNeed | GitHubAccessCheckFailedNeed;
@@ -28,30 +26,28 @@ type GitHubAccessAskProps = {
  * it, or says that the checks fail. An instance admin can run the check again.
  */
 export const GitHubAccessAsk = ({ need, dismiss }: GitHubAccessAskProps) => {
-  const admin = useCan("admin");
+  const can = useInstanceCan();
   const check = useGitHubAccessCheck();
   const [showDetails, setShowDetails] = useState(false);
-  // Neither need names a harness.
-  const copy = needCopy(need, (harness) => harness);
-  const fix =
-    need._tag === "GitHubAccessNeed"
-      ? Option.getOrUndefined(accessProblemCopy(need.problem).link)
-      : undefined;
+  const { notice } = need;
   return (
     <>
       <NeedItem
-        copy={copy}
-        heading={copy.title}
+        need={need}
         dismiss={dismiss}
         description={check.isPending ? checkingAccess : null}
         error={check.isError ? check.error.message : null}
-        actions={fix === undefined ? undefined : <FixLink link={fix} variant="ghost" />}
+        actions={
+          notice.actions.length === 0 ? undefined : (
+            <NoticeActions notice={notice} variant="ghost" />
+          )
+        }
         menu={
           <>
             <DropdownMenuItem onClick={() => setShowDetails(true)}>
               {needDetailsLabel}
             </DropdownMenuItem>
-            {admin && (
+            {can.checkGitHubAccess.allowed && (
               <DropdownMenuItem disabled={check.isPending} onClick={() => check.mutate()}>
                 {check.isPending ? checkingAccess : checkAccess}
               </DropdownMenuItem>
@@ -62,12 +58,12 @@ export const GitHubAccessAsk = ({ need, dismiss }: GitHubAccessAskProps) => {
       <Dialog open={showDetails} onOpenChange={setShowDetails}>
         <DialogContent className="max-h-[70dvh] overflow-y-auto wrap-anywhere">
           <DialogHeader>
-            <DialogTitle>{copy.title}</DialogTitle>
-            <DialogDescription>{copy.detail}</DialogDescription>
+            <DialogTitle>{notice.title}</DialogTitle>
+            <DialogDescription>{notice.message}</DialogDescription>
           </DialogHeader>
-          {fix !== undefined && (
+          {notice.actions.length > 0 && (
             <DialogFooter>
-              <FixLink link={fix} variant="outline" />
+              <NoticeActions notice={notice} variant="outline" />
             </DialogFooter>
           )}
         </DialogContent>

@@ -30,7 +30,6 @@ import { entityQuery } from "~/features/configuration/queries";
 import { flowCopy } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
-import { useCan } from "~/lib/permissions";
 import { streamNamed, useStreams } from "~/lib/configuration/capabilities";
 import { LoopsViewSwitch } from "~/features/configuration/components/loops/view-switch";
 import type { PauseLoop } from "~/features/configuration/components/loops/list";
@@ -56,7 +55,6 @@ type LoopsFlowProps = {
  * Save writes entity by entity.
  */
 export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => {
-  const canEdit = useCan("maintain", project.id);
   const drafts = useLoopDrafts(project.id);
   const streams = useStreams();
   const inProject = projectLoops(configuration, project);
@@ -65,11 +63,10 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
   const reads = useQueries({
     queries: items.map(({ name }) => entityQuery(entityKey("loop", name))),
   });
-  // The project's lanes are what a label's lane changes.
-  const projectRead = useQuery({
-    ...entityQuery(entityKey("project", project.id)),
-    enabled: canEdit,
-  });
+  // The project's lanes are what a label's lane changes. A member who may replace the project
+  // edits its loops, labels, and lanes in the Flow view.
+  const projectRead = useQuery(entityQuery(entityKey("project", project.id)));
+  const canEdit = projectRead.data?.can.replaceConfigurationEntity.allowed === true;
   const stored = items.flatMap(
     (view, index): ReadonlyArray<StoredLoop & { readonly view: typeof view }> => {
       const read = reads[index]?.data;
@@ -96,7 +93,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
     })),
     ...unreadable,
   ];
-  const loading = reads.some(({ isPending }) => isPending) || (canEdit && projectRead.isPending);
+  const loading = reads.some(({ isPending }) => isPending) || projectRead.isPending;
   const editable = canEdit && !drafts.saving;
   const agent = (name: string): FlowAgent => ({
     name,
@@ -136,6 +133,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
     !editable || read === undefined
       ? null
       : {
+          project: project.id,
           stored: storedLabels,
           declared,
           lanes,

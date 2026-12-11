@@ -1,5 +1,7 @@
 import { ItemNumber } from "@usine/core/item";
-import { MergeMethod, MergeRefusal } from "@usine/core/merge";
+import { Can } from "@usine/core/can";
+import { MergeMethod } from "@usine/core/merge";
+import { Message } from "@usine/core/message";
 import { OperatorActor } from "@usine/core/operator";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
@@ -27,14 +29,15 @@ export class PullRequestMergeCheckView extends Schema.Class<
   Brand.Brand<"@usine/api/task/merge/PullRequestMergeCheckView">
 >("@usine/orchestrator/PullRequestMergeCheckView")({
   pullRequest: ItemNumber,
-  /** The pull request's head on GitHub. */
-  head: CommitSha,
-  /** The method that usine merges with, or null when the repository allows none that it can use. */
+  /** The pull request's head on GitHub, or null when usine refused before it read GitHub. */
+  head: Schema.NullOr(CommitSha),
+  /** The method that usine merges with, or null when it has none or didn't read GitHub. */
   method: Schema.NullOr(MergeMethod),
-  /** Why usine refuses the merge, or null when it would merge. */
-  refusal: Schema.NullOr(MergeRefusal),
-  /** The refusal as one sentence, or null when usine would merge. */
-  reason: Schema.NullOr(Schema.String),
+  /**
+   * Whether this member may merge now. A refusal is `access.denied` for a member without
+   * `maintain`, one `merge.*` code per reason usine refuses the merge, or `merge.no_method`.
+   */
+  can: Schema.Struct({ merge: Can }),
 }) {}
 
 /** A merge that usine made. */
@@ -66,3 +69,18 @@ export class TaskMergeView extends Schema.Class<
   /** The merge time as an ISO 8601 timestamp. */
   mergedAt: Schema.String,
 }) {}
+
+/** An HTTP 409 response when usine refuses a merge; `reason` has the code that `mergeCheck` gives. */
+export class MergeRefusedRefusal extends Schema.Error<
+  MergeRefusedRefusal,
+  Brand.Brand<"@usine/api/task/merge/MergeRefusedRefusal">
+>("MergeRefusedRefusal")(
+  {
+    /** The fixed domain error tag that identifies this refusal. */
+    error: Schema.Literal("MergeRefused"),
+    /** The refusal's sentence. */
+    message: Schema.String,
+    reason: Message,
+  },
+  { httpApiStatus: 409 },
+) {}

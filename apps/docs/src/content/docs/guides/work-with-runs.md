@@ -37,4 +37,4 @@ usine applies that outcome's label changes, records it on the attempt, resolves 
 
 ## Pool usage warnings
 
-**Needs attention** displays a pool usage warning whenever a billing window is at or above 80% with a future reset time, showing the current percentage and reset timestamp. Select **Dismiss** to hide the warning until usage enters the next band (90%, 95%, or 100%) or the reset time changes, or **Undo** to restore it. Warnings clear automatically once usage drops below 80% or the reset time passes; scheduling continues normally while a warning is shown.
+**Needs attention** displays a pool usage warning whenever a billing window is at or above 80% with a future reset time, showing the current percentage and reset timestamp. Select **Dismiss** to hide the warning until usage enters the next band (90%, 95%, or 100%) or the reset time changes, or **Undo** to restore it. A dismissed entry moves to **Dismissed** at once; the project badges in the sidebar follow when the overview is read again, usually within a second. Warnings clear automatically once usage drops below 80% or the reset time passes; scheduling continues normally while a warning is shown.

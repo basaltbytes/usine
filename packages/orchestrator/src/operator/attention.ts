@@ -1,3 +1,4 @@
+import { isOpenTag } from "@usine/core/run/state";
 import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
@@ -13,33 +14,38 @@ import {
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
 } from "@usine/api/board";
-import { boardTaskRuns } from "./board/projection.ts";
+import { boardTaskRuns } from "@usine/api/board";
 import {
   accessNeedRevision,
   accessRevisionRepositories,
   problemRepositories,
 } from "./github-access/projection.ts";
-import {
-  NeedView,
-  PoolLimitNeed,
-  POOL_LIMIT_WARNING_PERCENT,
-  RunFailureNeed,
-} from "@usine/api/needs";
+import { type NeedView, POOL_LIMIT_WARNING_PERCENT } from "@usine/api/needs";
 import type { RunSummaryView } from "@usine/api/run";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
+import { canonicalRepositoryName } from "@usine/core/repository";
+import { ProjectId, repositoryProjectSlug } from "@usine/core/project";
+import {
+  completeNeed,
+  dismissalCan,
+  NeedFact,
+  PoolLimitFact,
+  RunFailureFact,
+} from "./needs/fact.ts";
+import { needNotice } from "./needs/notice.ts";
 
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off
-const encodeNeed = Schema.encodeSync(NeedView);
+const encodeNeed = Schema.encodeSync(NeedFact);
 // @effect-diagnostics-next-line schemaSync:off
-const encodeRunFailure = Schema.encodeSync(RunFailureNeed);
+const encodeRunFailure = Schema.encodeSync(RunFailureFact);
 
 /**
  * Identifies the condition to dismiss. Pool usage is grouped into threshold bands, a failed Run's
  * revision leaves out its CI fix Run, which changes while the failure stays the same, and a
  * capacity group at capacity keeps its revision until it stops refusing.
  */
-export const attentionKey = (need: NeedView): AttentionKey => {
+export const attentionKey = (need: NeedFact): AttentionKey => {
   const content = Match.value(need).pipe(
     Match.tag("PoolLimitNeed", (pool) => ({
       pool: pool.pool,
@@ -67,7 +73,7 @@ export const attentionKey = (need: NeedView): AttentionKey => {
   });
 };
 
-export const needRepositories = (need: NeedView) =>
+export const needRepositories = (need: NeedFact) =>
   Match.valueTags(need, {
     GitHubAccessNeed: ({ problem }) => problemRepositories(problem),
     GitHubAccessCheckFailedNeed: () => [],
@@ -97,7 +103,7 @@ export const taskNeedsAttention = (
     readonly items: ReadonlyArray<Pick<BoardTaskView["items"][number], "itemKey">>;
     readonly runs: ReadonlyArray<Pick<RunSummaryView, "id">>;
   },
-  needs: ReadonlyArray<NeedView>,
+  needs: ReadonlyArray<NeedFact>,
 ): boolean =>
   needs.some((need) => {
     if (need._tag === "UnresponsiveWorkerNeed")
@@ -110,18 +116,50 @@ export const taskNeedsAttention = (
     return false;
   });
 
-/** Keeps all attention badges consistent with the visible entries, preserving run actions. */
+/** Returns the ID of `project`, or the slug of its repository in a repository-only projection. */
+const projectIdOf = (project: ProjectView): ProjectId =>
+  project.id ?? ProjectId.make(repositoryProjectSlug(project.repository));
+
+/**
+ * Returns the projects of `projects` that `need` affects: the projects that contain the
+ * repositories it names, or every project for the GitHub token entry, a GitHub access entry whose
+ * problem names no repository, and failing access checks, because each of them stops polling
+ * every repository. Every other need that names no repository affects no project.
+ */
+export const needProjects = (
+  need: NeedFact,
+  projects: ReadonlyArray<ProjectView>,
+): ReadonlyArray<ProjectId> => {
+  const everyProject =
+    need._tag === "GitHubTokenNeed" ||
+    need._tag === "GitHubAccessCheckFailedNeed" ||
+    (need._tag === "GitHubAccessNeed" && problemRepositories(need.problem).length === 0);
+  if (everyProject) return projects.map(projectIdOf);
+  const named = new Set(needRepositories(need).map(canonicalRepositoryName));
+  return projects
+    .filter((project) =>
+      [project.repository, ...project.repositories].some((name) =>
+        named.has(canonicalRepositoryName(name)),
+      ),
+    )
+    .map(projectIdOf);
+};
+
+/**
+ * Keeps all attention badges consistent with the visible entries, preserving run actions: a
+ * project needs you when one of `needsYou` lists it in `projects`.
+ */
 export const projectAttention = (
   projects: ReadonlyArray<ProjectView>,
   needsYou: ReadonlyArray<NeedView>,
 ): ReadonlyArray<ProjectView> => {
-  const repositories = new Set(needsYou.flatMap(needRepositories));
+  const marked = new Set(needsYou.flatMap((need) => need.projects));
   return projects.map((project) =>
     ProjectView.make({
       ...project,
-      status: [project.repository, ...project.repositories].some((name) => repositories.has(name))
+      status: marked.has(projectIdOf(project))
         ? "needs-you"
-        : (project.runs ?? []).some(({ canCancel }) => canCancel)
+        : (project.runs ?? []).some(({ state }) => isOpenTag(state))
           ? "active"
           : "clear",
       board: BoardView.make({
@@ -145,16 +183,29 @@ export const projectAttention = (
   );
 };
 
+/**
+ * Completes each of `needs` with its attention key, the projects among `projects` that it affects,
+ * and its notice, and splits them into those that need you and those that `acknowledgements`
+ * dismissed.
+ */
 export const partitionNeeds = (
-  needs: ReadonlyArray<NeedView>,
+  needs: ReadonlyArray<NeedFact>,
   acknowledgements: ReadonlyArray<Pick<AttentionKey, "id" | "revision">>,
+  projects: ReadonlyArray<ProjectView>,
 ) => {
   const dismissed = new Set(acknowledgements.map(({ id, revision }) => jsonKey([id, revision])));
   const needsYou: Array<NeedView> = [];
   const dismissedNeeds: Array<NeedView> = [];
-  for (const need of needs) {
-    const { id, revision } = attentionKey(need);
-    (dismissed.has(jsonKey([id, revision])) ? dismissedNeeds : needsYou).push(need);
+  for (const fact of needs) {
+    const attention = attentionKey(fact);
+    const isDismissed = dismissed.has(jsonKey([attention.id, attention.revision]));
+    const need = completeNeed(fact, {
+      attention,
+      projects: needProjects(fact, projects),
+      notice: needNotice(fact),
+      can: dismissalCan(isDismissed),
+    });
+    (isDismissed ? dismissedNeeds : needsYou).push(need);
   }
   return { needsYou, dismissedNeeds };
 };
@@ -167,7 +218,7 @@ export const poolLimitNeeds = (
   snapshots: ReadonlyArray<PoolRateLimitsUpdated>,
   now: DateTime.Utc,
   pools: ReadonlyArray<PoolDescriptor>,
-): ReadonlyArray<PoolLimitNeed> =>
+): ReadonlyArray<PoolLimitFact> =>
   snapshots.flatMap(({ pool, login, rateLimits }) =>
     (["primary", "secondary"] as const).flatMap((window) => {
       const limit = rateLimits[window];
@@ -175,7 +226,7 @@ export const poolLimitNeeds = (
       const { usedPercent, resetsAt } = limit.value;
       if (Option.isNone(resetsAt) || !DateTime.isGreaterThan(resetsAt.value, now)) return [];
       return [
-        PoolLimitNeed.make({
+        PoolLimitFact.make({
           id: `pool-limit:${pool}:${window}`,
           pool,
           label: declaredPool(pools, pool).label,
@@ -208,7 +259,11 @@ export const poolAttentionFor = (
     });
     if (needs.length === 0) return overview;
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements);
+    const { needsYou, dismissedNeeds } = partitionNeeds(
+      needs,
+      storedAcknowledgements,
+      overview.projects,
+    );
     return ReadyOverview.make({
       ...overview,
       needsYou: [...overview.needsYou, ...needsYou],
@@ -221,7 +276,7 @@ export const attentionAudiences = (key: AttentionKey): ReadonlyArray<ChangeAudie
   const repositories = Option.getOrElse(
     Option.orElse(
       Option.map(
-        Schema.decodeOption(Schema.fromJsonString(NeedView))(key.revision),
+        Schema.decodeOption(Schema.fromJsonString(NeedFact))(key.revision),
         needRepositories,
       ),
       () => accessRevisionRepositories(key.revision),

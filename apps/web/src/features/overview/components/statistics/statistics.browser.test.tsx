@@ -1,5 +1,5 @@
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { adminAccess, adminSession } from "~/lib/testing/access";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { DeskView } from "@usine/api/desk";
@@ -67,7 +67,7 @@ const renderOverview = async (
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -78,11 +78,11 @@ const renderOverview = async (
   const mounted = root;
   flushSync(() =>
     mounted.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 };

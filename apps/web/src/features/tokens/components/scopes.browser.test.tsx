@@ -1,3 +1,4 @@
+import { accessOf } from "~/lib/testing/access";
 import { PermissionGrant, ProjectScope, TokenId } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -5,7 +6,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { configurationFixture } from "~/lib/configuration/fixture";
 import { TokenScopes } from "./scopes";
@@ -35,9 +36,9 @@ it("offers only granted scopes and displays the new secret once", async () => {
     flushSync(() =>
       root.render(
         <QueryClientProvider client={client}>
-          <PermissionsContext.Provider value={grants}>
+          <AccessContext.Provider value={accessOf(grants)}>
             <TokenScopes />
-          </PermissionsContext.Provider>
+          </AccessContext.Provider>
         </QueryClientProvider>,
       ),
     );
@@ -87,10 +88,10 @@ it("sends an operation ceiling and an expiry with a new token, and keeps or remo
     flushSync(() =>
       root.render(
         <QueryClientProvider client={client}>
-          <PermissionsContext.Provider value={grants}>
+          <AccessContext.Provider value={accessOf(grants)}>
             <TokenScopes />
             <TokenScopes token={token} />
-          </PermissionsContext.Provider>
+          </AccessContext.Provider>
         </QueryClientProvider>,
       ),
     );

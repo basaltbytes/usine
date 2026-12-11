@@ -1,6 +1,6 @@
 import { ProviderConnections } from "~/components/providers/connections";
 import { CheckCircleIcon } from "@phosphor-icons/react";
-import type { AccessProblem } from "@usine/api/github";
+import type { AccessProblem, AccessProblemEntry } from "@usine/api/github";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";
@@ -26,8 +26,11 @@ import {
 } from "./strings";
 
 /** Whether installing the App, or an owner approving its installation, fixes every problem. */
-const installs = (problems: ReadonlyArray<AccessProblem>): boolean =>
-  problems.every(({ _tag }) => _tag === "AppNotInstalled" || _tag === "AppInstallationRequested");
+const installs = (problems: ReadonlyArray<AccessProblemEntry>): boolean =>
+  problems.every(
+    ({ problem }) =>
+      problem._tag === "AppNotInstalled" || problem._tag === "AppInstallationRequested",
+  );
 
 type SetupPageProps = { readonly error?: string | undefined };
 export const SetupPage = ({ error }: SetupPageProps) => {

@@ -1,0 +1,74 @@
+import type { NeedView } from "@usine/api/needs";
+import type { LoopName } from "@usine/core/loop";
+import { Match, Option } from "effect";
+import type { ReactNode } from "react";
+import { messageText, nextTryLabel, resetsLabel } from "~/lib/needs-you/strings";
+import { SeverityIcon } from "./severity-icon";
+
+/** What a need's row shows from the need's own fields, in Needs attention and among the dismissed. */
+interface NeedRow {
+  readonly heading?: string;
+  /** The row's detail, when it isn't the notice's sentence as it is. */
+  readonly detail?: string;
+  /** Shown before the title of an entry without an item, such as a severity icon. */
+  readonly icon?: ReactNode;
+  readonly loop?: LoopName;
+  /** When the condition started, as an ISO 8601 timestamp. */
+  readonly since?: string;
+  /** A fact shown after the detail, such as when the condition ends. */
+  readonly description?: string | null;
+}
+
+const titled = ({ notice }: NeedView): NeedRow => ({ heading: notice.title });
+const worker = ({ worker }: { readonly worker: string }): NeedRow => ({ heading: worker });
+const workerMessage = ({
+  worker,
+  message,
+}: {
+  readonly worker: string;
+  readonly message: string;
+}) => ({
+  heading: `${worker} · ${message}`,
+});
+
+/** Returns the heading, detail, loop, and times of `need`'s row, from the fields the server sent. */
+export const needRow = (need: NeedView): NeedRow =>
+  Match.valueTags(need, {
+    ApprovalNeed: ({ loop, approvalReason }) => ({
+      heading: loop,
+      loop,
+      description: approvalReason,
+    }),
+    RunFailureNeed: ({ loop, fixRun, labelChangeFailure, notice }) => ({
+      loop,
+      description: fixRun !== null || labelChangeFailure !== undefined ? notice.message : null,
+    }),
+    UnconfirmedStopNeed: ({ loop }) => ({ loop }),
+    CycleBudgetNeed: ({ ask, itemLabel }) => ({ heading: itemLabel, loop: ask.blockedLoop }),
+    SourceFailureNeed: ({ notice, failure }) => ({
+      heading: notice.title,
+      detail: messageText(notice.message),
+      icon: <SeverityIcon severity={notice.severity} />,
+      ...Option.match(failure.loop, { onNone: () => ({}), onSome: (loop) => ({ loop }) }),
+    }),
+    GitHubAccessNeed: titled,
+    GitHubAccessCheckFailedNeed: (need) => ({ ...titled(need), since: need.since }),
+    GitHubTokenNeed: (need) => ({ ...titled(need), since: need.since }),
+    WebhookSilenceNeed: (need) => ({ ...titled(need), since: need.startedAt }),
+    CheckRunsWithheldNeed: titled,
+    ProviderCapacityNeed: (need) => ({
+      ...titled(need),
+      since: need.since,
+      description: nextTryLabel(need.nextTryAt),
+    }),
+    PoolLimitNeed: (need) => ({ ...titled(need), description: resetsLabel(need.resetsAt) }),
+    UnconfiguredWorkerNeed: worker,
+    WorkerGatewayNeed: worker,
+    WorkerPausedNeed: worker,
+    WorkerPreflightNeed: workerMessage,
+    WorkerQuotaNeed: workerMessage,
+    UnresponsiveWorkerNeed: (need) => ({ ...worker(need), since: need.lastAnsweredAt }),
+    UpgradeDrainNeed: () => ({}),
+    BoardProjectionNeed: () => ({}),
+    ConfigFileNeed: () => ({}),
+  });

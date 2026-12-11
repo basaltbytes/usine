@@ -1,4 +1,4 @@
-import { boardTaskRuns } from "@usine/orchestrator/operator";
+import { boardTaskRuns } from "@usine/api/board";
 import { CiHandoffLine } from "~/components/runs/ci";
 import { ItemMark } from "~/components/item/mark";
 import { StateMark } from "~/components/status-badge";

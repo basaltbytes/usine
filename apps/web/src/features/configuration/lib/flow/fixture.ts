@@ -1,8 +1,6 @@
 import { DeclaredLabel } from "@usine/core/label";
 import { Project } from "@usine/core/project";
 import { Result, Schema } from "effect";
-import { entityKey } from "~/features/configuration/lib/entities";
-import { readForm } from "~/features/configuration/lib/forms";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { readFlowLoop, type FlowLoop } from "./model";
 
@@ -73,9 +71,210 @@ export const dogfoodLoopNames: ReadonlyArray<DogfoodLoop> = [
   "usine/rebase-pr",
 ];
 
+/** The form JSON of each dogfood loop, as the server reads its file. */
+const dogfoodLoopValues = {
+  "usine/start-dev": {
+    name: "usine/start-dev",
+    trigger: {
+      on: "github.issue",
+      label: ["ready-for-agent"],
+    },
+    selector: {
+      _tag: "None",
+    },
+    approval: "none",
+    maxCycles: 3,
+    ci: {
+      _tag: "Some",
+      value: {
+        fixLoop: "usine/act-on-findings",
+        timeoutSeconds: 1800,
+      },
+    },
+    check: {
+      _tag: "None",
+    },
+    labels: {
+      _tag: "Some",
+      value: {
+        onStart: {
+          add: ["agent-in-progress"],
+          remove: ["ready-for-agent"],
+        },
+        onGreen: {
+          add: [],
+          remove: ["agent-in-progress"],
+          pullRequest: {
+            add: ["ready-for-review"],
+            remove: [],
+          },
+        },
+      },
+    },
+    permissions: "write",
+    priority: {
+      _tag: "None",
+    },
+    step: "run",
+    agent: "developer",
+    body: "Implement the issue.\n",
+  },
+  "usine/review-pr": {
+    name: "usine/review-pr",
+    trigger: {
+      on: "github.pr",
+      label: ["ready-for-review"],
+      without: ["review-passed", "ready-to-merge"],
+    },
+    selector: {
+      _tag: "None",
+    },
+    approval: "none",
+    maxCycles: 3,
+    ci: {
+      _tag: "None",
+    },
+    check: {
+      _tag: "None",
+    },
+    labels: {
+      _tag: "Some",
+      value: {
+        onStart: {
+          add: [],
+          remove: ["ready-for-review"],
+        },
+        outcomes: {
+          passed: {
+            when: "No finding blocks the merge.",
+            add: ["ready-to-merge"],
+            remove: ["agent-review-findings"],
+          },
+          findings: {
+            when: "A finding blocks the merge.",
+            add: ["agent-review-findings"],
+            remove: [],
+          },
+          "head-moved": {
+            when: "The pull request has a newer head than the one reviewed.",
+            add: ["ready-for-review"],
+            remove: [],
+          },
+        },
+      },
+    },
+    permissions: "write",
+    priority: {
+      _tag: "None",
+    },
+    step: "run",
+    agent: "reviewer",
+    body: "Review the pull request.\n",
+  },
+  "usine/act-on-findings": {
+    name: "usine/act-on-findings",
+    trigger: {
+      on: "github.pr",
+      label: ["agent-review-findings"],
+    },
+    selector: {
+      _tag: "None",
+    },
+    approval: "none",
+    maxCycles: 3,
+    ci: {
+      _tag: "Some",
+      value: {
+        fixLoop: "usine/act-on-findings",
+        timeoutSeconds: 1800,
+      },
+    },
+    check: {
+      _tag: "None",
+    },
+    labels: {
+      _tag: "Some",
+      value: {
+        onStart: {
+          add: [],
+          remove: ["agent-review-findings"],
+        },
+        onQuestion: {
+          add: ["agent-review-findings"],
+          remove: [],
+        },
+        onGreen: {
+          add: ["ready-for-review"],
+          remove: [],
+        },
+        outcomes: {
+          "nothing-to-fix": {
+            when: "Each finding has an answer and nothing was pushed.",
+            add: ["ready-for-review"],
+            remove: [],
+          },
+        },
+      },
+    },
+    permissions: "write",
+    priority: {
+      _tag: "None",
+    },
+    step: "run",
+    agent: "developer",
+    body: "Address the review findings.\n",
+  },
+  "usine/rebase-pr": {
+    name: "usine/rebase-pr",
+    trigger: {
+      on: "github.pr",
+      if: 'item.mergeable == "CONFLICTING"',
+      label: ["ready-to-merge", "ready-for-review"],
+    },
+    selector: {
+      _tag: "None",
+    },
+    approval: "none",
+    maxCycles: 3,
+    ci: {
+      _tag: "None",
+    },
+    check: {
+      _tag: "None",
+    },
+    labels: {
+      _tag: "Some",
+      value: {
+        onBlocked: {
+          add: [],
+          remove: ["ready-for-review", "ready-to-merge"],
+        },
+        outcomes: {
+          rebased: {
+            when: "The pull request has the base branch merged in.",
+            add: [],
+            remove: [],
+          },
+          "head-moved": {
+            when: "Someone pushed before the run began.",
+            add: [],
+            remove: [],
+          },
+        },
+      },
+    },
+    permissions: "write",
+    priority: {
+      _tag: "None",
+    },
+    step: "run",
+    agent: "finisher",
+    body: "Merge the base branch into the pull request.\n",
+  },
+} satisfies { readonly [L in DogfoodLoop]: Schema.JsonObject };
+
 /** Returns the stored form JSON of the dogfood loop `name`. */
-export const dogfoodLoopValue = (name: DogfoodLoop): Schema.JsonObject =>
-  Result.getOrThrow(readForm(entityKey("loop", name), dogfoodLoopFiles[name]));
+export const dogfoodLoopValue = (name: DogfoodLoop): Schema.JsonObject => dogfoodLoopValues[name];
 
 export const dogfoodFlowLoop = (name: DogfoodLoop): FlowLoop => {
   const loop = Result.getOrThrow(readFlowLoop(dogfoodLoopValue(name), flowStreams));

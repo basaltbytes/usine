@@ -29,6 +29,17 @@ for (const role of ["operator", "maintainer"] as const)
         });
         const own = yield* request("GET", "/entities/project/acme-project");
         expect(own.status).toBe(200);
+        // The entries answer what the writes below get: a maintainer may change the lanes only.
+        expect(own.body).toMatchObject({
+          can: {
+            replaceConfigurationEntity:
+              role === "maintainer" ? { allowed: true } : { allowed: false },
+            deleteConfigurationEntity: {
+              allowed: false,
+              reason: { code: "access.denied", data: { needs: "admin" } },
+            },
+          },
+        });
 
         expect((yield* request("GET", "/entities/project/acme-other")).status).toBe(403);
 
@@ -135,6 +146,13 @@ for (const role of ["operator", "maintainer"] as const)
           });
           const other = yield* request("GET", "/revisions?project=acme-other");
           expect(other).toEqual({ status: 200, body: { revisions: [], nextBefore: null } });
+          // The revert of a change of lanes is a change of lanes, which the maintainer may make.
+          const lanes = yield* request("GET", "/revisions/6");
+          expect(lanes).toMatchObject({
+            status: 200,
+            body: { can: { revertConfigurationRevision: { allowed: true } } },
+          });
+          expect((yield* request("POST", "/revisions/6/revert", { expected: 6 })).status).toBe(200);
         }
       }).pipe(Effect.scoped),
     ));

@@ -1,5 +1,5 @@
+import { boardTaskRuns } from "@usine/api/board";
 import type { Harness } from "@usine/core/agent/brain";
-import { boardTaskRuns } from "@usine/orchestrator/operator";
 import { isSettledItemState } from "@usine/core/project";
 import type { BoardTaskView } from "@usine/api/board";
 import type { RunSummaryView } from "@usine/api/run";
@@ -10,7 +10,7 @@ import { failureMessage } from "~/lib/runs/strings";
  * unresolved, and the Run's Item isn't closed or merged.
  */
 export const failureNeedsYou = (item: BoardTaskView, run: RunSummaryView): boolean =>
-  run.canResolveFailure &&
+  run.failureUnresolved &&
   !item.items.some(({ itemKey, state }) => itemKey === run.itemKey && isSettledItemState(state));
 
 /** A failed Run that needs attention, with the message of its latest failed Attempt. */

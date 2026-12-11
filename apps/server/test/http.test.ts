@@ -1,3 +1,6 @@
+import { testViewer } from "./support/viewer.ts";
+import { runCan } from "./support/can.ts";
+import { allowed, type Can, refused } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
 import { fileURLToPath } from "node:url";
 import { webRequest } from "../../../tooling/test/http.mts";
@@ -6,6 +9,7 @@ import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import {
   administratorPermissions,
+  PermissionGrant,
   RequestPermissions,
   RoleBinding,
   InstanceScope,
@@ -17,14 +21,16 @@ import { DocumentationApi } from "@usine/api";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
 import { Setup } from "../src/setup/control.ts";
-import { AuthApi } from "@usine/api/auth";
+import { AuthApi, OperationId } from "@usine/api/auth";
 import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
-import { operationPermission, operatorOpenApi } from "../src/openapi.ts";
+import { operationPermission, operatorOpenApi, STALE_ON_EXTENSION } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
+import { Notice } from "@usine/core/display";
+import { Message, MessageCode } from "@usine/core/message";
 import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";
-import { RequestCredentialKind } from "../src/auth/request.ts";
+import { RequestCredentialKind, RequestOperations } from "../src/auth/request.ts";
 import { authFixture, localSecret } from "./auth/fixture.ts";
 import { UpgradeView } from "@usine/api/upgrade";
 import { ServerUpgrades } from "../src/upgrade/control.ts";
@@ -57,8 +63,14 @@ import { GitHubLabelName } from "@usine/core/label";
 import { LaneName, StateLaneSource } from "@usine/config/board";
 import { UsineConfig } from "@usine/config/factory";
 import { AgentName } from "@usine/core/agent";
-import { AttemptId, AttemptTask } from "@usine/core/attempt";
-import { CycleBudgetAskId } from "@usine/core/cycle-budget";
+import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
+import {
+  CycleBudgetAsk,
+  CycleBudgetAskId,
+  CycleCount,
+  CycleLimit,
+  LoopCycleCount,
+} from "@usine/core/cycle-budget";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -89,23 +101,38 @@ import {
   BoardItemNotFoundError,
   boardRunSummary,
   CiNotPassedError,
+  ConfigurationEditor,
   configurationSummary,
   jsonBytes,
+  MergeRefusedError,
   PAGE_BYTES,
+  accessDenied,
 } from "@usine/orchestrator/operator";
-import { ApprovalNeed, CycleBudgetResetView } from "@usine/api/needs";
+import {
+  ApprovalNeed,
+  CycleBudgetNeed,
+  CycleBudgetResetView,
+  type NeedView,
+  RunFailureNeed,
+  UnconfiguredWorkerNeed,
+  WorkerPausedNeed,
+} from "@usine/api/needs";
 import {
   ApprovalView,
   AttemptGitHubChangesView,
   CommentedView,
   LabelRemovedView,
   RunGitHubChangesView,
+  LocalWorkerAccess,
   EditAndRetry,
   SessionIntervention,
   InfraFailureView,
+  RunBriefView,
   RunDetailView,
+  RunDurationView,
   RunView,
   TaskUsageView,
+  TextExcerptView,
 } from "@usine/api/run";
 import {
   LabelView,
@@ -125,10 +152,38 @@ import {
   TailTranscriptRequest,
   type TranscriptRequest,
 } from "@usine/api/transcript";
-import { DeskView, RepositoryPollView, ClosedRunView } from "@usine/api/desk";
+import {
+  DeskView,
+  LoopPausedView,
+  RepositoryPollView,
+  ClosedRunView,
+  CycleBudgetUsedUpView,
+  RunFailedView,
+  RunningAttemptView,
+  StalledItemView,
+} from "@usine/api/desk";
 import { FactoryOverview, LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
-import { TaskCommentView, TaskItemView, TaskLaneView, TaskView } from "@usine/api/task";
-import { ConfigurationView, SettingsView, WorkerConfigurationView } from "@usine/api/configuration";
+import {
+  PullRequestMergeCheckView,
+  type PullRequestMerge,
+  TaskCommentView,
+  TaskItemView,
+  TaskLaneView,
+  TaskView,
+} from "@usine/api/task";
+import {
+  ConfigurationEntityView,
+  ConfigurationRevisionDetailView,
+  ConfigurationView,
+  SettingsView,
+  WorkerConfigurationView,
+} from "@usine/api/configuration";
+import {
+  ConfigurationEntityId,
+  ConfigurationEntityKey,
+  ConfigurationRevisionNumber,
+} from "@usine/config/configuration";
+import { HeadMoved } from "@usine/core/merge";
 import {
   NeedsAttentionView,
   OutcomeCountsView,
@@ -139,7 +194,7 @@ import {
 import { OperatorApi, OperatorHttpError } from "@usine/api/operator";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Schema, FileSystem } from "effect";
 import { HttpClient, HttpClientRequest, HttpRouter, FetchHttpClient } from "effect/http";
-import { HttpApiClient } from "effect/http-api";
+import { HttpApiClient, type OpenApi } from "effect/http-api";
 import { beforeAll, afterAll, assert, describe, it } from "@effect/vitest";
 import { boundedDesk, projectSummary, summaryOverview, taskSummary } from "../src/changes/reads.ts";
 import { Port, SERVER_HOST } from "../src/cli.ts";
@@ -191,11 +246,7 @@ const run = RunView.make({
   runAgain: null,
   resultMessage: null,
   pullRequestUrl: null,
-  canApprove: true,
-  canRetry: false,
-  canResolveFailure: false,
-  canCancel: false,
-  canRunAgain: false,
+  can: runCan(["approve"]),
 });
 const detail = RunDetailView.make({
   agentDefinitionChanged: false,
@@ -204,7 +255,7 @@ const detail = RunDetailView.make({
   run: RunView.make({
     ...run,
     state: "Queued",
-    canApprove: false,
+    can: runCan([]),
     runAgain: RunAgain.make({
       from: RunId.make("run-0"),
       requestedBy: Option.some(OperatorLogin.make("Philippe")),
@@ -253,10 +304,36 @@ const overview = ReadyOverview.make({
       ],
       board: BoardView.make({ failures: [], lanes: [] }),
       preflightFindings: [],
+      can: {
+        createEntity: { loop: allowed, label: allowed },
+        converse: refused(
+          Message.make({
+            code: MessageCode.make("auth.member_required"),
+            data: {},
+            message: "Sign in as a member to talk to the supervisor.",
+          }),
+        ),
+      },
     }),
   ],
+  // The entries that the server answers for a request without a member.
   loops: [
-    LoopView.make({ name: loopName, trigger: "github.issue", agent: agentName, paused: true }),
+    LoopView.make({
+      name: loopName,
+      trigger: "github.issue",
+      agent: agentName,
+      paused: true,
+      can: {
+        pause: refused(
+          Message.make({
+            code: MessageCode.make("usine.loop_paused"),
+            data: { loop: loopName },
+            message: `Loop ${loopName} is already paused.`,
+          }),
+        ),
+        unpause: allowed,
+      },
+    }),
   ],
   needsYou: [
     ApprovalNeed.make({
@@ -265,6 +342,20 @@ const overview = ReadyOverview.make({
       runId,
       loop: loopName,
       item: null,
+      attention: AttentionKey.make({
+        id: `approval:${runId}`,
+        revision: AttentionRevision.make("approval"),
+      }),
+      can: { dismissNeed: allowed, undoDismissNeed: allowed, approve: allowed, cancel: allowed },
+      projects: [ProjectId.make("workspace")],
+      notice: Notice.make({
+        code: MessageCode.make("run.approval_needed"),
+        data: { loop: loopName },
+        severity: "information",
+        title: `${loopName}: approval needed`,
+        message: "Open the run for the task text",
+        actions: [],
+      }),
     }),
   ],
   webPages: "essential",
@@ -406,6 +497,7 @@ const configurationView = ConfigurationView.make({
       slots: null,
       prerequisites: null,
       harnesses: [],
+      can: { runPreflight: allowed },
     }),
   ],
   removedWorkers: [],
@@ -430,6 +522,11 @@ const configurationView = ConfigurationView.make({
 });
 const observation: OperatorObservation["Service"] = {
   overview: Effect.succeed(overview),
+  viewer: (caller) =>
+    Effect.gen(function* () {
+      const grants = yield* RequestPermissions;
+      return { ...caller, grants, instance: yield* Effect.orDie(instance) };
+    }),
   desk: Effect.succeed(desk),
   statistics: (window) => Effect.succeed(statisticsOf(window)),
   runStatistics: (window) => Effect.succeed(runStatisticsOf(window)),
@@ -605,6 +702,8 @@ it.live(
           assert.property(operation, "summary", `${method} ${path}`);
           assert.property(operation, "description", `${method} ${path}`);
           assert.isTrue(Option.isSome(operationPermission(operation)), `${method} ${path}`);
+          if (method === "get") assert.property(operation, STALE_ON_EXTENSION, `${method} ${path}`);
+          else assert.notProperty(operation, STALE_ON_EXTENSION, `${method} ${path}`);
           return [`${method.toUpperCase()} ${path}`];
         }),
       );
@@ -620,6 +719,27 @@ it.live(
       const createToken = generated.paths["/api/tokens"]?.post;
       assert.deepEqual(approve && operationPermission(approve), Option.some("operate"));
       assert.deepEqual(createToken && operationPermission(createToken), Option.some("tokens"));
+      const staleOnOf = (operation: OpenApi.OpenAPISpecOperation | undefined) =>
+        Object.entries(operation ?? {}).find(([key]) => key === STALE_ON_EXTENSION)?.[1];
+      assert.deepEqual(staleOnOf(generated.paths["/api/runs/{runId}"]?.get), {
+        on: [{ kind: "run", param: "runId" }, { kind: "configuration" }],
+        utcDayRollover: false,
+      });
+      assert.deepEqual(staleOnOf(generated.paths["/api/auth/session"]?.get), {
+        on: [{ kind: "configuration" }],
+        utcDayRollover: false,
+      });
+      assert.deepEqual(staleOnOf(generated.paths["/api/overview"]?.get), {
+        views: {
+          shell: { on: [{ kind: "navigation" }, { kind: "configuration" }], utcDayRollover: false },
+          attention: { on: [{ kind: "attention" }], utcDayRollover: false },
+          full: {
+            on: [{ kind: "project" }, { kind: "configuration" }, { kind: "navigation" }],
+            utcDayRollover: false,
+          },
+        },
+        withoutView: "full",
+      });
       assert.deepEqual(generated.paths["/api/overview"]?.get?.security, [
         { bearer: [] },
         { session: [] },
@@ -1048,6 +1168,7 @@ describe("operator HTTP API", () => {
     Effect.gen(function* () {
       let moved: BoardMove | undefined;
       const rejecting = Layer.mock(Operator)({
+        viewer: testViewer(),
         brief: (id) => Effect.fail(RunNotFoundError.make({ runId: id })),
         runAgain: (id) =>
           id === runId
@@ -1325,6 +1446,7 @@ describe("operator HTTP API", () => {
         });
         const inputs: Array<SessionIntervention> = [];
         const live = Layer.mock(Operator)({
+          viewer: testViewer(),
           resolveFailure: (id, attemptId) =>
             attemptId === "attempt/1"
               ? record(`resolve:${id}:${attemptId}`)
@@ -2206,3 +2328,608 @@ class RequestFailed extends Schema.TaggedError<RequestFailed, { readonly Brand: 
   "RequestFailed",
   { cause: Schema.Defect() },
 ) {}
+
+describe("what the operator HTTP API answers for the caller", () => {
+  const readOnWorkspace = [
+    PermissionGrant.make({
+      permission: "read",
+      scope: ProjectScope.make({ project: ProjectId.make("workspace") }),
+    }),
+  ];
+  const pullRequestNumber = ItemNumber.make(42);
+  const readHead = CommitSha.make("a".repeat(40));
+  const movedHead = CommitSha.make("c".repeat(40));
+  const loopKey = ConfigurationEntityKey.make({
+    kind: "loop",
+    identifier: ConfigurationEntityId.make("workspace/review-issue"),
+  });
+  const summary = RunSummaryView.make({
+    ...run,
+    attempts: run.attempts.map((attempt) => AttemptSummaryView.make(attempt)),
+  });
+  const pullRequestLink = BoardItemLink.make({
+    itemKey: ItemKey.make("github:basaltbytes/usine:42"),
+    kind: "pr",
+    number: pullRequestNumber,
+    title: "Review issue 31",
+    url: "https://github.com/basaltbytes/usine/pull/42",
+    state: "pr-open",
+    labels: [],
+    conflicting: false,
+  });
+  const workspace = ProjectId.make("workspace");
+  const workspaceLoop = LoopName.make("workspace/review-issue");
+  /** The fixture's instance with its repository in the `workspace` project. */
+  const workspaceInstance = Schema.decodeEffect(UsineConfig)({
+    version: 2,
+    projects: [{ id: workspace, name: "Workspace", repositories: [repositoryName] }],
+    repos: [{ name: repositoryName }],
+  }).pipe(
+    Effect.map((config) =>
+      LoadedInstance.make({
+        config,
+        agents: [],
+        invalidAgents: [],
+        loops: [],
+        quarantinedLoops: [],
+        warnings: [],
+      }),
+    ),
+    Effect.orDie,
+  );
+  const card = BoardTaskView.make({
+    ...pullRequestLink,
+    repository: repositoryName,
+    items: [pullRequestLink],
+    ...boardRunSummary([summary], summary, [pullRequestLink]),
+    runContext: [summary],
+    run: summary,
+    pullRequest: null,
+    needsYou: false,
+    loops: [],
+    usage: TaskUsageView.make({
+      durationMillis: 0,
+      runningSince: [],
+      unmeasured: 0,
+      tokens: TokenCount.make(0),
+      pools: [],
+      cost: null,
+    }),
+  });
+  const [project] = overview.projects;
+  assert(project !== undefined);
+  const boardProject = ProjectView.make({
+    ...project,
+    board: BoardView.make({
+      failures: [],
+      lanes: [
+        ReadOnlyBoardLaneView.make({
+          id: BoardLaneId.make("Review"),
+          name: LaneName.make("Review"),
+          origin: "authored",
+          sources: [StateLaneSource.make({ state: "pr-open" })],
+          items: [card],
+        }),
+      ],
+    }),
+  });
+  /** The fields that the server adds to every need, with its dismissal allowed. */
+  const completion = (id: string) => ({
+    id,
+    attention: AttentionKey.make({ id, revision: AttentionRevision.make("1") }),
+    projects: [workspace],
+    notice: Notice.make({
+      code: MessageCode.make("usine.test_need"),
+      data: {},
+      severity: "information",
+      title: id,
+      message: id,
+      actions: [],
+    }),
+  });
+  const dismissal = { dismissNeed: allowed, undoDismissNeed: allowed };
+  const ask = CycleBudgetAsk.make({
+    id: CycleBudgetAskId.make("ask-31"),
+    itemKey: run.itemKey,
+    repository: repositoryName,
+    loop: workspaceLoop,
+    limit: CycleLimit.make(3),
+    counts: [
+      LoopCycleCount.make({
+        loop: workspaceLoop,
+        admitted: CycleCount.make(3),
+        completed: CycleCount.make(3),
+      }),
+    ],
+  });
+  const pausedWorker = WorkerPausedNeed.make({
+    ...completion("worker-paused:local"),
+    worker: WorkerName.make("local"),
+    can: dismissal,
+  });
+  /** A need of each kind whose `can` has its own branch, every entry allowed by its state. */
+  const moreNeeds: ReadonlyArray<NeedView> = [
+    RunFailureNeed.make({
+      ...completion(`failure:${runId}`),
+      repository: repositoryName,
+      runId,
+      loop: workspaceLoop,
+      failure: InfraFailureView.make({ message: "Worker disconnected" }),
+      can: {
+        ...dismissal,
+        retry: allowed,
+        resolveFailure: allowed,
+        applyCiLabels: allowed,
+        pickOutcome: allowed,
+      },
+    }),
+    CycleBudgetNeed.make({
+      ...completion("cycle-budget:ask-31"),
+      ask,
+      itemLabel: "basaltbytes/usine#31",
+      itemUrl: null,
+      can: { ...dismissal, resetCycleBudget: allowed },
+    }),
+    UnconfiguredWorkerNeed.make({
+      ...completion("unconfigured-worker:old"),
+      worker: WorkerName.make("old"),
+      attempts: 1,
+      running: 0,
+      can: { ...dismissal, discardLeftovers: allowed },
+    }),
+    pausedWorker,
+  ];
+  const callerOverview = ReadyOverview.make({
+    ...overview,
+    projects: [boardProject],
+    loops: overview.loops.map((loop) => LoopView.make({ ...loop, name: workspaceLoop })),
+    needsYou: [...overview.needsYou, ...moreNeeds],
+    dismissedNeeds: [pausedWorker],
+  });
+  const stalled = (reason: StalledItemView["reason"]) =>
+    StalledItemView.make({
+      repository: repositoryName,
+      loop: workspaceLoop,
+      item: pullRequestLink,
+      reason,
+    });
+  const stalledDesk = DeskView.make({
+    ...desk,
+    running: [
+      RunningAttemptView.make({
+        run: summary,
+        attempt: AttemptSummaryView.make({
+          id: AttemptId.make("attempt/2"),
+          number: AttemptNumber.make(1),
+          worker: WorkerName.make("local"),
+          workerAccess: LocalWorkerAccess.make(),
+          brain: run.agentBrain,
+          agent: agentName,
+          operatorIntervened: false,
+          startedAt: "2026-09-01T12:00:00.000Z",
+          outcome: null,
+          endedAt: null,
+          salvage: null,
+        }),
+        item: pullRequestLink,
+        lastActivityAt: null,
+        warnings: [],
+      }),
+    ],
+    notMoving: [
+      stalled(LoopPausedView.make({})),
+      stalled(CycleBudgetUsedUpView.make({ ask })),
+      stalled(RunFailedView.make({ run: summary, agentChangedSinceConfigurationFailure: false })),
+    ],
+    lastOutcomes: [
+      ClosedRunView.make({
+        run: summary,
+        item: pullRequestLink,
+        closedAt: "2026-09-01T13:00:00.000Z",
+      }),
+    ],
+  });
+  const brief = RunBriefView.make({
+    run: summary,
+    task: TextExcerptView.make({ text: run.task, length: run.task.length }),
+    resultMessage: null,
+    report: null,
+    eventDedupKey: "issue:31",
+    agentDefinitionChanged: false,
+    worker: null,
+    settledItemState: null,
+    duration: RunDurationView.make({ endedMillis: 0, runningSince: null, unmeasured: 0 }),
+    usage: { tokens: TokenCount.make(0), pools: [] },
+    unconfirmedStop: null,
+    machine: null,
+  });
+  const projectKey = ConfigurationEntityKey.make({
+    kind: "project",
+    identifier: ConfigurationEntityId.make("workspace"),
+  });
+  const editor = Layer.mock(ConfigurationEditor)({
+    entity: (request) =>
+      Effect.succeed(
+        ConfigurationEntityView.make({
+          key: request.kind === "project" ? projectKey : loopKey,
+          value: {},
+          text: "",
+          number: ConfigurationRevisionNumber.make(1),
+          can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
+        }),
+      ),
+    revisionDetail: (number) =>
+      Effect.succeed(
+        ConfigurationRevisionDetailView.make({
+          number,
+          actor: null,
+          time: DateTime.makeUnsafe(0),
+          message: null,
+          entities: [loopKey],
+          changes: [],
+          can: { revertConfigurationRevision: allowed },
+        }),
+      ),
+  });
+
+  /**
+   * Serves the operator routes for a caller with `grants` and the operation ceiling `ceiling`,
+   * over a backend whose repository is in the `workspace` project, whose board holds a
+   * pull-request card, and whose merge refuses a moved head. Each merge check that the backend
+   * answers is recorded in `mergeChecks`.
+   */
+  const callerApp = (
+    grants: ReadonlyArray<PermissionGrant>,
+    ceiling: Option.Option<ReadonlyArray<OperationId>>,
+    mergeChecks: Array<ItemNumber> = [],
+  ) =>
+    HttpRouter.toWebHandler(
+      operatorRoutes.pipe(
+        HttpRouter.provideRequest(
+          Layer.mergeAll(
+            Layer.effect(
+              Operator,
+              Effect.map(Operator, (service) => ({
+                ...service,
+                viewer: testViewer(workspaceInstance),
+                overview: Effect.succeed(callerOverview),
+                desk: Effect.succeed(stalledDesk),
+                brief: () => Effect.succeed(brief),
+                mergeCheck: (_repository: RepositoryName, number: ItemNumber) =>
+                  Effect.sync(() => {
+                    mergeChecks.push(number);
+                    return PullRequestMergeCheckView.make({
+                      pullRequest: number,
+                      head: readHead,
+                      method: "squash",
+                      can: { merge: allowed },
+                    });
+                  }),
+                mergePullRequest: (merge: PullRequestMerge) =>
+                  Effect.fail(
+                    MergeRefusedError.make({
+                      repository: merge.repository,
+                      pullRequest: merge.pullRequest,
+                      refusal: HeadMoved.make({ expected: merge.head, actual: movedHead }),
+                    }),
+                  ),
+              })),
+            ).pipe(Layer.provide(backend)),
+            editor,
+            Layer.succeed(RequestPermissions, grants),
+            Layer.succeed(RequestOperations, ceiling),
+          ),
+        ),
+      ),
+      { disableLogger: true },
+    );
+
+  const read = <A>(
+    handler: (request: Request) => Promise<Response>,
+    path: string,
+    schema: Schema.Codec<A, unknown, never>,
+    view?: string,
+  ) =>
+    Effect.gen(function* () {
+      const response = yield* Effect.promise(() =>
+        handler(
+          new Request(`http://localhost${path}`, {
+            headers: view === undefined ? {} : { "x-usine-view": view },
+          }),
+        ),
+      );
+      const text = yield* Effect.promise(() => response.text());
+      assert.strictEqual(response.status, 200, `${path}: ${text}`);
+      return yield* Schema.decodeEffect(schema.pipe(Schema.toCodecJson, Schema.fromJsonString))(
+        text,
+      );
+    });
+
+  /** Asserts that `entry` is refused because the caller lacks a permission. */
+  const deniedAccess = (entry: Can | undefined, label: string) => {
+    assert(entry !== undefined && !entry.allowed, `${label} is allowed`);
+    assert.strictEqual(entry.reason.code, "access.denied", label);
+  };
+
+  it.live("refuses every action of every read to a member who may only read", () =>
+    Effect.gen(function* () {
+      const reader = callerApp(readOnWorkspace, Option.none());
+      yield* Effect.addFinalizer(() => Effect.promise(() => reader.dispose()));
+
+      const full = yield* read(reader.handler, "/api/overview", ReadyOverview, "full");
+      const [readProject] = full.projects;
+      assert(readProject !== undefined);
+      deniedAccess(readProject.runs?.[0]?.can.approve, "the project's run approve");
+      deniedAccess(readProject.can.createEntity.loop, "the project's createEntity.loop");
+      deniedAccess(readProject.can.converse, "the project's converse");
+      const readCard = readProject.board.lanes[0]?.items[0];
+      deniedAccess(readCard?.can.move, "the card's move");
+      deniedAccess(readCard?.run?.can.approve, "the card's run approve");
+      deniedAccess(full.loops[0]?.can.unpause, "the loop's unpause");
+      const need = full.needsYou[0];
+      assert(need?._tag === "ApprovalNeed");
+      deniedAccess(need.can.approve, "the need's approve");
+      deniedAccess(need.can.dismissNeed, "the need's dismissNeed");
+      const needOf = <Tag extends NeedView["_tag"]>(tag: Tag) => {
+        const found = full.needsYou.find(
+          (candidate): candidate is Extract<NeedView, { readonly _tag: Tag }> =>
+            candidate._tag === tag,
+        );
+        assert(found !== undefined, `no ${tag}`);
+        return found;
+      };
+      deniedAccess(needOf("RunFailureNeed").can.retry, "the run failure's retry");
+      deniedAccess(needOf("CycleBudgetNeed").can.resetCycleBudget, "the cycle budget's reset");
+      deniedAccess(
+        needOf("UnconfiguredWorkerNeed").can.discardLeftovers,
+        "the unconfigured worker's discardLeftovers",
+      );
+      deniedAccess(needOf("WorkerPausedNeed").can.dismissNeed, "the paused worker's dismissNeed");
+      deniedAccess(
+        full.dismissedNeeds[0]?.can.undoDismissNeed,
+        "the dismissed need's undoDismissNeed",
+      );
+      deniedAccess(readCard?.runContext[0]?.can.approve, "the card's run context approve");
+
+      const projectRead = yield* read(
+        reader.handler,
+        "/api/projects/workspace",
+        ProjectView,
+        "full",
+      );
+      deniedAccess(projectRead.can.createEntity.label, "the project read's createEntity.label");
+      deniedAccess(projectRead.board.lanes[0]?.items[0]?.can.move, "the project read's card move");
+
+      const laneRead = yield* read(
+        reader.handler,
+        "/api/projects/workspace/lanes/Review/items",
+        Schema.Struct({ items: Schema.Array(BoardTaskView) }),
+      );
+      deniedAccess(laneRead.items[0]?.can.move, "the lane page's card move");
+      deniedAccess(laneRead.items[0]?.run?.can.approve, "the lane page's run approve");
+
+      const detailRead = yield* read(reader.handler, `/api/runs/${runId}`, RunDetailView, "full");
+      deniedAccess(detailRead.run.can.cancel, "the run detail's cancel");
+      const briefRead = yield* read(reader.handler, `/api/runs/${runId}`, RunBriefView);
+      deniedAccess(briefRead.run.can.approve, "the run brief's approve");
+
+      const taskPage = yield* read(
+        reader.handler,
+        `/api/projects/workspace/tasks/31?repository=${repositoryName}`,
+        TaskView,
+        "task",
+      );
+      deniedAccess(taskPage.runs[0]?.can.approve, "the task page's run approve");
+      const fullTask = yield* read(
+        reader.handler,
+        `/api/projects/${repositoryName}/tasks/31`,
+        TaskView,
+        "full",
+      );
+      deniedAccess(fullTask.runs[0]?.can.approve, "the task's run approve");
+      const taskRuns = yield* read(
+        reader.handler,
+        `/api/projects/${repositoryName}/tasks/31/runs`,
+        Schema.Struct({ runs: Schema.Array(RunSummaryView) }),
+      );
+      deniedAccess(taskRuns.runs[0]?.can.approve, "the task runs page's approve");
+
+      const deskRead = yield* read(reader.handler, "/api/desk", DeskView, "full");
+      const stall = deskRead.notMoving[0]?.reason;
+      assert(stall?._tag === "LoopPaused");
+      deniedAccess(stall.can.unpause, "the stalled item's unpause");
+      const budget = deskRead.notMoving[1]?.reason;
+      assert(budget?._tag === "CycleBudgetUsedUp");
+      deniedAccess(budget.can.resetCycleBudget, "the used-up budget's reset");
+      const failed = deskRead.notMoving[2]?.reason;
+      assert(failed?._tag === "RunFailed");
+      deniedAccess(failed.run.can.approve, "the failed stall's run approve");
+      deniedAccess(deskRead.running[0]?.run.can.approve, "the running run's approve");
+      deniedAccess(deskRead.lastOutcomes[0]?.run.can.approve, "the last outcome's approve");
+
+      const configuration = yield* read(
+        reader.handler,
+        "/api/configuration",
+        ConfigurationView,
+        "full",
+      );
+      deniedAccess(configuration.workers[0]?.can.runPreflight, "the worker's runPreflight");
+
+      const entity = yield* read(
+        reader.handler,
+        "/api/configuration/entities/loop/workspace%2Freview-issue",
+        ConfigurationEntityView,
+      );
+      deniedAccess(entity.can.replaceConfigurationEntity, "the entity's replace");
+      deniedAccess(entity.can.deleteConfigurationEntity, "the entity's delete");
+
+      const revision = yield* read(
+        reader.handler,
+        "/api/configuration/revisions/1",
+        ConfigurationRevisionDetailView,
+      );
+      deniedAccess(revision.can.revertConfigurationRevision, "the revision's revert");
+    }),
+  );
+
+  it.live("refuses what a token's operation ceiling leaves out, and keeps the rest", () =>
+    Effect.gen(function* () {
+      const readOperations = Object.entries(operatorPermissions).flatMap(
+        ([operation, permission]) =>
+          permission === "read" ? [OperationId.make(`operator.${operation}`)] : [],
+      );
+      const token = callerApp(
+        administratorPermissions,
+        Option.some([
+          ...readOperations,
+          OperationId.make("operator.approve"),
+          OperationId.make("operator.workers"),
+        ]),
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => token.dispose()));
+      const notGranted = (operation: string) =>
+        refused(
+          Message.make({
+            code: MessageCode.make("access.denied"),
+            data: { operation },
+            message: `This token can't call ${operation}.`,
+          }),
+        );
+
+      const full = yield* read(token.handler, "/api/overview", ReadyOverview, "full");
+      const tokenRun = full.projects[0]?.runs?.[0];
+      assert(tokenRun !== undefined);
+      assert.deepStrictEqual(tokenRun.can.approve, { allowed: true });
+      assert.deepStrictEqual(tokenRun.can.cancel, notGranted("operator.cancel"));
+      assert.deepStrictEqual(
+        full.projects[0]?.board.lanes[0]?.items[0]?.can.move,
+        notGranted("operator.moveProjectItem"),
+      );
+      assert.deepStrictEqual(full.loops[0]?.can.unpause, notGranted("operator.unpause"));
+
+      const check = yield* read(
+        token.handler,
+        `/api/projects/basaltbytes/usine/pulls/${pullRequestNumber}/merge`,
+        PullRequestMergeCheckView,
+      );
+      assert.deepStrictEqual(check.can.merge, notGranted("operator.mergePullRequest"));
+
+      const configuration = yield* read(
+        token.handler,
+        "/api/configuration",
+        ConfigurationView,
+        "full",
+      );
+      assert.deepStrictEqual(
+        configuration.workers[0]?.can.runPreflight,
+        notGranted("operator.runWorkerPreflight"),
+      );
+
+      const workers = yield* read(
+        token.handler,
+        "/api/workers",
+        Schema.Struct({ workers: ConfigurationView.fields.workers }),
+      );
+      assert.deepStrictEqual(
+        workers.workers[0]?.can.runPreflight,
+        notGranted("operator.runWorkerPreflight"),
+      );
+    }),
+  );
+
+  it.live("answers each entry on the scope of its object", () =>
+    Effect.gen(function* () {
+      const member = callerApp(
+        (["read", "operate", "maintain"] as const).map((permission) =>
+          PermissionGrant.make({ permission, scope: ProjectScope.make({ project: workspace }) }),
+        ),
+        Option.none(),
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => member.dispose()));
+      const yes = { allowed: true };
+
+      const full = yield* read(member.handler, "/api/overview", ReadyOverview, "full");
+      const [memberProject] = full.projects;
+      assert(memberProject !== undefined);
+      assert.deepStrictEqual(memberProject.board.lanes[0]?.items[0]?.can.move, yes);
+      assert.deepStrictEqual(memberProject.runs?.[0]?.can.approve, yes);
+      assert.deepStrictEqual(memberProject.can.createEntity.loop, yes);
+      assert.deepStrictEqual(memberProject.can.createEntity.label, yes);
+      assert.deepStrictEqual(full.loops[0]?.can.unpause, yes);
+      // A need's dismissal is an instance operation, whatever the need's subject.
+      const instanceAdmin = refused(accessDenied("admin", InstanceScope.make()));
+      for (const need of full.needsYou)
+        assert.deepStrictEqual(need.can.dismissNeed, instanceAdmin, need._tag);
+      const budget = full.needsYou.find((need) => need._tag === "CycleBudgetNeed");
+      assert(budget?._tag === "CycleBudgetNeed");
+      assert.deepStrictEqual(budget.can.resetCycleBudget, yes);
+
+      const deskRead = yield* read(member.handler, "/api/desk", DeskView, "full");
+      const paused = deskRead.notMoving[0]?.reason;
+      assert(paused?._tag === "LoopPaused");
+      assert.deepStrictEqual(paused.can.unpause, yes);
+
+      // A project's maintainer may change its lanes; deleting it needs instance admin.
+      const project = yield* read(
+        member.handler,
+        "/api/configuration/entities/project/workspace",
+        ConfigurationEntityView,
+      );
+      assert.deepStrictEqual(project.can.replaceConfigurationEntity, yes);
+      assert.deepStrictEqual(project.can.deleteConfigurationEntity, instanceAdmin);
+    }),
+  );
+
+  it.live("reads a board of pull-request cards without a merge check or a merge entry", () =>
+    Effect.gen(function* () {
+      const mergeChecks: Array<ItemNumber> = [];
+      const admin = callerApp(administratorPermissions, Option.none(), mergeChecks);
+      yield* Effect.addFinalizer(() => Effect.promise(() => admin.dispose()));
+      for (const view of ["board", "full"]) {
+        const board = yield* read(admin.handler, "/api/projects/workspace", ProjectView, view);
+        const lane = yield* read(
+          admin.handler,
+          "/api/projects/workspace/lanes/Review/items",
+          Schema.Struct({ items: Schema.Array(BoardTaskView) }),
+        );
+        const cards = [...board.board.lanes.flatMap(({ items }) => items), ...lane.items];
+        assert.isAbove(cards.length, 0, view);
+        for (const read of cards) {
+          assert.strictEqual(read.kind, "pr");
+          assert.deepStrictEqual(Object.keys(read.can), ["move"]);
+        }
+      }
+      assert.deepStrictEqual(mergeChecks, []);
+    }),
+  );
+
+  it.live("answers a refused merge with the refusal's code, data, and sentence", () =>
+    Effect.gen(function* () {
+      const admin = callerApp(administratorPermissions, Option.none());
+      yield* Effect.addFinalizer(() => Effect.promise(() => admin.dispose()));
+      const response = yield* Effect.promise(() =>
+        admin.handler(
+          new Request(
+            `http://localhost/api/projects/basaltbytes/usine/pulls/${pullRequestNumber}/merge`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: jsonKey({ head: readHead }),
+            },
+          ),
+        ),
+      );
+      const body: unknown = yield* Effect.promise(() => response.json());
+      assert.strictEqual(response.status, 409, jsonKey(body));
+      assert.deepStrictEqual(body, {
+        error: "MergeRefused",
+        message: "The head moved from aaaaaaa to ccccccc. Read the new commits before you merge.",
+        reason: {
+          code: "merge.head_moved",
+          data: { expected: readHead, actual: movedHead },
+          message: "The head moved from aaaaaaa to ccccccc. Read the new commits before you merge.",
+        },
+      });
+    }),
+  );
+});

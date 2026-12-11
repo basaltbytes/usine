@@ -1,0 +1,33 @@
+import type { NeedView } from "@usine/api/needs";
+import type { ReactNode } from "react";
+import { useOpenRun } from "~/hooks/use-open-run";
+import { needContext } from "~/lib/needs-you/context";
+import { NeedItem } from "./need-item";
+import { NoticeActions } from "./notice-actions";
+
+type NoticeNeedProps = {
+  readonly need: NeedView;
+  readonly dismiss: ReactNode;
+};
+
+/**
+ * Draws a need from its notice and its row's fields alone: its title and sentence, the buttons
+ * that open its fix, and the run it names. Needs attention uses it for every kind without a
+ * component of its own.
+ */
+export const NoticeNeed = ({ need, dismiss }: NoticeNeedProps) => {
+  const openRun = useOpenRun();
+  const { runId } = needContext(need);
+  return (
+    <NeedItem
+      need={need}
+      dismiss={dismiss}
+      open={runId === null ? undefined : () => openRun(runId)}
+      actions={
+        need.notice.actions.length === 0 ? undefined : (
+          <NoticeActions notice={need.notice} variant="ghost" />
+        )
+      }
+    />
+  );
+};

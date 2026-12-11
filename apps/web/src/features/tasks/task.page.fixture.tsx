@@ -1,8 +1,9 @@
+import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
-import { administratorPermissions, type PermissionGrant } from "@usine/core/access";
+import { type PermissionGrant } from "@usine/core/access";
 import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
-import type { MergeRefusal } from "@usine/core/merge";
+import { allowed, type Can } from "@usine/core/can";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ChangedFile, FileChanges } from "@usine/core/files";
@@ -25,7 +26,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach } from "vitest";
 import { page } from "vitest/browser";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { overviewQuery } from "~/lib/overview";
 import { fullTask, quietTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import { routeTree } from "~/route-tree.gen";
@@ -54,7 +55,8 @@ interface FakeServer {
   /** The result message of each Run that has one, by Run ID. */
   results: Map<string, string>;
   /** Why the merge check refuses, or null when usine would merge; `"failure"` answers an error. */
-  mergeRefusal: MergeRefusal | null | "failure";
+  /** The `can.merge` that the merge check answers, or `failure` for a failed check. */
+  mergeCan: Can | "failure";
   /** Holds every merge check until it resolves. */
   mergeCheckDelay: Promise<void> | undefined;
   mergeChecks: Array<string>;
@@ -79,7 +81,7 @@ const initialServer = (): FakeServer => ({
   staleHead: undefined,
   changedPath: "src/reader.ts",
   results: new Map(),
-  mergeRefusal: null,
+  mergeCan: allowed,
   mergeCheckDelay: undefined,
   mergeChecks: [],
   merges: [],
@@ -221,8 +223,8 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (merged !== undefined && method === "GET") {
     fake.mergeChecks.push(url.toString());
     await fake.mergeCheckDelay;
-    const refusal = fake.mergeRefusal;
-    if (refusal === "failure")
+    const merge = fake.mergeCan;
+    if (merge === "failure")
       return json(
         JSON.stringify({ error: "GitHubApiError", message: "GitHub is unavailable" }),
         502,
@@ -233,9 +235,8 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
           PullRequestMergeCheckView.make({
             pullRequest: ItemNumber.make(Number(merged)),
             head: prHead,
-            method: refusal?._tag === "MergeMethodNotAllowed" ? null : "squash",
-            refusal,
-            reason: refusal === null ? null : `Refused: ${refusal._tag}`,
+            method: merge.allowed ? "squash" : null,
+            can: { merge },
           }),
         ),
       ),
@@ -397,10 +398,10 @@ export const mount = async (
   number: number | string,
   width = 1280,
   repository = taskRepository,
-  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  permissions: ReadonlyArray<PermissionGrant> = adminGrants,
 ) => {
   await page.viewport(width, 900);
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions });
+  queryClient.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
   router = createRouter({
     routeTree,
     history: createMemoryHistory({
@@ -413,11 +414,11 @@ export const mount = async (
   const loaded = router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={permissions}>
+      <AccessContext.Provider value={accessOf(permissions)}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await loaded;

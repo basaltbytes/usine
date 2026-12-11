@@ -1,5 +1,6 @@
 import { GitHubLabelName } from "@usine/core/label";
 import { useEffect, useRef, useState } from "react";
+import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
 import {
   Combobox,
@@ -16,12 +17,9 @@ import {
   type FlowLabel,
   type LabelFields,
 } from "~/features/configuration/lib/flow/graph";
-import {
-  colorProblem,
-  defaultLabelColor,
-  descriptionProblem,
-  nameProblem,
-} from "~/features/configuration/lib/flow/label/drafts";
+import { defaultLabelColor, nameProblem } from "~/features/configuration/lib/flow/label/drafts";
+import { labelJson, labelKey } from "~/features/configuration/lib/flow/label/store";
+import { useDraftCheck } from "~/features/configuration/hooks/entity-draft";
 import {
   labelLaneNames,
   laneLabels,
@@ -70,22 +68,35 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
   }, []);
   const declared = from !== null && editor.declared.some((other) => sameLabel(other.name, from));
   const declaring = label !== null && !declared;
+  const named = nameProblem(
+    // A lane can name a label that isn't in the row: one that nothing declares or uses.
+    [...row.map((other) => other.name), ...laneLabels(editor.lanes)],
+    from,
+    name,
+  );
+  const labelName = GitHubLabelName.make(named === null ? name.trim() : (from ?? copy.defaultName));
+  const trimmed = description.trim() === "" ? null : description.trim();
+  // The server checks the color and the description against the label schema while they change.
+  const check = useDraftCheck(
+    labelKey(editor.project, labelName),
+    {
+      mode: "form",
+      value: labelJson({ name: labelName, color, description: trimmed }),
+    },
+    color !== (label === null ? defaultLabelColor : label.color) ||
+      trimmed !== (label?.description ?? null),
+  );
+  const refused = (field: string) => check.problems.some(({ path }) => path[0] === field);
   const problems = {
-    name: nameProblem(
-      // A lane can name a label that isn't in the row: one that nothing declares or uses.
-      [...row.map((other) => other.name), ...laneLabels(editor.lanes)],
-      from,
-      name,
-    ),
-    color: color !== null && colorProblem(color) ? copy.problems.color : null,
-    description: descriptionProblem(description) ? copy.problems.description : null,
+    name: named,
+    color: refused("color") ? copy.problems.color : null,
+    description: refused("description") ? copy.problems.description : null,
   };
-  const invalid = Object.values(problems).some((problem) => problem !== null);
-  const fields: LabelFields = {
-    name: GitHubLabelName.make(problems.name === null ? name.trim() : (from ?? copy.defaultName)),
-    color: color !== null && colorProblem(color) ? (label?.color ?? null) : color,
-    description: description.trim() === "" ? null : description.trim(),
-  };
+  // The label form has no field for any other problem the server finds.
+  const otherProblems = check.problems.filter(
+    ({ path }) => path[0] !== "color" && path[0] !== "description",
+  );
+  const fields: LabelFields = { name: labelName, color, description: trimmed };
   const renamed = from === null ? editor.lanes : renameLaneLabel(editor.lanes, from, fields.name);
   const placed = withLaneLabel(renamed, fields.name, lane.trim() === "" ? null : lane.trim());
   const usage = label === null ? null : labelUsage(label.name, editor.loops);
@@ -96,10 +107,22 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
   const laneOptions = [
     ...new Set([...laneNames, lane, laneQuery.trim()].filter((option) => option !== "")),
   ];
-  const submit = () => {
-    if (invalid) {
+  // Done waits for the server's check of the current draft, unless Cancel or Escape comes first.
+  const checking = useRef(false);
+  const canceled = useRef(false);
+  const cancel = () => {
+    canceled.current = true;
+    close();
+  };
+  const submit = async () => {
+    if (checking.current || canceled.current) return;
+    checking.current = true;
+    const answer = await check.checkNow().catch(() => null);
+    checking.current = false;
+    if (canceled.current) return;
+    if (named !== null || answer === null || answer.length > 0) {
       setTried(true);
-      if (problems.name !== null) nameRef.current?.focus();
+      if (named !== null) nameRef.current?.focus();
       return;
     }
     editor.apply(from, fields, placed);
@@ -131,17 +154,17 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
           event.target instanceof Element && event.target.matches('[aria-expanded="true"]');
         if (event.key === "Escape" && !onOpenList) {
           event.stopPropagation();
-          close();
+          cancel();
         }
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           // The browser would submit the form for this Enter too.
           event.preventDefault();
-          submit();
+          void submit();
         }
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        submit();
+        void submit();
       }}
     >
       {declaring && <p className="text-xs text-muted-foreground">{copy.undeclared}</p>}
@@ -179,6 +202,11 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
           />
         )}
       </Field>
+      {check.failure !== null && <ErrorAlert message={check.failure} />}
+      {tried &&
+        otherProblems.map(({ path, message }) => (
+          <ErrorAlert key={`${path.join(".")}:${message}`} message={message} />
+        ))}
       <Field label={copy.lane} hint={copy.laneHint}>
         {({ id, describedBy }) => (
           <Combobox<string>
@@ -212,7 +240,7 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
         <Button type="submit" size="sm">
           {label === null ? copy.add : declaring ? copy.declare : copy.done}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={close}>
+        <Button type="button" variant="ghost" size="sm" onClick={cancel}>
           {copy.cancel}
         </Button>
         {label !== null && declared && (

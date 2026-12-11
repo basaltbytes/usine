@@ -1,5 +1,4 @@
 import { Button } from "~/components/ui/button";
-import { useCanOperateRepository } from "~/lib/permissions";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import type { AttemptId } from "@usine/core/attempt";
 import { ChildTarget, ParentTarget } from "@usine/core/attempt/channel";
@@ -71,7 +70,6 @@ type RunWorkspaceProps = {
 
 export const RunWorkspace = ({ detail, history }: RunWorkspaceProps) => {
   const run = detail.run;
-  const permitted = useCanOperateRepository(run.repository);
   const outlineId = useId();
   const { document, through, revision, githubChanges } = useRunReader(detail);
   const tally = errorTally(document);
@@ -240,7 +238,7 @@ export const RunWorkspace = ({ detail, history }: RunWorkspaceProps) => {
             onReading={follow}
           />
         </div>
-        {permitted && showsReader && composer !== undefined && (
+        {run.can.intervene.allowed && showsReader && composer !== undefined && (
           <div className="shrink-0 border-t">
             <div className="mx-auto w-full max-w-[38.5rem] px-4 py-3 sm:px-2">
               <ReaderLine>

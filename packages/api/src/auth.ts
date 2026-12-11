@@ -1,3 +1,5 @@
+import { Can } from "@usine/core/can";
+import { StaleOn, staleOn } from "./changes.ts";
 import {
   GitHubUserId,
   InstanceScope,
@@ -170,6 +172,41 @@ export const CreateToken = Schema.Struct({
   ),
 });
 
+/**
+ * What a member may do on the instance now: one entry per operation that is scoped to the instance
+ * and needs more than read, reads included; an entry per kind of configuration entity that they
+ * may create; and whether they may talk to the supervisor in the instance's scope.
+ */
+export const InstanceCan = Schema.Struct({
+  members: Can,
+  addMember: Can,
+  removeMember: Can,
+  tokens: Can,
+  createToken: Can,
+  setScopes: Can,
+  revokeToken: Can,
+  upgradeStatus: Can,
+  requestUpgrade: Can,
+  cancelUpgrade: Can,
+  checkGitHubAccess: Can,
+  githubAccess: Can,
+  workers: Can,
+  configurationRepositories: Can,
+  setup: Can,
+  createEntity: Schema.Struct({
+    settings: Can,
+    worker: Can,
+    repository: Can,
+    project: Can,
+    label: Can,
+    loop: Can,
+    agent: Can,
+    binding: Can,
+  }),
+  converse: Can,
+});
+export type InstanceCan = typeof InstanceCan.Type;
+
 /** Sign-in, browser sessions, instance tokens, and membership. */
 export const AuthApi = HttpApiGroup.make("authentication")
   .annotate(OpenApi.Title, "Sign-in and members")
@@ -184,6 +221,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
         sqliteReader: Schema.optionalKey(SqliteReaderState),
       }),
     })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Check server health")
       .annotate(
         OpenApi.Description,
@@ -192,6 +230,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
     HttpApiEndpoint.get("info", "/api/auth/info", {
       success: Schema.Struct({ github: Schema.Boolean }),
     })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read sign-in availability")
       .annotate(OpenApi.Description, "Reports whether GitHub sign-in is configured."),
     HttpApiEndpoint.get("session", "/api/auth/session", {
@@ -199,15 +238,21 @@ export const AuthApi = HttpApiGroup.make("authentication")
         member: Schema.NullOr(Member),
         permissions: Schema.Array(PermissionGrant),
         operations: Schema.optionalKey(operations),
+        /** What this member may do on the instance now, by operation ID. */
+        can: InstanceCan,
+        /** The grants that this member may give a device token. */
+        grantable: Schema.Array(PermissionGrant),
         csrf: Schema.String,
         refusal: Schema.optionalKey(Schema.String),
       }),
       error,
     })
+      // `grantable` names each configured project.
+      .annotate(StaleOn, staleOn({ kind: "configuration" }))
       .annotate(OpenApi.Summary, "Read the current session")
       .annotate(
         OpenApi.Description,
-        "Returns the signed-in member, effective permissions, the device token's operation ceiling, and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
+        "Returns the signed-in member, effective permissions, the device token's operation ceiling, `can` (what the member may do on the instance now: each instance operation that needs more than read, the configuration entities they may create, and whether they may talk to the supervisor, each refused with its reason), `grantable` (the grants they may give a device token), and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
       ),
     HttpApiEndpoint.post("link", "/api/auth/link", {
       success: Schema.Struct({ url: Schema.String }),
@@ -229,6 +274,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
         "Consumes the one-time token and sets browser session and CSRF cookies.",
       ),
     HttpApiEndpoint.get("github", "/api/auth/github", { success: HttpApiSchema.Empty(302), error })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Start GitHub web sign-in")
       .annotate(
         OpenApi.Description,
@@ -238,6 +284,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       query: Schema.Struct({ state: Schema.String, code: Schema.String }),
       success: HttpApiSchema.Empty(302),
     })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Complete GitHub web sign-in")
       .annotate(
         OpenApi.Description,
@@ -275,6 +322,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       .annotate(OpenApi.Summary, "Sign out")
       .annotate(OpenApi.Description, "Revokes the current credential and expires browser cookies."),
     HttpApiEndpoint.get("members", "/api/members", { success: Schema.Array(Member), error })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "List members")
       .annotate(
         OpenApi.Description,
@@ -304,6 +352,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       success: Schema.Array(TokenView),
       error,
     })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "List member tokens")
       .annotate(
         OpenApi.Description,

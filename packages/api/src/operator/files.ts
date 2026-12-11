@@ -1,3 +1,4 @@
+import { StaleOn } from "../changes.ts";
 import { ItemNumber } from "@usine/core/item";
 import { ProjectId } from "@usine/core/project";
 import { BlobSha, RepositoryName } from "@usine/core/repository";
@@ -26,6 +27,7 @@ export const pullRequestFilesRead = HttpApiEndpoint.get(
     success: FileChanges,
   },
 )
+  .annotate(StaleOn, "never")
   .annotate(OpenApi.Summary, "Read pull request or attempt changes")
   .annotate(
     OpenApi.Description,
@@ -82,6 +84,7 @@ export const projectBlobRead = HttpApiEndpoint.get(
     success: Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/plain; charset=utf-8" })),
   },
 )
+  .annotate(StaleOn, "never")
   .annotate(OpenApi.Summary, "Read a file version by blob SHA")
   .annotate(
     OpenApi.Description,

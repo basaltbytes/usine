@@ -1,5 +1,5 @@
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { adminAccess } from "~/lib/testing/access";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
 import {
   CycleBudgetAsk,
@@ -15,12 +15,13 @@ import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { Claimed, CycleBlocked } from "@usine/core/run/submission";
 import { RunAgainResult } from "@usine/core/run/again";
-import { boardTaskRuns } from "@usine/orchestrator/operator";
 import { AttemptView, RunView, RunDetailView, RunSummaryView } from "@usine/api/run";
 import { TaskView, TaskItemView, TaskLaneView } from "@usine/api/task";
-import { BoardLaneId } from "@usine/api/board";
+import { BoardLaneId, BoardTaskView, boardTaskRuns } from "@usine/api/board";
+import { refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 import { FactoryOverview, type ReadyOverview } from "@usine/api/overview";
-import { Schema } from "effect";
+import { Record, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -30,7 +31,12 @@ import { ProjectBoard } from "~/features/projects/board.page";
 import { timestampLabel } from "~/lib/strings";
 import { runAgainBlocked, runAgainProgress } from "~/lib/runs/strings";
 import { overviewQuery } from "~/lib/overview";
-import { boardOverview, boardOverviewReviewing, boardStalled } from "~/lib/projects/fixture";
+import {
+  boardOverview,
+  boardOverviewReviewing,
+  boardStalled,
+  changeTasks,
+} from "~/lib/projects/fixture";
 import { memoryRouter } from "~/lib/testing/memory-router";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { runLineTimeTitle } from "~/features/projects/strings";
@@ -123,13 +129,13 @@ beforeEach(async () => {
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <TextTooltipProvider>
             <RouterProvider router={router} />
           </TextTooltipProvider>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(lane("Backlog")).toBeVisible();
@@ -461,6 +467,19 @@ it("lists the current Run's applicable actions and moves the card through Move t
   await expect.element(lane("Ready").getByText(/^Retry salvage/u)).not.toBeInTheDocument();
 });
 
+it("offers no Merge on a card of an open pull request, in its body or its menu", async () => {
+  const card = cardOf(/^Pin the Node version/u);
+  expect(
+    page
+      .elementLocator(card)
+      .getByRole("button", { name: /^Merge/u })
+      .elements(),
+  ).toEqual([]);
+  await page.getByRole("button", { name: "Actions for pull request #44", exact: true }).click();
+  const { items } = await menuContents();
+  expect(items.filter((item) => item.startsWith("Merge"))).toEqual([]);
+});
+
 it("tints only the column a keyboard drag is over", async () => {
   const card = cardOf(/^Retry salvage/u);
   card.focus();
@@ -475,16 +494,25 @@ it("tints only the column a keyboard drag is over", async () => {
   await expect.poll(tinted).toEqual([]);
 });
 
-it("keeps board links available while hiding mutation controls from viewers", async () => {
-  flushSync(() =>
-    root.render(
-      <PermissionsContext.Provider value={[]}>
-        <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
-      </PermissionsContext.Provider>,
-    ),
+it("keeps board links available while hiding the moves and runs that the server refuses", async () => {
+  const denied = refused(
+    Message.make({
+      code: MessageCode.make("access.denied"),
+      data: { needs: "operate", project: "board-test-repo" },
+      message: "You need the operate permission on board-test-repo.",
+    }),
   );
+  const refuseRun = (run: RunSummaryView) =>
+    RunSummaryView.make({ ...run, can: Record.map(run.can, () => denied) });
+  const viewer = changeTasks(boardOverview(), (task) =>
+    BoardTaskView.make({
+      ...task,
+      run: task.run === null ? null : refuseRun(task.run),
+      runContext: task.runContext.map(refuseRun),
+      can: { move: denied },
+    }),
+  );
+  flushSync(() => queryClient.setQueryData(overviewQuery().queryKey, viewer));
   await expect
     .element(page.getByRole("button", { name: "Retry", exact: true }))
     .not.toBeInTheDocument();

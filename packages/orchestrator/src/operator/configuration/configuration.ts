@@ -1,5 +1,6 @@
 import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
 import { visibleRepository, visibleLoop } from "../access.ts";
+import { loopStateCan, workerStateCan } from "../can.ts";
 import { LoopName, OutcomeName } from "@usine/core/loop";
 import { type ManagedRepo, type Worker } from "@usine/config/factory";
 import { InstancePath } from "@usine/config/file";
@@ -236,6 +237,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
           ),
         ),
         undeclaredLabelChanges: undeclared(loop.name, "UndeclaredLabelChangeWarning"),
+        can: loopStateCan({ name: loop.name, paused: paused.has(loop.name) }),
       }),
     );
     const agents = instance.agents.map((file) =>
@@ -276,6 +278,11 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         containerLimits:
           preflight === undefined ? null : Option.getOrNull(preflight.containerLimits),
         findings: preflight?.findings ?? [],
+        can: workerStateCan({
+          name: worker.name,
+          preflightRunning: checking.has(worker.name),
+          leased: Option.map(Option.fromUndefinedOr(slot), ({ leased }) => leased),
+        }),
         machines: inFlight.filter((machine) => machine.worker === worker.name).map(machineView),
         provisioning: Option.getOrNull(
           Option.map(

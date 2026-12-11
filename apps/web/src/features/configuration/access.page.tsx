@@ -10,7 +10,7 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { bindingCopy, grantCopy } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { membersQuery } from "~/lib/members/queries";
-import { useCan } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
 
 type ProjectAccessProps = {
   readonly configuration: ConfigurationView;
@@ -19,10 +19,12 @@ type ProjectAccessProps = {
 
 /** A project's Access page: its role bindings, for an instance admin, and its standing grants. */
 export const ProjectAccess = ({ configuration, project }: ProjectAccessProps) => {
-  const admin = useCan("admin");
+  const can = useInstanceCan();
   return (
     <ConfigurationPage title={navigationCopy.access} createKind="binding" project={project.id}>
-      {admin && <BindingsSection configuration={configuration} project={project.id} />}
+      {can.members.allowed && (
+        <BindingsSection configuration={configuration} project={project.id} />
+      )}
       <DetailSection title={grantCopy.title}>
         <p className="max-w-2xl text-muted-foreground">{grantCopy.description}</p>
         <GrantsTable project={project.id} />
@@ -43,15 +45,15 @@ type InstanceAccessProps = {
  * on that project's Access page.
  */
 export const InstanceAccess = ({ configuration, initialMember }: InstanceAccessProps) => {
-  const admin = useCan("admin");
+  const can = useInstanceCan();
   return (
     <ConfigurationPage
       key={initialMember}
       title={navigationCopy.access}
       createKind="binding"
-      initialMember={admin ? initialMember : undefined}
+      initialMember={can.createEntity.binding.allowed ? initialMember : undefined}
     >
-      {admin && <BindingsSection configuration={configuration} />}
+      {can.members.allowed && <BindingsSection configuration={configuration} />}
       <DetailSection title={grantCopy.calls}>
         <p className="max-w-2xl text-muted-foreground">{grantCopy.callsDescription}</p>
         <AllowedCalls />

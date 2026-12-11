@@ -1,3 +1,4 @@
+import { testViewer } from "../support/viewer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { PermissionGrant, ProjectScope, type PermissionGrant as Grant } from "@usine/core/access";
 import { ActingMember } from "@usine/core/operator";
@@ -52,6 +53,7 @@ const fixture = Effect.gen(function* () {
     return issued.secret;
   });
   const operator = Layer.mock(Operator)({
+    viewer: testViewer(),
     approve: (runId) =>
       Effect.map(ActingMember, (actor) => {
         approvals.push({ runId, actor });

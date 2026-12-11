@@ -1,3 +1,4 @@
+import { byId, withoutCan } from "./support/can.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
@@ -154,9 +155,9 @@ import {
 } from "@usine/engine/repository-label-projection";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter, type ItemLabelMutation } from "@usine/github/item-writer";
-import type { GitHubMerges } from "@usine/github/merge";
+import { GitHubMerges } from "@usine/github/merge";
 import type { PullRequestMerges } from "@usine/engine/pull-request-merges";
-import { noMerging } from "./support/merges.ts";
+import { noMergeRecords, noMerging } from "./support/merges.ts";
 import { Source } from "@usine/expression/expression-engine";
 import {
   DateTime,
@@ -174,19 +175,24 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { LabelPreflightFinding } from "@usine/api/needs";
-import { BoardLaneId, BoardMove } from "@usine/api/board";
+import { BoardLaneId, BoardMove, boardTaskRuns } from "@usine/api/board";
 import {
   ColdTranscriptRequest,
   EarlierTranscriptRequest,
   TailTranscriptRequest,
 } from "@usine/api/transcript";
-import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "@usine/api/run";
+import {
+  AttemptSummaryView,
+  FailureView,
+  LocalWorkerAccess,
+  RunSummaryView,
+  SshWorkerAccess,
+} from "@usine/api/run";
 import {
   GitHubAccessCheckFailedNeed,
   LabelChangeFailureView,
   type NeedView,
   OutcomePickView,
-  PoolLimitNeed,
 } from "@usine/api/needs";
 import {
   type AccessProblem,
@@ -196,7 +202,7 @@ import {
   AppOwnedByOtherAccount,
 } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
-import { accessProblemView } from "../src/operator/github-access/projection.ts";
+import { accessProblemEntry, accessProblemView } from "../src/operator/github-access/projection.ts";
 import {
   accessReport,
   fixedGitHubAccess,
@@ -206,7 +212,6 @@ import {
 } from "./support/github-access.ts";
 import {
   BackendUnavailableError,
-  boardTaskRuns,
   isWriteOperation,
   Operator,
   OperatorObservation,
@@ -235,7 +240,6 @@ import { ScheduleAgentFailure, ScheduleCronFailure, ScheduleTickFailure } from "
 import { ScheduleCycle } from "../src/plugins/bundled/schedule/triggers.ts";
 import { GitHubPollReports } from "../src/plugins/bundled/github/reports.ts";
 import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
-import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { SourceFailureReport } from "@usine/plugin/host";
 import { pluginFailures } from "../src/plugins/host/host.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
@@ -246,6 +250,8 @@ import {
   sourceReportsLayer,
 } from "./support/sources.ts";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
+import { personalRuns, runStateCan, type Viewer } from "../src/operator/can.ts";
+import { Message, MessageCode, MessageTemplate } from "@usine/core/message";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { noCycleBudgets } from "./support/polling.ts";
 import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
@@ -594,6 +600,8 @@ const testLayer = (
   merging: Layer.Layer<GitHubMerges | PullRequestMerges> = noMerging,
   /** The sources' approval notes; by default, the GitHub source's for the GitHub streams. */
   approval?: TriggerSources["Service"]["approval"],
+  /** The Items that the board reads besides issues #31 and #32. */
+  moreItems: ReadonlyArray<ItemProjection> = [],
 ) => {
   const acknowledged: Array<AttentionAcknowledgement> = [];
   const readTranscript = (query: TranscriptQuery) =>
@@ -735,6 +743,7 @@ const testLayer = (
           contentHash: ItemContentHash.make("malformed-issue-32"),
           payload: { number: 32 },
         }),
+        ...moreItems,
       ]),
   });
   const repositoryLabelReader = Layer.succeed(RepositoryLabelProjectionReader)({
@@ -1180,9 +1189,14 @@ describe("Operator", () => {
           }
           yield* operator.undoDismissNeed(attentionKey(need));
           const nextAttentionNeeds = yield* needs;
-          assert.deepStrictEqual(nextAttentionNeeds, [
-            PoolLimitNeed.make({ ...need, usedPercent: 89 }),
-          ]);
+          assert.deepStrictEqual(
+            nextAttentionNeeds.map(({ id, usedPercent, notice }) => [
+              id,
+              usedPercent,
+              notice.title,
+            ]),
+            [[need.id, 89, "ChatGPT plan: rate window at 89%"]],
+          );
 
           yield* operator.dismissNeed(attentionKey(need));
           append(90);
@@ -1481,7 +1495,11 @@ describe("Operator", () => {
 
           const dismissed = yield* operator.overview;
           assert.deepStrictEqual(dismissed.needsYou, []);
-          assert.deepStrictEqual(dismissed.dismissedNeeds, before.needsYou);
+          // A dismissed need is the same need; only its dismissal entries change.
+          assert.deepStrictEqual(
+            dismissed.dismissedNeeds.map(withoutCan),
+            before.needsYou.map(withoutCan),
+          );
           assert(
             dismissed.projects.every(
               ({ status, board }) =>
@@ -1495,7 +1513,7 @@ describe("Operator", () => {
 
           const detail = yield* operator.detail(runId);
           assert.strictEqual(detail.run.state, "Waiting");
-          assert.strictEqual(detail.run.canApprove, true);
+          assert.strictEqual(detail.run.can.approve.allowed, true);
           const approvedState = yield* Ref.get(approved);
           assert.deepStrictEqual(approvedState, []);
           const approval = before.needsYou.find((need) => need._tag === "ApprovalNeed");
@@ -1503,7 +1521,7 @@ describe("Operator", () => {
           yield* operator.undoDismissNeed(attentionKey(approval));
 
           const restored = yield* operator.overview;
-          assert.deepStrictEqual(restored.needsYou, [approval]);
+          assert.deepStrictEqual(restored.needsYou.map(withoutCan), [withoutCan(approval)]);
           assert.strictEqual(restored.projects[0]?.status, "needs-you");
           assert(
             restored.projects[0]?.board.lanes.some(({ items }) =>
@@ -1716,7 +1734,7 @@ describe("Operator", () => {
             const expected = dismissed.filter(({ source }) =>
               source === "schedule" ? Option.isSome(scheduleReport) : Option.isSome(pollReport),
             );
-            assert.deepStrictEqual(new Set(starting.dismissedNeeds), new Set(expected));
+            assert.deepStrictEqual(byId(starting.dismissedNeeds), byId(expected));
             assert(!starting.needsYou.some((need) => dismissed.some(({ id }) => id === need.id)));
           }
         }
@@ -1737,7 +1755,7 @@ describe("Operator", () => {
           );
 
           const refreshed = yield* operator.overview;
-          assert.deepStrictEqual(new Set(refreshed.dismissedNeeds), new Set(dismissed));
+          assert.deepStrictEqual(byId(refreshed.dismissedNeeds), byId(dismissed));
           assert(!refreshed.needsYou.some((need) => dismissed.some(({ id }) => id === need.id)));
         }
         yield* Ref.set(
@@ -2284,8 +2302,8 @@ describe("Operator", () => {
           assert.strictEqual(overview.projects[0]?.status, "needs-you");
 
           const detail = yield* operator.detail(runId);
-          assert.strictEqual(detail.run.canResolveFailure, needsAttention);
-          assert.strictEqual(detail.run.canRetry, true);
+          assert.strictEqual(detail.run.can.resolveFailure.allowed, needsAttention);
+          assert.strictEqual(detail.run.can.retry.allowed, true);
           assert.strictEqual(detail.run.state, "Failed");
           const failureNeed = overview.needsYou.find((need) => need._tag === "RunFailureNeed");
           if (failureNeed !== undefined) {
@@ -2295,9 +2313,10 @@ describe("Operator", () => {
             assert.deepStrictEqual(outcome.failure, failureNeed.failure);
             assert.include(failureNeed.failure.message, "single-repository installation token");
             if (dismissedFailure !== undefined)
-              assert.deepStrictEqual(partitionNeeds([failureNeed], [dismissedFailure]).needsYou, [
-                failureNeed,
-              ]);
+              assert.deepStrictEqual(
+                partitionNeeds([failureNeed], [dismissedFailure], overview.projects).needsYou,
+                [failureNeed],
+              );
 
             yield* operator.dismissNeed(attentionKey(failureNeed));
             dismissedFailure = attentionKey(failureNeed);
@@ -2306,7 +2325,7 @@ describe("Operator", () => {
             assert(!dismissed.needsYou.some((need) => need._tag === "RunFailureNeed"));
 
             const decodedValue19 = yield* operator.detail(runId);
-            assert.strictEqual(decodedValue19.run.canResolveFailure, true);
+            assert.strictEqual(decodedValue19.run.can.resolveFailure.allowed, true);
           }
         }).pipe(
           Effect.provide(
@@ -3267,8 +3286,8 @@ describe("Operator", () => {
           const run = overview.projects[0]?.runs?.[0];
           assert(run !== undefined);
           assert.strictEqual(run.state, "Queued");
-          assert.strictEqual(run.canApprove, false);
-          assert.strictEqual(run.canCancel, true);
+          assert.strictEqual(run.can.approve.allowed, false);
+          assert.strictEqual(run.can.cancel.allowed, true);
           // The overview and the detail both show who approved, when, and from where.
           const shown = ApprovalView.make({
             approvedAt: DateTime.formatIso(now),
@@ -3937,17 +3956,17 @@ it.effect(
           view.projects.flatMap(({ runs }) =>
             (runs ?? [])
               .filter(({ id }) => id === current.run.id)
-              .map(({ providerRetry, canRetry }) => ({
+              .map(({ providerRetry, can }) => ({
                 retryAt: Option.map(Option.fromNullishOr(providerRetry), ({ retryAt }) =>
                   DateTime.toEpochMillis(retryAt),
                 ),
-                canRetry,
+                retries: can.retry.allowed,
               })),
           ),
         );
         const backoff = DateTime.toEpochMillis(DateTime.add(refusedAt, { minutes: 60 }));
         const own = yield* retries;
-        assert.deepStrictEqual(own, [{ retryAt: Option.some(backoff), canRetry: true }]);
+        assert.deepStrictEqual(own, [{ retryAt: Option.some(backoff), retries: true }]);
 
         const waitUntil = (nextTryAt: DateTime.Utc, refusals: number) =>
           Ref.set(waits, [
@@ -3971,7 +3990,7 @@ it.effect(
         yield* waitUntil(sooner, 1);
         const answered = yield* retries;
         assert.deepStrictEqual(answered, [
-          { retryAt: sooner.pipe(DateTime.toEpochMillis, Option.some), canRetry: true },
+          { retryAt: sooner.pipe(DateTime.toEpochMillis, Option.some), retries: true },
         ]);
 
         // Other Runs' refusals lengthened the group's wait past the Run's own backoff.
@@ -3979,7 +3998,7 @@ it.effect(
         yield* waitUntil(nextTryAt, 5);
         const grouped = yield* retries;
         assert.deepStrictEqual(grouped, [
-          { retryAt: nextTryAt.pipe(DateTime.toEpochMillis, Option.some), canRetry: true },
+          { retryAt: nextTryAt.pipe(DateTime.toEpochMillis, Option.some), retries: true },
         ]);
         const view = yield* operator.overview;
         const needs = view.needsYou.filter(({ _tag }) => _tag === "ProviderCapacityNeed");
@@ -4107,20 +4126,20 @@ it.effect("shows the group's next try on a Run that waits for it without an Atte
         (runs ?? []).filter(({ id }) => id === current.run.id),
       );
       assert.deepStrictEqual(
-        runs.map(({ providerRetry, canRetry }) => ({
+        runs.map(({ providerRetry, can }) => ({
           nextAttempt: providerRetry?.nextAttempt,
           retryAt: Option.map(Option.fromNullishOr(providerRetry), ({ retryAt }) =>
             DateTime.toEpochMillis(retryAt),
           ),
           message: providerRetry?.message,
-          canRetry,
+          retries: can.retry.allowed,
         })),
         [
           {
             nextAttempt: AttemptNumber.make(1),
             retryAt: nextTryAt.pipe(DateTime.toEpochMillis, Option.some),
             message: "You've hit your limit",
-            canRetry: true,
+            retries: true,
           },
         ],
       );
@@ -4173,30 +4192,24 @@ it.effect(
           probes,
           runIds: [current.run.id],
         });
-        const { providerRetry, canRetry } = runView(
-          current,
-          new Set(),
-          declaredWorkers([]),
-          new Map(),
-          {
-            upgrade: null,
-            capacity: [wait],
-          },
-        );
-        return { tested: providerRetry?.testedByAnotherRun ?? null, canRetry };
+        const { providerRetry, can } = runView(current, new Set(), declaredWorkers([]), new Map(), {
+          upgrade: null,
+          capacity: [wait],
+        });
+        return { tested: providerRetry?.testedByAnotherRun ?? null, retries: can.retry.allowed };
       };
       assert.deepStrictEqual(view(waiting, [RunId.make("other-run")]), {
         tested: true,
-        canRetry: true,
+        retries: true,
       });
       // The Run that the engine elected to test the group is listed until its Attempt starts.
-      assert.deepStrictEqual(view(waiting, [waiting.run.id]), { tested: false, canRetry: true });
+      assert.deepStrictEqual(view(waiting, [waiting.run.id]), { tested: false, retries: true });
       // The engine's list of waiting Runs can lag behind a Run that closed.
       const succeeded = RunSnapshot.make({
         ...waiting,
         run: Run.make({ ...waiting.run, state: RunState.Succeeded.make() }),
       });
-      assert.deepStrictEqual(view(succeeded, []), { tested: null, canRetry: false });
+      assert.deepStrictEqual(view(succeeded, []), { tested: null, retries: false });
     }),
 );
 
@@ -4268,6 +4281,213 @@ it.effect("filters cached project lists by the caller's project bindings", () =>
     );
   }),
 );
+
+describe("The board's pull-request cards", () => {
+  it.effect("are read without a merge check and carry only move", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const gitHubRequests: Array<string> = [];
+      const recordingGitHub = Layer.succeed(GitHubMerges)({
+        candidate: (_repository, number) =>
+          Effect.sync(() => gitHubRequests.push(`candidate ${number}`)).pipe(
+            Effect.andThen(Effect.die("the board reads no merge state")),
+          ),
+        merge: (_repository, number) =>
+          Effect.sync(() => gitHubRequests.push(`merge ${number}`)).pipe(
+            Effect.andThen(Effect.die("the board merges nothing")),
+          ),
+        deleteBranch: (_repository, branch) =>
+          Effect.sync(() => gitHubRequests.push(`delete ${branch}`)).pipe(
+            Effect.andThen(Effect.die("the board deletes no branch")),
+          ),
+      });
+      const openPullRequest = ItemProjection.make({
+        itemKey: ItemKey.make(`github:${repository}:42`),
+        repository,
+        source: ItemProjectionSource.make("github.pr"),
+        number: ItemNumber.make(42),
+        contentHash: ItemContentHash.make("pr-42"),
+        payload: {
+          number: 42,
+          title: "Build the Board",
+          body: "",
+          url: `https://github.com/${repository}/pull/42`,
+          state: "OPEN",
+          isDraft: false,
+          merged: false,
+          createdAt: "2026-08-31T10:00:00Z",
+          updatedAt: "2026-08-31T12:00:00Z",
+          mergedAt: null,
+          author: { login: "usine-bot" },
+          baseRefName: "main",
+          headRefName: "fix/42",
+          headRefOid: "a".repeat(40),
+          additions: 1,
+          deletions: 1,
+          changedFiles: 1,
+          reviewDecision: null,
+          mergeable: "MERGEABLE",
+          mergeStateStatus: "CLEAN",
+          statusCheckRollup: null,
+          labels: { totalCount: 0, nodes: [] },
+          reviewRequests: { totalCount: 0, nodes: [] },
+          reviews: { totalCount: 0, nodes: [] },
+          reviewThreads: { totalCount: 0, nodes: [] },
+          comments: { totalCount: 0, nodes: [] },
+          closingIssuesReferences: { totalCount: 0, nodes: [] },
+        },
+      });
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const overview = yield* operator.overview;
+        const cards = (overview.projects[0]?.board.lanes ?? []).flatMap(({ items }) => items);
+        const card = cards.find(({ number }) => number === 42);
+        assert(card !== undefined, "the pull request has no card");
+        assert.strictEqual(card.kind, "pr");
+        for (const { can } of cards) assert.deepStrictEqual(Object.keys(can), ["move"]);
+        assert.deepStrictEqual(gitHubRequests, []);
+      }).pipe(
+        Effect.provide(
+          testLayer(
+            approved,
+            moved,
+            reads,
+            revision,
+            snapshot,
+            noCycleBudgets,
+            undefined,
+            [],
+            [],
+            [],
+            Effect.succeed([]),
+            {},
+            WorkerStatus.idle,
+            Effect.succeedNone,
+            new Map(),
+            Effect.succeed([]),
+            noLoopLabelRecords,
+            testAppLayer,
+            Layer.merge(recordingGitHub, noMergeRecords),
+            undefined,
+            [openPullRequest],
+          ).pipe(Layer.provide(fixtureCurrentInstance)),
+        ),
+      );
+    }),
+  );
+});
+
+describe("what a member can do with a run", () => {
+  /** The fixture's waiting run, as the operator reads it, in project alpha. */
+  const waitingRun = runView(snapshot, new Set(), declaredWorkers([]));
+  const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
+  /** Grants of `permissions` on project alpha only; `permits` doesn't rank permissions. */
+  const grantsOf = (...permissions: ReadonlyArray<"read" | "operate" | "maintain">) =>
+    permissions.map((permission) => PermissionGrant.make({ permission, scope: alpha }));
+  const waitingSummary = RunSummaryView.make({
+    ...waitingRun,
+    attempts: waitingRun.attempts.map((attempt) => AttemptSummaryView.make(attempt)),
+  });
+  /** Returns the waiting run with its `can` for `viewer`. */
+  const personalRun = (viewer: Viewer): RunSummaryView => {
+    const [run] = personalRuns(viewer, [waitingSummary]);
+    assert(run !== undefined);
+    return run;
+  };
+
+  it.effect("`maintain` on project A gives no `can.cancel` on A's runs", () =>
+    Effect.gen(function* () {
+      const instance = yield* projectLoopsInstance;
+      assert.isTrue(waitingRun.can.cancel.allowed);
+      const viewer = (grants: ReadonlyArray<PermissionGrant>) => ({
+        grants,
+        admits: () => true,
+        member: true,
+        instance,
+      });
+      const maintained = personalRun(viewer(grantsOf("read", "maintain")));
+      assert.deepStrictEqual(maintained.can.cancel, {
+        allowed: false,
+        reason: Message.make({
+          code: MessageCode.make("access.denied"),
+          data: { needs: "operate", project: "alpha" },
+          message: "You need the operate permission on alpha.",
+        }),
+      });
+      assert.instanceOf(maintained, RunSummaryView);
+      const operated = personalRun(viewer(grantsOf("read", "operate")));
+      assert.deepStrictEqual(operated.can.cancel, { allowed: true });
+      assert.deepStrictEqual(operated.can.approve, { allowed: true });
+      // The permission comes before the state: a closed run names the missing permission.
+      assert(!maintained.can.runAgain.allowed);
+      assert.strictEqual(maintained.can.runAgain.reason.code, "access.denied");
+    }),
+  );
+
+  it.effect("refuses cancel with access.denied on the next read after a member loses operate", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const instance = yield* projectLoopsInstance;
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const read = (grants: ReadonlyArray<PermissionGrant>) =>
+          operator
+            .viewer({ admits: () => true, member: true })
+            .pipe(Effect.map(personalRun), Effect.provideService(RequestPermissions, grants));
+        const bound = yield* read(grantsOf("read", "operate"));
+        assert.deepStrictEqual(bound.can.cancel, { allowed: true });
+        // The operator binding is removed; a viewer binding stays.
+        const unbound = yield* read(grantsOf("read"));
+        assert(!unbound.can.cancel.allowed);
+        assert.strictEqual(unbound.can.cancel.reason.code, "access.denied");
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(
+            Layer.provide(fixedInstanceLayer(instance)),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it("refuses `approve` with the run's state", () => {
+    const running = runStateCan({
+      state: RunState.Running.make(),
+      unresolved: false,
+      waitingForCapacity: false,
+    });
+    assert.deepStrictEqual(running.approve, {
+      allowed: false,
+      reason: Message.make({
+        code: MessageCode.make("run.not_waiting"),
+        data: { state: "Running" },
+        message: "This run isn't waiting for approval.",
+      }),
+    });
+    assert.deepStrictEqual(running.cancel, { allowed: true });
+  });
+
+  it.effect("refuses a token whose operation ceiling leaves the operation out", () =>
+    Effect.gen(function* () {
+      const instance = yield* projectLoopsInstance;
+      const run = personalRun({
+        grants: grantsOf("read", "operate"),
+        admits: (id) => id !== "operator.cancel",
+        member: true,
+        instance,
+      });
+      assert(!run.can.cancel.allowed);
+      assert.strictEqual(run.can.cancel.reason.message, "This token can't call operator.cancel.");
+      assert.deepStrictEqual(run.can.approve, { allowed: true });
+    }),
+  );
+});
 
 // Loops in two Projects: `deploy` and `triage` are unique short names, and `review` is ambiguous.
 const projectLoopsInstance = Effect.gen(function* () {
@@ -5020,7 +5240,7 @@ describe("GitHub access in Needs attention", () => {
           checked,
           GitHubAccessView.make({
             checkedAt: "1970-01-01T00:00:00.000Z",
-            problems: [accessProblemView(incident)],
+            problems: [accessProblemEntry(incident)],
           }),
         );
         // A check of this monitor dies, so the read doesn't check.
@@ -5052,7 +5272,7 @@ describe("GitHub access in Needs attention", () => {
         checked,
         GitHubAccessView.make({
           checkedAt: "1970-01-01T00:00:00.000Z",
-          problems: [accessProblemView(incident)],
+          problems: [accessProblemEntry(incident)],
         }),
       );
       const refused = yield* Effect.flatMap(

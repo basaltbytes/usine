@@ -1,4 +1,3 @@
-import { useCan } from "~/lib/permissions";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
 import { useQuery } from "@tanstack/react-query";
@@ -12,7 +11,7 @@ import { entityReferences } from "~/features/configuration/lib/entities";
 import { entityQuery, useConfigurationWrite } from "~/features/configuration/queries";
 import { editorCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { ConfigurationEditorForm } from "./form";
+import { ConfigurationEditorForm, storedBase } from "./form";
 import { WriteFailure } from "./failure";
 import { ConfigurationHeader } from "~/features/configuration/components/header";
 import { FileError } from "~/features/configuration/components/file-error";
@@ -46,7 +45,6 @@ export const EntityEditor = ({
   children,
 }: EntityEditorProps) => {
   const canEdit = useCanEditEntity(entity);
-  const admin = useCan("admin");
   const current = useQuery(entityQuery(entity));
   const configuration = useQuery(configurationQuery());
   const [mode, setMode] = useState<EntityMode>({ _tag: "read" });
@@ -55,11 +53,24 @@ export const EntityEditor = ({
   /** The count of saves and discards of the `direct` form, each of which starts it again. */
   const [generation, setGeneration] = useState(0);
   const write = useConfigurationWrite();
+  const loading = current.isPending && <span role="status">{editorCopy.loading}</span>;
+  const failure = current.isError && !write.isSuccess && (
+    <ErrorAlert message={current.error.message} />
+  );
   if (!canEdit)
     return (
       <>
-        <ConfigurationHeader heading={heading} actions={actions} />
+        <ConfigurationHeader
+          heading={heading}
+          actions={
+            <>
+              {actions}
+              {loading}
+            </>
+          }
+        />
         {notice}
+        {failure}
         {children}
       </>
     );
@@ -83,7 +94,7 @@ export const EntityEditor = ({
                 {editorCopy.edit}
               </CommandButton>
             )}
-            {(admin || entity.kind !== "project") && (
+            {current.data?.can.deleteConfigurationEntity.allowed === true && (
               <CommandButton
                 command={editorCopy.delete}
                 variant="ghost"
@@ -97,21 +108,21 @@ export const EntityEditor = ({
                 {editorCopy.delete}
               </CommandButton>
             )}
-            {current.isPending && <span role="status">{editorCopy.loading}</span>}
+            {loading}
             {saved && <span role="status">{editorCopy.saved}</span>}
             {write.isSuccess && current.isError && <span role="status">{editorCopy.deleted}</span>}
           </>
         }
       />
       {notice}
-      {current.isError && !write.isSuccess && <ErrorAlert message={current.error.message} />}
+      {failure}
       {direct && current.data !== undefined && !current.isError && (
         // Hidden, not removed, while the delete confirmation shows: Cancel there keeps the draft.
         <div hidden={mode._tag === "delete"}>
           <ConfigurationEditorForm
             key={generation}
             entity={entity}
-            initial={current.data}
+            initial={storedBase(current.data)}
             requireChange
             onEdit={() => setSaved(false)}
             onSaved={() => {
@@ -131,7 +142,7 @@ export const EntityEditor = ({
       {mode._tag === "edit" && (
         <ConfigurationEditorForm
           entity={entity}
-          initial={mode.initial}
+          initial={storedBase(mode.initial)}
           onSaved={() => {
             setMode({ _tag: "read" });
             setSaved(true);

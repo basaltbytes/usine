@@ -1,4 +1,6 @@
+import { runCan } from "~/lib/testing/run-can";
 import { BillingPool } from "@usine/core/agent/pool";
+import { completion } from "~/lib/needs-you/fixture";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { ProviderRetries, TokenCount, UsdAmount } from "@usine/core/agent/session";
@@ -163,12 +165,17 @@ export const deskFixture = (now: number) => {
       runAgain: null,
       pullRequestUrl:
         pullRequest === null ? null : `https://github.com/${deskRepository}/pull/${pullRequest}`,
-      canApprove: state === "Waiting",
-      canRetry: state === "Failed",
-      canResolveFailure: state === "Failed",
-      canCancel:
-        state === "Pending" || state === "Waiting" || state === "Queued" || state === "Running",
-      canRunAgain: state === "Succeeded" || state === "Canceled",
+      failureUnresolved: state === "Failed",
+      can: runCan({
+        approve: state === "Waiting",
+        retry: state === "Failed",
+        retryWithCurrentAgent: state === "Failed",
+        editAndRetry: state === "Failed",
+        resolveFailure: state === "Failed",
+        cancel:
+          state === "Pending" || state === "Waiting" || state === "Queued" || state === "Running",
+        runAgain: state === "Succeeded" || state === "Canceled",
+      }),
     });
 
   const desk403 = link(403, "Operator desk replaces the Projects home");
@@ -415,6 +422,11 @@ export const deskFixture = (now: number) => {
         runId: waitingRun.id,
         loop: waitingRun.loop,
         item: approval,
+        ...completion("approval:run-approval-410", {
+          title: `${waitingRun.loop}: approval needed`,
+          message: approval.title,
+          severity: "information",
+        }),
       }),
       RunFailureNeed.make({
         id: "run-failure:run-question-367",
@@ -424,12 +436,22 @@ export const deskFixture = (now: number) => {
         failure: QuestionFailureView.make({
           question: "Should Done and Unmapped stay lanes or become filters?",
         }),
+        ...completion("run-failure:run-question-367", {
+          title: `Question from ${questionRun.loop}`,
+          message: "Should Done and Unmapped stay lanes or become filters?",
+        }),
       }),
       CycleBudgetNeed.make({
         id: `cycle-budget:${ask.id}`,
         ask,
         itemLabel: `${deskRepository}#355`,
         itemUrl: budget.url,
+        ...completion(`cycle-budget:${ask.id}`, {
+          title: `Cycle budget exhausted on ${deskRepository}#355`,
+          message: "3 completed rounds. start-dev: 3 runs",
+          severity: "information",
+          actions: [["Open item", budget.url]],
+        }),
       }),
     ],
   });

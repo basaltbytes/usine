@@ -178,30 +178,30 @@ export const isUnstarted = Schema.is(Unstarted);
 /** Returns whether a value is a pending or queued state from which an attempt can start. */
 export const isStartable = Schema.is(Startable);
 
-/** Returns the operator actions allowed in `state`. */
+/** Returns which operator actions `state` allows, by operation ID. */
 export const operatorActions = (state: RunState) => ({
   /** Whether the run is waiting for approval. */
-  canApprove: state._tag === "Waiting",
+  approve: state._tag === "Waiting",
   /** Whether the failed run permits an operator retry. */
-  canRetry: state._tag === "Failed",
+  retry: state._tag === "Failed",
   /** Whether the run is failed; callers also check whether its latest failure is already resolved. */
-  canResolveFailure: state._tag === "Failed",
+  resolveFailure: state._tag === "Failed",
   /**
    * Whether the run failed because CI on its head didn't finish, so the operator can apply its
    * completion labels after CI on that head passes; callers also check whether its latest failure
    * is already resolved.
    */
-  canApplyCiLabels: state._tag === "Failed" && Option.isSome(state.unfinishedCi),
+  applyCiLabels: state._tag === "Failed" && Option.isSome(state.unfinishedCi),
   /**
    * Whether the run failed because its last Attempt reported success without an outcome that usine
    * could apply, so the operator can pick one of the Loop's outcomes; callers also check whether
    * its latest failure is already resolved.
    */
-  canPickOutcome: state._tag === "Failed" && Option.isSome(state.pickableOutcomes),
+  pickOutcome: state._tag === "Failed" && Option.isSome(state.pickableOutcomes),
   /** Whether the run is open and permits operator cancellation. */
-  canCancel: isOpen(state),
+  cancel: isOpen(state),
   /** Whether the run succeeded or was canceled, permitting a new run for the same item state. */
-  canRunAgain: state._tag === "Succeeded" || state._tag === "Canceled",
+  runAgain: state._tag === "Succeeded" || state._tag === "Canceled",
 });
 
 /** Returns its arguments, which must be exactly the `_tag` values of `State`; a missing or extra tag is a type error. */
@@ -220,6 +220,10 @@ export const OPEN_STATE_TAGS = tagsOf<Open>()(
   "Running",
   "AwaitingCi",
 );
+
+/** Returns whether `tag` names an open state, including a CI wait. */
+export const isOpenTag = (tag: RunState["_tag"]): boolean =>
+  OPEN_STATE_TAGS.some((open) => open === tag);
 
 /** The `_tag` values of `RunState`. */
 export const STATE_TAGS = tagsOf<RunState>()(

@@ -1,3 +1,4 @@
+import { testViewer } from "./support/viewer.ts";
 import { assert, it } from "@effect/vitest";
 import { jsonKey } from "@usine/core/json-key";
 import { AttemptId } from "@usine/core/attempt";
@@ -47,6 +48,7 @@ const app = HttpRouter.toWebHandler(
     Layer.provide(apiCatalogs),
     HttpRouter.provideRequest(
       Layer.mock(Operator)({
+        viewer: testViewer(),
         runOutput: (run, output) =>
           run !== runId
             ? Effect.fail(StepOutputNotFoundError.make({ runId: run, output }))

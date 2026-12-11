@@ -1,5 +1,6 @@
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { adminAccess } from "~/lib/testing/access";
+import { completion } from "~/lib/needs-you/fixture";
+import { AccessContext } from "~/lib/permissions";
 import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -13,6 +14,8 @@ import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import {
+  type AccessProblem,
+  AccessProblemEntry,
   AppCredentialsRejected,
   AppId,
   AppIdentity,
@@ -22,7 +25,8 @@ import {
   AppSlug,
   GitHubAccount,
 } from "@usine/api/github";
-import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
+import { configurationJson } from "~/lib/configuration/fixture";
+import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { SetupPage } from "./setup.page";
@@ -100,6 +104,18 @@ const personalApp = AppIdentity.make({
   installUrl: "https://github.com/apps/usine-test/installations/new",
 });
 
+/** Returns `problem` with the notice that the server writes for it: `title`, `message`, and a link. */
+const entry = (
+  problem: AccessProblem,
+  title: string,
+  message: string,
+  link: readonly [label: string, url: string],
+) =>
+  AccessProblemEntry.make({
+    problem,
+    ...completion("access", { title, message, actions: [link] }),
+  });
+
 /** The `settings` of the settings entity that the fake server returns. */
 type SettingsJson = { poll_interval: number; web_pages: "essential"; supervisor?: Brain };
 
@@ -137,7 +153,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
     case "GET /api/providers":
       return Response.json({ targets: [], logins: [] });
     case "GET /api/configuration/capabilities":
-      return Response.json(capabilitiesFixture());
+      return Response.json(capabilitiesJson);
     case "GET /api/configuration":
       return Response.json({
         ...configurationJson,
@@ -157,6 +173,10 @@ const instanceServer = async (request: Request): Promise<Response> => {
         value: settingsValue(),
         text: "version: 2\n",
         number: instance.number,
+        can: {
+          replaceConfigurationEntity: { allowed: true },
+          deleteConfigurationEntity: { allowed: true },
+        },
       });
     case "PUT /api/configuration/entities/settings/instance": {
       const write: unknown = await request.json();
@@ -198,7 +218,7 @@ const mount = () => {
   const root = createRoot(host);
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <TextTooltipProvider>
             <Suspense fallback={null}>
@@ -206,7 +226,7 @@ const mount = () => {
             </Suspense>
           </TextTooltipProvider>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   unmount = () => {
@@ -286,11 +306,16 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
         instance.state = {
           _tag: "NeedsInstallation",
           problems: [
-            AppNotInstalled.make({
-              app: personalApp,
-              account: personalApp.owner,
-              repositories: [],
-            }),
+            entry(
+              AppNotInstalled.make({
+                app: personalApp,
+                account: personalApp.owner,
+                repositories: [],
+              }),
+              "GitHub App not installed",
+              "Install the App on the account that owns your repositories.",
+              ["Install App", personalApp.installUrl],
+            ),
           ],
         };
         return Response.json({ ok: true });
@@ -628,17 +653,23 @@ describe("GitHub App access", () => {
     respond = instanceServer;
   };
 
+  /** The App of the incident, on andril-huco, and the organization that owns the repository. */
+  const incident = entry(
+    AppOwnedByOtherAccount.make({
+      app: personalApp,
+      account: humans,
+      repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
+    }),
+    "GitHub App can't be installed on Humans-Connexion",
+    "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. To create another App under Humans-Connexion instead, stop usine and run usine replace-github-app.",
+    ["Open advanced settings", "https://github.com/settings/apps/usine-test/advanced"],
+  );
+
   it("stops on an App that the owner of the registry repository can't install, and says how to move it", async () => {
     await page.viewport(390, 844);
     open({
       _tag: "NeedsInstallation",
-      problems: [
-        AppOwnedByOtherAccount.make({
-          app: personalApp,
-          account: humans,
-          repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
-        }),
-      ],
+      problems: [incident],
     });
     mount();
     await expect
@@ -672,17 +703,26 @@ describe("GitHub App access", () => {
     open({
       _tag: "Ready",
       problems: [
-        AppRepositoryNotSelected.make({
-          app: AppIdentity.make({
-            ...personalApp,
-            owner: humans,
+        entry(
+          AppRepositoryNotSelected.make({
+            app: AppIdentity.make({
+              ...personalApp,
+              owner: humans,
+              settingsUrl:
+                "https://github.com/organizations/Humans-Connexion/settings/apps/usine-test",
+            }),
+            repository: RepositoryName.make("Humans-Connexion/website"),
+            account: humans,
             settingsUrl:
-              "https://github.com/organizations/Humans-Connexion/settings/apps/usine-test",
+              "https://github.com/organizations/Humans-Connexion/settings/installations/1",
           }),
-          repository: RepositoryName.make("Humans-Connexion/website"),
-          account: humans,
-          settingsUrl: "https://github.com/organizations/Humans-Connexion/settings/installations/1",
-        }),
+          "Humans-Connexion/website not in the GitHub App installation",
+          "The installation on Humans-Connexion has access to selected repositories only. Add website under Repository access in the installation settings. An owner of Humans-Connexion, or an admin of website, can add it.",
+          [
+            "Open installation",
+            "https://github.com/organizations/Humans-Connexion/settings/installations/1",
+          ],
+        ),
       ],
     });
     mount();
@@ -709,13 +749,6 @@ describe("GitHub App access", () => {
     await expect.element(page.getByRole("button", { name: "Open usine" })).toBeEnabled();
     // Another App doesn't fix a repository missing from the installation.
     expect(page.getByRole("button", { name: "Create another App" }).elements()).toHaveLength(0);
-  });
-
-  /** The App of the incident, on andril-huco, and the organization that owns the repository. */
-  const incident = AppOwnedByOtherAccount.make({
-    app: personalApp,
-    account: humans,
-    repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
   });
 
   /** Answers the request that sets the App aside with `answer`, and records it. */
@@ -771,7 +804,17 @@ describe("GitHub App access", () => {
     await page.viewport(1280, 900);
     open({
       _tag: "NeedsInstallation",
-      problems: [AppCredentialsRejected.make({ appId: AppId.make(123), status: 401, reason: "" })],
+      problems: [
+        entry(
+          AppCredentialsRejected.make({ appId: AppId.make(123), status: 401, reason: "" }),
+          "GitHub rejected the credentials of App 123",
+          "GitHub answered with HTTP 401. The App was deleted, its private key was revoked, or this computer's clock is wrong.",
+          [
+            "Open guide",
+            "https://docs.usine.dev/guides/fix-github-access/#rejected-app-credentials",
+          ],
+        ),
+      ],
     });
     const refusal =
       "USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY set this instance's App. Unset them to create another App.";

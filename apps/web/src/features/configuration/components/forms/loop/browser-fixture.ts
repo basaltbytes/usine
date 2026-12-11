@@ -1,6 +1,22 @@
 import type { Page } from "playwright";
 import { Schema } from "effect";
 
+/** The `pause` and `unpause` entries that the server sends for the draft loop. */
+const loopCan = (paused: boolean) => {
+  const refusal = (code: string, message: string) => ({
+    allowed: false,
+    reason: { code, data: { loop: "usine/draft-loop" }, message },
+  });
+  return paused
+    ? {
+        pause: refusal("usine.loop_paused", "Loop usine/draft-loop is already paused."),
+        unpause: { allowed: true },
+      }
+    : {
+        pause: { allowed: true },
+        unpause: refusal("usine.loop_not_paused", "Loop usine/draft-loop isn't paused."),
+      };
+};
 export const loopEditorResponses = async (
   { page }: { readonly page: Page },
   configuration: string,
@@ -38,7 +54,16 @@ export const loopEditorResponses = async (
         contentType: "application/json",
         body: JSON.stringify(
           saved
-            ? { key: { kind: "loop", identifier: "usine/draft-loop" }, value, text, number: 3 }
+            ? {
+                key: { kind: "loop", identifier: "usine/draft-loop" },
+                value,
+                text,
+                number: 3,
+                can: {
+                  replaceConfigurationEntity: { allowed: true },
+                  deleteConfigurationEntity: { allowed: true },
+                },
+              }
             : { error: "ConfigurationNotFound", message: "Entity not found" },
         ),
       });
@@ -56,6 +81,7 @@ export const loopEditorResponses = async (
                 name: "usine/draft-loop",
                 file: "loops/draft-loop.md",
                 paused,
+                can: loopCan(paused),
               },
             ]
           : current.loops,

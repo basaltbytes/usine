@@ -12,6 +12,7 @@ import {
   MergeMethod,
   MergeMethodNotAllowed,
   MergeRefusal,
+  NoMethod,
   PullRequestNotOpen,
   ReleasePullRequest,
 } from "@usine/core/merge";
@@ -88,8 +89,9 @@ export const mergeDecision = (
   return Option.match(mergeMethod(candidate, context.configured), {
     onNone: () =>
       Result.fail(
-        MergeMethodNotAllowed.make({
-          method: Option.getOrElse(context.configured, () => "squash" as const),
+        Option.match(context.configured, {
+          onNone: (): MergeRefusal => NoMethod.make({}),
+          onSome: (method) => MergeMethodNotAllowed.make({ method }),
         }),
       ),
     onSome: Result.succeed,

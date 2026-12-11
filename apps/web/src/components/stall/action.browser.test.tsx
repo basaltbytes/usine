@@ -1,4 +1,5 @@
-import { administratorPermissions } from "@usine/core/access";
+import { adminAccess } from "~/lib/testing/access";
+import { runCan } from "~/lib/testing/run-can";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
@@ -23,7 +24,7 @@ import { createRoot } from "react-dom/client";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { StallAction } from "~/components/stall/action";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import "~/index.css";
 
 const repository = RepositoryName.make("basaltbytes/usine");
@@ -76,11 +77,16 @@ const run = RunSummaryView.make({
   approval: null,
   runAgain: null,
   pullRequestUrl: null,
-  canApprove: false,
-  canRetry: true,
-  canResolveFailure: true,
-  canCancel: false,
-  canRunAgain: false,
+  failureUnresolved: true,
+  can: runCan({
+    approve: false,
+    retry: true,
+    retryWithCurrentAgent: true,
+    editAndRetry: true,
+    resolveFailure: true,
+    cancel: false,
+    runAgain: false,
+  }),
 });
 
 // The HTTP client keeps the first `fetch` it reads, so one stub serves every test in the file.
@@ -112,7 +118,7 @@ const clickStallAction = async (
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={new QueryClient()}>
             <StallAction
               stalled={StalledItemView.make({ repository, loop: run.loop, item, reason })}
@@ -120,7 +126,7 @@ const clickStallAction = async (
               appearance="card"
             />
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     await page.getByRole("button", { name: button, exact: true }).click();

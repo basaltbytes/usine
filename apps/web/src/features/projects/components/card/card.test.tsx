@@ -1,10 +1,11 @@
+import { adminAccess } from "~/lib/testing/access";
+import { runCan } from "~/lib/testing/run-can";
+import { cardRuns } from "~/lib/testing/card";
 import { CardFrame } from "./frame";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { CiHandoff } from "@usine/core/ci";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunLine } from "./run-line";
-import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptNumber, AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
@@ -37,6 +38,7 @@ import {
   BoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
+  boardTaskRuns,
 } from "@usine/api/board";
 import {
   ClosedUnchangedView,
@@ -123,11 +125,16 @@ const runOnItem = (state: "Failed" | "Succeeded", attempts: ReadonlyArray<Attemp
     approval: null,
     runAgain: null,
     pullRequestUrl: null,
-    canApprove: false,
-    canRetry: state === "Failed",
-    canResolveFailure: state === "Failed",
-    canCancel: false,
-    canRunAgain: false,
+    failureUnresolved: state === "Failed",
+    can: runCan({
+      approve: false,
+      retry: state === "Failed",
+      retryWithCurrentAgent: state === "Failed",
+      editAndRetry: state === "Failed",
+      resolveFailure: state === "Failed",
+      cancel: false,
+      runAgain: false,
+    }),
   });
 
 const itemWithRun = (
@@ -147,7 +154,7 @@ const itemWithRun = (
     state: "issue-open",
     labels: [],
     pullRequest: null,
-    ...boardRunSummary([run], run, items),
+    ...cardRuns([run], run),
     run,
     needsYou: state === "Failed",
     conflicting: false,
@@ -168,19 +175,23 @@ describe("Board Run failure copy", () => {
       itemFailure(
         BoardTaskView.make({
           ...card,
-          ...boardRunSummary([...boardTaskRuns(card), review], review, card.items),
+          ...cardRuns([...boardTaskRuns(card), review], review),
           run: review,
         }),
         (harness) => harness,
       ),
       "new review failure",
     );
-    const resolved = RunSummaryView.make({ ...review, canResolveFailure: false });
+    const resolved = RunSummaryView.make({
+      ...review,
+      failureUnresolved: false,
+      can: runCan({ resolveFailure: false }, review.can),
+    });
     assert.strictEqual(
       itemFailure(
         BoardTaskView.make({
           ...card,
-          ...boardRunSummary([...boardTaskRuns(card), resolved], resolved, card.items),
+          ...cardRuns([...boardTaskRuns(card), resolved], resolved),
           run: resolved,
         }),
         (harness) => harness,
@@ -191,7 +202,7 @@ describe("Board Run failure copy", () => {
       itemFailure(
         BoardTaskView.make({
           ...card,
-          ...boardRunSummary([resolved], resolved, card.items),
+          ...cardRuns([resolved], resolved),
           run: resolved,
         }),
         (harness) => harness,
@@ -229,7 +240,7 @@ describe("Runs without a Board card", () => {
       itemKey: ItemKey.make('["github","basaltbytes/usine"]'),
       loop: LoopName.make("nightly"),
       state: "Running",
-      canCancel: true,
+      can: runCan({ cancel: true }, cardedRun.can),
     });
     const project = ProjectView.make({
       repository: RepositoryName.make("basaltbytes/usine"),
@@ -370,7 +381,7 @@ describe("Board flow arrows", () => {
           BoardTaskView.make({
             ...card,
             loops: [],
-            ...boardRunSummary([waiting], waiting, card.items),
+            ...cardRuns([waiting], waiting),
             run: waiting,
           }),
         ]),
@@ -407,13 +418,13 @@ describe("Board card stall note", () => {
     itemKey: canceledLink.itemKey,
     loop: LoopName.make("start-dev"),
     state: "Canceled",
-    canRunAgain: true,
+    can: runCan({ runAgain: true }, runOnItem("Succeeded", [attempt(1, null)]).can),
   });
   const canceled = BoardTaskView.make({
     ...suppressed,
     ...canceledLink,
     items: [canceledLink],
-    ...boardRunSummary([canceledRun], canceledRun, [canceledLink]),
+    ...cardRuns([canceledRun], canceledRun),
     run: canceledRun,
     needsYou: false,
   });
@@ -422,7 +433,7 @@ describe("Board card stall note", () => {
     ...suppressed,
     ...pausedLink,
     items: [pausedLink],
-    ...boardRunSummary([], null, [pausedLink]),
+    ...cardRuns([], null),
     run: null,
     needsYou: false,
   });
@@ -449,7 +460,7 @@ describe("Board card stall note", () => {
     ...suppressed,
     ...heldLink,
     items: [heldLink],
-    ...boardRunSummary([heldRun], heldRun, [heldLink]),
+    ...cardRuns([heldRun], heldRun),
     run: heldRun,
     needsYou: false,
   });
@@ -481,7 +492,7 @@ describe("Board card stall note", () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
     return renderToStaticMarkup(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
             <ProjectBoard
@@ -511,7 +522,7 @@ describe("Board card stall note", () => {
             />
           </WithRouter>
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     );
   };
 
@@ -595,7 +606,7 @@ describe("Board drag targets", () => {
         }),
       });
       return renderToStaticMarkup(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={new QueryClient()}>
             <WithRouter>
               <ProjectBoard
@@ -607,7 +618,7 @@ describe("Board drag targets", () => {
               />
             </WithRouter>
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       );
     };
     const proposed = render("proposed", ["ready", "review"]);
@@ -658,11 +669,16 @@ describe("Board card Run line", () => {
 
   it("shows an open Run or a failure that still needs the operator, and no closed Run", () => {
     const card = itemWithRun("Failed", [failed]);
-    const shown = (state: RunSummaryView["state"], canResolveFailure = false) =>
+    const shown = (state: RunSummaryView["state"], unresolved = false) =>
       currentRun(
         BoardTaskView.make({
           ...card,
-          run: RunSummaryView.make({ ...runOnItem("Failed", [failed]), state, canResolveFailure }),
+          run: RunSummaryView.make({
+            ...runOnItem("Failed", [failed]),
+            state,
+            failureUnresolved: unresolved,
+            can: runCan({ resolveFailure: unresolved }, runOnItem("Failed", [failed]).can),
+          }),
         }),
       )?.state ?? null;
     assert.strictEqual(shown("Failed", true), "Failed");

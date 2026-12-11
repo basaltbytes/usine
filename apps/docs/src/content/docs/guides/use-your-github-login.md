@@ -62,7 +62,7 @@ If usine runs under systemd or launchd and `gh auth token` fails there, for exam
 
 When the token stops working after startup, for example because you ran `gh auth logout`, the token expired, or you revoked it, every repository's poll fails. **Needs attention** then shows one **GitHub token unavailable** entry instead of an entry for each repository, such as **Polling acme/api failed**. The entry has the reason and the fix from the newest poll, such as `gh isn't signed in to github.com. Run gh auth login as the user that runs usine.`, and the time of the first poll that failed. Select **Details** in the entry's menu to read the whole message.
 
-Only instance admins see the entry; a project member sees the poll failure entries of their project's repositories instead. A dismissed entry stays dismissed while polls keep failing for the token, even when the reason changes. It disappears at the first poll that succeeds, and if the token fails again later, a new entry appears.
+Only instance admins see the entry; a project member sees the poll failure entries of their project's repositories instead. While the entry lasts, every project in the sidebar shows that it needs you, because no repository is polled; a project member's projects aren't marked for it. A dismissed entry stays dismissed while polls keep failing for the token, even when the reason changes. It disappears at the first poll that succeeds, and if the token fails again later, a new entry appears.
 
 ### Organizations
 

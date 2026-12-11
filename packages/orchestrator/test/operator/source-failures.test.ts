@@ -1,13 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
-import { SourceFailureNeed } from "@usine/api/needs";
+import type { NeedView } from "@usine/api/needs";
 import { ReadyOverview } from "@usine/api/overview";
 import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { Option } from "effect";
+import { partitionNeeds } from "../../src/operator/attention.ts";
+import { SourceFailureFact } from "../../src/operator/needs/fact.ts";
 import { withoutExplainedFailures } from "../../src/operator/source-failures.ts";
 
 /** A need for `plugin`'s failure `key`, whose `Failure` cause names `cause`, if set. */
-const need = (plugin: string, key: string, cause?: string) =>
-  SourceFailureNeed.make({
+const need = (plugin: string, key: string, cause?: string): NeedView => {
+  const fact = SourceFailureFact.make({
     id: `source-failure:${plugin}:${key}`,
     source: PluginName.make(plugin),
     failure: SourceFailure.make({
@@ -24,9 +26,13 @@ const need = (plugin: string, key: string, cause?: string) =>
         cause === undefined ? Option.none() : Option.some({ _tag: "Failure" as const, key: cause }),
     }),
   });
+  const [completed] = partitionNeeds([fact], [], []).needsYou;
+  if (completed === undefined) throw new Error(`The need for ${key} isn't completed`);
+  return completed;
+};
 
 /** The IDs of the needs that an overview of `needs` shows. */
-const shown = (needs: ReadonlyArray<SourceFailureNeed>) =>
+const shown = (needs: ReadonlyArray<NeedView>) =>
   withoutExplainedFailures(
     ReadyOverview.make({ projects: [], loops: [], needsYou: needs, webPages: "all" }),
   ).needsYou.map(({ id }) => id);

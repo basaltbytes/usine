@@ -1,7 +1,12 @@
+import { allowed, refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
+import type { ConfigurationRevisionDetailView } from "@usine/api/configuration";
+import { accessOf, adminGrants, sessionJsonOf, sessionOf } from "~/lib/testing/access";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import {
-  administratorPermissions,
   GitHubUserId,
   InstanceScope,
   ProjectScope,
@@ -17,10 +22,9 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { configurationFixture } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, attentionQuery } from "~/lib/overview";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -54,6 +58,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(configurationQuery().queryKey, configuration);
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
   client.setQueryData(overviewQuery().queryKey, overview);
@@ -69,13 +74,13 @@ afterEach(() => {
 
 const mount = async (
   path: string,
-  permissions: readonly PermissionGrant[] = administratorPermissions,
+  permissions: readonly PermissionGrant[] = adminGrants,
   revisions?: string,
 ) => {
-  await commands.accessResponses(configurationJson, JSON.stringify(permissions));
+  await commands.accessResponses(configurationJson, sessionJsonOf(JSON.stringify(permissions)));
   await commands.configurationEditorResponses([], configurationJson);
   if (revisions !== undefined) await commands.configurationHistoryResponses(revisions);
-  client.setQueryData(sessionQuery().queryKey, { permissions });
+  client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
   await page.viewport(390, 900);
   const router = createRouter({
     routeTree,
@@ -85,11 +90,11 @@ const mount = async (
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={permissions}>
+      <AccessContext.Provider value={accessOf(permissions)}>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -215,7 +220,21 @@ it("keeps a URL filter on a deleted entity visible and replaceable", async () =>
   expect(router.state.location.search).toMatchObject({ kind: "agent", identifier: "developer" });
 });
 
-const projectRevision = (entities: "project" | "project-and-worker") =>
+/** A refused revert, as the server answers a member who doesn't maintain every entity. */
+const revertRefused: ConfigurationRevisionDetailView["can"] = {
+  revertConfigurationRevision: refused(
+    Message.make({
+      code: MessageCode.make("access.denied"),
+      data: { needs: "admin" },
+      message: "You need the admin permission on the instance.",
+    }),
+  ),
+};
+
+const projectRevision = (
+  entities: "project" | "project-and-worker",
+  can: ConfigurationRevisionDetailView["can"] = { revertConfigurationRevision: allowed },
+) =>
   JSON.stringify([
     {
       number: 2,
@@ -231,6 +250,9 @@ const projectRevision = (entities: "project" | "project-and-worker") =>
           key: { kind: "project", identifier: "usine" },
           before: { id: "usine", name: "Usine", repositories: [], lanes: [] },
           after: { id: "usine", name: "Factory", repositories: [], lanes: [] },
+          beforeText: "id: usine\nname: Usine\nrepositories: []\nlanes: []\n",
+          afterText: "id: usine\nname: Factory\nrepositories: []\nlanes: []\n",
+          projects: ["usine"],
         },
         ...(entities === "project-and-worker"
           ? [
@@ -238,10 +260,13 @@ const projectRevision = (entities: "project" | "project-and-worker") =>
                 key: { kind: "worker", identifier: "local" },
                 before: { name: "local", kind: "local", max_concurrent_attempts: 1 },
                 after: { name: "local", kind: "local", max_concurrent_attempts: 2 },
+                beforeText: "name: local\nkind: local\nmax_concurrent_attempts: 1\n",
+                afterText: "name: local\nkind: local\nmax_concurrent_attempts: 2\n",
               },
             ]
           : []),
       ],
+      can,
     },
   ]);
 const maintainer = RoleBinding.make({
@@ -273,7 +298,7 @@ it("keeps mixed-entity revision reverts restricted to admins", async () => {
   await mount(
     "/projects/usine/history?kind=project&identifier=usine",
     maintainer,
-    projectRevision("project-and-worker"),
+    projectRevision("project-and-worker", revertRefused),
   );
   await expect.element(page.getByText("+name: Factory", { exact: false })).toBeVisible();
   await expect.element(button("Revert")).not.toBeInTheDocument();
@@ -286,7 +311,11 @@ it("keeps history reachable for a reader without edit access", async () => {
     role: "viewer",
     scope: ProjectScope.make({ project: ProjectId.make("usine") }),
   }).permissions;
-  const router = await mount("/projects/usine/settings", viewer, projectRevision("project"));
+  const router = await mount(
+    "/projects/usine/settings",
+    viewer,
+    projectRevision("project", revertRefused),
+  );
   await page.getByRole("link", { name: "View history for project:usine", exact: true }).click();
   expect(router.state.location.pathname).toBe("/projects/usine/history");
   await expect.element(page.getByText("+name: Factory", { exact: false })).toBeVisible();
@@ -312,7 +341,7 @@ const storedLoop = {
 it("shows and reverts a revision whose stored loop the current rules reject", async () => {
   await mount(
     "/configuration/history?kind=loop&identifier=start-dev",
-    administratorPermissions,
+    adminGrants,
     JSON.stringify([
       {
         number: 2,
@@ -323,9 +352,14 @@ it("shows and reverts a revision whose stored loop the current rules reject", as
         changes: [
           {
             key: { kind: "loop", identifier: "start-dev" },
-            // An earlier version stored the loop with outcome labels, which the rules reject.
+            // An earlier version stored the loop with outcome labels, which the rules reject, so
+            // the server writes its stored JSON as YAML.
             before: { ...storedLoop, outcomeLabels: ["Ready"] },
             after: storedLoop,
+            beforeText:
+              'name: start-dev\ntrigger:\n  on: issue\n  if: "true"\noutcomeLabels:\n  - Ready\nbody: |\n  Start the work.\n',
+            afterText:
+              '---\ntrigger:\n  on: issue\n  if: "true"\nagent: developer\nmax_cycles: 3\n---\nStart the work.\n',
           },
         ],
       },
@@ -349,11 +383,17 @@ const projectLog = (count: number) =>
                 key: { kind: "binding", identifier: "reader" },
                 before: { ...reader, scope: { _tag: "Project", project: "usine" } },
                 after: null,
+                beforeText: "name: reader\nmember: 7\nrole: viewer\n",
+                afterText: "",
+                // A binding is to the project that its scope names before or after the change.
+                projects: ["usine"],
               },
               {
                 key: { kind: "worker", identifier: "local" },
                 before: { name: "local", kind: "local", max_concurrent_attempts: 1 },
                 after: { name: "local", kind: "local", max_concurrent_attempts: 2 },
+                beforeText: "name: local\nkind: local\nmax_concurrent_attempts: 1\n",
+                afterText: "name: local\nkind: local\nmax_concurrent_attempts: 2\n",
               },
             ]
           : [
@@ -361,6 +401,9 @@ const projectLog = (count: number) =>
                 key: { kind: "loop", identifier: loop },
                 before: { ...storedLoop, name: loop, maxCycles: number },
                 after: { ...storedLoop, name: loop, maxCycles: number + 1 },
+                beforeText: `max_cycles: ${number}\n`,
+                afterText: `max_cycles: ${number + 1}\n`,
+                projects: [loop.split("/")[0]],
               },
             ];
       return {
@@ -375,7 +418,7 @@ const projectLog = (count: number) =>
   );
 
 it("lists the revisions that the server returns for the project, a deleted role binding included", async () => {
-  await mount("/projects/usine/history", administratorPermissions, projectLog(4));
+  await mount("/projects/usine/history", adminGrants, projectLog(4));
   await expect.element(revision(4)).toBeVisible();
   await expect.element(revision(2)).toBeVisible();
   expect(page.getByRole("listitem").filter({ hasText: "Revision" }).elements()).toHaveLength(2);
@@ -388,7 +431,7 @@ it("lists the revisions that the server returns for the project, a deleted role 
 
 it("loads older revisions of the project a page at a time", async () => {
   // 204 revisions of the instance are 102 of the project: two pages of 50, then 2.
-  await mount("/projects/usine/history", administratorPermissions, projectLog(204));
+  await mount("/projects/usine/history", adminGrants, projectLog(204));
   const rows = page.getByRole("listitem").filter({ hasText: "Revision" });
   await expect.poll(() => rows.elements().length).toBe(50);
   await button("Older revisions").click();

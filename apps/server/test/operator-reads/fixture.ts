@@ -98,7 +98,8 @@ const longOutput =
 // A pull request whose lockfile patch alone is larger than one page of files.
 const PULL_REQUEST_FILES = 120;
 const lockfilePatch = `@@ -1,1 +1,3000 @@\n${"+  resolution: {integrity: sha512-abcdef}\n".repeat(3_000)}`;
-const SIZE_BUDGET_BYTES = 500_000;
+// Each run of a card carries `can`, about 1 KB of entries with their reasons.
+const SIZE_BUDGET_BYTES = 1_000_000;
 const longBody = "Dependency release notes and migration instructions. ".repeat(500);
 const longTask = `Implement the issue.\n${longBody.repeat(4)}`;
 const LABELS = [
@@ -410,6 +411,10 @@ const NOT_CALLED = new Map([
   [
     "configurationEntity",
     "It needs the configuration editor; one entity's value and text aren't paged, so a long prompt can be cut.",
+  ],
+  [
+    "configurationTemplate",
+    "It needs the configuration editor; a template is one short entity's value and text.",
   ],
 ]);
 

@@ -1,10 +1,10 @@
+import { adminAccess, adminSession } from "~/lib/testing/access";
+import { boardTaskRuns } from "@usine/api/board";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { boardTaskRuns } from "@usine/orchestrator/operator";
 import { DeskView } from "@usine/api/desk";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
@@ -78,7 +78,7 @@ afterEach(() => {
 // The default width fits every column next to the sidebar.
 const mount = async (path: string, width = 1440) => {
   await page.viewport(width, 900);
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -95,11 +95,11 @@ const mount = async (path: string, width = 1440) => {
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
   await expect.element(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();

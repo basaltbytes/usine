@@ -1,6 +1,5 @@
 import { ListField } from "./list-field";
 import { useQuery } from "@tanstack/react-query";
-import { Worker } from "@usine/config/factory";
 import { CloudflareInstanceType } from "@usine/core/worker";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Label } from "~/components/ui/label";
@@ -13,7 +12,7 @@ import {
   withField,
 } from "~/features/configuration/lib/forms";
 import { objectValue } from "~/lib/configuration/json";
-import { keyedProviders } from "~/features/configuration/lib/providers";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { formCopy, workerFormCopy as copy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { Fields, FormField } from "./fields";
@@ -21,6 +20,7 @@ import { ProvisionerFields } from "./provisioner";
 
 const CloudflareKeys = (fields: FormFieldsProps) => {
   const keys = arrayValue(fields.value.llm_providers).map(objectValue);
+  const keyedProviders = useQuery(capabilitiesQuery()).data?.keyedProviders ?? [];
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {keyedProviders.map(({ id: provider, label }) => {
@@ -56,6 +56,7 @@ const CloudflareKeys = (fields: FormFieldsProps) => {
 
 export const WorkerFields = (fields: FormFieldsProps) => {
   const configuration = useQuery(configurationQuery());
+  const capabilities = useQuery(capabilitiesQuery());
   const applied = configuration.data?.workers.find(
     (worker) => worker.name === fields.value.name,
   )?.containerLimits;
@@ -88,7 +89,8 @@ export const WorkerFields = (fields: FormFieldsProps) => {
           {
             path: "kind",
             label: copy.kind,
-            options: Worker.members.map((schema) => schema.fields.kind.literal),
+            // The current kind until the capabilities load.
+            options: capabilities.data?.workerKinds ?? [stringValue(fields.value.kind)],
           },
           {
             path: "max_concurrent_attempts",

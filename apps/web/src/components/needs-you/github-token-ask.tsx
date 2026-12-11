@@ -6,12 +6,13 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { detailParts } from "~/lib/needs-you/links";
-import { needCopy, needDetailsLabel, opensInNewTab } from "~/lib/needs-you/strings";
+import { needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
+import { NoticeActions } from "./notice-actions";
 
 type GitHubTokenAskProps = {
   readonly need: GitHubTokenNeed;
@@ -20,19 +21,16 @@ type GitHubTokenAskProps = {
 
 /**
  * The GitHub token entry that replaces the polls that fail for the token, with its title and since
- * when. **Details** shows the whole message, with its HTTPS addresses as links that open in a new
- * tab.
+ * when. **Details** shows the whole message, with a button for each address it holds, such as a
+ * SAML authorization link, that opens it in a new tab.
  */
 export const GitHubTokenAsk = ({ need, dismiss }: GitHubTokenAskProps) => {
   const [showDetails, setShowDetails] = useState(false);
-  // The entry names no harness.
-  const copy = needCopy(need, (harness) => harness);
+  const { notice } = need;
   return (
     <>
       <NeedItem
-        copy={copy}
-        heading={copy.title}
-        since={need.since}
+        need={need}
         dismiss={dismiss}
         menu={
           <DropdownMenuItem onClick={() => setShowDetails(true)}>
@@ -43,28 +41,14 @@ export const GitHubTokenAsk = ({ need, dismiss }: GitHubTokenAskProps) => {
       <Dialog open={showDetails} onOpenChange={setShowDetails}>
         <DialogContent className="max-h-[70dvh] overflow-y-auto wrap-anywhere">
           <DialogHeader>
-            <DialogTitle>{copy.title}</DialogTitle>
-            <DialogDescription>
-              {detailParts(copy.detail).map((part, index) =>
-                part._tag === "Text" ? (
-                  // oxlint-disable-next-line react/no-array-index-key -- The parts of one fixed text keep their order.
-                  <span key={index}>{part.text}</span>
-                ) : (
-                  <a
-                    // oxlint-disable-next-line react/no-array-index-key -- The parts of one fixed text keep their order.
-                    key={index}
-                    href={part.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary underline underline-offset-4"
-                  >
-                    {part.url}
-                    <span className="sr-only"> {opensInNewTab}</span>
-                  </a>
-                ),
-              )}
-            </DialogDescription>
+            <DialogTitle>{notice.title}</DialogTitle>
+            <DialogDescription>{notice.message}</DialogDescription>
           </DialogHeader>
+          {notice.actions.length > 0 && (
+            <DialogFooter>
+              <NoticeActions notice={notice} variant="outline" />
+            </DialogFooter>
+          )}
         </DialogContent>
       </Dialog>
     </>

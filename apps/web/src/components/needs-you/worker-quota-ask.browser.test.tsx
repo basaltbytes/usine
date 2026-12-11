@@ -1,13 +1,14 @@
+import { adminAccess, adminSession } from "~/lib/testing/access";
+import { runCan } from "~/lib/testing/run-can";
+import { cardRuns } from "~/lib/testing/card";
 import { AttemptTask } from "@usine/core/attempt";
-import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import { AttemptView, RunView } from "@usine/api/run";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { BoardTaskView, BoardView, WritableBoardLaneView } from "@usine/api/board";
+import { BoardTaskView, BoardView, WritableBoardLaneView, boardTaskRuns } from "@usine/api/board";
 import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { MachineQuotaWait } from "@usine/api/workers";
 import { RunDetailView, RunSummaryView } from "@usine/api/run";
@@ -20,7 +21,7 @@ import { expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { boardOverview } from "~/lib/projects/fixture";
 import { emptyStatisticsFixture, emptyRunStatisticsFixture } from "~/lib/desk/fixture";
-import { needCopy } from "~/lib/needs-you/strings";
+import { completion } from "~/lib/needs-you/fixture";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -38,22 +39,28 @@ const fixture = () => {
     previousRun === undefined
   )
     throw new Error("Missing ready board fixture");
+  const message =
+    "Hetzner refused machine creation: status 403 resource_limit_exceeded: shared core limit exceeded.";
   const need = WorkerQuotaNeed.make({
     id: "worker-quota:hetzner-pool",
     worker: WorkerName.make("hetzner-pool"),
-    message:
-      "Hetzner refused machine creation: status 403 resource_limit_exceeded: shared core limit exceeded.",
+    message,
+    ...completion("worker-quota:hetzner-pool", {
+      severity: "warning",
+      title: "hetzner-pool: cloud quota reached",
+      message: `${message} Request a limit increase in the provider console, choose a smaller server_type (size on Boat), or free capacity. Machine creation retries automatically.`,
+    }),
   });
   const run = RunSummaryView.make({
     ...previousRun,
     id: RunId.make("approval-run"),
     state: "Running",
-    canApprove: false,
     machineWait: MachineQuotaWait.make({ worker: need.worker, message: need.message }),
+    can: runCan({ approve: false }, previousRun.can),
   });
   const card = BoardTaskView.make({
     ...template,
-    ...boardRunSummary([run], run, template.items),
+    ...cardRuns([run], run),
     run,
     needsYou: false,
   });
@@ -114,7 +121,7 @@ it.each([390])(
     );
     await commands.githubChangesResponse('{"attempts":[]}');
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+    client.setQueryData(sessionQuery().queryKey, adminSession);
     const router = createRouter({
       routeTree,
       context: { queryClient: client },
@@ -128,11 +135,11 @@ it.each([390])(
       await router.load();
       flushSync(() =>
         root.render(
-          <PermissionsContext.Provider value={administratorPermissions}>
+          <AccessContext.Provider value={adminAccess}>
             <QueryClientProvider client={client}>
               <RouterProvider router={router} />
             </QueryClientProvider>
-          </PermissionsContext.Provider>,
+          </AccessContext.Provider>,
         ),
       );
       for (const theme of ["dark", "light"]) {
@@ -145,10 +152,10 @@ it.each([390])(
         await actions.click();
         await page.getByRole("menuitem", { name: "Details", exact: true }).click();
         const dialog = page.getByRole("dialog", {
-          name: needCopy(need, (harness) => harness).title,
+          name: need.notice.title,
           exact: true,
         });
-        const description = dialog.getByText(needCopy(need, (harness) => harness).detail, {
+        const description = dialog.getByText(need.notice.message, {
           exact: true,
         });
         await expect.element(description).toBeVisible();

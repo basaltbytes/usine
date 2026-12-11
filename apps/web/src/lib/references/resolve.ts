@@ -2,8 +2,12 @@ import type { TurnSource } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
-import { boardTaskRuns } from "@usine/orchestrator/operator";
-import { type BoardItemLink, type BoardTaskView, type LabelView } from "@usine/api/board";
+import {
+  type BoardItemLink,
+  type BoardTaskView,
+  type LabelView,
+  boardTaskRuns,
+} from "@usine/api/board";
 import { type ConfigurationView } from "@usine/api/configuration";
 import { type ProjectView } from "@usine/api/overview";
 import { type RunSummaryView } from "@usine/api/run";

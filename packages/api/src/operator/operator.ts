@@ -1,3 +1,4 @@
+import { StaleOn, staleOn, staleOnAndDaily, type ViewStaleness } from "../changes.ts";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
 import { AttentionKey } from "@usine/core/attention";
@@ -10,6 +11,7 @@ import {
   workersRead,
   boardLaneItemsRead,
   taskRunsRead,
+  staleOnRepositoryItems,
 } from "./reads.ts";
 import {
   attemptPayload,
@@ -31,12 +33,14 @@ import { GitHubAccessView } from "../github/access.ts";
 import { ProjectId } from "@usine/core/project";
 import { ProjectView } from "../overview.ts";
 import { LoopDraft, LoopCheck, LoopPreviewRequest, LoopPreview } from "../configuration/loops.ts";
-import { Harness, Effort } from "@usine/core/agent/brain";
-import { PoolDescriptor } from "@usine/core/agent/pool";
 import { RepositoryLabel } from "@usine/core/label";
+import { ConfigurationCapabilitiesView } from "../configuration/capabilities.ts";
 import {
+  ConfigurationDraft,
+  ConfigurationDraftView,
   ConfigurationEntityView,
   ConfigurationReplacement,
+  ConfigurationRevisionDetailView,
   ConfigurationRevisionPage,
   ConfigurationRevisionView,
   ConfigurationWrite,
@@ -45,12 +49,13 @@ import {
 import { UpgradeRequest, UpgradeView } from "../upgrade.ts";
 import { GitHubIdentityView } from "../github/identity.ts";
 import {
+  MergeRefusedRefusal,
   PullRequestMergeCheckView,
   PullRequestMergedView,
   PullRequestMergePayload,
 } from "../task/merge.ts";
 import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
-import { AgentName, HarnessPresentation } from "@usine/core/agent";
+import { AgentName } from "@usine/core/agent";
 import { ItemNumber } from "@usine/core/item";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -81,7 +86,7 @@ import { RunBriefView, RunTextPageView, RunTextPart, RunTranscriptPageView } fro
 import { RunGitHubChangesView } from "../run/github-changes.ts";
 import { TaskView } from "../task/task.ts";
 import { ItemView } from "../task/item.ts";
-import { ConfigurationView, StreamView } from "../configuration/view.ts";
+import { ConfigurationView } from "../configuration/view.ts";
 import { ConfigurationSummaryView } from "../configuration/summary.ts";
 import { DeskView } from "../desk.ts";
 import { RunStatisticsView, StatisticsView, StatisticsWindow } from "../statistics.ts";
@@ -179,6 +184,19 @@ const transcriptQuery = Schema.Union([
 const taskDescription =
   "Returns the task's items, its lane, whether it needs the operator, `runsTotal`, and its newest runs that fit 10 KB of JSON, without task prompts or result text. Read the other runs with taskRuns from offset `runs.length`, a run's prompt and transcript with detail, and an item's body and comments with item. `X-Usine-View: task` returns the first 25 runs with the comments and commit ranges of every run, and `X-Usine-View: full` returns every run with them.";
 
+/**
+ * What makes each view of the overview stale. #1633 makes each view an endpoint, and each entry
+ * then becomes that endpoint's annotation.
+ */
+const overviewStaleness: ViewStaleness = {
+  views: {
+    shell: staleOn({ kind: "navigation" }, { kind: "configuration" }),
+    attention: staleOn({ kind: "attention" }),
+    full: staleOn({ kind: "project" }, { kind: "configuration" }, { kind: "navigation" }),
+  },
+  withoutView: "full",
+};
+
 const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
   title: "Acknowledgement",
   description: "The request was accepted. An asynchronous action may still be running.",
@@ -208,6 +226,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
     HttpApiEndpoint.get("conversationStatus", "/api/conversations/status", {
       success: ConversationStatusView,
     })
+      .annotate(StaleOn, staleOn({ kind: "configuration" }))
       .annotate(OpenApi.Summary, "Read the supervisor's status")
       .annotate(
         OpenApi.Description,
@@ -219,6 +238,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
       }),
       success: ConversationsView,
     })
+      .annotate(StaleOn, staleOn({ kind: "conversation" }))
       .annotate(OpenApi.Summary, "List conversations")
       .annotate(
         OpenApi.Description,
@@ -237,6 +257,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
       params: { conversation: ConversationId },
       success: ConversationView,
     })
+      .annotate(StaleOn, staleOn({ kind: "conversation", param: "conversation" }))
       .annotate(OpenApi.Summary, "Read a conversation")
       .annotate(
         OpenApi.Description,
@@ -254,6 +275,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
       }),
       success: ConversationEventsView,
     })
+      .annotate(StaleOn, staleOn({ kind: "conversation", param: "conversation" }))
       .annotate(OpenApi.Summary, "Read turn events")
       .annotate(
         OpenApi.Description,
@@ -305,6 +327,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
     HttpApiEndpoint.get("supervisorGrants", "/api/supervisor/grants", {
       success: StandingGrantsView,
     })
+      .annotate(StaleOn, staleOn({ kind: "permission" }))
       .annotate(OpenApi.Summary, "List standing grants")
       .annotate(
         OpenApi.Description,
@@ -322,6 +345,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
     HttpApiEndpoint.get("supervisorActions", "/api/supervisor/actions", {
       success: SupervisorActionsView,
     })
+      .annotate(StaleOn, staleOn({ kind: "permission" }))
       .annotate(OpenApi.Summary, "List the calls that supervisor turns ran")
       .annotate(
         OpenApi.Description,
@@ -342,6 +366,7 @@ const walkthroughGroup = HttpApiGroup.make("walkthrough")
       params: { runId: RunId, name: StepOutputName },
       success: Schema.NullOr(WalkthroughReviewState),
     })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read your review marks on a walkthrough")
       .annotate(
         OpenApi.Description,
@@ -376,6 +401,7 @@ export const OperatorApi = operatorApi.add(
     .annotate(OpenApi.Description, "Instance reads, configuration revisions, and run actions.")
     .add(
       HttpApiEndpoint.get("upgradeStatus", "/api/upgrade", { success: UpgradeView })
+        .annotate(StaleOn, staleOn({ kind: "configuration" }))
         .annotate(OpenApi.Summary, "Read upgrade status")
         .annotate(
           OpenApi.Description,
@@ -388,6 +414,7 @@ export const OperatorApi = operatorApi.add(
           "Cancels a pending upgrade before installation begins and resumes deferred runs.",
         ),
       HttpApiEndpoint.get("serverVersion", "/api/version", { success: Schema.String })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read the running release")
         .annotate(
           OpenApi.Description,
@@ -403,6 +430,7 @@ export const OperatorApi = operatorApi.add(
           message: Schema.String,
         }).pipe(HttpApiSchema.status(503)),
       })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Check startup readiness")
         .annotate(
           OpenApi.Description,
@@ -420,18 +448,21 @@ export const OperatorApi = operatorApi.add(
       changesRead,
       workersRead,
       HttpApiEndpoint.get("github", "/api/github", { success: GitHubIdentityView })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read the GitHub identity")
         .annotate(
           OpenApi.Description,
           "Returns how the instance acts on GitHub: `app` with the App's slug and bot account, or `personal` with the operator's login and where usine reads the token (`gh` or `environment` for `USINE_GITHUB_TOKEN`). It never returns a token. Returns 503 `BackendUnavailableError` in setup mode and when GitHub can't be read.",
         ),
       HttpApiEndpoint.get("githubAccess", "/api/github/access", { success: GitHubAccessView })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read GitHub access")
         .annotate(
           OpenApi.Description,
           "Returns the latest check of the GitHub App, its installation, and each repository in the registry, without checking again: when it ended and the problems found. `checkedAt` is null before the first check ends, and with a personal identity, which has no App to check. Returns 503 `BackendUnavailableError` in setup mode.",
         ),
       HttpApiEndpoint.get("overview", "/api/overview", { success: FactoryOverview })
+        .annotate(StaleOn, overviewStaleness)
         .annotate(OpenApi.Summary, "Read the instance overview")
         .annotate(
           OpenApi.Description,
@@ -456,6 +487,7 @@ export const OperatorApi = operatorApi.add(
           "Removes the acknowledgement for the supplied attention item.",
         ),
       HttpApiEndpoint.get("agents", "/api/agents", { success: Schema.Array(AgentName) })
+        .annotate(StaleOn, staleOn({ kind: "configuration" }))
         .annotate(OpenApi.Summary, "List agents")
         .annotate(
           OpenApi.Description,
@@ -514,6 +546,7 @@ export const OperatorApi = operatorApi.add(
         query: transcriptQuery,
         success: Schema.Union([RunBriefView, RunDetailView]),
       })
+        .annotate(StaleOn, staleOn({ kind: "run", param: "runId" }, { kind: "configuration" }))
         .annotate(OpenApi.Summary, "Read a run")
         .annotate(
           OpenApi.Description,
@@ -561,6 +594,7 @@ export const OperatorApi = operatorApi.add(
         },
         success: RunTranscriptPageView,
       })
+        .annotate(StaleOn, "never")
         .annotate(
           OpenApi.Transform,
           describeQuery(
@@ -587,6 +621,7 @@ export const OperatorApi = operatorApi.add(
         query: { attempt: Schema.optionalKey(AttemptId), offset: position },
         success: RunTextPageView,
       })
+        .annotate(StaleOn, staleOn({ kind: "run", param: "runId" }))
         .annotate(
           OpenApi.Transform,
           describeQuery(
@@ -608,6 +643,7 @@ export const OperatorApi = operatorApi.add(
         params: { runId: RunId, name: StepOutputName },
         success: Schema.Json,
       })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read a step output")
         .annotate(
           OpenApi.Description,
@@ -617,6 +653,7 @@ export const OperatorApi = operatorApi.add(
         params: runParams,
         success: RunGitHubChangesView,
       })
+        .annotate(StaleOn, staleOn({ kind: "run", param: "runId" }))
         .annotate(OpenApi.Summary, "Read GitHub changes for a run")
         .annotate(OpenApi.Description, "Returns GitHub writes grouped by attempt window."),
       HttpApiEndpoint.post("approve", "/api/runs/:runId/approve", {
@@ -680,6 +717,10 @@ export const OperatorApi = operatorApi.add(
         params: { project: ProjectId },
         success: ProjectView,
       })
+        .annotate(
+          StaleOn,
+          staleOn({ kind: "project", param: "project" }, { kind: "configuration" }),
+        )
         .annotate(OpenApi.Summary, "Read a project board")
         .annotate(
           OpenApi.Description,
@@ -696,6 +737,7 @@ export const OperatorApi = operatorApi.add(
         query: Schema.Struct({ repository: RepositoryName }),
         success: TaskView,
       })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read a project task")
         .annotate(OpenApi.Description, `Reads a task of a project repository. ${taskDescription}`),
       HttpApiEndpoint.post("moveProjectItem", "/api/projects/:project/items/:item/lane", {
@@ -741,6 +783,7 @@ export const OperatorApi = operatorApi.add(
         query: { head: Schema.optionalKey(CommitSha) },
         success: PullRequestMergeCheckView,
       })
+        .annotate(StaleOn, staleOnRepositoryItems)
         .annotate(
           OpenApi.Transform,
           describeQuery(
@@ -755,7 +798,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Check a pull request merge")
         .annotate(
           OpenApi.Description,
-          "Reads the pull request on GitHub and returns whether usine would merge it now, with the merge method, or the reason that it refuses: the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, or a run of its task is queued or running. usine's own check runs, such as a walkthrough, don't count.",
+          "Returns whether you may merge the pull request now, in `can.merge`. Without maintain on the project, refuses with `access.denied` before it reads GitHub. Otherwise it reads the pull request on GitHub and returns the head and the merge method, or the reason that usine refuses: one `merge.*` code each when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, a run of its task is queued or running, or the repository setting names a method it doesn't allow, and `merge.no_method` when the repository allows no method that usine can use. usine's own check runs, such as a walkthrough, don't count.",
         ),
       HttpApiEndpoint.post(
         "mergePullRequest",
@@ -764,12 +807,13 @@ export const OperatorApi = operatorApi.add(
           params: repositoryItemParams,
           payload: PullRequestMergePayload,
           success: PullRequestMergedView,
+          error: MergeRefusedRefusal,
         },
       )
         .annotate(OpenApi.Summary, "Merge a pull request")
         .annotate(
           OpenApi.Description,
-          "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head other than usine's own hasn't passed, or a run of its task is queued or running; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, the base of an open pull request, or moved past the merged head. Needs maintain on the project.",
+          "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 `MergeRefused`, whose `reason` has the `merge.*` code that mergeCheck gives, when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head other than usine's own hasn't passed, or a run of its task is queued or running; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, the base of an open pull request, or moved past the merged head. Needs maintain on the project.",
         ),
       HttpApiEndpoint.post("runWorkerPreflight", "/api/workers/:worker/preflight", {
         params: workerParams,
@@ -826,6 +870,7 @@ export const OperatorApi = operatorApi.add(
         },
         success: TaskView,
       })
+        .annotate(StaleOn, staleOnRepositoryItems)
         .annotate(OpenApi.Summary, "Read a repository task")
         .annotate(OpenApi.Description, `Reads the task that contains the item. ${taskDescription}`),
       HttpApiEndpoint.get("item", "/api/projects/:owner/:repository/items/:item", {
@@ -837,6 +882,7 @@ export const OperatorApi = operatorApi.add(
         query: { entry: position, offset: position },
         success: ItemView,
       })
+        .annotate(StaleOn, staleOnRepositoryItems)
         .annotate(
           OpenApi.Transform,
           describeQuery(
@@ -880,6 +926,7 @@ export const OperatorApi = operatorApi.add(
         success: Schema.Struct({ number: ConfigurationRevisionNumber }),
         error: configurationWriteErrors,
       })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read the current configuration revision")
         .annotate(
           OpenApi.Description,
@@ -889,31 +936,40 @@ export const OperatorApi = operatorApi.add(
         success: Schema.Array(ConfigurationWriteProgress),
         error: configurationWriteErrors,
       })
+        .annotate(StaleOn, staleOn({ kind: "configuration" }))
         .annotate(OpenApi.Summary, "List running configuration saves")
         .annotate(
           OpenApi.Description,
           "Returns each configuration save that runs now, by the `save` ID that its client sent with the write and the revision it expects, with the step it runs: `wait` while another configuration change runs, then `read`, `parse`, `restart`, `worker-preflight`, `store`, and `apply`.",
         ),
       HttpApiEndpoint.get("configurationCapabilities", "/api/configuration/capabilities", {
-        success: Schema.Struct({
-          harnesses: Schema.Array(Harness),
-          harnessDetails: Schema.Array(HarnessPresentation),
-          /** The harnesses, in catalog order, that saving `settings.supervisor` admits. */
-          supervisorHarnesses: Schema.Array(Harness),
-          efforts: Schema.Array(Effort),
-          pools: Schema.Array(PoolDescriptor),
-          /** The streams that loops can listen to, in registration order. */
-          streams: Schema.Array(StreamView),
-        }),
+        success: ConfigurationCapabilitiesView,
       })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "List configuration capabilities")
         .annotate(
           OpenApi.Description,
-          "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
+          "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, the billing pools that the harnesses declare, the entity kinds that have a form, the streams that a loop can listen to with their settings and CEL environment, the worker kinds, and the providers that take an API key.",
+        ),
+      HttpApiEndpoint.get(
+        "configurationTemplate",
+        "/api/configuration/templates/:kind/:identifier",
+        {
+          params: entityParams,
+          success: ConfigurationDraftView,
+          error: configurationWriteErrors,
+        },
+      )
+        .annotate(StaleOn, "never")
+        .annotate(OpenApi.Summary, "Read a new entity's template")
+        .annotate(
+          OpenApi.Description,
+          "Returns the draft that a new entity of the kind starts from, named identifier, as form JSON and text. It stores nothing; create the entity with replaceConfigurationEntity.",
         ),
       HttpApiEndpoint.get("configurationRepositories", "/api/configuration/repositories", {
         success: Schema.Array(RepositoryName),
       })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "List installation repositories")
         .annotate(
           OpenApi.Description,
@@ -923,6 +979,7 @@ export const OperatorApi = operatorApi.add(
         params: { repository: RepositoryName },
         success: Schema.Array(RepositoryLabel),
       })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "List repository labels")
         .annotate(
           OpenApi.Description,
@@ -948,6 +1005,7 @@ export const OperatorApi = operatorApi.add(
         success: ConfigurationRevisionPage,
         error: configurationWriteErrors,
       })
+        .annotate(StaleOn, staleOn({ kind: "configuration" }))
         .annotate(OpenApi.Summary, "List configuration revisions")
         .annotate(
           OpenApi.Description,
@@ -955,23 +1013,43 @@ export const OperatorApi = operatorApi.add(
         ),
       HttpApiEndpoint.get("configurationRevision", "/api/configuration/revisions/:number", {
         params: revisionParams,
-        success: ConfigurationRevisionView,
+        query: Schema.Struct({
+          project: Schema.optionalKey(queryValue.pipe(Schema.decodeTo(ProjectId))),
+        }),
+        success: ConfigurationRevisionDetailView,
         error: configurationWriteErrors,
       })
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read a configuration revision")
         .annotate(
           OpenApi.Description,
-          "Returns each changed entity with its values before and after the revision.",
+          "Returns each changed entity with its values before and after the revision, and their text: the entity's file, or YAML of the stored JSON for a value that today's rules refuse. project returns only the changes to that project, as configurationRevisions selects them, or every change when none is.",
         ),
       HttpApiEndpoint.get("configurationEntity", "/api/configuration/entities/:kind/:identifier", {
         params: entityParams,
         success: ConfigurationEntityView,
         error: configurationWriteErrors,
       })
+        .annotate(StaleOn, staleOn({ kind: "configuration" }))
         .annotate(OpenApi.Summary, "Read a configuration entity")
         .annotate(
           OpenApi.Description,
           "Returns the current JSON value, export-format text, and revision number.",
+        ),
+      HttpApiEndpoint.post(
+        "draftConfigurationEntity",
+        "/api/configuration/entities/:kind/:identifier/draft",
+        {
+          params: entityParams,
+          payload: ConfigurationDraft,
+          success: ConfigurationDraftView,
+          error: configurationWriteErrors,
+        },
+      )
+        .annotate(OpenApi.Summary, "Check a configuration entity draft")
+        .annotate(
+          OpenApi.Description,
+          "Reads a draft of the entity, as text or as form JSON, and returns it in both forms with the problems that its form schema finds. It stores nothing and doesn't check CEL or references; a loop draft is checked in full with checkLoop. A value that the schema refuses is still written as text.",
         ),
       HttpApiEndpoint.put(
         "replaceConfigurationEntity",
@@ -1020,6 +1098,7 @@ export const OperatorApi = operatorApi.add(
       HttpApiEndpoint.get("configuration", "/api/configuration", {
         success: Schema.Union([ConfigurationSummaryView, ConfigurationView]),
       })
+        .annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "worker" }))
         .annotate(OpenApi.Summary, "Read instance configuration")
         .annotate(
           OpenApi.Description,
@@ -1028,6 +1107,7 @@ export const OperatorApi = operatorApi.add(
     )
     .add(
       HttpApiEndpoint.get("desk", "/api/desk", { success: DeskView })
+        .annotate(StaleOn, staleOn({ kind: "worker" }, { kind: "activity" }))
         .annotate(OpenApi.Summary, "Read overview attention and activity")
         .annotate(
           OpenApi.Description,
@@ -1039,6 +1119,7 @@ export const OperatorApi = operatorApi.add(
         query: statisticsQuery,
         success: StatisticsView,
       })
+        .annotate(StaleOn, staleOnAndDaily({ kind: "run" }, { kind: "activity" }))
         .annotate(OpenApi.Summary, "Read task statistics")
         .annotate(
           OpenApi.Description,
@@ -1048,6 +1129,7 @@ export const OperatorApi = operatorApi.add(
         query: statisticsQuery,
         success: RunStatisticsView,
       })
+        .annotate(StaleOn, staleOnAndDaily({ kind: "run" }, { kind: "activity" }))
         .annotate(OpenApi.Summary, "Read run statistics")
         .annotate(
           OpenApi.Description,

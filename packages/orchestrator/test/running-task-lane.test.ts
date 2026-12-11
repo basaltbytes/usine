@@ -1,3 +1,4 @@
+import { runCan } from "./support/can.ts";
 import { catalog } from "@usine/agents/harness";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { assert, describe, it } from "@effect/vitest";
@@ -135,11 +136,13 @@ const run = (item: ItemProjection, loop: string, state: RunStateTag) =>
     approval: null,
     runAgain: null,
     pullRequestUrl: null,
-    canApprove: state === "Waiting",
-    canRetry: state === "Failed",
-    canResolveFailure: state === "Failed",
-    canCancel: isOpen(state),
-    canRunAgain: state === "Succeeded" || state === "Canceled",
+    can: runCan([
+      ...(state === "Waiting" ? (["approve"] as const) : []),
+      ...(state === "Failed" ? (["retry", "retryWithCurrentAgent", "editAndRetry"] as const) : []),
+      ...(state === "Failed" ? (["resolveFailure"] as const) : []),
+      ...(isOpen(state) ? (["cancel"] as const) : []),
+      ...(state === "Succeeded" || state === "Canceled" ? (["runAgain"] as const) : []),
+    ]),
   });
 
 /** Returns the Event that `opened` was opened for, with `payload` as the Item its trigger saw. */

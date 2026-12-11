@@ -9,7 +9,7 @@ import {
   RateLimitsSnapshot,
   RateLimitWindow,
 } from "@usine/core/agent/session";
-import { DateTime, Option } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { assert, it } from "@effect/vitest";
 import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
@@ -18,7 +18,14 @@ import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
 import { capacityNeeds } from "../src/operator/capacity.ts";
-import { GitHubAccessNeed, PoolLimitNeed, SourceFailureNeed } from "@usine/api/needs";
+import type { NeedView } from "@usine/api/needs";
+import {
+  type GitHubAccessFact,
+  NeedFact,
+  PoolLimitFact,
+  SourceFailureFact,
+} from "../src/operator/needs/fact.ts";
+import type { AttentionKey } from "@usine/core/attention";
 import {
   attentionAudiences,
   attentionKey,
@@ -37,6 +44,25 @@ import {
 import { AppId } from "@usine/github/github-app";
 import { accessReport, ownedByOtherAccount, personalApp } from "./support/github-access.ts";
 
+// Encoding a need as a fact drops the fields that complete it.
+// @effect-diagnostics-next-line schemaSync:off
+const encodeFact = Schema.encodeSync(NeedFact);
+// @effect-diagnostics-next-line schemaSync:off
+const decodeFact = Schema.decodeSync(NeedFact);
+
+/** Returns the fact of each of `needs`: the need without the fields that complete it. */
+const facts = (needs: ReadonlyArray<NeedView>): ReadonlyArray<NeedFact> =>
+  needs.map((need) => decodeFact(encodeFact(need)));
+
+/** Returns the facts of the needs that `partitionNeeds` shows and those that it dismisses. */
+const partition = (
+  needs: ReadonlyArray<NeedFact>,
+  acknowledgements: ReadonlyArray<AttentionKey>,
+) => {
+  const { needsYou, dismissedNeeds } = partitionNeeds(needs, acknowledgements, []);
+  return { needsYou: facts(needsYou), dismissedNeeds: facts(dismissedNeeds) };
+};
+
 it("shows a changed source failure again and ignores acknowledgements of a different entry", () => {
   const failure = SourceFailure.make({
     key: "label:test/project:ready",
@@ -50,13 +76,13 @@ it("shows a changed source failure again and ignores acknowledgements of a diffe
     repairs: [],
     cause: Option.none(),
   });
-  const original = SourceFailureNeed.make({
+  const original = SourceFailureFact.make({
     id: "source-failure:github:label:test/project:ready",
     source: PluginName.make("github"),
     failure,
   });
   const acknowledged = [attentionKey(original)];
-  assert.deepStrictEqual(partitionNeeds([original], acknowledged), {
+  assert.deepStrictEqual(partition([original], acknowledged), {
     needsYou: [],
     dismissedNeeds: [original],
   });
@@ -68,25 +94,25 @@ it("shows a changed source failure again and ignores acknowledgements of a diffe
     SourceFailure.make({ ...failure, message: "usine couldn't create the label ready: denied" }),
     SourceFailure.make({ ...failure, severity: "error" }),
   ]) {
-    const need = SourceFailureNeed.make({ ...original, failure: changed });
-    assert.deepStrictEqual(partitionNeeds([need], acknowledged), {
+    const need = SourceFailureFact.make({ ...original, failure: changed });
+    assert.deepStrictEqual(partition([need], acknowledged), {
       needsYou: [need],
       dismissedNeeds: [],
     });
   }
-  const other = SourceFailureNeed.make({ ...original, id: "another-failure" });
-  assert.deepStrictEqual(partitionNeeds([other], acknowledged).needsYou, [other]);
-  assert.deepStrictEqual(partitionNeeds([original], []).needsYou, [original]);
+  const other = SourceFailureFact.make({ ...original, id: "another-failure" });
+  assert.deepStrictEqual(partition([other], acknowledged).needsYou, [other]);
+  assert.deepStrictEqual(partition([original], []).needsYou, [original]);
 });
 
 it("keeps a GitHub access dismissal through GitHub's wording and times, until the problem names something else", () => {
-  const entry = (problem: AccessProblem): GitHubAccessNeed => {
+  const entry = (problem: AccessProblem): GitHubAccessFact => {
     const [found] = accessNeeds(Option.some(accessReport([problem])));
     assert(found !== undefined);
     return found;
   };
   const dismissed = (before: AccessProblem, after: AccessProblem) =>
-    partitionNeeds([entry(after)], [attentionKey(entry(before))]).dismissedNeeds.length === 1;
+    partition([entry(after)], [attentionKey(entry(before))]).dismissedNeeds.length === 1;
   const rejected = AppCredentialsRejected.make({
     appId: AppId.make(42),
     status: 401,
@@ -237,7 +263,7 @@ it("warns at 80 percent for either window under its pool's label and skips expir
 });
 
 it("keeps pool warnings dismissed within each threshold band and separates pools and windows", () => {
-  const original = PoolLimitNeed.make({
+  const original = PoolLimitFact.make({
     id: "pool-limit:chatgptPlan:primary",
     pool: BillingPool.make("chatgptPlan"),
     label: "ChatGPT plan",
@@ -252,21 +278,21 @@ it("keeps pool warnings dismissed within each threshold band and separates pools
     [95, 99.99],
     [100, 110],
   ] as const) {
-    const need = PoolLimitNeed.make({ ...original, usedPercent: band });
+    const need = PoolLimitFact.make({ ...original, usedPercent: band });
     const acknowledgements = [attentionKey(need)];
-    const updated = PoolLimitNeed.make({ ...need, usedPercent: lastPercent });
-    assert.deepStrictEqual(partitionNeeds([updated], acknowledgements), {
+    const updated = PoolLimitFact.make({ ...need, usedPercent: lastPercent });
+    assert.deepStrictEqual(partition([updated], acknowledgements), {
       needsYou: [],
       dismissedNeeds: [updated],
     });
     for (const changed of [
-      PoolLimitNeed.make({ ...need, pool: BillingPool.make("claudePlan") }),
-      PoolLimitNeed.make({ ...need, window: "secondary" }),
+      PoolLimitFact.make({ ...need, pool: BillingPool.make("claudePlan") }),
+      PoolLimitFact.make({ ...need, window: "secondary" }),
       ...[90, 95, 100]
         .filter((threshold) => threshold > band)
-        .map((usedPercent) => PoolLimitNeed.make({ ...need, usedPercent })),
+        .map((usedPercent) => PoolLimitFact.make({ ...need, usedPercent })),
     ]) {
-      assert.deepStrictEqual(partitionNeeds([changed], acknowledgements), {
+      assert.deepStrictEqual(partition([changed], acknowledgements), {
         needsYou: [changed],
         dismissedNeeds: [],
       });
@@ -297,7 +323,7 @@ it("shows one entry per capacity group and keeps it dismissed while the group re
   assert.strictEqual(first.nextTryAt, "2026-11-13T23:49:00.000Z");
   const [later] = capacityNeeds([wait("2026-11-14T00:04:00Z", ["a", "b"])]);
   assert(later !== undefined);
-  assert.deepStrictEqual(partitionNeeds([later], [attentionKey(first)]), {
+  assert.deepStrictEqual(partition([later], [attentionKey(first)]), {
     needsYou: [],
     dismissedNeeds: [later],
   });

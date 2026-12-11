@@ -46,7 +46,7 @@ import {
 import { CiMonitor } from "../src/ci/ci.ts";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
-import { CycleBudgetNeed } from "@usine/api/needs";
+import { CycleBudgetFact } from "../src/operator/needs/fact.ts";
 import {
   emptyCycleBudgets,
   memoryCursorStore,
@@ -693,7 +693,7 @@ it.live(
         assert(blocked?._tag === "CycleBlocked");
         const acknowledgements = yield* AttentionAcknowledgements;
         const needFor = (ask: CycleBudgetAsk) =>
-          CycleBudgetNeed.make({
+          CycleBudgetFact.make({
             id: `cycle-budget:${ask.id}`,
             ask,
             itemLabel: `${repository}#72`,
@@ -710,7 +710,11 @@ it.live(
         const attention = Effect.gen(function* () {
           const asks = yield* budgets.asks;
           const dismissed = yield* acknowledgements.list;
-          return partitionNeeds(asks.map(needFor), dismissed);
+          const { needsYou, dismissedNeeds } = partitionNeeds(asks.map(needFor), dismissed, []);
+          return {
+            needsYou: needsYou.map(({ attention }) => attention),
+            dismissedNeeds: dismissedNeeds.map(({ attention }) => attention),
+          };
         });
         yield* dismiss(blocked.ask);
         const decodedValue8 = yield* withLoop(loop);
@@ -723,7 +727,7 @@ it.live(
         assert(refused?._tag === "CycleBlocked");
         assert.strictEqual(refused.ask.id, blocked.ask.id);
 
-        assert.deepStrictEqual((yield* attention).needsYou, [needFor(refused.ask)]);
+        assert.deepStrictEqual((yield* attention).needsYou, [attentionKey(needFor(refused.ask))]);
 
         assert.deepStrictEqual((yield* attention).dismissedNeeds, []);
         assert.strictEqual(refused.ask.blockedLoop, sibling.name);
@@ -736,13 +740,15 @@ it.live(
 
         assert.deepStrictEqual((yield* attention).needsYou, []);
 
-        assert.deepStrictEqual((yield* attention).dismissedNeeds, [needFor(refused.ask)]);
+        assert.deepStrictEqual((yield* attention).dismissedNeeds, [
+          attentionKey(needFor(refused.ask)),
+        ]);
         hash = "c";
         const decodedValue6 = yield* withLoop(sibling);
         const changed = (yield* polling.poll(decodedValue6)).submissions[0];
         assert(changed?._tag === "CycleBlocked");
 
-        assert.deepStrictEqual((yield* attention).needsYou, [needFor(changed.ask)]);
+        assert.deepStrictEqual((yield* attention).needsYou, [attentionKey(needFor(changed.ask))]);
         assert.strictEqual(changed.ask.blockedLoop, sibling.name);
         shouldPause = true;
         const decodedValue5 = yield* withLoop(loop);

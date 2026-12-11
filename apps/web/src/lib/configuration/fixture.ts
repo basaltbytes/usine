@@ -1,9 +1,6 @@
-import { catalog, harnessPresentations } from "@usine/agents/harness";
-import { supervisorHarnesses } from "@usine/config/instance";
-import { EFFORTS, Harness } from "@usine/core/agent/brain";
-import { ConfigurationView } from "@usine/api/configuration";
-import { streamView } from "@usine/orchestrator/operator";
-import { bundledStreams } from "@usine/orchestrator/plugins/bundled";
+import { Harness } from "@usine/core/agent/brain";
+import { ConfigurationCapabilitiesView, ConfigurationView } from "@usine/api/configuration";
+import { capabilitiesJson } from "./capabilities-json";
 import { Schema } from "effect";
 
 const label = (
@@ -66,6 +63,38 @@ const unprovisioned = {
   provisioning: null,
 };
 
+/** The `can` entry of an idle Worker of a running scheduler. */
+const idle = { runPreflight: { allowed: true } };
+
+/** Returns the `can` entry that the server gives a Worker with `running` Attempts. */
+const attemptsRunning = (worker: string, running: number) => ({
+  runPreflight: {
+    allowed: false,
+    reason: {
+      code: "usine.worker_attempts_running",
+      data: { worker, running },
+      message: `Attempts still run on worker ${worker}. Run preflight after they end.`,
+    },
+  },
+});
+
+/** The `pause` and `unpause` entries that the server sends for a loop that is `paused` or not. */
+const loopCan = (loop: string, paused: boolean) => {
+  const refusal = (code: string, message: string) => ({
+    allowed: false,
+    reason: { code, data: { loop }, message },
+  });
+  return paused
+    ? {
+        pause: refusal("usine.loop_paused", `Loop ${loop} is already paused.`),
+        unpause: { allowed: true },
+      }
+    : {
+        pause: { allowed: true },
+        unpause: refusal("usine.loop_not_paused", `Loop ${loop} isn't paused.`),
+      };
+};
+
 /**
  * The configuration view JSON, with loaded and quarantined Loops, a roster with an invalid Agent, a
  * local Worker, two SSH Workers with a destination, a Hetzner Worker with machines in flight and a
@@ -102,6 +131,7 @@ export const configurationJson = {
         outcomes: [],
       },
       undeclaredLabelChanges: ["agent-in-progress"],
+      can: loopCan("start-dev", false),
     },
     {
       name: "review-pr",
@@ -144,6 +174,7 @@ export const configurationJson = {
         ],
       },
       undeclaredLabelChanges: ["review-pased"],
+      can: loopCan("review-pr", true),
     },
   ],
   quarantinedLoops: [
@@ -202,6 +233,7 @@ export const configurationJson = {
       containerLimits: null,
       ...unprovisioned,
       slots: { capacity: 2, leased: 1 },
+      can: attemptsRunning("local", 1),
       prerequisites: { _tag: "Passed", checkedAt: "2026-10-20T08:00:00.000Z" },
       harnesses: [
         {
@@ -245,6 +277,7 @@ export const configurationJson = {
       containerLimits: null,
       ...unprovisioned,
       slots: { capacity: 3, leased: 0 },
+      can: idle,
       prerequisites: null,
       harnesses: [],
     },
@@ -268,6 +301,7 @@ export const configurationJson = {
       containerLimits: null,
       ...unprovisioned,
       slots: { capacity: 1, leased: 0 },
+      can: idle,
       prerequisites: {
         _tag: "Degraded",
         checkedAt: "2026-10-20T08:00:00.000Z",
@@ -361,6 +395,7 @@ export const configurationJson = {
         blocked: true,
       },
       slots: { capacity: 3, leased: 2 },
+      can: attemptsRunning("hz-pool", 2),
       prerequisites: { _tag: "Passed", checkedAt: "2026-10-20T08:00:00.000Z" },
       harnesses: [deferredHarness("claude", "2026-10-20T08:00:00.000Z")],
     },
@@ -386,6 +421,7 @@ export const configurationJson = {
       machines: [],
       provisioning: null,
       slots: { capacity: 2, leased: 0 },
+      can: idle,
       prerequisites: { _tag: "Passed", checkedAt: "2026-10-20T08:00:00.000Z" },
       harnesses: [deferredHarness("claude", "2026-10-20T09:30:00.000Z")],
     },
@@ -416,6 +452,7 @@ export const configurationJson = {
       machines: [],
       provisioning: null,
       slots: { capacity: 2, leased: 0 },
+      can: idle,
       prerequisites: { _tag: "Passed", checkedAt: "2026-10-20T08:00:00.000Z" },
       harnesses: [deferredHarness("claude", "2026-10-20T09:30:00.000Z")],
     },
@@ -487,11 +524,6 @@ export const configurationJson = {
 export const configurationFixture = (): ConfigurationView =>
   Schema.decodeUnknownSync(ConfigurationView)(configurationJson);
 
-export const capabilitiesFixture = () => ({
-  harnesses: catalog.ids,
-  efforts: EFFORTS,
-  harnessDetails: harnessPresentations,
-  supervisorHarnesses: supervisorHarnesses(catalog),
-  pools: catalog.pools,
-  streams: bundledStreams.map(streamView),
-});
+/** The configuration capabilities of `capabilitiesJson`, as the API client decodes them. */
+export const capabilitiesFixture = (): ConfigurationCapabilitiesView =>
+  Schema.decodeSync(Schema.toCodecJson(ConfigurationCapabilitiesView))(capabilitiesJson);

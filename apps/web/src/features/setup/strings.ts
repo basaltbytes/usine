@@ -79,8 +79,6 @@ export const replaceAppCopy = {
     `To keep ${name}, paste its credentials with a new private key under I already have an App.`,
   cancel: "Cancel",
 };
-/** Tells screen readers that a fix link opens a GitHub page or the guide in a new tab. */
-export const opensInNewTab = "(opens in a new tab)";
 export const appName = "App name";
 export const organizationLabel = "Organization (optional)";
 export const organizationHint = "Leave this blank to create the App on your personal account.";

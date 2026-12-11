@@ -39,7 +39,7 @@ import {
 } from "~/components/configuration/navigation";
 import { TextTooltip } from "~/components/text-tooltip";
 import { navigationCopy } from "~/lib/configuration/strings";
-import { useCan } from "~/lib/permissions";
+import { useInstanceCan } from "~/lib/permissions";
 import { projectId, projectName } from "~/lib/overview";
 import { repositoryCountLabel } from "~/lib/strings";
 import { useShowsView } from "~/hooks/use-web-pages";
@@ -112,7 +112,7 @@ export const AppSidebar = ({
 }: AppSidebarProps) => {
   const conversations = useShowsView("conversations");
   const configuration = useShowsView("configuration");
-  const admin = useCan("admin");
+  const can = useInstanceCan();
   const instancePages = useInstancePages();
   const matchRoute = useMatchRoute();
   const projectPages = useProjectPages();
@@ -174,7 +174,7 @@ export const AppSidebar = ({
         </SidebarGroup>
         <SidebarGroup spacing="section">
           <SidebarGroupLabel>Projects</SidebarGroupLabel>
-          {configuration && admin && (
+          {configuration && can.createEntity.project.allowed && (
             <TextTooltip text={navigationCopy.newProject} repeats>
               <SidebarGroupAction
                 aria-label={navigationCopy.newProject}

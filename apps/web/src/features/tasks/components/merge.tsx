@@ -30,8 +30,6 @@ import {
   mergeHeadMovedWhileConfirming,
   mergeLabel,
   mergeNoHead,
-  mergeNoMethod,
-  mergeRefusalLabel,
   merging,
 } from "~/features/tasks/strings";
 
@@ -77,19 +75,16 @@ const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) =
         detail={check.error.message}
       />
     );
-  const { refusal, reason, method } = check.data;
-  if (refusal !== null)
+  const { can, method } = check.data;
+  if (!can.merge.allowed || method === null)
     return (
       <MergeControl
         item={item}
         several={several}
         merge={merge}
-        note={mergeRefusalLabel(refusal)}
-        detail={reason ?? undefined}
+        note={can.merge.allowed ? undefined : can.merge.reason.message}
       />
     );
-  if (method === null)
-    return <MergeControl item={item} several={several} merge={merge} note={mergeNoMethod} />;
   const moved = confirming !== null && confirming !== head;
   return (
     <>

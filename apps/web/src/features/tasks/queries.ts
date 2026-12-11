@@ -1,7 +1,6 @@
 import type { ItemNumber } from "@usine/core/item";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
 import type { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
-import { changes } from "~/lib/query-changes";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
 import type { RunId } from "@usine/core/run";
@@ -39,10 +38,7 @@ export const taskRunsQuery = (task: TaskView) => {
     staleTime: 30_000,
     meta: {
       refreshLabel: "Runs",
-      changes: changes.any(
-        changes.repository(task.repository),
-        changes.item(task.items.map(({ itemKey }) => itemKey)),
-      ),
+      read: { operation: "operator.taskRuns", params: { owner, repository } },
     },
   });
 };
@@ -92,6 +88,9 @@ export const mergeCheckQuery = (repository: RepositoryName, item: ItemNumber, he
         client.mergeCheck({ params: { owner, repository: name, item }, query: { head } }),
       ),
     staleTime: 30_000,
-    meta: { refreshLabel: "Merge check", changes: changes.repository(repository) },
+    meta: {
+      refreshLabel: "Merge check",
+      read: { operation: "operator.mergeCheck", params: { owner, repository: name } },
+    },
   });
 };

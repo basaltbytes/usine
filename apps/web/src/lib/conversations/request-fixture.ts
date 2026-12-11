@@ -1,4 +1,3 @@
-import { InstanceScope, ProjectScope } from "@usine/core/access";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import {
   defaultFormat,
@@ -27,7 +26,6 @@ import {
   type WritePermission,
 } from "@usine/core/permission-request";
 import type { ProjectId } from "@usine/core/project";
-import { isGrantable } from "@usine/orchestrator/operator/http";
 import {
   PermissionRequestView,
   StandingGrantsView,
@@ -59,6 +57,8 @@ type RequestFields = {
   /** The call's project, or null for an operation outside a project. */
   readonly project?: ProjectId | null;
   readonly permission?: WritePermission;
+  /** Whether a member may grant the call for the rest of the conversation, as the server says. */
+  readonly grantable: boolean;
   readonly state?: RequestState;
   readonly answerable?: boolean;
 };
@@ -68,7 +68,6 @@ const requestOf = (fields: RequestFields): PermissionRequest => {
   const project = fields.project === undefined ? conversationProject.project : fields.project;
   const operation = OperationName.make(fields.operation);
   const permission = fields.permission ?? (project === null ? "admin" : "operate");
-  const scope = project === null ? InstanceScope.make() : ProjectScope.make({ project });
   return {
     id: PermissionRequestId.make(fields.id),
     conversation: conversationId,
@@ -80,7 +79,7 @@ const requestOf = (fields: RequestFields): PermissionRequest => {
     target: CallTarget.make(fields.target),
     project,
     permission,
-    grantable: isGrantable({ operation, permission, scope }),
+    grantable: fields.grantable,
     requestedAt: at(2),
     state: fields.state ?? RequestWaiting.make({}),
     reportedIn: null,
@@ -95,6 +94,7 @@ export const retryRequest = (overrides: Partial<RequestFields> = {}) =>
     turn: "t-1",
     toolCall: "call-2",
     operation: "retry",
+    grantable: true,
     summary: "Retry a failed run",
     arguments: { runId: "run-7431" },
     target: "run run-7431",
@@ -108,6 +108,7 @@ export const loopChangeRequest = (overrides: Partial<RequestFields> = {}) =>
     turn: "t-1",
     toolCall: "call-3",
     operation: "replaceConfigurationEntity",
+    grantable: false,
     summary: "Replace a configuration entity",
     arguments: {
       kind: "loop",
@@ -129,6 +130,7 @@ export const messageRequest = (overrides: Partial<RequestFields> = {}) =>
     turn: "t-1",
     toolCall: "call-3",
     operation: "intervene",
+    grantable: false,
     summary: "Send an operator message",
     arguments: {
       runId: "run-7431",

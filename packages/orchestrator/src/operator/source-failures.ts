@@ -4,15 +4,16 @@ import { Match, Option } from "effect";
 import type { RefusalFacts } from "../github-access/github-access.ts";
 import type { PluginSourceFailure } from "../plugins/source/failures.ts";
 import { refusalsExplainedBy } from "./github-access/projection.ts";
-import { type NeedView, SourceFailureNeed } from "@usine/api/needs";
+import type { NeedView } from "@usine/api/needs";
 import { ReadyOverview } from "@usine/api/overview";
+import { type NeedFact, SourceFailureFact } from "./needs/fact.ts";
 
 /** Returns one entry per failure of `failures`, in their order, with the ID `source-failure:<plugin>:<key>`. */
 export const sourceFailureNeeds = (
   failures: ReadonlyArray<PluginSourceFailure>,
-): ReadonlyArray<SourceFailureNeed> =>
+): ReadonlyArray<SourceFailureFact> =>
   failures.map(({ plugin, failure }) =>
-    SourceFailureNeed.make({
+    SourceFailureFact.make({
       id: `source-failure:${plugin}:${failure.key}`,
       source: plugin,
       failure,
@@ -37,7 +38,9 @@ const refusalFacts = ({
  * and neither does a `Failure` cause that leads back to the need, so every failure on a cycle of
  * causes stays shown.
  */
-const explainedBy = (needs: ReadonlyArray<NeedView>): ((need: NeedView) => boolean) => {
+const explainedBy = (
+  needs: ReadonlyArray<NeedFact | NeedView>,
+): ((need: NeedFact | NeedView) => boolean) => {
   const failures = new Map(
     needs.flatMap((need) =>
       need._tag === "SourceFailureNeed"
@@ -96,5 +99,5 @@ export const withoutExplainedFailures = (view: ReadyOverview): ReadyOverview => 
 };
 
 /** Counts the needs among `needs` that another entry among them explains. */
-export const explainedFailures = (needs: ReadonlyArray<NeedView>): number =>
+export const explainedFailures = (needs: ReadonlyArray<NeedFact | NeedView>): number =>
   needs.filter(explainedBy(needs)).length;

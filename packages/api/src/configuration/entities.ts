@@ -1,8 +1,10 @@
+import { Can } from "@usine/core/can";
 import {
   ConfigurationEntityId,
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
   ConfigFileError,
+  ConfigProblem,
 } from "@usine/core/configuration";
 import { OperatorActor } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
@@ -81,6 +83,35 @@ export class ConfigurationEntityView extends Schema.Class<
    * replaces it. Absent for an entity that loads.
    */
   quarantine: Schema.optionalKey(ConfigFileError),
+  /** Whether this member may replace or delete the entity now. */
+  can: Schema.Struct({ replaceConfigurationEntity: Can, deleteConfigurationEntity: Can }),
+}) {}
+
+/** A draft of an entity, as the text of its file or as form JSON, that the server checks. */
+export const ConfigurationDraft = Schema.Union([
+  Schema.Struct({ text: Schema.String, value: Schema.optionalKey(Schema.Never) }),
+  Schema.Struct({ value: Schema.JsonObject, text: Schema.optionalKey(Schema.Never) }),
+]);
+export type ConfigurationDraft = typeof ConfigurationDraft.Type;
+
+/**
+ * A draft of an entity as the server reads it, stored nowhere: its form JSON, its text, and the
+ * problems that a save of it would be refused with, before CEL and reference checks.
+ */
+export class ConfigurationDraftView extends Schema.Class<
+  ConfigurationDraftView,
+  Brand.Brand<"@usine/api/configuration/entities/ConfigurationDraftView">
+>("ConfigurationDraftView")({
+  key: ConfigurationEntityKey,
+  /**
+   * The draft as form JSON, or null for a kind without a form and for text that doesn't parse.
+   * A value that the form schema refuses is returned as it was sent.
+   */
+  value: Schema.NullOr(Schema.JsonObject),
+  /** The draft as the text of its file; the text that was sent when it doesn't parse. */
+  text: Schema.String,
+  /** Empty for a draft that the form schema accepts. */
+  problems: Schema.Array(ConfigProblem),
 }) {}
 
 export class ConfigurationRevisionSummary extends Schema.Class<
@@ -105,6 +136,16 @@ export class ConfigurationRevisionPage extends Schema.Class<
   nextBefore: Schema.NullOr(ConfigurationRevisionNumber),
 }) {}
 
+/** One entity that a revision changed, with its JSON before and after. */
+const ConfigurationRevisionChange = Schema.Struct({
+  key: ConfigurationEntityKey,
+  /** Null when the revision created the entity. */
+  before: Schema.NullOr(Schema.Json),
+  /** Null when the revision removed the entity. */
+  after: Schema.NullOr(Schema.Json),
+  position: Schema.optionalKey(Schema.Int),
+});
+
 /**
  * A configuration revision with JSON-compatible changes for operator clients.
  *
@@ -120,12 +161,31 @@ export class ConfigurationRevisionView extends Schema.Class<
 >("ConfigurationRevisionView")({
   ...ConfigurationRevisionSummary.fields,
   /** The before and after JSON for each changed entity; null denotes creation or removal. */
+  changes: Schema.Array(ConfigurationRevisionChange),
+}) {}
+
+/**
+ * A configuration revision with each change's values and their text: the text of the entity's
+ * file, or YAML of the stored JSON for a value that today's rules refuse.
+ */
+export class ConfigurationRevisionDetailView extends Schema.Class<
+  ConfigurationRevisionDetailView,
+  Brand.Brand<"@usine/api/configuration/entities/ConfigurationRevisionDetailView">
+>("ConfigurationRevisionDetailView")({
+  ...ConfigurationRevisionSummary.fields,
+  /**
+   * The changes, or with the `project` query parameter, the changes to that project; every change
+   * when none is to it.
+   */
   changes: Schema.Array(
     Schema.Struct({
-      key: ConfigurationEntityKey,
-      before: Schema.NullOr(Schema.Json),
-      after: Schema.NullOr(Schema.Json),
-      position: Schema.optionalKey(Schema.Int),
+      ...ConfigurationRevisionChange.fields,
+      /** The text before the change; empty for a creation. */
+      beforeText: Schema.String,
+      /** The text after the change; empty for a removal. */
+      afterText: Schema.String,
     }),
   ),
+  /** Whether this member may revert the revision now: they may undo each change it made. */
+  can: Schema.Struct({ revertConfigurationRevision: Can }),
 }) {}

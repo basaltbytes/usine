@@ -1,4 +1,5 @@
 import { type Brand, Schema } from "effect";
+import { Message, MessageCode } from "./message.ts";
 import { RunId } from "./run/id.ts";
 import { CommitSha } from "./repository.ts";
 
@@ -109,6 +110,12 @@ export class MergeMethodNotAllowed extends Schema.TaggedClass<
   method: MergeMethod,
 }) {}
 
+/** The repository setting names no merge method, and the repository allows none that usine uses. */
+export class NoMethod extends Schema.TaggedClass<
+  NoMethod,
+  Brand.Brand<"@usine/core/merge/NoMethod">
+>("MergeRefusal/NoMethod")("NoMethod", {}) {}
+
 /** Why usine refuses to merge a pull request. */
 export const MergeRefusal = Schema.Union([
   HeadMoved,
@@ -122,6 +129,7 @@ export const MergeRefusal = Schema.Union([
   ChecksFailed,
   AttemptRunning,
   MergeMethodNotAllowed,
+  NoMethod,
 ]);
 export type MergeRefusal = typeof MergeRefusal.Type;
 
@@ -154,5 +162,22 @@ export const mergeRefusalMessage = (refusal: MergeRefusal): string => {
         : `An attempt is running on the task, in run ${refusal.runId}.`;
     case "MergeMethodNotAllowed":
       return `The repository setting names the ${refusal.method} method, which the repository doesn't allow.`;
+    case "NoMethod":
+      return "The repository allows no merge method that usine can use.";
   }
+};
+
+const snakeCase = (tag: string) => tag.replaceAll(/(?<=[a-z])(?=[A-Z])/gu, "_").toLowerCase();
+
+/**
+ * Returns why usine refuses the merge as a message: the code `merge.` followed by the refusal's
+ * name in snake case, such as `merge.head_moved`, the refusal's fields as data, and its sentence.
+ */
+export const mergeRefusalReason = (refusal: MergeRefusal): Message => {
+  const { _tag, ...data } = refusal;
+  return Message.make({
+    code: MessageCode.make(`merge.${snakeCase(_tag)}`),
+    data,
+    message: mergeRefusalMessage(refusal),
+  });
 };

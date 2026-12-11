@@ -1,3 +1,4 @@
+import { allowed } from "@usine/core/can";
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName } from "@usine/core/loop";
@@ -24,6 +25,7 @@ const stored: StoredLoop = {
     value: dogfoodLoopValue(review),
     text: dogfoodLoopFiles[review],
     number: ConfigurationRevisionNumber.make(7),
+    can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
   }),
   loop: dogfoodFlowLoop(review),
 };

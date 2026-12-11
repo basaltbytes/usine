@@ -19,14 +19,6 @@ const CONTRACT_DEPENDENCIES = new Set(["@usine/core", "effect"]);
 const CLIENTS = ["apps/web", "apps/desktop"];
 const CLIENT_PACKAGES = new Set(["@usine/core", "@usine/api"]);
 
-/**
- * The internal packages that a client still names until #1632 moves the rules that use them to
- * the server. Each entry must be a dependency that the client has; empty this list as #1632 lands.
- */
-export const CLIENT_EXCEPTIONS = {
-  "apps/web": ["@usine/agents", "@usine/config", "@usine/github", "@usine/orchestrator"],
-};
-
 /** The plugin packages and the `@usine/*` packages that a plugin may name. */
 const PLUGIN = /^packages\/plugin-[^/]+$/u;
 const PLUGIN_PACKAGES = new Set(["@usine/core", "@usine/plugin"]);
@@ -43,16 +35,10 @@ const names = (manifest, fields) =>
  * Returns a description of each boundary that `packages` break, or an empty array.
  *
  * `packages` lists each workspace package as its repository-relative `path` and its parsed
- * `manifest`. `changesets` is the parsed `.changeset/config.json`. `clientExceptions` maps a
- * client path to the internal packages that it may still name. `pluginUses` maps each plugin
+ * `manifest`. `changesets` is the parsed `.changeset/config.json`. `pluginUses` maps each plugin
  * package's path to the `uses` list of its plugin's manifest, as `pluginManifestUses` reads it.
  */
-export const boundaryProblems = ({
-  packages,
-  changesets,
-  clientExceptions = CLIENT_EXCEPTIONS,
-  pluginUses = {},
-}) => {
+export const boundaryProblems = ({ packages, changesets, pluginUses = {} }) => {
   const problems = [];
   const tooling = new Set(
     packages.filter(({ path }) => path.startsWith("tooling/")).map(({ manifest }) => manifest.name),
@@ -65,15 +51,9 @@ export const boundaryProblems = ({
       }
     }
     if (CLIENTS.includes(path)) {
-      const excepted = new Set(clientExceptions[path] ?? []);
       for (const name of names(manifest, ALL_FIELDS)) {
         if (!name.startsWith("@usine/") || CLIENT_PACKAGES.has(name) || tooling.has(name)) continue;
-        if (!excepted.has(name))
-          problems.push(`${path} names ${name}; a client names only @usine/core and @usine/api`);
-      }
-      for (const name of excepted) {
-        if (!names(manifest, ALL_FIELDS).includes(name))
-          problems.push(`${path} no longer names ${name}; remove it from CLIENT_EXCEPTIONS`);
+        problems.push(`${path} names ${name}; a client names only @usine/core and @usine/api`);
       }
     }
     if (PLUGIN.test(path)) {

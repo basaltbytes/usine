@@ -245,6 +245,7 @@ export type TaskReadDepth = "summary" | "results";
 
 export { Count, ItemEntryCursor, ItemEntryKind, ItemEntryView, ItemView } from "./item.ts";
 export {
+  MergeRefusedRefusal,
   PullRequestMerge,
   PullRequestMergeCheckView,
   PullRequestMergePayload,

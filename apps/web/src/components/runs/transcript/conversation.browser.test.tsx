@@ -1,7 +1,8 @@
+import { adminAccess } from "~/lib/testing/access";
+import { runCan } from "~/lib/testing/run-can";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { Option, Schema } from "effect";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AgentName } from "@usine/core/agent";
@@ -121,11 +122,17 @@ const runView = (id: RunId, attempts: ReadonlyArray<AttemptView>) =>
     runAgain: null,
     resultMessage: null,
     pullRequestUrl: null,
-    canApprove: false,
-    canRetry: false,
-    canResolveFailure: false,
-    canCancel: true,
-    canRunAgain: false,
+    failureUnresolved: false,
+    can: runCan({
+      approve: false,
+      retry: false,
+      retryWithCurrentAgent: false,
+      editAndRetry: false,
+      resolveFailure: false,
+      cancel: true,
+      intervene: true,
+      runAgain: false,
+    }),
   });
 let host: HTMLDivElement;
 let root: Root;
@@ -143,7 +150,7 @@ const mount = (
   const cursors = history.earlier === undefined ? [] : [history.earlier];
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={queryClient}>
           <RunWorkspace
             key={id}
@@ -159,7 +166,7 @@ const mount = (
             history={{ cursors, loading: history.loading, error: null, load: history.load }}
           />
         </QueryClientProvider>
-      </PermissionsContext.Provider>,
+      </AccessContext.Provider>,
     ),
   );
 };

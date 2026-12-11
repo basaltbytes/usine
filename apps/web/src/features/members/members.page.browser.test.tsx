@@ -1,7 +1,7 @@
+import { adminAccess } from "~/lib/testing/access";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { configurationFixture } from "~/lib/configuration/fixture";
-import { administratorPermissions } from "@usine/core/access";
-import { PermissionsContext } from "~/lib/permissions";
+import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
@@ -44,7 +44,7 @@ it("explains why a personal identity adds no member, and keeps the members and b
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={client}>
             <WithRouter>
               <PageCommandsProvider>
@@ -60,7 +60,7 @@ it("explains why a personal identity adds no member, and keeps the members and b
               </PageCommandsProvider>
             </WithRouter>
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     await expect
@@ -123,7 +123,7 @@ it("offers enabled member actions, preserves pending states, and confirms remova
   try {
     flushSync(() =>
       root.render(
-        <PermissionsContext.Provider value={administratorPermissions}>
+        <AccessContext.Provider value={adminAccess}>
           <QueryClientProvider client={client}>
             <WithRouter>
               <PageCommandsProvider>
@@ -139,7 +139,7 @@ it("offers enabled member actions, preserves pending states, and confirms remova
               </PageCommandsProvider>
             </WithRouter>
           </QueryClientProvider>
-        </PermissionsContext.Provider>,
+        </AccessContext.Provider>,
       ),
     );
     const search = async (text: string) => {
