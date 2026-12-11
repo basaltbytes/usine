@@ -31,6 +31,10 @@
       "types": "./dist/messages/messages.d.ts",
       "default": "./dist/messages/messages.js"
     },
+    "./open-union": {
+      "types": "./dist/open-union.d.ts",
+      "default": "./dist/open-union.js"
+    },
     "./operator": {
       "types": "./dist/operator/operator.d.ts",
       "default": "./dist/operator/operator.js"
