@@ -1,7 +1,6 @@
 import { createRequire } from "node:module";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { runtimeStoreReaderLayer } from "@usine/engine/local-sqlite";
-import { type PluginAdapter, pluginAdapters } from "@usine/orchestrator/plugins/adapters";
 import {
   type Brand,
   Context,
@@ -30,14 +29,12 @@ import { bundledPluginPackages, declaredPlugins, storedPlugins } from "../plugin
 import { type PackageLookupError, dependenciesOf, resolveVersion } from "../registry.ts";
 
 /**
- * Where `usine upgrade` reads plugin compatibility from: the adapters that the server ships, and
- * the npm registry, which `npm view` reads in the instance folder so that its `.npmrc` applies.
+ * Where `usine upgrade` reads plugin compatibility from: the npm registry, which `npm view` reads
+ * in the instance folder so that its `.npmrc` applies.
  */
 export class PluginUpgradeSources extends Context.Service<
   PluginUpgradeSources,
   {
-    /** The adapters of the target release, by major of `@usine/plugin`. */
-    readonly adapters: ReadonlyArray<PluginAdapter>;
     /**
      * Returns the version of `@usine/plugin` that `@usine/server@target` depends on, or `None`
      * when it depends on none.
@@ -57,7 +54,7 @@ export class PluginUpgradeSources extends Context.Service<
     ) => Effect.Effect<Option.Option<string>, PackageLookupError>;
   }
 >()("@usine/server/upgrade/plugins/PluginUpgradeSources") {
-  /** Reads the npm registry with `npm view`, and serves the adapters of this server. */
+  /** Reads the npm registry with `npm view`. */
   static readonly layer = Layer.effect(
     PluginUpgradeSources,
     Effect.gen(function* () {
@@ -92,7 +89,6 @@ export class PluginUpgradeSources extends Context.Service<
         return contractRange({ peerDependencies, dependencies });
       });
       return {
-        adapters: pluginAdapters,
         releaseContract: (directory, target) => releaseContract(directory, target).pipe(provide),
         publishedRange: (directory, name, spec) =>
           publishedRange(directory, name, spec).pipe(provide),
@@ -241,12 +237,26 @@ const declaredPackages = Effect.fn("Upgrade.declaredPackages")(function* (
   );
 });
 
+/** The first major of `@usine/plugin` whose release ships an adapter: 2 adapts the plugins of 1. */
+const FIRST_ADAPTING_MAJOR = 2;
+
+/**
+ * Returns the adapters that a release that ships `@usine/plugin` `contract` has, by major: the
+ * adapter of the previous major, from contract 2.0.0. The adapters of the running server don't
+ * tell, because `usine upgrade` runs the release that the instance leaves.
+ */
+export const releaseAdapters = (contract: string): ReadonlyArray<{ readonly major: number }> => {
+  const server = semver.parse(contract);
+  return server !== null && server.major >= FIRST_ADAPTING_MAJOR
+    ? [{ major: server.major - 1 }]
+    : [];
+};
+
 /** Returns how a release that ships `contract` serves `plugin`, whose range is `range`. */
 const verdictOf = (
   plugin: DeclaredPackage,
   range: Option.Option<string>,
   contract: string,
-  adapters: ReadonlyArray<PluginAdapter>,
 ): PluginVerdict => {
   if (Option.isNone(range)) {
     return {
@@ -255,7 +265,7 @@ const verdictOf = (
       reason: `its package.json declares no peer range on ${CONTRACT_PACKAGE}`,
     };
   }
-  return Match.valueTags(compatibility(range.value, contract, adapters), {
+  return Match.valueTags(compatibility(range.value, contract, releaseAdapters(contract)), {
     Current: (): PluginVerdict => ({ _tag: "Current", plugin, range: range.value }),
     Adapted: ({ adapter }): PluginVerdict => ({
       _tag: "Adapted",
@@ -329,7 +339,7 @@ export const planPlugins = Effect.fn("Upgrade.planPlugins")(function* (
           plugin,
           reason: `it isn't installed, and the registry doesn't answer for ${packageName}@${spec} (${reason})`,
         }),
-        onSuccess: (accepted) => verdictOf(plugin, accepted, contract.value, sources.adapters),
+        onSuccess: (accepted) => verdictOf(plugin, accepted, contract.value),
       });
       verdicts.push(verdict);
       yield* logVerdict(verdict, contract.value);

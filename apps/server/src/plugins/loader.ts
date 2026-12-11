@@ -115,9 +115,9 @@ export const contractRange = (
   );
 
 /** How the server serves a plugin's contract range: as it is, through an adapter, or not. */
-export type Compatibility =
+export type Compatibility<Adapter> =
   | { readonly _tag: "Current"; readonly level: string }
-  | { readonly _tag: "Adapted"; readonly level: string; readonly adapter: PluginAdapter }
+  | { readonly _tag: "Adapted"; readonly level: string; readonly adapter: Adapter }
   | { readonly _tag: "Incompatible"; readonly reason: string };
 
 /**
@@ -126,11 +126,11 @@ export type Compatibility =
  * the previous major is served through that major's adapter, when the server has one. A
  * `workspace:` range, which only a plugin of this repository's workspace has, is current.
  */
-export const compatibility = (
+export const compatibility = <Adapter extends Pick<PluginAdapter, "major">>(
   range: string,
   contract: string,
-  adapters: ReadonlyArray<PluginAdapter>,
-): Compatibility => {
+  adapters: ReadonlyArray<Adapter>,
+): Compatibility<Adapter> => {
   const server = semver.parse(contract);
   if (server === null) {
     return { _tag: "Incompatible", reason: `the server's contract ${contract} isn't a version` };

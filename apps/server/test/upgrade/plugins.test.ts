@@ -11,6 +11,7 @@ import {
   // The synchronous fixture filesystem has no Effect FileSystem equivalent.
   // @effect-diagnostics-next-line nodeBuiltinImport:off
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -18,24 +19,31 @@ import { delimiter, join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { jsonKey } from "@usine/core/json-key";
-import type { PluginAdapter } from "@usine/orchestrator/plugins/adapters";
+import { pluginAdapters } from "@usine/orchestrator/plugins/adapters";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 import { LifecycleOptions, UpgradeCommand } from "../../src/cli.ts";
 import { failureMessage } from "../../src/failure-message.ts";
-import { PluginUpgradeSources } from "../../src/upgrade/plugins.ts";
+import { CONTRACT_PACKAGE, installedVersion } from "../../src/plugins/loader.ts";
+import { PluginUpgradeSources, releaseAdapters } from "../../src/upgrade/plugins.ts";
 import { upgrade } from "../../src/upgrade/upgrade.ts";
 
 const SCENARIO_TIMEOUT_MS = 60_000;
 
 // Answers `npm view <name>@<version> version` with the version it is asked for, and
-// `npm view ... dependencies` with none. Records `npm install`.
+// `npm view ... dependencies` with none, except for `@usine/server`, whose release depends on the
+// `@usine/plugin` of its own version. Records `npm install`.
 const FAKE_NPM = `#!/bin/sh
 if [ "$1" = view ]; then
   case "$3" in
     version) echo "\\"\${2##*@}\\"" ;;
-    dependencies) echo '{}' ;;
+    dependencies)
+      case "$2" in
+        @usine/server@*) echo "{\\"@usine/plugin\\": \\"\${2##*@}\\"}" ;;
+        *) echo '{}' ;;
+      esac
+      ;;
   esac
   exit 0
 fi
@@ -132,32 +140,25 @@ const instance = (manifest: Schema.JsonObject, plugins: Readonly<Record<string, 
 };
 
 /**
- * The adapter of a fake previous level: a server at contract 2 serves the plugins of 1 through
- * it. `usine upgrade` reads its major and never adapts a plugin.
+ * Serves a target release that ships `@usine/plugin` `contract`, and published ranges from
+ * `published`, by package.
  */
-const previousLevel: PluginAdapter = {
-  major: 1,
-  adapt: () => Effect.fail("usine upgrade doesn't load plugins"),
-};
-
-/**
- * Serves `adapters`, a target release that ships `@usine/plugin` `contract`, and published
- * ranges from `published`, by package.
- */
-const sources = (
-  contract: string,
-  adapters: ReadonlyArray<PluginAdapter>,
-  published: Readonly<Record<string, string>> = {},
-) =>
+const sources = (contract: string, published: Readonly<Record<string, string>> = {}) =>
   Layer.mergeAll(
     NodeServices.layer,
     FetchHttpClient.layer,
     Layer.succeed(PluginUpgradeSources)({
-      adapters,
       releaseContract: () => Effect.succeedSome(contract),
       publishedRange: (_directory, name) => Effect.succeed(Option.fromUndefinedOr(published[name])),
     }),
   );
+
+/** Reads the target release from the fake npm registry, as `usine upgrade` does. */
+const registrySources = Layer.mergeAll(
+  NodeServices.layer,
+  FetchHttpClient.layer,
+  PluginUpgradeSources.layer.pipe(Layer.provide(NodeServices.layer)),
+);
 
 const options = LifecycleOptions.make({ timeout: Duration.seconds(20), force: false });
 
@@ -232,7 +233,7 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
 
         const refused = yield* upgrade(directory, upgradeTo("0.6.0")).pipe(
           Effect.flip,
-          Effect.provide(sources("0.6.0", [previousLevel], { "remote-plugin": "^0.6.0" })),
+          Effect.provide(sources("0.6.0", { "remote-plugin": "^0.6.0" })),
         );
 
         assert(refused._tag === "PluginRefusedError");
@@ -262,7 +263,7 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
         };
         const directory = instance(manifest, { fixture: "fixture-plugin" });
         installFixture(directory, "^1.0.0");
-        const fakeLevel = sources("2.0.0", [previousLevel]);
+        const fakeLevel = sources("2.0.0");
 
         yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(fakeLevel));
 
@@ -318,7 +319,7 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
       const directory = instance(manifest, { fixture: "fixture-plugin" });
 
       yield* upgrade(directory, upgradeTo("2.0.0")).pipe(
-        Effect.provide(sources("2.0.0", [previousLevel], { "fixture-plugin": "^1.2.0" })),
+        Effect.provide(sources("2.0.0", { "fixture-plugin": "^1.2.0" })),
       );
 
       assert.deepEqual(overridesOf(directory), {
@@ -327,4 +328,55 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
       assert.strictEqual(readFileSync(join(directory, "fake-npm.log"), "utf8"), "install\n");
     }),
   );
+
+  it.live(
+    "moves an instance from 1.x to 2.0.0 with a 1.x plugin, and refuses 3.0.0, through the registry sources",
+    () =>
+      Effect.gen(function* () {
+        const manifest = {
+          name: "factory",
+          dependencies: { "@usine/server": "1.4.0", "fixture-plugin": "1.0.0" },
+        };
+        const directory = instance(manifest, { fixture: "fixture-plugin" });
+        installFixture(directory, "^1.0.0");
+
+        // A release at 3.0.0 ships the adapter of 2.x only.
+        const refused = yield* upgrade(directory, upgradeTo("3.0.0")).pipe(
+          Effect.flip,
+          Effect.provide(registrySources),
+        );
+
+        assert(refused._tag === "PluginRefusedError");
+        assert.strictEqual(refused.contract, "3.0.0");
+        assert.deepEqual(
+          refused.plugins.map(({ name }) => name),
+          ["fixture"],
+        );
+        assert.strictEqual(git(directory, "log", "--format=%s"), "Create the instance");
+
+        // A release at 2.0.0 ships the adapter of 1.x, which the running server doesn't have.
+        yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(registrySources));
+
+        assert.deepEqual(overridesOf(directory), {
+          "fixture-plugin": { "@usine/plugin": "2.0.0" },
+        });
+        assert.strictEqual(readFileSync(join(directory, "fake-npm.log"), "utf8"), "install\n");
+        assert.strictEqual(
+          git(directory, "log", "-1", "--format=%s"),
+          "Pin @usine/server to 2.0.0",
+        );
+      }),
+  );
+});
+
+describe("releaseAdapters", () => {
+  it("returns the majors of the adapters that this server ships for its own @usine/plugin", () => {
+    const contract = installedVersion(createRequire(import.meta.url), CONTRACT_PACKAGE);
+    assert(Option.isSome(contract));
+
+    assert.deepEqual(
+      releaseAdapters(contract.value).map(({ major }) => major),
+      pluginAdapters.map(({ major }) => major),
+    );
+  });
 });
