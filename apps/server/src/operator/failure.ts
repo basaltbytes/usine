@@ -14,11 +14,23 @@ export const CurrentOperation = Context.Reference<string>(
   { defaultValue: () => "" },
 );
 
+/** Logs GitHub's unreadable answer, which the API error of `error` leaves out. */
+const logUnansweredDetail = (error: OperatorError) =>
+  error._tag === "InvalidGitHubResponseError"
+    ? Effect.logWarning("GitHub answered with a response that usine can't read", {
+        githubOperation: error.operation,
+        detail: error.detail,
+      })
+    : Effect.void;
+
 /** Fails with the API error of `error`, which names the operation of the current request. */
 export const failWithApiError = <E extends OperatorError>(
   error: E,
 ): Effect.Effect<never, ApiErrorOf<E>> =>
-  Effect.flatMap(CurrentOperation, (operation) => Effect.fail(toApiError(error, operation)));
+  logUnansweredDetail(error).pipe(
+    Effect.andThen(CurrentOperation),
+    Effect.flatMap((operation) => Effect.fail(toApiError(error, operation))),
+  );
 
 /** Runs `use` on the Operator and maps its failure to the API error that the handlers return. */
 export const fromOperator = <A, E extends OperatorError>(

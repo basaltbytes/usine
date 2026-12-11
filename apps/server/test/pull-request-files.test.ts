@@ -374,6 +374,23 @@ it.live("preserves GitHub rate-limit errors instead of reporting a missing compa
   }).pipe(Effect.scoped),
 );
 
+it.live("quotes GitHub's unreadable answer about the files of a pull request", () =>
+  Effect.gen(function* () {
+    const app = yield* fixture(() => json({ unexpected: true }));
+    const response = yield* app.read(PullRequestFilesQuery.make({ base, head }));
+    assert.strictEqual(response.status, 502);
+    const body = yield* Effect.promise(() => response.json());
+    const error = yield* Schema.decodeUnknownEffect(
+      Schema.Struct({
+        code: Schema.Literal("code_host.response_invalid"),
+        data: Schema.Struct({ operation: Schema.String, detail: Schema.String }),
+      }),
+    )(body);
+    assert.strictEqual(error.data.operation, "read-pull-request-files");
+    assert.notStrictEqual(error.data.detail, "GitHub returned a response in an unexpected format");
+  }).pipe(Effect.scoped),
+);
+
 it.live(
   "retains a diff larger than 512 KiB and shares one GitHub read between concurrent requests",
   () =>

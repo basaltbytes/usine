@@ -10,7 +10,8 @@ import {
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { BLOB_BYTES, GitHubBlobs } from "@usine/github/blobs";
-import { GitHubIdentity } from "@usine/github/identity";
+import { InvalidGitHubResponseError } from "@usine/github/github-app";
+import { GitHubIdentity, type GitHubError } from "@usine/github/identity";
 import { Operator } from "@usine/orchestrator/operator";
 import { ConfigurationView, SettingsView } from "@usine/api/configuration";
 import { Clock, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
@@ -52,17 +53,15 @@ const ErrorBody = Schema.Struct({ code: Schema.String, message: Schema.String })
 const fixture = Effect.fn(function* (
   respond: (url: URL) => Response,
   permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  token: Effect.Effect<{ readonly value: Redacted.Redacted }, GitHubError> = Effect.succeed({
+    value: Redacted.make("blobs-token"),
+  }),
 ) {
   const fs = yield* FileSystem.FileSystem;
   const directory = yield* fs.makeTempDirectoryScoped();
   const requests: Array<{ readonly url: string; readonly accept: string | undefined }> = [];
   const github = GitHubBlobs.layer({ directory }).pipe(
-    Layer.provide(
-      Layer.mock(GitHubIdentity)({
-        kind: "app",
-        token: Effect.succeed({ value: Redacted.make("blobs-token") }),
-      }),
-    ),
+    Layer.provide(Layer.mock(GitHubIdentity)({ kind: "app", token })),
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,
@@ -226,5 +225,30 @@ it.live("answers 404 when GitHub has no such blob", () =>
     assert.strictEqual(response.status, 404);
     const responseError = yield* errorOf(response);
     assert.strictEqual(responseError, "code_host.blob_not_found");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("answers an unreadable GitHub answer without quoting it", () =>
+  Effect.gen(function* () {
+    const detail = 'Expected string, got {"token":"ghs_secret"} at ["token"]';
+    const app = yield* fixture(
+      () => text("never\n"),
+      administratorPermissions,
+      Effect.fail(
+        InvalidGitHubResponseError.make({
+          operation: "mint-installation-token",
+          message: "GitHub returned a response in an unexpected format",
+          detail,
+        }),
+      ),
+    );
+    const response = yield* app.read();
+    assert.strictEqual(response.status, 502);
+    const body = yield* bodyOf(response);
+    const error = yield* Schema.decodeEffect(Schema.fromJsonString(ErrorBody))(body);
+    assert.strictEqual(error.code, "code_host.response_invalid");
+    assert.notInclude(body, "ghs_secret");
+    assert.notInclude(body, "Expected string");
+    assert.lengthOf(app.requests, 0);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

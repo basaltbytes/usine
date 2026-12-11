@@ -90,6 +90,7 @@ import {
 import {
   AccessDenied,
   ChangesNotFound,
+  CodeHostResponseInvalid,
   IdentityUnreadable,
   PullRequestFilesChanged,
   RepositoryNotInProject,
@@ -279,6 +280,14 @@ const pullRequestFiles = Effect.fn("Http.pullRequestFiles")(function* (
                 }),
               );
             return failWithApiError(error);
+          // Of the operator reads, this one alone quotes GitHub's unreadable answer.
+          case "InvalidGitHubResponseError":
+            return Effect.fail(
+              apiError(CodeHostResponseInvalid, {
+                operation: error.operation,
+                detail: error.detail,
+              }),
+            );
           default:
             return failWithApiError(error);
         }

@@ -180,10 +180,11 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
         status: Option.getOrNull(error.status),
         detail: error.message,
       });
+    // usine's own text: GitHub's answer, or the decoder's text of it, stays out of the answer.
     case "InvalidGitHubResponseError":
       return apiError(CodeHostResponseInvalid, {
         operation: error.operation,
-        detail: error.detail,
+        detail: error.message,
       });
     case "GitHubRateLimitError":
       return apiError(CodeHostRateLimited, {
