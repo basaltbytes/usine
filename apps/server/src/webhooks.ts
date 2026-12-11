@@ -1,8 +1,5 @@
-import type { LoadedInstance } from "@usine/config/instance";
 import { PluginName } from "@usine/core/plugin";
-import type { GitHubApp } from "@usine/github/github-app";
 import type { CurrentInstance } from "@usine/orchestrator/current-instance";
-import { gitHubPluginName } from "@usine/github/items";
 import type { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import type { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
 import {
@@ -10,7 +7,6 @@ import {
   deliveryHeaders,
   verifySignature,
 } from "@usine/orchestrator/plugins/webhook";
-import type { WebhookHealth } from "@usine/orchestrator/webhooks";
 import type { SecretId } from "@usine/plugin/host";
 import {
   type Brand,
@@ -18,23 +14,12 @@ import {
   Config,
   DateTime,
   Effect,
-  Equal,
   Layer,
   Option,
   type Redacted,
-  Ref,
   Schema,
-  Stream,
-  type Scope,
 } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-
-export class WebhookConfigurationError extends Schema.TaggedError<
-  WebhookConfigurationError,
-  Brand.Brand<"@usine/server/webhooks/WebhookConfigurationError">
->("@usine/server/WebhookConfigurationError")("WebhookConfigurationError", {
-  message: Schema.String,
-}) {}
 
 class WebhookRequestError extends Schema.TaggedError<
   WebhookRequestError,
@@ -54,18 +39,10 @@ type WebhookHandler = Effect.Effect<
 
 /** What the webhook routes read from the runtime. */
 export interface WebhookServices {
-  readonly instances: Pick<CurrentInstance["Service"], "get" | "changes">;
+  /** The current configuration, whose plugin entries map each webhook's secret. */
+  readonly instances: Pick<CurrentInstance["Service"], "get">;
   readonly registry: Pick<PluginRegistry["Service"], "get">;
   readonly sources: Pick<TriggerSources["Service"], "delivered" | "attached">;
-  /** The health of the `github` plugin's endpoint, which each delivery it takes keeps alive. */
-  readonly health: Pick<WebhookHealth["Service"], "reset" | "received">;
-  /** The value of a plugin's secret, or `None` when it isn't set. */
-  readonly secret: (
-    plugin: PluginName,
-    id: SecretId,
-  ) => Effect.Effect<Option.Option<Redacted.Redacted>>;
-  /** The GitHub App, which receives the `github` plugin's deliveries; `None` for a personal identity. */
-  readonly app: Option.Option<Pick<GitHubApp["Service"], "configureWebhook">>;
 }
 
 const refused = (status: WebhookRequestError["status"], message: string) =>
@@ -155,131 +132,61 @@ const answered = (
   );
 
 /**
- * Returns the handler of the `github` plugin's webhook for the current configuration: 404 unless
- * `webhooks.mode` is `endpoint`, with the secret of `USINE_GITHUB_WEBHOOK_SECRET`, after it set
- * the App's webhook URL.
+ * Returns the value of `plugin`'s secret `id`: the variable that the plugin's entry under
+ * `plugins` maps it to, read from the environment over the instance's `.env`. `None` when the
+ * entry maps no variable or the variable isn't set.
  */
-const makeGitHubHandler: (
+const pluginSecret = Effect.fn("Server.pluginWebhookSecret")(function* (
   services: WebhookServices,
-  app: Pick<GitHubApp["Service"], "configureWebhook">,
-) => Effect.Effect<WebhookHandler, WebhookConfigurationError> = Effect.fn("Server.webhookHandler")(
-  function* (services: WebhookServices, app: Pick<GitHubApp["Service"], "configureWebhook">) {
-    const instances: { readonly get: Effect.Effect<LoadedInstance> } = services.instances;
-    const {
-      config: { webhooks },
-    } = yield* instances.get;
-    yield* Effect.annotateCurrentSpan({ mode: webhooks.mode });
-    if (webhooks.mode !== "endpoint") {
-      yield* Effect.logInfo("Webhook endpoint disabled", { mode: webhooks.mode });
-      // The caller runs the prepared webhook response action.
-      // @effect-diagnostics-next-line returnEffectInGen:off
-      return Effect.succeed(HttpServerResponse.empty({ status: 404 }));
-    }
-    const secret = yield* Config.schema(Secret, "USINE_GITHUB_WEBHOOK_SECRET").pipe(
-      Effect.mapError(() =>
-        WebhookConfigurationError.make({
-          message:
-            "Endpoint mode requires USINE_GITHUB_WEBHOOK_SECRET in the instance .env or environment. Set it to the GitHub App webhook secret and restart usine up.",
-        }),
-      ),
-    );
-    yield* app.configureWebhook(webhooks.publicUrl).pipe(
-      Effect.timeout("30 seconds"),
-      Effect.tapError((error) =>
-        Effect.logWarning(
-          "Could not configure the App webhook URL; normal polling remains active",
-          {
-            errorTag: error._tag,
-            message: error.message,
-          },
-        ),
-      ),
-      Effect.ignore,
-    );
-    const github = Effect.gen(function* () {
-      if ((yield* instances.get).config.webhooks.mode !== "endpoint") {
-        return HttpServerResponse.empty({ status: 404 });
-      }
-      const response = yield* receive(services, gitHubPluginName, Effect.succeedSome(secret));
-      yield* services.health.received;
-      return response;
-    });
-    // The caller runs the prepared webhook response action.
-    // @effect-diagnostics-next-line returnEffectInGen:off
-    return answered(gitHubPluginName, github);
-  },
-);
+  plugin: PluginName,
+  id: SecretId,
+) {
+  const { config } = yield* services.instances.get;
+  const entry = new Map(Object.entries(config.plugins)).get(plugin);
+  const variable = Option.flatMap(Option.fromUndefinedOr(entry), ({ secrets }) =>
+    Option.fromUndefinedOr(new Map(Object.entries(secrets)).get(id)),
+  );
+  if (Option.isNone(variable)) return Option.none<Redacted.Redacted>();
+  return yield* Config.option(Config.schema(Secret, variable.value)).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Could not read a plugin's webhook secret", {
+        plugin,
+        secret: id,
+        variable: variable.value,
+        message: error.message,
+      }).pipe(Effect.as(Option.none<Redacted.Redacted>())),
+    ),
+  );
+});
 
 /**
- * Serves `POST /webhooks/<plugin>` for each plugin that declares a webhook. The `github` plugin's
- * route follows `webhooks.mode` and sets the App's webhook URL, and is replaced when the accepted
- * webhook configuration changes; without an App it answers 404.
+ * Serves `POST /webhooks/<plugin>` for each plugin that declares a webhook, verified with the
+ * secret that the plugin's entry maps; the secret is read for each delivery, so a reload applies
+ * a new mapping.
  */
-export const webhookEndpoint: (
+export const webhookEndpoint = (
   services: WebhookServices,
-) => Effect.Effect<
-  Layer.Layer<never, never, HttpRouter.HttpRouter>,
-  WebhookConfigurationError,
-  Scope.Scope
-> = Effect.fn("Server.webhookEndpoint")(function* (services: WebhookServices) {
-  const { instances, health } = services;
-  const disabled: WebhookHandler = Effect.succeed(HttpServerResponse.empty({ status: 404 }));
-  const active = yield* Ref.make(disabled);
-  if (Option.isSome(services.app)) {
-    const app = services.app.value;
-    const initial = yield* instances.get;
-    const handler = yield* makeGitHubHandler(services, app);
-    yield* Ref.set(active, handler);
-    yield* instances.changes.pipe(
-      Stream.map(({ config }) => config.webhooks),
-      Stream.changesWith((before, after) => Equal.equals(before, after)),
-      Stream.dropWhile((webhooks) => Equal.equals(webhooks, initial.config.webhooks)),
-      Stream.switchMap((webhooks) =>
-        Stream.fromEffect(
-          Effect.gen(function* () {
-            yield* Ref.set(active, Effect.succeed(HttpServerResponse.empty({ status: 503 })));
-            yield* health.reset;
-            const handler = yield* makeGitHubHandler(services, app).pipe(
-              Effect.catchTag("WebhookConfigurationError", (error) =>
-                Effect.logWarning("Webhook endpoint unavailable; normal polling remains active", {
-                  mode: webhooks.mode,
-                  message: error.message,
-                }).pipe(Effect.as(Effect.succeed(HttpServerResponse.empty({ status: 503 })))),
-              ),
-            );
-            yield* Ref.set(active, handler);
-            yield* Effect.logInfo("Webhook endpoint configuration applied", {
-              mode: webhooks.mode,
-            });
-          }),
-        ),
-      ),
-      Stream.runDrain,
-      Effect.forkScoped,
-    );
-  }
+): Layer.Layer<never, never, HttpRouter.HttpRouter> => {
   const route = Effect.gen(function* () {
     const { plugin } = yield* HttpRouter.params;
     const name = Schema.decodeUnknownOption(PluginName)(plugin);
     if (Option.isNone(name)) return HttpServerResponse.empty({ status: 404 });
-    if (name.value === gitHubPluginName) return yield* active.pipe(Ref.get, Effect.flatten);
     return yield* answered(
       name.value,
       receive(
         services,
         name.value,
-        Effect.suspend(() => {
-          const declared = services.registry.get(name.value);
-          return Option.match(
-            Option.flatMap(declared, ({ webhook }) => webhook),
+        Effect.suspend(() =>
+          Option.match(
+            Option.flatMap(services.registry.get(name.value), ({ webhook }) => webhook),
             {
               onNone: () => Effect.succeedNone,
-              onSome: ({ signature }) => services.secret(name.value, signature.secret),
+              onSome: ({ signature }) => pluginSecret(services, name.value, signature.secret),
             },
-          );
-        }),
+          ),
+        ),
       ),
     );
   });
   return HttpRouter.add("POST", "/webhooks/:plugin", route);
-});
+};

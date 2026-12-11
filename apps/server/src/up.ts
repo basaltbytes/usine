@@ -12,7 +12,6 @@ import { memberAccessLayer } from "./auth/access.ts";
 import { Setup } from "./setup/control.ts";
 import { webhookEndpoint } from "./webhooks.ts";
 import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
-import { WebhookHealth } from "@usine/orchestrator/webhooks";
 import { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
 import { Authentication, authenticationLayer, enrollAtStart } from "./auth/authentication.ts";
 import { GitHubSignIn, githubSignInLayer } from "./auth/github.ts";
@@ -52,8 +51,11 @@ import {
   personalGitHubLayer,
   operatorObservationLayer,
   runtimeLayer,
-  bundledPluginRegistry,
+  configurationPluginRegistry,
 } from "@usine/orchestrator/runtime";
+import type { LoadedPlugins } from "@usine/orchestrator/plugins/loaded";
+import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
+import { instancePluginsLayer } from "./plugins/plugins.ts";
 import { InstanceOrigin } from "@usine/orchestrator/run-checks";
 import {
   Cause,
@@ -168,6 +170,8 @@ const start = Effect.fnUntraced(function* (
   configurationEditor: ConfigurationEditor["Service"],
   auth: AuthServices,
   listener: StartupListener,
+  /** The plugins that the loader loaded, and the failures that plugins and their checks show. */
+  plugins: Context.Context<LoadedPlugins | SourceFailures>,
 ) {
   yield* reloadOnHangup(instances);
   const { config: initial } = yield* instances.get;
@@ -230,6 +234,7 @@ const start = Effect.fnUntraced(function* (
       Operator.setup(error._tag).pipe(
         Layer.provide(operatorObservationLayer(directory, database)),
         Layer.provide(Layer.succeed(CurrentInstance, instances)),
+        Layer.provide(Layer.succeedContext(plugins)),
       ),
     );
     const upgradeContext = yield* Layer.build(
@@ -276,19 +281,16 @@ const start = Effect.fnUntraced(function* (
       );
     const runtime = runtimeLayer(directory, instanceId, github, database).pipe(
       Layer.provide(Layer.succeed(CurrentInstance, instances)),
+      Layer.provide(Layer.succeedContext(plugins)),
     );
     const context = yield* Layer.build(runtime).pipe(
       Effect.provideService(RunEngineShutdown, shutdown),
     );
-    // A personal identity has no App to receive the github plugin's deliveries; polling still
-    // runs. No other plugin's secret is set until #1639 maps plugin secrets.
-    const webhooks = yield* webhookEndpoint({
+    // Each plugin's webhook is verified with the secret that its entry maps.
+    const webhooks = webhookEndpoint({
       instances,
       registry: Context.get(context, PluginRegistry),
       sources: Context.get(context, TriggerSources),
-      health: Context.get(context, WebhookHealth),
-      secret: () => Effect.succeedNone,
-      app: Option.map(github.app, ({ app }) => app),
     });
     // Sign-in follows the identity before `serve` installs any route.
     yield* admitSoleMember(Context.get(context, GitHubIdentity), config.operator).pipe(
@@ -392,7 +394,6 @@ export const up = (command: UpCommand) =>
         Layer.mergeAll(
           changeBusLayer,
           Layer.succeed(BillingPools)(catalog.pools),
-          bundledPluginRegistry,
         ).pipe(Layer.provideMerge(NodeServices.layer)),
       );
       return yield* Effect.gen(function* () {
@@ -421,8 +422,19 @@ export const up = (command: UpCommand) =>
         if (process.platform === "darwin") yield* warnIfSystemSleeps();
         const databaseContext = yield* Layer.build(localSqliteLayer(directory));
         const database = Layer.succeedContext(databaseContext);
+        // The plugins load once, before the configuration that their manifests check.
+        const pluginsContext = yield* Layer.build(
+          Layer.merge(instancePluginsLayer(directory), SourceFailures.layer).pipe(
+            Layer.provide(database),
+          ),
+        );
+        const plugins = Layer.succeedContext(pluginsContext);
+        // The catalogs of the loaded plugins' streams and settings, which the HTTP API reads.
+        const registryContext = yield* Layer.build(
+          configurationPluginRegistry.pipe(Layer.provide(plugins)),
+        );
         const configurationContext = yield* Layer.build(
-          configurationLayer.pipe(Layer.provide(database)),
+          configurationLayer.pipe(Layer.provide(database), Layer.provide(plugins)),
         );
         const initial = yield* initializeConfiguration(directory).pipe(
           Effect.provideContext(configurationContext),
@@ -437,7 +449,7 @@ export const up = (command: UpCommand) =>
           ConfigurationEditor.layer.pipe(
             Layer.provide(ItemProjectionReader.layer.pipe(Layer.provide(database))),
             Layer.provide(MarcbachmannCelLayer),
-            Layer.provide(bundledPluginRegistry),
+            Layer.provide(Layer.succeedContext(registryContext)),
             Layer.provide(Layer.succeed(CurrentInstance, instances)),
             Layer.provide(Layer.succeedContext(configurationContext)),
           ),
@@ -497,6 +509,7 @@ export const up = (command: UpCommand) =>
           configurationEditor,
           auth,
           listener,
+          pluginsContext,
         ).pipe(
           Effect.scoped,
           Effect.forever,
@@ -504,6 +517,7 @@ export const up = (command: UpCommand) =>
           provideInstanceOrigin(command),
           Effect.provideContext(tracer),
           Effect.provideContext(configurationContext),
+          Effect.provideContext(registryContext),
         );
       }).pipe(Effect.provideContext(services));
     }),

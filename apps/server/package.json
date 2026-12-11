@@ -39,13 +39,16 @@
     "@usine/github": "workspace:*",
     "@usine/orchestrator": "workspace:*",
     "@usine/plugin": "workspace:*",
-    "effect": "catalog:"
+    "@usine/plugin-github": "workspace:*",
+    "@usine/plugin-schedule": "workspace:*",
+    "effect": "catalog:",
+    "semver": "7.8.6"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@hyperjump/json-schema": "1.18.1",
+    "@types/semver": "7.7.1",
     "@usine/executor": "workspace:*",
-    "@usine/plugin-github": "workspace:*",
     "@usine/tsconfig": "workspace:*",
     "@usine/web": "workspace:*",
     "playwright": "1.65.2",

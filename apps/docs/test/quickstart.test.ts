@@ -6,7 +6,9 @@ import { ConfigurationFolder } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { shippedStreamCatalog } from "@usine/orchestrator/shipped-plugins";
+import { StreamCatalog } from "@usine/config/stream";
+import { gitHubPlugin } from "@usine/plugin-github";
+import { schedulePlugin } from "@usine/plugin-schedule";
 import { Effect, FileSystem, Layer } from "effect";
 import {
   developerAgent,
@@ -19,9 +21,14 @@ import { type QuickstartRoute, quickstartRoutes } from "../src/quickstart/routes
 const example = InstanceDirectory.make(
   fileURLToPath(new URL("../../../examples/essential", import.meta.url)),
 );
+/** The streams of the plugins that ship with the server. */
+const bundledStreams = StreamCatalog.make([...gitHubPlugin.streams, ...schedulePlugin.streams]).pipe(
+  Layer.orDie,
+);
+
 const folderLayer = ConfigurationFolder.layer.pipe(
   Layer.provide(
-    ConfigParser.layer.pipe(Layer.provide(Layer.merge(MarcbachmannCelLayer, shippedStreamCatalog))),
+    ConfigParser.layer.pipe(Layer.provide(Layer.merge(MarcbachmannCelLayer, bundledStreams))),
   ),
   Layer.provide(NodeServices.layer),
 );

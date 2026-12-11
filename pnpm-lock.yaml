@@ -168,9 +168,12 @@ importers:
       '@usine/expression':
         specifier: workspace:*
         version: link:../../packages/expression
-      '@usine/orchestrator':
+      '@usine/plugin-github':
         specifier: workspace:*
-        version: link:../../packages/orchestrator
+        version: link:../../packages/plugin-github
+      '@usine/plugin-schedule':
+        specifier: workspace:*
+        version: link:../../packages/plugin-schedule
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -225,9 +228,18 @@ importers:
       '@usine/plugin':
         specifier: workspace:*
         version: link:../../packages/plugin
+      '@usine/plugin-github':
+        specifier: workspace:*
+        version: link:../../packages/plugin-github
+      '@usine/plugin-schedule':
+        specifier: workspace:*
+        version: link:../../packages/plugin-schedule
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -235,12 +247,12 @@ importers:
       '@hyperjump/json-schema':
         specifier: 1.18.1
         version: 1.18.1(@hyperjump/browser@1.6.0)
+      '@types/semver':
+        specifier: 7.7.1
+        version: 7.7.1
       '@usine/executor':
         specifier: workspace:*
         version: link:../../packages/executor
-      '@usine/plugin-github':
-        specifier: workspace:*
-        version: link:../../packages/plugin-github
       '@usine/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig
@@ -902,12 +914,6 @@ importers:
       '@usine/plugin':
         specifier: workspace:*
         version: link:../plugin
-      '@usine/plugin-github':
-        specifier: workspace:*
-        version: link:../plugin-github
-      '@usine/plugin-schedule':
-        specifier: workspace:*
-        version: link:../plugin-schedule
     devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
@@ -918,6 +924,12 @@ importers:
       '@usine/gateway':
         specifier: workspace:*
         version: link:../gateway
+      '@usine/plugin-github':
+        specifier: workspace:*
+        version: link:../plugin-github
+      '@usine/plugin-schedule':
+        specifier: workspace:*
+        version: link:../plugin-schedule
       '@usine/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig
@@ -4234,6 +4246,9 @@ packages:
 
   '@types/sax@1.2.7':
     resolution: {integrity: sha512-rO73L89PJxeYM3s3pPPjiPgVVcymqU490g0YO5n5By0k2Erzj6tay/4lr1CHAAU4JyOWd1rpQ8bCf6cZfHU96A==}
+
+  '@types/semver@7.7.1':
+    resolution: {integrity: sha512-FmgJfu+MOcQ370SD0ev7EI8TlCAfKYU+B4m5T3yXc1CiRN94g/SZPtsCkk506aUDtlMnFZvasDwHHUcZUEaYuA==}
 
   '@types/unist@2.0.11':
     resolution: {integrity: sha512-CmBKiL6NNo/OqgmMn95Fk9Whlp2mtvIv+KNpQKN2F4SjvrEesubTRWGYSg+BnWZOnlCaSTU1sMpsBOzgbYhnsA==}
@@ -10935,6 +10950,8 @@ snapshots:
   '@types/sax@1.2.7':
     dependencies:
       '@types/node': 26.6.11
+
+  '@types/semver@7.7.1': {}
 
   '@types/unist@2.0.11': {}
 
