@@ -44,8 +44,6 @@ import { answerWithin, missingService, reasonOf } from "./bound.ts";
 import {
   coreFailure,
   pluginFailed,
-  pluginPreflightDegraded,
-  pluginPreflightFailed,
   pluginHandlerFailed,
   pluginRefused,
   pluginServiceUndeclared,
@@ -62,6 +60,7 @@ import { type SourceHandlers, TriggerIntakes } from "./intake/intake.ts";
 import { type AnyPlugin, PluginRegistry } from "./registry.ts";
 import { type CheckedProblem, PluginSettingsChecks } from "./settings-check/settings-check.ts";
 import { PluginPreflights, type PreflightResult } from "./preflight/preflight.ts";
+import { type PreflightFailed, preflightSupervision } from "./preflight/supervision.ts";
 import { openSourceContext } from "./source/context.ts";
 import { SourceFailures } from "./source/failures.ts";
 import { SourceStatus } from "./source/status.ts";
@@ -110,8 +109,6 @@ const STABLE_RUN = Duration.toMillis(Duration.minutes(5));
 const STOPPED_KEY = "supervisor:stopped";
 /** The key of the failure that the supervisor reports when it doesn't start a plugin. */
 const REFUSED_KEY = "supervisor:refused";
-/** The key of the failure that a preflight with findings reports. */
-const PREFLIGHT_KEY = "supervisor:preflight";
 const handlerKey = (handler: SourceHandler) => `supervisor:handler:${handler}`;
 
 /** The key of the failure for a problem that a plugin's settings check found at `path`. */
@@ -123,15 +120,7 @@ type Stopped =
   /** The running plugin's settings changed; it starts again with the new ones at once. */
   | { readonly _tag: "Resettled" }
   | { readonly _tag: "Refused"; readonly reason: string }
-  /**
-   * Its preflight failed with `entry`; the supervisor starts it again after a delay, or at once
-   * when the entry changes.
-   */
-  | {
-      readonly _tag: "PreflightFailed";
-      readonly result: PreflightResult;
-      readonly entry: ConfiguredPlugin;
-    }
+  | PreflightFailed
   | { readonly _tag: "Undeclared"; readonly service: string }
   | {
       readonly _tag: "Unsettled";
@@ -139,10 +128,6 @@ type Stopped =
       /** The entry whose settings the check found problems in. */
       readonly entry: ConfiguredPlugin;
     };
-
-/** The findings of a preflight as one clause. */
-const findingsText = (result: PreflightResult) =>
-  result.findings.map(({ message }) => message).join("; ");
 
 /** A handler failure of a synchronous handler, reported by the supervisor's own fiber. */
 interface HandlerFailure {
@@ -563,7 +548,7 @@ const makeSupervisor = Effect.gen(function* () {
   const loops = yield* LoopControl;
   const sources = yield* TriggerSources;
   const checks = yield* PluginSettingsChecks;
-  const preflights = yield* PluginPreflights;
+  const preflights = yield* preflightSupervision;
   const { attach, running: runningPlugin } = yield* RunningSources;
 
   /** What the core gives `plugin`'s source: its subscriptions and its intake. */
@@ -666,12 +651,10 @@ const makeSupervisor = Effect.gen(function* () {
       if (Option.isSome(unserved)) return { _tag: "Refused", reason: unserved.value } as const;
       const preflight = Context.get(exit.value, Preflight).check;
       if (Option.isSome(preflight)) {
-        const result = yield* preflights.run(plugin, preflight.value);
-        if (result.outcome === "Failed") {
-          return { _tag: "PreflightFailed", result, entry } as const;
-        }
-        yield* reportPreflight(plugin, result);
+        const failed = yield* preflights.atStart(plugin, entry, preflight.value);
+        if (Option.isSome(failed)) return failed.value;
       }
+      const preflightFailed = yield* preflights.whileRunning(plugin, entry);
       yield* attach({ plugin, source, operations, preflight });
       yield* failures.clear(plugin.name, [STOPPED_KEY]);
       yield* Effect.logInfo("Plugin started", {
@@ -680,8 +663,9 @@ const makeSupervisor = Effect.gen(function* () {
         source: Option.isSome(source),
       });
       // A plugin reads its settings when its layer is built, so a change starts it again.
-      const resettled = settingsChange(plugin, entry).pipe(
-        Effect.as<Stopped>({ _tag: "Resettled" }),
+      const resettled = Effect.raceFirst(
+        settingsChange(plugin, entry).pipe(Effect.as<Stopped>({ _tag: "Resettled" })),
+        preflightFailed,
       );
       if (Option.isNone(source)) return yield* resettled;
       const context = yield* sourceContext(plugin, source.value);
@@ -693,22 +677,6 @@ const makeSupervisor = Effect.gen(function* () {
       );
       return yield* Effect.raceFirst(running, resettled);
     });
-
-  /** Shows the findings of a preflight that passed with them, or clears the last ones. */
-  const reportPreflight = Effect.fn("PluginSupervisor.reportPreflight")(function* (
-    plugin: AnyPlugin,
-    result: PreflightResult,
-  ) {
-    if (result.outcome !== "Degraded") {
-      return yield* failures.clear(plugin.name, [PREFLIGHT_KEY]);
-    }
-    const failure = yield* coreFailure(
-      pluginPreflightDegraded,
-      { plugin: plugin.name, findings: findingsText(result) },
-      { key: PREFLIGHT_KEY, severity: "warning" },
-    );
-    yield* failures.report(plugin.name, failure);
-  });
 
   /** Reports why `plugin` isn't started, and keeps it stopped. */
   const keepRefused = Effect.fn("PluginSupervisor.refuse")(function* (
@@ -802,35 +770,23 @@ const makeSupervisor = Effect.gen(function* () {
           });
           continue;
         }
-        if (stopped._tag === "PreflightFailed") {
-          const failure = yield* coreFailure(
-            pluginPreflightFailed,
-            {
-              plugin: plugin.name,
-              findings: findingsText(stopped.result),
-              retrySeconds: Math.round(delay / 1_000),
-            },
-            { key: PREFLIGHT_KEY },
-          );
-          yield* failures.report(plugin.name, failure);
-          yield* Effect.logWarning(
-            "Plugin not started: its preflight failed; the supervisor checks it again after a delay",
-            { plugin: plugin.name, delayMs: delay },
-          );
-          // A change of the plugin's entry, such as a fixed secret, retries at once.
-          yield* Effect.raceFirst(
-            preflights.awaitRetry(plugin.name, Duration.millis(delay)),
-            settingsChange(plugin, stopped.entry),
-          );
-          delay = Math.min(delay * 2, LONGEST_RESTART);
-          continue;
-        }
-        if (stopped._tag !== "Failed") {
+        if (stopped._tag !== "Failed" && stopped._tag !== "PreflightFailed") {
           yield* keepRefused(plugin, stopped);
           return yield* Effect.never;
         }
         const ranFor = (yield* Clock.currentTimeMillis) - startedAt;
         if (ranFor >= STABLE_RUN) delay = FIRST_RESTART;
+        if (stopped._tag === "PreflightFailed") {
+          // A change of the plugin's entry, such as a fixed secret, retries at once.
+          yield* preflights.awaitRetry(
+            plugin,
+            stopped,
+            delay,
+            settingsChange(plugin, stopped.entry),
+          );
+          delay = Math.min(delay * 2, LONGEST_RESTART);
+          continue;
+        }
         const failure = yield* coreFailure(
           pluginFailed,
           { plugin: plugin.name, reason: stopped.reason, retrySeconds: Math.round(delay / 1_000) },
@@ -858,23 +814,7 @@ const makeSupervisor = Effect.gen(function* () {
     }).pipe(Effect.andThen(Effect.never));
   });
 
-  const preflight = Effect.fn("PluginSupervisor.preflight")(function* (name: PluginName) {
-    yield* Effect.annotateCurrentSpan({ plugin: name });
-    const running = runningPlugin(name);
-    if (Option.isNone(running)) {
-      const retried = yield* preflights.retry(name);
-      yield* Effect.logInfo("Asked for the preflight of a plugin that isn't running", {
-        plugin: name,
-        retried,
-      });
-      return yield* preflights.last(name);
-    }
-    const { plugin, preflight: check } = running.value;
-    if (Option.isNone(check)) return Option.none();
-    const result = yield* preflights.run(plugin, check.value);
-    yield* reportPreflight(plugin, result);
-    return Option.some(result);
-  });
+  const preflight = (name: PluginName) => preflights.onDemand(name, runningPlugin(name));
 
   return PluginSupervisor.of({ run, preflight });
 });
@@ -1023,8 +963,9 @@ export class PluginSupervisor extends Context.Service<
     readonly run: Effect.Effect<never>;
     /**
      * Runs the preflight of the running plugin `name` now, and returns its result; `None` for a
-     * plugin without a preflight. For a plugin that isn't running, ends the wait before its next
-     * start and returns its last preflight.
+     * plugin without a preflight. A `Failed` result stops the plugin until its retry. For a plugin
+     * that isn't running, ends the wait before its next start and returns the result of the
+     * preflight that this start runs, or its last preflight.
      */
     readonly preflight: (name: PluginName) => Effect.Effect<Option.Option<PreflightResult>>;
   }

@@ -1,12 +1,23 @@
 import { renderTitledFromCatalog } from "@usine/core/message";
 import type { PluginName } from "@usine/core/plugin";
-import type { PluginPreflight, PreflightFinding } from "@usine/plugin/preflight";
-import { Context, DateTime, Deferred, Duration, Effect, Exit, Layer, Option, Ref } from "effect";
+import { PluginPreflight, type PreflightFinding } from "@usine/plugin/preflight";
+import {
+  Context,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Ref,
+  Schema,
+} from "effect";
 import { answerWithin, reasonOf } from "../bound.ts";
 import type { AnyPlugin } from "../registry.ts";
 
 /** How long a plugin's preflight may take. */
-const PREFLIGHT_TIMEOUT = Duration.seconds(60);
+export const PREFLIGHT_TIMEOUT = Duration.seconds(60);
 
 /** A finding of a preflight, with the title and the sentence built from its catalog entry. */
 interface RenderedFinding {
@@ -45,14 +56,44 @@ const rendered = (plugin: AnyPlugin, finding: PreflightFinding) =>
     ),
   );
 
+/** Decodes what a plugin's preflight returned, which plugin code may build wrong. */
+const decodePreflight = Schema.decodeUnknownEffect(PluginPreflight);
+
 const make = Effect.gen(function* () {
   const results = yield* Ref.make<ReadonlyMap<PluginName, PreflightResult>>(new Map());
   const wakeups = yield* Ref.make<ReadonlyMap<PluginName, Deferred.Deferred<void>>>(new Map());
+  /** The next result of each plugin whose stopped wait `retry` ended, for `retry` to return. */
+  const pending = yield* Ref.make<ReadonlyMap<PluginName, Deferred.Deferred<PreflightResult>>>(
+    new Map(),
+  );
 
   const record = (result: PreflightResult) =>
-    Ref.update(results, (current) => new Map(current).set(result.plugin, result)).pipe(
-      Effect.as(result),
-    );
+    Effect.gen(function* () {
+      yield* Ref.update(results, (current) => new Map(current).set(result.plugin, result));
+      const next = yield* Ref.modify(pending, (current) => {
+        const waiting = current.get(result.plugin);
+        const rest = new Map(current);
+        rest.delete(result.plugin);
+        return [waiting, rest] as const;
+      });
+      if (next !== undefined) yield* Deferred.succeed(next, result);
+      return result;
+    });
+
+  const last = (plugin: PluginName) =>
+    Effect.map(Ref.get(results), (current) => Option.fromUndefinedOr(current.get(plugin)));
+
+  /** The deferred of `plugin`'s next result, which `record` completes. */
+  const nextResult = (plugin: PluginName) =>
+    Effect.gen(function* () {
+      const created = yield* Deferred.make<PreflightResult>();
+      return yield* Ref.modify(pending, (current) => {
+        const existing = current.get(plugin);
+        return existing === undefined
+          ? [created, new Map(current).set(plugin, created)]
+          : [existing, current];
+      });
+    });
 
   const run = Effect.fn("PluginPreflights.run")(function* (
     plugin: AnyPlugin,
@@ -79,7 +120,20 @@ const make = Effect.gen(function* () {
       });
       return yield* record({ plugin: plugin.name, outcome: "Failed", findings: [finding], at });
     }
-    const outcome = exit.value.value;
+    const decoded = yield* Effect.exit(decodePreflight(exit.value.value));
+    if (Exit.isFailure(decoded)) {
+      const finding = noAnswer(
+        "usine.preflight_invalid",
+        "Preflight result not valid",
+        `The preflight of the ${plugin.name} plugin returned a result that isn't a preflight outcome: ${reasonOf(decoded.cause)}`,
+      );
+      yield* Effect.logWarning("A plugin's preflight returned an invalid result", {
+        plugin: plugin.name,
+        finding: finding.code,
+      });
+      return yield* record({ plugin: plugin.name, outcome: "Failed", findings: [finding], at });
+    }
+    const outcome = decoded.value;
     const findings =
       outcome._tag === "Passed"
         ? []
@@ -99,22 +153,46 @@ const make = Effect.gen(function* () {
       return deferred;
     });
 
+  const forget = (plugin: PluginName, deferred: Deferred.Deferred<void>) =>
+    Ref.update(wakeups, (current) => {
+      if (current.get(plugin) !== deferred) return current;
+      const rest = new Map(current);
+      rest.delete(plugin);
+      return rest;
+    });
+
   return PluginPreflights.of({
     run,
-    last: (plugin) =>
-      Effect.map(Ref.get(results), (current) => Option.fromUndefinedOr(current.get(plugin))),
+    last,
     awaitRetry: Effect.fn("PluginPreflights.awaitRetry")(function* (
       plugin: PluginName,
       delay: Duration.Duration,
     ) {
       const deferred = yield* wakeup(plugin);
-      yield* Deferred.await(deferred).pipe(Effect.timeoutOption(delay));
+      yield* Deferred.await(deferred).pipe(
+        Effect.timeoutOption(delay),
+        Effect.ensuring(forget(plugin, deferred)),
+      );
     }),
     retry: Effect.fn("PluginPreflights.retry")(function* (plugin: PluginName) {
+      yield* Effect.annotateCurrentSpan({ plugin });
       const deferred = (yield* Ref.get(wakeups)).get(plugin);
-      if (deferred === undefined) return false;
+      if (deferred === undefined) {
+        yield* Effect.logInfo("No stopped wait to end; returning the plugin's last preflight", {
+          plugin,
+        });
+        return yield* last(plugin);
+      }
+      const next = yield* nextResult(plugin);
+      yield* Deferred.succeed(deferred, undefined);
       yield* Effect.logInfo("Retrying a plugin's preflight now", { plugin });
-      return yield* Deferred.succeed(deferred, undefined);
+      const answered = yield* Deferred.await(next).pipe(Effect.timeoutOption(PREFLIGHT_TIMEOUT));
+      if (Option.isSome(answered)) return answered;
+      yield* Effect.logWarning(
+        "The retried start ran no preflight in time; returning the plugin's last preflight",
+        { plugin, waitedMs: Duration.toMillis(PREFLIGHT_TIMEOUT) },
+      );
+      return yield* last(plugin);
     }),
   });
 });
@@ -125,7 +203,8 @@ export class PluginPreflights extends Context.Service<
   {
     /**
      * Runs `check`, the preflight of `plugin`, for at most 60 seconds, and records its result. A
-     * preflight that times out or dies has `Failed`, with a finding that says so.
+     * preflight that times out, dies, or returns a value that isn't a `PluginPreflight` has
+     * `Failed`, with a finding that says so.
      */
     readonly run: (
       plugin: AnyPlugin,
@@ -135,8 +214,13 @@ export class PluginPreflights extends Context.Service<
     readonly last: (plugin: PluginName) => Effect.Effect<Option.Option<PreflightResult>>;
     /** Waits `delay` before a stopped plugin's next start, or until `retry` names it. */
     readonly awaitRetry: (plugin: PluginName, delay: Duration.Duration) => Effect.Effect<void>;
-    /** Ends the wait of a stopped plugin, so that it starts again now; false when none waits. */
-    readonly retry: (plugin: PluginName) => Effect.Effect<boolean>;
+    /**
+     * Ends the wait of a stopped plugin, so that it starts again now, and returns the result of
+     * the preflight that this start runs. Returns the last result when no stopped plugin waits, or
+     * when the start runs no preflight within 60 seconds, for example because its settings check
+     * finds problems.
+     */
+    readonly retry: (plugin: PluginName) => Effect.Effect<Option.Option<PreflightResult>>;
   }
 >()("@usine/orchestrator/plugins/preflight/preflight/PluginPreflights") {
   static readonly layer: Layer.Layer<PluginPreflights> = Layer.effect(PluginPreflights, make);

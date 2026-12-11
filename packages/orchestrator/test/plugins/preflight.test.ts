@@ -2,11 +2,12 @@ import { assert, describe, it } from "@effect/vitest";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { PluginSecrets, PluginSettings, SecretId } from "@usine/plugin/host";
-import { preflight } from "@usine/plugin/preflight";
+import { type PluginPreflight, preflight } from "@usine/plugin/preflight";
 import { Sources } from "@usine/plugin/source";
 import {
   ConfigProvider,
   Effect,
+  Fiber,
   Layer,
   Option,
   Ref,
@@ -19,7 +20,7 @@ import { type ConfiguredPlugin, PluginSettingsSource } from "../../src/plugins/h
 import { pluginPreflightFailed } from "../../src/plugins/core-messages.ts";
 import { PluginPreflights } from "../../src/plugins/preflight/preflight.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
-import { PluginSupervisor } from "../../src/plugins/supervisor.ts";
+import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { instanceWith, supervisedRuntime, testPlugin, testSource } from "./support.ts";
 
 const tokenMissing = {
@@ -80,6 +81,28 @@ const quietPlugin = (builds: Ref.Ref<number>) =>
       ),
     ),
   });
+
+/** The `probe` plugin, whose preflight returns what `outcome` holds at each run. */
+const probePlugin = (outcome: Ref.Ref<unknown>) =>
+  testPlugin("probe", {
+    layer: Layer.merge(
+      Layer.succeed(Sources, {
+        source: Option.some(testSource([StreamName.make("probe.ping")])),
+      }),
+      // The cast stands for plugin code, such as plain JavaScript, that returns any value.
+      preflight(Ref.get(outcome) as Effect.Effect<PluginPreflight>),
+    ),
+  });
+
+const probeFailed = {
+  _tag: "Failed",
+  findings: [{ code: MessageCode.make("probe.unreachable"), data: { host: "probe.test" } }],
+} as const;
+
+/** The names of the running plugins, sorted. */
+const runningPlugins = TriggerSources.use(({ attached }) => attached).pipe(
+  Effect.map((names) => [...names].sort()),
+);
 
 /** Gives each plugin its entry from `entries`, and every change of them. */
 const entriesFrom = (
@@ -200,6 +223,142 @@ describe("A plugin's preflight", () => {
       Effect.scoped,
       Effect.provideService(ConfigProvider.ConfigProvider, mutableEnv({ ECHO_TOKEN: "s3cret" })),
     ),
+  );
+});
+
+describe("A preflight on demand", () => {
+  it.effect("stops a running plugin whose preflight fails, until a retry passes", () =>
+    Effect.gen(function* () {
+      const outcome = yield* Ref.make<unknown>({ _tag: "Passed" });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([probePlugin(outcome)], instance);
+      yield* Effect.gen(function* () {
+        const supervisor = yield* PluginSupervisor;
+        yield* Effect.forkScoped(supervisor.run);
+        yield* settle;
+        const runningBefore = yield* runningPlugins;
+
+        yield* Ref.set(outcome, probeFailed);
+        const failed = yield* supervisor.preflight(PluginName.make("probe"));
+        yield* settle;
+        const runningAfter = yield* runningPlugins;
+        const needs = yield* failuresOf("probe");
+        assert.deepStrictEqual(
+          {
+            outcome: Option.map(failed, ({ outcome }) => outcome),
+            runningBefore,
+            runningAfter,
+            needs,
+          },
+          {
+            outcome: Option.some("Failed"),
+            runningBefore: ["probe"],
+            runningAfter: [],
+            needs: [{ key: "supervisor:preflight", code: pluginPreflightFailed.code }],
+          },
+        );
+
+        // The retry after the delay runs the preflight again, which passes now.
+        yield* Ref.set(outcome, { _tag: "Passed" });
+        yield* TestClock.adjust("1 second");
+        yield* settle;
+        const restarted = yield* runningPlugins;
+        const cleared = yield* failuresOf("probe");
+        assert.deepStrictEqual({ restarted, cleared }, { restarted: ["probe"], cleared: [] });
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("returns the result of the preflight that it starts for a stopped plugin", () =>
+    Effect.gen(function* () {
+      const outcome = yield* Ref.make<unknown>(probeFailed);
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([probePlugin(outcome)], instance);
+      yield* Effect.gen(function* () {
+        const supervisor = yield* PluginSupervisor;
+        yield* Effect.forkScoped(supervisor.run);
+        yield* settle;
+        const runningBefore = yield* runningPlugins;
+
+        yield* Ref.set(outcome, { _tag: "Passed" });
+        const result = yield* supervisor.preflight(PluginName.make("probe"));
+        yield* settle;
+        const runningAfter = yield* runningPlugins;
+        const last = yield* (yield* PluginPreflights).last(PluginName.make("probe"));
+        assert.deepStrictEqual(
+          {
+            returned: Option.map(result, ({ outcome }) => outcome),
+            last: Option.map(last, ({ outcome }) => outcome),
+            runningBefore,
+            runningAfter,
+          },
+          {
+            returned: Option.some("Passed"),
+            last: Option.some("Passed"),
+            runningBefore: [],
+            runningAfter: ["probe"],
+          },
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A preflight's result", () => {
+  it.effect("that isn't a preflight outcome fails that plugin's preflight only", () =>
+    Effect.gen(function* () {
+      const outcome = yield* Ref.make<unknown>({ _tag: "Failed" });
+      const builds = yield* Ref.make(0);
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime(
+        [probePlugin(outcome), quietPlugin(builds)],
+        instance,
+      );
+      yield* Effect.gen(function* () {
+        const supervisor = yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const running = yield* runningPlugins;
+        const last = yield* (yield* PluginPreflights).last(PluginName.make("probe"));
+        const needs = yield* failuresOf("probe");
+        assert.deepStrictEqual(
+          {
+            supervising: supervisor.pollUnsafe() === undefined,
+            running,
+            last: Option.map(last, ({ outcome, findings }) => [
+              outcome,
+              findings.map(({ code }) => code),
+            ]),
+            needs,
+          },
+          {
+            supervising: true,
+            running: ["quiet"],
+            last: Option.some(["Failed", ["usine.preflight_invalid"]]),
+            needs: [{ key: "supervisor:preflight", code: pluginPreflightFailed.code }],
+          },
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("is Failed when the preflight doesn't answer within 60 seconds", () =>
+    Effect.gen(function* () {
+      const preflights = yield* PluginPreflights;
+      const plugin = testPlugin("probe");
+      const run = yield* Effect.forkChild(preflights.run(plugin, Effect.never));
+      yield* TestClock.adjust("59 seconds");
+      const early = run.pollUnsafe();
+      yield* TestClock.adjust("1 second");
+      const result = yield* Fiber.join(run);
+      assert.deepStrictEqual(
+        {
+          early: early === undefined,
+          outcome: result.outcome,
+          findings: result.findings.map(({ code }) => code),
+        },
+        { early: true, outcome: "Failed", findings: ["usine.preflight_timeout"] },
+      );
+    }).pipe(Effect.provide(PluginPreflights.layer)),
   );
 });
 
