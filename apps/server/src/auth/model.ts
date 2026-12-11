@@ -1,5 +1,6 @@
 import { AuthError, OperationId, tokenFields } from "@usine/api/auth";
 import { GitHubUserId } from "@usine/core/access";
+import { viewReads } from "@usine/api/operator";
 import { type Brand, Data, Effect, Option, Schema } from "effect";
 
 export { AuthError, GitHubUser, Member, OperationId, TokenName } from "@usine/api/auth";
@@ -18,14 +19,22 @@ export type OperationCeilingChange = Data.TaggedEnum<{
   Replace: { readonly operations: ReadonlyArray<OperationId> };
 }>;
 export const OperationCeilingChange = Data.taggedEnum<OperationCeilingChange>();
-/** Reports whether an operation ceiling admits `operation`; `None` admits every operation. */
+const replacedRead = (operation: string): string | undefined =>
+  Object.hasOwn(viewReads, operation) ? viewReads[operation as keyof typeof viewReads] : undefined;
+/**
+ * Reports whether an operation ceiling admits `operation`; `None` admits every operation. A
+ * ceiling that lists the `operator` read a view replaces also admits the view.
+ */
 export const ceilingAdmits = (
   ceiling: Option.Option<ReadonlyArray<OperationId>>,
   operation: string,
 ): boolean =>
   Option.match(ceiling, {
     onNone: () => true,
-    onSome: (operations) => operations.some((allowed) => allowed === operation),
+    onSome: (operations) => {
+      const read = replacedRead(operation);
+      return operations.some((allowed) => allowed === operation || allowed === read);
+    },
   });
 /** A device token without an expiry stores this `expiresAt`. */
 export const NO_EXPIRY = Number.MAX_SAFE_INTEGER;

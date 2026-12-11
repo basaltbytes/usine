@@ -1032,6 +1032,7 @@ export {
   StaleRevisionRefusal,
 } from "./errors.ts";
 export { WalkthroughReviewState } from "./walkthrough.ts";
+export { viewReads } from "../views.ts";
 export {
   attemptPayload,
   cycleBudgetResetPayload,

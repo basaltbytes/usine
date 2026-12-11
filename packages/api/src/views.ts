@@ -30,6 +30,25 @@ const taskParams = {
 };
 
 /**
+ * The `operator` read that each view replaces, by OpenAPI operation ID. A device token's operation
+ * ceiling that lists the read also admits its views, so a token issued before the views existed
+ * reads the same data through them.
+ */
+export const viewReads = {
+  "views.navigation": "operator.overview",
+  "views.attention": "operator.overview",
+  "views.overview": "operator.overview",
+  "views.projectBoard": "operator.project",
+  "views.project": "operator.project",
+  "views.taskPage": "operator.task",
+  "views.taskHistory": "operator.task",
+  "views.pullRequestFiles": "operator.pullRequestFiles",
+  "views.run": "operator.detail",
+  "views.configuration": "operator.configuration",
+  "views.desk": "operator.desk",
+} as const satisfies Readonly<Record<string, string>>;
+
+/**
  * The screens of a client, one endpoint each, with the shape that the screen draws. Each needs the
  * `read` permission, and none is an MCP tool: an agent reads the bounded `operator` reads instead.
  */
