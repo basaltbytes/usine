@@ -84,7 +84,7 @@ it("disables an operation that the member may not call, with the reason's senten
           reason: {
             code: "access.denied",
             data: {},
-            message: "You can't change the settings of acme.",
+            message: "You can't change the settings of acme\\_api.",
           },
         },
       }),
@@ -95,7 +95,7 @@ it("disables an operation that the member may not call, with the reason's senten
   await expect.element(button).toBeDisabled();
   await expect
     .element(button)
-    .toHaveAccessibleDescription("You can't change the settings of acme.");
+    .toHaveAccessibleDescription("You can't change the settings of acme_api.");
   expect(call).not.toHaveBeenCalled();
 });
 

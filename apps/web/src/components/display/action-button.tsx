@@ -2,6 +2,7 @@ import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import { refusal } from "@usine/core/can";
 import type { Action, OpenAction, OperationAction } from "@usine/core/display";
+import { plainText } from "@usine/core/message";
 import { useId, useState } from "react";
 import { ButtonAnchor } from "~/components/button-link";
 import {
@@ -63,7 +64,9 @@ const OperationButton = ({ action, variant, call }: OperationButtonProps) => {
         repository: action.repository,
       }),
   });
-  const reason = refusal(action.can);
+  const refused = refusal(action.can);
+  // The reason's sentence is Markdown; a line beside a button shows it as plain text.
+  const reason = refused === undefined ? undefined : plainText(refused);
   const start = () => (action.confirm ? setConfirming(true) : mutation.mutate());
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
