@@ -1,5 +1,4 @@
 import { type Brand, Schema } from "effect";
-import { Message, MessageCode } from "./message.ts";
 import { RunId } from "./run/id.ts";
 import { CommitSha } from "./repository.ts";
 
@@ -132,52 +131,3 @@ export const MergeRefusal = Schema.Union([
   NoMethod,
 ]);
 export type MergeRefusal = typeof MergeRefusal.Type;
-
-const short = (sha: CommitSha) => sha.slice(0, 7);
-
-/** Returns why usine refuses the merge, as one sentence. */
-export const mergeRefusalMessage = (refusal: MergeRefusal): string => {
-  switch (refusal._tag) {
-    case "HeadMoved":
-      return `The head moved from ${short(refusal.expected)} to ${short(refusal.actual)}. Read the new commits before you merge.`;
-    case "PullRequestNotOpen":
-      return `The pull request is ${refusal.state}.`;
-    case "DraftPullRequest":
-      return "The pull request is a draft.";
-    case "ReleasePullRequest":
-      return `The branch ${refusal.branch} matches the release branch pattern ${refusal.pattern}, which usine never merges.`;
-    case "MergeConflict":
-      return "The pull request conflicts with its base.";
-    case "MergeabilityUnknown":
-      return "GitHub is still checking whether the pull request can merge. Try again in a moment.";
-    case "ChecksMissing":
-      return "No check has reported on the head yet.";
-    case "ChecksPending":
-      return "Checks on the head are still running.";
-    case "ChecksFailed":
-      return "A check on the head failed.";
-    case "AttemptRunning":
-      return refusal.state === "Queued"
-        ? `An attempt is about to start on the task, in run ${refusal.runId}.`
-        : `An attempt is running on the task, in run ${refusal.runId}.`;
-    case "MergeMethodNotAllowed":
-      return `The repository setting names the ${refusal.method} method, which the repository doesn't allow.`;
-    case "NoMethod":
-      return "The repository allows no merge method that usine can use.";
-  }
-};
-
-const snakeCase = (tag: string) => tag.replaceAll(/(?<=[a-z])(?=[A-Z])/gu, "_").toLowerCase();
-
-/**
- * Returns why usine refuses the merge as a message: the code `merge.` followed by the refusal's
- * name in snake case, such as `merge.head_moved`, the refusal's fields as data, and its sentence.
- */
-export const mergeRefusalReason = (refusal: MergeRefusal): Message => {
-  const { _tag, ...data } = refusal;
-  return Message.make({
-    code: MessageCode.make(`merge.${snakeCase(_tag)}`),
-    data,
-    message: mergeRefusalMessage(refusal),
-  });
-};
