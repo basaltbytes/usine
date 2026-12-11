@@ -35,6 +35,10 @@
       "types": "./dist/open-union.d.ts",
       "default": "./dist/open-union.js"
     },
+    "./openapi": {
+      "types": "./dist/openapi.d.ts",
+      "default": "./dist/openapi.js"
+    },
     "./operator": {
       "types": "./dist/operator/operator.d.ts",
       "default": "./dist/operator/operator.js"
@@ -110,6 +114,10 @@
     "./versions": {
       "types": "./dist/versions.d.ts",
       "default": "./dist/versions.js"
+    },
+    "./permissions": {
+      "types": "./dist/permissions.d.ts",
+      "default": "./dist/permissions.js"
     }
   },
   "publishConfig": {

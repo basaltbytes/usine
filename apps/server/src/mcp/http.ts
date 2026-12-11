@@ -9,7 +9,8 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import type { PluginOperationView } from "@usine/api/operations";
-import { operationsPermissions, permitsSomewhere } from "@usine/orchestrator/operator/http";
+import { operationsPermissions } from "@usine/api/permissions";
+import { permitsSomewhere } from "@usine/orchestrator/operator/http";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { ceilingAdmits } from "../auth/model.ts";
 import {
@@ -20,7 +21,7 @@ import {
 } from "../auth/request.ts";
 import { pluginOperationViews } from "../operator/operations.ts";
 import { packageVersion } from "../cli.ts";
-import { operatorOpenApi } from "../openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import {
   MCP_PROTOCOLS,
   type OperatorCall,

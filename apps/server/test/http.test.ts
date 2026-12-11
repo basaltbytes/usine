@@ -16,7 +16,7 @@ import {
   ProjectScope,
   GitHubUserId,
 } from "@usine/core/access";
-import { operatorPermissions, viewsPermissions } from "@usine/orchestrator/operator/http";
+import { operatorPermissions, viewsPermissions } from "@usine/api/permissions";
 import { DocumentationApi } from "@usine/api";
 import { VersionsApi } from "@usine/api/versions";
 import { versionRoutes } from "../src/versions.ts";
@@ -26,12 +26,8 @@ import { Setup } from "../src/setup/control.ts";
 import { AuthApi, OperationId } from "@usine/api/auth";
 import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
-import {
-  operationPermission,
-  operatorOpenApi,
-  STALE_ON_EXTENSION,
-  versionReadPaths,
-} from "../src/openapi.ts";
+import { operationPermission, operatorOpenApi, STALE_ON_EXTENSION } from "@usine/api/openapi";
+import { versionReadPaths } from "@usine/api/permissions";
 import { ProjectId } from "@usine/core/project";
 import { OperationName } from "@usine/core/plugin";
 import { type Action, Notice, OperationAction } from "@usine/core/display";

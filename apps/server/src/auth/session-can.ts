@@ -19,7 +19,7 @@ import {
 import { Option } from "effect";
 import type { Access } from "./authentication.ts";
 import { ceilingAdmits } from "./model.ts";
-import { authPermissions } from "./permissions.ts";
+import { authPermissions } from "@usine/api/permissions";
 
 const instance = InstanceScope.make();
 

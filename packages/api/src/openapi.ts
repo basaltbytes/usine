@@ -1,36 +1,19 @@
-import { DocumentationApi, UsineApi } from "@usine/api";
-import { declaredStaleness } from "@usine/api/changes";
-import { AuthApi } from "@usine/api/auth";
-import { ProviderApi } from "@usine/api/providers";
-import { SetupApi } from "@usine/api/setup";
-import { authPermissions, publicAuthPaths } from "./auth/permissions.ts";
-import { setupPermissions } from "./setup/permissions.ts";
-import { CrossSiteRequest, VersionMismatch } from "@usine/api/errors";
-import { VersionsApi } from "@usine/api/versions";
-import {
-  conversationPermissions,
-  operationsPermissions,
-  operatorPermissions,
-  viewsPermissions,
-  walkthroughPermissions,
-} from "@usine/orchestrator/operator/http";
-import { OperatorApi } from "@usine/api/operator";
 import { Option, Schema } from "effect";
 import { OpenApi } from "effect/http-api";
-
-/** The credential or permission that an operation requires. */
-export const OperationPermission = Schema.Literals([
-  "public",
-  "read",
-  "operate",
-  "maintain",
-  "admin",
-  "session",
-  "tokens",
-  "local",
-  "setup",
-]);
-export type OperationPermission = typeof OperationPermission.Type;
+import { UsineApi } from "./api.ts";
+import { AuthApi } from "./auth.ts";
+import { declaredStaleness } from "./changes.ts";
+import { CrossSiteRequest, VersionMismatch } from "./errors.ts";
+import { OperatorApi } from "./operator/operator.ts";
+import {
+  OperationPermission,
+  operationPermissions,
+  publicAuthPaths,
+  publicOperatorPaths,
+  versionReadPaths,
+} from "./permissions.ts";
+import { ProviderApi } from "./providers.ts";
+import { SetupApi } from "./setup.ts";
 
 /** The OpenAPI extension that names the permission of an operation. */
 export const PERMISSION_EXTENSION = "x-usine-permission";
@@ -48,45 +31,6 @@ export const operationPermission = (operation: OpenApi.OpenAPISpecOperation) =>
   Schema.decodeUnknownOption(Schema.Struct({ [PERMISSION_EXTENSION]: OperationPermission }))(
     operation,
   ).pipe(Option.map((marked) => marked[PERMISSION_EXTENSION]));
-
-const groupPermissions = {
-  [OperatorApi.groups.operator.identifier]: operatorPermissions,
-  [OperatorApi.groups.conversation.identifier]: conversationPermissions,
-  [OperatorApi.groups.walkthrough.identifier]: walkthroughPermissions,
-  [OperatorApi.groups.views.identifier]: viewsPermissions,
-  [OperatorApi.groups.operations.identifier]: operationsPermissions,
-  [AuthApi.identifier]: authPermissions,
-  [SetupApi.identifier]: setupPermissions,
-  [ProviderApi.identifier]: Object.fromEntries(
-    Object.keys(ProviderApi.endpoints).map((identifier) => [identifier, "setup" as const]),
-  ),
-  [DocumentationApi.identifier]: { openapi: "public" },
-  [VersionsApi.identifier]: { read: "public" },
-} satisfies Record<string, Readonly<Record<string, OperationPermission>>>;
-
-/** The permission of every published operation, keyed by OpenAPI operation ID (`operator.approve`). */
-export const operationPermissions: ReadonlyMap<string, OperationPermission> = new Map(
-  Object.entries(groupPermissions).flatMap(([group, permissions]) =>
-    Object.entries(permissions).map(([identifier, permission]) => [
-      `${group}.${identifier}`,
-      permission,
-    ]),
-  ),
-);
-
-export const publicOperatorPaths = new Set<string>([
-  OperatorApi.groups.operator.endpoints.serverVersion.path,
-  OperatorApi.groups.operator.endpoints.serverReady.path,
-  DocumentationApi.endpoints.openapi.path,
-  VersionsApi.endpoints.read.path,
-  SetupApi.endpoints.callback.path,
-]);
-
-/** The routes that tell a client of any version which versions the server runs. */
-export const versionReadPaths: ReadonlySet<string> = new Set([
-  OperatorApi.groups.operator.endpoints.serverVersion.path,
-  VersionsApi.endpoints.read.path,
-]);
 
 const addForbiddenResponse = (
   operation: OpenApi.OpenAPISpecOperation,
@@ -130,8 +74,16 @@ const guardedGroups: ReadonlySet<string> = new Set(
   ),
 );
 
-export const operatorOpenApi = () => {
+/**
+ * Returns the OpenAPI 3.1 document of `UsineApi`, the one that `@usine/api` ships as
+ * `openapi.json` and that an instance serves at `/api/openapi.json`: each operation with its
+ * permission in `x-usine-permission`, each GET operation with its staleness in `x-usine-stale-on`,
+ * and its security schemes. `info.version` is `version`, the version of `@usine/api`; a caller that
+ * reads only the operations can leave it out.
+ */
+export const operatorOpenApi = (version?: string) => {
   const document = OpenApi.fromApi(UsineApi);
+  if (version !== undefined) document.info.version = version;
   document.components.securitySchemes = {
     bearer: {
       type: "http",
@@ -183,3 +135,14 @@ export const operatorOpenApi = () => {
   }
   return document;
 };
+
+/** The operations of `document` that have no `x-usine-permission`, as `METHOD /path`. */
+export const unmarkedOperations = (document: OpenApi.OpenAPISpec): ReadonlyArray<string> =>
+  Object.entries(document.paths).flatMap(([path, item]) =>
+    operationMethods.flatMap((method) => {
+      const operation = item[method];
+      return operation === undefined || PERMISSION_EXTENSION in operation
+        ? []
+        : [`${method.toUpperCase()} ${path}`];
+    }),
+  );

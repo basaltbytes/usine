@@ -68,7 +68,7 @@ import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
 import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
-import { operatorOpenApi } from "../../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
 import { actingCallsLayer } from "../../src/supervisor/acting.ts";

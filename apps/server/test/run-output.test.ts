@@ -14,7 +14,7 @@ import { HttpRouter } from "effect/http";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { apiRoutes } from "../src/http.ts";
 import { responseCompression } from "../src/compression.ts";
-import { operatorOpenApi } from "../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { apiCatalogs } from "./streams.ts";
 
 const runId = RunId.make("run-walkthrough");

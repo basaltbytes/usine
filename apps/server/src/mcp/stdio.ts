@@ -4,7 +4,8 @@ import { McpServer } from "effect/ai";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { PluginOperationView } from "@usine/api/operations";
 import { OperationName } from "@usine/core/plugin";
-import { operationsPermissions, permitsSomewhere } from "@usine/orchestrator/operator/http";
+import { operationsPermissions } from "@usine/api/permissions";
+import { permitsSomewhere } from "@usine/orchestrator/operator/http";
 import { ceilingAdmits, OperationId } from "../auth/model.ts";
 import { packageVersion } from "../cli.ts";
 import {

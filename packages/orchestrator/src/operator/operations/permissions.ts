@@ -4,95 +4,13 @@ import {
   type StandingGrant,
   WritePermission,
 } from "@usine/core/permission-request";
-import { Option, Record, Schema } from "effect";
+import { Option, Schema } from "effect";
 import { configurationDeclarations } from "../configuration/declarations.ts";
-import type { OperatorApi } from "@usine/api/operator";
 import { writeDeclarations } from "./declarations.ts";
 
 /** The permission that an operation of the operator group needs at least, or `public` for none. */
 export const MinimumPermission = Schema.Literals(["public", ...Permission.literals]);
 export type MinimumPermission = typeof MinimumPermission.Type;
-
-type OperatorEndpoint = keyof typeof OperatorApi.groups.operator.endpoints;
-
-/** What the declaration of every operation of the operator group states. */
-interface Declaration {
-  readonly permission: MinimumPermission;
-}
-
-/**
- * The declaration of an operation that a turn's credential calls itself. Its permission is at most
- * `read`, because a gated operation needs a resolution.
- */
-interface ReadDeclaration extends Declaration {
-  readonly permission: "public" | "read";
-}
-
-type ResolvedEndpoint = keyof typeof writeDeclarations | keyof typeof configurationDeclarations;
-
-// An operation that needs no more than `read` checks its own target, or filters its result.
-const read = { permission: "read" } as const;
-const open = { permission: "public" } as const;
-
-/** The declaration of each operation of the operator group that has no resolution. */
-type ReadDeclarations = {
-  readonly [K in Exclude<OperatorEndpoint, ResolvedEndpoint>]: ReadDeclaration;
-};
-
-const readDeclarations: ReadDeclarations = {
-  serverVersion: open,
-  serverReady: open,
-  overview: read,
-  github: read,
-  changes: read,
-  project: read,
-  boardLaneItems: read,
-  projectTask: read,
-  pullRequestFiles: read,
-  projectBlob: read,
-  mergeCheck: read,
-  task: read,
-  taskRuns: read,
-  item: read,
-  detail: read,
-  runTranscript: read,
-  runText: read,
-  runOutput: read,
-  githubChanges: read,
-  desk: read,
-  statistics: read,
-  runStatistics: read,
-  agents: read,
-  previewLoop: read,
-  configurationCapabilities: read,
-  configurationTemplate: read,
-  configurationHead: read,
-  configurationWrites: read,
-  configurationLabels: read,
-  configurationRevisions: read,
-  configurationRevision: read,
-  configurationEntity: read,
-  configuration: read,
-};
-
-/**
- * The declaration of each operation of the operator group: the write operations', which the
- * Operator resolves, the configuration writes', which the configuration editor resolves, and the
- * minimum permission of every other operation.
- */
-type OperatorDeclarations = { readonly [K in OperatorEndpoint]: Declaration };
-
-const operatorDeclarations: OperatorDeclarations = {
-  ...readDeclarations,
-  ...writeDeclarations,
-  ...configurationDeclarations,
-};
-
-/**
- * The minimum permission of each operation of the operator group, from its declaration. The route
- * policy checks it; the Operator and the configuration editor check the operation's target.
- */
-export const operatorPermissions = Record.map(operatorDeclarations, ({ permission }) => permission);
 
 /**
  * Whether `grants` can call an operation whose minimum permission is `permission` in some scope:

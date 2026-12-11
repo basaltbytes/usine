@@ -34,7 +34,7 @@ import {
   type OperatorTool,
   PublishedApi,
 } from "../mcp/tools.ts";
-import { operatorOpenApi } from "../openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { pluginOperationViews } from "../operator/operations.ts";
 import { operationCall, pluginOperationCall } from "./calls.ts";
 import { type GatedCall, gatedResult, gatedTools, memberOperatorToolkit } from "./toolkit.ts";

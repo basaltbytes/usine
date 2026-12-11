@@ -5,7 +5,7 @@ import { type Brand, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { packageVersion } from "./cli.ts";
 import { MCP_PATH } from "./mcp/http.ts";
-import { versionReadPaths } from "./openapi.ts";
+import { versionReadPaths } from "@usine/api/permissions";
 
 /** The version of `@usine/api` that the server runs with couldn't be read. */
 export class ApiVersionError extends Schema.TaggedError<

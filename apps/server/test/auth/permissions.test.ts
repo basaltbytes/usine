@@ -4,10 +4,9 @@ import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { assert, it } from "@effect/vitest";
 import { AuthApi } from "@usine/api/auth";
-import { authPermissions } from "../../src/auth/permissions.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { SetupApi } from "@usine/api/setup";
-import { setupPermissions } from "../../src/setup/permissions.ts";
+import { authPermissions, setupPermissions } from "@usine/api/permissions";
 import { alice, authFixture } from "./fixture.ts";
 
 it.live("applies the credential and role matrix to every auth and setup endpoint", () =>

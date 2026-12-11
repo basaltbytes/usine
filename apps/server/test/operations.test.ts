@@ -33,7 +33,7 @@ import {
 import { EventId } from "@usine/core/event";
 import { BackendUnavailableError, LoopNotFoundError, Operator } from "@usine/orchestrator/operator";
 import { registerCoreOperations } from "@usine/orchestrator/operator/core-operations";
-import { operatorPermissions } from "@usine/orchestrator/operator/http";
+import { operatorPermissions } from "@usine/api/permissions";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import type { OperationCall } from "@usine/plugin/operation";
 import { Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";

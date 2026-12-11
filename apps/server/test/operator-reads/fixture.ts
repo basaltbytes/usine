@@ -79,7 +79,7 @@ import { apiRoutes } from "../../src/http.ts";
 import { type OperatorCall, OperatorUnavailableError } from "../../src/mcp/server.ts";
 import { loadOperatorTools, MAX_RESULT_BYTES, PublishedApi } from "../../src/mcp/tools.ts";
 import { memoryWalkthroughReviewStoreLayer } from "@usine/orchestrator/walkthrough-review/memory";
-import { operatorOpenApi } from "../../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { operatorToolkit } from "../../src/supervisor/toolkit.ts";
 import { apiCatalogs, celWithStreams } from "../streams.ts";
 

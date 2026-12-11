@@ -13,7 +13,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { ActingMember, localActor } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { type RunId } from "@usine/core/run";
-import { operatorPermissions } from "@usine/orchestrator/operator/http";
+import { operatorPermissions } from "@usine/api/permissions";
 import { OperatorApi } from "@usine/api/operator";
 import { UpgradeView } from "@usine/api/upgrade";
 import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
@@ -57,7 +57,7 @@ import { Operator } from "@usine/orchestrator/operator";
 import { Port } from "../../src/cli.ts";
 import { apiRoutes, serverLayer } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
-import { operatorOpenApi } from "../../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { startupListener } from "../../src/listener.ts";
 import { MCP_PATH, MCP_SESSION_IDLE, mcpRoutes } from "../../src/mcp/http.ts";
 import {

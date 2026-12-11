@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { PERMISSION_EXTENSION, operatorOpenApi } from "../server/src/openapi.ts";
+import { PERMISSION_EXTENSION, operatorOpenApi } from "@usine/api/openapi";
 
 const target = new URL("./public/openapi.json", import.meta.url);
 const document = operatorOpenApi();

@@ -31,6 +31,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@usine/api": "workspace:*",
     "@usine/config": "workspace:*",
     "@usine/core": "workspace:*",
     "@usine/expression": "workspace:*",

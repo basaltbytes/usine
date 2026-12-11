@@ -45,8 +45,7 @@ import {
   PluginOperationsChange,
   type TokenId,
 } from "./model.ts";
-import { publicAuthPaths } from "./permissions.ts";
-import { operationPermissions, publicOperatorPaths } from "../openapi.ts";
+import { operationPermissions, publicAuthPaths, publicOperatorPaths } from "@usine/api/permissions";
 import { isRequestDecodingError, requestInvalid } from "../operator/failure.ts";
 import type { AuthStore } from "./store.ts";
 import {

@@ -5,7 +5,8 @@ import { McpSchema } from "effect/ai";
 import type { PluginOperationView } from "@usine/api/operations";
 import { jsonKey } from "@usine/core/json-key";
 import { ceilingAdmits, type OperationId } from "../auth/model.ts";
-import { OperationPermission, PERMISSION_EXTENSION } from "../openapi.ts";
+import { PERMISSION_EXTENSION } from "@usine/api/openapi";
+import { OperationPermission } from "@usine/api/permissions";
 
 /** The OpenAPI group whose operations become tools. */
 const TOOL_GROUP = "operator";

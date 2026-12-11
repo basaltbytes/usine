@@ -16,7 +16,7 @@ import {
   PublishedApi,
   toolResult,
 } from "../mcp/tools.ts";
-import { operatorOpenApi } from "../openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 
 /**
  * The OpenAPI operation ID of the operation `name`: the operations route for `callOperation`, and

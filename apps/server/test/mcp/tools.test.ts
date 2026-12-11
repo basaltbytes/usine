@@ -2,7 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Logger, Predicate, Result, Schema } from "effect";
 import { McpSchema } from "effect/ai";
-import { operatorOpenApi } from "../../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { PAGE_BYTES } from "@usine/orchestrator/operator";
 import {
   loadOperatorTools,

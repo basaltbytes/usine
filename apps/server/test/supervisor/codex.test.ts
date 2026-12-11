@@ -13,7 +13,7 @@ import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import { Tool } from "effect/ai";
 import { HttpRouter } from "effect/http";
 import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
-import { operatorOpenApi } from "../../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { gatedTools, memberOperatorToolkit } from "../../src/supervisor/toolkit.ts";
 import { authFixture } from "../auth/fixture.ts";
 

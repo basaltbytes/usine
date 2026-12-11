@@ -80,7 +80,7 @@ import {
 } from "@usine/api/configuration";
 import type { WorkerName } from "@usine/core/worker";
 import type { ProjectId } from "@usine/core/project";
-import { conversationPermissions, operationsPermissions } from "./http.ts";
+import { conversationPermissions, operationsPermissions } from "@usine/api/permissions";
 import { stallAction, withNeedActions } from "./core-operations/actions.ts";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { OperationName } from "@usine/core/plugin";

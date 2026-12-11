@@ -44,7 +44,7 @@ import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
 import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
-import { operatorOpenApi } from "../../src/openapi.ts";
+import { operatorOpenApi } from "@usine/api/openapi";
 import { memberOperatorToolkit } from "../../src/supervisor/toolkit.ts";
 import { turnAccessLayer } from "../../src/supervisor/turns.ts";
 import { alice, authFixture } from "../auth/fixture.ts";
