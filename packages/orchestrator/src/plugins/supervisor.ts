@@ -1016,6 +1016,11 @@ export class PluginSupervisor extends Context.Service<
     readonly preflight: (name: PluginName) => Effect.Effect<Option.Option<PreflightResult>>;
   }
 >()("@usine/orchestrator/plugins/supervisor/PluginSupervisor") {
-  /** Provides the supervisor, which attaches each source it starts to `TriggerSources`. */
-  static readonly layer = Layer.effect(PluginSupervisor, makeSupervisor);
+  /**
+   * Provides the supervisor, which attaches each source it starts to `TriggerSources`, and the
+   * plugins' preflights, whose last results it records.
+   */
+  static readonly layer = Layer.effect(PluginSupervisor, makeSupervisor).pipe(
+    Layer.provideMerge(PluginPreflights.layer),
+  );
 }

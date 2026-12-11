@@ -7,13 +7,16 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 import type { WebhookDelivery } from "@usine/plugin/webhook";
-import { Clock, DateTime, Effect, Layer, Option, Ref } from "effect";
+import { Clock, DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
+import { UsineConfig } from "@usine/config/factory";
+import { LoadedInstance } from "@usine/config/instance";
+import { PluginEntries } from "@usine/config/plugin";
 import { TestClock } from "effect/testing";
 import { GitHubBackoff } from "../../src/github-client/backoff.ts";
 import { gitHubHostService } from "../../src/github-client/github-client.ts";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { gitHubPluginName } from "@usine/github/items";
-import { configuredPluginSettings } from "../../src/shipped-plugins.ts";
+import { PluginSettingsSource } from "../../src/plugins/host/host.ts";
 import { SourceStatus } from "../../src/plugins/source/status.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
@@ -57,7 +60,15 @@ describe("The bundled GitHub plugin's delivered handler", () => {
     "records a signal for the registered repository that a delivery names, and re-reads it before the next poll",
     () =>
       Effect.gen(function* () {
-        const instance = yield* instanceWith([]);
+        const base = yield* instanceWith([]);
+        // The plugin takes deliveries at its endpoint only with `webhooks.mode: endpoint`.
+        const plugins = yield* Schema.decodeEffect(PluginEntries)({
+          github: { webhooks: { mode: "endpoint", public_url: "https://usine.example.com" } },
+        });
+        const instance = LoadedInstance.make({
+          ...base,
+          config: UsineConfig.make({ ...base.config, plugins }),
+        });
         const reads = yield* Ref.make<ReadonlyArray<RepositoryName>>([]);
         const repositoryReads = Effect.map(
           Ref.get(reads),
@@ -80,7 +91,7 @@ describe("The bundled GitHub plugin's delivered handler", () => {
           instance,
           [gitHubHostService(client)],
           undefined,
-          configuredPluginSettings.pipe(Layer.provide(instances)),
+          PluginSettingsSource.configured.pipe(Layer.provide(instances)),
         );
         yield* Effect.gen(function* () {
           const supervisor = yield* PluginSupervisor;

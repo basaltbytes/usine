@@ -36,6 +36,9 @@ import {
   unreachableMessage,
 } from "./support.ts";
 
+/** An entry of `settings`, without secrets. */
+const configured = (settings: Schema.JsonObject) => ({ settings, secrets: {} });
+
 /** An optional host service that only the server lends. */
 class Pager extends Context.Service<Pager, { readonly page: string }>()(
   "@usine/orchestrator/test/plugins/supervisor.test/Pager",
@@ -696,8 +699,8 @@ describe("TriggerSources.refresh", () => {
       });
       const encoded = yield* SubscriptionRef.make<Schema.JsonObject>({ level: 1 });
       const settings = Layer.succeed(PluginSettingsSource, {
-        settings: () => SubscriptionRef.get(encoded),
-        changes: () => SubscriptionRef.changes(encoded),
+        settings: () => Effect.map(SubscriptionRef.get(encoded), configured),
+        changes: () => Stream.map(SubscriptionRef.changes(encoded), configured),
       });
       const instance = yield* instanceWith([]);
       const { layer } = supervisedRuntime([leveled], instance, [], undefined, settings);
@@ -742,8 +745,8 @@ describe("TriggerSources.refresh", () => {
       });
       // The settings stream gives the settings once, then ends.
       const settings = Layer.succeed(PluginSettingsSource, {
-        settings: () => Effect.succeed({ level: 1 }),
-        changes: () => Stream.make({ level: 1 }),
+        settings: () => Effect.succeed(configured({ level: 1 })),
+        changes: () => Stream.make(configured({ level: 1 })),
       });
       const instance = yield* instanceWith([]);
       const { layer } = supervisedRuntime([steady], instance, [], undefined, settings);

@@ -123,18 +123,18 @@ it.live("applies committed agent brains and webhook settings live", () =>
           before: settings.after,
           after: Option.map(settingsAfter, (value) => ({
             ...value,
-            webhooks: { mode: "deliveries" },
+            settings: { ...Object(value.settings), ci_poll_interval: 30 },
           })),
         }),
       ],
     });
     yield* current.reload;
 
-    expect((yield* current.get).config.webhooks.mode).toBe("deliveries");
+    expect((yield* current.get).config.settings.ciPollInterval).toBe(30);
 
-    expect(Option.map((yield* store.read).instance, ({ config }) => config.webhooks.mode)).toEqual(
-      Option.some("deliveries"),
-    );
+    expect(
+      Option.map((yield* store.read).instance, ({ config }) => config.settings.ciPollInterval),
+    ).toEqual(Option.some(30));
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 

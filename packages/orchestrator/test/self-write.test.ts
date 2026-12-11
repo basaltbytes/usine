@@ -88,7 +88,7 @@ const instance = Effect.gen(function* () {
         ],
       },
     ],
-    settings: { poll_interval: 60 },
+    settings: { ci_poll_interval: 60 },
   });
   return LoadedInstance.make({
     config: decodedValue1,

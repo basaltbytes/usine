@@ -73,8 +73,13 @@ export const PluginEntryFromYaml = Schema.JsonObject.pipe(
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoded by `PluginEntry`
       return { ...Struct.pick(fields, CORE_ENTRY_KEYS), settings } as unknown as EntryFields;
     }),
+    // An entry that maps no secret is written without `secrets`.
     encode: SchemaGetter.transform(
-      ({ settings, ...core }: EntryFields): Schema.JsonObject => ({ ...core, ...settings }),
+      ({ settings, secrets, ...core }: EntryFields): Schema.JsonObject => ({
+        ...core,
+        ...(secrets === undefined || Object.keys(secrets).length === 0 ? {} : { secrets }),
+        ...settings,
+      }),
     ),
   }),
 );

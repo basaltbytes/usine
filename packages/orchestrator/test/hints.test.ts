@@ -24,7 +24,7 @@ const instance = Effect.gen(function* () {
   const decodedValue1 = yield* Schema.decodeEffect(UsineConfig)({
     version: 1,
     repos: [{ name: repository }],
-    settings: { poll_interval: 60 },
+    settings: { ci_poll_interval: 60 },
   });
   return LoadedInstance.make({
     config: decodedValue1,

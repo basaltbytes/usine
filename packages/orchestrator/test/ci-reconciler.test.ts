@@ -41,7 +41,7 @@ const reconcilerLayer = Effect.gen(function* () {
   const config = yield* Schema.decodeEffect(UsineConfig)({
     version: 1,
     repos: [{ name: repository }],
-    settings: { poll_interval: 60 },
+    settings: { ci_poll_interval: 60 },
   });
   const monitor = Layer.succeed(CiMonitor)({
     reconcile: (_instance, scope) =>
@@ -151,7 +151,7 @@ describe("CiReconciler", () => {
     () =>
       Effect.gen(function* () {
         const { calls, answer, layer } = yield* reconcilerLayer;
-        const stopped = Layer.succeed(PluginSupervisor)({ run: Effect.never });
+        const stopped = Layer.succeed(PluginSupervisor)({ run: Effect.never, preflight: () => Effect.succeedNone });
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator;
           const failures = yield* SourceFailures;
@@ -200,6 +200,7 @@ describe("CiReconciler", () => {
       const { layer } = yield* reconcilerLayer;
       const died = Layer.succeed(PluginSupervisor)({
         run: Effect.die(new Error("The supervisor died")),
+        preflight: () => Effect.succeedNone,
       });
       const exit = yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator;

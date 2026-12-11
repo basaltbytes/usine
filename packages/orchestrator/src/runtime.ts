@@ -72,7 +72,6 @@ import { TriggerIntakes } from "./plugins/intake/intake.ts";
 import { PluginOperations } from "./plugins/operations/operations.ts";
 import { PluginRegistry } from "./plugins/registry.ts";
 import { PluginSettingsChecks } from "./plugins/settings-check/settings-check.ts";
-import { PluginPreflights } from "./plugins/preflight/preflight.ts";
 import { PluginSupervisor, TriggerSources } from "./plugins/supervisor.ts";
 import { SourceStatus } from "./plugins/source/status.ts";
 import { OperatorConfiguration } from "./operator/configuration/configuration.ts";
@@ -378,7 +377,6 @@ export const runtimeLayer = (
   const triggers = Layer.merge(PluginSupervisor.layer, operations).pipe(
     Layer.provideMerge(sources),
     Layer.provideMerge(settingsChecks),
-    Layer.provideMerge(PluginPreflights.layer),
     Layer.provide(intakes),
     Layer.provide(dependencies),
     Layer.provide(PluginSettingsSource.configured),

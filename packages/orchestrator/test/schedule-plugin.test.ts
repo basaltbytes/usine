@@ -454,6 +454,7 @@ describe("The schedule plugin in the core", () => {
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
         unknownStream: () => Option.none(),
+        unloadedStream: () => Option.none(),
         configWarnings: () => Effect.succeed([]),
         renderPrompt: (loop) =>
           loop.name === broken.name

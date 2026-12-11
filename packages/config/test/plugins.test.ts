@@ -207,7 +207,7 @@ describe("plugin entries", () => {
             .filter(({ key }) => key.kind === "plugin")
             .map(({ key, value }) => [key.key, value]),
         ).toEqual([
-          ["plugin:github", { secrets: {}, poll_interval: 30 }],
+          ["plugin:github", { poll_interval: 30 }],
           [
             "plugin:sentry",
             {

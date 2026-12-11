@@ -225,7 +225,7 @@ describe("CurrentInstance", () => {
     ),
   );
 
-  it.live("rejects tracing and auth changes while accepting webhook changes independently", () =>
+  it.live("rejects tracing and auth changes while accepting settings changes independently", () =>
     withFolder((root) =>
       Effect.gen(function* () {
         const instances = yield* CurrentInstance;
@@ -234,7 +234,7 @@ describe("CurrentInstance", () => {
         yield* writeInstanceFiles(root, [
           [
             "usine.yaml",
-            `${usineYaml(2)}webhooks:\n  mode: deliveries\ntracing:\n  otlp_url: http://localhost:4318/v1/traces\nauth:\n  origins: [https://client.example]\n`,
+            `${usineYaml(2)}settings:\n  ci_poll_interval: 30\ntracing:\n  otlp_url: http://localhost:4318/v1/traces\nauth:\n  origins: [https://client.example]\n`,
           ],
         ]);
         const failure = yield* Effect.flip(instances.reload);

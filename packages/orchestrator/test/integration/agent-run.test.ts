@@ -148,7 +148,7 @@ const makeInstance = (options: {
     const config = yield* Schema.decodeEffect(UsineConfig)({
       version: 1,
       repos: [{ name: options.repository, tags: ["integration"] }],
-      settings: { poll_interval: 15 },
+      settings: { ci_poll_interval: 15 },
       workers: [{ name: "local", kind: "local", max_concurrent_attempts: 1 }],
     });
     const agent = AgentFile.make({
@@ -270,7 +270,7 @@ const waitForClaim = Effect.fn("agentIntegration.waitForClaim")(function* (
   polling: TestPolling["Service"],
   instance: LoadedInstance,
 ) {
-  for (let poll = 0; poll < instance.config.settings.pollInterval; poll += 1) {
+  for (let poll = 0; poll < instance.config.settings.ciPollInterval; poll += 1) {
     const cycle = yield* polling.poll(instance);
     if (cycle.failures.length > 0) {
       return yield* Effect.die(

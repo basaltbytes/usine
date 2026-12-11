@@ -8,7 +8,9 @@ import { Sources } from "@usine/plugin/source";
 import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
 import { HostServices, hostService } from "../../src/plugins/host/services.ts";
 import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
-import { bundledPluginRegistry } from "../../src/runtime.ts";
+import { LoadedPlugins } from "../../src/plugins/loaded/loaded.ts";
+import { configurationPluginRegistry } from "../../src/runtime.ts";
+import { shippedPlugins } from "../support/shipped-plugins.ts";
 import { pingStream, testPlugin, unreachableMessage } from "./support.ts";
 
 class Echo extends Context.Service<Echo, { readonly echo: string }>()(
@@ -281,6 +283,10 @@ describe("The bundled plugins", () => {
         catalog.streams.map(({ name }) => name),
         ["github.issue", "github.pr", "schedule"],
       );
-    }).pipe(Effect.provide(bundledPluginRegistry)),
+    }).pipe(
+      Effect.provide(
+        configurationPluginRegistry.pipe(Layer.provide(LoadedPlugins.bundled(shippedPlugins))),
+      ),
+    ),
   );
 });
