@@ -35,6 +35,7 @@ import {
 import { apiError, mergeRefusalError } from "@usine/api/messages";
 import { Operator, type OperatorError } from "@usine/orchestrator/operator";
 import { Context, DateTime, Effect, Option, type Schema } from "effect";
+import { HttpApiError } from "effect/http-api";
 
 /**
  * The operation ID of the request that the operator API serves, such as `operator.approve`. The
@@ -234,3 +235,30 @@ export const invalidRequest = <A>(
   decoded.pipe(
     Effect.mapError((error) => apiError(RequestInvalid, { part, issue: error.message })),
   );
+
+/** Returns the part of the request that a request decoding failure of `kind` names. */
+const requestPart = (kind: "Params" | "Headers" | "Query" | "Payload") =>
+  kind === "Params"
+    ? ("path" as const)
+    : kind === "Headers"
+      ? ("headers" as const)
+      : kind === "Query"
+        ? ("query" as const)
+        : ("body" as const);
+
+/** Whether `error` is a failure to decode the request, not to encode the response. */
+// oxlint-disable-next-line usine/no-unknown-parameters -- a policy sees its handler's failures as `unknown`.
+export const isRequestDecodingError = (error: unknown): error is HttpApiError.HttpApiSchemaError =>
+  HttpApiError.HttpApiSchemaError.is(error) &&
+  error.kind !== "Body" &&
+  error.kind !== "ResponseHeaders";
+
+/** Returns `request.invalid` for the failure `error` to decode a part of the request. */
+export const requestInvalid = (error: HttpApiError.HttpApiSchemaError) =>
+  apiError(RequestInvalid, {
+    part:
+      error.kind === "Params" || error.kind === "Headers" || error.kind === "Query"
+        ? requestPart(error.kind)
+        : "body",
+    issue: error.cause.message,
+  });

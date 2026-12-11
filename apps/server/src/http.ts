@@ -13,6 +13,8 @@ import {
   failWithApiError,
   fromOperator,
   invalidRequest,
+  isRequestDecodingError,
+  requestInvalid,
 } from "./operator/failure.ts";
 import {
   attentionRead,
@@ -89,7 +91,6 @@ import {
   PullRequestFilesChanged,
   RepositoryNotInProject,
   RepositoryUnreachable,
-  RequestInvalid,
   Unavailable,
   UpgradeRefused,
 } from "@usine/api/errors";
@@ -117,25 +118,6 @@ const requireProjectRepository = (project: ProjectId, repository: RepositoryName
         : Effect.fail(apiError(RepositoryNotInProject, { project, repository }));
     }),
   );
-
-/** Returns `error` when it is a failure to decode the request, not to encode the response. */
-// oxlint-disable-next-line usine/no-unknown-parameters -- the policy sees its handler's failures as `unknown`.
-const requestDecodingError = (error: unknown) =>
-  Option.flatMap(
-    Option.liftPredicate(error, HttpApiError.HttpApiSchemaError.is),
-    ({ kind, cause }) =>
-      kind === "Body" || kind === "ResponseHeaders" ? Option.none() : Option.some({ kind, cause }),
-  );
-
-/** Returns the part of the request that a request decoding failure of `kind` names. */
-const requestPart = (kind: "Params" | "Headers" | "Query" | "Payload") =>
-  kind === "Params"
-    ? ("path" as const)
-    : kind === "Headers"
-      ? ("headers" as const)
-      : kind === "Query"
-        ? ("query" as const)
-        : ("body" as const);
 
 /** The groups whose operations act for a member, which a supervisor turn can't call. */
 const memberGroups: ReadonlySet<string> = new Set([
@@ -218,15 +200,9 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
       // A response that doesn't encode is answered with an empty 500 and reported: it is the
       // server's fault, not a code that a client handles.
       Effect.catchIf(
-        (error) => Option.isSome(requestDecodingError(error)),
-        (error) =>
-          Effect.fail(
-            Option.match(requestDecodingError(error), {
-              onNone: () => error,
-              onSome: ({ kind, cause }) =>
-                apiError(RequestInvalid, { part: requestPart(kind), issue: cause.message }),
-            }),
-          ),
+        (error): error is typeof error & HttpApiError.HttpApiSchemaError =>
+          isRequestDecodingError(error),
+        (error) => error.pipe(requestInvalid, Effect.fail),
       ),
     );
   }),

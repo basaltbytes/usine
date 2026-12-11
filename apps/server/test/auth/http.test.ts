@@ -15,7 +15,13 @@ import { AuthStore } from "../../src/auth/store.ts";
 import { secretHash } from "../../src/auth/crypto.ts";
 import { PostedWithSession } from "@usine/core/conversation";
 import {
-  authFailure,
+  GitHubAuthorizationFailed,
+  GitHubSignInOff,
+  PersonalIdentityMembers,
+  PersonalIdentityOnly,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import {
   GitHubUser,
   InstanceToken,
   Member,
@@ -213,8 +219,8 @@ it.live("issues a device token once, refuses non-members, and expires one-time l
 
     assert.equal(
       (yield* services.authentication.pollDevice(Redacted.value(started.id)).pipe(Effect.flip))
-        .status,
-      401,
+        .code,
+      "auth.sign_in_expired",
     );
     const outsiders = yield* authFixture([alice], bob);
     const outsider = yield* outsiders.authentication.startDevice(TokenName.make("Laptop"));
@@ -222,14 +228,17 @@ it.live("issues a device token once, refuses non-members, and expires one-time l
 
     assert.equal(
       (yield* outsiders.authentication.pollDevice(Redacted.value(outsider.id)).pipe(Effect.flip))
-        .status,
-      403,
+        .code,
+      "auth.not_a_member",
     );
     const currentLink = yield* services.authentication.link;
     const token = linkToken(currentLink);
     yield* TestClock.adjust("11 minutes");
 
-    assert.equal((yield* services.authentication.consumeLink(token).pipe(Effect.flip)).status, 401);
+    assert.equal(
+      (yield* services.authentication.consumeLink(token).pipe(Effect.flip)).code,
+      "auth.link_invalid",
+    );
     const local = yield* services.authentication.authenticate(localSecret);
     assert.isTrue(Option.isNone(local.member));
   }).pipe(Effect.provide(TestClock.layer()), Effect.scoped),
@@ -262,13 +271,13 @@ it.live("limits repeated sign-in requests and refuses cross-site link consumptio
     yield* services.authentication.consumeLink(token);
     for (let count = 1; count < 60; count++) yield* services.authentication.link;
 
-    assert.equal((yield* services.authentication.link.pipe(Effect.flip)).status, 429);
+    assert.equal((yield* services.authentication.link.pipe(Effect.flip)).code, "auth.rate_limited");
     const started = yield* services.authentication.startDevice(TokenName.make("Phone"));
 
     assert.equal(
       (yield* services.authentication.pollDevice(Redacted.value(started.id)).pipe(Effect.flip))
-        .status,
-      429,
+        .code,
+      "auth.poll_too_soon",
     );
   }).pipe(Effect.scoped),
 );
@@ -280,8 +289,8 @@ it.live("reads the client address from X-Forwarded-For only behind a trusted pro
       yield* direct.startWeb(false).pipe(from("127.0.0.1", `203.0.113.${count}`));
 
     assert.equal(
-      (yield* direct.startWeb(false).pipe(from("127.0.0.1", "198.51.100.4"), Effect.flip)).status,
-      429,
+      (yield* direct.startWeb(false).pipe(from("127.0.0.1", "198.51.100.4"), Effect.flip)).code,
+      "auth.rate_limited",
     );
 
     const proxied = (yield* authFixture([alice], alice, () => administratorPermissions, undefined, [
@@ -290,8 +299,8 @@ it.live("reads the client address from X-Forwarded-For only behind a trusted pro
     for (let count = 0; count < 60; count++)
       yield* proxied.startWeb(false).pipe(from("192.0.2.1", `203.0.113.${count}`));
     assert.equal(
-      (yield* proxied.startWeb(false).pipe(from("192.0.2.1", "198.51.100.4"), Effect.flip)).status,
-      429,
+      (yield* proxied.startWeb(false).pipe(from("192.0.2.1", "198.51.100.4"), Effect.flip)).code,
+      "auth.rate_limited",
     );
     for (let count = 0; count < 60; count++)
       yield* proxied
@@ -302,8 +311,8 @@ it.live("reads the client address from X-Forwarded-For only behind a trusted pro
     assert.equal(
       (yield* proxied
         .startWeb(false)
-        .pipe(from("127.0.0.1", "198.51.100.200, 203.0.113.7"), Effect.flip)).status,
-      429,
+        .pipe(from("127.0.0.1", "198.51.100.200, 203.0.113.7"), Effect.flip)).code,
+      "auth.rate_limited",
     );
     yield* proxied.startWeb(false).pipe(from("127.0.0.1", "203.0.113.8"));
   }).pipe(Effect.scoped),
@@ -315,7 +324,10 @@ it.live("doesn't count a client's refused requests toward the instance-wide ceil
     for (let count = 0; count < 700; count++)
       yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.ignore);
 
-    assert.equal((yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.flip)).status, 429);
+    assert.equal(
+      (yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.flip)).code,
+      "auth.rate_limited",
+    );
     yield* auth.startWeb(false).pipe(from("198.51.100.4"));
   }).pipe(Effect.scoped),
 );
@@ -324,9 +336,15 @@ it.live("resets the client limit and the instance-wide ceiling after a minute", 
   Effect.gen(function* () {
     const { authentication: auth } = yield* authFixture();
     for (let count = 0; count < 60; count++) yield* auth.startWeb(false).pipe(from("203.0.113.7"));
-    assert.equal((yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.flip)).status, 429);
+    assert.equal(
+      (yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.flip)).code,
+      "auth.rate_limited",
+    );
     yield* TestClock.adjust("59 seconds");
-    assert.equal((yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.flip)).status, 429);
+    assert.equal(
+      (yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.flip)).code,
+      "auth.rate_limited",
+    );
     yield* TestClock.adjust("1 second");
     yield* auth.startWeb(false).pipe(from("203.0.113.7"));
 
@@ -334,7 +352,10 @@ it.live("resets the client limit and the instance-wide ceiling after a minute", 
     for (let client = 1; client <= 10; client++)
       for (let count = 0; count < 60; count++)
         yield* auth.startWeb(false).pipe(from(`192.0.2.${client}`));
-    assert.equal((yield* auth.startWeb(false).pipe(from("198.51.100.4"), Effect.flip)).status, 429);
+    assert.equal(
+      (yield* auth.startWeb(false).pipe(from("198.51.100.4"), Effect.flip)).code,
+      "auth.rate_limited",
+    );
     yield* TestClock.adjust("1 minute");
     yield* auth.startWeb(false).pipe(from("198.51.100.4"));
   }).pipe(Effect.provide(TestClock.layer()), Effect.scoped),
@@ -348,16 +369,16 @@ it.live("reads X-Forwarded-For entries that carry a port", () =>
     for (let count = 0; count < 60; count++)
       yield* auth.startWeb(false).pipe(from("127.0.0.1", `203.0.113.7:${4000 + count}`));
     assert.equal(
-      (yield* auth.startWeb(false).pipe(from("127.0.0.1", "203.0.113.7"), Effect.flip)).status,
-      429,
+      (yield* auth.startWeb(false).pipe(from("127.0.0.1", "203.0.113.7"), Effect.flip)).code,
+      "auth.rate_limited",
     );
     yield* auth.startWeb(false).pipe(from("127.0.0.1", "203.0.113.8:5000"));
 
     for (let count = 0; count < 60; count++)
       yield* auth.startWeb(false).pipe(from("127.0.0.1", `[2001:db8::1]:${4000 + count}`));
     assert.equal(
-      (yield* auth.startWeb(false).pipe(from("127.0.0.1", "2001:db8::1"), Effect.flip)).status,
-      429,
+      (yield* auth.startWeb(false).pipe(from("127.0.0.1", "2001:db8::1"), Effect.flip)).code,
+      "auth.rate_limited",
     );
     yield* auth.startWeb(false).pipe(from("127.0.0.1", "[2001:db8::2]:443"));
   }).pipe(Effect.scoped),
@@ -384,7 +405,7 @@ it.live(
       const refused = yield* auth
         .startWeb(false)
         .pipe(from("127.0.0.1", "198.51.100.200, unknown"), Effect.flip, Effect.withLogger(logger));
-      assert.equal(refused.status, 429);
+      assert.equal(refused.code, "auth.rate_limited");
       yield* auth.startWeb(false).pipe(from("127.0.0.2", "198.51.100.200, unknown"));
 
       assert.deepInclude(logs, {
@@ -453,8 +474,8 @@ it.live(
       yield* services.store.remove(alice.id);
 
       assert.equal(
-        (yield* services.authentication.consumeLink(linkToken(url)).pipe(Effect.flip)).status,
-        401,
+        (yield* services.authentication.consumeLink(linkToken(url)).pipe(Effect.flip)).code,
+        "auth.link_invalid",
       );
       const setup = yield* authFixture([]);
       const currentLink = yield* setup.authentication.link;
@@ -531,21 +552,26 @@ it.live(
         refusal,
       });
       const refused = yield* call("/api/members", "GET", asBob);
-      assert.deepEqual(refused, {
-        status: 403,
-        body: { error: "AuthenticationError", message: refusal },
+      assert.equal(refused.status, 403);
+      assert.deepInclude(refused.body, {
+        code: "access.denied",
+        data: {
+          reason: "personal_identity",
+          permission: "admin",
+          operation: "authentication.members",
+          scope: "instance",
+          project: "",
+        },
       });
       const strict = yield* auth.authenticate(Redacted.value(bobSession.secret)).pipe(Effect.flip);
-      assert.deepEqual(strict, authFailure(refusal, 403));
+      assert.deepEqual(strict, apiError(PersonalIdentityOnly, { login: "carol" }));
+      assert.equal(strict.message, refusal);
       const posting = yield* auth.postingAccess(bob.id, PostedWithSession.make()).pipe(Effect.flip);
-      assert.equal(posting.status, 403);
+      assert.equal(posting.code, "auth.personal_identity_only");
       const signedOut = yield* call("/api/auth/sign-out", "POST", asBobLaptop, {});
       assert.deepEqual(signedOut, { status: 200, body: { ok: true } });
 
-      const signIn = authFailure(
-        "GitHub sign-in is off because this instance acts on GitHub as carol. Run usine sign-in-link in the instance folder.",
-        403,
-      );
+      const signIn = apiError(GitHubSignInOff, { login: "carol" });
       const webRefused = yield* auth.startWeb(false).pipe(Effect.flip);
       assert.deepEqual(webRefused, signIn);
       const device = yield* auth.startDevice(TokenName.make("Laptop")).pipe(Effect.flip);
@@ -560,7 +586,8 @@ it.live(
       assert.deepEqual(added, {
         status: 409,
         body: {
-          error: "AuthenticationError",
+          code: "auth.personal_identity_members",
+          data: { login: "carol", action: "add" },
           message:
             "Members can't be added while this instance acts on GitHub as carol. Create a GitHub App to add members.",
         },
@@ -568,7 +595,7 @@ it.live(
       const removed = yield* auth.removeMember(carol.id).pipe(Effect.flip);
       assert.deepEqual(
         removed,
-        authFailure("This instance acts on GitHub as carol, so carol stays a member.", 409),
+        apiError(PersonalIdentityMembers, { login: "carol", action: "remove" }),
       );
 
       yield* auth.setSoleMember(Option.none());
@@ -591,7 +618,7 @@ it.live("ends the setup sessions when a personal identity's account becomes the 
     assert.equal(before.credential, "bootstrap");
     yield* auth.setSoleMember(Option.some(GitHubUser.make({ id: carol.id, login: carol.login })));
     const after = yield* auth.authenticate(Redacted.value(setup.secret)).pipe(Effect.flip);
-    assert.equal(after.status, 401);
+    assert.equal(after.code, "auth.unauthenticated");
   }).pipe(Effect.scoped),
 );
 
@@ -642,13 +669,22 @@ it.live("keeps valid sign-ins available after invalid challenges exhaust their l
     const web = yield* auth.startWeb(false);
     const device = yield* auth.startDevice(TokenName.make("Phone"));
     for (let count = 0; count < 61; count++) {
-      const status = count < 60 ? 401 : 429;
+      const limited = count < 60 ? undefined : "auth.rate_limited";
 
-      assert.equal((yield* auth.consumeLink("invalid").pipe(Effect.flip)).status, status);
+      assert.equal(
+        (yield* auth.consumeLink("invalid").pipe(Effect.flip)).code,
+        limited ?? "auth.link_invalid",
+      );
 
-      assert.equal((yield* auth.finishWeb("invalid", "fake").pipe(Effect.flip)).status, status);
+      assert.equal(
+        (yield* auth.finishWeb("invalid", "fake").pipe(Effect.flip)).code,
+        limited ?? "auth.sign_in_expired",
+      );
 
-      assert.equal((yield* auth.pollDevice("invalid").pipe(Effect.flip)).status, status);
+      assert.equal(
+        (yield* auth.pollDevice("invalid").pipe(Effect.flip)).code,
+        limited ?? "auth.sign_in_expired",
+      );
     }
     yield* auth.consumeLink(link);
     yield* auth.finishWeb(Redacted.value(web.state), "fake");
@@ -674,7 +710,7 @@ it.live("persists a GitHub login rename through web and device sign-in", () =>
               yield* TestClock.adjust("2 seconds");
               const issued = yield* auth.pollDevice(Redacted.value(started.id));
               assert.isTrue(Option.isSome(issued));
-              if (Option.isNone(issued)) return yield* authFailure("Expected a device token");
+              if (Option.isNone(issued)) return yield* Effect.die("Expected a device token");
               return issued.value;
             });
       const session = yield* signIn;
@@ -697,7 +733,7 @@ it.live("defers operator enrollment when GitHub is unavailable and retries on th
     yield* seed.pipe(
       Effect.provideService(GitHubSignIn, {
         ...services.github,
-        lookup: () => Effect.fail(authFailure("GitHub is unavailable", 502)),
+        lookup: () => Effect.fail(apiError(GitHubAuthorizationFailed, {})),
       }),
     );
     const currentMembers = yield* services.store.members;
@@ -802,8 +838,15 @@ it.live("creates, lists, and edits a device token's operation ceiling and expiry
     assert.equal(refused.status, 403);
     const refusal = yield* Effect.promise(() => refused.json());
     assert.deepEqual(refusal, {
-      error: "AuthenticationError",
-      message: "This token cannot call authentication.members.",
+      code: "access.denied",
+      data: {
+        reason: "token_ceiling",
+        permission: "admin",
+        operation: "authentication.members",
+        scope: "instance",
+        project: "",
+      },
+      message: "This token can't call authentication.members.",
     });
     const listed = yield* Effect.promise(() =>
       request(app, "/api/tokens", "GET", undefined, headers).then((response) => response.json()),

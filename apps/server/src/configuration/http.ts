@@ -42,8 +42,11 @@ const problemEntity = (file: string) => {
   });
 };
 
-/** Returns the API error of `error`; `operation` is the operation ID that `access.denied` names. */
-const refusal = (error: ConfigurationEditorError, operation: string) => {
+/**
+ * Returns the API error of the configuration editor's failure `error`; `operation` is the operation
+ * ID that `access.denied` names.
+ */
+export const configurationRefusal = (error: ConfigurationEditorError, operation: string) => {
   switch (error._tag) {
     case "AccessDenied":
       return apiError(AccessDenied, {
@@ -98,7 +101,7 @@ export const fromConfiguration = <A>(
       Effect.tapError((error) =>
         Effect.logWarning("Configuration request failed", { errorTag: error._tag }),
       ),
-      Effect.mapError((error) => refusal(error, operation)),
+      Effect.mapError((error) => configurationRefusal(error, operation)),
     );
   });
 

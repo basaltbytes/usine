@@ -1,6 +1,9 @@
 import type { configCommand } from "./configuration/cli.ts";
 import { exeDevWorkerRefusal } from "@usine/config/factory";
+import { apiErrors } from "@usine/api/errors";
+import { plainText } from "@usine/core/message";
 import { Duration, type Effect, Match, Option, Schema } from "effect";
+import type { signIn } from "./auth/cli.ts";
 import type { backup } from "./backup.ts";
 import type { CliUsageError, CliVersionError } from "./cli.ts";
 import { LaunchdService } from "./instance/launchd.ts";
@@ -8,6 +11,7 @@ import { type ServiceUnit, serviceOutput, serviceStartCommand } from "./instance
 import type { upDetached } from "./detach.ts";
 import type { exportRun } from "./export-run.ts";
 import type { mcpCommand } from "./mcp/cli.ts";
+import type { providerCommand } from "./providers/cli.ts";
 import type { instanceEnvironment } from "./instance/environment.ts";
 import type { replaceGitHubApp } from "./replace-github-app.ts";
 import type { restart } from "./restart.ts";
@@ -31,7 +35,12 @@ export type CliFailure =
   | Effect.Error<ReturnType<typeof backup>>
   | Effect.Error<ReturnType<typeof replaceGitHubApp>>
   | Effect.Error<ReturnType<typeof exportRun>>
-  | Effect.Error<ReturnType<typeof mcpCommand>>;
+  | Effect.Error<ReturnType<typeof mcpCommand>>
+  | Effect.Error<ReturnType<typeof signIn>>
+  | Effect.Error<ReturnType<typeof providerCommand>>;
+
+/** Whether a CLI failure is an API error, such as a refusal of the member store at startup. */
+const isApiError = Schema.is(Schema.Union(apiErrors));
 
 const messageOf = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.NonEmptyString }));
 
@@ -172,6 +181,9 @@ const stillRuns = (failure: UpgradeFailedError): string =>
  * fault and the next step.
  */
 export const failureMessage = (failure: CliFailure): string =>
+  isApiError(failure) ? plainText(failure.message) : tagged(failure);
+
+const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>): string =>
   Match.valueTags(failure, {
     UpgradeError: ({ message }) => message,
     CliUsageError: ({ message }) => message,
@@ -214,7 +226,9 @@ export const failureMessage = (failure: CliFailure): string =>
     GitHubIdentityError: ({ message }) => `usine up stopped: ${message}`,
     GitHubAppRequiredError: ({ kind }) =>
       `usine up did not start: ${kind} workers need the GitHub App, whose ID labels their machines. Set up the App, or use local workers.`,
-    AuthError: ({ message }) => message,
+    AdminTokenError: ({ message }) => message,
+    SignInError: ({ message }) => message,
+    ProviderCommandError: ({ message }) => message,
     McpStartError: ({ message }) => message,
     ConfigCommandError: ({ message }) => message,
     ConfigurationInvalid: ({ problems }) =>

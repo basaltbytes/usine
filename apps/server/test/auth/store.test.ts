@@ -55,7 +55,7 @@ for (const [name, layer] of [
         const first = members[0];
         assert.isDefined(first);
         if (first === undefined) return;
-        assert.equal((yield* store.remove(first.id).pipe(Effect.flip)).status, 409);
+        assert.equal((yield* store.remove(first.id).pipe(Effect.flip)).code, "auth.last_admin");
         const currentMembers = yield* store.members;
         assert.lengthOf(currentMembers, 1);
       }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer()))), Effect.scoped),
@@ -85,8 +85,8 @@ for (const [name, layer] of [
         assert.equal(
           (yield* store
             .setScopes(bob.id, token.id, scopes, OperationCeilingChange.Keep())
-            .pipe(Effect.flip)).status,
-          403,
+            .pipe(Effect.flip)).code,
+          "auth.token_not_found",
         );
         const operations = [OperationId.make("operator.approve")];
         yield* store.setScopes(
@@ -175,16 +175,16 @@ for (const [name, layer] of [
         assert.equal(
           (yield* store
             .rename(GitHubUser.make({ id: alice.id, login: bob.login }))
-            .pipe(Effect.flip)).status,
-          409,
+            .pipe(Effect.flip)).code,
+          "auth.login_taken",
         );
         yield* store.add(Member.make({ ...alice, id: GitHubUserId.make(3) }), false);
         yield* store.remove(alice.id);
         assert.equal(
           (yield* store
             .rename(GitHubUser.make({ id: alice.id, login: renamed.login }))
-            .pipe(Effect.flip)).status,
-          403,
+            .pipe(Effect.flip)).code,
+          "auth.not_a_member",
         );
         const latestAuthenticatedToken = yield* store.authenticate(token.hash, 7);
         assert.isTrue(Option.isNone(latestAuthenticatedToken));
@@ -196,7 +196,7 @@ for (const [name, layer] of [
       Effect.gen(function* () {
         const store = yield* AuthStore;
         yield* store.add(alice, true);
-        assert.equal((yield* store.add(alice, false).pipe(Effect.flip)).status, 409);
+        assert.equal((yield* store.add(alice, false).pipe(Effect.flip)).code, "auth.member_exists");
         const token = InstanceToken.make({
           id: TokenId.make("session"),
           memberId: alice.id,

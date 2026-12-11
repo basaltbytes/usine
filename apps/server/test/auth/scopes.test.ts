@@ -10,8 +10,8 @@ import {
 } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { alice, authFixture, localSecret } from "./fixture.ts";
+import type { StoreFailed } from "@usine/api/errors";
 import {
-  type AuthError,
   InstanceToken,
   OperationCeilingChange,
   OperationId,
@@ -63,7 +63,7 @@ it.live(
       const refused = yield* auth
         .createToken(secret, deviceToken("Too wide", administratorPermissions))
         .pipe(Effect.flip);
-      assert.equal(refused.status, 403);
+      assert.equal(refused.code, "auth.scopes_exceeded");
       const issued = yield* auth.createToken(
         secret,
         deviceToken("Read alpha", [PermissionGrant.make({ permission: "read", scope: alpha })]),
@@ -130,8 +130,8 @@ it.live(
       assert.equal(
         (yield* auth
           .setScopes(secret, browser.id, [], OperationCeilingChange.Keep())
-          .pipe(Effect.flip)).status,
-        400,
+          .pipe(Effect.flip)).code,
+        "auth.session_scopes_fixed",
       );
     }).pipe(Effect.scoped),
 );
@@ -261,11 +261,11 @@ it.live("keeps, replaces, and removes a device token's operation ceiling", () =>
     const wider = yield* auth
       .createToken(device, deviceToken("Wider", administratorPermissions, Option.some(approve)))
       .pipe(Effect.flip);
-    assert.equal(wider.status, 403);
+    assert.equal(wider.code, "auth.operations_exceeded");
     const unbounded = yield* auth
       .createToken(device, deviceToken("Unbounded", administratorPermissions))
       .pipe(Effect.flip);
-    assert.equal(unbounded.status, 403);
+    assert.equal(unbounded.code, "auth.operations_exceeded");
     yield* auth.setScopes(
       secret,
       token.id,
@@ -281,7 +281,7 @@ it.live("keeps a ceiling that another edit narrows while a scope-only edit runs"
     const overview = OperationId.make("operator.overview");
     const both = [overview, OperationId.make("operator.approve")];
     // Runs once, after setScopes reads the token list and before it writes.
-    let interleave: Effect.Effect<void, AuthError> = Effect.void;
+    let interleave: Effect.Effect<void, StoreFailed> = Effect.void;
     const services = yield* authFixture([alice], alice, undefined, (store) => ({
       ...store,
       tokens: (id) =>
@@ -302,12 +302,14 @@ it.live("keeps a ceiling that another edit narrows while a scope-only edit runs"
     const token = (yield* services.store.tokens(alice.id)).find(({ kind }) => kind === "device");
     assert.isDefined(token);
     if (token === undefined) return;
-    interleave = services.store.setScopes(
-      alice.id,
-      token.id,
-      administratorPermissions,
-      OperationCeilingChange.Replace({ operations: [overview] }),
-    );
+    interleave = services.store
+      .setScopes(
+        alice.id,
+        token.id,
+        administratorPermissions,
+        OperationCeilingChange.Replace({ operations: [overview] }),
+      )
+      .pipe(Effect.orDie);
     yield* auth.setScopes(
       secret,
       token.id,
@@ -333,7 +335,7 @@ it.effect("expires a device token at the expiry set at creation", () =>
         deviceToken("Past", administratorPermissions, Option.none(), Option.some(now)),
       )
       .pipe(Effect.flip);
-    assert.equal(past.status, 400);
+    assert.equal(past.code, "auth.expiry_in_past");
     const issued = yield* auth.createToken(
       secret,
       deviceToken("Hour", administratorPermissions, Option.none(), Option.some(now + 3_600_000)),
@@ -343,6 +345,6 @@ it.effect("expires a device token at the expiry set at creation", () =>
     assert.equal(token?.expiresAt, now + 3_600_000);
     assert.isTrue(Option.isSome((yield* auth.authenticate(device)).member));
     yield* TestClock.adjust("1 hour");
-    assert.equal((yield* auth.authenticate(device).pipe(Effect.flip)).status, 401);
+    assert.equal((yield* auth.authenticate(device).pipe(Effect.flip)).code, "auth.unauthenticated");
   }).pipe(Effect.provide(TestClock.layer()), Effect.scoped),
 );

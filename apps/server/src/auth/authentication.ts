@@ -16,8 +16,36 @@ import type { IpNetwork } from "effect/net";
 import { type ClientAddress, clientAddress } from "./client.ts";
 import { GitHubSignIn } from "./github.ts";
 import {
-  AuthError,
-  authFailure,
+  AccessDenied,
+  ConfigurationMissing,
+  ExpiryBeyondCaller,
+  ExpiryInPast,
+  GitHubAuthorizationFailed,
+  GitHubAuthorizationRefused,
+  GitHubSignInOff,
+  GitHubSignInUnavailable,
+  LastAdmin,
+  LoginTaken,
+  MemberExists,
+  NoPersonalIdentity,
+  NotAMember,
+  OperationsExceeded,
+  PersonalIdentityMembers,
+  PersonalIdentityOnly,
+  PollTooSoon,
+  PostingCredentialRevoked,
+  ScopesExceeded,
+  SessionScopesFixed,
+  SetupCompleted,
+  SignInExpired,
+  SignInLinkInvalid,
+  SignInRateLimited,
+  StoreFailed,
+  TokenNotFound,
+  Unauthenticated,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import {
   ceilingAdmits,
   GitHubUser,
   type GitHubUserId,
@@ -45,7 +73,7 @@ export interface Access {
    * Why a personal identity keeps this member from signing in. Such a credential has no
    * permissions; it can only read its session and sign out.
    */
-  readonly refusal: Option.Option<string>;
+  readonly refusal: Option.Option<PersonalIdentityOnly>;
 }
 /** The expiry of a device token that has one; `None` for other credentials. */
 const deviceExpiry = (caller: Access): Option.Option<number> =>
@@ -92,20 +120,42 @@ const CLIENT_LIMIT = 60;
 const INSTANCE_LIMIT = 600;
 const SESSION_LIFETIME = 30 * 24 * 60 * 60 * 1000;
 
+/** Why a credential that a supervisor turn or call posted with no longer authenticates. */
+type CredentialRefusal = StoreFailed | PersonalIdentityOnly | PostingCredentialRevoked;
+/** Why the instance can't enroll a member, or update a member's login, at sign-in. */
+type EnrollmentRefusal =
+  | StoreFailed
+  | NotAMember
+  | MemberExists
+  | LoginTaken
+  | SetupCompleted
+  | ConfigurationMissing;
+/** Why GitHub sign-in can't start. */
+type GitHubSignInRefusal = SignInRateLimited | GitHubSignInOff | GitHubSignInUnavailable;
+/** Why a request for a token beyond the caller's access is refused. */
+type TokenRefusal =
+  | CredentialRefusal
+  | AccessDenied
+  | ScopesExceeded
+  | OperationsExceeded
+  | ExpiryBeyondCaller;
+
 export class Authentication extends Context.Service<
   Authentication,
   {
     readonly createToken: (
       secret: string,
       request: TokenRequest,
-    ) => Effect.Effect<IssuedToken, AuthError>;
+    ) => Effect.Effect<IssuedToken, TokenRefusal | Unauthenticated | ExpiryInPast | NotAMember>;
     readonly setScopes: (
       secret: string,
       id: TokenId,
       scopes: ReadonlyArray<PermissionGrant>,
       operations: OperationCeilingChange,
-    ) => Effect.Effect<void, AuthError>;
-    readonly removeMember: (id: GitHubUserId) => Effect.Effect<void, AuthError>;
+    ) => Effect.Effect<void, TokenRefusal | Unauthenticated | SessionScopesFixed | TokenNotFound>;
+    readonly removeMember: (
+      id: GitHubUserId,
+    ) => Effect.Effect<void, PersonalIdentityMembers | StoreFailed | LastAdmin>;
     /**
      * Returns the only account that can sign in while the instance acts on GitHub with a personal
      * identity, or `None` when every member can.
@@ -118,33 +168,57 @@ export class Authentication extends Context.Service<
      * `user`. Other members keep their records and role bindings. `None` lets every member sign in
      * again.
      */
-    readonly setSoleMember: (user: Option.Option<GitHubUser>) => Effect.Effect<void, AuthError>;
+    readonly setSoleMember: (
+      user: Option.Option<GitHubUser>,
+    ) => Effect.Effect<void, EnrollmentRefusal>;
     /**
      * Opens a browser session for the only account that can sign in, which setup signs in once it
-     * has checked the token of the personal identity. Fails with 409 while every member can sign
-     * in.
+     * has checked the token of the personal identity. Fails with `auth.no_personal_identity` while
+     * every member can sign in.
      */
-    readonly soleMemberSession: Effect.Effect<IssuedToken, AuthError>;
+    readonly soleMemberSession: Effect.Effect<
+      IssuedToken,
+      NoPersonalIdentity | NotAMember | StoreFailed
+    >;
     readonly origin: UiOrigin;
     readonly origins: ReadonlyArray<UiOrigin>;
     readonly githubAvailable: Effect.Effect<boolean>;
-    /** Fails with 403 for a member whom a personal identity keeps from signing in. */
-    readonly authenticate: (secret: string) => Effect.Effect<Access, AuthError>;
+    /**
+     * Fails with `auth.personal_identity_only` for a member whom a personal identity keeps from
+     * signing in.
+     */
+    readonly authenticate: (
+      secret: string,
+    ) => Effect.Effect<Access, Unauthenticated | CredentialRefusal>;
     /**
      * Like `authenticate`, but returns the access of a member whom a personal identity keeps from
      * signing in, with no permissions and its `refusal`, so that the member can read why and sign
      * out.
      */
-    readonly identify: (secret: string) => Effect.Effect<Access, AuthError>;
-    readonly link: Effect.Effect<string, AuthError>;
-    readonly consumeLink: (secret: string) => Effect.Effect<IssuedToken, AuthError>;
+    readonly identify: (
+      secret: string,
+    ) => Effect.Effect<Access, Unauthenticated | CredentialRefusal>;
+    readonly link: Effect.Effect<string, SignInRateLimited | StoreFailed>;
+    readonly consumeLink: (
+      secret: string,
+    ) => Effect.Effect<IssuedToken, SignInLinkInvalid | SignInRateLimited | EnrollmentRefusal>;
     readonly startWeb: (
       bootstrap: boolean,
     ) => Effect.Effect<
       { readonly state: Redacted.Redacted<string>; readonly url: string },
-      AuthError
+      GitHubSignInRefusal
     >;
-    readonly finishWeb: (state: string, code: string) => Effect.Effect<IssuedToken, AuthError>;
+    readonly finishWeb: (
+      state: string,
+      code: string,
+    ) => Effect.Effect<
+      IssuedToken,
+      | SignInExpired
+      | GitHubSignInRefusal
+      | GitHubAuthorizationFailed
+      | GitHubAuthorizationRefused
+      | EnrollmentRefusal
+    >;
     readonly startDevice: (name: TokenName) => Effect.Effect<
       {
         readonly id: Redacted.Redacted<string>;
@@ -152,20 +226,31 @@ export class Authentication extends Context.Service<
         readonly verificationUri: string;
         readonly interval: number;
       },
-      AuthError
+      GitHubSignInRefusal | GitHubAuthorizationFailed
     >;
-    readonly pollDevice: (id: string) => Effect.Effect<Option.Option<IssuedToken>, AuthError>;
-    readonly limit: (endpoint: string) => Effect.Effect<void, AuthError>;
-    readonly signOut: (secret: string) => Effect.Effect<void, AuthError>;
+    readonly pollDevice: (
+      id: string,
+    ) => Effect.Effect<
+      Option.Option<IssuedToken>,
+      | SignInExpired
+      | PollTooSoon
+      | GitHubSignInRefusal
+      | GitHubAuthorizationFailed
+      | GitHubAuthorizationRefused
+      | EnrollmentRefusal
+    >;
+    readonly limit: (endpoint: string) => Effect.Effect<void, SignInRateLimited>;
+    readonly signOut: (secret: string) => Effect.Effect<void, Unauthenticated | CredentialRefusal>;
     /**
      * Returns the current access of the credential with which `member` posted a message: the
      * member's grants, intersected with a device token's scopes and limited by its operation
-     * ceiling. Fails with 403 when the member was removed or the token was revoked or expired.
+     * ceiling. Fails with `auth.posting_credential_revoked` when the member was removed or the
+     * token was revoked or expired.
      */
     readonly postingAccess: (
       member: GitHubUserId,
       credential: PostingCredential,
-    ) => Effect.Effect<PostingAccess, AuthError>;
+    ) => Effect.Effect<PostingAccess, CredentialRefusal>;
     /**
      * Returns a read-only credential for a supervisor turn in `scope` until the scope of the
      * returned effect closes. At each request it has `read` on `scope` if the posting access
@@ -315,10 +400,7 @@ export const authenticationLayer = (options: {
         yield* Effect.logWarning("GitHub sign-in refused for a non-member", {
           githubUserId: user.id,
         });
-        return yield* authFailure(
-          "This GitHub login is not a member. Ask an instance admin to add you.",
-          403,
-        );
+        return yield* apiError(NotAMember, {});
       });
       /**
        * Returns why `member` can't sign in while another account is the only one that can, or
@@ -327,16 +409,15 @@ export const authenticationLayer = (options: {
       const refusalOf = Effect.fn("Authentication.refusalOf")(function* (member: GitHubUserId) {
         yield* Effect.annotateCurrentSpan({ memberId: member });
         const only = yield* Ref.get(sole);
-        if (Option.isNone(only) || only.value.id === member) return Option.none<string>();
+        if (Option.isNone(only) || only.value.id === member)
+          return Option.none<PersonalIdentityOnly>();
         const { login } = only.value;
         // A refused browser keeps polling its session, so each refusal logs at debug.
         yield* Effect.logDebug("Refused a member other than the account of the personal identity", {
           memberId: member,
           login,
         });
-        return Option.some(
-          `This instance acts on GitHub as ${login}, so only ${login} can sign in.`,
-        );
+        return Option.some(apiError(PersonalIdentityOnly, { login }));
       });
       /** Refuses GitHub web and device sign-in while an account is the only one that can sign in. */
       const refuseGitHubSignIn = Effect.fn("Authentication.refuseGitHubSignIn")(function* () {
@@ -348,10 +429,7 @@ export const authenticationLayer = (options: {
           "Refused GitHub sign-in while the instance acts as a personal identity",
           { login },
         );
-        return yield* authFailure(
-          `GitHub sign-in is off because this instance acts on GitHub as ${login}. Run usine sign-in-link in the instance folder.`,
-          403,
-        );
+        return yield* apiError(GitHubSignInOff, { login });
       });
       const postingAccess = Effect.fn("Authentication.postingAccess")(function* (
         memberId: GitHubUserId,
@@ -359,11 +437,11 @@ export const authenticationLayer = (options: {
       ) {
         yield* Effect.annotateCurrentSpan({ memberId, credential: credential._tag });
         const refusal = yield* refusalOf(memberId);
-        if (Option.isSome(refusal)) return yield* authFailure(refusal.value, 403);
+        if (Option.isSome(refusal)) return yield* refusal.value;
         const member = (yield* store.members).find(({ id }) => id === memberId);
         if (member === undefined) {
           yield* Effect.logWarning("Posting access refused: the member was removed", { memberId });
-          return yield* authFailure("The member who posted this message was removed.", 403);
+          return yield* apiError(PostingCredentialRevoked, { credential: "member" });
         }
         const grants = yield* access.permissions(member.id);
         if (credential._tag === "PostedWithSession")
@@ -377,10 +455,7 @@ export const authenticationLayer = (options: {
           yield* Effect.logWarning("Posting access refused: the token was revoked or expired", {
             memberId,
           });
-          return yield* authFailure(
-            "The token that posted this message was revoked or expired.",
-            403,
-          );
+          return yield* apiError(PostingCredentialRevoked, { credential: "token" });
         }
         return {
           member,
@@ -433,7 +508,7 @@ export const authenticationLayer = (options: {
           };
         }
         const found = yield* store.authenticate(hash, now);
-        if (Option.isNone(found)) return yield* authFailure("Sign in to continue.");
+        if (Option.isNone(found)) return yield* apiError(Unauthenticated, {});
         const { member, token } = found.value;
         yield* Effect.annotateCurrentSpan({
           memberId: member.id,
@@ -467,12 +542,12 @@ export const authenticationLayer = (options: {
           csrf: csrf(secret),
           permissions,
           operations: token.kind === "device" ? token.operations : Option.none(),
-          refusal: Option.none<string>(),
+          refusal: Option.none<PersonalIdentityOnly>(),
         };
       });
       const authenticate = Effect.fn("Authentication.authenticate")(function* (secret: string) {
         const access = yield* identify(secret);
-        if (Option.isSome(access.refusal)) return yield* authFailure(access.refusal.value, 403);
+        if (Option.isSome(access.refusal)) return yield* access.refusal.value;
         return access;
       });
       // A caller with an operation ceiling cannot issue or widen a ceiling beyond its own.
@@ -490,8 +565,17 @@ export const authenticationLayer = (options: {
         yield* Effect.logWarning("Token operations refused: they exceed the caller's ceiling", {
           memberId: Option.getOrUndefined(Option.map(caller.member, ({ id }) => id)),
         });
-        return yield* authFailure("Token operations exceed your token's operations.", 403);
+        return yield* apiError(OperationsExceeded, {});
       });
+      /** Refuses the `authentication` operation `endpoint` to a credential without a member. */
+      const memberRequired = (endpoint: "createToken" | "setScopes") =>
+        apiError(AccessDenied, {
+          reason: "member_required",
+          permission: "read",
+          operation: `authentication.${endpoint}`,
+          scope: "any",
+          project: "",
+        });
       const limit = Effect.fn("Authentication.limit")(function* (endpoint: string) {
         const now = yield* Clock.currentTimeMillis;
         prune(now);
@@ -529,7 +613,7 @@ export const authenticationLayer = (options: {
             client,
             source,
           });
-          return yield* authFailure("Too many sign-in requests. Try again in a minute.", 429);
+          return yield* apiError(SignInRateLimited, {});
         }
         const instanceWindow = instanceLimits.get(endpoint) ?? {
           until: now + LIMIT_WINDOW,
@@ -541,7 +625,7 @@ export const authenticationLayer = (options: {
             client,
             source,
           });
-          return yield* authFailure("Too many sign-in requests. Try again in a minute.", 429);
+          return yield* apiError(SignInRateLimited, {});
         }
         clientLimits.set(clientKey, { ...clientWindow, count: clientWindow.count + 1 });
         instanceLimits.set(endpoint, { ...instanceWindow, count: instanceWindow.count + 1 });
@@ -553,7 +637,7 @@ export const authenticationLayer = (options: {
             yield* Effect.logWarning("Token creation refused for a non-member credential", {
               credential: caller.credential,
             });
-            return yield* authFailure("Sign in as a member to create a token.", 403);
+            return yield* memberRequired("createToken");
           }
           yield* Effect.annotateCurrentSpan({ memberId: caller.member.value.id });
           if (Option.isSome(caller.token))
@@ -567,7 +651,7 @@ export const authenticationLayer = (options: {
               memberId: caller.member.value.id,
               requestedScopeCount: request.scopes.length,
             });
-            return yield* authFailure("Token scopes exceed your permissions.", 403);
+            return yield* apiError(ScopesExceeded, {});
           }
           const operations = yield* narrowCeiling(caller, request.operations);
           const now = yield* Clock.currentTimeMillis;
@@ -575,7 +659,7 @@ export const authenticationLayer = (options: {
             yield* Effect.logWarning("Token creation refused: expiry is not in the future", {
               memberId: caller.member.value.id,
             });
-            return yield* authFailure("Set a token expiry in the future.", 400);
+            return yield* apiError(ExpiryInPast, {});
           }
           // A device token can't issue a token that outlives it.
           const callerExpiry = deviceExpiry(caller);
@@ -586,7 +670,7 @@ export const authenticationLayer = (options: {
             yield* Effect.logWarning("Token creation refused: expiry exceeds the caller's", {
               memberId: caller.member.value.id,
             });
-            return yield* authFailure("Set a token expiry no later than your token's expiry.", 403);
+            return yield* apiError(ExpiryBeyondCaller, { action: "create" });
           }
           return yield* issue(
             caller.member.value,
@@ -603,7 +687,7 @@ export const authenticationLayer = (options: {
               credential: caller.credential,
               tokenId: id,
             });
-            return yield* authFailure("Sign in as a member to change token scopes.", 403);
+            return yield* memberRequired("setScopes");
           }
           yield* Effect.annotateCurrentSpan({ memberId: caller.member.value.id });
           if (Option.isSome(caller.token))
@@ -615,10 +699,7 @@ export const authenticationLayer = (options: {
               memberId: caller.member.value.id,
               tokenId: id,
             });
-            return yield* authFailure(
-              "Browser sessions follow role bindings. Only device tokens have editable scopes.",
-              400,
-            );
+            return yield* apiError(SessionScopesFixed, {});
           }
           if (
             !scopes.every((grant) => permits(caller.permissions, grant.permission, grant.scope))
@@ -631,7 +712,7 @@ export const authenticationLayer = (options: {
                 requestedScopeCount: scopes.length,
               },
             );
-            return yield* authFailure("Token scopes exceed your permissions.", 403);
+            return yield* apiError(ScopesExceeded, {});
           }
           // The target's resulting ceiling must fit the caller's, including a ceiling the edit keeps.
           yield* OperationCeilingChange.$match(change, {
@@ -651,10 +732,7 @@ export const authenticationLayer = (options: {
               memberId: caller.member.value.id,
               tokenId: id,
             });
-            return yield* authFailure(
-              "Change scopes only on tokens that expire no later than your token.",
-              403,
-            );
+            return yield* apiError(ExpiryBeyondCaller, { action: "set_scopes" });
           }
           yield* store.setScopes(caller.member.value.id, id, scopes, change);
         }),
@@ -667,10 +745,7 @@ export const authenticationLayer = (options: {
               memberId: id,
               login,
             });
-            return yield* authFailure(
-              `This instance acts on GitHub as ${login}, so ${login} stays a member.`,
-              409,
-            );
+            return yield* apiError(PersonalIdentityMembers, { login, action: "remove" });
           }
           yield* access.remove(id);
         }),
@@ -691,16 +766,11 @@ export const authenticationLayer = (options: {
         }),
         soleMemberSession: Effect.gen(function* () {
           const only = yield* Ref.get(sole);
-          if (Option.isNone(only))
-            return yield* authFailure(
-              "Every member can sign in, so no account gets a session from setup.",
-              409,
-            );
+          if (Option.isNone(only)) return yield* apiError(NoPersonalIdentity, {});
           const { id, login } = only.value;
           yield* Effect.annotateCurrentSpan({ memberId: id, login });
           const member = (yield* store.members).find((entry) => entry.id === id);
-          if (member === undefined)
-            return yield* authFailure(`${login} isn't a member of this instance.`, 409);
+          if (member === undefined) return yield* apiError(NotAMember, {});
           yield* Effect.logInfo("Opened a session for the account of the personal identity", {
             memberId: id,
             login,
@@ -734,19 +804,17 @@ export const authenticationLayer = (options: {
           links.delete(hash);
           if (link === undefined || link.expires <= (yield* Clock.currentTimeMillis)) {
             yield* limit("invalid-consume-link");
-            return yield* authFailure(
-              "This sign-in link expired or was already used. Run usine sign-in-link for a new link.",
-            );
+            return yield* apiError(SignInLinkInvalid, { reason: "expired" });
           }
           const members = yield* store.members;
           if (Option.isSome(link.memberId)) {
             const memberId = link.memberId.value;
             const member = members.find((entry) => entry.id === memberId);
             if (member === undefined)
-              return yield* authFailure("This sign-in link is no longer valid.");
+              return yield* apiError(SignInLinkInvalid, { reason: "member_removed" });
             return yield* issue(member, "session", TokenName.make("Browser"));
           }
-          if (members.length > 0) return yield* authFailure("Setup has already completed.");
+          if (members.length > 0) return yield* apiError(SetupCompleted, {});
           const session = randomSecret();
           bootstrapSessions.set(
             session.pipe(Redacted.value, secretHash),
@@ -771,7 +839,7 @@ export const authenticationLayer = (options: {
           const pending = states.get(hash);
           if (pending === undefined || pending.expires <= (yield* Clock.currentTimeMillis)) {
             yield* limit("invalid-callback");
-            return yield* authFailure("The GitHub sign-in expired. Start sign-in again.");
+            return yield* apiError(SignInExpired, { flow: "web" });
           }
           yield* limit("callback");
           states.delete(hash);
@@ -805,26 +873,25 @@ export const authenticationLayer = (options: {
           const state = devices.get(hash);
           if (state === undefined || state.expires <= (yield* Clock.currentTimeMillis)) {
             yield* limit("invalid-device-poll");
-            return yield* authFailure("Device sign-in expired. Start sign-in again.");
+            return yield* apiError(SignInExpired, { flow: "device" });
           }
           const now = yield* Clock.currentTimeMillis;
-          if (state.nextPoll > now)
-            return yield* authFailure("Wait before checking device sign-in again.", 429);
+          if (state.nextPoll > now) return yield* apiError(PollTooSoon, {});
           yield* limit("device-poll");
           devices.delete(hash);
           yield* refuseGitHubSignIn().pipe(
             Effect.tapError(() => Effect.sync(() => Redacted.wipeUnsafe(state.code))),
           );
           const user = yield* github.poll(state.code).pipe(
-            Effect.catchTag("AuthError", (error) => {
-              if (error.status === 429)
+            Effect.tapError((error) => {
+              if (error.code === "auth.poll_too_soon")
                 devices.set(hash, {
                   ...state,
                   interval: state.interval + 5,
                   nextPoll: now + (state.interval + 5) * 1000,
                 });
               else Redacted.wipeUnsafe(state.code);
-              return Effect.fail(error);
+              return Effect.void;
             }),
           );
           if (Option.isNone(user)) {
@@ -898,10 +965,10 @@ export const seedOperator = Effect.fn("Authentication.seedOperator")(function* (
   const github = yield* GitHubSignIn;
   const user = yield* github.lookup(login.value).pipe(
     Effect.asSome,
-    Effect.catchTag("AuthError", (error) =>
+    Effect.catch((error) =>
       Effect.logWarning("Operator enrollment deferred until the next start", {
         login: login.value,
-        status: error.status,
+        code: error.code,
       }).pipe(Effect.as(Option.none())),
     ),
   );

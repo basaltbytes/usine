@@ -144,21 +144,17 @@ it.live("refuses a body with a property that the group doesn't declare", () =>
   Effect.gen(function* () {
     const { request } = yield* app;
     const cases = [
-      ["POST", "/api/auth/device", { name: "laptop", extra: 1 }, "Invalid request."],
-      ["POST", "/api/members", { login: "bob", extra: 1 }, "Invalid request."],
-      ["POST", "/api/setup/manifest", { name: "usine", nope: 1 }, "Invalid setup request."],
-      [
-        "POST",
-        "/api/providers/disconnect",
-        { target: "local", provider: "openai", extra: 1 },
-        "Invalid provider connection request.",
-      ],
+      ["POST", "/api/auth/device", { name: "laptop", extra: 1 }],
+      ["POST", "/api/members", { login: "bob", extra: 1 }],
+      ["POST", "/api/setup/manifest", { name: "usine", nope: 1 }],
+      ["POST", "/api/providers/disconnect", { target: "local", provider: "openai", extra: 1 }],
     ] as const;
-    for (const [method, path, body, message] of cases) {
+    for (const [method, path, body] of cases) {
       const response = yield* request(path, { method, headers: local, body: jsonKey(body) });
       assert.equal(response.status, 400, path);
       const answer = yield* Effect.promise(() => response.json());
-      assert.deepEqual(answer, { error: "AuthenticationError", message }, path);
+      assert.deepInclude(answer, { code: "request.invalid" }, path);
+      assert.equal(answer.data.part, "body", path);
     }
   }).pipe(Effect.scoped),
 );
@@ -169,7 +165,8 @@ it.live("refuses a member ID that doesn't decode", () =>
     const response = yield* request("/api/members/abc", { method: "DELETE", headers: local });
     assert.equal(response.status, 400);
     const answer = yield* Effect.promise(() => response.json());
-    assert.deepEqual(answer, { error: "AuthenticationError", message: "Invalid member ID." });
+    assert.deepInclude(answer, { code: "request.invalid" });
+    assert.equal(answer.data.part, "path");
   }).pipe(Effect.scoped),
 );
 

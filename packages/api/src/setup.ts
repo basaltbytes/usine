@@ -5,7 +5,34 @@ import { RepositoryName } from "@usine/core/repository";
 import { WorkerKind, WorkerName, WriterLogin } from "@usine/core/worker";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
-import { AuthenticationHttpPolicy, authenticationErrors } from "./auth.ts";
+import { AuthenticationHttpPolicy } from "./auth.ts";
+import {
+  AccessCheckFailed,
+  AppCheckFailed,
+  AppCredentialsInvalid,
+  AppCredentialsUnusable,
+  AppCredentialsUnwritable,
+  AppExists,
+  AppInEnvironment,
+  AppSetAsideFailed,
+  ConfigurationMissing,
+  LoginTaken,
+  MemberExists,
+  NoPersonalIdentity,
+  NotAMember,
+  PersonalIdentityCaller,
+  PersonalIdentityRefused,
+  PersonalIdentityUnavailable,
+  PrivateKeyUnusable,
+  ProgressUnwritable,
+  RuntimeRunning,
+  SetupCompleted,
+  SetupFilesUnreadable,
+  SetupUnavailable,
+  SignInRateLimited,
+  StoreFailed,
+} from "./errors.ts";
+import { configurationErrors } from "./operator/errors.ts";
 import { AccessProblemEntry } from "./github/access.ts";
 import { GitHubAccount, TokenSource, WorkflowAccess } from "./github/records.ts";
 
@@ -112,13 +139,22 @@ export const RestoreRequest = Schema.Struct({ credentials: Schema.NonEmptyString
 export const IdentityRequest = Schema.Struct({ identity: GitHubIdentityKind });
 
 const acknowledged = Schema.Struct({ ok: Schema.Literal(true) });
-const error = authenticationErrors("Setup operation failed.");
+/** The refusals of App credentials to save. */
+const saveErrors = [
+  SetupUnavailable,
+  AppExists,
+  PrivateKeyUnusable,
+  AppCredentialsUnwritable,
+] as const;
 
 /** Setup of a new instance: how it acts on GitHub, its App credentials, and its activation. */
 export const SetupApi = HttpApiGroup.make("setup")
   .annotate(OpenApi.Title, "Setup")
   .add(
-    HttpApiEndpoint.get("status", "/api/setup", { success: SetupState, error })
+    HttpApiEndpoint.get("status", "/api/setup", {
+      success: SetupState,
+      error: [SetupUnavailable, SetupFilesUnreadable, AppCheckFailed, StoreFailed],
+    })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read setup progress")
       .annotate(
@@ -128,7 +164,21 @@ export const SetupApi = HttpApiGroup.make("setup")
     HttpApiEndpoint.post("identity", "/api/setup/identity", {
       payload: IdentityRequest,
       success: SetupIdentityOutcome,
-      error,
+      error: [
+        SetupUnavailable,
+        RuntimeRunning,
+        PersonalIdentityRefused,
+        PersonalIdentityUnavailable,
+        PersonalIdentityCaller,
+        AccessCheckFailed,
+        ...configurationErrors,
+        NotAMember,
+        MemberExists,
+        SetupCompleted,
+        LoginTaken,
+        ConfigurationMissing,
+        NoPersonalIdentity,
+      ],
     })
       .annotate(OpenApi.Summary, "Choose how usine acts on GitHub")
       .annotate(
@@ -138,7 +188,7 @@ export const SetupApi = HttpApiGroup.make("setup")
     HttpApiEndpoint.post("manifest", "/api/setup/manifest", {
       payload: ManifestRequest,
       success: Schema.Struct({ action: Schema.String, manifest: Schema.String }),
-      error,
+      error: [SetupUnavailable, AppExists, SignInRateLimited, ProgressUnwritable],
     })
       .annotate(OpenApi.Summary, "Prepare GitHub App creation")
       .annotate(
@@ -158,20 +208,26 @@ export const SetupApi = HttpApiGroup.make("setup")
     HttpApiEndpoint.post("restore", "/api/setup/restore", {
       payload: RestoreRequest,
       success: acknowledged,
-      error,
+      error: [...saveErrors, AppCredentialsInvalid],
     })
       .annotate(OpenApi.Summary, "Restore App credentials")
       .annotate(
         OpenApi.Description,
         "Saves credential JSON with mode 0600 when usable credentials are missing. Accepts legacy App ID and private key files with optional client and webhook fields.",
       ),
-    HttpApiEndpoint.post("replaceApp", "/api/setup/replace-app", { success: acknowledged, error })
+    HttpApiEndpoint.post("replaceApp", "/api/setup/replace-app", {
+      success: acknowledged,
+      error: [SetupUnavailable, RuntimeRunning, AppInEnvironment, AppSetAsideFailed],
+    })
       .annotate(OpenApi.Summary, "Create another GitHub App")
       .annotate(
         OpenApi.Description,
         "Moves the saved App credentials aside so that setup creates a new App. Available in setup mode only. Renames .usine/github-app.json to .usine/github-app.replaced-<UTC time>.json with mode 0600 and removes the App creation marker, so the status is NoApp with replaced set to true. Refused with HTTP 409 while the runtime runs, or when USINE_GITHUB_APP_ID or USINE_GITHUB_PRIVATE_KEY is set.",
       ),
-    HttpApiEndpoint.post("activate", "/api/setup/activate", { success: acknowledged, error })
+    HttpApiEndpoint.post("activate", "/api/setup/activate", {
+      success: acknowledged,
+      error: [SetupUnavailable, PersonalIdentityUnavailable, AppCredentialsUnusable],
+    })
       .annotate(OpenApi.Summary, "Activate the configured instance")
       .annotate(
         OpenApi.Description,
@@ -179,7 +235,7 @@ export const SetupApi = HttpApiGroup.make("setup")
       ),
     HttpApiEndpoint.get("runtime", "/api/setup/runtime", {
       success: Schema.Struct({ ready: Schema.Boolean }),
-      error,
+      error: SetupUnavailable,
     })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Check runtime readiness")

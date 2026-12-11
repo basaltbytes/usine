@@ -2,7 +2,8 @@ import { StaleOn, staleOn } from "./changes.ts";
 import { ProviderConnection, SubscriptionLogin } from "@usine/core/agent/provider";
 import { Schema, Struct } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
-import { AuthenticationHttpPolicy, authenticationErrors } from "./auth.ts";
+import { AuthenticationHttpPolicy } from "./auth.ts";
+import { providerErrors } from "./errors.ts";
 
 /** A provider whose status could not be read on its destination, such as a missing harness. */
 const ProviderUnavailable = Schema.Struct({
@@ -71,13 +72,12 @@ export const KeyRequest = Schema.Struct({ ...named, key: secret });
 /** The body of `disconnect`: the destination and the provider. */
 export const DisconnectRequest = Schema.Struct(named);
 
-const error = authenticationErrors("Provider connection request failed.");
 /** The model providers of the instance's destinations, and their sign-ins and API keys. */
 export const ProviderApi = HttpApiGroup.make("providers")
   .add(
     HttpApiEndpoint.get("status", "/api/providers", {
       success: ProviderStatus,
-      error,
+      error: providerErrors,
     })
       .annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "worker" }))
       .annotate(OpenApi.Summary, "Read provider connections")
@@ -88,7 +88,7 @@ export const ProviderApi = HttpApiGroup.make("providers")
     HttpApiEndpoint.post("begin", "/api/providers/login", {
       payload: BeginRequest,
       success: ProviderLoginView,
-      error,
+      error: providerErrors,
     })
       .annotate(OpenApi.Summary, "Start provider sign-in")
       .annotate(
@@ -98,7 +98,7 @@ export const ProviderApi = HttpApiGroup.make("providers")
     HttpApiEndpoint.post("code", "/api/providers/code", {
       payload: CodeRequest,
       success: ok,
-      error,
+      error: providerErrors,
     })
       .annotate(OpenApi.Summary, "Submit a Claude authorization code")
       .annotate(
@@ -108,7 +108,7 @@ export const ProviderApi = HttpApiGroup.make("providers")
     HttpApiEndpoint.delete("cancel", "/api/providers/login/:id", {
       params: { id: Schema.String },
       success: ok,
-      error,
+      error: providerErrors,
     })
       .annotate(OpenApi.Summary, "Cancel provider sign-in")
       .annotate(
@@ -118,7 +118,7 @@ export const ProviderApi = HttpApiGroup.make("providers")
     HttpApiEndpoint.put("key", "/api/providers/key", {
       payload: KeyRequest,
       success: ok,
-      error,
+      error: providerErrors,
     })
       .annotate(OpenApi.Summary, "Connect a provider API key")
       .annotate(
@@ -128,7 +128,7 @@ export const ProviderApi = HttpApiGroup.make("providers")
     HttpApiEndpoint.post("disconnect", "/api/providers/disconnect", {
       payload: DisconnectRequest,
       success: ok,
-      error,
+      error: providerErrors,
     })
       .annotate(OpenApi.Summary, "Disconnect a provider")
       .annotate(

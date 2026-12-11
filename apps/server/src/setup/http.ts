@@ -2,26 +2,24 @@ import { Effect, Option } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { setCookies, startSession } from "../auth/cookies.ts";
-import { authFailure } from "../auth/model.ts";
+import { AppCreationUnverified, SetupUnavailable } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import { plainText } from "@usine/core/message";
 import { RequestCredentialKind, RequestMember } from "../auth/request.ts";
 import { AccountApi } from "@usine/api";
 import { Setup } from "./control.ts";
 
 const COOKIE = "usine_app_state";
 
-/** The message of a GitHub App creation callback that doesn't match the browser's state. */
-export const UNVERIFIED_APP_CREATION =
-  "App creation could not be verified. Open setup and try again.";
-
 /**
- * Returns the answer to a GitHub App creation callback: a redirect to `/setup`, with `error` when
- * the creation was refused. Expires the state cookie either way.
+ * Returns the answer to a GitHub App creation callback: a redirect to `/setup`, with the plain text
+ * of the sentence `error` when the creation was refused. Expires the state cookie either way.
  */
 export const appCreationRedirect = (error: Option.Option<string>) =>
   HttpServerResponse.redirect(
     Option.match(error, {
       onNone: () => "/setup",
-      onSome: (message) => `/setup?error=${encodeURIComponent(message)}`,
+      onSome: (message) => `/setup?error=${encodeURIComponent(plainText(message))}`,
     }),
   ).pipe(
     HttpServerResponse.expireCookieUnsafe(COOKIE, { path: "/api/setup" }),
@@ -33,12 +31,12 @@ export const appCreationRedirect = (error: Option.Option<string>) =>
   );
 
 const setupService = Effect.flatMap(Effect.serviceOption(Setup), (setup) =>
-  Effect.fromOption(setup, () => authFailure("Setup is unavailable. Restart usine.", 503)),
+  Effect.fromOption(setup, () => apiError(SetupUnavailable, {})),
 );
 
 /**
- * Returns the handlers of the setup group. Each answers HTTP 503 while the server has no `Setup`
- * service.
+ * Returns the handlers of the setup group. Each answers `setup.unavailable` while the server has no
+ * `Setup` service.
  */
 export const setupHandlers = (origin: string) =>
   HttpApiBuilder.group(AccountApi, "setup", (routes) =>
@@ -92,12 +90,12 @@ export const setupHandlers = (origin: string) =>
         Effect.gen(function* () {
           const setup = yield* setupService;
           if (request.cookies[COOKIE] !== query.state)
-            return yield* authFailure(UNVERIFIED_APP_CREATION, 400);
+            return yield* apiError(AppCreationUnverified, {});
           yield* setup.exchange(query.state, query.code);
           return appCreationRedirect(Option.none());
         }).pipe(
-          Effect.catchTag("AuthError", (error) =>
-            Effect.logWarning("GitHub App setup callback failed", { status: error.status }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("GitHub App setup callback failed", { code: error.code }).pipe(
               Effect.as(appCreationRedirect(Option.some(error.message))),
             ),
           ),

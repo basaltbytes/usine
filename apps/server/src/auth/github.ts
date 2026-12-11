@@ -2,7 +2,14 @@ import type { GitHubAppSecrets, LocalSecretsError } from "@usine/github/local-se
 import { OperatorLogin } from "@usine/core/operator";
 import { Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { AuthError, authFailure, GitHubUser } from "./model.ts";
+import {
+  GitHubAuthorizationFailed,
+  GitHubAuthorizationRefused,
+  GitHubSignInUnavailable,
+  PollTooSoon,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import { GitHubUser } from "./model.ts";
 
 const ClientId = Schema.NonEmptyString;
 const DeviceCode = Schema.Struct({
@@ -20,13 +27,32 @@ export class GitHubSignIn extends Context.Service<
   GitHubSignIn,
   {
     readonly available: Effect.Effect<boolean>;
-    readonly authorizeUrl: (state: string, callback: string) => Effect.Effect<string, AuthError>;
-    readonly web: (code: string, callback: string) => Effect.Effect<GitHubUser, AuthError>;
-    readonly device: Effect.Effect<typeof DeviceCode.Type, AuthError>;
+    readonly authorizeUrl: (
+      state: string,
+      callback: string,
+    ) => Effect.Effect<string, GitHubSignInUnavailable>;
+    readonly web: (
+      code: string,
+      callback: string,
+    ) => Effect.Effect<
+      GitHubUser,
+      GitHubSignInUnavailable | GitHubAuthorizationFailed | GitHubAuthorizationRefused
+    >;
+    readonly device: Effect.Effect<
+      typeof DeviceCode.Type,
+      GitHubSignInUnavailable | GitHubAuthorizationFailed
+    >;
+    /**
+     * Returns the account that authorized the device code, or `None` while authorization is
+     * pending. Fails with `auth.poll_too_soon` when GitHub asks to slow down.
+     */
     readonly poll: (
       code: Redacted.Redacted<string>,
-    ) => Effect.Effect<Option.Option<GitHubUser>, AuthError>;
-    readonly lookup: (login: OperatorLogin) => Effect.Effect<GitHubUser, AuthError>;
+    ) => Effect.Effect<
+      Option.Option<GitHubUser>,
+      GitHubSignInUnavailable | GitHubAuthorizationFailed | GitHubAuthorizationRefused | PollTooSoon
+    >;
+    readonly lookup: (login: OperatorLogin) => Effect.Effect<GitHubUser, GitHubAuthorizationFailed>;
   }
 >()("@usine/server/auth/github/GitHubSignIn") {}
 
@@ -43,17 +69,14 @@ export const githubSignInLayer = (
         clientSecret: Config.option(Config.Redacted("USINE_GITHUB_CLIENT_SECRET")),
       }).pipe(
         Effect.mapError(() =>
-          authFailure("GitHub user authorization configuration is invalid.", 503),
+          apiError(GitHubSignInUnavailable, { reason: "invalid_configuration" }),
         ),
       );
       const configuration = Effect.gen(function* () {
         if (Option.isSome(config.clientId) && Option.isSome(config.clientSecret)) return config;
         const saved = yield* file.pipe(
           Effect.mapError(() =>
-            authFailure(
-              "Could not read GitHub sign-in credentials. Open setup to repair the credential file.",
-              503,
-            ),
+            apiError(GitHubSignInUnavailable, { reason: "unreadable_credentials" }),
           ),
         );
         return {
@@ -68,10 +91,7 @@ export const githubSignInLayer = (
       const credentials = Effect.gen(function* () {
         const config = yield* configuration;
         if (Option.isNone(config.clientId) || Option.isNone(config.clientSecret))
-          return yield* authFailure(
-            "GitHub sign-in is not configured. Use usine sign-in-link on the instance machine.",
-            503,
-          );
+          return yield* apiError(GitHubSignInUnavailable, { reason: "not_configured" });
         return { id: config.clientId.value, secret: config.clientSecret.value };
       });
       const request = <A, I>(
@@ -87,9 +107,7 @@ export const githubSignInLayer = (
           .pipe(
             Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
             Effect.timeout("15 seconds"),
-            Effect.mapError(() =>
-              authFailure("GitHub authorization failed. Try signing in again.", 502),
-            ),
+            Effect.mapError(() => apiError(GitHubAuthorizationFailed, {})),
           );
       const revoke = Effect.fn("GitHubSignIn.revoke")(function* (token: Redacted.Redacted<string>) {
         const { id, secret } = yield* credentials;
@@ -121,7 +139,9 @@ export const githubSignInLayer = (
             revoke(token).pipe(
               Effect.interruptible,
               Effect.catch((error) =>
-                Effect.logWarning("Could not revoke the GitHub user token", { reason: error._tag }),
+                Effect.logWarning("Could not revoke the GitHub user token", {
+                  reason: "_tag" in error ? error._tag : error.code,
+                }),
               ),
               Effect.ensuring(Effect.sync(() => Redacted.wipeUnsafe(token))),
             ),
@@ -137,8 +157,10 @@ export const githubSignInLayer = (
       return GitHubSignIn.of({
         available: configuration.pipe(
           Effect.map((value) => Option.isSome(value.clientId) && Option.isSome(value.clientSecret)),
-          Effect.catchTag("AuthError", () =>
-            Effect.logWarning("GitHub sign-in credentials need repair").pipe(Effect.as(false)),
+          Effect.catch((error) =>
+            Effect.logWarning("GitHub sign-in credentials need repair", {
+              reason: error.data.reason,
+            }).pipe(Effect.as(false)),
           ),
         ),
         authorizeUrl: Effect.fn("GitHubSignIn.authorizeUrl")(function* (state, callback) {
@@ -155,10 +177,7 @@ export const githubSignInLayer = (
             redirect_uri: callback,
           });
           if ("error" in result)
-            return yield* authFailure(
-              "GitHub authorization was refused. Try signing in again.",
-              403,
-            );
+            return yield* apiError(GitHubAuthorizationRefused, { flow: "web" });
           return yield* identity(result.access_token);
         }),
         device: Effect.gen(function* () {
@@ -179,12 +198,8 @@ export const githubSignInLayer = (
           });
           if ("error" in result) {
             if (result.error === "authorization_pending") return Option.none();
-            if (result.error === "slow_down")
-              return yield* authFailure("Wait before checking GitHub authorization again.", 429);
-            return yield* authFailure(
-              "GitHub device authorization expired or was refused. Start sign-in again.",
-              403,
-            );
+            if (result.error === "slow_down") return yield* apiError(PollTooSoon, {});
+            return yield* apiError(GitHubAuthorizationRefused, { flow: "device" });
           }
           const memberIdentity = yield* identity(result.access_token);
           return Option.some(memberIdentity);

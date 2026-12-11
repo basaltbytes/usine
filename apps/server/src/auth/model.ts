@@ -1,9 +1,9 @@
-import { AuthError, OperationId, tokenFields } from "@usine/api/auth";
+import { OperationId, tokenFields } from "@usine/api/auth";
 import { GitHubUserId } from "@usine/core/access";
 import { viewReads } from "@usine/api/operator";
 import { type Brand, Data, Effect, Option, Schema } from "effect";
 
-export { AuthError, GitHubUser, Member, OperationId, TokenName } from "@usine/api/auth";
+export { GitHubUser, Member, OperationId, TokenName } from "@usine/api/auth";
 export { GitHubUserId, TokenId } from "@usine/core/access";
 /** Identifies the credential of a request: its token ID, or a hash of an instance credential's secret. */
 export const CredentialId = Schema.NonEmptyString.pipe(Schema.brand("CredentialId"));
@@ -65,5 +65,3 @@ export class InstanceToken extends Schema.Class<
     return now - this.lastUsedAt < 60_000 ? this : InstanceToken.make({ ...this, lastUsedAt: now });
   }
 }
-export const authFailure = (message: string, status: AuthError["status"] = 401) =>
-  AuthError.make({ status, message });

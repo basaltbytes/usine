@@ -24,7 +24,8 @@ import { HttpServerRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Operator } from "@usine/orchestrator/operator";
 import { ChangeAccess, PermissionsChanged } from "../src/changes/access.ts";
-import { AuthError } from "../src/auth/model.ts";
+import { StoreFailed, Unauthenticated } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { Changes } from "../src/changes/changes.ts";
 
 const unused = () => Effect.die("unexpected read");
@@ -76,7 +77,9 @@ const open = (cursor?: number | string, grants = administratorPermissions) =>
     return response.body.stream.pipe(
       Stream.decodeText,
       Stream.catch((cause) =>
-        Schema.is(AuthError)(cause) ? Stream.fail(cause) : Stream.die(cause),
+        Schema.is(Schema.Union([Unauthenticated, StoreFailed]))(cause)
+          ? Stream.fail(cause)
+          : Stream.die(cause),
       ),
     );
   });
@@ -198,9 +201,7 @@ it.effect("revalidates credentials before a write can reveal an identifier", () 
     return yield* Effect.gen(function* () {
       let permitted = true;
       const verify = Effect.suspend(() =>
-        permitted
-          ? Effect.void
-          : Effect.fail(AuthError.make({ status: 401, message: "credentials revoked" })),
+        permitted ? Effect.void : Effect.fail(apiError(Unauthenticated, {})),
       );
       const stream = yield* open().pipe(Effect.provideService(ChangeAccess, verify));
       const frames: string[] = [];
@@ -276,7 +277,7 @@ it.effect("ends open streams before the routes close and the member store follow
       checks++;
       return storeOpen
         ? Effect.void
-        : Effect.fail(AuthError.make({ status: 500, message: "The member store is unavailable." }));
+        : Effect.fail(apiError(StoreFailed, { store: "member", operation: "authenticate" }));
     });
     const { revision } = yield* Effect.scoped((yield* ChangeBus).open);
     const routes = yield* Scope.make();

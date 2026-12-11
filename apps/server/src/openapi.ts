@@ -1,6 +1,6 @@
 import { DocumentationApi, UsineApi } from "@usine/api";
 import { declaredStaleness } from "@usine/api/changes";
-import { AuthApi, AuthenticationError } from "@usine/api/auth";
+import { AuthApi } from "@usine/api/auth";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
 import { authPermissions, publicAuthPaths } from "./auth/permissions.ts";
@@ -111,15 +111,16 @@ const operationMethods: ReadonlyArray<OpenApi.OpenAPISpecMethodName> = [
   "trace",
 ];
 
-// The groups of the operator API, whose middleware declares `auth.unauthenticated` and
-// `auth.cross_site_request`.
-const operatorGroups: ReadonlySet<string> = new Set(
-  Object.values(OperatorApi.groups).map(({ identifier }) => identifier),
+// The groups whose middleware declares the shared errors, `auth.unauthenticated` and
+// `auth.cross_site_request` among them: the operator API, sign-in, setup, and providers.
+const guardedGroups: ReadonlySet<string> = new Set(
+  [...Object.values(OperatorApi.groups), AuthApi, SetupApi, ProviderApi].map(
+    ({ identifier }) => identifier,
+  ),
 );
 
 export const operatorOpenApi = () => {
   const document = OpenApi.fromApi(UsineApi);
-  const authenticationError = Schema.toJsonSchemaDocument(AuthenticationError).schema;
   document.components.securitySchemes = {
     bearer: {
       type: "http",
@@ -142,10 +143,10 @@ export const operatorOpenApi = () => {
         Object.assign(operation, { [PERMISSION_EXTENSION]: permission });
       const staleOn = staleOnByOperation.get(operation.operationId);
       if (staleOn !== undefined) Object.assign(operation, { [STALE_ON_EXTENSION]: staleOn });
-      const operatorOperation = operatorGroups.has(operation.operationId.split(".")[0] ?? "");
-      // An operator endpoint declares the shared errors of its middleware, the cross-site refusal
+      const guarded = guardedGroups.has(operation.operationId.split(".")[0] ?? "");
+      // A guarded endpoint declares the shared errors of its middleware, the cross-site refusal
       // among them.
-      if (!operatorOperation)
+      if (!guarded)
         addForbiddenResponse(
           operation,
           // The fields inline the schema: the document lists the class only when an operator
@@ -156,22 +157,6 @@ export const operatorOpenApi = () => {
       if (publicAuthPaths.has(path) || (method === "get" && publicOperatorPaths.has(path)))
         continue;
       operation.security = [{ bearer: [] }, { session: [] }];
-      if (operatorOperation) continue;
-      operation.responses["401"] = {
-        description: "A valid instance token or browser session is required.",
-        content: {
-          "application/json": {
-            schema: authenticationError,
-          },
-        },
-      };
-      if (method !== "get") {
-        addForbiddenResponse(
-          operation,
-          AuthenticationError,
-          "Browser session writes require a valid X-Usine-CSRF header.",
-        );
-      }
     }
   }
   return document;

@@ -1,6 +1,14 @@
+import {
+  LastAdmin,
+  LoginTaken,
+  MemberExists,
+  NotAMember,
+  SetupCompleted,
+  TokenNotFound,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { Clock, Effect, Layer, Option } from "effect";
 import {
-  authFailure,
   type GitHubUserId,
   InstanceToken,
   Member,
@@ -22,22 +30,21 @@ export const memoryAuthLayer = Layer.sync(AuthStore, () => {
       [...members.values()].sort((a, b) => a.addedAt - b.addedAt || a.id - b.id),
     ),
     add: Effect.fn("AuthStore.add")(function* (member, onlyIfEmpty) {
+      if (onlyIfEmpty && members.size > 0) return yield* apiError(SetupCompleted, {});
       if (
-        (onlyIfEmpty && members.size > 0) ||
         [...members.values()].some(
           (entry) =>
             entry.id === member.id || entry.login.toLowerCase() === member.login.toLowerCase(),
         )
       )
-        return yield* authFailure("This member already exists or setup has completed.", 409);
+        return yield* apiError(MemberExists, { login: member.login });
       members.set(member.id, member);
       yield* Effect.logInfo("Member added", { memberId: member.id, actor: member.addedBy });
     }),
     rename: Effect.fn("AuthStore.rename")(function* (identity) {
       yield* Effect.annotateCurrentSpan({ memberId: identity.id });
       const member = members.get(identity.id);
-      if (member === undefined)
-        return yield* authFailure("This GitHub login is not a member.", 403);
+      if (member === undefined) return yield* apiError(NotAMember, {});
       if (member.login === identity.login) return member;
       if (
         [...members.values()].some(
@@ -45,7 +52,7 @@ export const memoryAuthLayer = Layer.sync(AuthStore, () => {
             entry.id !== identity.id && entry.login.toLowerCase() === identity.login.toLowerCase(),
         )
       )
-        return yield* authFailure("This GitHub login belongs to another member.", 409);
+        return yield* apiError(LoginTaken, { login: identity.login });
       const renamed = Member.make({ ...member, login: identity.login });
       members.set(identity.id, renamed);
       yield* Effect.logInfo("Member login updated", {
@@ -55,14 +62,12 @@ export const memoryAuthLayer = Layer.sync(AuthStore, () => {
       return renamed;
     }),
     remove: Effect.fn("AuthStore.remove")(function* (id) {
-      if (members.has(id) && members.size === 1)
-        return yield* authFailure("Add another member before removing the last admin.", 409);
+      if (members.has(id) && members.size === 1) return yield* apiError(LastAdmin, {});
       yield* release(id);
     }),
     release,
     issue: Effect.fn("AuthStore.issue")(function* (token) {
-      if (!members.has(token.memberId))
-        return yield* authFailure("This GitHub login is not a member.", 403);
+      if (!members.has(token.memberId)) return yield* apiError(NotAMember, {});
       tokens.set(token.id, token);
     }),
     authenticate: Effect.fn("AuthStore.authenticate")((hash, now) =>
@@ -94,7 +99,7 @@ export const memoryAuthLayer = Layer.sync(AuthStore, () => {
     setScopes: Effect.fn("AuthStore.setScopes")(function* (member, id, scopes, change) {
       const token = tokens.get(id);
       if (token === undefined || token.memberId !== member)
-        return yield* authFailure("Token not found.", 403);
+        return yield* apiError(TokenNotFound, { token: id });
       const operations = OperationCeilingChange.$match(change, {
         Keep: () => token.operations,
         Remove: () => Option.none(),

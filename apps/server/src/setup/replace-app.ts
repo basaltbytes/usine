@@ -22,6 +22,8 @@ export class ReplaceAppError extends Schema.TaggedError<
   reason: ReplaceAppReason,
   /** What to do, for the operator. */
   message: Schema.NonEmptyString,
+  /** The App variables that the environment sets, for `environment`. */
+  variables: Schema.Array(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 }) {}
 
 /** Returns the App variables that the environment or `.env` sets. */
@@ -52,6 +54,7 @@ export const setAsideApp = Effect.fn("Setup.setAsideApp")(function* (directory: 
     yield* Effect.logInfo("Kept the GitHub App: the environment sets it", { variables });
     return yield* ReplaceAppError.make({
       reason: "environment",
+      variables,
       message:
         variables.length === 1
           ? `${variables.join(" and ")} sets this instance's App. Unset it to create another App.`

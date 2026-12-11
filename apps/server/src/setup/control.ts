@@ -1,7 +1,6 @@
 import {
   accessProblemEntry,
   ConfigurationEditor,
-  type ConfigurationEditorError,
   gitHubAccountView,
 } from "@usine/orchestrator/operator";
 import type { PersonalOption, SetupIdentityOutcome, SetupState } from "@usine/api/setup";
@@ -55,22 +54,41 @@ import {
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { Access, IssuedToken } from "../auth/authentication.ts";
 import type { AuthServices } from "../auth/http.ts";
+import type { GitHubUser, GitHubUserId, TokenHash } from "../auth/model.ts";
 import {
-  authFailure,
-  type AuthError,
-  type GitHubUser,
-  type GitHubUserId,
-  type TokenHash,
-} from "../auth/model.ts";
+  AccessCheckFailed,
+  AppCheckFailed,
+  AppCreationExpired,
+  AppCreationFailed,
+  AppCredentialsInvalid,
+  AppCredentialsUnusable,
+  AppCredentialsUnwritable,
+  AppExists,
+  AppInEnvironment,
+  AppSetAsideFailed,
+  type ConfigurationMissing,
+  type LoginTaken,
+  type MemberExists,
+  type NoPersonalIdentity,
+  type NotAMember,
+  PersonalIdentityCaller,
+  PersonalIdentityRefused,
+  PersonalIdentityUnavailable,
+  PrivateKeyUnusable,
+  ProgressUnwritable,
+  RuntimeRunning,
+  type SetupCompleted,
+  SetupFilesUnreadable,
+  type SignInRateLimited,
+  type StoreFailed,
+} from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
+import { configurationRefusal } from "../configuration/http.ts";
 import { randomSecret, secretHash } from "../auth/crypto.ts";
 import { personalAccount, personalFailure } from "../github-identity.ts";
 import type { ManifestRequest } from "@usine/api/setup";
 import { AppManifest, ManifestResponse } from "./model.ts";
 import { SETUP_MARKER_PATH, hasReplacedApp, setAsideApp } from "./replace-app.ts";
-
-/** Why setup can't replace the App while the runtime uses it. */
-const RUNNING_APP =
-  "usine is running with this App. Stop usine, run usine replace-github-app in the instance folder, then run usine up.";
 
 /** What setup reads from the instance configuration. */
 export interface SetupConfiguration {
@@ -101,7 +119,7 @@ export interface SetupCaller {
  * admin, and whether its browser then gets a session as `user`. Only the operator may: the setup
  * session of the one-time link in its browser, which gets the session; the local admin token from
  * the instance folder; and `user` itself. Fails with 403 for any other caller, such as another
- * member, who would otherwise act as `user`.
+ * member, who would otherwise act as `user`, with `setup.personal_identity_caller`.
  */
 const personalSignIn = Effect.fn("Setup.personalSignIn")(function* (
   caller: SetupCaller,
@@ -116,10 +134,7 @@ const personalSignIn = Effect.fn("Setup.personalSignIn")(function* (
     "Setup refused a personal identity: the caller is neither the setup session nor its account",
     { credential, bearer: caller.bearer, login: user.login },
   );
-  return yield* authFailure(
-    `Only ${user.login} can choose to act on GitHub as ${user.login}. In the instance folder, set github.identity with usine config edit settings instance, then run usine restart.`,
-    403,
-  );
+  return yield* apiError(PersonalIdentityCaller, { login: user.login });
 });
 
 /** The settings entity, which holds the `github` block. */
@@ -138,23 +153,8 @@ type PersonalUnavailable = Extract<PersonalOption, { readonly _tag: "PersonalUna
 const jsonObject = (value: Schema.Json | undefined): Schema.JsonObject =>
   Option.getOrElse(Schema.decodeUnknownOption(Schema.JsonObject)(value), () => ({}));
 
-/** Returns what to tell the operator when the configuration editor refuses the identity. */
-const editorFailure = (error: ConfigurationEditorError): AuthError => {
-  switch (error._tag) {
-    case "ConfigurationInvalid":
-      return authFailure(error.problems.map(({ message }) => message).join(" "), 409);
-    case "StaleRevision":
-      return authFailure(
-        "The configuration changed while setup saved your choice. Try again.",
-        409,
-      );
-    default:
-      return authFailure(
-        "Could not save how usine acts on GitHub. Check the server log, then try again.",
-        500,
-      );
-  }
-};
+/** Why setup couldn't save App credentials. */
+type SaveRefusal = PrivateKeyUnusable | AppCredentialsUnwritable;
 
 /** How long setup keeps an owner lookup that found no user or organization. */
 const UNSETTLED_ACCOUNT_MILLIS = 10 * 60_000;
@@ -230,11 +230,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
     );
   const needsCredentials = Effect.gen(function* () {
     const credentialsResult = yield* credentials.pipe(Effect.result);
-    if (Result.isSuccess(credentialsResult))
-      return yield* authFailure(
-        "This instance already has App credentials. Continue setup with the saved App.",
-        409,
-      );
+    if (Result.isSuccess(credentialsResult)) return yield* apiError(AppExists, {});
   });
   const save = (secrets: GitHubAppSecrets) =>
     Effect.gen(function* () {
@@ -242,16 +238,11 @@ const makeSetup = Effect.fn("Setup.make")(function* (
       yield* appLayer(secrets).pipe(
         Layer.build,
         Effect.scoped,
-        Effect.mapError(() =>
-          authFailure(
-            "The private key cannot sign for this App. Generate a new RSA key in the App settings.",
-            400,
-          ),
-        ),
+        Effect.mapError(() => apiError(PrivateKeyUnusable, {})),
       );
       yield* writeLocalSecrets(directory, secrets).pipe(
         Effect.provideContext(fileServices),
-        Effect.mapError((error) => authFailure(error.message, 500)),
+        Effect.mapError((error) => apiError(AppCredentialsUnwritable, { detail: error.message })),
       );
     });
   /**
@@ -368,7 +359,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
             errorTag: error._tag,
           }),
         ),
-        Effect.mapError(editorFailure),
+        Effect.mapError((error) => configurationRefusal(error, "setup.identity")),
         // The auth guard already admitted the request as setup.
         Effect.provideService(RequestPermissions, administratorPermissions),
         Effect.provideService(ActingMember, Option.some(actor)),
@@ -387,10 +378,15 @@ const makeSetup = Effect.fn("Setup.make")(function* (
     const refusal = personalIdentityRefusal({ ...config, github: { identity: "personal" } });
     if (Option.isSome(refusal)) {
       yield* Effect.logInfo("Setup refused a personal identity", { reason: refusal.value });
-      return yield* authFailure(refusal.value, 409);
+      const remote = config.workers.find(({ kind }) => kind !== "local");
+      return yield* apiError(PersonalIdentityRefused, {
+        reason: remote === undefined ? "webhooks" : "remote_worker",
+        worker: remote?.name ?? "",
+        kind: remote?.kind ?? "",
+      });
     }
     const { identity, user } = yield* buildPersonal.pipe(
-      Effect.mapError(({ message }) => authFailure(message, 409)),
+      Effect.mapError(({ message }) => apiError(PersonalIdentityUnavailable, { detail: message })),
     );
     yield* Effect.annotateCurrentSpan({ login: user.login });
     const signIn = yield* personalSignIn(caller, user);
@@ -402,12 +398,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
           message: error.message,
         }),
       ),
-      Effect.mapError((error) =>
-        authFailure(
-          `Could not check the access to the registry repositories: ${error.message}`,
-          502,
-        ),
-      ),
+      Effect.mapError((error) => apiError(AccessCheckFailed, { detail: error.message })),
     );
     const refused = access.flatMap((result) =>
       result._tag === "RepositoryUnreachableError"
@@ -442,16 +433,9 @@ const makeSetup = Effect.fn("Setup.make")(function* (
       const found = yield* Effect.all([
         fs.exists(marker),
         fs.exists(path.join(directory, GITHUB_APP_SECRETS_PATH)),
-      ]).pipe(
-        Effect.mapError(() =>
-          authFailure(
-            "Could not inspect the setup files. Check the instance folder permissions.",
-            500,
-          ),
-        ),
-      );
+      ]).pipe(Effect.mapError(() => apiError(SetupFilesUnreadable, { part: "files" })));
       const appId = yield* Config.option(Config.String("USINE_GITHUB_APP_ID")).pipe(
-        Effect.mapError(() => authFailure("Could not read the App ID setting.", 500)),
+        Effect.mapError(() => apiError(SetupFilesUnreadable, { part: "app_id" })),
       );
       const owners = yield* registryOwners;
       if (found.some(Boolean) || Option.isSome(appId)) {
@@ -499,15 +483,10 @@ const makeSetup = Effect.fn("Setup.make")(function* (
       Effect.tapError((error) =>
         Effect.logWarning("GitHub App setup inspection failed", {
           appId: loaded.success.appId,
-          errorTag: error._tag,
+          errorTag: "_tag" in error ? error._tag : error.code,
         }),
       ),
-      Effect.mapError(() =>
-        authFailure(
-          "Could not check the GitHub App. Check its key and permissions, then try again.",
-          502,
-        ),
-      ),
+      Effect.mapError(() => apiError(AppCheckFailed, {})),
     );
   });
   return {
@@ -521,9 +500,14 @@ const makeSetup = Effect.fn("Setup.make")(function* (
       yield* Effect.annotateCurrentSpan({ identity });
       if (identity === "personal")
         yield* Effect.scoped(buildPersonal).pipe(
-          Effect.mapError(({ message }) => authFailure(message, 409)),
+          Effect.mapError(({ message }) =>
+            apiError(PersonalIdentityUnavailable, { detail: message }),
+          ),
         );
-      else yield* credentials.pipe(Effect.mapError((error) => authFailure(error.message, 409)));
+      else
+        yield* credentials.pipe(
+          Effect.mapError((error) => apiError(AppCredentialsUnusable, { detail: error.message })),
+        );
       yield* Effect.logInfo("Runtime activation requested", { identity });
       yield* Deferred.succeed(changed, undefined);
     }).pipe(Effect.withSpan("Setup.activate")),
@@ -538,10 +522,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
               yield* Effect.logInfo("Setup refused to change the GitHub identity of the runtime", {
                 identity,
               });
-              return yield* authFailure(
-                "usine is running, so setup can't change how it acts on GitHub. Set github.identity with usine config edit settings instance, then run usine restart.",
-                409,
-              );
+              return yield* apiError(RuntimeRunning, { action: "identity" });
             }
             const config = yield* configuration;
             if (identity === "personal") return yield* choosePersonal(config, caller);
@@ -569,12 +550,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
           pending.set(secretHash(state), now + 10 * 60_000);
           yield* fs.makeDirectory(path.dirname(marker), { recursive: true }).pipe(
             Effect.andThen(fs.writeFileString(marker, "App creation started\n", { mode: 0o600 })),
-            Effect.mapError(() =>
-              authFailure(
-                "Could not record setup progress. Check the instance folder permissions.",
-                500,
-              ),
-            ),
+            Effect.mapError(() => apiError(ProgressUnwritable, {})),
           );
           const account = Option.match(request.organization, {
             onNone: () => "settings",
@@ -621,10 +597,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
           const expires = pending.get(hash);
           pending.delete(hash);
           if (expires === undefined || expires <= (yield* Clock.currentTimeMillis))
-            return yield* authFailure(
-              "App creation expired or was already completed. Open setup to continue.",
-              400,
-            );
+            return yield* apiError(AppCreationExpired, {});
           yield* needsCredentials;
           const converted = yield* HttpClient.filterStatusOk(client)
             .execute(
@@ -646,12 +619,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
                   errorTag: error._tag,
                 }),
               ),
-              Effect.mapError(() =>
-                authFailure(
-                  "GitHub could not complete App creation. Return to setup to recover the App or create another.",
-                  502,
-                ),
-              ),
+              Effect.mapError(() => apiError(AppCreationFailed, {})),
             );
           yield* save(
             GitHubAppSecrets.make({
@@ -671,12 +639,17 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         Effect.gen(function* () {
           if (mode === "runtime") {
             yield* Effect.logInfo("Setup refused to replace the GitHub App of the runtime");
-            return yield* authFailure(RUNNING_APP, 409);
+            return yield* apiError(RuntimeRunning, { action: "replace_app" });
           }
           const moved = yield* setAsideApp(directory).pipe(
             Effect.provideContext(fileServices),
-            Effect.mapError(({ reason, message }) =>
-              authFailure(message, reason === "environment" ? 409 : 500),
+            Effect.mapError(({ reason, message, variables }) =>
+              reason === "environment"
+                ? apiError(AppInEnvironment, {
+                    variables: variables.join(" and "),
+                    count: variables.length,
+                  })
+                : apiError(AppSetAsideFailed, { detail: message }),
             ),
           );
           // Another request set the App aside first: setup already offers a new App.
@@ -691,14 +664,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
           yield* needsCredentials;
           const secrets = yield* Schema.decodeEffect(GitHubAppSecretsFromJson)(source, {
             onExcessProperty: "error",
-          }).pipe(
-            Effect.mapError(() =>
-              authFailure(
-                "Expected credential JSON with app_id and private_key, plus optional client_id, client_secret, and webhook_secret.",
-                400,
-              ),
-            ),
-          );
+          }).pipe(Effect.mapError(() => apiError(AppCredentialsInvalid, {})));
           yield* save(secrets);
           yield* Effect.logInfo("GitHub App credentials restored", { appId: secrets.appId });
         }),
@@ -714,35 +680,57 @@ export class Setup extends Context.Service<
      * Starts the runtime, once the App credentials load or, for a personal identity, once usine
      * can use the operator's token.
      */
-    readonly activate: Effect.Effect<void, AuthError>;
+    readonly activate: Effect.Effect<void, PersonalIdentityUnavailable | AppCredentialsUnusable>;
     readonly changed: Effect.Effect<void>;
-    readonly status: Effect.Effect<SetupState, AuthError>;
+    readonly status: Effect.Effect<SetupState, SetupFilesUnreadable | AppCheckFailed | StoreFailed>;
     /**
      * Saves how the instance acts on GitHub, before the runtime starts. A personal identity is
-     * refused with 403 to a `caller` other than the setup session in a browser, the local admin
-     * token, or the account of the operator's token. Then setup checks that the account can use
-     * every registry repository, and saves nothing when it can't; otherwise it makes that account
-     * the only member who can sign in, and returns a session as that account for the browser of the
-     * setup session. Fails with 409 while the runtime runs.
+     * refused with `setup.personal_identity_caller` to a `caller` other than the setup session in a
+     * browser, the local admin token, or the account of the operator's token. Then setup checks
+     * that the account can use every registry repository, and saves nothing when it can't;
+     * otherwise it makes that account the only member who can sign in, and returns a session as
+     * that account for the browser of the setup session. Fails with `setup.runtime_running` while
+     * the runtime runs.
      */
     readonly chooseIdentity: (
       identity: GitHubIdentityKind,
       caller: SetupCaller,
-    ) => Effect.Effect<IdentityChoice, AuthError>;
+    ) => Effect.Effect<
+      IdentityChoice,
+      | RuntimeRunning
+      | PersonalIdentityRefused
+      | PersonalIdentityUnavailable
+      | PersonalIdentityCaller
+      | AccessCheckFailed
+      | ReturnType<typeof configurationRefusal>
+      | StoreFailed
+      | NotAMember
+      | MemberExists
+      | SetupCompleted
+      | LoginTaken
+      | ConfigurationMissing
+      | NoPersonalIdentity
+    >;
     readonly begin: (
       request: typeof ManifestRequest.Type,
     ) => Effect.Effect<
       { readonly state: string; readonly action: string; readonly manifest: string },
-      AuthError
+      AppExists | SignInRateLimited | ProgressUnwritable
     >;
-    readonly exchange: (state: string, code: string) => Effect.Effect<void, AuthError>;
+    readonly exchange: (
+      state: string,
+      code: string,
+    ) => Effect.Effect<void, AppCreationExpired | AppCreationFailed | AppExists | SaveRefusal>;
     /**
      * Moves the saved App credentials to a backup file in `.usine` and removes the App creation
-     * marker, so that `status` offers a new App. Fails with 409 while the runtime runs, or when
-     * `USINE_GITHUB_APP_ID` or `USINE_GITHUB_PRIVATE_KEY` sets the App.
+     * marker, so that `status` offers a new App. Fails with `setup.runtime_running` while the
+     * runtime runs, and with `setup.app_in_environment` when `USINE_GITHUB_APP_ID` or
+     * `USINE_GITHUB_PRIVATE_KEY` sets the App.
      */
-    readonly replaceApp: Effect.Effect<void, AuthError>;
-    readonly restore: (source: string) => Effect.Effect<void, AuthError>;
+    readonly replaceApp: Effect.Effect<void, RuntimeRunning | AppInEnvironment | AppSetAsideFailed>;
+    readonly restore: (
+      source: string,
+    ) => Effect.Effect<void, AppExists | AppCredentialsInvalid | SaveRefusal>;
   }
 >()("@usine/server/setup/control/Setup") {
   /**
