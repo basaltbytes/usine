@@ -1,5 +1,7 @@
 import { runSupervisorTurn } from "@usine/agents/supervisor";
-import { RequestPermissions } from "@usine/core/access";
+import { permits, RequestPermissions } from "@usine/core/access";
+import type { OperationName as PluginOperationName } from "@usine/core/plugin";
+import type { RepositoryName } from "@usine/core/repository";
 import {
   NEEDS_LIMIT,
   TurnAccess,
@@ -13,15 +15,28 @@ import {
   ConfigurationEditor,
   Operator,
 } from "@usine/orchestrator/operator";
-import { type CallRequest, isWriteRequest } from "@usine/orchestrator/operator/http";
+import {
+  type CallRequest,
+  isWriteRequest,
+  needsMoreThanRead,
+} from "@usine/orchestrator/operator/http";
+import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Authentication } from "../auth/authentication.ts";
-import type { OperationId } from "../auth/model.ts";
+import { ceilingAdmits, type OperationId } from "../auth/model.ts";
 import { routedOperatorCall } from "../mcp/http.ts";
-import { loadOperatorTools, type OperatorTool, PublishedApi } from "../mcp/tools.ts";
+import {
+  CALL_OPERATION,
+  CALL_OPERATION_TOOL,
+  loadOperatorTools,
+  operationTool,
+  type OperatorTool,
+  PublishedApi,
+} from "../mcp/tools.ts";
 import { operatorOpenApi } from "../openapi.ts";
-import { operationCall } from "./calls.ts";
+import { pluginOperationViews } from "../operator/operations.ts";
+import { operationCall, pluginOperationCall } from "./calls.ts";
 import { type GatedCall, gatedResult, gatedTools, memberOperatorToolkit } from "./toolkit.ts";
 
 /** The most characters of one needs-you entry that a turn's context keeps. */
@@ -33,6 +48,10 @@ const jsonText = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 /** What a turn's toolkit needs from the server. */
 export interface TurnServices {
   readonly tools: ReadonlyArray<OperatorTool>;
+  /** The operator API's document, from which the tool `callOperation` is built. */
+  readonly document: PublishedApi;
+  /** The operations of the loaded plugins; none in setup. */
+  readonly plugins: Option.Option<PluginOperations["Service"]>;
   readonly router: HttpRouter.HttpRouter;
   readonly authentication: Authentication["Service"];
   readonly operator: Operator["Service"];
@@ -47,31 +66,81 @@ export interface TurnServices {
  * configuration editor for a configuration write, and goes to `requests`, which run it under a
  * standing grant or store a permission request; it never reaches the router with the turn's
  * credential.
+ *
+ * Within a ceiling that admits `operations.callOperation`, the toolkit also offers the tool
+ * `callOperation` with every operation of the loaded plugins that needs more than `read`, or,
+ * for a posting token with a ceiling, with those of them that the token lists in
+ * `pluginOperations`. A call of it is a request too, whose permission and scope come from the
+ * operation's descriptor.
  */
 export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
   services: TurnServices,
   secret: Redacted.Redacted<string>,
   ceiling: Option.Option<ReadonlyArray<OperationId>>,
   requests: TurnRequests,
+  pluginOperations: ReadonlyArray<PluginOperationName> = [],
 ) {
   const { authentication, operator, editor } = services;
   const resolution = (
     request: CallRequest,
   ): Effect.Effect<CallResolution<CallRequest>, CallTargetNotFoundError | CallRefusedError> =>
     isWriteRequest(request) ? operator.resolveWrite(request) : editor.resolveWrite(request);
+  const current = authentication
+    .authenticate(Redacted.value(secret))
+    .pipe(Effect.mapError(({ message }) => message));
   // Resolved with the turn's current read access, so a target it can't read is not found.
   const resolve = (request: CallRequest) =>
-    authentication.authenticate(Redacted.value(secret)).pipe(
-      Effect.mapError(({ message }) => message),
-      Effect.flatMap((current) =>
+    current.pipe(
+      Effect.flatMap((access) =>
         resolution(request).pipe(
-          Effect.provideService(RequestPermissions, current.permissions),
+          Effect.provideService(RequestPermissions, access.permissions),
           Effect.mapError(({ message }) => message),
         ),
       ),
     );
+  // A plugin's operation on a repository that the turn can't read is not found either.
+  const resolveOperation = (
+    operation: PluginOperationName,
+    parameters: Schema.JsonObject,
+    repository: Option.Option<RepositoryName>,
+  ) =>
+    Option.match(services.plugins, {
+      onNone: () => Effect.fail("usine runs the plugins' operations once setup is complete."),
+      onSome: (plugins) =>
+        plugins.resolve(operation, parameters, repository).pipe(
+          Effect.mapError(({ message }) => message),
+          Effect.tap(({ scope }) =>
+            current.pipe(
+              Effect.flatMap((access) =>
+                scope._tag === "Instance" || permits(access.permissions, "read", scope)
+                  ? Effect.void
+                  : Effect.fail("The repository of the call was not found."),
+              ),
+            ),
+          ),
+        ),
+    });
+  const offered = pluginOperationViews(services.plugins).filter(
+    ({ name, permission }) =>
+      needsMoreThanRead(permission) && (Option.isNone(ceiling) || pluginOperations.includes(name)),
+  );
+  const callOperation =
+    offered.length > 0 && ceilingAdmits(ceiling, CALL_OPERATION)
+      ? operationTool(
+          services.document,
+          offered,
+          offered.map(({ name }) => name),
+          "supervisor",
+        )
+      : Option.none<OperatorTool>();
+  yield* Effect.logDebug("Offered the plugins' operations to the turn", {
+    operations: Option.isSome(callOperation) ? offered.length : 0,
+  });
   const gate: GatedCall = (tool, args, toolCall) =>
-    operationCall(tool, args, resolve).pipe(
+    (tool.name === CALL_OPERATION_TOOL
+      ? pluginOperationCall(tool, args, resolveOperation)
+      : operationCall(tool, args, resolve)
+    ).pipe(
       Effect.flatMap((call) =>
         requests.call(call, toolCall).pipe(
           Effect.catchTags({
@@ -91,7 +160,7 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
     services.tools,
     services.router,
     authentication,
-    gatedTools(services.tools, ceiling),
+    [...gatedTools(services.tools, ceiling), ...Option.toArray(callOperation)],
     gate,
   );
 });
@@ -113,7 +182,16 @@ export const turnAccessLayer = Layer.effect(
       Effect.orDie,
     );
     const tools = yield* loadOperatorTools(document);
-    const services: TurnServices = { tools, router, authentication, operator, editor };
+    const plugins = yield* Effect.serviceOption(PluginOperations);
+    const services: TurnServices = {
+      tools,
+      document,
+      plugins,
+      router,
+      authentication,
+      operator,
+      editor,
+    };
     return TurnAccess.of({
       open: Effect.fn("Supervisor.turnAccess")(function* (member, credential, scope, requests) {
         yield* Effect.annotateCurrentSpan({ member: member.login });
@@ -128,9 +206,13 @@ export const turnAccessLayer = Layer.effect(
         const access = yield* authentication
           .authenticate(Redacted.value(secret))
           .pipe(Effect.mapError(refused));
-        const toolkit = yield* turnToolkit(services, secret, posting.operations, requests).pipe(
-          Effect.mapError(refused),
-        );
+        const toolkit = yield* turnToolkit(
+          services,
+          secret,
+          posting.operations,
+          requests,
+          posting.pluginOperations,
+        ).pipe(Effect.mapError(refused));
         const handlers = yield* Layer.build(toolkit.handlers);
         const response = yield* routedOperatorCall(router, {
           authorization: `Bearer ${Redacted.value(secret)}`,

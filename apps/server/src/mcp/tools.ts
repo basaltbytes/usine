@@ -408,13 +408,14 @@ const describeOperations = (operations: ReadonlyArray<PluginOperationView>) =>
 /**
  * Returns the tool `callOperation`, built from the operations route of `document`, for a token
  * that lists `listed`: its description names each operation of `operations` that the token lists,
- * with its label and the JSON Schema of its parameters. Returns `None` when the document has no
- * operations route.
+ * with its label and the JSON Schema of its parameters. For the `supervisor`, `listed` holds the
+ * operations that a turn may request. Returns `None` when the document has no operations route.
  */
 export const operationTool = (
   document: PublishedApi,
   operations: ReadonlyArray<PluginOperationView>,
   listed: ReadonlyArray<string>,
+  audience: "token" | "supervisor" = "token",
 ): Option.Option<OperatorTool> =>
   Option.firstSomeOf(
     Object.entries(document.paths).map(([path, item]) =>
@@ -428,10 +429,17 @@ export const operationTool = (
       const described = operations.filter(({ name }) => listed.includes(name));
       const description = [
         "Calls an operation of a loaded plugin, such as a repair of a failure that the plugin reports, with the caller's rights.",
-        "It runs only the operations that the token lists; a member lists them on the tokens page.",
+        audience === "token"
+          ? "It runs only the operations that the token lists; a member lists them on the tokens page."
+          : "It runs only the operations below.",
         ...(described.length === 0
           ? []
-          : ["The token lists these operations:", ...describeOperations(described)]),
+          : [
+              audience === "token"
+                ? "The token lists these operations:"
+                : "The operations of the loaded plugins:",
+              ...describeOperations(described),
+            ]),
         "The result is the operation's outcome as JSON: a code, its data, and a sentence.",
       ].join("\n");
       const title = operation.summary ?? "Call an operation";

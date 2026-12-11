@@ -44,8 +44,21 @@ import {
   Operator,
 } from "@usine/orchestrator/operator";
 import { decodeWriteRequest, needsMoreThanRead } from "@usine/orchestrator/operator/http";
+import { PluginOperations } from "@usine/orchestrator/plugins/operations";
+import type { OperationCall as PluginOperationCall } from "@usine/plugin/operation";
 import { OperatorApi } from "@usine/api/operator";
-import { Context, DateTime, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { HttpRouter } from "effect/http";
 import { AuthApi } from "@usine/api/auth";
 import { Authentication } from "../../src/auth/authentication.ts";
@@ -62,6 +75,17 @@ import { actingCallsLayer } from "../../src/supervisor/acting.ts";
 import { gatedTools } from "../../src/supervisor/toolkit.ts";
 import { turnToolkit } from "../../src/supervisor/turns.ts";
 import { alice, authFixture } from "../auth/fixture.ts";
+import {
+  repository,
+  supervisedRuntime,
+} from "../../../../packages/orchestrator/test/plugins/support.ts";
+import {
+  project,
+  recheck,
+  runToolPlugin,
+  toolInstance,
+  toolPlugin,
+} from "../support/tool-plugin.ts";
 import { agentText, harness, loopText } from "../configuration-http/support.ts";
 
 const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
@@ -112,6 +136,7 @@ const loopCheckEditor = Layer.mock(ConfigurationEditor)({
 const fixture = (
   grants: MemberGrants,
   editor: Layer.Layer<ConfigurationEditor> = loopCheckEditor,
+  plugins: Option.Option<PluginOperations["Service"]> = Option.none(),
 ) =>
   Effect.gen(function* () {
     const approvals: Array<{ readonly runId: RunId; readonly actor: Option.Option<string> }> = [];
@@ -196,7 +221,15 @@ const fixture = (
       authenticated.routes,
     ).pipe(
       HttpRouter.provideRequest(
-        Layer.mergeAll(operator, editor, Layer.provideMerge(conversations, permissions)),
+        Layer.mergeAll(
+          operator,
+          editor,
+          Layer.provideMerge(conversations, permissions),
+          Option.match(plugins, {
+            onNone: () => Layer.empty,
+            onSome: (operations) => Layer.succeed(PluginOperations, operations),
+          }),
+        ),
       ),
     );
     const context = yield* Layer.build(Layer.provideMerge(routes, HttpRouter.layer));
@@ -229,6 +262,8 @@ const fixture = (
         const toolkit = yield* turnToolkit(
           {
             tools,
+            document,
+            plugins,
             router,
             authentication: services.authentication,
             operator: operatorService,
@@ -579,5 +614,89 @@ describe("a supervisor turn's calls that need more than read", () => {
         "a short loop name is stored as the loop that the request showed",
       );
     }).pipe(Effect.scoped),
+  );
+  it.live(
+    "request a plugin's operation, which no standing grant covers, and run it once as the member who answered",
+    () =>
+      Effect.gen(function* () {
+        const pluginCalls = yield* Ref.make<ReadonlyArray<PluginOperationCall>>([]);
+        const loaded = yield* toolInstance;
+        const { layer } = supervisedRuntime([toolPlugin(pluginCalls)], loaded);
+        yield* Effect.gen(function* () {
+          yield* runToolPlugin;
+          const plugins = yield* PluginOperations;
+          const demo = ProjectScope.make({ project });
+          const grants: MemberGrants = { current: [grant("read", demo), grant("operate", demo)] };
+          const { request, session, stores, toolsOfTurn } = yield* fixture(
+            grants,
+            loopCheckEditor,
+            Option.some(plugins),
+          );
+          const { names, handle, calls } = yield* toolsOfTurn(demo);
+          assert.include(names, "callOperation");
+          const stored = yield* handle("callOperation", {
+            operation: recheck,
+            parameters: { times: "3" },
+            repository,
+          });
+          assert.include(stored, "stored permission request r-1");
+          const unknown = yield* handle("callOperation", {
+            operation: "tool.missing",
+            parameters: {},
+            repository,
+          });
+          assert.match(unknown, /^No loaded plugin offers the operation tool\.missing/);
+          const invalid = yield* handle("callOperation", {
+            operation: recheck,
+            parameters: { times: "often" },
+            repository,
+          });
+          assert.match(invalid, /^The parameters of tool\.recheck/);
+          const [call] = calls;
+          if (call === undefined) return assert.fail("The call stored no request");
+          assert.lengthOf(calls, 1, "an unknown operation or invalid parameters make no request");
+          // The member sees the operation's label, its parameters, and its repository; the
+          // permission and the scope come from the operation's descriptor.
+          assert.deepStrictEqual(
+            [call.operation, call.summary, call.target, call.scope, call.permission],
+            [
+              "callOperation",
+              "Check again",
+              'Check again on acme/demo with {"times":"3"}',
+              demo,
+              "operate",
+            ],
+          );
+          assert.deepStrictEqual(call.arguments, {
+            operation: recheck,
+            parameters: { times: "3" },
+            repository,
+          });
+          const waiting = yield* waitingRequest(stores, call, demo);
+          const answer = (body: Schema.Json) =>
+            request(session)({
+              method: "POST",
+              url: `/api/conversations/c-1/requests/${waiting.id}/answer`,
+              body: Option.some(body),
+            });
+          const always = yield* answer({ answer: "always" });
+          assert.strictEqual(always.status, 400, always.text);
+          assert.include(always.text, "conversation.not_grantable");
+          const none = yield* Ref.get(pluginCalls);
+          assert.isEmpty(none, "a refused answer runs nothing");
+          const once = yield* answer({ answer: "once" });
+          assert.strictEqual(once.status, 200, once.text);
+          assert.include(once.text, '"_tag":"Ran"');
+          const ran = yield* Ref.get(pluginCalls);
+          assert.deepStrictEqual(
+            ran.map(({ parameters, repository: named, caller }) => ({
+              parameters,
+              repository: Option.getOrNull(named),
+              login: String(caller.login),
+            })),
+            [{ parameters: { times: 3 }, repository, login: "alice" }],
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
   );
 });
