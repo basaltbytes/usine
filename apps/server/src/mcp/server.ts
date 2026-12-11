@@ -40,9 +40,9 @@ const unlistedOperation = Effect.fn("Mcp.unlistedOperation")(function* (
   tool: OperatorTool,
   args: ToolArguments,
 ) {
-  if (Option.isNone(tool.listed)) return Option.none<OperatorResponse>();
+  if (tool._tag !== "CallOperation") return Option.none<OperatorResponse>();
   const operation = Schema.is(Schema.String)(args.operation) ? args.operation : "";
-  if (tool.listed.value.includes(operation)) return Option.none<OperatorResponse>();
+  if (tool.listed.includes(operation)) return Option.none<OperatorResponse>();
   yield* Effect.logInfo("Operation refused: the token doesn't list it", { operation });
   const refusal = apiError(OperationNotListed, { operation });
   const text = yield* Schema.encodeEffect(JsonText)({

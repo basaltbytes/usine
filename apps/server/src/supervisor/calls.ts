@@ -14,6 +14,7 @@ import {
 import { Effect, Option, Result, Schema } from "effect";
 import {
   CALL_OPERATION_TOOL,
+  type CallOperationTool,
   type OperatorTool,
   operatorRequest,
   type ToolArguments,
@@ -107,7 +108,7 @@ const pluginCallTarget = (
  * or when `resolve` fails.
  */
 export const pluginOperationCall = Effect.fn("Supervisor.pluginOperationCall")(function* (
-  tool: OperatorTool,
+  tool: CallOperationTool,
   args: ToolArguments,
   resolve: (
     operation: PluginOperationName,
@@ -123,7 +124,7 @@ export const pluginOperationCall = Effect.fn("Supervisor.pluginOperationCall")(f
     ),
   );
   const { operation } = decoded;
-  if (!Option.exists(tool.listed, (listed) => listed.includes(operation))) {
+  if (!tool.listed.includes(operation)) {
     yield* Effect.logInfo("Supervisor call refused: no loaded plugin offers the operation", {
       operation,
     });

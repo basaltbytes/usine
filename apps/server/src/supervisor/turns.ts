@@ -28,7 +28,6 @@ import { ceilingAdmits, listsPluginOperation, type OperationId } from "../auth/m
 import { routedOperatorCall } from "../mcp/http.ts";
 import {
   CALL_OPERATION,
-  CALL_OPERATION_TOOL,
   loadOperatorTools,
   operationTool,
   type OperatorTool,
@@ -145,7 +144,7 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
       .join(", "),
   });
   const gate: GatedCall = (tool, args, toolCall) =>
-    (tool.name === CALL_OPERATION_TOOL
+    (tool._tag === "CallOperation"
       ? pluginOperationCall(tool, args, resolveOperation)
       : operationCall(tool, args, resolve)
     ).pipe(

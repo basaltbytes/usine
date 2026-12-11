@@ -1,6 +1,6 @@
 import type { PermissionGrant } from "@usine/core/access";
 import { MinimumPermission, permitsSomewhere } from "@usine/orchestrator/operator/http";
-import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import { McpSchema } from "effect/ai";
 import type { PluginOperationView } from "@usine/api/operations";
 import { jsonKey } from "@usine/core/json-key";
@@ -70,14 +70,8 @@ export const PublishedApi = Schema.Struct({
 });
 export type PublishedApi = typeof PublishedApi.Type;
 
-/** One operator operation exposed as an MCP tool. */
-export interface OperatorTool {
-  /**
-   * For the tool `callOperation`: the plugin operations that the token lists. The tool refuses any
-   * other operation with `operation.not_listed` before it calls the operations route, and takes
-   * `parameters` and `repository` as arguments, which it sends as the route's body.
-   */
-  readonly listed: Option.Option<ReadonlyArray<string>>;
+/** What every operator tool holds: the route it calls and how the model sees it. */
+interface ToolFields {
   readonly name: string;
   readonly operationId: OperationId | string;
   readonly method: (typeof HTTP_METHODS)[Method];
@@ -89,6 +83,21 @@ export interface OperatorTool {
   readonly permission: MinimumPermission;
   readonly descriptor: McpSchema.Tool;
 }
+
+/**
+ * One operator operation exposed as an MCP tool: an `Endpoint`, generated from an operation of the
+ * `operator` group, whose body argument is `body`; or `CallOperation`, the tool of the operations
+ * route, with `listed`, the plugin operations that the token lists. `CallOperation` refuses any
+ * other operation with `operation.not_listed` before it calls the route, and takes `parameters`
+ * and `repository` as arguments, which it sends as the route's body.
+ */
+export type OperatorTool = Data.TaggedEnum<{
+  Endpoint: ToolFields;
+  CallOperation: ToolFields & { readonly listed: ReadonlyArray<string> };
+}>;
+export const OperatorTool = Data.taggedEnum<OperatorTool>();
+/** The tool `callOperation`. */
+export type CallOperationTool = Data.TaggedEnum.Value<OperatorTool, "CallOperation">;
 
 const COMPONENT_PREFIX = "#/components/schemas/";
 
@@ -271,8 +280,7 @@ const tool = (
       ? parametersSchema
       : ({ ...parametersSchema, required } satisfies JsonSchema);
   const readOnly = method === "get";
-  return {
-    listed: Option.none(),
+  return OperatorTool.Endpoint({
     name,
     operationId: operation.operationId,
     method: HTTP_METHODS[method],
@@ -294,7 +302,7 @@ const tool = (
         openWorldHint: false,
       },
     }),
-  };
+  });
 };
 
 /** The tools of a published document. */
@@ -444,8 +452,8 @@ export const operationTool = (
         "The result is the operation's outcome as JSON: a code, its data, and a sentence.",
       ].join("\n");
       const title = operation.summary ?? "Call an operation";
-      return {
-        listed: Option.some(listed),
+      return OperatorTool.CallOperation({
+        listed,
         name: CALL_OPERATION_TOOL,
         operationId: CALL_OPERATION,
         method: "POST",
@@ -486,7 +494,7 @@ export const operationTool = (
             openWorldHint: true,
           },
         }),
-      };
+      });
     }),
   );
 
@@ -515,7 +523,7 @@ export const operatorRequest = (
   tool: OperatorTool,
   args: ToolArguments,
 ): Result.Result<OperatorRequest, string> => {
-  const call = Option.isSome(tool.listed);
+  const call = tool._tag === "CallOperation";
   const known = new Set([
     ...tool.pathParameters,
     ...tool.queryParameters,
