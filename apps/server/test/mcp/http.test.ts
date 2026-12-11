@@ -745,7 +745,11 @@ describe("operator MCP endpoint", () => {
           get: (name) =>
             Option.fromUndefinedOr(name === gitHubPlugin.name ? gitHubPlugin : undefined),
         },
-        sources: { delivered: () => Effect.void, attached: Effect.succeed(new Set()) },
+        sources: {
+          delivered: () => Effect.void,
+          attached: Effect.succeed(new Set()),
+          takesDeliveries: () => Effect.succeedNone,
+        },
       }).pipe(
         HttpRouter.provideRequest(
           Layer.succeed(

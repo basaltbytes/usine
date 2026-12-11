@@ -167,7 +167,7 @@ Each plugin that declares a webhook receives deliveries at `POST /webhooks/<plug
 | `204` | The plugin took the delivery. |
 | `400` | The body is over the plugin's size limit (at most 25 MiB), wasn't read within ten seconds, or isn't a delivery that the plugin accepts. |
 | `401` | The signature is missing or invalid. |
-| `404` | No loaded plugin has that name, the plugin declares no webhook, or the running plugin takes no deliveries, such as `github` outside `endpoint` mode. |
+| `404` | No loaded plugin has that name, the plugin declares no webhook, or the running plugin takes no deliveries, such as `github` outside `endpoint` mode. usine answers a running plugin that takes no deliveries before it reads the secret or the body. |
 | `503` | The entry maps no variable for the secret or the variable isn't set, the plugin isn't running, or it didn't take the delivery in time. |
 
 ## Trust

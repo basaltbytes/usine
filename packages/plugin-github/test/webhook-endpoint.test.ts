@@ -4,7 +4,7 @@ import { PluginSettings } from "@usine/plugin/host";
 import { Sources } from "@usine/plugin/source";
 import { TestHost, testLayer } from "@usine/plugin/testing";
 import type { WebhookDelivery } from "@usine/plugin/webhook";
-import { DateTime, Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Layer, Logger, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { webhookSilent } from "../src/messages.ts";
 import { gitHubPlugin } from "../src/plugin.ts";
@@ -46,6 +46,32 @@ describe("The github plugin's webhook endpoint", () => {
       const heard = yield* endpoint.reports;
       assert.deepStrictEqual(heard, []);
     }).pipe(Effect.provide(endpointLayer({ mode: "endpoint", publicUrl }, configured)));
+  });
+
+  it.effect("logs the silence once, while each poll cycle reports it", () => {
+    const warnings: Array<string> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(String(message));
+    });
+    return Effect.gen(function* () {
+      const endpoint = yield* WebhookEndpoint;
+      yield* TestClock.adjust("10 minutes");
+      const cycles = yield* Effect.forEach([1, 2, 3], () => endpoint.reports);
+      assert.deepStrictEqual(
+        cycles.map((reports) => reports.length),
+        [1, 1, 1],
+      );
+      assert.strictEqual(
+        warnings.filter((warning) => warning.includes("has received no verified delivery")).length,
+        1,
+      );
+    }).pipe(
+      Effect.provide(
+        endpointLayer({ mode: "endpoint", publicUrl }, []).pipe(
+          Layer.provideMerge(Logger.layer([logger])),
+        ),
+      ),
+    );
   });
 
   it.effect("takes no delivery and sets no URL when the mode isn't endpoint", () => {

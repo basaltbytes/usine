@@ -123,7 +123,8 @@ const gitHubSource = Layer.effect(
         labels: Option.some(payloadLabels),
         approval: Option.some(gitHubApproval(github.kind)),
         refresh,
-        // Only the endpoint mode takes deliveries; the server answers 404 in the others.
+        // Only the endpoint mode takes deliveries; in the others, the server answers 404 before
+        // it reads the body.
         delivered: endpoint.active
           ? Option.some((delivery: WebhookDelivery) =>
               endpoint.received.pipe(

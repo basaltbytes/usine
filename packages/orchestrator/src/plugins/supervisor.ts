@@ -529,6 +529,12 @@ const makeSources = Effect.gen(function* () {
       labels,
       approval,
       handlers,
+      takesDeliveries: (plugin) =>
+        Effect.sync(() =>
+          Option.map(runningPlugin(plugin), ({ source }) =>
+            Option.exists(source, ({ delivered: deliver }) => Option.isSome(deliver)),
+          ),
+        ),
       attached: Effect.map(SubscriptionRef.get(running), runningNames),
       attachedChanges: Stream.map(SubscriptionRef.changes(running), runningNames),
     }),
@@ -871,6 +877,11 @@ export class TriggerSources extends Context.Service<
     ) => ApprovalNotes;
     /** The `labels` and `approval` handlers of `plugin`'s running source, for its intake. */
     readonly handlers: (plugin: PluginName) => SourceHandlers;
+    /**
+     * Whether `plugin`'s running source has a `delivered` handler, so that a webhook route can
+     * refuse a delivery before it reads the body. `None` while the plugin isn't running.
+     */
+    readonly takesDeliveries: (plugin: PluginName) => Effect.Effect<Option.Option<boolean>>;
     /** The plugins whose sources are attached. */
     readonly attached: Effect.Effect<ReadonlySet<PluginName>>;
     /** The plugins whose sources are attached now, then after each attach or detach. */
@@ -933,6 +944,7 @@ export class TriggerSources extends Context.Service<
       ),
     approval: (_loop, policy) => noApprovalNotes(policy),
     handlers: () => ({ labels: Option.none(), approval: Option.none() }),
+    takesDeliveries: () => Effect.succeedNone,
     attached: Effect.succeed(new Set<PluginName>()),
     attachedChanges: Stream.make(new Set<PluginName>()),
   });

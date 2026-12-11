@@ -62,6 +62,8 @@ export class WebhookEndpoint extends Context.Service<
       }
       const startedAt = yield* Clock.currentTimeMillis;
       const heard = yield* Ref.make(false);
+      // The silence is logged once, when it starts, and not at each poll cycle that reports it.
+      const logged = yield* Ref.make(false);
       const report = SourceFailureReport.make({
         key: "webhook:silent",
         code: webhookSilent.code,
@@ -83,9 +85,11 @@ export class WebhookEndpoint extends Context.Service<
           if (yield* Ref.get(heard)) return [];
           const now = yield* Clock.currentTimeMillis;
           if (now - startedAt < Duration.toMillis(SILENCE)) return [];
-          yield* Effect.logWarning("The webhook endpoint has received no verified delivery", {
-            publicUrl: publicUrl.href,
-          });
+          if (!(yield* Ref.getAndSet(logged, true))) {
+            yield* Effect.logWarning("The webhook endpoint has received no verified delivery", {
+              publicUrl: publicUrl.href,
+            });
+          }
           return [report];
         }),
       };

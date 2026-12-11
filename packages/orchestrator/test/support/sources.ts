@@ -123,6 +123,7 @@ const sourcesWith = (
       ? gitHubApproval("app")(loop, policy, payload)
       : { required: Option.none(), notes: [] },
   handlers: () => ({ labels: Option.none(), approval: Option.none() }),
+  takesDeliveries: () => Effect.succeedNone,
   attached: Effect.succeed(new Set()),
   attachedChanges: Stream.make(new Set<PluginName>()),
 });

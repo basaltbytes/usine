@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ItemKey } from "@usine/core/item";
 import { MessageCode } from "@usine/core/message";
-import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
+import { HostServiceName, OperationName, PluginName, StreamName } from "@usine/core/plugin";
 import { Operations } from "@usine/plugin/operation";
 import { CurrentItem, RefreshHint, Sources } from "@usine/plugin/source";
 import { UsineConfig } from "@usine/config/factory";
@@ -117,6 +117,43 @@ describe("PluginSupervisor", () => {
           Effect.provide(layer.pipe(Layer.provideMerge(Layer.succeed(Pager)({ page: "server" })))),
         );
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("tells whether a running plugin's source takes webhook deliveries", () =>
+    Effect.gen(function* () {
+      const quietStarted = yield* Deferred.make<void>();
+      const hookStarted = yield* Deferred.make<void>();
+      const hook = testPlugin("hook", {
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource(
+              [StreamName.make("hook.ping")],
+              () => Deferred.succeed(hookStarted, undefined).pipe(Effect.andThen(Effect.never)),
+              { delivered: Option.some(() => Effect.void) },
+            ),
+          ),
+        }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime(
+        [startingPlugin("quiet", quietStarted), hook],
+        instance,
+        [],
+      );
+      yield* Effect.gen(function* () {
+        const sources = yield* TriggerSources;
+        const before = yield* sources.takesDeliveries(hook.name);
+        assert.deepStrictEqual(before, Option.none());
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* Deferred.await(quietStarted);
+        yield* Deferred.await(hookStarted);
+        yield* settle;
+        const answers = yield* Effect.forEach(["quiet", "hook", "absent"], (name) =>
+          sources.takesDeliveries(PluginName.make(name)),
+        );
+        assert.deepStrictEqual(answers, [Option.some(false), Option.some(true), Option.none()]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
   );
 
   it.effect("builds a plugin's layer without the core's services, and starts the others", () =>

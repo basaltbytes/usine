@@ -118,6 +118,10 @@ it("hands a bearer delivery to its plugin and answers each refusal with its stat
               ),
           },
           sources: {
+            takesDeliveries: (plugin) =>
+              Effect.map(Ref.get(attached), (running) =>
+                running.has(plugin) ? Option.some(true) : Option.none(),
+              ),
             delivered: (plugin, delivery) =>
               Effect.sync(() => deliveries.push({ plugin, delivery })).pipe(
                 Effect.andThen(answer.pipe(Ref.get, Effect.flatten)),
@@ -212,6 +216,7 @@ it("verifies a GitHub delivery with the secret that the github entry maps", () =
       const sources = {
         delivered: (plugin: PluginName) => Effect.sync(() => void deliveries.push(plugin)),
         attached: Effect.succeed(new Set([gitHubPlugin.name])),
+        takesDeliveries: () => Effect.succeedSome(true),
       };
       const registry = {
         get: (name: PluginName) =>
@@ -251,5 +256,69 @@ it("verifies a GitHub delivery with the secret that the github entry maps", () =
       const withoutSecret = yield* post(signature(body));
       assert.deepEqual([signed, forged, withoutSecret], [204, 401, 503]);
       assert.deepEqual(deliveries, ["github"]);
+    }).pipe(Effect.scoped),
+  ));
+
+it("answers 404 without reading the body when the github source takes no delivery", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const deliveries: Array<string> = [];
+      // The source of the github plugin outside `endpoint` mode runs without `delivered`.
+      const sources = {
+        delivered: (plugin: PluginName) => Effect.sync(() => void deliveries.push(plugin)),
+        attached: Effect.succeed(new Set([gitHubPlugin.name])),
+        takesDeliveries: () => Effect.succeedSome(false),
+      };
+      const registry = {
+        get: (name: PluginName) =>
+          Option.fromUndefinedOr(name === gitHubPlugin.name ? gitHubPlugin : undefined),
+      };
+      const mapped = yield* instance({
+        github: {
+          secrets: { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" },
+          webhooks: { mode: "deliveries" },
+        },
+      });
+      // Every instance in `off` or `deliveries` mode that maps no secret.
+      const unmapped = yield* instance({});
+      const current = yield* Ref.make(mapped);
+      const web = HttpRouter.toWebHandler(
+        withEnv({ USINE_GITHUB_WEBHOOK_SECRET: githubSecret })(
+          webhookEndpoint({ instances: { get: Ref.get(current) }, registry, sources }),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
+      const content = '{"repository":{"full_name":"acme/demo"}}';
+      let pulled = 0;
+      const post = Effect.suspend(() => {
+        // Node needs `duplex` for a body stream, and the DOM's `RequestInit` doesn't declare it.
+        const init: RequestInit & { readonly duplex: "half" } = {
+          method: "POST",
+          // A body that records each read; nothing is pulled until the body is read.
+          body: new ReadableStream<Uint8Array>(
+            {
+              pull: (controller) => {
+                pulled += 1;
+                controller.enqueue(new TextEncoder().encode(content));
+                controller.close();
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+          duplex: "half",
+          headers: { "x-hub-signature-256": signature(content), "x-github-event": "issues" },
+        };
+        return Effect.promise(() =>
+          web.handler(new Request("https://usine.example.com/webhooks/github", init)),
+        );
+      }).pipe(Effect.map(({ status }) => status));
+
+      const withSecret = yield* post;
+      yield* Ref.set(current, unmapped);
+      const withoutSecret = yield* post;
+      assert.deepStrictEqual([withSecret, withoutSecret], [404, 404]);
+      assert.strictEqual(pulled, 0);
+      assert.deepStrictEqual(deliveries, []);
     }).pipe(Effect.scoped),
   ));

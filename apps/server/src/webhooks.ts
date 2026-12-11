@@ -40,7 +40,7 @@ export interface WebhookServices {
   /** The current configuration, whose plugin entries map each webhook's secret. */
   readonly instances: Pick<CurrentInstance["Service"], "get">;
   readonly registry: Pick<PluginRegistry["Service"], "get">;
-  readonly sources: Pick<TriggerSources["Service"], "delivered" | "attached">;
+  readonly sources: Pick<TriggerSources["Service"], "delivered" | "attached" | "takesDeliveries">;
 }
 
 const refused = (status: WebhookRequestError["status"], message: string) =>
@@ -49,7 +49,8 @@ const refused = (status: WebhookRequestError["status"], message: string) =>
 /**
  * Reads a delivery to `name`'s webhook within its declared size and ten seconds, verifies its
  * signature over the raw bytes with `secret`, and hands it to the plugin's source within two
- * seconds.
+ * seconds. Answers 404, without reading the body, when the plugin's running source takes no
+ * delivery.
  */
 const receive = Effect.fn("Server.pluginWebhook")(function* (
   services: WebhookServices,
@@ -63,6 +64,12 @@ const receive = Effect.fn("Server.pluginWebhook")(function* (
     return yield* refused(404, "The plugin has no webhook");
   }
   const declaration = plugin.value.webhook.value;
+  // A running source without `delivered`, such as GitHub's outside `endpoint` mode, takes no
+  // delivery: the route answers before it reads the secret or the body.
+  const takes = yield* services.sources.takesDeliveries(name);
+  if (Option.contains(takes, false)) {
+    return yield* refused(404, "The plugin takes no webhook delivery");
+  }
   const key = yield* secret;
   if (Option.isNone(key)) return yield* refused(503, "The plugin's webhook secret isn't set");
   const request = yield* HttpServerRequest.HttpServerRequest;
