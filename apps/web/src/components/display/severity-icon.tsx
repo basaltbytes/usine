@@ -1,9 +1,10 @@
 import { InfoIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { NoticeSeverity } from "@usine/core/display";
-import { severityLabel } from "~/lib/needs-you/strings";
+import { severityLabel } from "~/lib/display/strings";
 import { cn } from "~/lib/utils";
 
-const severityIcons = {
+/** The one icon of each severity, and its colour. */
+export const severityIcons = {
   information: { Icon: InfoIcon, color: "text-muted-foreground" },
   warning: { Icon: WarningIcon, color: "text-warning" },
   error: { Icon: WarningCircleIcon, color: "text-destructive" },

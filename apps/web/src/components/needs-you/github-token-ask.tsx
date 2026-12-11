@@ -12,7 +12,7 @@ import {
 } from "~/components/ui/dialog";
 import { needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
-import { NoticeActions } from "./notice-actions";
+import { NoticeActions } from "~/components/display/notice-actions";
 
 type GitHubTokenAskProps = {
   readonly need: GitHubTokenNeed;

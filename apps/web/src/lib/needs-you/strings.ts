@@ -1,5 +1,4 @@
 import type { NeedView, UnresponsiveWorkerNeed } from "@usine/api/needs";
-import type { NoticeSeverity } from "@usine/core/display";
 import { DateTime } from "effect";
 import { timestampLabel } from "~/lib/strings";
 import { previewText } from "~/lib/runs/transcript/document/text";
@@ -7,13 +6,6 @@ import { previewText } from "~/lib/runs/transcript/document/text";
 /** Returns a sentence that the server built as Markdown, as plain text on one line. */
 export const messageText = (message: string): string =>
   previewText(message).replaceAll(/\\([!-/:-@[-`{-~])/gu, "$1");
-
-/** Names a notice's severity beside its icon, so that colour is never the only signal. */
-export const severityLabel = {
-  information: "Information",
-  warning: "Warning",
-  error: "Error",
-} as const satisfies Record<NoticeSeverity, string>;
 
 export const attentionActionLabel = { dismissNeed: "Dismiss", undoDismissNeed: "Undo" } as const;
 export const attentionActionProgress = {
@@ -41,8 +33,6 @@ export const needSettingsLabel = "Settings";
 /** Runs the GitHub access check again. */
 export const checkAccess = "Check again";
 export const checkingAccess = "Checking…";
-/** Tells screen readers that a fix link opens a GitHub page or the guide in a new tab. */
-export const opensInNewTab = "(opens in a new tab)";
 
 export const attentionTitle = "Needs attention";
 export const attentionEmpty = "Nothing needs attention";

@@ -1,7 +1,7 @@
 import type { AccessProblem, AccessProblemEntry } from "@usine/api/github";
 import { jsonKey } from "@usine/core/json-key";
 import type { ReactNode } from "react";
-import { NoticeActions } from "~/components/needs-you/notice-actions";
+import { NoticeActions } from "~/components/display/notice-actions";
 import { Button } from "~/components/ui/button";
 import { Item, ItemContent, ItemGroup } from "~/components/ui/item";
 import { checking as checkingLabel, recheck } from "~/features/setup/strings";

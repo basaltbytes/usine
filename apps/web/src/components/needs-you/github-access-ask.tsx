@@ -14,7 +14,7 @@ import { useGitHubAccessCheck } from "~/hooks/use-github-access-check";
 import { useInstanceCan } from "~/lib/permissions";
 import { checkAccess, checkingAccess, needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
-import { NoticeActions } from "./notice-actions";
+import { NoticeActions } from "~/components/display/notice-actions";
 
 type GitHubAccessAskProps = {
   readonly need: GitHubAccessNeed | GitHubAccessCheckFailedNeed;

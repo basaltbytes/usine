@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useOpenRun } from "~/hooks/use-open-run";
 import { needContext } from "~/lib/needs-you/context";
 import { NeedItem } from "./need-item";
-import { NoticeActions } from "./notice-actions";
+import { NoticeActions } from "~/components/display/notice-actions";
 
 type NoticeNeedProps = {
   readonly need: NeedView;

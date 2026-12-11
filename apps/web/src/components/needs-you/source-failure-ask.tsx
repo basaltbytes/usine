@@ -13,8 +13,8 @@ import {
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import { needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
-import { NoticeActions } from "./notice-actions";
-import { SeverityIcon } from "./severity-icon";
+import { NoticeActions } from "~/components/display/notice-actions";
+import { SeverityIcon } from "~/components/display/severity-icon";
 
 type SourceFailureAskProps = {
   readonly need: SourceFailureNeed;
