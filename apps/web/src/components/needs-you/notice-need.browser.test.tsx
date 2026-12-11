@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CheckRunsWithheldNeed } from "@usine/api/needs";
 import { CheckRunName } from "@usine/core/check-run";
 import { LoopName } from "@usine/core/loop";
-import { WriterLogin } from "@usine/core/worker";
+import { BotLogin } from "@usine/core/worker";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -42,7 +42,7 @@ it("shows a need's notice with its sentence through the Markdown renderer", asyn
     loop: LoopName.make("acme/review"),
     check: CheckRunName.make("usine/review"),
     reason: "withheld",
-    login: WriterLogin.make("usine[bot]"),
+    login: BotLogin.make("usine[bot]"),
     ...completion(id, {
       code: "code_host.check_runs_withheld",
       severity: "warning",

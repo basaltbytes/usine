@@ -286,12 +286,12 @@ try {
 
     const token = readFileSync(join(instance, ".usine", "admin-token"), "utf8").trim();
     const runs = await poll(60, async () => {
-      const response = await fetch(`${origin}/api/overview`, {
-        headers: { authorization: `Bearer ${token}`, "x-usine-view": "shell" },
+      const response = await fetch(`${origin}/api/views/navigation`, {
+        headers: { authorization: `Bearer ${token}` },
       });
       if (!response.ok) return undefined;
-      const overview = await response.json();
-      const opened = (overview.projects ?? []).flatMap((project) => project.runs ?? []);
+      const navigation = await response.json();
+      const opened = (navigation.projects ?? []).flatMap((project) => project.runs ?? []);
       return opened.length > 0 ? opened : undefined;
     });
     if (runs === undefined) {
