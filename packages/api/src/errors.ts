@@ -83,10 +83,24 @@ export const ApiError =
 export class AccessDenied extends ApiError<AccessDenied>()("access.denied", 403, {
   /**
    * `permission` when the member lacks `permission` on the operation's scope, `supervisor_turn`
-   * for a supervisor turn's read-only credential, `token_ceiling` for a token whose operation
-   * ceiling leaves the operation out, and `member_required` for a credential without a member.
+   * for a supervisor turn's read-only credential, `operator_api_only` for a supervisor credential
+   * outside the operator API, `token_ceiling` for a token whose operation ceiling leaves the
+   * operation out, `member_required` for a credential without a member, `local` for an operation
+   * that only the local admin token calls, `setup_incomplete` for the setup session outside setup,
+   * `browser_session_required` for a device token that manages tokens, and `personal_identity`
+   * for a member whom the instance's personal identity keeps from signing in.
    */
-  reason: Schema.Literals(["permission", "supervisor_turn", "token_ceiling", "member_required"]),
+  reason: Schema.Literals([
+    "permission",
+    "supervisor_turn",
+    "operator_api_only",
+    "token_ceiling",
+    "member_required",
+    "local",
+    "setup_incomplete",
+    "browser_session_required",
+    "personal_identity",
+  ]),
   permission: Permission,
   /** The operation ID, such as `operator.approve`. */
   operation: Schema.String,
@@ -132,7 +146,14 @@ export class Unavailable extends ApiError<Unavailable>()("usine.unavailable", 50
 
 /** A store of the instance failed; the server log has the cause. */
 export class StoreFailed extends ApiError<StoreFailed>()("usine.store_failed", 500, {
-  store: Schema.Literals(["configuration", "runtime", "conversation", "permission", "review"]),
+  store: Schema.Literals([
+    "configuration",
+    "runtime",
+    "conversation",
+    "permission",
+    "review",
+    "member",
+  ]),
   /** What usine tried to do, as its log names it. */
   operation: Schema.String,
 }) {}
@@ -630,7 +651,370 @@ export class GrantNotFound extends ApiError<GrantNotFound>()("conversation.grant
   grant: Schema.String,
 }) {}
 
-/** The errors that the middleware of the operator groups answers for any endpoint. */
+// auth: sign-in, sessions, tokens, and members.
+
+/** Operation IDs of a token's ceiling that the published API doesn't have, comma-separated. */
+export class UnknownOperations extends ApiError<UnknownOperations>()(
+  "auth.unknown_operations",
+  400,
+  { operations: Schema.String, count: Schema.Int },
+) {}
+
+/** A GitHub sign-in callback whose state doesn't match the browser's. */
+export class SignInUnverified extends ApiError<SignInUnverified>()(
+  "auth.sign_in_unverified",
+  400,
+  {},
+) {}
+
+/** The GitHub sign-in, on the web or for a device, expired or was already completed. */
+export class SignInExpired extends ApiError<SignInExpired>()("auth.sign_in_expired", 401, {
+  flow: Schema.Literals(["web", "device"]),
+}) {}
+
+/**
+ * A one-time sign-in link that expired or was already used, or whose member was removed since it
+ * was issued.
+ */
+export class SignInLinkInvalid extends ApiError<SignInLinkInvalid>()("auth.link_invalid", 401, {
+  reason: Schema.Literals(["expired", "member_removed"]),
+}) {}
+
+/** The instance has members, so the first enrollment of setup is over. */
+export class SetupCompleted extends ApiError<SetupCompleted>()("auth.setup_completed", 409, {}) {}
+
+/** Too many sign-in requests from the client, or to the instance, in the last minute. */
+export class SignInRateLimited extends ApiError<SignInRateLimited>()(
+  "auth.rate_limited",
+  429,
+  {},
+) {}
+
+/** A device sign-in polled again before its interval. */
+export class PollTooSoon extends ApiError<PollTooSoon>()("auth.poll_too_soon", 429, {}) {}
+
+/** GitHub sign-in is off while the instance acts on GitHub as the personal identity `login`. */
+export class GitHubSignInOff extends ApiError<GitHubSignInOff>()("auth.github_sign_in_off", 403, {
+  login: Schema.String,
+}) {}
+
+/** The instance has no usable GitHub client ID and secret for sign-in. */
+export class GitHubSignInUnavailable extends ApiError<GitHubSignInUnavailable>()(
+  "auth.github_sign_in_unavailable",
+  503,
+  {
+    reason: Schema.Literals(["invalid_configuration", "unreadable_credentials", "not_configured"]),
+  },
+) {}
+
+/** A request to GitHub for sign-in, or to look up an account, failed or timed out. */
+export class GitHubAuthorizationFailed extends ApiError<GitHubAuthorizationFailed>()(
+  "auth.github_failed",
+  502,
+  {},
+) {}
+
+/** GitHub refused the authorization of a web or device sign-in. */
+export class GitHubAuthorizationRefused extends ApiError<GitHubAuthorizationRefused>()(
+  "auth.github_refused",
+  403,
+  { flow: Schema.Literals(["web", "device"]) },
+) {}
+
+/** The GitHub account isn't a member of the instance. */
+export class NotAMember extends ApiError<NotAMember>()("auth.not_a_member", 403, {}) {}
+
+/**
+ * The instance acts on GitHub as the personal identity `login`, so only that account can sign in.
+ */
+export class PersonalIdentityOnly extends ApiError<PersonalIdentityOnly>()(
+  "auth.personal_identity_only",
+  403,
+  { login: Schema.String },
+) {}
+
+/** The member or the device token that posted a supervisor message is gone. */
+export class PostingCredentialRevoked extends ApiError<PostingCredentialRevoked>()(
+  "auth.posting_credential_revoked",
+  403,
+  { credential: Schema.Literals(["member", "token"]) },
+) {}
+
+/** A member with the account's ID or login exists already. */
+export class MemberExists extends ApiError<MemberExists>()("auth.member_exists", 409, {
+  login: Schema.String,
+}) {}
+
+/** Another member has the login. */
+export class LoginTaken extends ApiError<LoginTaken>()("auth.login_taken", 409, {
+  login: Schema.String,
+}) {}
+
+/** The member is the last instance admin. */
+export class LastAdmin extends ApiError<LastAdmin>()("auth.last_admin", 409, {}) {}
+
+/**
+ * Members can't be added, and the account `login` can't be removed, while the instance acts on
+ * GitHub as the personal identity `login`.
+ */
+export class PersonalIdentityMembers extends ApiError<PersonalIdentityMembers>()(
+  "auth.personal_identity_members",
+  409,
+  { login: Schema.String, action: Schema.Literals(["add", "remove"]) },
+) {}
+
+/** The instance has no configuration yet, so it has no role bindings to grant. */
+export class ConfigurationMissing extends ApiError<ConfigurationMissing>()(
+  "auth.configuration_missing",
+  503,
+  {},
+) {}
+
+/** The token's scopes exceed the caller's permissions. */
+export class ScopesExceeded extends ApiError<ScopesExceeded>()("auth.scopes_exceeded", 403, {}) {}
+
+/** The token's operations exceed the operation ceiling of the caller's token. */
+export class OperationsExceeded extends ApiError<OperationsExceeded>()(
+  "auth.operations_exceeded",
+  403,
+  {},
+) {}
+
+/** The token's expiry isn't in the future. */
+export class ExpiryInPast extends ApiError<ExpiryInPast>()("auth.expiry_in_past", 400, {}) {}
+
+/**
+ * The token to create, or whose scopes to set, would outlive the caller's device token.
+ */
+export class ExpiryBeyondCaller extends ApiError<ExpiryBeyondCaller>()(
+  "auth.expiry_beyond_caller",
+  403,
+  { action: Schema.Literals(["create", "set_scopes"]) },
+) {}
+
+/** A browser session follows the member's role bindings, so its scopes can't be set. */
+export class SessionScopesFixed extends ApiError<SessionScopesFixed>()(
+  "auth.session_scopes_fixed",
+  400,
+  {},
+) {}
+
+/** The member has no token with the ID. */
+export class TokenNotFound extends ApiError<TokenNotFound>()("auth.token_not_found", 404, {
+  token: Schema.String,
+}) {}
+
+/** Every member can sign in, so setup opens no session for the account of a personal identity. */
+export class NoPersonalIdentity extends ApiError<NoPersonalIdentity>()(
+  "auth.no_personal_identity",
+  409,
+  {},
+) {}
+
+// setup
+
+/** The server serves no setup. */
+export class SetupUnavailable extends ApiError<SetupUnavailable>()("setup.unavailable", 503, {}) {}
+
+/** A GitHub App creation callback whose state doesn't match the browser's. */
+export class AppCreationUnverified extends ApiError<AppCreationUnverified>()(
+  "setup.app_creation_unverified",
+  400,
+  {},
+) {}
+
+/** The App creation expired or was already completed. */
+export class AppCreationExpired extends ApiError<AppCreationExpired>()(
+  "setup.app_creation_expired",
+  400,
+  {},
+) {}
+
+/** GitHub didn't convert the App manifest into an App. */
+export class AppCreationFailed extends ApiError<AppCreationFailed>()(
+  "setup.app_creation_failed",
+  502,
+  {},
+) {}
+
+/** The instance already has App credentials. */
+export class AppExists extends ApiError<AppExists>()("setup.app_exists", 409, {}) {}
+
+/** The App's private key can't sign. */
+export class PrivateKeyUnusable extends ApiError<PrivateKeyUnusable>()(
+  "setup.private_key_unusable",
+  400,
+  {},
+) {}
+
+/** The text to restore isn't App credentials. */
+export class AppCredentialsInvalid extends ApiError<AppCredentialsInvalid>()(
+  "setup.app_credentials_invalid",
+  400,
+  {},
+) {}
+
+/** The saved App credentials don't load; `detail` says why. */
+export class AppCredentialsUnusable extends ApiError<AppCredentialsUnusable>()(
+  "setup.app_credentials_unusable",
+  409,
+  { detail: Schema.String },
+) {}
+
+/** The App credentials couldn't be written; `detail` says why. */
+export class AppCredentialsUnwritable extends ApiError<AppCredentialsUnwritable>()(
+  "setup.app_credentials_unwritable",
+  500,
+  { detail: Schema.String },
+) {}
+
+/** Setup couldn't read the instance folder's setup files, or the App ID setting. */
+export class SetupFilesUnreadable extends ApiError<SetupFilesUnreadable>()(
+  "setup.files_unreadable",
+  500,
+  { part: Schema.Literals(["files", "app_id"]) },
+) {}
+
+/** Setup couldn't record that App creation started. */
+export class ProgressUnwritable extends ApiError<ProgressUnwritable>()(
+  "setup.progress_unwritable",
+  500,
+  {},
+) {}
+
+/** Setup couldn't check the App's installation and access. */
+export class AppCheckFailed extends ApiError<AppCheckFailed>()("setup.app_check_failed", 502, {}) {}
+
+/** The runtime runs, so setup can't change the GitHub identity or replace the App. */
+export class RuntimeRunning extends ApiError<RuntimeRunning>()("setup.runtime_running", 409, {
+  action: Schema.Literals(["identity", "replace_app"]),
+}) {}
+
+/** The environment sets the App, with the `count` variables `variables`. */
+export class AppInEnvironment extends ApiError<AppInEnvironment>()(
+  "setup.app_in_environment",
+  409,
+  { variables: Schema.String, count: Schema.Int },
+) {}
+
+/** The App credentials couldn't be set aside; `detail` says why. */
+export class AppSetAsideFailed extends ApiError<AppSetAsideFailed>()(
+  "setup.app_set_aside_failed",
+  500,
+  { detail: Schema.String },
+) {}
+
+/** Only the account `login` of the operator's token can choose to act as it. */
+export class PersonalIdentityCaller extends ApiError<PersonalIdentityCaller>()(
+  "setup.personal_identity_caller",
+  403,
+  { login: Schema.String },
+) {}
+
+/**
+ * The configuration doesn't allow a personal identity: the worker `worker` of kind `kind` isn't
+ * local, or webhooks are on. `worker` and `kind` are empty for `webhooks`.
+ */
+export class PersonalIdentityRefused extends ApiError<PersonalIdentityRefused>()(
+  "setup.personal_identity_refused",
+  409,
+  {
+    reason: Schema.Literals(["remote_worker", "webhooks"]),
+    worker: Schema.String,
+    kind: Schema.String,
+  },
+) {}
+
+/** usine can't use the operator's token; `detail` says why. */
+export class PersonalIdentityUnavailable extends ApiError<PersonalIdentityUnavailable>()(
+  "setup.personal_identity_unavailable",
+  409,
+  { detail: Schema.String },
+) {}
+
+/** Setup couldn't check the access of the personal identity; `detail` says why. */
+export class AccessCheckFailed extends ApiError<AccessCheckFailed>()(
+  "setup.access_check_failed",
+  502,
+  { detail: Schema.String },
+) {}
+
+// provider
+
+/** The server serves no provider connections. */
+export class ProviderUnavailable extends ApiError<ProviderUnavailable>()(
+  "provider.unavailable",
+  503,
+  {},
+) {}
+
+/** A destination refused or failed a provider request; `detail` is what it answered. */
+export class ProviderRequestFailed extends ApiError<ProviderRequestFailed>()(
+  "provider.request_failed",
+  503,
+  { detail: Schema.String },
+) {}
+
+/** The errors of sign-in, sessions, tokens, and members. */
+export const authErrors = [
+  UnknownOperations,
+  SignInUnverified,
+  SignInExpired,
+  SignInLinkInvalid,
+  SetupCompleted,
+  SignInRateLimited,
+  PollTooSoon,
+  GitHubSignInOff,
+  GitHubSignInUnavailable,
+  GitHubAuthorizationFailed,
+  GitHubAuthorizationRefused,
+  NotAMember,
+  PersonalIdentityOnly,
+  PostingCredentialRevoked,
+  MemberExists,
+  LoginTaken,
+  LastAdmin,
+  PersonalIdentityMembers,
+  ConfigurationMissing,
+  ScopesExceeded,
+  OperationsExceeded,
+  ExpiryInPast,
+  ExpiryBeyondCaller,
+  SessionScopesFixed,
+  TokenNotFound,
+  NoPersonalIdentity,
+] as const;
+
+/** The errors of setup. */
+export const setupErrors = [
+  SetupUnavailable,
+  AppCreationUnverified,
+  AppCreationExpired,
+  AppCreationFailed,
+  AppExists,
+  PrivateKeyUnusable,
+  AppCredentialsInvalid,
+  AppCredentialsUnusable,
+  AppCredentialsUnwritable,
+  SetupFilesUnreadable,
+  ProgressUnwritable,
+  AppCheckFailed,
+  RuntimeRunning,
+  AppInEnvironment,
+  AppSetAsideFailed,
+  PersonalIdentityCaller,
+  PersonalIdentityRefused,
+  PersonalIdentityUnavailable,
+  AccessCheckFailed,
+] as const;
+
+/** The errors of provider connections. */
+export const providerErrors = [ProviderUnavailable, ProviderRequestFailed] as const;
+
+/**
+ * The errors that the middleware of the operator groups, and of the sign-in, setup, and provider
+ * groups, answers for any endpoint.
+ */
 export const sharedErrors = [
   AccessDenied,
   RequestInvalid,
@@ -697,6 +1081,9 @@ export const apiErrors = [
   RequestAnswered,
   NotGrantable,
   GrantNotFound,
+  ...authErrors,
+  ...setupErrors,
+  ...providerErrors,
 ] as const;
 
 type AnyApiError = (typeof apiErrors)[number];

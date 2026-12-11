@@ -74,6 +74,53 @@ import {
   UpgradeRefused,
   WalkthroughStampMismatch,
   WorkerPreflightRejected,
+  UnknownOperations,
+  SignInUnverified,
+  SignInExpired,
+  SignInLinkInvalid,
+  SetupCompleted,
+  SignInRateLimited,
+  PollTooSoon,
+  GitHubSignInOff,
+  GitHubSignInUnavailable,
+  GitHubAuthorizationFailed,
+  GitHubAuthorizationRefused,
+  NotAMember,
+  PersonalIdentityOnly,
+  PostingCredentialRevoked,
+  MemberExists,
+  LoginTaken,
+  LastAdmin,
+  PersonalIdentityMembers,
+  ConfigurationMissing,
+  ScopesExceeded,
+  OperationsExceeded,
+  ExpiryInPast,
+  ExpiryBeyondCaller,
+  SessionScopesFixed,
+  TokenNotFound,
+  NoPersonalIdentity,
+  SetupUnavailable,
+  AppCreationUnverified,
+  AppCreationExpired,
+  AppCreationFailed,
+  AppExists,
+  PrivateKeyUnusable,
+  AppCredentialsInvalid,
+  AppCredentialsUnusable,
+  AppCredentialsUnwritable,
+  SetupFilesUnreadable,
+  ProgressUnwritable,
+  AppCheckFailed,
+  RuntimeRunning,
+  AppInEnvironment,
+  AppSetAsideFailed,
+  PersonalIdentityCaller,
+  PersonalIdentityRefused,
+  PersonalIdentityUnavailable,
+  AccessCheckFailed,
+  ProviderUnavailable,
+  ProviderRequestFailed,
 } from "../errors.ts";
 import { entry, runStateWords } from "./entry.ts";
 
@@ -89,7 +136,7 @@ const error = <Code extends ApiErrorCode, Data>(
 export const errorEntries = {
   "access.denied": error(
     AccessDenied,
-    "{reason, select, supervisor_turn {A supervisor turn can only read, so it can't call {operation}.} token_ceiling {This token can't call {operation}.} member_required {Sign in as a member to call {operation}.} other {You need the {permission} permission{scope, select, project { on {project}} instance { on the instance} other {}} to call {operation}.}}",
+    "{reason, select, supervisor_turn {A supervisor turn can only read, so it can't call {operation}.} operator_api_only {A supervisor turn can call only the operator API, so it can't call {operation}.} token_ceiling {This token can't call {operation}.} member_required {Sign in as a member to call {operation}.} local {Only the local admin token can call {operation}. Run usine sign-in-link on the instance machine.} setup_incomplete {Complete setup before you call {operation}.} browser_session_required {Sign in with a browser session to call {operation}.} personal_identity {This instance acts on GitHub as the account of its personal identity, and only that account can sign in. You can read your session and sign out.} other {You need the {permission} permission{scope, select, project { on {project}} instance { on the instance} other {}} to call {operation}.}}",
   ),
   "request.invalid": error(
     RequestInvalid,
@@ -106,7 +153,7 @@ export const errorEntries = {
   ),
   "usine.store_failed": error(
     StoreFailed,
-    "usine couldn't use its {store, select, configuration {configuration} runtime {runtime} conversation {conversation} permission {permission} other {review}} store. Try again; the server log has the cause.",
+    "usine couldn't use its {store, select, configuration {configuration} runtime {runtime} conversation {conversation} permission {permission} member {member} other {review}} store. Try again; the server log has the cause.",
   ),
   "usine.project_not_found": error(ProjectNotFound, "Project {project} was not found."),
   "usine.repository_not_in_project": error(
@@ -312,4 +359,168 @@ export const errorEntries = {
     "This operation is outside a project, so a standing grant can't cover it. Allow it once or deny it.",
   ),
   "conversation.grant_not_found": error(GrantNotFound, "Standing grant {grant} was not found."),
+  "auth.unknown_operations": error(
+    UnknownOperations,
+    "{count, plural, one {The operation {operations} doesn't exist.} other {These operations don't exist: {operations}.}}",
+  ),
+  "auth.sign_in_unverified": error(
+    SignInUnverified,
+    "GitHub sign-in could not be verified. Start sign-in again.",
+  ),
+  "auth.sign_in_expired": error(
+    SignInExpired,
+    "{flow, select, device {Device sign-in expired. Start sign-in again.} other {The GitHub sign-in expired. Start sign-in again.}}",
+  ),
+  "auth.link_invalid": error(
+    SignInLinkInvalid,
+    "{reason, select, member_removed {This sign-in link is no longer valid.} other {This sign-in link expired or was already used. Run usine sign-in-link for a new link.}}",
+  ),
+  "auth.setup_completed": error(SetupCompleted, "Setup has already completed."),
+  "auth.rate_limited": error(
+    SignInRateLimited,
+    "Too many sign-in requests. Try again in a minute.",
+  ),
+  "auth.poll_too_soon": error(PollTooSoon, "Wait before checking the sign-in again."),
+  "auth.github_sign_in_off": error(
+    GitHubSignInOff,
+    "GitHub sign-in is off because this instance acts on GitHub as {login}. Run usine sign-in-link in the instance folder.",
+  ),
+  "auth.github_sign_in_unavailable": error(
+    GitHubSignInUnavailable,
+    "{reason, select, invalid_configuration {GitHub user authorization configuration is invalid.} unreadable_credentials {Could not read GitHub sign-in credentials. Open setup to repair the credential file.} other {GitHub sign-in is not configured. Use usine sign-in-link on the instance machine.}}",
+  ),
+  "auth.github_failed": error(
+    GitHubAuthorizationFailed,
+    "GitHub authorization failed. Try signing in again.",
+  ),
+  "auth.github_refused": error(
+    GitHubAuthorizationRefused,
+    "{flow, select, device {GitHub device authorization expired or was refused. Start sign-in again.} other {GitHub authorization was refused. Try signing in again.}}",
+  ),
+  "auth.not_a_member": error(
+    NotAMember,
+    "This GitHub login is not a member. Ask an instance admin to add you.",
+  ),
+  "auth.personal_identity_only": error(
+    PersonalIdentityOnly,
+    "This instance acts on GitHub as {login}, so only {login} can sign in.",
+  ),
+  "auth.posting_credential_revoked": error(
+    PostingCredentialRevoked,
+    "{credential, select, member {The member who posted this message was removed.} other {The token that posted this message was revoked or expired.}}",
+  ),
+  "auth.member_exists": error(MemberExists, "{login} is already a member."),
+  "auth.login_taken": error(LoginTaken, "The GitHub login {login} belongs to another member."),
+  "auth.last_admin": error(
+    LastAdmin,
+    "Grant another member instance admin access before removing the last admin.",
+  ),
+  "auth.personal_identity_members": error(
+    PersonalIdentityMembers,
+    "{action, select, add {Members can't be added while this instance acts on GitHub as {login}. Create a GitHub App to add members.} other {This instance acts on GitHub as {login}, so {login} stays a member.}}",
+  ),
+  "auth.configuration_missing": error(
+    ConfigurationMissing,
+    "Initialize configuration before enrolling members.",
+  ),
+  "auth.scopes_exceeded": error(ScopesExceeded, "Token scopes exceed your permissions."),
+  "auth.operations_exceeded": error(
+    OperationsExceeded,
+    "Token operations exceed your token's operations.",
+  ),
+  "auth.expiry_in_past": error(ExpiryInPast, "Set a token expiry in the future."),
+  "auth.expiry_beyond_caller": error(
+    ExpiryBeyondCaller,
+    "{action, select, set_scopes {Change scopes only on tokens that expire no later than your token.} other {Set a token expiry no later than your token's expiry.}}",
+  ),
+  "auth.session_scopes_fixed": error(
+    SessionScopesFixed,
+    "Browser sessions follow role bindings. Only device tokens have editable scopes.",
+  ),
+  "auth.token_not_found": error(TokenNotFound, "Token {token} was not found."),
+  "auth.no_personal_identity": error(
+    NoPersonalIdentity,
+    "Every member can sign in, so no account gets a session from setup.",
+  ),
+  "setup.unavailable": error(SetupUnavailable, "Setup is unavailable. Restart usine."),
+  "setup.app_creation_unverified": error(
+    AppCreationUnverified,
+    "App creation could not be verified. Open setup and try again.",
+  ),
+  "setup.app_creation_expired": error(
+    AppCreationExpired,
+    "App creation expired or was already completed. Open setup to continue.",
+  ),
+  "setup.app_creation_failed": error(
+    AppCreationFailed,
+    "GitHub could not complete App creation. Return to setup to recover the App or create another.",
+  ),
+  "setup.app_exists": error(
+    AppExists,
+    "This instance already has App credentials. Continue setup with the saved App.",
+  ),
+  "setup.private_key_unusable": error(
+    PrivateKeyUnusable,
+    "The private key cannot sign for this App. Generate a new RSA key in the App settings.",
+  ),
+  "setup.app_credentials_invalid": error(
+    AppCredentialsInvalid,
+    "Expected credential JSON with app_id and private_key, plus optional client_id, client_secret, and webhook_secret.",
+  ),
+  "setup.app_credentials_unusable": error(
+    AppCredentialsUnusable,
+    'usine can\'t load the GitHub App credentials: "{detail}"',
+  ),
+  "setup.app_credentials_unwritable": error(
+    AppCredentialsUnwritable,
+    'usine couldn\'t save the GitHub App credentials: "{detail}"',
+  ),
+  "setup.files_unreadable": error(
+    SetupFilesUnreadable,
+    "{part, select, app_id {Could not read the App ID setting.} other {Could not inspect the setup files. Check the instance folder permissions.}}",
+  ),
+  "setup.progress_unwritable": error(
+    ProgressUnwritable,
+    "Could not record setup progress. Check the instance folder permissions.",
+  ),
+  "setup.app_check_failed": error(
+    AppCheckFailed,
+    "Could not check the GitHub App. Check its key and permissions, then try again.",
+  ),
+  "setup.runtime_running": error(
+    RuntimeRunning,
+    "{action, select, replace_app {usine is running with this App. Stop usine, run usine replace-github-app in the instance folder, then run usine up.} other {usine is running, so setup can't change how it acts on GitHub. Set github.identity with usine config edit settings instance, then run usine restart.}}",
+  ),
+  "setup.app_in_environment": error(
+    AppInEnvironment,
+    "{count, plural, one {{variables} sets this instance's App. Unset it to create another App.} other {{variables} set this instance's App. Unset them to create another App.}}",
+  ),
+  "setup.app_set_aside_failed": error(
+    AppSetAsideFailed,
+    'usine couldn\'t set the GitHub App credentials aside: "{detail}"',
+  ),
+  "setup.personal_identity_caller": error(
+    PersonalIdentityCaller,
+    "Only {login} can choose to act on GitHub as {login}. In the instance folder, set github.identity with usine config edit settings instance, then run usine restart.",
+  ),
+  "setup.personal_identity_refused": error(
+    PersonalIdentityRefused,
+    "{reason, select, remote_worker {github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker {worker} is {kind}.} other {github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.}}",
+  ),
+  "setup.personal_identity_unavailable": error(
+    PersonalIdentityUnavailable,
+    'usine can\'t act on GitHub with your own token: "{detail}"',
+  ),
+  "setup.access_check_failed": error(
+    AccessCheckFailed,
+    'Could not check the access to the registry repositories: "{detail}"',
+  ),
+  "provider.unavailable": error(
+    ProviderUnavailable,
+    "Provider connections are unavailable. Restart usine.",
+  ),
+  "provider.request_failed": error(
+    ProviderRequestFailed,
+    'The provider connection failed: "{detail}"',
+  ),
 } satisfies { readonly [Code in ApiErrorCode]: MessageEntry<ApiErrorData<Code>> };
