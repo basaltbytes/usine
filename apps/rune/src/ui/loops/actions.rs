@@ -1,0 +1,602 @@
+//! Camera operations, drawer buffer sync, draft mutation dispatchers, and Loops keyboard handling.
+
+use rune::{Key, KeyEvent, TextEdit, Tx};
+use rune_kit::{NumberFieldState, SelectState};
+use serde_json::Value;
+use usine_rune_core::commands::AppCommand;
+use usine_rune_core::flow::{
+    FLOW_SIZES, FlowLabel, FlowLayout, FlowLoop, Focus, LayoutNode, LoopEdit, MomentRef,
+    label_slot, plan_flow_saves,
+};
+
+use crate::state::AppState;
+use crate::ui::loops::state::{
+    ApprovalMode, DRAWER_WIDTH, DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode,
+    NewLoopModalState, PendingLeave, PreviewModalState, REVEAL_MARGIN, ZOOM_MAX, ZOOM_MIN,
+    ZOOM_STEP,
+};
+
+impl LoopsUiState {
+    pub fn sync_drawer_buffers(&mut self, loop_id: &str) {
+        let Some((flow, _val, stored)) = self.effective_loop_pair(loop_id) else {
+            return;
+        };
+        self.condition_edit = TextEdit::new(flow.condition.clone().unwrap_or_default());
+        self.prompt_edit = TextEdit::new(flow.body.clone());
+        self.yaml_edit = TextEdit::new(stored.text.clone());
+        self.approval_mode = if flow.approval == "none" {
+            ApprovalMode::None
+        } else if flow.approval == "required" {
+            ApprovalMode::Required
+        } else {
+            ApprovalMode::Condition
+        };
+        let approval_cel = if flow.approval == "none" || flow.approval == "required" {
+            String::new()
+        } else {
+            flow.approval.clone()
+        };
+        self.approval_cel_edit = TextEdit::new(approval_cel);
+        self.check_edit = TextEdit::new(flow.check.clone().unwrap_or_default());
+        let priority_str = match &flow.priority {
+            None => String::new(),
+            Some(Value::Number(n)) => n.to_string(),
+            Some(Value::String(s)) => s.clone(),
+            Some(other) => other.to_string(),
+        };
+        self.priority_edit = TextEdit::new(priority_str);
+        self.step_edit = TextEdit::new(flow.step.clone());
+        self.max_cycles_num = NumberFieldState::new(Some(flow.max_cycles as f64));
+        let ci_mins = flow
+            .ci
+            .as_ref()
+            .map(|c| ((c.timeout_seconds as f64) / 60.0).round().max(1.0))
+            .unwrap_or(30.0);
+        self.ci_timeout_num = NumberFieldState::new(Some(ci_mins));
+        self.outcome_form = None;
+        self.payload_picker_open = None;
+        self.payload_filter_edit = TextEdit::default();
+        self.prompt_editing = false;
+        self.confirm_delete_loop = false;
+        self.trigger_add_picker = None;
+    }
+
+    // -----------------------------------------------------------------------
+    // Camera operations (always sync Live handles so gestures stay live-only)
+    // -----------------------------------------------------------------------
+
+    pub fn set_camera(&mut self, pan: [f32; 2], zoom: f32) {
+        let clamped_zoom = if zoom.is_finite() {
+            zoom.clamp(ZOOM_MIN, ZOOM_MAX)
+        } else {
+            1.0
+        };
+        let safe_pan = [
+            if pan[0].is_finite() { pan[0].round() } else { 0.0 },
+            if pan[1].is_finite() { pan[1].round() } else { 0.0 },
+        ];
+        self.pan = safe_pan;
+        self.zoom = clamped_zoom;
+        self.live_pan.set(safe_pan);
+        self.live_zoom.set(clamped_zoom);
+        let pct = (clamped_zoom * 100.0).round() as i32;
+        self.live_zoom_label.set(format!("{pct}%"));
+    }
+
+    pub fn zoom_at(&mut self, new_zoom: f32, anchor_local: [f32; 2]) {
+        let old_zoom = self.zoom.max(ZOOM_MIN);
+        let target_zoom = new_zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+        if (target_zoom - old_zoom).abs() < 1e-4 {
+            return;
+        }
+        let world_x = (anchor_local[0] - self.pan[0]) / old_zoom;
+        let world_y = (anchor_local[1] - self.pan[1]) / old_zoom;
+        let next_pan = [
+            anchor_local[0] - world_x * target_zoom,
+            anchor_local[1] - world_y * target_zoom,
+        ];
+        self.set_camera(next_pan, target_zoom);
+    }
+
+    pub fn zoom_center(&mut self, factor: f32) {
+        let avail_w = self.available_width(self.drawer_loop.is_some());
+        let anchor = [avail_w * 0.5, (self.viewport_size[1] * 0.5).max(80.0)];
+        self.zoom_at(self.zoom * factor, anchor);
+    }
+
+    pub fn opening_viewport(&mut self, layout: &FlowLayout, drawer_open: bool) {
+        let avail_w = self.available_width(drawer_open);
+        let content_w = layout.width.max(FLOW_SIZES.column);
+        let zoom = ((avail_w - 2.0 * REVEAL_MARGIN) / content_w).clamp(ZOOM_MIN, 1.0);
+        let x = REVEAL_MARGIN.max(((avail_w - content_w * zoom) * 0.5).round());
+        let y = REVEAL_MARGIN;
+        self.set_camera([x, y], zoom);
+    }
+
+    pub fn fit_to_layout(&mut self, layout: &FlowLayout, drawer_open: bool) {
+        let avail_w = self.available_width(drawer_open);
+        let avail_h = self.viewport_size[1].max(160.0);
+        let slot = label_slot(layout);
+        let content_w = layout.width.max(slot[0] + slot[2]).max(FLOW_SIZES.column);
+        let content_h = (slot[1] + slot[3]).max(layout.height).max(160.0);
+        let zx = (avail_w - 2.0 * REVEAL_MARGIN) / content_w;
+        let zy = (avail_h - 2.0 * REVEAL_MARGIN) / content_h;
+        let zoom = zx.min(zy).clamp(ZOOM_MIN, ZOOM_MAX);
+        let x = ((avail_w - content_w * zoom) * 0.5).round().max(REVEAL_MARGIN);
+        let y = ((avail_h - content_h * zoom) * 0.5).round().max(REVEAL_MARGIN);
+        self.set_camera([x, y], zoom);
+    }
+
+    /// Pans the camera minimally so `(x, y, w, h)` sits clear of viewport margins and the
+    /// floating right-side `LoopDrawer` when `drawer_open` is true.
+    pub fn reveal_node(&mut self, x: f32, y: f32, w: f32, h: f32, drawer_open: bool) {
+        let avail_w = self.available_width(drawer_open);
+        let avail_h = self.viewport_size[1].max(160.0);
+        let left = x * self.zoom + self.pan[0];
+        let top = y * self.zoom + self.pan[1];
+        let dx = shift_span(left, left + w * self.zoom, avail_w);
+        let dy = shift_span(top, top + h * self.zoom, avail_h);
+        if dx != 0.0 || dy != 0.0 {
+            self.set_camera([self.pan[0] + dx, self.pan[1] + dy], self.zoom);
+        }
+    }
+
+    fn available_width(&self, drawer_open: bool) -> f32 {
+        let right_inset = if drawer_open { DRAWER_WIDTH + 24.0 } else { 0.0 };
+        (self.viewport_size[0] - right_inset).max(200.0)
+    }
+}
+
+fn shift_span(start: f32, end: f32, size: f32) -> f32 {
+    if start < REVEAL_MARGIN || (end - start) > size - 2.0 * REVEAL_MARGIN {
+        REVEAL_MARGIN - start
+    } else if end > size - REVEAL_MARGIN {
+        size - REVEAL_MARGIN - end
+    } else {
+        0.0
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AppState-level Loops mutation & navigation helpers
+// ---------------------------------------------------------------------------
+
+pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
+    let was_same = state.loops_ui.drawer_loop.as_deref() == Some(loop_id);
+    if was_same {
+        close_loop_drawer(state);
+        return;
+    }
+    let is_schedule = state
+        .loops_ui
+        .effective_loop_pair(loop_id)
+        .is_some_and(|(lp, _, _)| !lp.stream.is_item_stream());
+    state.loops_ui.open_moment = None;
+    state.loops_ui.open_moment_anchor = None;
+    state.loops_ui.open_label = None;
+    state.loops_ui.selected = (!is_schedule).then(|| Focus::Loop(loop_id.to_owned()));
+    state.loops_ui.drawer_loop = Some(loop_id.to_owned());
+    state.loops_ui.drawer_mode = if is_schedule {
+        DrawerEditorMode::Yaml
+    } else {
+        DrawerEditorMode::Form
+    };
+    state.loops_ui.writing_sheet_open = false;
+    state.loops_ui.sync_drawer_buffers(loop_id);
+
+    if !is_schedule && let Some(project) = state.loops_ui.project.clone() {
+        let scene = state
+            .loops_ui
+            .build_scene_data(&project, state.configuration.as_ref());
+        if let Some(node) = scene.layout.nodes.iter().find(|n| match n {
+            LayoutNode::Loop { loop_id: id, .. } => id == loop_id,
+            _ => false,
+        }) {
+            let [x, y, w, h] = node.rect();
+            state.loops_ui.reveal_node(x, y, w, h, true);
+        }
+    }
+    trigger_loop_check(state, loop_id, None);
+}
+
+pub fn close_loop_drawer(state: &mut AppState) {
+    if let Some(id) = state.loops_ui.drawer_loop.take()
+        && matches!(&state.loops_ui.selected, Some(Focus::Loop(sel)) if sel == &id)
+    {
+        state.loops_ui.selected = None;
+    }
+    state.loops_ui.writing_sheet_open = false;
+    state.loops_ui.outcome_form = None;
+    state.loops_ui.payload_picker_open = None;
+    state.loops_ui.confirm_delete_loop = false;
+    state.loops_ui.trigger_add_picker = None;
+}
+
+pub fn open_label_popover(state: &mut AppState, label: Option<&FlowLabel>, anchor_key: String) {
+    state.loops_ui.open_moment = None;
+    state.loops_ui.open_moment_anchor = None;
+    let form = match label {
+        Some(lbl) => {
+            state.loops_ui.selected = Some(Focus::Label(lbl.name.clone()));
+            let color_hex = lbl.color.clone();
+            LabelFormState {
+                original_name: Some(lbl.name.clone()),
+                is_new: false,
+                anchor_key,
+                name_edit: TextEdit::new(lbl.name.clone()),
+                color_edit: TextEdit::new(color_hex.clone().unwrap_or_default()),
+                color_hex,
+                desc_edit: TextEdit::new(lbl.description.clone().unwrap_or_default()),
+                lane: lbl.lane.clone(),
+                new_lane_edit: TextEdit::default(),
+                confirm_delete: false,
+                tried_submit: false,
+            }
+        }
+        None => {
+            let default_hex = usine_rune_core::flow::DEFAULT_LABEL_COLOR.to_owned();
+            LabelFormState {
+                original_name: None,
+                is_new: true,
+                anchor_key,
+                name_edit: TextEdit::default(),
+                color_edit: TextEdit::new(default_hex.clone()),
+                color_hex: Some(default_hex),
+                desc_edit: TextEdit::default(),
+                lane: None,
+                new_lane_edit: TextEdit::default(),
+                confirm_delete: false,
+                tried_submit: false,
+            }
+        }
+    };
+    state.loops_ui.open_label = Some(form);
+}
+
+pub fn open_moment_popover(
+    state: &mut AppState,
+    loop_id: String,
+    moment: MomentRef,
+    anchor_key: String,
+    from_drawer: bool,
+) {
+    let same = state
+        .loops_ui
+        .open_moment
+        .as_ref()
+        .is_some_and(|(lp, m)| *lp == loop_id && *m == moment);
+    if same {
+        state.loops_ui.open_moment = None;
+        state.loops_ui.open_moment_anchor = None;
+        return;
+    }
+    state.loops_ui.open_label = None;
+    state.loops_ui.outcome_form = None;
+    state.loops_ui.open_moment = Some((loop_id, moment));
+    state.loops_ui.open_moment_anchor = Some(anchor_key);
+    state.loops_ui.open_moment_from_drawer = from_drawer;
+}
+
+pub fn edit_loop_labels_and_check(state: &mut AppState, loop_id: &str, edit: LoopEdit) {
+    let Some((stored, stored_lp)) = state.loops_ui.stored_loops.get(loop_id).cloned() else {
+        return;
+    };
+    state
+        .loops_ui
+        .drafts
+        .edit_loop_labels(&stored, &stored_lp, &edit);
+    state.loops_ui.save_summary = None;
+    trigger_loop_check(state, loop_id, None);
+}
+
+pub fn edit_loop_field_and_check(
+    state: &mut AppState,
+    loop_id: &str,
+    path: &str,
+    value: Option<Value>,
+) {
+    let Some((stored, stored_lp)) = state.loops_ui.stored_loops.get(loop_id).cloned() else {
+        return;
+    };
+    state
+        .loops_ui
+        .drafts
+        .edit_loop_field(&stored, &stored_lp, path, value);
+    state.loops_ui.save_summary = None;
+    trigger_loop_check(state, loop_id, None);
+}
+
+pub fn edit_loop_full_and_check(state: &mut AppState, loop_id: &str, next_flow: FlowLoop) {
+    let Some((stored, stored_lp)) = state.loops_ui.stored_loops.get(loop_id).cloned() else {
+        return;
+    };
+    state
+        .loops_ui
+        .drafts
+        .edit_loop_full(&stored, &stored_lp, next_flow);
+    state.loops_ui.save_summary = None;
+    trigger_loop_check(state, loop_id, None);
+}
+
+pub fn trigger_loop_check(state: &mut AppState, loop_id: &str, text_override: Option<String>) {
+    if state.cmd_tx.is_none() {
+        state.loops_ui.checking_loop = None;
+        return;
+    }
+    let request_id = state.loops_ui.next_check_id;
+    state.loops_ui.next_check_id = state.loops_ui.next_check_id.saturating_add(1);
+    state.loops_ui.active_check_id = Some(request_id);
+    state.loops_ui.checking_loop = Some(loop_id.to_owned());
+
+    let (value, text) = if let Some(raw_text) = text_override {
+        (None, Some(raw_text))
+    } else {
+        let val = state
+            .loops_ui
+            .effective_loop_pair(loop_id)
+            .map(|(_, v, _)| v);
+        (val, None)
+    };
+    if value.is_none() && text.is_none() {
+        state.loops_ui.checking_loop = None;
+        return;
+    }
+    state.send(AppCommand::CheckLoopDraft {
+        request_id,
+        name: loop_id.to_owned(),
+        value,
+        text,
+    });
+}
+
+pub fn save_flow_changes(state: &mut AppState) {
+    if state.loops_ui.saving || !state.loops_ui.has_unsaved_changes() {
+        return;
+    }
+    let Some(project) = state.loops_ui.project.clone() else {
+        return;
+    };
+    if state.loops_ui.is_yaml_dirty()
+        && let Some(loop_id) = state.loops_ui.drawer_loop.clone()
+        && let Some((stored, _)) = state.loops_ui.stored_loops.get(&loop_id).cloned()
+    {
+        let raw = state.loops_ui.yaml_edit.text.clone();
+        state.send(AppCommand::SaveLoopText {
+            project,
+            name: loop_id,
+            expected: stored.number,
+            original_text: stored.text,
+            text: raw,
+            message: None,
+        });
+        return;
+    }
+    let saves = plan_flow_saves(&state.loops_ui.drafts);
+    if saves.is_empty() {
+        return;
+    }
+    state.loops_ui.saving = true;
+    state.loops_ui.save_summary = None;
+    state.send(AppCommand::SaveFlowBatch { project, saves });
+}
+
+pub fn discard_flow_changes(state: &mut AppState) {
+    state.loops_ui.drafts.discard_all();
+    state.loops_ui.labels_section_expanded.clear();
+    state.loops_ui.save_errors.clear();
+    state.loops_ui.save_summary = None;
+    state.loops_ui.loop_problems.clear();
+    state.loops_ui.check_errors.clear();
+    state.loops_ui.open_moment = None;
+    state.loops_ui.open_label = None;
+    if let Some(open_id) = state.loops_ui.drawer_loop.clone() {
+        state.loops_ui.sync_drawer_buffers(&open_id);
+    }
+}
+
+pub fn open_preview_modal(state: &mut AppState, loop_id: &str, for_resume: bool) {
+    let val = state
+        .loops_ui
+        .effective_loop_pair(loop_id)
+        .map(|(_, val, _)| val);
+
+    state.loops_ui.preview = Some(PreviewModalState {
+        loop_name: loop_id.to_owned(),
+        for_resume,
+        loading: true,
+        data: None,
+        error: None,
+        selected_item_key: None,
+    });
+    state.send(AppCommand::PreviewLoop {
+        name: loop_id.to_owned(),
+        value: val,
+        item_key: None,
+    });
+}
+
+pub fn open_new_loop_modal(state: &mut AppState) {
+    let default_agent = state
+        .configuration
+        .as_ref()
+        .and_then(|cfg| cfg.agents.first())
+        .map(|a| a.name.clone())
+        .unwrap_or_default();
+    let mut name_edit = TextEdit::default();
+    name_edit.focused = true;
+    state.loops_ui.new_loop = Some(NewLoopModalState {
+        name_edit,
+        agent: default_agent,
+        agent_select: SelectState::default(),
+        error: None,
+        submitting: false,
+    });
+}
+
+pub fn request_view_mode(state: &mut AppState, mode: LoopsViewMode) {
+    if state.loops_ui.view_mode == mode {
+        return;
+    }
+    if state.loops_ui.has_unsaved_changes() {
+        state.loops_ui.leave_guard = Some(PendingLeave::ViewMode(mode));
+    } else {
+        state.loops_ui.view_mode = mode;
+        state.loops_ui.open_moment = None;
+        state.loops_ui.open_label = None;
+        state.loops_ui.live_hover.clear();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Loops-scoped keyboard shortcuts (Escape cascade, Cmd/Ctrl+S, zoom/fit, Space)
+// ---------------------------------------------------------------------------
+
+/// Loops-scoped keyboard handler called from `shell::on_key` while on `Route::Loops`.
+pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.is_command('s') && state.loops_ui.has_unsaved_changes() {
+        save_flow_changes(state);
+        return true;
+    }
+
+    if ev.key == Key::Escape {
+        return handle_escape_cascade(state);
+    }
+
+    if tx.text_focused()
+        || state.loops_ui.view_mode != LoopsViewMode::Flow
+        || state.loops_ui.leave_guard.is_some()
+        || state.loops_ui.preview.is_some()
+        || state.loops_ui.new_loop.is_some()
+        || state.loops_ui.open_label.is_some()
+        || state.loops_ui.open_moment.is_some()
+        || state.loops_ui.writing_sheet_open
+    {
+        return false;
+    }
+
+    let plain_mods = !ev.mods.alt && !ev.mods.cmd && !ev.mods.ctrl;
+    match &ev.key {
+        Key::Text(s) if (s == "+" || s == "=") && !ev.mods.alt => {
+            state.loops_ui.zoom_center(ZOOM_STEP);
+            tx.live_only();
+            true
+        }
+        Key::Command('+' | '=') => {
+            state.loops_ui.zoom_center(ZOOM_STEP);
+            tx.live_only();
+            true
+        }
+        Key::Text(s) if (s == "-" || s == "_") && !ev.mods.alt => {
+            state.loops_ui.zoom_center(1.0 / ZOOM_STEP);
+            tx.live_only();
+            true
+        }
+        Key::Command('-') => {
+            state.loops_ui.zoom_center(1.0 / ZOOM_STEP);
+            tx.live_only();
+            true
+        }
+        Key::Text(s) if s == "0" && plain_mods => {
+            fit_active_project(state);
+            tx.live_only();
+            true
+        }
+        Key::Command('0') => {
+            fit_active_project(state);
+            tx.live_only();
+            true
+        }
+        Key::Text(s) if s == " " && plain_mods => {
+            if !state.loops_ui.space_held {
+                state.loops_ui.space_held = true;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Releases the Space-pan shield when the Space key comes up.
+pub fn handle_key_up(state: &mut AppState, ev: &KeyEvent) -> bool {
+    let is_space = matches!(&ev.key, Key::Text(s) if s == " ") || matches!(ev.key, Key::Command(' '));
+    if is_space && state.loops_ui.space_held {
+        state.loops_ui.space_held = false;
+        return true;
+    }
+    false
+}
+
+fn handle_escape_cascade(state: &mut AppState) -> bool {
+    if state.loops_ui.leave_guard.is_some() {
+        state.loops_ui.leave_guard = None;
+        return true;
+    }
+    if state.loops_ui.preview.is_some() {
+        state.loops_ui.preview = None;
+        return true;
+    }
+    if state.loops_ui.new_loop.is_some() {
+        state.loops_ui.new_loop = None;
+        return true;
+    }
+    if let Some(form) = state.loops_ui.open_label.as_mut() {
+        if form.confirm_delete {
+            form.confirm_delete = false;
+        } else {
+            state.loops_ui.open_label = None;
+            if matches!(state.loops_ui.selected, Some(Focus::Label(_))) {
+                state.loops_ui.selected = None;
+            }
+        }
+        return true;
+    }
+    if state.loops_ui.open_moment.is_some() {
+        if state.loops_ui.outcome_form.is_some() {
+            state.loops_ui.outcome_form = None;
+        } else {
+            state.loops_ui.open_moment = None;
+            state.loops_ui.open_moment_anchor = None;
+        }
+        return true;
+    }
+    if state.loops_ui.payload_picker_open.is_some() {
+        state.loops_ui.payload_picker_open = None;
+        return true;
+    }
+    if state.loops_ui.trigger_add_picker.is_some() {
+        state.loops_ui.trigger_add_picker = None;
+        return true;
+    }
+    if state.loops_ui.writing_sheet_open {
+        state.loops_ui.writing_sheet_open = false;
+        return true;
+    }
+    if state.loops_ui.confirm_delete_loop {
+        state.loops_ui.confirm_delete_loop = false;
+        return true;
+    }
+    if state.loops_ui.outcome_form.is_some() {
+        state.loops_ui.outcome_form = None;
+        return true;
+    }
+    if state.loops_ui.drawer_loop.is_some() {
+        close_loop_drawer(state);
+        return true;
+    }
+    if state.loops_ui.selected.is_some() {
+        state.loops_ui.selected = None;
+        return true;
+    }
+    false
+}
+
+fn fit_active_project(state: &mut AppState) {
+    let Some(project) = state.loops_ui.project.clone() else {
+        return;
+    };
+    let scene = state
+        .loops_ui
+        .build_scene_data(&project, state.configuration.as_ref());
+    let drawer_open = state.loops_ui.drawer_loop.is_some();
+    state.loops_ui.fit_to_layout(&scene.layout, drawer_open);
+}

@@ -1,0 +1,15 @@
+//! Pure supervisor conversation timeline builder and permission-request formatting engine.
+
+pub mod requests;
+#[cfg(test)]
+mod tests;
+pub mod timeline;
+
+pub use requests::{
+    ArgumentRow, RequestTone, allowance_label, argument_rows, arguments_auto_open, denied_label,
+    failure_reason, is_valid_json_text, outcome_label, request_tone,
+};
+pub use timeline::{
+    ActiveToolCall, ActivityStep, ConversationTurn, PendingMessage, SupervisorReply,
+    ToolBurstGroup, TurnPrompt, build_conversation_timeline, summarize_tool_call,
+};
