@@ -337,6 +337,7 @@ const verifyGatewayFromMachine = Effect.fn("SshExecutor.verifyGatewayFromMachine
     catalog,
     domain: settings.domain,
     llmProviders: settings.llmProviders,
+    credentials: yield* Ref.get(gateway.credentials),
     llmPrefixes: yield* Ref.get(gateway.llmPrefixes),
     ghConfigDirectory: machine.workerDirectory,
     homes: {},

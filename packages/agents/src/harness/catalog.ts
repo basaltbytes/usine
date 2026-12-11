@@ -48,6 +48,7 @@ export const harnessPresentations = catalog.descriptors.map(
 );
 
 export { admitBrain, AdmittedBrain, AdmissionContext, BrainRefused } from "./admission.ts";
+export { gatewayCredential } from "./adapter.ts";
 export { codingAgent, workerAdmissionContext, type WorkerSession } from "./launch.ts";
 export {
   admitSupervisor,

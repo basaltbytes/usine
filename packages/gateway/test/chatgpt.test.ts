@@ -633,6 +633,34 @@ describe("GatewayProxy with a ChatGPT login", () => {
   );
 
   it.effect(
+    "sends Codex's model catalog request to the ChatGPT backend's /models with the login's token",
+    () =>
+      Effect.gen(function* () {
+        const { login } = yield* authFile("60 minutes");
+        yield* Effect.gen(function* () {
+          const catalog = '{"models":[{"slug":"gpt-6.3-astra"}]}';
+          yield* setAnswer(refreshing(() => new Response(catalog, { status: 200 })));
+          const caller = yield* attach;
+          const answer = yield* send(
+            "http://llm.gw.test/openai-responses/v1/models?client_version=0.177.1",
+            { authorization: `Bearer ${caller}` },
+          );
+          assert.deepStrictEqual(answer, { status: 200, reason: null, body: catalog });
+          const [forwarded] = yield* backendRequests;
+          assert(forwarded !== undefined);
+          assert.strictEqual(forwarded.url, `${BACKEND}/models?client_version=0.177.1`);
+          const authorization = Headers.get(forwarded.headers, "authorization");
+          assert.strictEqual(nonceOf(Option.getOrElse(authorization, () => "")), "first");
+          assert.deepStrictEqual(
+            Headers.get(forwarded.headers, "chatgpt-account-id"),
+            Option.some(CHATGPT_ACCOUNT),
+          );
+          assert.notInclude(jsonKey(forwarded.headers), caller);
+        }).pipe(Effect.provide(proxyFor(login)));
+      }).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect(
     "answers 401 and sends nothing upstream when the login can't be refreshed after a rejected refresh token",
     () =>
       Effect.gen(function* () {

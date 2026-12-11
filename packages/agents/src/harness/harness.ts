@@ -8,6 +8,7 @@ import {
   ModelProviderId,
 } from "@usine/core/agent/provider";
 import { type TokenBreakdown, UsdAmount } from "@usine/core/agent/session";
+import type { GatewayCredentialKind } from "@usine/core/worker";
 import {
   Array as Arr,
   type Brand,
@@ -102,19 +103,40 @@ export class HarnessCredential extends Schema.Class<
     /** None when credential wiring needs no attempt home. */
     home: Schema.Option(Schema.NonEmptyString),
     gateway: CredentialWiring,
+    /**
+     * The gateway wiring when the gateway holds a subscription credential for the provider, or
+     * `None` when `gateway` serves every credential kind.
+     */
+    gatewaySubscription: Schema.Option(CredentialWiring).pipe(
+      Schema.withConstructorDefault(Effect.succeedNone),
+      Schema.withDecodingDefaultKey(Effect.succeedNone),
+    ),
     apiKey: CredentialWiring,
     cloudflare: CredentialWiring,
     /** The hosts of the harness's own login, which it reaches through the gateway's forward proxy. */
     hosts: Schema.Array(Schema.NonEmptyString),
   }).check(
     Schema.makeFilter(
-      ({ home, gateway, apiKey, cloudflare }) =>
-        ((Option.isSome(home) || (!gateway.requiresHome && !apiKey.requiresHome)) &&
+      ({ home, gateway, gatewaySubscription, apiKey, cloudflare }) =>
+        ((Option.isSome(home) ||
+          [gateway, ...Option.toArray(gatewaySubscription), apiKey].every(
+            (wiring) => !wiring.requiresHome,
+          )) &&
           !cloudflare.requiresHome) ||
         "Credential wiring requires an attempt home; Cloudflare wiring supports environment variables only",
     ),
   ),
 ) {
+  /**
+   * Returns the gateway wiring for a gateway that holds a `kind` credential for the provider. An
+   * unreported kind gets `gateway`.
+   */
+  gatewayWiring(kind: Option.Option<GatewayCredentialKind>): CredentialWiring {
+    return Option.contains(kind, "subscription")
+      ? Option.getOrElse(this.gatewaySubscription, () => this.gateway)
+      : this.gateway;
+  }
+
   /**
    * Returns the base URL that the API-key wiring gets for `provider`: the upstream that its
    * protocols share, and `slotPath`. A descriptor that offers the `api-key` route outside a sandbox
@@ -513,13 +535,12 @@ export class HarnessCatalog extends Schema.Class<
     const variables = (descriptor: HarnessDescriptor) => [
       ...descriptor.worker.login.environment,
       ...Option.toArray(descriptor.worker.credential).flatMap(
-        ({ home, gateway, apiKey, cloudflare, slots }) => [
+        ({ home, gateway, gatewaySubscription, apiKey, cloudflare, slots }) => [
           ...Option.toArray(home),
           ...Object.values(slots).map(({ variable }) => variable),
-          ...[gateway, apiKey, cloudflare].flatMap((wiring) => [
-            wiring.tokenVariable,
-            ...Object.keys(wiring.environment),
-          ]),
+          ...[gateway, ...Option.toArray(gatewaySubscription), apiKey, cloudflare].flatMap(
+            (wiring) => [wiring.tokenVariable, ...Object.keys(wiring.environment)],
+          ),
         ],
       ),
     ];

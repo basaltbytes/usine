@@ -31,7 +31,7 @@ import {
   workerImageInputs,
 } from "../src/harness/catalog.ts";
 import { CODEX_CLI_VERSION, codex } from "../src/harness/codex/descriptor.ts";
-import { SlotVariable } from "../src/harness/harness.ts";
+import { type CredentialWiring, SlotVariable } from "../src/harness/harness.ts";
 import { opencode } from "../src/harness/opencode/descriptor.ts";
 import { pi } from "../src/harness/pi/descriptor.ts";
 // Generated image inputs are checked against the source descriptors.
@@ -187,6 +187,31 @@ describe("harness catalog", () => {
       Option.isNone,
       assert,
     );
+  });
+
+  it("points Codex at the provider's model catalog only through a gateway subscription", () => {
+    assert(Option.isSome(codex.worker.credential));
+    const credential = codex.worker.credential.value;
+    const catalogLine = 'model_catalog_url = "http://slot/v1/models"';
+    const config = (wiring: CredentialWiring) =>
+      wiring
+        .render("http://slot/v1", "/attempt/codex")
+        .files.filter(([path]) => path === "/attempt/codex/config.toml")
+        .map(([, contents]) => contents)
+        .join("");
+    const subscription = config(credential.gatewayWiring(Option.some("subscription")));
+    assert.include(subscription, 'model_provider = "usine-gateway"');
+    assert.include(subscription, catalogLine);
+    for (const wiring of [
+      credential.gatewayWiring(Option.some("api-key")),
+      credential.gatewayWiring(Option.none()),
+      credential.apiKey,
+    ]) {
+      const contents = config(wiring);
+      assert.include(contents, "model_provider = ");
+      assert.notInclude(contents, "model_catalog_url");
+    }
+    assert.deepStrictEqual(credential.cloudflare.render("http://slot/v1", "").files, []);
   });
 
   it("accepts an empty slot path or one of plain segments, and rejects any other", () => {

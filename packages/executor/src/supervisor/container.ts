@@ -1,6 +1,11 @@
 import { CONTAINER_LIMITS_SCRIPT } from "../container-limits.ts";
 import { ExecShell, type ExecTransport } from "@usine/agents/child-host";
-import { catalog, type CredentialRoute, type HarnessCredential } from "@usine/agents/harness";
+import {
+  catalog,
+  type CredentialRoute,
+  gatewayCredential,
+  type HarnessCredential,
+} from "@usine/agents/harness";
 import { WorkingDirectory } from "@usine/agents/runtime";
 import {
   refusingPlacement,
@@ -359,17 +364,22 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       ),
     );
 
-  /** The harness's gateway settings for `provider`'s slot, pointed at the relay, for the conversation's home. */
+  /**
+   * The harness's gateway settings for `provider`'s slot and the credential kind of `route`,
+   * pointed at the relay, for the conversation's home.
+   */
   const wiringOf = (
     harness: Harness,
     credential: HarnessCredential,
-    provider: ModelProvider,
+    { provider, route }: HeldProvider,
     paths: ConversationPaths,
   ) => {
-    const rendered = credential.gateway.render(
-      `http://127.0.0.1:${MODEL_RELAY_PORT}/${provider.slot}${credential.slotPath}`,
-      `${paths.home}/.${harness}`,
-    );
+    const rendered = credential
+      .gatewayWiring(gatewayCredential(route))
+      .render(
+        `http://127.0.0.1:${MODEL_RELAY_PORT}/${provider.slot}${credential.slotPath}`,
+        `${paths.home}/.${harness}`,
+      );
     return {
       files: rendered.files,
       environment: { ...rendered.environment, [rendered.tokenVariable]: SANDBOX_TOKEN },
@@ -777,7 +787,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
           return Option.some({
             opened,
             route: held.route,
-            wiring: wiringOf(request.harness, harnessCredential, held.provider, paths),
+            wiring: wiringOf(request.harness, harnessCredential, held, paths),
           });
         }),
     });

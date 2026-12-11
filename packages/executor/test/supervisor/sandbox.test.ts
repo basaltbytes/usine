@@ -44,6 +44,7 @@ import { hostSupervisorRoute } from "../../src/supervisor/host-route.ts";
 import { containerSandboxLayer, sandboxRunArguments } from "../../src/supervisor/container.ts";
 import { detectSandboxRuntime } from "../../src/supervisor/detect.ts";
 import { relayModelRequest } from "../../src/supervisor/model-relay.ts";
+import { MODEL_RELAY_PORT } from "../../src/supervisor/relay-channel.ts";
 import { makeSupervisorSources, type SourceOrigin } from "../../src/supervisor/sources.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
@@ -229,12 +230,12 @@ describe("a supervisor sandbox on a container runtime", () => {
     request: () => Effect.die("the test calls no model"),
   };
 
-  const sandboxAt = (root: string) =>
+  const sandboxAt = (root: string, modelRoute: ModelRoute = route) =>
     containerSandboxLayer({
       root,
       image: ContainerImage.make("docker.io/library/node:22-slim"),
       runtime: Option.none(),
-      route: gatewayRoute(route),
+      route: gatewayRoute(modelRoute),
     }).pipe(
       Layer.build,
       Effect.map((context) => Context.get(context, SupervisorPlacement)),
@@ -289,27 +290,39 @@ describe("a supervisor sandbox on a container runtime", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
-  it.live("writes the harness's settings into the sandbox's home, and nothing on the host", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
-      const conversation = `${root}/conversations/${conversationKey(AgentSessionId.make("supervisor:c1"))}`;
-      const inputs: Array<Input> = [];
-      yield* Effect.gen(function* () {
-        const sandbox = yield* sandboxAt(root);
-        yield* sandbox.open(codexTurn("supervisor:c1")).pipe(Effect.scoped);
-      }).pipe(Effect.provide(podman([], [], { starts: true }, true, [], inputs)));
-      const settings = inputs.find(({ command }) =>
-        command.includes(`${conversation}/home/.codex/config.toml`),
-      );
-      assert(settings !== undefined);
-      assert.include(settings.text, 'model_provider = "usine-gateway"');
-      // A turn's shell may have left a link at the settings path; the write replaces it.
-      assert.include(settings.command.join(" "), 'rm -rf -- "$1" && cat > "$1"');
-      const entries = yield* fs.readDirectory(conversation);
-      assert.deepStrictEqual(entries, ["workspace"]);
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
-  );
+  for (const kind of [undefined, "api-key", "subscription"] as const)
+    it.live(
+      `writes the harness's settings for ${kind ?? "an unreported"} credential into the sandbox's home, and nothing on the host`,
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
+          const conversation = `${root}/conversations/${conversationKey(AgentSessionId.make("supervisor:c1"))}`;
+          const inputs: Array<Input> = [];
+          yield* Effect.gen(function* () {
+            const sandbox = yield* sandboxAt(root, {
+              ...route,
+              credential: () => Effect.succeed(Option.fromUndefinedOr(kind)),
+            });
+            yield* sandbox.open(codexTurn("supervisor:c1")).pipe(Effect.scoped);
+          }).pipe(Effect.provide(podman([], [], { starts: true }, true, [], inputs)));
+          const settings = inputs.find(({ command }) =>
+            command.includes(`${conversation}/home/.codex/config.toml`),
+          );
+          assert(settings !== undefined);
+          assert.include(settings.text, 'model_provider = "usine-gateway"');
+          assert.strictEqual(
+            settings.text.includes(
+              `model_catalog_url = "http://127.0.0.1:${MODEL_RELAY_PORT}/openai-responses/v1/models"`,
+            ),
+            kind === "subscription",
+          );
+          // A turn's shell may have left a link at the settings path; the write replaces it.
+          assert.include(settings.command.join(" "), 'rm -rf -- "$1" && cat > "$1"');
+          const entries = yield* fs.readDirectory(conversation);
+          assert.deepStrictEqual(entries, ["workspace"]);
+        }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    );
 
   it.live(
     "removes the sandboxes that an earlier process left, and runs one turn per conversation",

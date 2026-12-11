@@ -8,7 +8,8 @@ import { decodeResponse } from "./codec.ts";
 
 /**
  * Checks the brain of `spec` against the app server's model catalog. Returns the reasoning effort
- * to send for the model, and fails for a model or effort that Codex doesn't offer. `cliVersion` is
+ * to send for the model, and fails for a model or effort that Codex doesn't offer. An empty catalog,
+ * such as after a failed catalog request, skips both checks with a warning. `cliVersion` is
  * the version that `initializeCodex` returned; the unknown-model error names it. That error lists the
  * models that Codex shows, and its log entry also lists the hidden ones.
  */
@@ -31,6 +32,14 @@ export const checkCodexModel = Effect.fn("Codex.checkModel")(function* (
     cursor = page.nextCursor ?? null;
   } while (cursor !== null);
   const requestedModel = spec.session.brain.model;
+  const effort = spec.session.brain.effort === "off" ? "none" : spec.session.brain.effort;
+  if (models.length === 0) {
+    yield* Effect.logWarning(
+      "Codex listed no models; launching without the model and effort checks",
+      { model: requestedModel, effort, cliVersion: Option.getOrNull(cliVersion) },
+    );
+    return effort;
+  }
   const catalogModel = models.find(
     (model) => model.id === requestedModel || model.model === requestedModel,
   );
@@ -52,7 +61,6 @@ export const checkCodexModel = Effect.fn("Codex.checkModel")(function* (
       message: `${release} has no model "${requestedModel}". Offered models: ${offered.length > 0 ? offered.join(", ") : "none"}.`,
     });
   }
-  const effort = spec.session.brain.effort === "off" ? "none" : spec.session.brain.effort;
   const supportedEfforts = catalogModel.supportedReasoningEfforts;
   if (
     supportedEfforts !== undefined &&
