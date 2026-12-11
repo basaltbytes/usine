@@ -242,7 +242,7 @@ const make = Effect.gen(function* () {
           const startedAt = yield* Clock.currentTimeMillis;
           yield* reconcile(Option.none());
           const { config } = yield* instances.get;
-          yield* waitUntil(hints, startedAt + config.settings.pollInterval * 1_000);
+          yield* waitUntil(hints, startedAt + config.settings.ciPollInterval * 1_000);
         }),
       ),
     ),
@@ -253,7 +253,7 @@ const make = Effect.gen(function* () {
 
 /**
  * The core's CI reconcile, which settles the persisted CI waits in its own fiber, independent of
- * any plugin: every `settings.poll_interval` seconds for every repository, and at once for a
+ * any plugin: every `settings.ci_poll_interval` seconds for every repository, and at once for a
  * repository that a source's signal or a refresh names. It waits for the instance's GitHub
  * backoff before each reconcile, and reports a repository whose CI waits it couldn't read as a
  * failure of `usine` with the key `ci:<repository>`, after the streak rule. Only a reconcile of

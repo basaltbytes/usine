@@ -46,13 +46,10 @@ export const storedValues = {
   settings: {
     version: 1,
     settings: {
-      poll_interval: 60,
+      ci_poll_interval: 60,
       max_children: 4,
       upgrade_channel: "latest",
       upgrade_mode: "propose",
-    },
-    webhooks: {
-      mode: "off",
     },
   },
   repository: {
@@ -167,17 +164,14 @@ export const readDrafts = [
     },
   },
   {
-    text: "version: 1\nsettings:\n  poll_interval: 60\n  max_children: 4\n  upgrade_channel: latest\n  upgrade_mode: propose\nwebhooks: { mode: off }\n",
+    text: "version: 1\nsettings:\n  ci_poll_interval: 60\n  max_children: 4\n  upgrade_channel: latest\n  upgrade_mode: propose\n",
     value: {
       version: 1,
       settings: {
-        poll_interval: 60,
+        ci_poll_interval: 60,
         max_children: 4,
         upgrade_channel: "latest",
         upgrade_mode: "propose",
-      },
-      webhooks: {
-        mode: "off",
       },
     },
   },

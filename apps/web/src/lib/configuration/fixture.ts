@@ -503,7 +503,7 @@ export const configurationJson = {
     },
   ],
   settings: {
-    pollInterval: 60,
+    ciPollInterval: 60,
     maxChildren: 4,
     maxAttemptMinutes: null,
     maxAttemptTokens: 20_000_000,
@@ -514,9 +514,7 @@ export const configurationJson = {
     supervisorPlacement: "container",
     supervisor: null,
     operator: "PhilDL",
-    webhooks: "off",
     lastHintAt: null,
-    webhooksPublicUrl: null,
     tracing: { otlpUrl: "http://localhost:4318/v1/traces", serviceName: "usine-eu" },
   },
 };

@@ -1,4 +1,5 @@
 import type { WorkerName } from "@usine/core/worker";
+import type { PluginName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import {
   type ConfigurationEntityKey,
@@ -29,6 +30,7 @@ import type { ProjectId } from "@usine/core/project";
 import { api } from "~/lib/api";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery } from "~/lib/overview";
+import { entityKey } from "~/features/configuration/lib/entities";
 import { saveEntities, type EntitySave } from "~/features/configuration/lib/flow/save";
 
 export const usePauseLoop = () => {
@@ -54,6 +56,8 @@ export const upgradeQuery = () =>
   });
 
 const configurationEditorKeys = ["configuration-editor"] as const;
+
+const isOperatorError = Schema.is(OperatorHttpError);
 
 export const entityQuery = (key: ConfigurationEntityKey) =>
   queryOptions({
@@ -227,8 +231,7 @@ export const useSaveEntities = () => {
             return { value, number };
           } catch (error) {
             // An entity that doesn't exist reads as none, at the current revision.
-            if (!Schema.is(OperatorHttpError)(error) || error.error !== "ConfigurationNotFound")
-              throw error;
+            if (!isOperatorError(error) || error.error !== "ConfigurationNotFound") throw error;
             const { number } = await client.fetchQuery({
               ...configurationHeadQuery(),
               staleTime: 0,
@@ -322,6 +325,27 @@ export const configurationHeadQuery = () =>
     queryFn: () => api((client) => client.configurationHead({})),
   });
 
+/** The plugin `plugin`'s entry, or `null` when the instance has none, and the revision of the read. */
+export const pluginEntryQuery = (plugin: PluginName) =>
+  queryOptions({
+    queryKey: [...configurationEditorKeys, "plugin-entry", plugin],
+    meta: { refreshLabel: "Configuration", read: { operation: "operator.configurationEntity" } },
+    // An entry that doesn't exist is data, not an error, so a read again keeps the last answer
+    // while it runs, and the form that shows it stays mounted with its draft.
+    queryFn: async () => {
+      try {
+        const entity = await api((client) =>
+          client.configurationEntity({ params: entityKey("plugin", plugin) }),
+        );
+        return { entity, number: entity.number };
+      } catch (error) {
+        if (!isOperatorError(error) || error.error !== "ConfigurationNotFound") throw error;
+        const { number } = await api((client) => client.configurationHead({}));
+        return { entity: null, number };
+      }
+    },
+  });
+
 export const workersQuery = () =>
   queryOptions({
     queryKey: ["configuration", "workers"] as const,
@@ -329,3 +353,22 @@ export const workersQuery = () =>
     staleTime: 30_000,
     meta: { refreshLabel: "Workers", read: { operation: "operator.workers" } },
   });
+
+/** The plugins of the instance: how the server loaded each, its manifest, and its last preflight. */
+export const pluginsQuery = () =>
+  queryOptions({
+    queryKey: ["configuration", "plugins"] as const,
+    queryFn: () => api((client) => client.configurationPlugins()),
+    staleTime: 30_000,
+    meta: { refreshLabel: "Plugins", read: { operation: "operator.configurationPlugins" } },
+  });
+
+/** Runs the preflight of the plugin `plugin` now, then reads the plugins again. */
+export const usePluginPreflight = (plugin: PluginName) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: ["plugin-preflight", plugin],
+    mutationFn: () => api((client) => client.runPluginPreflight({ params: { name: plugin } })),
+    onSettled: () => client.invalidateQueries({ queryKey: pluginsQuery().queryKey }),
+  });
+};

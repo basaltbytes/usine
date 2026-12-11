@@ -29,7 +29,7 @@ import { GitHubIdentity } from "@usine/github/identity";
 import { StreamCatalog } from "@usine/config/stream";
 import { Environment, TypeReference, Variable } from "@usine/core/expression";
 import { StreamName } from "@usine/core/plugin";
-import { shippedStreamCatalog } from "@usine/orchestrator/shipped-plugins";
+import { shippedStreamCatalog } from "../../../../packages/orchestrator/test/support/shipped-plugins.ts";
 import { Effect, Exit, Layer, Option, Ref, Schema } from "effect";
 
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";

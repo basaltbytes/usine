@@ -9,7 +9,7 @@ A local instance can act on GitHub as your own account instead of a GitHub App. 
 
 - GitHub CLI signed in to github.com as the Unix user that runs usine (check with `gh auth status`), or a classic personal access token with the `repo` and `workflow` scopes
 - Write access to every repository in the registry
-- Only `local` workers and `webhooks.mode: off`, which are the defaults
+- Only `local` workers and `plugins.github.webhooks.mode: off`, which are the defaults
 
 ## Turn on a personal identity
 
@@ -34,7 +34,7 @@ usine config edit settings instance
 usine restart
 ```
 
-`usine restart` refuses to stop active attempts unless you pass `--force`. A personal identity requires every worker to be `local` and `webhooks.mode` to be `off`; otherwise saving fails with `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.` or `github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.`
+`usine restart` refuses to stop active attempts unless you pass `--force`. A personal identity requires every worker to be `local` and [`plugins.github.webhooks.mode`](/reference/configuration/plugins/#webhook-hints) to be `off`; otherwise saving fails with `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.` or, at `plugins.github.webhooks.mode`, `github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.`
 
 At startup, usine reads your token, checks it with GitHub, enrolls your account as an instance admin, and starts the runtime without App setup. Open the sign-in link that `usine up` prints, or run `usine sign-in-link`. To connect a model provider, open `/setup` and use **Provider connections**, or run `usine login claude` or `usine login chatgpt`.
 

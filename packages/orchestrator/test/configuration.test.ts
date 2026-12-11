@@ -86,10 +86,7 @@ projects:
       - name: ready
         color: d73a4a
 settings:
-  poll_interval: 30
-webhooks:
-  mode: endpoint
-  public_url: https://factory.example/webhooks
+  ci_poll_interval: 30
 tracing:
   otlp_url: http://localhost:4318/v1/traces
 workers:
@@ -383,8 +380,8 @@ const limitFiles = files.map(([path, content]) =>
     ? ([
         path,
         content.replace(
-          "  poll_interval: 30\n",
-          "  poll_interval: 30\n  max_attempt_minutes: 600\n  max_background_wait_minutes: 5\n  allow_usage_credits: true\n  web_pages: essential\n",
+          "  ci_poll_interval: 30\n",
+          "  ci_poll_interval: 30\n  max_attempt_minutes: 600\n  max_background_wait_minutes: 5\n  allow_usage_credits: true\n  web_pages: essential\n",
         ),
       ] as const)
     : ([path, content] as const),
@@ -395,8 +392,8 @@ const supervisorFiles = files.map(([path, content]) =>
     ? ([
         path,
         content.replace(
-          "  poll_interval: 30\n",
-          "  poll_interval: 30\n  supervisor:\n    harness: claude\n    model: claude-sonnet-5-5\n    effort: medium\n",
+          "  ci_poll_interval: 30\n",
+          "  ci_poll_interval: 30\n  supervisor:\n    harness: claude\n    model: claude-sonnet-5-5\n    effort: medium\n",
         ),
       ] as const)
     : ([path, content] as const),

@@ -1,0 +1,32 @@
+{
+  "name": "usine-plugin-echo",
+  "version": "0.1.0",
+  "description": "An example usine plugin: the echo.ping stream, whose source observes a ping for each signed webhook delivery and each call of its echo.ping_now operation.",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@usine/plugin": "0.0.0",
+    "effect": "4.1.7",
+    "typescript": "7.0.2"
+  },
+  "peerDependencies": {
+    "@usine/plugin": "^0.0.0",
+    "effect": "^4.1.7"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

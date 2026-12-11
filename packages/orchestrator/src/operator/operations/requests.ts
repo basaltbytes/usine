@@ -1,6 +1,7 @@
 import { AttentionKey } from "@usine/core/attention";
 
 import { LoopName } from "@usine/core/loop";
+import type { PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -31,6 +32,7 @@ import {
   loopParams,
   projectLoopParams,
   workerParams,
+  pluginParams,
   projectItemParams,
   repositoryItemParams,
   attemptPayload,
@@ -113,6 +115,9 @@ const projectLoop: Decode<LoopName> = (raw) => Effect.map(projectLoopParamsOf(ra
 const workerParamsOf = decodeParams(workerParams);
 const worker: Decode<WorkerName> = (raw) =>
   Effect.map(workerParamsOf(raw), (params) => params.worker);
+const pluginParamsOf = decodeParams(pluginParams);
+const plugin: Decode<PluginName> = (raw) =>
+  Effect.map(pluginParamsOf(raw), (params) => params.name);
 const attentionKey: Decode<AttentionKey> = decodePayload(AttentionKey);
 const projectItemParamsOf = decodeParams(projectItemParams);
 const projectItemMovePayloadOf = decodePayload(projectItemMovePayload);
@@ -175,6 +180,7 @@ const writeInputs: WriteInputDecoders = {
   undoDismissNeed: attentionKey,
   runWorkerPreflight: worker,
   discardLeftovers: worker,
+  runPluginPreflight: plugin,
   upgradeStatus: nothing,
   cancelUpgrade: nothing,
   requestUpgrade: (raw) => Effect.asVoid(upgradeRequestOf(raw)),

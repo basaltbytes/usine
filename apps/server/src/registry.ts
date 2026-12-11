@@ -54,13 +54,17 @@ export const resolveVersion = Effect.fn("Registry.resolveVersion")(function* (
   return version;
 });
 
-/** Returns the published dependencies of `name@version`, with their version specs. */
+/**
+ * Returns the published dependencies of `name@version` in `field`, `dependencies` by default, with
+ * their version specs.
+ */
 export const dependenciesOf = Effect.fn("Registry.dependenciesOf")(function* (
   directory: string,
   name: string,
   version: string,
+  field: "dependencies" | "peerDependencies" = "dependencies",
 ) {
-  const output = yield* npmView(directory, name, version, "dependencies");
+  const output = yield* npmView(directory, name, version, field);
   if (output === "") return {};
   return yield* Schema.decodeEffect(Dependencies)(output).pipe(
     Effect.mapError((error) =>

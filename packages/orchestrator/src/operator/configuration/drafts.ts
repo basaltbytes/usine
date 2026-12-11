@@ -57,7 +57,7 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
  * Returns the draft that a new entity of `kind` named `identifier` starts from: the text of an
  * agent's or a loop's file, and the value of every other kind, which opens in the form even when
  * it needs fields that the person fills in, such as a role binding's member. A loop runs `agent`,
- * and an agent starts on Codex.
+ * an agent starts on Codex, and a plugin's entry starts empty, with the plugin's defaults.
  */
 export const entityTemplate = (
   kind: ConfigurationEntityKind,
@@ -90,6 +90,8 @@ export const entityTemplate = (
     case "label":
       return { value: { name: identifier.slice(identifier.indexOf("/") + 1), color: "808080" } };
     case "settings":
-      return { value: { settings: { poll_interval: 60 } } };
+      return { value: { settings: { ci_poll_interval: 60 } } };
+    case "plugin":
+      return { value: {} };
   }
 };

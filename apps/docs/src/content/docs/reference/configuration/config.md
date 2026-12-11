@@ -41,6 +41,7 @@ Validates all entities, expressions, and references before writing one revision.
 ```sh
 EDITOR=vi usine config edit settings instance
 EDITOR=vi usine config edit loop widgets/start-dev
+EDITOR=vi usine config edit plugin github
 ```
 
 Validates the edited file on exit and saves one revision; unchanged content, a nonzero editor exit, validation errors, or concurrent edits save nothing. Use the web UI or `usine config import` to create or delete entities.
@@ -57,6 +58,7 @@ Validates the edited file on exit and saves one revision; unchanged content, a n
 | `agent` | agent name | Brain spec and persona. |
 | `label` | `project/label` | Declared project label. |
 | `binding` | binding name | Member role and scope. |
+| `plugin` | plugin name | A plugin's package, secret variables, and settings. See [Plugins](/reference/configuration/plugins/). |
 
 See [Reference](/reference/) for the schema of each entity.
 
@@ -79,7 +81,7 @@ In the web UI, **Instance > Settings > History** displays all revisions with dif
 
 The running orchestrator watches the revision log and applies accepted changes live to new work. Running attempts keep their definitions, and open runs retain their submitted prompt and agent until retried with **Edit and retry** or **Retry with current agent**.
 
-- **Live changes**: settings (except those below), labels, repositories, projects, loops, agents, and webhooks apply immediately. Adding workers or capacity runs preflight without blocking to pull missing SSH attempt images (a follow-up preflight pulls missing images before scheduling work on that worker). Removing a worker stops new admissions while active attempts finish; all workers must share the running executor kind.
+- **Live changes**: settings (except those below), labels, repositories, projects, loops, and agents apply immediately. A change of a plugin's settings or `secrets` mapping restarts that plugin only, after its settings check and preflight. Adding workers or capacity runs preflight without blocking to pull missing SSH attempt images (a follow-up preflight pulls missing images before scheduling work on that worker). Removing a worker stops new admissions while active attempts finish; all workers must share the running executor kind.
 - **Retained connections**: SSH and Cloudflare connection changes apply to new work, while retained attempts keep their recovery connection records under `.usine/attempt-connections/` until finished.
 
 These changes require an orchestrator restart:
@@ -89,6 +91,7 @@ These changes require an orchestrator restart:
 | `tracing` | Initializes the process-wide OTLP exporter. |
 | `auth` | Initializes browser origin and trusted-proxy middleware. |
 | `github` | Selects the GitHub identity of the runtime. |
+| Adding or removing a plugin entry that names a `package`, or changing its `package` | usine loads plugin packages at startup. |
 | `supervisor_limits`, `supervisor_image_pull_timeout_minutes` | Read during supervisor startup initialization. |
 | Worker name or `kind` | Governs worker identities and executor selection. |
 | Any `workers` change in setup mode | Requires runtime executor initialization. |
@@ -98,7 +101,7 @@ The web UI rejects revisions that require a restart or fail preflight (long-runn
 
 ## Stored configuration
 
-When opening the configuration store, usine strips obsolete `coordinator`, `parent_model`, and `parent_effort` keys automatically.
+When opening the configuration store, usine strips obsolete `coordinator`, `parent_model`, and `parent_effort` keys automatically, and moves `settings.poll_interval` and a top-level `webhooks` to the `github` plugin's entry in one revision (see [Moved keys](/reference/configuration/plugins/#moved-keys)).
 
 A stored loop that fails current schema rules (such as retired outcome labels or CI settings; see [Retired outcome labels](/reference/configuration/loops/#retired-outcome-labels) and [Retired CI handoff and CI labels](/reference/configuration/loops/#retired-ci-handoff-and-ci-labels)) is quarantined so other loops continue running. Quarantined loops open no runs until you rewrite them in `<Project> > Loops` or via `usine config edit loop <project>/<loop>`, preserving their paused or active state once saved.
 

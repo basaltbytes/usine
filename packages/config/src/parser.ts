@@ -47,8 +47,15 @@ import {
   PromptTemplate,
 } from "./loop.ts";
 import { AgentPersona, AgentName, DecisionBrain } from "@usine/core/agent";
-import type { StreamName } from "@usine/core/plugin";
+import { PluginName, type StreamName } from "@usine/core/plugin";
 import type { StreamDescriptor } from "@usine/plugin/stream";
+import {
+  MOVED_POLL_INTERVAL_MESSAGE,
+  MOVED_WEBHOOKS_MESSAGE,
+  type KnownPlugins,
+  PluginCatalog,
+  pluginEntryProblems,
+} from "./plugin/plugin.ts";
 import { StreamCatalog } from "./stream/catalog.ts";
 import {
   AUTHORED_KEY_NAMES,
@@ -601,6 +608,9 @@ const checkStream = (
     }),
   );
 
+/** The plugin that names `stream`: its first segment, such as `github` for `github.issue`. */
+const pluginOfStream = (stream: string) => stream.split(".", 1)[0];
+
 const decodeStreamName = Schema.decodeUnknownOption(
   Schema.Struct({ trigger: Schema.Struct({ on: StreamNameFromAlias }) }),
 );
@@ -645,40 +655,83 @@ export const INSTANCE_LABELS_MESSAGE =
 export const VERSION_1_LABELS_MESSAGE =
   "A version 1 file has no projects, and a label belongs to a project. Remove the top-level labels key, import the folder, which converts each repository to a project, then declare each label in its project";
 
-const parseUsineYaml = Effect.fn("ConfigParser.parseUsineYaml")(
-  (file: InstancePath, source: string): Effect.Effect<UsineConfig, ConfigFileError> =>
-    Effect.gen(function* () {
-      const yaml = yield* parseYaml(file, source);
-      const fields = jsonObject(yaml);
-      // An empty list, which earlier versions exported, declares nothing and is dropped.
-      const declared = Option.flatMap(fields, ({ labels }) => Option.fromUndefinedOr(labels));
-      if (Option.exists(declared, (labels) => !Array.isArray(labels) || labels.length > 0)) {
-        const message = Option.exists(fields, ({ version }) => version === 1)
-          ? VERSION_1_LABELS_MESSAGE
-          : INSTANCE_LABELS_MESSAGE;
-        return yield* ConfigFileError.make({
-          file,
-          stage: "schema",
-          expression: Option.none(),
-          message,
-          details: [{ path: ["labels"], message }],
-        });
-      }
-      const withoutLabels = Option.map(fields, ({ labels: _labels, ...rest }) => rest);
-      const settings = Option.flatMap(withoutLabels, (value) =>
-        Option.fromUndefinedOr(value.settings),
-      );
-      const config = Option.isNone(withoutLabels)
-        ? yaml
-        : Option.isSome(settings)
-          ? { ...withoutLabels.value, settings: yield* dropRemovedKeys(file, settings.value) }
-          : withoutLabels.value;
-      return yield* Schema.decodeUnknownEffect(UsineConfig)(config, {
-        onExcessProperty: "error",
-        errors: "all",
-      }).pipe(Effect.mapError((error) => schemaError(file, error)));
-    }),
-);
+/** Fails at `path` of `file` with `message`, a key that moved to another place. */
+const movedKey = (file: InstancePath, path: ReadonlyArray<string>, message: string) =>
+  ConfigFileError.make({
+    file,
+    stage: "schema",
+    expression: Option.none(),
+    message: `${message}\n  at ${formatPath(path)}`,
+    details: [{ path, message }],
+  });
+
+/**
+ * Returns the problem of the first key of `fields` that moved, `settings.poll_interval` or a
+ * top-level `webhooks`, or `None`.
+ */
+const movedKeys = (file: InstancePath, fields: Schema.JsonObject) => {
+  if (Object.hasOwn(fields, "webhooks"))
+    return Option.some(movedKey(file, ["webhooks"], MOVED_WEBHOOKS_MESSAGE));
+  const settings = jsonObject(fields.settings);
+  return Option.exists(settings, (value) => Object.hasOwn(value, "poll_interval"))
+    ? Option.some(movedKey(file, ["settings", "poll_interval"], MOVED_POLL_INTERVAL_MESSAGE))
+    : Option.none();
+};
+
+/** Fails with the problems of `config`'s plugin entries that `catalog` finds, at their paths. */
+const checkPluginEntries = (
+  file: InstancePath,
+  catalog: KnownPlugins,
+  config: UsineConfig,
+): Effect.Effect<UsineConfig, ConfigFileError> => {
+  const problems = Object.entries(config.plugins).flatMap(([name, entry]) =>
+    pluginEntryProblems(catalog, PluginName.make(name), entry).map(
+      ({ path, message }): Problem => ({ path: ["plugins", name, ...path], message }),
+    ),
+  );
+  return Arr.isArrayNonEmpty(problems)
+    ? Effect.fail(problemsError(file, problems))
+    : Effect.succeed(config);
+};
+
+const makeParseUsineYaml = (catalog: KnownPlugins) =>
+  Effect.fn("ConfigParser.parseUsineYaml")(
+    (file: InstancePath, source: string): Effect.Effect<UsineConfig, ConfigFileError> =>
+      Effect.gen(function* () {
+        const yaml = yield* parseYaml(file, source);
+        const fields = jsonObject(yaml);
+        // An empty list, which earlier versions exported, declares nothing and is dropped.
+        const declared = Option.flatMap(fields, ({ labels }) => Option.fromUndefinedOr(labels));
+        if (Option.exists(declared, (labels) => !Array.isArray(labels) || labels.length > 0)) {
+          const message = Option.exists(fields, ({ version }) => version === 1)
+            ? VERSION_1_LABELS_MESSAGE
+            : INSTANCE_LABELS_MESSAGE;
+          return yield* ConfigFileError.make({
+            file,
+            stage: "schema",
+            expression: Option.none(),
+            message,
+            details: [{ path: ["labels"], message }],
+          });
+        }
+        const moved = Option.flatMap(fields, (value) => movedKeys(file, value));
+        if (Option.isSome(moved)) return yield* moved.value;
+        const withoutLabels = Option.map(fields, ({ labels: _labels, ...rest }) => rest);
+        const settings = Option.flatMap(withoutLabels, (value) =>
+          Option.fromUndefinedOr(value.settings),
+        );
+        const config = Option.isNone(withoutLabels)
+          ? yaml
+          : Option.isSome(settings)
+            ? { ...withoutLabels.value, settings: yield* dropRemovedKeys(file, settings.value) }
+            : withoutLabels.value;
+        const decoded = yield* Schema.decodeUnknownEffect(UsineConfig)(config, {
+          onExcessProperty: "error",
+          errors: "all",
+        }).pipe(Effect.mapError((error) => schemaError(file, error)));
+        return yield* checkPluginEntries(file, catalog, decoded);
+      }),
+  );
 
 /**
  * Parses Markdown `source`, deriving the agent name from `file`. Rejects invalid frontmatter,
@@ -1006,7 +1059,11 @@ const makeConfigWarnings = (engine: ExpressionEngine["Service"]) =>
 export class ConfigParser extends Context.Service<
   ConfigParser,
   {
-    /** Parses `usine.yaml` contents; `file` is used only in diagnostics. */
+    /**
+     * Parses `usine.yaml` contents; `file` is used only in diagnostics. Refuses the keys that
+     * moved, `settings.poll_interval` and a top-level `webhooks`, and checks each plugin's entry
+     * against the manifest that the `PluginCatalog` holds, at `plugins.<name>.<path>`.
+     */
     readonly parseUsineYaml: (
       file: InstancePath,
       source: string,
@@ -1057,6 +1114,18 @@ export class ConfigParser extends Context.Service<
       value: Schema.Json,
     ) => Option.Option<ConfigFileError>;
     /**
+     * Returns the problem of a loop `value`, in either form, whose `trigger.on` names a stream of
+     * a plugin that isn't loaded, or `None`: a plugin that ships with the server or one of
+     * `declared`, which the configuration has an entry for, and that declares no registered
+     * stream. A stream of any other unregistered plugin returns `None`, so that validation
+     * refuses it.
+     */
+    readonly unloadedStream: (
+      file: InstancePath,
+      value: Schema.Json,
+      declared: ReadonlySet<string>,
+    ) => Option.Option<ConfigFileError>;
+    /**
      * Evaluates the loop's `{{ ... }}` expressions with `context.item` as the trigger payload and
      * `context.repo` as the repository.
      */
@@ -1067,15 +1136,17 @@ export class ConfigParser extends Context.Service<
   }
 >()("@usine/config/parser/ConfigParser") {
   /**
-   * Provides a parser using `ExpressionEngine` for CEL checks and prompt evaluation, and
-   * `StreamCatalog` for the streams that loops listen to.
+   * Provides a parser using `ExpressionEngine` for CEL checks and prompt evaluation,
+   * `StreamCatalog` for the streams that loops listen to, and `PluginCatalog` for the settings
+   * and secrets of the plugins' entries.
    */
   static readonly layer = Layer.effect(
     ConfigParser,
     Effect.gen(function* () {
       const engine = yield* ExpressionEngine;
       const streams = yield* StreamCatalog;
-      return makeConfigParser(engine, streams);
+      const plugins = yield* PluginCatalog;
+      return makeConfigParser(engine, streams, plugins);
     }),
   );
 }
@@ -1084,10 +1155,11 @@ export class ConfigParser extends Context.Service<
 export const makeConfigParser = (
   engine: ExpressionEngine["Service"],
   streams: StreamCatalog["Service"],
+  plugins: KnownPlugins = PluginCatalog.defaultValue(),
 ): ConfigParser["Service"] => ({
   configWarnings: makeConfigWarnings(engine),
   checkLoopDraft: makeCheckLoopDraft(engine, streams),
-  parseUsineYaml,
+  parseUsineYaml: makeParseUsineYaml(plugins),
   parseAgentFile,
   parseLoopFile: makeParseLoopFile(engine, streams),
   unknownStream: (file, value) =>
@@ -1097,6 +1169,19 @@ export const makeConfigParser = (
         Option.isSome(streams.get(stream))
           ? Option.none()
           : Option.some(unknownStreamError(file, streams, stream)),
+    ),
+  unloadedStream: (file, value, declared) =>
+    Option.flatMap(
+      Option.map(decodeStreamName(value), ({ trigger }) => trigger.on),
+      (stream) => {
+        const plugin = pluginOfStream(stream) ?? stream;
+        const named = declared.has(plugin) || plugins.bundled.some((bundled) => bundled === plugin);
+        return !named ||
+          Option.isSome(streams.get(stream)) ||
+          streams.streams.some(({ name }) => pluginOfStream(name) === plugin)
+          ? Option.none()
+          : Option.some(unknownStreamError(file, streams, stream));
+      },
     ),
   renderPrompt: Effect.fn("ConfigParser.renderPrompt")(
     (loop: LoopFile, context: Schema.JsonObject) => render(engine, streams, loop, context),

@@ -28,7 +28,6 @@ export const needContext = (need: NeedView): NeedContext =>
     GitHubTokenNeed: () => none,
     UpgradeDrainNeed: () => none,
     ProviderCapacityNeed: () => none,
-    WebhookSilenceNeed: () => none,
     CheckRunsWithheldNeed: () => none,
     PoolLimitNeed: () => none,
     ConfigFileNeed: () => none,

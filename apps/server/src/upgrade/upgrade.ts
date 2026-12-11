@@ -30,7 +30,9 @@ import {
 import { type InstanceRecord, instanceFiles } from "../instance/record.ts";
 import { probeInstance } from "../instance/state.ts";
 import { ServiceUnit, supervisingService } from "../instance/service.ts";
+import { CONTRACT_PACKAGE } from "../plugins/loader.ts";
 import { dependenciesOf, resolveVersion } from "../registry.ts";
+import { planPlugins, pluginLines, refuseIncompatiblePlugins } from "./plugins.ts";
 import {
   UnrecordedInstanceError,
   refuseLiveAttempts,
@@ -94,6 +96,18 @@ export class UpgradeFailedError extends Schema.TaggedError<
   unit: Schema.Option(ServiceUnit),
 }) {}
 
+/**
+ * The install after a change of the plugin `overrides` failed. `package.json` and the lockfiles
+ * are back as they were.
+ */
+export class OverridesInstallError extends Schema.TaggedError<
+  OverridesInstallError,
+  Brand.Brand<"@usine/server/upgrade/upgrade/OverridesInstallError">
+>("@usine/server/OverridesInstallError")("OverridesInstallError", {
+  reason: Schema.String,
+  packageManager: PackageManager,
+}) {}
+
 const backupStamp = (now: DateTime.Utc): string =>
   DateTime.formatIso(now)
     .replace(/[-:]/gu, "")
@@ -138,6 +152,97 @@ const commitPin = Effect.fn("Cli.commitPin")(function* (
   return stdout.trim();
 });
 
+/**
+ * Reads the instance's lockfiles, and returns `restore`, which writes them and `package.json` back
+ * as they are now. `restore` logs a file that it can't write, and doesn't fail.
+ */
+const restorableFiles = Effect.fn("Cli.restorableFiles")(function* (
+  directory: InstanceDirectory,
+  manifest: InstanceManifest,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const lockfiles = yield* Effect.forEach(manifest.lockfiles, (file) => {
+    const lockfilePath = path.join(directory, file);
+    return fileSystem.readFileString(lockfilePath).pipe(
+      Effect.mapBoth({
+        onSuccess: (text) => [lockfilePath, text] as const,
+        onFailure: (error) => UpgradeFileError.make({ path: lockfilePath, reason: error.message }),
+      }),
+    );
+  });
+  const restore = Effect.forEach(
+    [[manifest.path, manifest.text] as const, ...lockfiles],
+    ([file, text]) =>
+      fileSystem.writeFileString(file, text).pipe(
+        Effect.tapError((error) =>
+          Effect.logError("Could not restore a file after a failed install", {
+            path: file,
+            message: error.message,
+          }),
+        ),
+        Effect.ignore,
+      ),
+    { discard: true },
+  );
+  return { restore };
+});
+
+/**
+ * Writes `text`, the instance's `package.json` with new plugin `overrides` entries, installs, and
+ * commits the change, while the pin stays where it is. Restores `package.json` and the lockfiles
+ * when the install fails.
+ */
+const updateOverrides = Effect.fn("Cli.updatePluginOverrides")(function* (
+  directory: InstanceDirectory,
+  manifest: InstanceManifest,
+  text: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const { restore } = yield* restorableFiles(directory, manifest);
+  yield* Effect.logInfo("Updating the plugin overrides of the instance", {
+    packageManager: manifest.packageManager,
+  });
+  yield* fileSystem
+    .writeFileString(manifest.path, text)
+    .pipe(
+      Effect.mapError((error) =>
+        UpgradeFileError.make({ path: manifest.path, reason: error.message }),
+      ),
+    );
+  yield* runInTerminal(manifest.packageManager, ["install"], directory).pipe(
+    Effect.catchTag("CommandError", (error) =>
+      restore.pipe(
+        Effect.andThen(
+          Effect.fail(
+            OverridesInstallError.make({
+              reason: `${error.command} ${error.reason}`,
+              packageManager: manifest.packageManager,
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+  const installed = yield* readManifest(directory);
+  const paths = [
+    "package.json",
+    ...Option.match(installed, { onNone: () => [], onSome: ({ lockfiles: present }) => present }),
+  ];
+  yield* commitPin(
+    directory,
+    paths,
+    `Update the ${CONTRACT_PACKAGE} overrides of the plugins`,
+  ).pipe(
+    Effect.flatMap((commit) => Console.log(`Committed the overrides change as ${commit}.`)),
+    Effect.catchTag("CommandError", (error) =>
+      Console.log(
+        `Could not commit the overrides change (${error.command} ${error.reason}). Commit ${paths.join(", ")} yourself.`,
+      ),
+    ),
+  );
+});
+
 /** Prints the lines of `--check`. */
 const printLines = (lines: ReadonlyArray<string>) =>
   Effect.forEach(lines, (line) => Console.log(line), { discard: true });
@@ -150,7 +255,9 @@ const runningLine = (record: InstanceRecord, from: string) =>
 
 /**
  * Moves the instance's `@usine/*` pins to `command.version`, or to `latest`. Refuses while
- * Attempts are live, unless `--force`. Backs up the stores to `.usine/backups/`, stops the
+ * Attempts are live, unless `--force`, and when a declared plugin doesn't accept the release's
+ * `@usine/plugin`. Writes the `overrides` entries of the plugins that an adapter serves, also when
+ * the pin is already at the release. Backs up the stores to `.usine/backups/`, stops the
  * instance, installs with the instance's package manager, commits the pin change, and starts the
  * instance again if it was running.
  */
@@ -216,22 +323,38 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
   }
   const previous = pin.value.spec;
   const target = yield* resolveVersion(directory, SERVER_PACKAGE, spec);
+  const planned = planPlugins(directory, target, manifest.value.path, manifest.value.text).pipe(
+    Effect.catchTag("PlatformError", (error) =>
+      Effect.fail(UpgradeFileError.make({ path: directory, reason: error.message })),
+    ),
+  );
   if (command.check) {
+    const plugins = yield* planned;
     return yield* printLines([
       ...Option.toArray(Option.map(running, (record) => runningLine(record, ""))),
       `pinned    ${previous} in package.json`,
       `${targetLabel(command)}${target}`,
+      ...pluginLines(plugins),
       previous === target
         ? "The pin is up to date."
         : `Run usine upgrade${Option.isSome(command.version) ? ` ${spec}` : ""} to move the pin to ${target}.`,
     ]);
   }
   if (previous === target) {
+    const plugins = yield* planned;
+    yield* refuseIncompatiblePlugins(target, plugins);
+    const changed = plugins.text !== manifest.value.text;
+    if (changed) {
+      yield* updateOverrides(directory, manifest.value, plugins.text);
+      yield* printLines(pluginLines(plugins));
+    }
     yield* Console.log(`${SERVER_PACKAGE} is already pinned to ${target}.`);
     if (Option.isSome(running) && running.value.version !== target) {
       yield* Console.log(
         `The running engine is ${running.value.version}. Run usine restart to start ${target}.`,
       );
+    } else if (Option.isSome(running) && changed) {
+      yield* Console.log("Run usine restart to load the plugins as they are now installed.");
     }
     return;
   }
@@ -242,31 +365,11 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     return;
   }
 
+  const plugins = yield* planned;
+  yield* refuseIncompatiblePlugins(target, plugins);
   const versions = yield* targetVersions(directory, manifest.value, target);
-  const lockfiles = yield* Effect.forEach(manifest.value.lockfiles, (file) => {
-    const lockfilePath = path.join(directory, file);
-    return fileSystem.readFileString(lockfilePath).pipe(
-      Effect.mapBoth({
-        onSuccess: (text) => [lockfilePath, text] as const,
-        onFailure: fileError(lockfilePath),
-      }),
-    );
-  });
-  const restore = Effect.forEach(
-    [[manifest.value.path, manifest.value.text] as const, ...lockfiles],
-    ([path, text]) =>
-      fileSystem.writeFileString(path, text).pipe(
-        Effect.tapError((error) =>
-          Effect.logError("Could not restore a file after a failed install", {
-            path,
-            message: error.message,
-          }),
-        ),
-        Effect.ignore,
-      ),
-    { discard: true },
-  );
-  const bumped = bumpPins(manifest.value.text, manifest.value.pins, versions);
+  const { restore } = yield* restorableFiles(directory, manifest.value);
+  const bumped = bumpPins(plugins.text, manifest.value.pins, versions);
   const rewritten = yield* parseManifest(manifest.value.path, bumped, manifest.value.lockfiles);
   if (!Option.exists(serverPin(rewritten), ({ spec: pinned }) => pinned === target)) {
     return yield* Effect.die(new Error(`Could not rewrite the ${SERVER_PACKAGE} pin`));
@@ -363,6 +466,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     ),
   );
   if (Option.isSome(commit)) yield* Console.log(`Committed the pin change as ${commit.value}.`);
+  yield* printLines(pluginLines(plugins));
 
   if (Option.isNone(running)) {
     yield* Console.log(

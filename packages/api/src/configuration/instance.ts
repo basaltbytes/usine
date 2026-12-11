@@ -42,7 +42,7 @@ export class ConfigurationWriteProgress extends Schema.Class<
   step: RevisionStep,
 }) {}
 
-const RESTART_BLOCKS = ["workers", "tracing", "auth", "github"] as const;
+const RESTART_BLOCKS = ["workers", "tracing", "auth", "github", "plugins"] as const;
 
 /**
  * A `usine.yaml` block with changes that apply only when `usine up` starts, so a reload refuses

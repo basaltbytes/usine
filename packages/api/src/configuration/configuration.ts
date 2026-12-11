@@ -64,3 +64,18 @@ export {
   LoopPreviewRequest,
 } from "./loops.ts";
 export { ConfigurationCapabilitiesView, KeyedProviderView } from "./capabilities.ts";
+export {
+  PluginCan,
+  PluginFactoryEventView,
+  PluginJsonSchemaView,
+  PluginLoadView,
+  PluginManifestView,
+  PluginOperationView,
+  PluginPreflightFindingView,
+  PluginPreflightView,
+  PluginSecretView,
+  PluginStreamView,
+  PluginUseView,
+  PluginView,
+  PluginsView,
+} from "./plugins.ts";

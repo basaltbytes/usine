@@ -25,10 +25,12 @@ import {
   projectItemParams,
   projectLoopParams,
   repositoryItemParams,
+  pluginParams,
   runParams,
   workerParams,
 } from "./requests.ts";
 import { WorkerPreflightView } from "../configuration/view.ts";
+import { PluginPreflightView, PluginsView } from "../configuration/plugins.ts";
 import { GitHubAccessView } from "../github/access.ts";
 import { ProjectId } from "@usine/core/project";
 import { ProjectView } from "../overview.ts";
@@ -824,6 +826,15 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Checks one idle worker and replaces its stored capability results, including failures with remediation. Returns 409 while an attempt or another preflight uses the worker.",
         ),
+      HttpApiEndpoint.post("runPluginPreflight", "/api/plugins/:name/preflight", {
+        params: pluginParams,
+        success: Schema.NullOr(PluginPreflightView),
+      })
+        .annotate(OpenApi.Summary, "Run a plugin's preflight")
+        .annotate(
+          OpenApi.Description,
+          "Runs the preflight of a running plugin now and returns its result, which the plugins view and Needs attention then show. For a plugin that is stopped, such as one whose last preflight failed, ends the wait before its next start and returns its last preflight. Returns null for a plugin without a preflight, or before its first one. Returns 404 for a name that the server didn't load. Needs instance admin.",
+        ),
       HttpApiEndpoint.post("checkGitHubAccess", "/api/github/access/check", {
         success: GitHubAccessView,
       })
@@ -950,6 +961,15 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, the billing pools that the harnesses declare, the entity kinds that have a form, the streams that a loop can listen to with their settings and CEL environment, the worker kinds, and the providers that take an API key.",
+        ),
+      HttpApiEndpoint.get("configurationPlugins", "/api/configuration/plugins", {
+        success: PluginsView,
+      })
+        .annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "attention" }))
+        .annotate(OpenApi.Summary, "List plugins")
+        .annotate(
+          OpenApi.Description,
+          "Returns each plugin that ships with the server or that the instance declares, in load order: whether it is bundled, its package and version, its contract level and the adapter that serves it, how the server loaded it (`Loaded`, `Refused` with the reason, or `Failed`), whether it runs, and its last preflight. For a plugin whose manifest the server read, returns the manifest: the settings schema, each secret with the variable that the plugin's entry maps it to and whether that variable is set (never its value), the hosts it can reach, its streams with their settings schemas, the host services and factory events it uses with a sentence for each, and its operations with the right that each requires. A member who isn't instance admin gets no plugin.",
         ),
       HttpApiEndpoint.get(
         "configurationTemplate",
@@ -1159,6 +1179,7 @@ export {
   cycleBudgetResetPayload,
   entityParams,
   laneMovePayload,
+  pluginParams,
   loopParams,
   outcomePickPayload,
   projectItemMovePayload,

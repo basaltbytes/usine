@@ -16,9 +16,7 @@ import { type RunId } from "@usine/core/run";
 import { operatorPermissions } from "@usine/orchestrator/operator/http";
 import { OperatorApi } from "@usine/api/operator";
 import { UpgradeView } from "@usine/api/upgrade";
-import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
-import { bundledPluginRegistry } from "@usine/orchestrator/runtime";
-import { WebhookHealth } from "@usine/orchestrator/webhooks";
+import { gitHubPlugin } from "@usine/plugin-github";
 // This synchronous Node crypto boundary signs the test's webhook delivery.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createHmac } from "node:crypto";
@@ -728,36 +726,36 @@ describe("operator MCP endpoint", () => {
       const fileSystem = yield* FileSystem.FileSystem;
       const webRoot = yield* fileSystem.makeTempDirectoryScoped();
       const webhookSecret = "webhook-test-secret";
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 1,
+        repos: [],
+        plugins: { github: { secrets: { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" } } },
+      });
       const loaded = LoadedInstance.make({
-        config: yield* Schema.decodeEffect(UsineConfig)({
-          version: 1,
-          repos: [],
-          webhooks: { mode: "endpoint", public_url: "https://usine.example/webhooks/github" },
-        }),
+        config,
         agents: [],
         loops: [],
         invalidAgents: [],
         quarantinedLoops: [],
         warnings: [],
       });
-      const bundled = yield* Layer.build(bundledPluginRegistry);
-      const registry = Context.get(bundled, PluginRegistry);
-      const webhooks = yield* webhookEndpoint({
-        instances: { get: Effect.succeed(loaded), changes: Stream.never },
-        registry,
-        sources: { delivered: () => Effect.void, attached: Effect.succeed(new Set()) },
-        health: WebhookHealth.of({
-          startedAt: yield* DateTime.now,
-          reset: Effect.void,
-          received: Effect.void,
-          silent: Effect.succeed(false),
-        }),
-        secret: () => Effect.succeedNone,
-        app: Option.some({ configureWebhook: () => Effect.void }),
+      const webhooks = webhookEndpoint({
+        instances: { get: Effect.succeed(loaded) },
+        registry: {
+          get: (name) =>
+            Option.fromUndefinedOr(name === gitHubPlugin.name ? gitHubPlugin : undefined),
+        },
+        sources: {
+          delivered: () => Effect.void,
+          attached: Effect.succeed(new Set()),
+          takesDeliveries: () => Effect.succeedNone,
+        },
       }).pipe(
-        Effect.provideService(
-          ConfigProvider.ConfigProvider,
-          ConfigProvider.fromUnknown({ USINE_GITHUB_WEBHOOK_SECRET: webhookSecret }),
+        HttpRouter.provideRequest(
+          Layer.succeed(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromEnvRecord({ USINE_GITHUB_WEBHOOK_SECRET: webhookSecret }),
+          ),
         ),
       );
       yield* Layer.build(

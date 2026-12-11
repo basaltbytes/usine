@@ -34,6 +34,7 @@ import { InstanceRecord, ProcessId, InstanceLaunch } from "../../src/instance/re
 import { probeInstance } from "../../src/instance/state.ts";
 import { PackageLookupError, resolveVersion } from "../../src/registry.ts";
 import { stop } from "../../src/stop.ts";
+import { PluginUpgradeSources } from "../../src/upgrade/plugins.ts";
 import { upgrade } from "../../src/upgrade/upgrade.ts";
 
 const SCENARIO_TIMEOUT_MS = 60_000;
@@ -110,7 +111,11 @@ const freePort = () =>
     });
   });
 
-const services = Layer.merge(NodeServices.layer, FetchHttpClient.layer);
+const services = Layer.mergeAll(
+  NodeServices.layer,
+  FetchHttpClient.layer,
+  PluginUpgradeSources.layer.pipe(Layer.provide(NodeServices.layer)),
+);
 
 const run = <A, E>(
   effect: Effect.Effect<A, E, NodeServices.NodeServices | HttpClient.HttpClient>,

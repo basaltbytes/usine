@@ -35,6 +35,8 @@
     "@usine/core": "workspace:*",
     "@usine/expression": "workspace:*",
     "@usine/orchestrator": "workspace:*",
+    "@usine/plugin-github": "workspace:*",
+    "@usine/plugin-schedule": "workspace:*",
     "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",

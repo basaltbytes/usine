@@ -814,7 +814,10 @@ it.live("the core reconciles a CI wait to green while no plugin source is attach
         undefined,
         attachedSourcesLayer([gitHubPlugin, schedulePlugin], []),
       );
-      const stopped = Layer.succeed(PluginSupervisor)({ run: Effect.never });
+      const stopped = Layer.succeed(PluginSupervisor)({
+        run: Effect.never,
+        preflight: () => Effect.succeedNone,
+      });
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
         const runId = yield* openWait(setup.timeoutSeconds);

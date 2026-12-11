@@ -4,6 +4,7 @@ import { AttemptId } from "@usine/core/attempt";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { ItemNumber } from "@usine/core/item";
 import { LoopName, OutcomeName } from "@usine/core/loop";
+import { PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -20,6 +21,7 @@ export const runParams = { runId: RunId };
 export const loopParams = { loop: LoopName };
 export const projectLoopParams = { project: ProjectId, loop: LoopName };
 export const workerParams = { worker: WorkerName };
+export const pluginParams = { name: PluginName };
 export const projectItemParams = { project: ProjectId, item: itemNumber };
 export const repositoryItemParams = {
   owner: repositoryPart,

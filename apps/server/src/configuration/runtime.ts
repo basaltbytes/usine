@@ -19,11 +19,14 @@ import { timedStep } from "@usine/orchestrator/current-instance";
 import { SqlClient } from "effect/sql";
 import { configurationLoopControlLayer } from "./store.ts";
 import { Effect, FileSystem, Layer, Option } from "effect";
-import { bundledPluginRegistry } from "@usine/orchestrator/runtime";
+import { configurationPluginRegistry } from "@usine/orchestrator/runtime";
+import { pluginCheckedStore } from "@usine/orchestrator/plugins/save-checks";
+import { PluginSettingsChecks } from "@usine/orchestrator/plugins/settings-check";
+import { FetchHttpClient } from "effect/http";
 
 const parser = ConfigParser.layer.pipe(
   Layer.provide(MarcbachmannCelLayer),
-  Layer.provide(bundledPluginRegistry),
+  Layer.provide(configurationPluginRegistry),
 );
 
 const controlledStore = configurationLoopControlLayer.pipe(
@@ -66,10 +69,23 @@ const transactionalStore = Layer.effect(
   }),
 ).pipe(Layer.provide(controlledStore));
 
-export const configurationLayer = Layer.mergeAll(
-  transactionalStore,
-  ConfigurationFolder.layer,
-).pipe(Layer.provideMerge(parser), Layer.provide(NodeServices.layer));
+// A commit runs the loaded plugins' settings checks on the candidate before the transaction.
+const checkedStore = pluginCheckedStore.pipe(
+  Layer.provide(transactionalStore),
+  Layer.provide(PluginSettingsChecks.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+  Layer.provide(configurationPluginRegistry),
+);
+
+/**
+ * Provides the configuration store, whose commits run the loaded plugins' settings checks, and
+ * the parser, which checks the plugins' entries against their manifests. Requires the instance's
+ * database, the loaded plugins (`LoadedPlugins`), and `SourceFailures`, where a check without a
+ * result shows.
+ */
+export const configurationLayer = Layer.mergeAll(checkedStore, ConfigurationFolder.layer).pipe(
+  Layer.provideMerge(parser),
+  Layer.provide(NodeServices.layer),
+);
 
 /**
  * Imports files only while the configuration tables are empty. Each `read`, `parse`, and `store`

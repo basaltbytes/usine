@@ -17,6 +17,7 @@ import { GitHubUser, Member } from "../../src/auth/model.ts";
 import { AuthStore } from "../../src/auth/store.ts";
 import { sqliteAuthLayer } from "../../src/auth/sqlite.ts";
 import { configurationLayer, initializeConfiguration } from "../../src/configuration/runtime.ts";
+import { loadedBundledPlugins } from "../streams.ts";
 import { alice, bob } from "./fixture.ts";
 
 /** Opens an initialized configuration and auth store in a temporary SQLite instance. */
@@ -30,7 +31,10 @@ const accessFixture = Effect.gen(function* () {
   const services = yield* Layer.build(localSqliteLayer(directory));
   const database = Layer.succeedContext(services);
   const context = yield* Layer.build(
-    Layer.merge(configurationLayer, sqliteAuthLayer).pipe(Layer.provide(database)),
+    Layer.merge(configurationLayer, sqliteAuthLayer).pipe(
+      Layer.provide(database),
+      Layer.provide(loadedBundledPlugins),
+    ),
   );
   yield* initializeConfiguration(directory).pipe(Effect.provideContext(context));
   const build = () =>

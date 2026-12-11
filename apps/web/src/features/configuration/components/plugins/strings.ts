@@ -1,0 +1,90 @@
+import type { PluginLoadView, PluginPreflightView } from "@usine/api/configuration";
+import type { Permission } from "@usine/core/access";
+import type { OperationScope } from "@usine/core/plugin";
+
+const pluginPermissionLabel = {
+  read: "Read",
+  operate: "Operate",
+  maintain: "Maintain",
+  admin: "Instance admin",
+} satisfies Record<Permission, string>;
+
+const operationScopeLabel = {
+  instance: "the instance",
+  repository: "the repository",
+  target: "the task's target",
+} satisfies Record<OperationScope, string>;
+
+const addEntry = "Add entry";
+
+export const pluginCopy = {
+  title: "Plugins",
+  plugin: "Plugin",
+  package: "Package",
+  version: "Version",
+  level: "Contract",
+  adapter: "Adapter",
+  status: "Status",
+  lastPreflight: "Last preflight",
+  origin: "Origin",
+  bundled: "Ships with usine",
+  declared: "Declared in usine.yaml",
+  unknownVersion: "Unknown",
+  noAdapter: "None",
+  load: {
+    Loaded: "Loaded",
+    Refused: "Refused",
+    Failed: "Failed",
+  } satisfies Record<PluginLoadView, string>,
+  running: "Running",
+  stopped: "Stopped",
+  notChecked: "Not checked",
+  outcome: {
+    Passed: "Passed",
+    Degraded: "Degraded",
+    Failed: "Failed",
+  } satisfies Record<PluginPreflightView["outcome"], string>,
+  missingTitle: "Plugin not found",
+  missing: (name: string) => `This instance loads no plugin named ${name}.`,
+  allPlugins: "See all plugins",
+  refused: "The server refused this plugin before it ran any of its code:",
+  failed: "This plugin failed:",
+  noManifest: "The server didn't read this plugin's manifest, so it shows no settings or reach.",
+  settings: "Settings",
+  noSettings: "This plugin has no settings.",
+  otherSettings: "To change these settings, edit the entry as text with Edit.",
+  otherSettingsNewEntry: `To change these settings, write the plugin's entry as text with ${addEntry}.`,
+  unsetDefault: (value: string) => `Not set, so the plugin uses ${value}.`,
+  createdOnSave: "This plugin has no entry in usine.yaml yet. Saving its settings adds one.",
+  addEntry,
+  addEntryCommand: (name: string) => `Add an entry for the ${name} plugin`,
+  save: "Save settings",
+  saving: "Saving…",
+  saved: "Saved",
+  discard: "Discard changes",
+  message: "Revision message",
+  choose: "Choose…",
+  secrets: "Secrets",
+  secretSet: "Set",
+  secretUnset: "Not set",
+  secretNoVariable: "No variable",
+  secretRequired: "Required",
+  reach: "Reach",
+  egress: "Hosts that it can reach",
+  noEgress: "No hosts outside this instance.",
+  webhook: (name: string) => `Receives deliveries at POST /webhooks/${name}.`,
+  streams: "Streams",
+  operations: "Operations",
+  operation: "Operation",
+  right: "Right",
+  confirm: "Asks first",
+  operationRight: (permission: Permission, scope: OperationScope) =>
+    `${pluginPermissionLabel[permission]} on ${operationScopeLabel[scope]}`,
+  preflight: "Preflight",
+  preflightTiming: "At startup, on demand, and when the plugin's entry changes",
+  runPreflight: "Run preflight",
+  runningPreflight: "Running preflight…",
+  preflightCommand: (name: string) => `Run preflight on the ${name} plugin`,
+  noPreflight: "No preflight since usine up started.",
+  noFindings: "No findings.",
+};

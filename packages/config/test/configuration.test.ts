@@ -106,7 +106,7 @@ workers:
   - name: fallback
     kind: local
 settings:
-  poll_interval: 30
+  ci_poll_interval: 30
 `,
   );
   const agent = yield* parser.parseAgentFile(

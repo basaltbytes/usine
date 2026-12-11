@@ -10,7 +10,7 @@ import { ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
-import { type Brand, Equal, Schema } from "effect";
+import { type Brand, Equal, Option, Schema } from "effect";
 import { RestartBlock } from "@usine/api/configuration";
 
 /** A change to `usine.yaml` that only a restart of `usine up` applies. */
@@ -145,9 +145,37 @@ export const agentsWithNewBrains = (
 };
 
 /**
+ * Returns the restart changes of the `plugins` table: an entry that names a package, which is
+ * added or removed, or whose package changed. The loader imports packages only when `usine up`
+ * starts; a change of settings or secrets applies on reload.
+ */
+const pluginRestartChanges = (
+  running: LoadedInstance,
+  loaded: LoadedInstance,
+): ReadonlyArray<RestartChange> => {
+  const before = new Map(Object.entries(running.config.plugins));
+  const after = new Map(Object.entries(loaded.config.plugins));
+  return [...new Set([...before.keys(), ...after.keys()])].flatMap((name) => {
+    const previous = Option.flatMap(
+      Option.fromUndefinedOr(before.get(name)),
+      (entry) => entry.package,
+    );
+    const next = Option.flatMap(Option.fromUndefinedOr(after.get(name)), (entry) => entry.package);
+    if (Equal.equals(previous, next)) return [];
+    const reason = Option.isNone(previous)
+      ? `the plugin ${name} was added`
+      : Option.isNone(next)
+        ? `the plugin ${name} was removed`
+        : `the package of the plugin ${name} changed`;
+    return [{ block: "plugins", field: `plugins.${name}.package`, reason } as const];
+  });
+};
+
+/**
  * Returns the changes in `loaded` that only a restart applies: a changed `tracing` or `auth`
- * block, a changed `workers` block while no Worker runs Attempts, as in setup mode, and a changed
- * `github` block while Workers run. Before Workers start, nothing has read the GitHub identity yet.
+ * block, a changed `workers` block while no Worker runs Attempts, as in setup mode, a changed
+ * `github` block while Workers run, and a plugin whose package was added, removed, or changed.
+ * Before Workers start, nothing has read the GitHub identity yet.
  */
 export const restartChanges = (
   running: LoadedInstance,
@@ -172,6 +200,7 @@ export const restartChanges = (
           reason: "the workers block changed while no worker is running",
         } as const,
       ]),
+  ...pluginRestartChanges(running, loaded),
 ];
 
 /** The Worker keys that a reload applies to the scheduler's slots alone. */

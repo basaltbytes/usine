@@ -18,8 +18,11 @@ import {
 } from "@usine/plugin/host";
 import type { OperationDescriptor } from "@usine/plugin/operation";
 import type { CandidateHost } from "@usine/plugin/settings-check";
+import type { UsineConfig } from "@usine/config/factory";
+import type { LoadedInstance } from "@usine/config/instance";
 import {
   Clock,
+  Config,
   Context,
   Effect,
   Layer,
@@ -28,32 +31,105 @@ import {
   Random,
   type Redacted,
   References,
-  type Schema,
+  Schema,
   Scheduler,
   Stream,
   Tracer,
 } from "effect";
 import type { HttpClient } from "effect/http";
+import { CurrentInstance } from "../../current-instance/current-instance.ts";
 import type { SourceFailures } from "../source/failures.ts";
 
 /**
- * The encoded settings of each plugin, which the supervisor checks and decodes with the plugin's
- * settings schema before it builds the plugin's layer.
+ * A plugin's entry as the supervisor reads it: its encoded settings, which it checks and decodes
+ * with the plugin's settings schema before it builds the plugin's layer, and the environment
+ * variable of each secret, by secret ID.
  */
+export interface ConfiguredPlugin {
+  readonly settings: Schema.JsonObject;
+  readonly secrets: Readonly<Record<string, string>>;
+}
+
+const Secret = Schema.Redacted(Schema.NonEmptyString);
+
+/** The entry of a plugin that the configuration doesn't name: its defaults and no secret. */
+export const unconfigured: ConfiguredPlugin = { settings: {}, secrets: {} };
+
+/** Returns the entry of `plugin` under `plugins` in `config`, or `None` when it has none. */
+export const pluginEntry = (
+  config: UsineConfig,
+  plugin: PluginName,
+): Option.Option<ConfiguredPlugin> =>
+  Option.map(
+    Option.fromUndefinedOr(new Map(Object.entries(config.plugins)).get(plugin)),
+    ({ settings, secrets }) => ({ settings, secrets }),
+  );
+
+/** Returns the entry of `plugin` in `instance`'s configuration, or the empty entry. */
+const configuredIn =
+  (plugin: PluginName) =>
+  (instance: LoadedInstance): ConfiguredPlugin =>
+    Option.getOrElse(pluginEntry(instance.config, plugin), () => unconfigured);
+
+/** The entry of each plugin in the configuration. */
 export class PluginSettingsSource extends Context.Service<
   PluginSettingsSource,
   {
-    readonly settings: (plugin: PluginName) => Effect.Effect<Schema.JsonObject>;
-    /** The plugin's settings now, then each time the configuration changes. */
-    readonly changes: (plugin: PluginName) => Stream.Stream<Schema.JsonObject>;
+    readonly settings: (plugin: PluginName) => Effect.Effect<ConfiguredPlugin>;
+    /** The plugin's entry now, then each time the configuration changes. */
+    readonly changes: (plugin: PluginName) => Stream.Stream<ConfiguredPlugin>;
   }
 >()("@usine/orchestrator/plugins/host/host/PluginSettingsSource") {
-  /** Gives every plugin the empty object. */
+  /** Gives every plugin the empty entry. */
   static readonly empty: Layer.Layer<PluginSettingsSource> = Layer.succeed(PluginSettingsSource, {
-    settings: () => Effect.succeed({}),
-    changes: () => Stream.concat(Stream.make({}), Stream.never),
+    settings: () => Effect.succeed(unconfigured),
+    changes: () => Stream.concat(Stream.make(unconfigured), Stream.never),
   });
+
+  /**
+   * Gives each plugin its entry under `plugins` in the current configuration, or the empty entry
+   * when the configuration has none, so that a bundled plugin runs with its defaults.
+   */
+  static readonly configured: Layer.Layer<PluginSettingsSource, never, CurrentInstance> =
+    Layer.effect(
+      PluginSettingsSource,
+      Effect.map(CurrentInstance, (instances) => ({
+        settings: (plugin) => Effect.map(instances.get, configuredIn(plugin)),
+        changes: (plugin) => Stream.map(instances.changes, configuredIn(plugin)),
+      })),
+    );
 }
+
+/**
+ * Reads the value of each secret that `secrets` maps to a variable, from the environment over the
+ * instance's `.env`. A variable that isn't set leaves its secret out, and so does an empty one,
+ * with a warning.
+ */
+export const secretValues = Effect.fn("PluginSecrets.values")(function* (
+  plugin: PluginName,
+  secrets: Readonly<Record<string, string>>,
+) {
+  const values = new Map<string, Redacted.Redacted>();
+  for (const [id, variable] of Object.entries(secrets)) {
+    const value = yield* Config.option(Config.schema(Secret, variable)).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not read a plugin's secret; it is left unset", {
+          plugin,
+          secret: id,
+          variable,
+          message: error.message,
+        }).pipe(Effect.as(Option.none<Redacted.Redacted>())),
+      ),
+    );
+    if (Option.isSome(value)) values.set(id, value.value);
+  }
+  yield* Effect.logDebug("Read a plugin's secrets", {
+    plugin,
+    mapped: Object.keys(secrets),
+    set: [...values.keys()],
+  });
+  return values;
+});
 
 /** What a plugin's host services read from its manifest. */
 export interface HostedPlugin {
@@ -159,15 +235,16 @@ export interface HostDependencies {
 }
 
 /**
- * Returns the host services of `plugin`, whose decoded settings are `settings`. No secret is set
- * until #1639 stores them.
+ * Returns the host services of `plugin`, whose decoded settings are `settings` and whose secrets
+ * have the values of `secrets`, by ID.
  */
 export const hostContext = <Settings>(
   plugin: HostedPlugin,
   settings: Settings,
+  secrets: ReadonlyMap<string, Redacted.Redacted>,
   { cursors, failures, http }: HostDependencies,
 ): Context.Context<Host<Settings>> =>
-  candidateContext(plugin, settings, new Map(), http).pipe(
+  candidateContext(plugin, settings, secrets, http).pipe(
     Context.add(PluginCursors, pluginCursors(plugin.name, cursors)),
     Context.add(PluginFailures, pluginFailures(plugin, failures)),
   );

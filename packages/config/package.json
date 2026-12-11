@@ -56,6 +56,10 @@
       "types": "./dist/loop.d.ts",
       "default": "./dist/loop.js"
     },
+    "./plugin": {
+      "types": "./dist/plugin/plugin.d.ts",
+      "default": "./dist/plugin/plugin.js"
+    },
     "./stream": {
       "types": "./dist/stream/stream.d.ts",
       "default": "./dist/stream/stream.js"

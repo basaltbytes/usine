@@ -12,8 +12,8 @@ import { gitHubApproval } from "@usine/plugin-github";
 import { gitHubCurrent } from "@usine/plugin-github";
 import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
-import { gitHubHostFacts } from "../../src/github-client/github-client.ts";
-import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
+import type { AnyPlugin } from "../../src/plugins/registry.ts";
+import { bundledRegistry } from "./registry.ts";
 import { sourceStateLayer } from "./intake.ts";
 import { celWithStreams } from "./streams.ts";
 import { type GitHubCycle, gitHubCycleReports } from "./github-failures.ts";
@@ -123,6 +123,7 @@ const sourcesWith = (
       ? gitHubApproval("app")(loop, policy, payload)
       : { required: Option.none(), notes: [] },
   handlers: () => ({ labels: Option.none(), approval: Option.none() }),
+  takesDeliveries: () => Effect.succeedNone,
   attached: Effect.succeed(new Set()),
   attachedChanges: Stream.make(new Set<PluginName>()),
 });
@@ -167,12 +168,17 @@ export const attachedSourcesLayer = (
     Effect.gen(function* () {
       const { attach } = yield* RunningSources;
       for (const { plugin, source } of attached) {
-        yield* attach({ plugin, source: Option.some(source), operations: new Map() });
+        yield* attach({
+          plugin,
+          source: Option.some(source),
+          operations: new Map(),
+          preflight: Option.none(),
+        });
       }
     }),
   ).pipe(
     Layer.provideMerge(TriggerSources.layer),
-    Layer.provide(PluginRegistry.layer(plugins).pipe(Layer.provide(gitHubHostFacts))),
+    Layer.provide(bundledRegistry(plugins)),
     Layer.provideMerge(sourceStateLayer),
     Layer.orDie,
   );

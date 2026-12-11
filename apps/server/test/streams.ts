@@ -1,8 +1,13 @@
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { shippedStreamCatalog } from "@usine/orchestrator/shipped-plugins";
+import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
+import {
+  shippedPlugins,
+  shippedStreamCatalog,
+} from "../../../packages/orchestrator/test/support/shipped-plugins.ts";
 import { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
 import { Layer } from "effect";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
+import { loadedBundled } from "../../../packages/orchestrator/test/support/registry.ts";
 
 /** Provides the CEL engine and the catalog of the bundled streams, which loops on them need. */
 export const celWithStreams = Layer.merge(MarcbachmannCelLayer, shippedStreamCatalog);
@@ -15,3 +20,9 @@ export const apiCatalogs = Layer.merge(catalogPools, shippedStreamCatalog);
  * need no lane position.
  */
 export const celWithSources = Layer.merge(celWithStreams, TriggerSources.empty);
+
+/** Provides the bundled plugins as loaded, and the failures of the plugins' sources. */
+export const loadedBundledPlugins = Layer.merge(
+  loadedBundled(shippedPlugins),
+  SourceFailures.layer,
+);

@@ -111,6 +111,7 @@ const kindLabels = {
   label: "Label",
   binding: "Role binding",
   settings: "Settings",
+  plugin: "Plugin",
 } satisfies Record<ConfigurationEntityKind, string>;
 const filter = (key: string) => {
   const separator = key.indexOf(":");

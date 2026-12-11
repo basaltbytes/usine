@@ -53,7 +53,6 @@ export const needKindLabel = {
   GitHubAccessNeed: "GitHub access",
   GitHubAccessCheckFailedNeed: "GitHub access check failed",
   GitHubTokenNeed: "GitHub token",
-  WebhookSilenceNeed: "Webhook endpoint silent",
   CheckRunsWithheldNeed: "Check run not posted",
   UpgradeDrainNeed: "Upgrade waiting",
   ProviderCapacityNeed: "Provider at capacity",

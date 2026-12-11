@@ -26,6 +26,8 @@ import type { PluginError } from "./error.ts";
 import type { DeliveryRefused, WebhookDelivery } from "./webhook.ts";
 
 export type { RevokeScope } from "@usine/core/run/submission";
+export { ItemKey } from "@usine/core/item";
+export { RepositoryName } from "@usine/core/repository";
 
 /** What a source re-reads now: a whole repository, or one item of it and the stream it is on. */
 export type RefreshHint = Data.TaggedEnum<{

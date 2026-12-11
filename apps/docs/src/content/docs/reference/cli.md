@@ -154,7 +154,7 @@ usine upgrade --check
 usine upgrade
 ```
 
-For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper (draining active attempts by default), which downloads the package, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. See [Upgrade an instance](/guides/upgrade-an-instance/).
+For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper (draining active attempts by default), which downloads the package, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. Before it installs, it refuses a release whose `@usine/plugin` version a declared plugin doesn't accept, and writes the `overrides` entries of the plugins of the previous major that the release serves through an adapter. See [Upgrade an instance](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
 
 ## usine backup
 
@@ -258,7 +258,8 @@ See [`usine config`](/reference/configuration/config/) for `export`, `import`, `
 | `USINE_GITHUB_PRIVATE_KEY` | PEM string | App secrets file | GitHub App RSA private key (PEM). |
 | `USINE_GITHUB_CLIENT_ID` | string | App secrets file | GitHub App OAuth client ID. |
 | `USINE_GITHUB_CLIENT_SECRET` | secret string | App secrets file | GitHub App OAuth client secret. |
-| `USINE_GITHUB_WEBHOOK_SECRET` | secret string | App secrets file | Signature secret for GitHub webhook hints. |
+| `USINE_GITHUB_WEBHOOK_SECRET` | secret string | none | Conventional variable for the GitHub App's webhook secret. usine reads it when [`plugins.github.secrets.webhook_secret`](/reference/configuration/plugins/#github-plugin) names it. |
+| Plugin secret variables | secret strings | required when mapped | Variables that a plugin entry's `secrets` names. See [Plugins](/reference/configuration/plugins/). |
 | `USINE_GITHUB_TOKEN` | secret string | none | GitHub token of a [personal identity](/guides/use-your-github-login/); when unset, usine runs `gh auth token`. |
 | `CLAUDE_CONFIG_DIR` | path | `~/.claude` | Configuration and credential directory for local Claude Code sessions. |
 | `CODEX_HOME` | path | `~/.codex` | Configuration and credential directory for local Codex sessions. |

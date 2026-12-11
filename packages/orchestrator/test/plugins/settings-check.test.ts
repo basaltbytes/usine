@@ -15,6 +15,7 @@ import {
   Redacted,
   Ref,
   Schema,
+  Stream,
   SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
@@ -27,6 +28,9 @@ import {
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor } from "../../src/plugins/supervisor.ts";
 import { instanceWith, supervisedRuntime, testPlugin, testSource } from "./support.ts";
+
+/** An entry of `settings`, without secrets. */
+const configured = (settings: Schema.JsonObject) => ({ settings, secrets: {} });
 
 const Settings = Schema.Struct({ project: Schema.String });
 type Settings = typeof Settings.Type;
@@ -76,8 +80,8 @@ const tunedPlugin = (
 /** Gives the `tuned` plugin the settings that `current` holds, and every change of them. */
 const settingsFrom = (current: SubscriptionRef.SubscriptionRef<Schema.JsonObject>) =>
   Layer.succeed(PluginSettingsSource, {
-    settings: () => SubscriptionRef.get(current),
-    changes: () => SubscriptionRef.changes(current),
+    settings: () => Effect.map(SubscriptionRef.get(current), configured),
+    changes: () => Stream.map(SubscriptionRef.changes(current), configured),
   });
 
 /** Lets the forked plugins run until each waits on something. */

@@ -526,15 +526,17 @@ describe("Settings page", () => {
     const page = text(await render(() => <SettingsPage configuration={configurationFixture()} />));
     assert.include(page, "Status");
     assert.include(page, "Last hint received None since startup");
-    assert.notInclude(page, "settings.poll_interval");
-    assert.notInclude(page, "webhooks.mode");
+    assert.notInclude(page, "settings.ci_poll_interval");
   });
 
-  it("lists settings, the operator, the webhooks mode, and tracing with what each does", async () => {
+  it("lists settings, the operator, the last hint, and tracing with what each does", async () => {
     const page = text(
       await render(() => <SettingsPage configuration={configurationFixture()} />, reader),
     );
-    assert.include(page, "settings.poll_interval 60");
+    assert.include(
+      page,
+      "settings.ci_poll_interval 60 Seconds between the starts of two checks of the CI of pull requests that wait for it.",
+    );
     assert.include(page, "settings.max_attempt_minutes Not set No wall-clock ceiling");
     assert.include(page, "settings.max_attempt_tokens 20000000");
     assert.include(
@@ -550,12 +552,11 @@ describe("Settings page", () => {
       "settings.output_retention_days Not set usine keeps the content of every step output.",
     );
     assert.include(page, "operator PhilDL");
-    assert.include(page, "webhooks.mode off");
     assert.include(page, "Last hint received None since startup");
     assert.include(page, "tracing.otlp_url http://localhost:4318/v1/traces");
     assert.include(page, "tracing.service_name usine-eu");
   });
-  it("shows the endpoint mode and the last received hint", async () => {
+  it("shows the last received hint", async () => {
     const configuration = configurationFixture();
     const at = "2026-10-29T12:00:00.000Z";
     const page = text(
@@ -566,7 +567,6 @@ describe("Settings page", () => {
               ...configuration,
               settings: SettingsView.make({
                 ...configuration.settings,
-                webhooks: "endpoint",
                 lastHintAt: at,
               }),
             })}
@@ -575,8 +575,6 @@ describe("Settings page", () => {
         reader,
       ),
     );
-    assert.include(page, "webhooks.mode endpoint");
-    assert.include(page, "Receives signed webhook deliveries");
     assert.include(page, `Last hint received ${at}`);
   });
 });

@@ -36,7 +36,8 @@ import { HttpClient, HttpClientError } from "effect/http";
 import type { HostServiceEntry } from "../../src/plugins/host/services.ts";
 import { HostServices } from "../../src/plugins/host/services.ts";
 import { PluginSettingsSource } from "../../src/plugins/host/host.ts";
-import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
+import type { AnyPlugin } from "../../src/plugins/registry.ts";
+import { bundledRegistry } from "../support/registry.ts";
 import { PluginOperations } from "../../src/plugins/operations/operations.ts";
 import { PluginSettingsChecks } from "../../src/plugins/settings-check/settings-check.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
@@ -210,9 +211,7 @@ export const supervisedRuntime = (
         });
       }),
   });
-  const registry = PluginRegistry.layer(plugins).pipe(
-    Layer.provideMerge(HostServices.layer(services)),
-  );
+  const registry = bundledRegistry(plugins).pipe(Layer.provideMerge(HostServices.layer(services)));
   const parser = ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer));
   const intakes = intakeLayer.pipe(
     Layer.provide(

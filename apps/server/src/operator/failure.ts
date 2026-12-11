@@ -20,6 +20,8 @@ export const operatorFailure = (error: OperatorError) => {
         if (error.operation === "runAgain")
           return `Run ${error.runId} is ${error.state.toLowerCase()}. Only a succeeded or canceled run can run again.`;
         return `Cannot ${error.operation} run ${error.runId} while it is ${error.state.toLowerCase()}.`;
+      case "PluginNotFoundError":
+        return `No plugin of this instance is named ${error.plugin}.`;
       case "CycleBudgetResetRejectedError":
         return `Cycle budget ask ${error.askId} is no longer open.`;
       case "TranscriptAttemptNotFoundError":
