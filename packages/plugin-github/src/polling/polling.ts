@@ -28,6 +28,7 @@ import {
   Duration,
   Effect,
   Equal,
+  Fiber,
   Layer,
   Option,
   Ref,
@@ -611,6 +612,10 @@ export class PollingTriggers extends Context.Service<
       const waitForNextPoll = (context: SourceContext, intervalAt: number, requestedAt: number) =>
         Effect.gen(function* () {
           let target = Math.max(intervalAt, requestedAt);
+          // `changed` waits for a change after the last read of the subscriptions, and a hint reads
+          // them too. Started before any hint, it waits for a change after the poll's read, so a
+          // reload that a hint reads first still ends the wait.
+          const reloaded = yield* Effect.forkScoped(context.changed, { startImmediately: true });
           let changed = false;
           while (true) {
             const remaining = target - (yield* Clock.currentTimeMillis);
@@ -620,11 +625,11 @@ export class PollingTriggers extends Context.Service<
                 Effect.map((): PollWake => ({ _tag: "Due" })),
               ),
               hints.take.pipe(Effect.map((hint): PollWake => ({ _tag: "Hint", hint }))),
-              // Once the subscriptions changed, the next cycle reads them; until then a hint's
-              // read keeps `changed` complete, so it isn't raced again.
+              // Once the subscriptions changed, the next cycle reads them, so the completed change
+              // isn't raced again.
               ...(changed
                 ? []
-                : [context.changed.pipe(Effect.map((): PollWake => ({ _tag: "Reloaded" })))]),
+                : [Fiber.join(reloaded).pipe(Effect.map((): PollWake => ({ _tag: "Reloaded" })))]),
             ]);
             if (wake._tag === "Due") return;
             if (wake._tag === "Hint") {
@@ -646,7 +651,7 @@ export class PollingTriggers extends Context.Service<
               );
             }
           }
-        });
+        }).pipe(Effect.scoped);
 
       const intervalMs = pollInterval * 1_000;
 

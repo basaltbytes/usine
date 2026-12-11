@@ -52,7 +52,8 @@ export interface DeliveryPage {
   readonly deliveries: ReadonlyArray<RepositoryDelivery>;
   /**
    * The greatest ID of every delivery that the read returned, including the pings and the
-   * deliveries of other repositories that `deliveries` leaves out: the next read's `after`.
+   * deliveries of other repositories that `deliveries` leaves out: the next read's `after`. `None`
+   * when the read returned no delivery.
    */
   readonly newest: Option.Option<WebhookDeliveryId>;
 }

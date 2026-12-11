@@ -125,13 +125,19 @@ const instanceWith = (config: UsineConfig, loops: ReadonlyArray<LoopFile>) =>
     warnings: [],
   });
 
-/** A loop control that holds `states` and is never changed. */
-const loopControlOf = (states: ReadonlyArray<LoopRuntimeState>) =>
+/**
+ * A loop control that holds `states` and is never changed. Its `states` reads are `read`, when
+ * given.
+ */
+const loopControlOf = (
+  states: ReadonlyArray<LoopRuntimeState>,
+  read: LoopControl["Service"]["states"] = Effect.succeed(states),
+) =>
   Layer.succeed(LoopControl)({
     awaitUnpaused: () => Effect.die("the sources wait for no unpause"),
     isPaused: (loop) => Effect.succeed(states.some((state) => state.loop === loop && state.paused)),
     pause: () => Effect.die("unused"),
-    states: Effect.succeed(states),
+    states: read,
     unpause: () => Effect.die("unused"),
   });
 
@@ -179,6 +185,7 @@ const fakeLayer = (
     readonly failRepository?: string;
     readonly parser?: Layer.Layer<ConfigParser>;
     readonly states?: ReadonlyArray<LoopRuntimeState>;
+    readonly readStates?: LoopControl["Service"]["states"];
   } = {},
 ) => {
   const runs = Layer.succeed(RunEngine)({
@@ -222,7 +229,7 @@ const fakeLayer = (
   const dependencies = Layer.mergeAll(
     appIdentityKind,
     runs,
-    loopControlOf(options.states ?? []),
+    loopControlOf(options.states ?? [], options.readStates),
     celWithStreams,
     options.parser ?? ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
     noCycleBudgets,
@@ -270,6 +277,36 @@ const runtimeLayer = (directory: InstanceDirectory) => {
 };
 
 describe("The schedule plugin in the core", () => {
+  it.effect("waits the idle sleep before it reads failed subscriptions again", () =>
+    Effect.gen(function* () {
+      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
+      const loop = yield* scheduleLoop(config, { cron: "* * * * *", name: "nightly" });
+      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
+      const reads = yield* Ref.make(0);
+      // No read of the subscriptions succeeds, so `changed` completes at once.
+      const readStates = Ref.update(reads, (count) => count + 1).pipe(
+        Effect.andThen(
+          Effect.fail(
+            EnginePersistenceError.make({
+              operation: "read-loop-states",
+              cause: new Error("database unavailable"),
+            }),
+          ),
+        ),
+      );
+
+      const counts = yield* Effect.gen(function* () {
+        yield* startSchedules(instanceWith(config, [loop]));
+        for (let turn = 0; turn < 200; turn++) yield* Effect.yieldNow;
+        const beforeSleep = yield* Ref.get(reads);
+        yield* TestClock.adjust("60 seconds");
+        for (let turn = 0; turn < 200; turn++) yield* Effect.yieldNow;
+        return [beforeSleep, yield* Ref.get(reads)];
+      }).pipe(Effect.scoped, Effect.provide(fakeLayer(submissions, { readStates })));
+      assert.deepStrictEqual(counts, [1, 2]);
+    }),
+  );
+
   it.effect("ticks no paused schedule loop", () =>
     Effect.gen(function* () {
       const config = yield* configWith([{ name: "basaltbytes/usine" }]);

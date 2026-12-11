@@ -3,7 +3,7 @@ import {
   type RepositoryName,
   splitRepositoryName,
 } from "@usine/core/repository";
-import { GitHubApiError, GitHubApp } from "@usine/github/github-app";
+import { GitHubApiError, GitHubApp, type WebhookDeliveryId } from "@usine/github/github-app";
 import { GitHubIdentity, GitHubTokenUnavailableError } from "@usine/github/identity";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
@@ -31,7 +31,6 @@ import {
 import { GitHubBackoff } from "./backoff.ts";
 import { GitHubTokenRecord } from "./token.ts";
 
-const isApiError = Schema.is(GitHubApiError);
 const isTokenUnavailable = Schema.is(GitHubTokenUnavailableError);
 const isNotRegistered = Schema.is(RepositoryNotRegisteredError);
 
@@ -136,20 +135,11 @@ export const pluginGitHubLayer: Layer.Layer<
             if (gotToken(exit)) yield* tokens.available;
             if (
               Option.isSome(error) &&
-              isApiError(error.value) &&
-              isAccessRefusal({
-                errorTag: error.value._tag,
-                ...Option.match(error.value.status, {
-                  onNone: () => ({}),
-                  onSome: (status) => ({ status }),
-                }),
-              })
+              isAccessRefusal({ errorTag: error.value._tag, ...failureStatus(error.value) })
             ) {
               yield* Effect.logInfo(
                 "GitHub refused a plugin's request; requesting an access check",
-                {
-                  operation: error.value.operation,
-                },
+                { errorTag: error.value._tag },
               );
               yield* refused;
             }
@@ -170,7 +160,7 @@ export const pluginGitHubLayer: Layer.Layer<
       after: Parameters<GitHubApp["Service"]["deliveries"]>[0],
     ) {
       const read = yield* service.deliveries(after);
-      let newest = after;
+      let newest = Option.none<WebhookDeliveryId>();
       for (const delivery of read) {
         if (Option.isNone(newest) || BigInt(delivery.id) > BigInt(newest.value)) {
           newest = Option.some(delivery.id);

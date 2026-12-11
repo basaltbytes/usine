@@ -36,7 +36,7 @@ interface Delivered {
 
 /**
  * The App's deliveries of `delivered`, read as the `github` host service lends them: those with
- * IDs greater than `after`, without pings, and the greatest ID of all, pings included.
+ * IDs greater than `after`, without pings, and the greatest ID of those, pings included.
  */
 const appOf = (
   delivered: ReadonlyArray<Delivered>,
@@ -48,7 +48,7 @@ const appOf = (
       const read = delivered.filter(
         ({ id }) => Option.isNone(after) || BigInt(id) > BigInt(after.value),
       );
-      let newest = after;
+      let newest = Option.none<WebhookDeliveryId>();
       for (const { id } of read) {
         if (Option.isNone(newest) || BigInt(id) > BigInt(newest.value)) {
           newest = Option.some(WebhookDeliveryId.make(id));
@@ -172,6 +172,38 @@ describe("Webhook delivery polling", () => {
       );
     },
   );
+
+  it.effect("writes no cursor when a read returns nothing new", () => {
+    const { cursors, stored } = memoryCursors(new Map([[key, "5"]]));
+    let writes = 0;
+    const counted: PluginCursors["Service"] = {
+      ...cursors,
+      write: (cursor, schema, value) =>
+        Effect.suspend(() => {
+          writes += 1;
+          return cursors.write(cursor, schema, value);
+        }),
+    };
+    const app = appOf([{ id: "5", event: "issues", named: Option.some(repository) }]);
+    const polling = Layer.mock(PollingTriggers)({
+      hint: () => Effect.die("nothing new to hint"),
+    });
+    return Effect.gen(function* () {
+      const source = yield* WebhookDeliveries;
+      for (let poll = 0; poll < 3; poll++) yield* source.poll(app, () => Effect.void);
+      assert.strictEqual(writes, 0);
+      assert.deepStrictEqual(stored.get(key), "5");
+    }).pipe(
+      Effect.provide(
+        WebhookDeliveries.layer.pipe(
+          Layer.provide(Layer.succeed(PluginCursors)(counted)),
+          Layer.provide(fakePluginGitHub({ app })),
+          Layer.provide(polling),
+          Layer.provide(deliveriesSettings),
+        ),
+      ),
+    );
+  });
 
   it.effect("honors delivery API rate limits and retries without advancing the cursor", () => {
     const started = Deferred.makeUnsafe<void>();

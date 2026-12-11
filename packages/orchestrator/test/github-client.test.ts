@@ -5,7 +5,15 @@ import { ItemNumber } from "@usine/core/item";
 import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/core/label";
 import { HostServiceName } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
-import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
+import {
+  AppPermissionError,
+  GitHubApiError,
+  GitHubApp,
+  GitHubRateLimitError,
+  InstallationDiscoveryError,
+  WebhookDelivery,
+  WebhookDeliveryId,
+} from "@usine/github/github-app";
 import { GitHubIdentity, GitHubTokenUnavailableError } from "@usine/github/identity";
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import { GitHubLabelWriter, NewRepositoryLabel } from "@usine/github/label-writer";
@@ -61,7 +69,12 @@ const newLabel = NewRepositoryLabel.make({
   description: Option.none(),
 });
 
-type GitHubFailure = GitHubApiError | GitHubRateLimitError | GitHubTokenUnavailableError;
+type GitHubFailure =
+  | AppPermissionError
+  | GitHubApiError
+  | GitHubRateLimitError
+  | GitHubTokenUnavailableError
+  | InstallationDiscoveryError;
 
 /**
  * A GitHub whose next answers fail with `failure` while it is set, and which records every request
@@ -129,7 +142,11 @@ const accessHints = (hints: Ref.Ref<number>) =>
  * Provides `PluginGitHub` over `github`, the instance's backoff and token record, and an access
  * check that counts its hints in `hints`, for an instance that registers `repository`.
  */
-const clientLayer = (github: ReturnType<typeof fakeGitHub>, hints: Ref.Ref<number>) =>
+const clientLayer = (
+  github: ReturnType<typeof fakeGitHub>,
+  hints: Ref.Ref<number>,
+  app: Layer.Layer<GitHubApp> | Layer.Layer<never> = Layer.empty,
+) =>
   Effect.gen(function* () {
     // A second repository with the same owner, so that a guard that reads only the first entry,
     // or only the owner, doesn't pass.
@@ -144,6 +161,7 @@ const clientLayer = (github: ReturnType<typeof fakeGitHub>, hints: Ref.Ref<numbe
       Layer.provide(github.services.pipe(Layer.provideMerge(identity))),
       Layer.provide(fixedInstanceLayer(instance)),
       Layer.provide(accessHints(hints)),
+      Layer.provide(app),
     );
   });
 
@@ -153,11 +171,12 @@ const withClient = <A, E>(
     github: ReturnType<typeof fakeGitHub>,
     hints: Ref.Ref<number>,
   ) => Effect.Effect<A, E, PluginGitHub | GitHubBackoff | GitHubTokenRecord>,
+  app: Layer.Layer<GitHubApp> | Layer.Layer<never> = Layer.empty,
 ) =>
   Effect.gen(function* () {
     const github = fakeGitHub();
     const hints = yield* Ref.make(0);
-    const layer = yield* clientLayer(github, hints);
+    const layer = yield* clientLayer(github, hints, app);
     return yield* test(github, hints).pipe(Effect.provide(layer));
   });
 
@@ -316,9 +335,61 @@ describe("PluginGitHub", () => {
         yield* Effect.flip(client.items.updateLabels(repository, item, mutation));
         const afterServerError = yield* Ref.get(hints);
         assert.strictEqual(afterServerError, 2);
+
+        // The App's installation and permissions refuse requests too.
+        github.fail(
+          Option.some(
+            InstallationDiscoveryError.make({
+              reason: "missing",
+              message: "The GitHub App has no installation",
+            }),
+          ),
+        );
+        yield* Effect.flip(client.items.updateLabels(repository, item, mutation));
+        const afterNoInstallation = yield* Ref.get(hints);
+        assert.strictEqual(afterNoInstallation, 3);
+        github.fail(
+          Option.some(
+            AppPermissionError.make({
+              missing: ["issues:write"],
+              message: "The GitHub App's installation lacks issues:write",
+            }),
+          ),
+        );
+        yield* Effect.flip(client.items.updateLabels(repository, item, mutation));
+        const afterMissingPermission = yield* Ref.get(hints);
+        assert.strictEqual(afterMissingPermission, 4);
       }),
     ),
   );
+
+  it.effect("gives the newest delivery of a read, and none for a read with nothing new", () => {
+    // The App's only delivery is a ping, which names no repository.
+    const ping = WebhookDelivery.make({
+      id: WebhookDeliveryId.make("5"),
+      event: "ping",
+      repositoryId: Option.none(),
+    });
+    const app = Layer.mock(GitHubApp)({
+      deliveries: (after) =>
+        Effect.succeed(
+          [ping].filter(({ id }) => Option.isNone(after) || BigInt(id) > BigInt(after.value)),
+        ),
+    });
+    return withClient(
+      () =>
+        Effect.gen(function* () {
+          const client = yield* PluginGitHub;
+          assert.isTrue(Option.isSome(client.app));
+          if (Option.isNone(client.app)) return;
+          const first = yield* client.app.value.deliveries(Option.none());
+          assert.deepStrictEqual(first, { deliveries: [], newest: Option.some(ping.id) });
+          const next = yield* client.app.value.deliveries(Option.some(ping.id));
+          assert.deepStrictEqual(next, { deliveries: [], newest: Option.none() });
+        }),
+      app,
+    );
+  });
 
   it.effect("records the token's failure until a request gets a token", () =>
     withClient((github) =>

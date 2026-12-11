@@ -385,7 +385,9 @@ export const scheduleTicks = Effect.gen(function* () {
           message: result.failure.message,
           sleepMs: IDLE_WAKE_MILLIS,
         });
-        yield* waitForNextTick(context.changed, IDLE_WAKE_MILLIS);
+        // `changed` completes at once while no read has succeeded, so the retry waits the full
+        // sleep.
+        yield* Effect.sleep(Duration.millis(IDLE_WAKE_MILLIS));
         return;
       }
       const cycle = result.success;
