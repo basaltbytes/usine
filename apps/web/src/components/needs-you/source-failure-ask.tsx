@@ -23,10 +23,9 @@ type SourceFailureAskProps = {
 
 /**
  * A failure that a plugin's source reported, or that the core reported about a plugin, drawn from
- * its notice: the severity's icon, the title, and a button for each of its repairs that opens an
- * address; a repair that names an operation has no button until the operations route exists
- * (#1633). **Details** shows the sentence, which the server built as Markdown, with the same
- * buttons.
+ * its notice: the severity's icon, the title, and a button for each of its repairs, which opens
+ * an address or calls an operation. **Details** shows the sentence, which the server built as
+ * Markdown, with the same buttons.
  */
 export const SourceFailureAsk = ({ need, dismiss }: SourceFailureAskProps) => {
   const [showDetails, setShowDetails] = useState(false);

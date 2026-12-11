@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { UnconfiguredWorkerNeed } from "@usine/api/needs";
 import { useState } from "react";
+import { NoticeActions } from "~/components/display/notice-actions";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import {
   Dialog,
@@ -10,10 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { CommandButton } from "~/components/command-palette/button";
-import { api } from "~/lib/api";
 import { needDetailsLabel } from "~/lib/needs-you/strings";
-import { overviewQuery } from "~/lib/overview";
 import { NeedItem } from "~/components/needs-you/need-item";
 
 type UnconfiguredWorkerAskProps = {
@@ -21,48 +18,27 @@ type UnconfiguredWorkerAskProps = {
   readonly dismiss?: ReactNode;
 };
 
+/**
+ * Renders a Worker removed from the configuration with the buttons of its notice, such as Discard
+ * leftovers, which asks for confirmation before it calls.
+ */
 export const UnconfiguredWorkerAsk = ({ need, dismiss }: UnconfiguredWorkerAskProps) => {
-  const queries = useQueryClient();
   const [showDetails, setShowDetails] = useState(false);
   const { notice } = need;
-  const [confirming, setConfirming] = useState(false);
-  const discard = useMutation({
-    mutationFn: () => api((client) => client.discardLeftovers({ params: { worker: need.worker } })),
-    onSuccess: () => queries.invalidateQueries({ queryKey: overviewQuery().queryKey }),
-  });
   return (
     <>
       <NeedItem
         need={need}
         dismiss={dismiss}
-        error={discard.isError ? discard.error.message : null}
         menu={
-          <>
-            <DropdownMenuItem onClick={() => setShowDetails(true)}>
-              {needDetailsLabel}
-            </DropdownMenuItem>
-            {confirming && (
-              <DropdownMenuItem disabled={discard.isPending} onClick={() => setConfirming(false)}>
-                Keep tracking
-              </DropdownMenuItem>
-            )}
-          </>
+          <DropdownMenuItem onClick={() => setShowDetails(true)}>
+            {needDetailsLabel}
+          </DropdownMenuItem>
         }
         actions={
-          need.can.discardLeftovers.allowed ? (
-            <CommandButton
-              command={`${confirming ? "Confirm discard" : "Discard leftovers"} · ${need.worker}`}
-              variant={confirming ? "destructive" : "outline"}
-              disabled={discard.isPending}
-              onClick={() => (confirming ? discard.mutate() : setConfirming(true))}
-            >
-              {discard.isPending
-                ? "Discarding…"
-                : confirming
-                  ? "Confirm discard"
-                  : "Discard leftovers"}
-            </CommandButton>
-          ) : undefined
+          notice.actions.length === 0 ? undefined : (
+            <NoticeActions notice={notice} variant="outline" command={need.worker} />
+          )
         }
       />
       <Dialog open={showDetails} onOpenChange={setShowDetails}>

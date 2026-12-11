@@ -19,6 +19,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import { Button } from "~/components/ui/button";
+import { NoticeActions } from "~/components/display/notice-actions";
 import { itemIdentity, useOverview } from "~/components/item/identity";
 import { useOpenRun } from "~/hooks/use-open-run";
 import { needKindLabel, needSettingsLabel, workerAttemptLabel } from "~/lib/needs-you/strings";
@@ -39,8 +40,9 @@ type ApprovalAskProps = {
 };
 
 /**
- * Disables the buttons while any screen sends an action on the Run. If the server rejects the action
- * because the Run changed state, shows no error.
+ * Draws the buttons of the need's notice, such as Approve, and offers to cancel the Run from the
+ * row menu. Disables the cancel while any screen sends an action on the Run. If the server rejects
+ * the cancel because the Run changed state, shows no error.
  */
 const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
   const openRun = useOpenRun();
@@ -50,27 +52,11 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
   const overview = useOverview();
   const origin = need.item === null ? undefined : itemIdentity(overview, need.item).origin;
   const subject = origin === undefined ? need.runId.slice(0, 8) : itemName(origin);
+  const context = `${need.repository} · ${subject} · ${need.loop}`;
   usePageCommands(
-    sent !== undefined || confirmingCancel
+    sent !== undefined || confirmingCancel || !need.can.cancel.allowed
       ? []
-      : [
-          ...(need.can.approve.allowed
-            ? [
-                {
-                  label: `${runActionLabel.approve} · ${need.repository} · ${subject} · ${need.loop}`,
-                  run: () => action.mutate({ runId: need.runId, request: { action: "approve" } }),
-                },
-              ]
-            : []),
-          ...(need.can.cancel.allowed
-            ? [
-                {
-                  label: `${runActionLabel.cancel} · ${need.repository} · ${subject} · ${need.loop}`,
-                  run: () => setConfirmingCancel(true),
-                },
-              ]
-            : []),
-        ],
+      : [{ label: `${runActionLabel.cancel} · ${context}`, run: () => setConfirmingCancel(true) }],
   );
   return (
     <>
@@ -85,14 +71,14 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
             : action.error.message
         }
         actions={
-          need.can.approve.allowed && (
-            <Button
-              disabled={sent !== undefined}
-              onClick={() => action.mutate({ runId: need.runId, request: { action: "approve" } })}
-            >
-              {sent === "approve" ? runActionProgress.approve : runActionLabel.approve}
-            </Button>
-          )
+          need.notice.actions.some(({ _tag }) => _tag === "Operation") ? (
+            <NoticeActions
+              notice={need.notice}
+              variant="default"
+              command={context}
+              operationsOnly
+            />
+          ) : undefined
         }
         menu={
           need.can.cancel.allowed && (

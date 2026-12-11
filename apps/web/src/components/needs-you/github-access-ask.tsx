@@ -10,9 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { useGitHubAccessCheck } from "~/hooks/use-github-access-check";
-import { useInstanceCan } from "~/lib/permissions";
-import { checkAccess, checkingAccess, needDetailsLabel } from "~/lib/needs-you/strings";
+import { needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
 import { NoticeActions } from "~/components/display/notice-actions";
 
@@ -23,11 +21,10 @@ type GitHubAccessAskProps = {
 
 /**
  * Names a GitHub access problem with its fix and the link to the page where the operator fixes
- * it, or says that the checks fail. An instance admin can run the check again.
+ * it, or says that the checks fail. The notice's buttons open that page and check GitHub access
+ * again.
  */
 export const GitHubAccessAsk = ({ need, dismiss }: GitHubAccessAskProps) => {
-  const can = useInstanceCan();
-  const check = useGitHubAccessCheck();
   const [showDetails, setShowDetails] = useState(false);
   const { notice } = need;
   return (
@@ -35,24 +32,15 @@ export const GitHubAccessAsk = ({ need, dismiss }: GitHubAccessAskProps) => {
       <NeedItem
         need={need}
         dismiss={dismiss}
-        description={check.isPending ? checkingAccess : null}
-        error={check.isError ? check.error.message : null}
         actions={
           notice.actions.length === 0 ? undefined : (
             <NoticeActions notice={notice} variant="ghost" />
           )
         }
         menu={
-          <>
-            <DropdownMenuItem onClick={() => setShowDetails(true)}>
-              {needDetailsLabel}
-            </DropdownMenuItem>
-            {can.checkGitHubAccess.allowed && (
-              <DropdownMenuItem disabled={check.isPending} onClick={() => check.mutate()}>
-                {check.isPending ? checkingAccess : checkAccess}
-              </DropdownMenuItem>
-            )}
-          </>
+          <DropdownMenuItem onClick={() => setShowDetails(true)}>
+            {needDetailsLabel}
+          </DropdownMenuItem>
         }
       />
       <Dialog open={showDetails} onOpenChange={setShowDetails}>

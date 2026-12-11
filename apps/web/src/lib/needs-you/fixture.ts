@@ -1,5 +1,11 @@
 import { AttentionKey, AttentionRevision } from "@usine/core/attention";
-import { type Action, Notice, type NoticeSeverity, OpenAction } from "@usine/core/display";
+import {
+  type Action,
+  Notice,
+  type NoticeSeverity,
+  OpenAction,
+  type OperationAction,
+} from "@usine/core/display";
 import { MessageCode } from "@usine/core/message";
 import { ProjectId } from "@usine/core/project";
 import { allowed, refused } from "@usine/core/can";
@@ -11,6 +17,8 @@ export interface NoticeText {
   readonly message: string;
   readonly severity?: NoticeSeverity;
   readonly code?: string;
+  /** The buttons of the core's operations, which the server puts first. */
+  readonly operations?: ReadonlyArray<OperationAction>;
   /** Each button's label and the address that it opens. */
   readonly actions?: ReadonlyArray<readonly [label: string, url: string]>;
 }
@@ -73,9 +81,12 @@ export const completion = (
     severity: text.severity ?? "error",
     title: text.title,
     message: text.message,
-    actions: (text.actions ?? []).map(([label, url]): Action =>
-      OpenAction.make({ label, url: new URL(url) }),
-    ),
+    actions: [
+      ...(text.operations ?? []),
+      ...(text.actions ?? []).map(([label, url]): Action =>
+        OpenAction.make({ label, url: new URL(url) }),
+      ),
+    ],
   }),
   can: { ...dismissal[state], ...everyNeedAction },
 });

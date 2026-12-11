@@ -1,5 +1,6 @@
-import { Message, MessageCode } from "@usine/core/message";
+import { Message, MessageCode, plainText } from "@usine/core/message";
 import { allowed, refused } from "@usine/core/can";
+import { completedOutcome, coreAction, outcomeBody } from "~/lib/display/fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { completion } from "~/lib/needs-you/fixture";
@@ -68,9 +69,11 @@ declare module "vitest/browser" {
     ) => Promise<void>;
     answerApproval: (status: 200 | 409, body: string) => Promise<void>;
     lateOverviewRequests: () => Promise<number>;
-    ciLabelsResponse: (status: 200 | 409, body: string) => Promise<void>;
-    recordedCiLabels: () => Promise<Array<unknown>>;
-    cycleResetResponse: (body: string) => Promise<void>;
+    operationResponses: (status: number, body: string, hold: boolean) => Promise<void>;
+    releaseOperations: () => Promise<void>;
+    recordedOperations: () => Promise<
+      Array<{ readonly operation: string; readonly payload: unknown }>
+    >;
   }
 }
 
@@ -136,6 +139,8 @@ const approvalOf = (id: RunId, number: number, title: string) =>
       severity: "information",
       title: `${loop}: approval needed`,
       message: approvalReason,
+      operations: [coreAction("usine.approve", { runId: id }, {})],
+      actions: [["Open item", `https://github.com/approval/project/issues/${number}`]],
     }),
   });
 const approval = approvalOf(runId, 367, "Keep Needs attention current");
@@ -227,18 +232,19 @@ const needs = page.getByRole("region", { name: "Needs attention", includeHidden:
 const entry = (title: string) =>
   needs.getByRole("listitem", { includeHidden: true }).filter({ hasText: title });
 
-it("holds the Run's approval in Needs attention while the drawer approves it, and drops it when the approve returns, before the slow overview refresh", async () => {
+it("drops the Run's approval from Needs attention when the drawer's approve returns, before the slow overview refresh", async () => {
   const held = entry("#367 Keep Needs attention current");
   await expect.element(held.getByText(approvalReason, { exact: true })).toBeVisible();
+  // The row draws the notice's operation buttons; the item's address is its title's link.
+  await expect
+    .element(held.getByRole("link", { name: /Open item/, includeHidden: true }))
+    .not.toBeInTheDocument();
   await held.getByRole("button", { name: /^Actions for/ }).click();
   await page.getByRole("menuitem", { name: "Open run", exact: true }).click();
   await expect
     .element(page.getByRole("dialog").getByText(approvalReason, { exact: true }))
     .toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
-  await expect
-    .element(held.getByRole("button", { name: "Approving…", includeHidden: true }))
-    .toBeDisabled();
   await expect
     .element(
       entry("#12 Wait for the operator").getByRole("button", {
@@ -375,6 +381,9 @@ it("applies the CI labels of a stalled CI wait and shows why CI hasn't passed ye
       title: `${loop}: infrastructure failure`,
       message:
         "CI did not settle within 1800 seconds because GitHub Actions didn't finish these workflow runs.",
+      operations: [
+        coreAction("usine.apply_ci_labels", { runId, attemptId: AttemptId.make("attempt-1") }, {}),
+      ],
     }),
   });
   await commands.approvalResponses(
@@ -386,19 +395,26 @@ it("applies the CI labels of a stalled CI wait and shows why CI hasn't passed ye
   const head = "a".repeat(40);
   const unsettled = "1 check is still pending.";
   const pending = `CI on head ${head} hasn't passed in full, so usine applied no completion labels: "${unsettled}"`;
-  await commands.ciLabelsResponse(
+  // The operation's own refusal, which the route passes on with its code, data, and sentence.
+  await commands.operationResponses(
     409,
     JSON.stringify({
       code: "run.ci_not_passed",
       data: { runId: "approval-run", head, detail: unsettled },
       message: pending,
     }),
+    false,
   );
   await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
   const held = entry("start-dev");
   await held.getByRole("button", { name: "Apply CI labels" }).click();
   await expect.element(held.getByRole("alert")).toHaveTextContent(pending);
-  expect(await commands.recordedCiLabels()).toEqual([{ attemptId: "attempt-1" }]);
+  expect(await commands.recordedOperations()).toEqual([
+    {
+      operation: "usine.apply_ci_labels",
+      payload: { parameters: { runId: "approval-run", attemptId: "attempt-1" }, repository: null },
+    },
+  ]);
   await held.getByRole("button", { name: /^Actions for/ }).click();
   await expect.element(page.getByRole("menuitem", { name: "Open run" })).toBeVisible();
 });
@@ -419,6 +435,13 @@ it("offers the loop's outcomes for a report that named none", async () => {
     ...completion("run-failure:approval-run:attempt-1", {
       title: `${loop}: agent failure`,
       message: "The final report has no outcome marker, so usine applied no outcome.",
+      operations: ["passed", "findings"].map((outcome) =>
+        coreAction(
+          "usine.pick_outcome",
+          { runId, attemptId: AttemptId.make("attempt-1"), outcome },
+          { outcome },
+        ),
+      ),
     }),
   });
   await commands.approvalResponses(
@@ -429,9 +452,12 @@ it("offers the loop's outcomes for a report that named none", async () => {
   );
   await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
   const held = entry("start-dev");
-  await expect.element(held.getByText("Pick the outcome:")).toBeVisible();
-  await expect.element(held.getByRole("button", { name: "passed", exact: true })).toBeVisible();
-  await expect.element(held.getByRole("button", { name: "findings", exact: true })).toBeVisible();
+  await expect
+    .element(held.getByRole("button", { name: "Pick passed", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(held.getByRole("button", { name: "Pick findings", exact: true }))
+    .toBeVisible();
   await expect
     .element(held.getByRole("button", { name: "Apply CI labels" }))
     .not.toBeInTheDocument();
@@ -513,6 +539,9 @@ it("opens cycle-budget loop counts from Overview and the tray with the keyboard"
       severity: "information",
       title: "Cycle budget exhausted on approval/project#367",
       message: "2 completed rounds. start-dev: 3 runs; review-pr: 1 run",
+      operations: [
+        coreAction("usine.reset_cycle_budget", { askId: CycleBudgetAskId.make("exhausted") }, {}),
+      ],
       actions: [["Open item", "https://github.com/approval/project/issues/367"]],
     }),
   });
@@ -574,15 +603,25 @@ const replayNeed = CycleBudgetNeed.make({
     severity: "information",
     title: "Cycle budget exhausted on approval/project#367",
     message: "3 completed rounds. start-dev: 3 runs",
+    operations: [
+      coreAction("usine.reset_cycle_budget", { askId: CycleBudgetAskId.make("replayed") }, {}),
+    ],
   }),
 });
 
-it("reports the CI fixes that a cycle budget reset replayed in a toast", async () => {
+it("resets a cycle budget through the operations route and shows the outcome in a toast", async () => {
   await replaceNeeds([replayNeed]);
-  await commands.cycleResetResponse('{"replayedCiFixEventIds":["blocked-ci-fix"]}');
+  const outcome = completedOutcome("usine.reset_cycle_budget");
+  await commands.operationResponses(200, outcomeBody(outcome), false);
   const row = needs.getByRole("listitem").filter({ hasText: replayNeed.itemLabel });
   await row.getByRole("button", { name: "Reset cycle budget" }).click();
-  await expect.element(page.getByText("Replayed 1 CI fix", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(plainText(outcome.message), { exact: true })).toBeVisible();
+  expect(await commands.recordedOperations()).toEqual([
+    {
+      operation: "usine.reset_cycle_budget",
+      payload: { parameters: { askId: "replayed" }, repository: null },
+    },
+  ]);
 });
 
 it.each([
@@ -597,9 +636,27 @@ it.each([
       running > 0
         ? "usine-worker-2 is not in Instance > Workers. 2 attempts still running on it. Discard the leftovers after they end."
         : "usine-worker-2 is not in Instance > Workers. Startup does not reconcile the 3 recorded attempts on it. Add the worker back and restart usine up, or discard the leftovers.";
+    const discardLeftovers =
+      running === 0
+        ? allowed
+        : refused(
+            Message.make({
+              code: MessageCode.make("usine.worker_attempts_running"),
+              data: {},
+              message: "Attempts still run on worker usine-worker-2.",
+            }),
+          );
     const completed = completion("unconfigured-worker:usine-worker-2", {
       title: "Worker not configured",
       message: diagnostic,
+      operations: [
+        coreAction(
+          "usine.discard_leftovers",
+          { worker },
+          {},
+          { can: discardLeftovers, confirm: true },
+        ),
+      ],
     });
     await replaceNeeds([
       UnconfiguredWorkerNeed.make({
@@ -608,19 +665,7 @@ it.each([
         attempts: 3,
         running,
         ...completed,
-        can: {
-          ...completed.can,
-          discardLeftovers:
-            running === 0
-              ? allowed
-              : refused(
-                  Message.make({
-                    code: MessageCode.make("usine.worker_attempts_running"),
-                    data: {},
-                    message: "Attempts still run on worker usine-worker-2.",
-                  }),
-                ),
-        },
+        can: { ...completed.can, discardLeftovers },
       }),
     ]);
     for (const surface of [needs, tray()]) {
@@ -668,7 +713,7 @@ it.each([
       await expect.element(actions).toHaveFocus();
       const discard = row.getByRole("button", { name: "Discard leftovers", exact: true });
       if (running === 0) await expect.element(discard).toBeEnabled();
-      else await expect.element(discard).not.toBeInTheDocument();
+      else await expect.element(discard).toBeDisabled();
     }
   },
 );
@@ -703,30 +748,37 @@ it("opens with Enter and Space, tabs through row actions, and returns focus to t
   await expect.element(bell(2)).toHaveFocus();
 });
 
-it("approves in the dropdown and updates both counts before the slow refresh", async () => {
+it("approves in the dropdown through the operations route, disabled until the answer, and shows the outcome", async () => {
+  const outcome = completedOutcome("usine.approve");
+  await commands.operationResponses(200, outcomeBody(outcome), true);
   await bell(2).click();
   const row = tray().getByRole("listitem").filter({ hasText: "#367" });
-  await row.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect.element(row.getByRole("button", { name: "Approving…" })).toBeDisabled();
-  await commands.answerApproval(200, '{"ok":true}');
-  await expect.element(row, { timeout: 2_000 }).not.toBeInTheDocument();
-  await expect.element(bell(1)).toBeVisible();
+  const approve = row.getByRole("button", { name: "Approve", exact: true });
+  await approve.click();
+  await expect.element(approve).toBeDisabled();
   await expect
-    .poll(
-      () =>
-        page.getByRole("link", { name: "Overview", exact: true }).first().element().closest("li")
-          ?.textContent,
+    .element(
+      tray()
+        .getByRole("listitem")
+        .filter({ hasText: "#12" })
+        .getByRole("button", { name: "Approve", exact: true }),
     )
-    .toContain("1 need attention");
-  await expect.element(tray().getByRole("region", { name: "Approval needed (1)" })).toBeVisible();
+    .toBeEnabled();
   await expect
-    .poll(() => queryClient.getQueryState(overviewQuery().queryKey)?.fetchStatus, {
-      timeout: 10_000,
-    })
-    .toBe("idle");
+    .poll(() => commands.recordedOperations())
+    .toEqual([
+      {
+        operation: "usine.approve",
+        payload: { parameters: { runId: "approval-run" }, repository: null },
+      },
+    ]);
+  await commands.releaseOperations();
+  await expect.element(page.getByText(plainText(outcome.message), { exact: true })).toBeVisible();
+  // The need leaves when the change notices of the approve refresh Needs attention.
+  await expect.element(approve).toBeEnabled();
 });
 
-it("confirms cancellation from the row menu and disables cancellation during approval", async () => {
+it("confirms cancellation from the row menu", async () => {
   await bell(2).click();
   const row = tray().getByRole("listitem").filter({ hasText: "#367" });
   const actions = row.getByRole("button", { name: /^Actions for/ });
@@ -735,19 +787,8 @@ it("confirms cancellation from the row menu and disables cancellation during app
   const confirmation = page.getByRole("alertdialog");
   await expect.element(confirmation).toBeVisible();
   await confirmation.getByRole("button", { name: "Keep running" }).click();
-  await row.getByRole("button", { name: "Approve", exact: true }).click();
-  await actions.click();
-  await expect
-    .element(page.getByRole("menuitem", { name: "Cancel run", exact: true }))
-    .toBeDisabled();
-  await userEvent.keyboard("{Escape}");
-  await commands.answerApproval(200, '{"ok":true}');
-  await expect.element(row, { timeout: 2_000 }).not.toBeInTheDocument();
-  await expect
-    .poll(() => queryClient.getQueryState(overviewQuery().queryKey)?.fetchStatus, {
-      timeout: 10_000,
-    })
-    .toBe("idle");
+  await expect.element(confirmation).not.toBeInTheDocument();
+  await expect.element(row).toBeInTheDocument();
 });
 
 it("updates the open tray to an empty line and removes the bell badge", async () => {

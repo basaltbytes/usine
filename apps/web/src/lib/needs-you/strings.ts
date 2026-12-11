@@ -30,9 +30,6 @@ export const workerAttemptLabel = ({
 
 export const openWorkerLabel = "Open worker";
 export const needSettingsLabel = "Settings";
-/** Runs the GitHub access check again. */
-export const checkAccess = "Check again";
-export const checkingAccess = "Checking…";
 
 export const attentionTitle = "Needs attention";
 export const attentionEmpty = "Nothing needs attention";
@@ -63,24 +60,12 @@ export const needKindLabel = {
   UnconfirmedStopNeed: "Parent task not stopped",
 } satisfies Record<NeedView["_tag"], string>;
 
-/** Reports the CI fixes that a cycle budget reset replayed, for example `Replayed 2 CI fixes`. */
-export const replayedCiFixes = (count: number) =>
-  `Replayed ${count} CI ${count === 1 ? "fix" : "fixes"}`;
-
 export const needDetailsLabel = "Details";
 /** Shows the whole notice of a need, with its sentence and buttons. */
 export const needNoticeLabel = "Explanation";
 export const needOpenItemLabel = "Open item";
 export const needOpenRunLabel = "Open run";
 export const needOpenFixRunLabel = "Open fix run";
-/** Explains the action that applies the completion labels of a CI wait that didn't finish. */
-export const applyCiLabelsDescription =
-  "After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved";
-/** Introduces the loop's outcomes that the operator can pick for a report without one. */
-export const pickOutcomeLabel = "Pick the outcome:";
-/** Explains the action that closes a run with one of its loop's outcomes. */
-export const pickOutcomeDescription = (outcome: string) =>
-  `Apply the label changes of outcome ${outcome}, record it, and close the run as succeeded`;
 export const needActionsLabel = (title: string) => `Actions for ${title}`;
 
 /** Says when a capacity group is tried next, for example `Next try 14:05`. */

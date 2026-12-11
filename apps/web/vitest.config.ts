@@ -41,8 +41,6 @@ const EXTERNAL = /^(?!https?:\/\/(localhost|127\.0\.0\.1)[:/])/u;
 const boardHistoryRequests = new WeakMap<Page, Array<string>>();
 const delayedMoves = new WeakMap<Page, Promise<Route>>();
 const delayedRunAgains = new WeakMap<Page, Promise<Route>>();
-/** The method of each GitHub access check request that `githubAccessCheckResponses` answered. */
-const accessChecks = new WeakMap<Page, Array<string>>();
 const interventionRequests = new WeakMap<
   Page,
   Array<{ url: string; body: unknown; headers: Array<string> }>
@@ -57,8 +55,16 @@ interface ApprovalExchange {
   lateOverviews: number;
 }
 const approvals = new WeakMap<Page, ApprovalExchange>();
-/** The bodies of the apply CI labels requests on Run `approval-run`, in arrival order. */
-const ciLabelRequests = new WeakMap<Page, Array<unknown>>();
+/** The calls of the operations route that `operationResponses` answers. */
+interface OperationExchange {
+  /** The operation and payload of each call, in arrival order. */
+  readonly calls: Array<{ readonly operation: string; readonly payload: unknown }>;
+  /** The calls that wait for `releaseOperations`. */
+  readonly held: Array<Route>;
+  readonly status: number;
+  readonly body: string;
+}
+const operationExchanges = new WeakMap<Page, OperationExchange>();
 /** The `window` of each task and run statistics request, in arrival order. */
 interface StatisticsRequests {
   readonly tasks: Array<string | null>;
@@ -447,23 +453,40 @@ export default mergeConfig(
                   await route.fulfill({ status, contentType: "application/json", body });
                 },
                 lateOverviewRequests: async ({ page }) => approvals.get(page)?.lateOverviews ?? 0,
-                // Answers apply CI labels requests on Run `approval-run` with `status` and `body`.
-                ciLabelsResponse: async ({ page }, status: 200 | 409, body: string) => {
-                  ciLabelRequests.set(page, []);
-                  await page.unroute("**/api/runs/approval-run/apply-ci-labels");
-                  await page.route("**/api/runs/approval-run/apply-ci-labels", (route) => {
-                    ciLabelRequests.get(page)?.push(route.request().postDataJSON());
-                    return route.fulfill({ status, contentType: "application/json", body });
+                // Answers each call of the operations route with `status` and `body`, after
+                // `releaseOperations` when `hold` is set, and records its operation and payload.
+                operationResponses: async (
+                  { page },
+                  status: number,
+                  body: string,
+                  hold: boolean,
+                ) => {
+                  const exchange: OperationExchange = { calls: [], held: [], status, body };
+                  operationExchanges.set(page, exchange);
+                  await page.unroute("**/api/operations/*");
+                  await page.route("**/api/operations/*", async (route) => {
+                    const path = new URL(route.request().url()).pathname;
+                    exchange.calls.push({
+                      operation: decodeURIComponent(path.slice(path.lastIndexOf("/") + 1)),
+                      payload: route.request().postDataJSON(),
+                    });
+                    if (hold) exchange.held.push(route);
+                    else await route.fulfill({ status, contentType: "application/json", body });
                   });
                 },
-                recordedCiLabels: async ({ page }) => ciLabelRequests.get(page) ?? [],
-                // Answers every cycle budget reset with `body`.
-                cycleResetResponse: async ({ page }, body: string) => {
-                  await page.unroute("**/api/cycle-budgets/reset");
-                  await page.route("**/api/cycle-budgets/reset", (route) =>
-                    route.fulfill({ contentType: "application/json", body }),
-                  );
+                // Answers the calls that `operationResponses` holds.
+                releaseOperations: async ({ page }) => {
+                  const exchange = operationExchanges.get(page);
+                  if (exchange === undefined) throw new Error("No operation stubbed");
+                  for (const route of exchange.held.splice(0))
+                    await route.fulfill({
+                      status: exchange.status,
+                      contentType: "application/json",
+                      body: exchange.body,
+                    });
                 },
+                // Returns the operation and payload of each call, in arrival order.
+                recordedOperations: async ({ page }) => operationExchanges.get(page)?.calls ?? [],
                 githubChangesResponse: async ({ page }, body: string) => {
                   await page.unroute("**/api/runs/*/github-changes");
                   await page.route("**/api/runs/*/github-changes", (route) =>
@@ -514,25 +537,6 @@ export default mergeConfig(
                     path: new URL(route.request().url()).pathname,
                     body: route.request().postDataJSON(),
                   };
-                },
-                // Answers every GitHub access check with `status` and `body`, and counts them.
-                githubAccessCheckResponses: async ({ page }, status: number, body: string) => {
-                  const requests: Array<string> = [];
-                  accessChecks.set(page, requests);
-                  await page.unroute("**/api/github/access/check");
-                  await page.route("**/api/github/access/check", (route) => {
-                    requests.push(route.request().method());
-                    return route.fulfill({ status, contentType: "application/json", body });
-                  });
-                },
-                // Returns the method of each GitHub access check request, in arrival order.
-                githubAccessCheckRequests: async ({ page }) => accessChecks.get(page) ?? [],
-                // Answers every Discard leftovers request with the error `body`.
-                refuseDiscardLeftovers: async ({ page }, body: string) => {
-                  await page.unroute("**/api/workers/*/discard-leftovers");
-                  await page.route("**/api/workers/*/discard-leftovers", (route) =>
-                    route.fulfill({ status: 409, contentType: "application/json", body }),
-                  );
                 },
                 // Serves the overview, the desk, and the task and run statistics of each window,
                 // and records the `window` of each statistics request.

@@ -1,6 +1,7 @@
 import { runCan } from "~/lib/testing/run-can";
 import { BillingPool } from "@usine/core/agent/pool";
 import { completion } from "~/lib/needs-you/fixture";
+import { coreAction } from "~/lib/display/fixture";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { ProviderRetries, TokenCount, UsdAmount } from "@usine/core/agent/session";
@@ -263,8 +264,20 @@ export const deskFixture = (now: number) => {
       }),
     ],
   });
-  const stalled = (loop: string, item: BoardItemLink, reason: StalledItemView["reason"]) =>
-    StalledItemView.make({ repository: deskRepository, loop: LoopName.make(loop), item, reason });
+  const stalled = (
+    loop: string,
+    item: BoardItemLink,
+    reason: StalledItemView["reason"],
+    action: StalledItemView["action"] = null,
+  ) =>
+    StalledItemView.make({
+      repository: deskRepository,
+      loop: LoopName.make(loop),
+      item,
+      reason,
+      action,
+    });
+  const questionAttempt = questionRun.attempts.at(-1)?.id ?? "missing";
 
   const outcomes = [
     run(
@@ -332,22 +345,48 @@ export const deskFixture = (now: number) => {
       }),
     ],
     notMoving: [
-      stalled("start-dev", approval, AwaitingApprovalView.make({ run: waitingRun })),
-      stalled("start-dev", question, SuppressedForOperatorView.make({ run: questionRun })),
-      stalled("start-dev", budget, CycleBudgetUsedUpView.make({ ask })),
+      stalled(
+        "start-dev",
+        approval,
+        AwaitingApprovalView.make({ run: waitingRun }),
+        coreAction("usine.approve", { runId: waitingRun.id }, {}),
+      ),
+      stalled(
+        "start-dev",
+        question,
+        SuppressedForOperatorView.make({ run: questionRun }),
+        coreAction(
+          "usine.resolve_failure",
+          { runId: questionRun.id, attemptId: questionAttempt },
+          { question: true },
+        ),
+      ),
+      stalled(
+        "start-dev",
+        budget,
+        CycleBudgetUsedUpView.make({ ask }),
+        coreAction("usine.reset_cycle_budget", { askId: ask.id }, {}),
+      ),
       stalled(
         "start-dev",
         failed,
         RunFailedView.make({ run: failedRun, agentChangedSinceConfigurationFailure: false }),
+        coreAction("usine.retry", { runId: failedRun.id }, {}),
       ),
       ...canceledRuns.map((canceledRun, index) =>
         stalled(
           "start-dev",
           canceled[index] ?? approval,
           ClosedUnchangedView.make({ run: canceledRun }),
+          coreAction("usine.run_again", { runId: canceledRun.id }, {}),
         ),
       ),
-      stalled("review-fix", paused, LoopPausedView.make()),
+      stalled(
+        "review-fix",
+        paused,
+        LoopPausedView.make(),
+        coreAction("usine.unpause", { loop: "review-fix" }, {}),
+      ),
       stalled(
         "start-dev",
         unstopped,
@@ -426,6 +465,8 @@ export const deskFixture = (now: number) => {
           title: `${waitingRun.loop}: approval needed`,
           message: approval.title,
           severity: "information",
+          operations: [coreAction("usine.approve", { runId: waitingRun.id }, {})],
+          actions: [["Open item", approval.url]],
         }),
       }),
       RunFailureNeed.make({
@@ -450,6 +491,7 @@ export const deskFixture = (now: number) => {
           title: `Cycle budget exhausted on ${deskRepository}#355`,
           message: "3 completed rounds. start-dev: 3 runs",
           severity: "information",
+          operations: [coreAction("usine.reset_cycle_budget", { askId: ask.id }, {})],
           actions: [["Open item", budget.url]],
         }),
       }),
