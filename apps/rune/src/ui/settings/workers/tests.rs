@@ -1,0 +1,606 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use rune::{Cx, El, Env, Runtime, col};
+use serde_json::json;
+use tokio::sync::mpsc;
+use usine_rune_core::api::types::{
+    ConfigurationCapabilitiesView, ConfigurationEntityKey, ConfigurationEntityView,
+    ContainerLimitsView, ContainerView, HarnessPreflightView, HarnessPresentationView, MachineView,
+    PreflightCheckView, ProvisioningPauseView, RemovedWorkerView, WorkerConfigurationView,
+    WorkerSlots, WorkersResponse,
+};
+use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
+
+use super::{build_worker_json, detail_view, list_view, validate_worker_numeric_fields};
+use crate::state::{AppState, Route};
+
+fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
+    let mut out = Vec::new();
+    for el in rt.elements() {
+        if let Some(t) = el.text {
+            out.push(t);
+        }
+        if let Some(l) = el.label {
+            out.push(l);
+        }
+    }
+    out
+}
+
+#[test]
+fn build_worker_json_strict_local_ssh_and_cloudflare_omits_false_paused() {
+    // 1. Local worker: paused=false omitted, extra keys dropped
+    let local = build_worker_json(
+        &json!({
+            "kind": "local",
+            "max_concurrent_attempts": 2,
+            "paused": false,
+            "destination": "stale@host",
+            "worker_url": "https://stale.example"
+        }),
+        "local",
+    );
+    assert_eq!(
+        local,
+        json!({
+            "name": "local",
+            "kind": "local",
+            "max_concurrent_attempts": 2
+        })
+    );
+
+    // 2. Local worker paused=true kept
+    let local_paused = build_worker_json(
+        &json!({ "kind": "local", "max_concurrent_attempts": 1, "paused": true }),
+        "local",
+    );
+    assert_eq!(local_paused["paused"], json!(true));
+
+    // 3. SSH provisioned worker: destination/port omitted, empty container/timings omitted
+    let ssh_prov = build_worker_json(
+        &json!({
+            "kind": "ssh",
+            "max_concurrent_attempts": 4,
+            "paused": false,
+            "root": "/srv/usine",
+            "destination": "should-be-dropped",
+            "port": 2222,
+            "identity_file": "  ",
+            "provisioner": {
+                "provider": "hetzner",
+                "token_env": "HETZNER_TOKEN",
+                "server_type": "cx33",
+                "location": "nbg1",
+                "image": "debian-13",
+                "ssh_key": "usine-key",
+                "network": "",
+                "api_keys": { "provider-a": "PROVIDER_A_KEY", "empty": "  " },
+                "timings": {}
+            },
+            "container": { "image": "", "cpus": 2.0 },
+            "gateway": {
+                "domain": "gw.internal",
+                "destination": "gw@gw.internal",
+                "admin_port": 7070,
+                "admin_token_env": "GW_TOKEN",
+                "llm_providers": []
+            }
+        }),
+        "eu-1",
+    );
+    let obj = ssh_prov.as_object().expect("ssh obj");
+    assert!(obj.get("paused").is_none());
+    assert!(obj.get("destination").is_none());
+    assert!(obj.get("port").is_none());
+    assert!(obj.get("identity_file").is_none());
+    assert_eq!(obj["root"], json!("/srv/usine"));
+    assert_eq!(obj["container"], json!({ "cpus": 2.0 }));
+    assert_eq!(
+        obj["provisioner"],
+        json!({
+            "provider": "hetzner",
+            "token_env": "HETZNER_TOKEN",
+            "server_type": "cx33",
+            "location": "nbg1",
+            "image": "debian-13",
+            "ssh_key": "usine-key",
+            "api_keys": { "provider-a": "PROVIDER_A_KEY" }
+        })
+    );
+    assert_eq!(
+        obj["gateway"],
+        json!({
+            "domain": "gw.internal",
+            "destination": "gw@gw.internal",
+            "admin_port": 7070,
+            "admin_token_env": "GW_TOKEN"
+        })
+    );
+
+    // 4. Cloudflare worker: strict keys only
+    let cf = build_worker_json(
+        &json!({
+            "kind": "cloudflare",
+            "max_concurrent_attempts": 3,
+            "paused": false,
+            "worker_url": "https://sandbox.example.workers.dev",
+            "access_client_id_env": "CF_ID",
+            "access_client_secret_env": "CF_SECRET",
+            "image": "worker_img",
+            "instance_type": "standard-2",
+            "llm_providers": [
+                { "provider": "provider-a", "api_key_env": "KEY_A" },
+                { "provider": "provider-a", "api_key_env": "DUP" },
+                { "provider": "", "api_key_env": "IGNORED" }
+            ],
+            "root": "/should-not-exist"
+        }),
+        "cf-1",
+    );
+    assert_eq!(
+        cf,
+        json!({
+            "name": "cf-1",
+            "kind": "cloudflare",
+            "max_concurrent_attempts": 3,
+            "worker_url": "https://sandbox.example.workers.dev",
+            "access_client_id_env": "CF_ID",
+            "access_client_secret_env": "CF_SECRET",
+            "image": "worker_img",
+            "instance_type": "standard-2",
+            "llm_providers": [{ "provider": "provider-a", "api_key_env": "KEY_A" }]
+        })
+    );
+}
+
+#[test]
+fn workers_list_renders_slots_preflight_button_and_removed_workers() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-workers-list-test"), Some(tx));
+    state.route = Route::Workers;
+    state.workers_ui.data = Some(WorkersResponse {
+        workers: vec![WorkerConfigurationView {
+            name: "local".to_owned(),
+            kind: "local".to_owned(),
+            max_concurrent_attempts: 2,
+            paused: false,
+            slots: Some(WorkerSlots {
+                capacity: 2,
+                leased: 0,
+            }),
+            prerequisites: Some(PreflightCheckView::Passed {
+                checked_at: "2026-12-10T10:00:00Z".to_owned(),
+            }),
+            ..WorkerConfigurationView::default()
+        }],
+        removed_workers: vec![RemovedWorkerView {
+            name: "retired-1".to_owned(),
+            running: 0,
+        }],
+    });
+
+    fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+        let mut overlays = Vec::new();
+        col()
+            .w(1120.0)
+            .h(820.0)
+            .child(list_view(state, &state.theme, &mut overlays))
+    }
+
+    let mut rt = Runtime::new(state, view, (1120.0, 820.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    let texts = collect_texts(&rt);
+    assert!(texts.iter().any(|t| t.contains("This machine")));
+    assert!(texts.iter().any(|t| t.contains("0 / 2")));
+    assert!(texts.iter().any(|t| t.contains("Passed")));
+    assert!(texts.iter().any(|t| t.contains("Removed workers")));
+    assert!(texts.iter().any(|t| t.contains("retired-1")));
+
+    // Click Run preflight without navigating away
+    rt.click("list-preflight-btn-local");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.route, Route::Workers);
+    match rx.try_recv().expect("expected RunWorkerPreflight") {
+        AppCommand::RunWorkerPreflight { worker } => assert_eq!(worker, "local"),
+        _ => panic!("expected RunWorkerPreflight"),
+    }
+
+    // Click Discard leftovers on idle removed worker
+    rt.click("removed-worker-discard-retired-1");
+    rt.frame(1.0 / 60.0);
+    match rx.try_recv().expect("expected DiscardWorkerLeftovers") {
+        AppCommand::DiscardWorkerLeftovers { worker } => assert_eq!(worker, "retired-1"),
+        _ => panic!("expected DiscardWorkerLeftovers"),
+    }
+}
+
+#[test]
+fn worker_detail_renders_operational_read_view_machines_and_findings() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-worker-detail-test"), Some(tx));
+    state.route = Route::WorkerDetail {
+        worker: "eu-1".to_owned(),
+    };
+    state.capabilities = ConfigurationCapabilitiesView {
+        harnesses: vec!["harness-a".to_owned()],
+        harness_details: vec![HarnessPresentationView {
+            id: "harness-a".to_owned(),
+            label: "Harness Alpha".to_owned(),
+            mark: None,
+            handoff: None,
+            own_tools: None,
+        }],
+        ..ConfigurationCapabilitiesView::default()
+    };
+    state.workers_ui.data = Some(WorkersResponse {
+        workers: vec![WorkerConfigurationView {
+            name: "eu-1".to_owned(),
+            kind: "ssh".to_owned(),
+            max_concurrent_attempts: 2,
+            paused: true,
+            root: Some("/srv/usine".to_owned()),
+            container: Some(ContainerView {
+                image: None,
+                cpus: Some(2.0),
+                memory_mib: None,
+                pids: None,
+                shm_size_mib: None,
+                tmpfs_size_mib: None,
+            }),
+            container_limits: Some(ContainerLimitsView {
+                cpus: 2.0,
+                memory_mib: 4096,
+                pids: 512,
+                shm_size_mib: None,
+                tmpfs_size_mib: None,
+            }),
+            provisioner: Some(json!({
+                "_tag": "hetzner",
+                "tokenEnv": "HETZNER_TOKEN",
+                "serverType": "cx33",
+                "location": "nbg1",
+                "image": "debian-13",
+                "sshKey": "usine-key",
+                "apiKeys": { "provider-x": "PROVIDER_X_KEY" }
+            })),
+            machines: vec![MachineView {
+                worker: "eu-1".to_owned(),
+                provider: "hetzner".to_owned(),
+                state: "ready".to_owned(),
+                id: Some("srv-52341896".to_owned()),
+                run_id: Some("run-1234567890".to_owned()),
+                attempt_id: Some("att-1".to_owned()),
+                since: "2026-12-10T10:00:00Z".to_owned(),
+                attempts: 2,
+            }],
+            provisioning: Some(ProvisioningPauseView {
+                reason: "quota".to_owned(),
+                message: "Server quota reached".to_owned(),
+                failures: 2,
+                failed_at: "2026-12-10T10:05:00Z".to_owned(),
+                retry_at: "2026-12-10T10:10:00Z".to_owned(),
+                blocked: true,
+            }),
+            slots: Some(WorkerSlots {
+                capacity: 2,
+                leased: 1,
+            }),
+            prerequisites: Some(PreflightCheckView::Passed {
+                checked_at: "2026-12-10T09:00:00Z".to_owned(),
+            }),
+            harnesses: vec![HarnessPreflightView {
+                harness: "harness-a".to_owned(),
+                check: PreflightCheckView::Failed {
+                    checked_at: "2026-12-10T09:00:00Z".to_owned(),
+                    capability: Some("harness-login".to_owned()),
+                    message: "Login expired".to_owned(),
+                },
+            }],
+            findings: vec!["dmesg unreadable".to_owned()],
+            ..WorkerConfigurationView::default()
+        }],
+        removed_workers: Vec::new(),
+    });
+    state.entity_editor.kind = "worker".to_owned();
+    state.entity_editor.identifier = "eu-1".to_owned();
+    state.entity_editor.entity = Some(ConfigurationEntityView {
+        key: ConfigurationEntityKey::new("worker", "eu-1"),
+        value: json!({
+            "name": "eu-1",
+            "kind": "ssh",
+            "max_concurrent_attempts": 2,
+            "paused": true,
+            "root": "/srv/usine"
+        }),
+        text: "name: eu-1\nkind: ssh\n".to_owned(),
+        number: 7,
+        quarantine: None,
+    });
+    state.entity_editor.form_value = state
+        .entity_editor
+        .entity
+        .as_ref()
+        .expect("entity")
+        .value
+        .clone();
+
+    fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+        let mut overlays = Vec::new();
+        col().w(1040.0).h(1200.0).child(detail_view(
+            state,
+            "eu-1",
+            &state.theme,
+            &mut overlays,
+        ))
+    }
+
+    let mut rt = Runtime::new(state, view, (1040.0, 1200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    let texts = collect_texts(&rt);
+    assert!(texts.iter().any(|t| t.contains("1 of 2 slots in use")));
+    assert!(texts.iter().any(|t| t.contains("srv-52341896")));
+    assert!(texts.iter().any(|t| t.contains("Server quota reached")));
+    assert!(texts.iter().any(|t| t.contains("Harness Alpha")));
+    assert!(texts.iter().any(|t| t.contains("Failed: harness login")));
+    assert!(texts.iter().any(|t| t.contains("dmesg unreadable")));
+
+    // Clicking active run opens run drawer
+    rt.click("worker-machine-run-eu-1-0");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
+        Some("run-1234567890")
+    );
+    match rx.try_recv().expect("expected OpenRun") {
+        AppCommand::OpenRun { run_id } => assert_eq!(run_id, "run-1234567890"),
+        _ => panic!("expected OpenRun"),
+    }
+}
+
+#[test]
+fn worker_detail_edit_switches_to_cloudflare_and_suggests_dynamic_providers() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-worker-edit-test"), Some(tx));
+    state.route = Route::WorkerDetail {
+        worker: "cf-sandbox".to_owned(),
+    };
+    state.providers = Some(usine_rune_core::api::types::ProviderStatusView {
+        targets: vec![usine_rune_core::api::types::ProviderTargetView {
+            target: "local".to_owned(),
+            label: "Local".to_owned(),
+            providers: vec![usine_rune_core::api::types::ProviderEntryView {
+                provider: "vendor-a".to_owned(),
+                id: "vendor-a".to_owned(),
+                label: "Vendor A".to_owned(),
+                accepts: usine_rune_core::api::types::ProviderAccepts {
+                    api_key: true,
+                    login: None,
+                },
+                mark: None,
+                credential: None,
+                expires_at: None,
+                last_refresh: None,
+                refreshable: None,
+                error: None,
+            }],
+            error: None,
+        }],
+        logins: Vec::new(),
+    });
+    state.entity_editor.kind = "worker".to_owned();
+    state.entity_editor.identifier = "cf-sandbox".to_owned();
+    state.entity_editor.editing = true;
+    state.entity_editor.entity = Some(ConfigurationEntityView {
+        key: ConfigurationEntityKey::new("worker", "cf-sandbox"),
+        value: json!({
+            "name": "cf-sandbox",
+            "kind": "local",
+            "max_concurrent_attempts": 1
+        }),
+        text: "name: cf-sandbox\nkind: local\n".to_owned(),
+        number: 2,
+        quarantine: None,
+    });
+    state.entity_editor.form_value = json!({
+        "name": "cf-sandbox",
+        "kind": "local",
+        "max_concurrent_attempts": 1
+    });
+
+    fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+        let mut overlays = Vec::new();
+        col().w(1040.0).h(1400.0).child(detail_view(
+            state,
+            "cf-sandbox",
+            &state.theme,
+            &mut overlays,
+        ))
+    }
+
+    let mut rt = Runtime::new(state, view, (1040.0, 1400.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    // Switch worker kind from Local to Cloudflare
+    rt.click("worker-kind-cf-sandbox-cloudflare");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.entity_editor.form_value["kind"], json!("cloudflare"));
+
+    // Dynamic provider from `state.providers` is suggested and clickable
+    let texts = collect_texts(&rt);
+    assert!(texts.iter().any(|t| t.contains("Vendor A (vendor-a)")));
+
+    // Seed required Cloudflare fields + click dynamic suggestion + add env var + save
+    rt.click("worker-cf-prov-sug-cf-sandbox-0");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.entity_editor.form_input("worker.cf.new_provider").text,
+        "vendor-a"
+    );
+    rt.state.entity_editor.form_inputs.insert(
+        "worker.cf.new_env".to_owned(),
+        rune::TextEdit::new("VENDOR_A_KEY"),
+    );
+    rt.state.entity_editor.form_value["worker_url"] =
+        json!("https://cf-sandbox.example.workers.dev");
+    rt.state.entity_editor.form_value["access_client_id_env"] = json!("CF_ID");
+    rt.state.entity_editor.form_value["access_client_secret_env"] = json!("CF_SECRET");
+    rt.state.entity_editor.form_value["image"] = json!("worker_img");
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+
+    rt.click("worker-cf-prov-add-cf-sandbox");
+    rt.frame(1.0 / 60.0);
+    rt.click("entity-save-worker-cf-sandbox");
+    rt.frame(1.0 / 60.0);
+
+    match rx.try_recv().expect("expected SaveConfigurationEntity") {
+        AppCommand::SaveConfigurationEntity {
+            kind,
+            identifier,
+            replacement,
+        } => {
+            assert_eq!(kind, "worker");
+            assert_eq!(identifier, "cf-sandbox");
+            let val = replacement.value.expect("worker json");
+            assert!(val.get("paused").is_none());
+            assert_eq!(
+                val["llm_providers"],
+                json!([{ "provider": "vendor-a", "api_key_env": "VENDOR_A_KEY" }])
+            );
+        }
+        _ => panic!("expected SaveConfigurationEntity"),
+    }
+}
+
+#[test]
+fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-worker-m3-m1"), Some(tx));
+    state.route = Route::WorkerDetail {
+        worker: "ssh-box".to_owned(),
+    };
+    state.entity_editor.kind = "worker".to_owned();
+    state.entity_editor.identifier = "ssh-box".to_owned();
+    state.entity_editor.editing = true;
+    let initial_val = json!({
+        "name": "ssh-box",
+        "kind": "ssh",
+        "max_concurrent_attempts": 2,
+        "destination": "usine@ssh-box.internal",
+        "port": 22,
+        "gateway": {
+            "domain": "gw.internal",
+            "destination": "gw@gw.internal",
+            "admin_port": 8443,
+            "admin_token_env": "GW_TOKEN",
+            "llm_providers": []
+        },
+        "provisioner": {
+            "provider": "boat",
+            "size": "default",
+            "token_env": "BOAT_TOKEN",
+            "tailnet": { "gateway_address": "100.64.0.1", "client_id_env": "TS_ID", "client_secret_env": "TS_SECRET" }
+        }
+    });
+    state.entity_editor.entity = Some(ConfigurationEntityView {
+        key: ConfigurationEntityKey::new("worker", "ssh-box"),
+        value: initial_val.clone(),
+        text: "name: ssh-box\nkind: ssh\n".to_owned(),
+        number: 5,
+        quarantine: None,
+    });
+    state.entity_editor.form_value = initial_val;
+    state.entity_editor.form_inputs.insert(
+        "worker.gateway.domain".to_owned(),
+        rune::TextEdit::new("stale-gw.internal"),
+    );
+    state.entity_editor.form_inputs.insert(
+        "worker.provisioner.tailnet.gateway_address".to_owned(),
+        rune::TextEdit::new("100.64.9.9"),
+    );
+    state.entity_editor.form_inputs.insert(
+        "worker.provisioner.token_env".to_owned(),
+        rune::TextEdit::new("STALE_BOAT_TOKEN"),
+    );
+
+    fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+        let mut overlays = Vec::new();
+        col().w(1040.0).h(2600.0).child(detail_view(
+            state,
+            "ssh-box",
+            &state.theme,
+            &mut overlays,
+        ))
+    }
+
+    let mut rt = Runtime::new(state, view, (1040.0, 2600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    // M3: Toggling tailnet OFF prunes `worker.provisioner.tailnet.*` from form_inputs.
+    rt.click("worker-prov-tailnet-ssh-box");
+    rt.frame(1.0 / 60.0);
+    assert!(
+        !rt.state
+            .entity_editor
+            .form_inputs
+            .contains_key("worker.provisioner.tailnet.gateway_address"),
+        "toggling tailnet off must prune stale tailnet form_inputs"
+    );
+
+    // M3: Toggling gateway OFF prunes `worker.gateway.*` from form_inputs.
+    rt.click("worker-gateway-toggle-ssh-box");
+    rt.frame(1.0 / 60.0);
+    assert!(
+        !rt.state
+            .entity_editor
+            .form_inputs
+            .contains_key("worker.gateway.domain"),
+        "toggling gateway off must prune stale gateway form_inputs"
+    );
+
+    // M3: Switching provisioner provider prunes `worker.provisioner.*` from form_inputs.
+    rt.click("worker-ssh-mode-ssh-box-hetzner");
+    rt.frame(1.0 / 60.0);
+    assert!(
+        !rt.state
+            .entity_editor
+            .form_inputs
+            .contains_key("worker.provisioner.token_env"),
+        "switching provisioner provider must prune stale provisioner form_inputs"
+    );
+
+    // m1: Switch to existing-machine SSH and verify invalid numeric text is preserved & blocks Save.
+    rt.click("worker-ssh-mode-ssh-box-");
+    rt.frame(1.0 / 60.0);
+    rt.state.entity_editor.form_value["max_concurrent_attempts"] = json!("not-a-number");
+    rt.state.entity_editor.form_value["port"] = json!("abc");
+    let built = build_worker_json(&rt.state.entity_editor.form_value, "ssh-box");
+    assert_eq!(built["max_concurrent_attempts"], json!("not-a-number"));
+    assert_eq!(built["port"], json!("abc"));
+
+    let problems = validate_worker_numeric_fields(&rt.state.entity_editor.form_value, "ssh-box");
+    assert!(!problems.is_empty(), "invalid numeric fields must produce validation problems");
+    assert!(problems.iter().any(|p| p.path == vec![json!("max_concurrent_attempts")]));
+    assert!(problems.iter().any(|p| p.path == vec![json!("port")]));
+
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.click("entity-save-worker-ssh-box");
+    rt.frame(1.0 / 60.0);
+    assert!(
+        rx.try_recv().is_err(),
+        "save must be blocked when numeric worker fields are invalid"
+    );
+    assert!(matches!(
+        rt.state.entity_editor.write_error,
+        Some(ConfigurationWriteError::ConfigurationInvalid { .. })
+    ));
+}

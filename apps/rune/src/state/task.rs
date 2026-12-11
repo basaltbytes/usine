@@ -1,0 +1,479 @@
+//! Task detail, pull-request file caches, step output caches, and Walkthrough viewer UI state.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use rune_kit::diff::{DiffMode, DiffState};
+use usine_rune_core::api::types::{
+    FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, TaskItemView, TaskView,
+};
+use usine_rune_core::commands::TaskKey;
+use usine_rune_core::walkthrough::{
+    Block, CodeView, FileContentResolution, GapExpansion, SplitDiffRow, UnifiedDiffRow,
+    WalkthroughDecodeError, WalkthroughFile, WalkthroughFileDiff, WalkthroughPayload,
+    WalkthroughReviewState, build_file_diff_rows, decode_walkthrough, resolve_file_contents,
+};
+
+use super::{AppState, Route, RunEditFormState};
+
+/// Active tab on the `TaskDetail` screen (matching `apps/web`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskTab {
+    Walkthrough,
+    Result,
+    Files,
+    Issue,
+}
+
+/// Which commit range is selected in a pull request's `Files` tab compare picker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PrCompareChoice {
+    WholePullRequest,
+    Attempt {
+        attempt_id: String,
+        base: String,
+        head: String,
+    },
+}
+
+/// Cached PR or commit-range file diff payload.
+#[derive(Clone, Debug, Default)]
+pub struct PrFilesCache {
+    pub loading: bool,
+    pub data: Option<FileChangesView>,
+    pub error: Option<String>,
+    pub stale_head: bool,
+}
+
+/// Cached lazy-fetched run text (`GET /api/runs/:id/text/:part`).
+#[derive(Clone, Debug, Default)]
+pub struct RunTextCache {
+    pub loading: bool,
+    pub text: Option<String>,
+    pub error: Option<String>,
+}
+
+/// Cached step output JSON (`GET /api/runs/:id/outputs/:name`) with one-shot walkthrough AST
+/// decode.
+#[derive(Clone, Debug, Default)]
+pub struct StepOutputCache {
+    pub loading: bool,
+    pub value: Option<serde_json::Value>,
+    pub decoded_walkthrough: Option<Result<WalkthroughPayload, WalkthroughDecodeError>>,
+    pub error: Option<String>,
+    pub pruned: bool,
+}
+
+impl StepOutputCache {
+    /// Builds a loaded cache entry and decodes its walkthrough payload once (for scenes and tests).
+    pub fn from_walkthrough_json(value: serde_json::Value) -> Self {
+        let decoded = decode_walkthrough(&value);
+        Self {
+            loading: false,
+            value: Some(value),
+            decoded_walkthrough: Some(decoded),
+            error: None,
+            pruned: false,
+        }
+    }
+}
+
+/// Precomputed content resolution and unified/split diff rows for an expanded walkthrough file.
+#[derive(Clone, Debug)]
+pub struct CachedFileDiff {
+    pub resolved: FileContentResolution,
+    pub unified_rows: Vec<UnifiedDiffRow>,
+    pub split_rows: Vec<SplitDiffRow>,
+}
+
+/// Resolves file contents and builds unified + split diff rows for one expanded walkthrough file.
+pub fn compute_cached_file_diff(
+    file: &WalkthroughFile,
+    file_blobs: &HashMap<String, BlobLoadCache>,
+    expansions: &HashMap<usize, GapExpansion>,
+) -> CachedFileDiff {
+    let blob_sha = match &file.diff {
+        Some(WalkthroughFileDiff::Omitted { new_blob, .. }) => new_blob.as_deref(),
+        _ => None,
+    };
+    let blob_cache = blob_sha.and_then(|sha| file_blobs.get(sha));
+    let loaded_blob = blob_cache.and_then(|b| b.text.as_deref());
+    let blob_failed = blob_cache.is_some_and(|b| b.failed);
+    let resolved = resolve_file_contents(file, loaded_blob, blob_failed);
+    let (unified_rows, split_rows) = match &file.diff {
+        Some(diff) if !diff.unified().trim().is_empty() => {
+            build_file_diff_rows(diff.unified(), &resolved, expansions)
+        }
+        _ => (Vec::new(), Vec::new()),
+    };
+    CachedFileDiff {
+        resolved,
+        unified_rows,
+        split_rows,
+    }
+}
+
+/// Diff presentation mode inside a walkthrough file browser row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WalkthroughDiffMode {
+    #[default]
+    Unified,
+    Split,
+}
+
+/// Lazy-fetched git blob text cache keyed by blob SHA for walkthrough file context expansion.
+#[derive(Clone, Debug, Default)]
+pub struct BlobLoadCache {
+    pub loading: bool,
+    pub text: Option<String>,
+    pub failed: bool,
+}
+
+/// Loaded and reconciled review-mark state for one walkthrough `(run_id, name)`.
+#[derive(Clone, Debug, Default)]
+pub struct WalkthroughReviewCache {
+    pub loading: bool,
+    pub ready: bool,
+    pub reconciled: bool,
+    pub state: Option<WalkthroughReviewState>,
+    pub persist_failed: bool,
+    pub reset_sections: Vec<String>,
+    pub reset_files: Vec<String>,
+    pub reset_dismissed: bool,
+}
+
+/// Interactive viewer UI state for the `Walkthrough` tab on `TaskDetail`.
+#[derive(Clone, Debug, Default)]
+pub struct WalkthroughUiState {
+    pub active_section: Option<String>,
+    pub hide_reviewed: bool,
+    pub revealed_sections: BTreeSet<String>,
+    pub picker_open: bool,
+    pub reviews: HashMap<(String, String), WalkthroughReviewCache>,
+    pub review_save_seqs: HashMap<(String, String), u64>,
+    pub file_blobs: HashMap<String, BlobLoadCache>,
+    pub expanded_file_groups: HashSet<String>,
+    pub expanded_files: HashSet<String>,
+    pub file_diff_modes: HashMap<String, WalkthroughDiffMode>,
+    pub file_gap_expansions: HashMap<String, HashMap<usize, GapExpansion>>,
+    pub file_diff_cache: HashMap<String, CachedFileDiff>,
+    pub code_views: HashMap<String, CodeView>,
+    pub code_collapsed: HashMap<String, bool>,
+    pub diagram_hover: crate::ui::task_detail::walkthrough::diagram::DiagramHoverStore,
+}
+
+impl WalkthroughUiState {
+    pub fn next_review_save_seq(&mut self, key: &(String, String)) -> u64 {
+        let entry = self.review_save_seqs.entry(key.clone()).or_insert(0);
+        *entry = entry.saturating_add(1);
+        *entry
+    }
+
+    /// Clears transient per-walkthrough expansion, diff, code-view, and focus state when switching
+    /// to a different walkthrough output while preserving `hide_reviewed`, cached reviews, and
+    /// `review_save_seqs`.
+    pub fn reset_for_walkthrough_switch(&mut self) {
+        self.active_section = None;
+        self.revealed_sections.clear();
+        self.expanded_file_groups.clear();
+        self.expanded_files.clear();
+        self.file_diff_modes.clear();
+        self.file_gap_expansions.clear();
+        self.file_diff_cache.clear();
+        self.code_views.clear();
+        self.code_collapsed.clear();
+        self.diagram_hover.clear();
+    }
+}
+
+#[derive(Debug)]
+pub struct TaskState {
+    pub key: TaskKey,
+    pub task: Option<TaskView>,
+    pub item: Option<ItemView>,
+    pub pr_item: Option<ItemView>,
+    pub merge: Option<PullRequestMergeCheckView>,
+    pub merges: HashMap<u64, PullRequestMergeCheckView>,
+    pub loading: bool,
+    pub load_error: Option<String>,
+    pub active_tab: Option<TaskTab>,
+    pub selected_walkthrough: Option<String>,
+    pub walkthrough: WalkthroughUiState,
+    pub move_menu_open: bool,
+    pub confirm_merge_pr: Option<(u64, String)>,
+    pub merge_error: Option<String>,
+    pub merging_pr: Option<u64>,
+    pub body_expanded: bool,
+    pub expanded_pr_changes: HashSet<u64>,
+    pub selected_pr_files: Option<u64>,
+    pub pr_compare: HashMap<u64, PrCompareChoice>,
+    pub pr_files: HashMap<(u64, FileChangesScope, String, String), PrFilesCache>,
+    pub pr_diff_states: HashMap<u64, DiffState>,
+    pub diff_mode: DiffMode,
+    pub diff_wrap: bool,
+    pub expanded_diff_files: HashSet<String>,
+    pub run_texts: HashMap<String, RunTextCache>,
+    pub expanded_step_details: HashSet<String>,
+    pub step_menu_run: Option<String>,
+    pub step_editing: Option<(String, RunEditFormState)>,
+    pub step_confirm_cancel: Option<String>,
+    pub outputs_cache: HashMap<(String, String), StepOutputCache>,
+    pub loading_more_runs: bool,
+    pub runs_error: Option<String>,
+}
+
+impl TaskState {
+    pub fn loading(key: TaskKey) -> Self {
+        Self {
+            key,
+            task: None,
+            item: None,
+            pr_item: None,
+            merge: None,
+            merges: HashMap::new(),
+            loading: true,
+            load_error: None,
+            active_tab: None,
+            selected_walkthrough: None,
+            walkthrough: WalkthroughUiState::default(),
+            move_menu_open: false,
+            confirm_merge_pr: None,
+            merge_error: None,
+            merging_pr: None,
+            body_expanded: false,
+            expanded_pr_changes: HashSet::new(),
+            selected_pr_files: None,
+            pr_compare: HashMap::new(),
+            pr_files: HashMap::new(),
+            pr_diff_states: HashMap::new(),
+            diff_mode: DiffMode::Unified,
+            diff_wrap: false,
+            expanded_diff_files: HashSet::new(),
+            run_texts: HashMap::new(),
+            expanded_step_details: HashSet::new(),
+            step_menu_run: None,
+            step_editing: None,
+            step_confirm_cancel: None,
+            outputs_cache: HashMap::new(),
+            loading_more_runs: false,
+            runs_error: None,
+        }
+    }
+
+    pub fn loaded(
+        key: TaskKey,
+        task: TaskView,
+        item: Option<ItemView>,
+        merge: Option<PullRequestMergeCheckView>,
+    ) -> Self {
+        let mut merges = HashMap::new();
+        if let Some(m) = &merge {
+            merges.insert(m.pull_request, m.clone());
+        }
+        Self {
+            key,
+            task: Some(task),
+            item,
+            pr_item: None,
+            merge,
+            merges,
+            loading: false,
+            ..Self::loading(TaskKey {
+                repository: String::new(),
+                number: 0,
+            })
+        }
+    }
+
+    /// Builds or refreshes the virtualized [`DiffState`] for `pull_number` from `changes`,
+    /// applying persisted `diff_mode`, `diff_wrap`, and per-file collapse states.
+    pub fn sync_pr_diff_state(&mut self, pull_number: u64, changes: &FileChangesView) {
+        let total_files = changes.files.len();
+        let expanded_flags: Vec<bool> = changes
+            .files
+            .iter()
+            .map(|file| {
+                crate::ui::task_detail::diff::is_file_expanded(
+                    self,
+                    pull_number,
+                    &changes.base,
+                    &changes.head,
+                    file,
+                    total_files,
+                )
+            })
+            .collect();
+        let file_diffs = crate::ui::task_detail::diff::file_changes_to_file_diffs(changes);
+        let diff_mode = self.diff_mode;
+        let diff_wrap = self.diff_wrap;
+        let state = self.pr_diff_states.entry(pull_number).or_default();
+        state.set_mode(diff_mode);
+        state.set_wrap(diff_wrap);
+        state.set_files(file_diffs);
+        for (idx, expanded) in expanded_flags.into_iter().enumerate() {
+            state.set_collapsed(idx, !expanded);
+        }
+    }
+
+    /// Recomputes cached diff resolution and rows for every currently expanded walkthrough file so
+    /// `view()` hits `file_diff_cache` in O(1) without re-patching or re-running word-diff.
+    pub fn recompute_open_file_diffs(&mut self) {
+        self.walkthrough.file_diff_cache.clear();
+        if self.walkthrough.expanded_files.is_empty() {
+            return;
+        }
+        let Some(task) = self.task.as_ref() else {
+            return;
+        };
+        let Some(wt_key) = crate::ui::task_detail::outputs::active_walkthrough_target(task, self)
+        else {
+            return;
+        };
+        let Some(Ok(payload)) = self
+            .outputs_cache
+            .get(&wt_key)
+            .and_then(|c| c.decoded_walkthrough.as_ref())
+        else {
+            return;
+        };
+
+        let by_path: HashMap<&str, &WalkthroughFile> = payload
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f))
+            .collect();
+        let empty_expansions = HashMap::new();
+
+        for (s_idx, section) in payload.sections.iter().enumerate() {
+            for (b_idx, block) in section.blocks.iter().enumerate() {
+                let Block::Files { paths, groups } = block else {
+                    continue;
+                };
+                let block_key = format!("wt-block-{s_idx}-{b_idx}");
+                for (g_idx, group) in groups.iter().enumerate() {
+                    for (p_idx, path) in group.paths.iter().enumerate() {
+                        let file_key = format!("{block_key}:g{g_idx}:{p_idx}:{path}");
+                        if self.walkthrough.expanded_files.contains(&file_key)
+                            && let Some(&file) = by_path.get(path.as_str())
+                        {
+                            let expansions = self
+                                .walkthrough
+                                .file_gap_expansions
+                                .get(&file_key)
+                                .unwrap_or(&empty_expansions);
+                            let cached = compute_cached_file_diff(
+                                file,
+                                &self.walkthrough.file_blobs,
+                                expansions,
+                            );
+                            self.walkthrough.file_diff_cache.insert(file_key, cached);
+                        }
+                    }
+                }
+                for (p_idx, path) in paths.iter().enumerate() {
+                    let file_key = format!("{block_key}:p{p_idx}:{path}");
+                    if self.walkthrough.expanded_files.contains(&file_key)
+                        && let Some(&file) = by_path.get(path.as_str())
+                    {
+                        let expansions = self
+                            .walkthrough
+                            .file_gap_expansions
+                            .get(&file_key)
+                            .unwrap_or(&empty_expansions);
+                        let cached = compute_cached_file_diff(
+                            file,
+                            &self.walkthrough.file_blobs,
+                            expansions,
+                        );
+                        self.walkthrough.file_diff_cache.insert(file_key, cached);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl AppState {
+    /// Auto-dispatches lazy payloads for the currently active `TaskDetail` tab (`Walkthrough` or
+    /// `Files`) once `TaskLoaded` delivers a task snapshot or fresh PR heads.
+    pub(super) fn ensure_active_task_tab_loaded(&mut self) {
+        let project_id = match &self.route {
+            Route::TaskDetail { project, .. } => project.clone(),
+            _ => return,
+        };
+        let Some(active) = self.active_task.as_ref() else {
+            return;
+        };
+        let Some(task) = active.task.as_ref() else {
+            return;
+        };
+        let tab = crate::ui::task_detail::resolve_active_tab(task, active.active_tab);
+        match tab {
+            TaskTab::Walkthrough => {
+                if let Some((run_id, name)) =
+                    crate::ui::task_detail::outputs::active_walkthrough_target(task, active)
+                {
+                    let key = (run_id.clone(), name.clone());
+                    let need_output = !active.outputs_cache.contains_key(&key);
+                    let need_review = !active.walkthrough.reviews.contains_key(&key);
+                    if need_output {
+                        crate::ui::task_detail::outputs::dispatch_step_output(
+                            self,
+                            run_id.clone(),
+                            name.clone(),
+                            false,
+                        );
+                    }
+                    if need_review {
+                        crate::ui::task_detail::outputs::dispatch_walkthrough_review(
+                            self, run_id, name, false,
+                        );
+                    }
+                }
+            }
+            TaskTab::Files => {
+                let prs: Vec<(u64, FileChangesScope, String, String)> = {
+                    let all_prs: Vec<&TaskItemView> = task
+                        .items
+                        .iter()
+                        .filter(|i| i.is_pull_request())
+                        .collect();
+                    let single_pr = all_prs.len() == 1;
+                    all_prs
+                        .into_iter()
+                        .filter(|pr| {
+                            single_pr
+                                || active.selected_pr_files == Some(pr.number)
+                                || active.expanded_pr_changes.contains(&pr.number)
+                        })
+                        .filter_map(|pr| {
+                            let meta = pr.pull_request.as_ref()?;
+                            let (scope, base, head) =
+                                crate::ui::task_detail::files::resolve_pr_compare(
+                                    active, pr.number, meta,
+                                );
+                            let key = (pr.number, scope, base.clone(), head.clone());
+                            // Only auto-fetch keys that have never been requested yet (prevents
+                            // infinite 409 loops when GitHub hasn't polled a new head yet).
+                            (!active.pr_files.contains_key(&key))
+                                .then_some((pr.number, scope, base, head))
+                        })
+                        .collect()
+                };
+                let repo = task.repository.clone();
+                for (pr_num, scope, base, head) in prs {
+                    crate::ui::task_detail::files::dispatch_pr_files(
+                        self,
+                        &project_id,
+                        &repo,
+                        pr_num,
+                        scope,
+                        base,
+                        head,
+                        false,
+                    );
+                }
+            }
+            TaskTab::Result | TaskTab::Issue => {}
+        }
+    }
+}

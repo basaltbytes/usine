@@ -1,0 +1,506 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use rune::{Cx, El, Env, Runtime, TextEdit, col, text};
+use serde_json::json;
+use tokio::sync::mpsc;
+use usine_rune_core::api::types::{
+    ConfigurationEntityKey, ConfigurationEntityView, EntityConfigProblem, ReloadPreflightCause,
+};
+use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
+
+use super::{
+    DiffLineKind, EntityEditorConfig, choice_pills, compute_line_diff, create_entity_panel,
+    entity_editor_shell, field_problem, generate_save_token, toggle_switch,
+};
+use crate::state::{AppState, CreateEntityStep, Route};
+
+fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
+    let mut out = Vec::new();
+    for el in rt.elements() {
+        if let Some(t) = el.text {
+            out.push(t);
+        }
+        if let Some(l) = el.label {
+            out.push(l);
+        }
+    }
+    out
+}
+
+fn make_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-editor-test"), Some(tx));
+    state.entity_editor.kind = "agent".to_owned();
+    state.entity_editor.identifier = "developer".to_owned();
+    state.entity_editor.editing = true;
+    state.entity_editor.entity = Some(ConfigurationEntityView {
+        key: ConfigurationEntityKey::new("agent", "developer"),
+        value: json!({ "harness": "harness-a", "model": "model-1", "effort": "high" }),
+        text: "---\nharness: harness-a\nmodel: model-1\n---\nPrompt body\n".to_owned(),
+        number: 4,
+        quarantine: None,
+    });
+    state.entity_editor.source_input =
+        TextEdit::new("---\nharness: harness-a\nmodel: model-1\n---\nPrompt body\n");
+    (state, rx)
+}
+
+fn test_config() -> EntityEditorConfig {
+    EntityEditorConfig {
+        title: "developer".to_owned(),
+        subtitle: Some("Coding agent".to_owned()),
+        file_path: Some("agents/developer.md".to_owned()),
+        kind: "agent".to_owned(),
+        identifier: "developer".to_owned(),
+        can_edit: true,
+        can_delete: true,
+        direct_edit: false,
+        history_route: Some(Route::InstanceHistory),
+        references: vec!["core/implement".to_owned()],
+        allow_text_toggle: true,
+    }
+}
+
+fn editor_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+    let theme = &state.theme;
+    let cfg = test_config();
+    let form = col().key("mock-form-body").child(
+        text("Structured Form Body")
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.text),
+    );
+    col().w(960.0).h(760.0).padding(16.0).child(entity_editor_shell(
+        state,
+        &cfg,
+        None,
+        form,
+        |s: &mut AppState| {
+            super::dispatch_entity_save(
+                s,
+                "agent",
+                "developer",
+                Some(json!({ "model": "model-2" })),
+                None,
+            );
+        },
+        theme,
+    ))
+}
+
+#[test]
+fn compute_line_diff_produces_hunks_and_counts() {
+    let before = "line1\nline2\nline3\n";
+    let after = "line1\nline2-edited\nline3\nline4\n";
+    let diff = compute_line_diff(before, after);
+    assert!(diff.iter().any(|l| l.kind == DiffLineKind::HunkHeader));
+    assert!(diff.iter().any(|l| l.kind == DiffLineKind::Removed && l.text == "line2"));
+    assert!(diff.iter().any(|l| l.kind == DiffLineKind::Added && l.text == "line2-edited"));
+    assert!(diff.iter().any(|l| l.kind == DiffLineKind::Added && l.text == "line4"));
+    assert!(compute_line_diff(before, before).is_empty());
+}
+
+#[test]
+fn save_token_is_16_char_hex_and_unique() {
+    let a = generate_save_token();
+    let b = generate_save_token();
+    assert_eq!(a.len(), 16);
+    assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_ne!(a, b);
+}
+
+#[test]
+fn entity_editor_toggles_form_and_text_mode_and_dispatches_text_save() {
+    let (state, mut rx) = make_state();
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    assert!(rt.find("mock-form-body").is_some());
+    assert!(rt.find("entity-source-textarea-agent-developer").is_none());
+
+    rt.click("entity-mode-toggle-agent-developer");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.entity_editor.text_mode);
+    assert!(rt.find("entity-source-textarea-agent-developer").is_some());
+
+    rt.state.entity_editor.source_input = TextEdit::new("updated: true\n");
+    rt.click("entity-save-agent-developer");
+    rt.frame(1.0 / 60.0);
+
+    let cmd = rx.try_recv().expect("expected SaveConfigurationEntity");
+    match cmd {
+        AppCommand::SaveConfigurationEntity {
+            kind,
+            identifier,
+            replacement,
+        } => {
+            assert_eq!(kind, "agent");
+            assert_eq!(identifier, "developer");
+            assert_eq!(replacement.expected, 4);
+            assert_eq!(replacement.text.as_deref(), Some("updated: true\n"));
+            assert!(replacement.value.is_none());
+            assert_eq!(replacement.save.as_deref().map(str::len), Some(16));
+        }
+        _ => panic!("expected SaveConfigurationEntity"),
+    }
+}
+
+#[test]
+fn entity_editor_renders_validation_problems_and_matches_field_problem() {
+    let (mut state, _rx) = make_state();
+    state.entity_editor.write_error = Some(ConfigurationWriteError::ConfigurationInvalid {
+        message: "Invalid agent configuration".to_owned(),
+        problems: vec![EntityConfigProblem {
+            entity: ConfigurationEntityKey::new("agent", "developer"),
+            path: vec![json!("model")],
+            message: "Model must not be empty".to_owned(),
+            expression: None,
+            position: None,
+        }],
+    });
+
+    assert_eq!(field_problem(&state, "model"), Some("Model must not be empty"));
+    assert_eq!(field_problem(&state, "effort"), None);
+
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    let texts = collect_texts(&rt);
+    assert!(texts.iter().any(|t| t.contains("Invalid agent configuration")));
+    assert!(texts.iter().any(|t| t.contains("agent:developer.model")));
+    assert!(texts.iter().any(|t| t.contains("Model must not be empty")));
+}
+
+#[test]
+fn entity_editor_conflict_shows_diff_and_reloads_latest() {
+    let (mut state, _rx) = make_state();
+    state.entity_editor.dirty = true;
+    state.entity_editor.text_mode = true;
+    state.entity_editor.source_input = TextEdit::new("local draft change\n");
+    state.entity_editor.write_error = Some(ConfigurationWriteError::StaleRevision {
+        expected: 4,
+        current: 5,
+        message: "stale".to_owned(),
+    });
+    state.entity_editor.conflict_latest = Some(ConfigurationEntityView {
+        key: ConfigurationEntityKey::new("agent", "developer"),
+        value: json!({ "harness": "harness-a", "model": "model-2" }),
+        text: "---\nharness: harness-a\nmodel: model-2\n---\nPrompt body\n".to_owned(),
+        number: 5,
+        quarantine: None,
+    });
+
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    let texts = collect_texts(&rt);
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Changed since you opened it (rev #4 -> #5)"))
+    );
+    assert!(texts.iter().any(|t| t.contains("local draft change")));
+    assert!(texts.iter().any(|t| t.contains("+ model: model-2")));
+
+    rt.click("entity-conflict-reload-agent-developer");
+    rt.frame(1.0 / 60.0);
+
+    assert!(!rt.state.entity_editor.dirty);
+    assert!(rt.state.entity_editor.write_error.is_none());
+    assert_eq!(rt.state.entity_editor.entity.as_ref().map(|e| e.number), Some(5));
+    assert!(rt.state.entity_editor.source_input.text.contains("model-2"));
+}
+
+#[test]
+fn entity_editor_renders_restart_required_and_reload_preflight_banners() {
+    let (mut state, _rx) = make_state();
+    state.entity_editor.write_error = Some(ConfigurationWriteError::RestartRequired {
+        message: "Restart needed".to_owned(),
+        blocks: vec!["webhooks".to_owned()],
+        fields: vec!["webhooks.mode".to_owned()],
+    });
+
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let texts = collect_texts(&rt);
+    assert!(texts.iter().any(|t| t.contains("Server restart required")));
+    assert!(texts.iter().any(|t| t.contains("webhooks.mode")));
+
+    rt.state.entity_editor.write_error = Some(ConfigurationWriteError::ReloadPreflight {
+        message: "Worker check failed".to_owned(),
+        agents: vec!["developer".to_owned()],
+        workers: vec!["build-1".to_owned()],
+        cause: ReloadPreflightCause::WorkerCapabilityError {
+            worker: "build-1".to_owned(),
+            capability: "docker".to_owned(),
+            message: "Docker daemon unreachable".to_owned(),
+        },
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+
+    let texts = collect_texts(&rt);
+    assert!(texts.iter().any(|t| t.contains("Preflight check refused")));
+    assert!(texts.iter().any(|t| t.contains("agent: developer")));
+    assert!(texts.iter().any(|t| t.contains("worker: build-1")));
+    assert!(texts.iter().any(|t| t.contains("Docker daemon unreachable")));
+}
+
+#[test]
+fn entity_editor_delete_confirmation_lists_references_and_dispatches_delete() {
+    let (state, mut rx) = make_state();
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    rt.click("entity-delete-arm-agent-developer");
+    rt.frame(1.0 / 60.0);
+
+    let texts = collect_texts(&rt);
+    assert!(texts.iter().any(|t| t.contains("Delete developer?")));
+    assert!(texts.iter().any(|t| t.contains("core/implement")));
+
+    rt.state.entity_editor.delete_message = TextEdit::new("retiring old agent");
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+
+    rt.click("entity-delete-confirm-agent-developer");
+    rt.frame(1.0 / 60.0);
+
+    let cmd = rx.try_recv().expect("expected DeleteConfigurationEntity");
+    match cmd {
+        AppCommand::DeleteConfigurationEntity {
+            kind,
+            identifier,
+            write,
+        } => {
+            assert_eq!(kind, "agent");
+            assert_eq!(identifier, "developer");
+            assert_eq!(write.expected, 4);
+            assert_eq!(write.message.as_deref(), Some("retiring old agent"));
+        }
+        _ => panic!("expected DeleteConfigurationEntity"),
+    }
+}
+
+#[test]
+fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-create-test"), Some(tx));
+    state.entity_editor.start_create("agent", None, None);
+    state.entity_editor.create_name_input = TextEdit::new("reviewer");
+
+    fn create_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+        let theme = &state.theme;
+        let opts = vec![
+            ("a".to_owned(), "Alpha".to_owned()),
+            ("b".to_owned(), "Beta".to_owned()),
+        ];
+        col()
+            .w(800.0)
+            .h(600.0)
+            .padding(16.0)
+            .gap(12.0)
+            .child(toggle_switch(
+                "test-switch",
+                state.entity_editor.persona_preview,
+                false,
+                |s| s.entity_editor.persona_preview = !s.entity_editor.persona_preview,
+                theme,
+            ))
+            .child(choice_pills(
+                "test-pills",
+                &opts,
+                if state.entity_editor.dirty { "b" } else { "a" },
+                false,
+                |s, v| s.entity_editor.dirty = v == "b",
+                theme,
+            ))
+            .child(create_entity_panel(
+                state,
+                "agent",
+                "New agent",
+                "Agent name",
+                "e.g. reviewer",
+                "Lowercase letters and hyphens",
+                text("Step 2 body").font(theme.kit.ty.ui).color(theme.colors.text),
+                |_| {},
+                |_| {},
+                theme,
+            ))
+    }
+
+    let mut rt = Runtime::new(state, create_view, (800.0, 600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    rt.click("test-switch");
+    rt.click("test-pills-b");
+    rt.click("create-entity-continue-agent");
+    rt.frame(1.0 / 60.0);
+
+    assert!(rt.state.entity_editor.persona_preview);
+    assert!(rt.state.entity_editor.dirty);
+    assert!(rt.state.entity_editor.create_probing);
+    let cmd = rx.try_recv().expect("expected ProbeConfigurationEntity");
+    assert!(matches!(
+        cmd,
+        AppCommand::ProbeConfigurationEntity { ref kind, ref identifier }
+            if kind == "agent" && identifier == "reviewer"
+    ));
+
+    rt.state.entity_editor.create_step = CreateEntityStep::Form;
+    rt.state.entity_editor.identifier = "reviewer".to_owned();
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("create-entity-step-form-agent").is_some());
+}
+
+#[test]
+fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback() {
+    // M1: Agent Form -> Text produces Markdown frontmatter (not JSON) and Text -> Form clears form_inputs.
+    let (mut state, mut rx) = make_state();
+    state.entity_editor.dirty = true;
+    state.entity_editor.form_value = json!({
+        "name": "developer",
+        "harness": "primary-harness",
+        "model": "primary-model-v2",
+        "effort": "high",
+        "persona": "Review diffs carefully."
+    });
+    state
+        .entity_editor
+        .form_inputs
+        .insert("agent.model".to_owned(), TextEdit::new("stale-widget-value"));
+
+    let mut rt = Runtime::new(state, editor_view, (960.0, 900.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    // Form -> Text for dirty agent serializes as Markdown with YAML frontmatter.
+    rt.click("entity-mode-toggle-agent-developer");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.entity_editor.text_mode);
+    let md = rt.state.entity_editor.source_input.text.clone();
+    assert!(md.starts_with("---\n"), "agent text mode must use YAML frontmatter: {md}");
+    assert!(md.contains("harness: primary-harness"));
+    assert!(md.contains("model: primary-model-v2"));
+    assert!(md.contains("effort: high"));
+    assert!(md.contains("Review diffs carefully."));
+
+    // Edit Markdown text and toggle back to Form -> parses fields and clears form_inputs.
+    rt.state.entity_editor.source_input = TextEdit::new(
+        "---\nharness: fast-harness\nmodel: fast-model-v1\neffort: low\n---\n\nUpdated persona.\n",
+    );
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.click("entity-mode-toggle-agent-developer");
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.state.entity_editor.text_mode);
+    assert_eq!(rt.state.entity_editor.form_value["harness"], json!("fast-harness"));
+    assert_eq!(rt.state.entity_editor.form_value["model"], json!("fast-model-v1"));
+    assert_eq!(rt.state.entity_editor.form_value["effort"], json!("low"));
+    assert_eq!(
+        rt.state.entity_editor.form_value["persona"],
+        json!("Updated persona.\n")
+    );
+    assert!(
+        rt.state.entity_editor.form_inputs.is_empty(),
+        "switching Text -> Form must clear cached form_inputs"
+    );
+
+    // M1: Conflict card in Form mode renders form_value draft, not stale source_input.
+    rt.state.entity_editor.source_input = TextEdit::new("STALE_TEXT_BUFFER_ONLY");
+    rt.state.entity_editor.form_value["model"] = json!("form-mode-edited-model");
+    rt.state.entity_editor.write_error = Some(ConfigurationWriteError::StaleRevision {
+        expected: 4,
+        current: 5,
+        message: "Head advanced".to_owned(),
+    });
+    rt.state.entity_editor.conflict_latest = Some(ConfigurationEntityView {
+        key: ConfigurationEntityKey::new("agent", "developer"),
+        value: json!({
+            "name": "developer",
+            "harness": "fast-harness",
+            "model": "server-model-v5",
+            "effort": "medium",
+            "persona": "Server persona."
+        }),
+        text: "---\nmodel: server-model-v5\n---\n\nServer persona.\n".to_owned(),
+        number: 5,
+        quarantine: None,
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    let texts = collect_texts(&rt);
+    assert!(texts.iter().any(|t| t.contains("form-mode-edited-model")));
+    assert!(!texts.iter().any(|t| t.contains("STALE_TEXT_BUFFER_ONLY")));
+
+    // M1: Create-mode StaleRevision renders refresh-head button dispatching ProbeConfigurationEntity.
+    rt.state.entity_editor.creating = true;
+    rt.state.entity_editor.entity = None;
+    rt.state.entity_editor.conflict_latest = None;
+    rt.state.entity_editor.create_head = Some(9);
+    rt.state.entity_editor.write_error = Some(ConfigurationWriteError::StaleRevision {
+        expected: 4,
+        current: 9,
+        message: "Head moved while creating".to_owned(),
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("entity-create-conflict-refresh-agent-developer").is_some());
+    rt.click("entity-create-conflict-refresh-agent-developer");
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(
+        rx.try_recv().expect("expected ProbeConfigurationEntity"),
+        AppCommand::ProbeConfigurationEntity { ref kind, ref identifier }
+            if kind == "agent" && identifier == "developer"
+    ));
+
+    // C5: Read-only fallback renders read_body immediately when !can_edit even if entity is None & load_error is 403.
+    let (tx2, _rx2) = mpsc::unbounded_channel();
+    let mut ro_state = AppState::new(PathBuf::from("/tmp/usine-ro-fallback"), Some(tx2));
+    ro_state.entity_editor.kind = "project".to_owned();
+    ro_state.entity_editor.identifier = "core".to_owned();
+    ro_state.entity_editor.entity = None;
+    ro_state.entity_editor.load_error = Some("HTTP 403 Forbidden".to_owned());
+
+    fn ro_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+        let cfg = EntityEditorConfig {
+            title: "Core".to_owned(),
+            subtitle: None,
+            file_path: Some("projects/core.yaml".to_owned()),
+            kind: "project".to_owned(),
+            identifier: "core".to_owned(),
+            can_edit: false,
+            can_delete: false,
+            direct_edit: false,
+            history_route: None,
+            references: Vec::new(),
+            allow_text_toggle: false,
+        };
+        let read_body = text("Clean read-only project view")
+            .font(state.theme.kit.ty.ui)
+            .color(state.theme.colors.text)
+            .key("ro-fallback-body");
+        col().w(800.0).h(600.0).child(entity_editor_shell(
+            state,
+            &cfg,
+            Some(read_body),
+            text("Form body").font(state.theme.kit.ty.ui).color(state.theme.colors.text),
+            |_| {},
+            &state.theme,
+        ))
+    }
+
+    let mut ro_rt = Runtime::new(ro_state, ro_view, (800.0, 600.0), Env::new(true, 1.0));
+    ro_rt.frame(0.0);
+    ro_rt.settle_all();
+    assert!(ro_rt.find("ro-fallback-body").is_some());
+    let ro_texts = collect_texts(&ro_rt);
+    assert!(!ro_texts.iter().any(|t| t.contains("HTTP 403")));
+}

@@ -1,0 +1,163 @@
+//! Kanban Board UI state, optimistic lane moves, drag state, and folded lane pagination cache.
+
+use std::collections::{HashMap, HashSet};
+
+use rune::Live;
+use usine_rune_core::api::types::{BoardLaneView, BoardTaskView, ProjectView, RunSummaryView};
+use usine_rune_core::config::lane_fold_key;
+
+/// Phase of an optimistic Board card lane move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoardMovePhase {
+    Saving,
+    Syncing,
+}
+
+/// Optimistic move tracked per project until GitHub poll observes the label write.
+#[derive(Clone, Debug)]
+pub struct TrackedBoardMove {
+    pub item_key: String,
+    pub to_lane: String,
+    pub phase: BoardMovePhase,
+    pub source_state: String,
+    pub source_lane_labels: Vec<String>,
+    pub all_lane_labels: Vec<String>,
+}
+
+/// Active pointer drag gesture on the Kanban Board.
+#[derive(Clone, Debug)]
+pub struct BoardDragState {
+    pub project: String,
+    pub item_key: String,
+    pub source_lane_id: String,
+    pub active: bool,
+    pub over_lane_id: Option<String>,
+    pub grab_offset: [f32; 2],
+    pub card_width: f32,
+    pub live_pos: Live<[f32; 2]>,
+}
+
+/// Submenu open inside a Board card's `⋯` contextual menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoardMenuSub {
+    MoveTo,
+    RunHistory,
+}
+
+/// Cached lazy-loaded task run history for `CardMenu` -> `Run history`.
+#[derive(Clone, Debug, Default)]
+pub struct TaskRunHistoryCache {
+    pub loading: bool,
+    pub runs: Option<Vec<RunSummaryView>>,
+    pub error: Option<String>,
+}
+
+/// Pending cancel-run confirmation dialog state launched from a Board card's `⋯` menu.
+#[derive(Clone, Debug)]
+pub struct BoardCancelConfirm {
+    pub run_id: String,
+    pub loop_name: String,
+    pub item_kind: String,
+    pub item_number: u64,
+}
+
+/// Paginated items fetched for a folded history lane on the Kanban Board.
+#[derive(Clone, Debug, Default)]
+pub struct FoldedLaneState {
+    pub items: Vec<BoardTaskView>,
+    pub next_offset: Option<u64>,
+    pub loading: bool,
+    pub error: Option<String>,
+}
+
+/// UI state dedicated to the Kanban Board (`drag-and-drop`, optimistic moves, lane folds, menus).
+#[derive(Clone, Debug, Default)]
+pub struct BoardUiState {
+    pub drag: Option<BoardDragState>,
+    pub viewport_rect: Option<[f32; 4]>,
+    pub lane_rects: HashMap<String, [f32; 4]>,
+    pub moves: HashMap<String, Vec<TrackedBoardMove>>,
+    pub move_errors: HashMap<String, String>,
+    pub fold_overrides: HashMap<String, bool>,
+    pub open_menu_item: Option<String>,
+    pub open_menu_sub: Option<BoardMenuSub>,
+    pub confirm_cancel: Option<BoardCancelConfirm>,
+    pub run_history: HashMap<(String, u64), TaskRunHistoryCache>,
+    pub pending_run_actions: HashMap<String, String>,
+    pub card_errors: HashMap<String, String>,
+    pub cycle_blocked_items: HashSet<String>,
+}
+
+impl BoardUiState {
+    pub fn clear_transient(&mut self) {
+        self.drag = None;
+        self.viewport_rect = None;
+        self.lane_rects.clear();
+        self.open_menu_item = None;
+        self.open_menu_sub = None;
+        self.confirm_cancel = None;
+    }
+
+    pub fn is_lane_folded(&self, project_id: &str, lane: &BoardLaneView) -> bool {
+        if !lane.is_foldable() {
+            return false;
+        }
+        let key = lane_fold_key(project_id, lane.id());
+        self.fold_overrides
+            .get(&key)
+            .copied()
+            .unwrap_or_else(|| lane.folds_by_default())
+    }
+
+    /// Reconciles `Syncing` optimistic moves against a freshly fetched `ProjectView` and any
+    /// loaded paginated/folded lane snapshots.
+    pub fn reconcile_moves(
+        &mut self,
+        project: &ProjectView,
+        folded_lanes: &HashMap<(String, String), FoldedLaneState>,
+    ) {
+        let pid = project.project_id();
+        let Some(list) = self.moves.get_mut(pid.as_ref()) else {
+            return;
+        };
+        list.retain(|mv| {
+            if mv.phase == BoardMovePhase::Saving {
+                return true;
+            }
+            let current = project
+                .board
+                .lanes
+                .iter()
+                .flat_map(|lane| {
+                    if lane.total_items().is_some()
+                        && let Some(loaded) =
+                            folded_lanes.get(&(pid.as_ref().to_owned(), lane.id().to_owned()))
+                    {
+                        loaded.items.as_slice()
+                    } else {
+                        lane.items()
+                    }
+                })
+                .find(|item| item.item_key == mv.item_key);
+            let Some(item) = current else {
+                return false;
+            };
+            if item.state != mv.source_state {
+                return false;
+            }
+            let mut now_lane_labels: Vec<&str> = item
+                .labels
+                .iter()
+                .filter(|lbl| mv.all_lane_labels.iter().any(|l| l == *lbl))
+                .map(String::as_str)
+                .collect();
+            now_lane_labels.sort_unstable();
+            let mut src: Vec<&str> = mv.source_lane_labels.iter().map(String::as_str).collect();
+            src.sort_unstable();
+            now_lane_labels == src
+        });
+        if list.is_empty() {
+            self.moves.remove(pid.as_ref());
+        }
+    }
+}

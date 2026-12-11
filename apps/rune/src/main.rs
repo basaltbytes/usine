@@ -1,0 +1,351 @@
+#![forbid(unsafe_code)]
+
+//! Native Rust + Rune desktop client for `usine` in essential mode.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use rune::{App, AppHandle, AppSpec, Chrome, ColorScheme, FontSmoothing, ImageCache, QuitCleanup, Tx, Waker};
+use tracing::{error, info, warn};
+use tracing_subscriber::EnvFilter;
+
+use usine_rune::state::{AppState, scenes};
+use usine_rune::ui;
+use usine_rune_core::commands::{BackendEvent, EventSink};
+use usine_rune_core::config::{
+    DesktopPaths, LaunchOptions, PersistedConfig, display_origin_host, resolve_instance_dir,
+};
+use usine_rune_core::runtime::{RuntimeHandle, run_smoke_test, start_runtime};
+
+/// Holds the active background Tokio runtime so `App::on_quit_cleanup` (a plain `fn` pointer)
+/// and post-`run()` teardown both shut down `@usine/server` cleanly without orphaning it.
+static ACTIVE_RUNTIME: OnceLock<Mutex<Option<RuntimeHandle>>> = OnceLock::new();
+
+fn runtime_slot() -> &'static Mutex<Option<RuntimeHandle>> {
+    ACTIVE_RUNTIME.get_or_init(|| Mutex::new(None))
+}
+
+fn take_active_runtime() -> Option<RuntimeHandle> {
+    match runtime_slot().lock() {
+        Ok(mut guard) => guard.take(),
+        Err(poisoned) => poisoned.into_inner().take(),
+    }
+}
+
+fn store_active_runtime(handle: RuntimeHandle) {
+    let previous = match runtime_slot().lock() {
+        Ok(mut guard) => guard.replace(handle),
+        Err(poisoned) => poisoned.into_inner().replace(handle),
+    };
+    if let Some(prev) = previous {
+        prev.shutdown_and_wait();
+    }
+}
+
+struct RuneEventSink {
+    handle: AppHandle<AppState>,
+}
+
+impl EventSink for RuneEventSink {
+    fn emit(&self, event: BackendEvent) {
+        self.handle.update(move |state, tx| {
+            state.apply_backend_event(event, tx);
+        });
+    }
+}
+
+fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("usine_rune=info,usine_rune_core=info,warn"));
+    drop(
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_target(true)
+            .with_writer(std::io::stderr)
+            .try_init(),
+    );
+}
+
+fn resolve_initial_instance_dir(options: &LaunchOptions) -> PathBuf {
+    let Ok(paths) = DesktopPaths::discover() else {
+        return options
+            .instance_dir
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("."));
+    };
+    let persisted = PersistedConfig::load_or_default(&paths.config_file);
+    resolve_instance_dir(options, &persisted, &paths)
+}
+
+fn handle_quit_cleanup(_state: &mut AppState, cleanup: QuitCleanup, _tx: &mut Tx) {
+    let Some(runtime) = take_active_runtime() else {
+        cleanup.finish();
+        return;
+    };
+    let runtime_holder = Arc::new(Mutex::new(Some(runtime)));
+    let thread_holder = Arc::clone(&runtime_holder);
+    let spawned = std::thread::Builder::new()
+        .name("usine-rune-shutdown".to_owned())
+        .spawn(move || {
+            info!("Shutting down managed local usine server before quit");
+            let active = match thread_holder.lock() {
+                Ok(mut guard) => guard.take(),
+                Err(poisoned) => poisoned.into_inner().take(),
+            };
+            if let Some(rt) = active {
+                rt.shutdown_and_wait();
+            }
+            cleanup.finish();
+        });
+    if let Err(err) = spawned {
+        warn!(error = %err, "Could not spawn shutdown thread; stopping inline");
+        let active = match runtime_holder.lock() {
+            Ok(mut guard) => guard.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        };
+        if let Some(rt) = active {
+            rt.shutdown_and_wait();
+        }
+    }
+}
+
+struct RuntimeShutdownGuard;
+
+impl Drop for RuntimeShutdownGuard {
+    fn drop(&mut self) {
+        if let Some(runtime) = take_active_runtime() {
+            info!("Cleaning up managed local usine server via shutdown guard");
+            runtime.shutdown_and_wait();
+        }
+    }
+}
+
+const DEFAULT_WINDOW_SIZE: (f32, f32) = (1360.0, 860.0);
+const MIN_WINDOW_SIZE: (f32, f32) = (960.0, 620.0);
+const MAX_WINDOW_SIZE: (f32, f32) = (4096.0, 4096.0);
+
+fn is_headless_cli_arg(arg: &str) -> bool {
+    matches!(
+        arg,
+        "--list-scenes" | "--snap" | "--tree" | "--trace" | "--probe" | "--bench" | "--help" | "-h"
+    ) || arg.starts_with("--snap=")
+        || arg.starts_with("--tree=")
+        || arg.starts_with("--trace=")
+        || arg.starts_with("--probe=")
+        || arg.starts_with("--bench=")
+}
+
+fn is_gui_launch(raw_args: &[String]) -> bool {
+    !raw_args.iter().any(|arg| is_headless_cli_arg(arg)) && !rune::is_headless()
+}
+
+fn clamp_initial_window_size(saved: Option<(f32, f32)>) -> (f32, f32) {
+    match saved {
+        Some((w, h)) if w.is_finite() && h.is_finite() => (
+            w.clamp(MIN_WINDOW_SIZE.0, MAX_WINDOW_SIZE.0),
+            h.clamp(MIN_WINDOW_SIZE.1, MAX_WINDOW_SIZE.1),
+        ),
+        _ => DEFAULT_WINDOW_SIZE,
+    }
+}
+
+fn init_empty_state() -> AppState {
+    AppState::new(PathBuf::from("."), None)
+}
+
+fn setup_app_state(state: &mut AppState, waker: Waker) {
+    state.init_avatar_cache(ImageCache::new(waker));
+}
+
+fn main() -> ExitCode {
+    init_tracing();
+
+    // Check `--smoke-test` directly from raw args so headless live E2E smoke runs never touch
+    // Rune's windowing/GPU layer or consume Rune tooling flags.
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.iter().any(|arg| arg == "--smoke-test") {
+        let options = match LaunchOptions::parse_args(&raw_args) {
+            Ok(opts) => opts,
+            Err(err) => {
+                error!(error = %err, "Invalid command-line arguments");
+                eprintln!("usine-rune: {err}");
+                return ExitCode::from(2);
+            }
+        };
+        return match run_smoke_test(options) {
+            Ok(summary) => {
+                if let Ok(json) = serde_json::to_string_pretty(&summary) {
+                    println!("{json}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                error!(error = %err, "Smoke test failed");
+                eprintln!("smoke test failed: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let gui_launch = is_gui_launch(&raw_args);
+    if gui_launch {
+        rune::prewarm_gpu();
+        drop(rune_notify::register(&rune_notify::Identity::new(
+            "dev.usine.desktop",
+            "usine",
+        )));
+    }
+
+    // Parse remaining app options via Rune's `extra_args()` (which strips Rune tooling flags
+    // in debug/tooling builds and passes every argument through untouched in release builds).
+    let options = match LaunchOptions::parse_args(rune::extra_args()) {
+        Ok(opts) => opts,
+        Err(err) => {
+            error!(error = %err, "Invalid command-line arguments");
+            eprintln!("usine-rune: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    let initial_instance = resolve_initial_instance_dir(&options);
+    let initial_size = if gui_launch {
+        clamp_initial_window_size(rune_mac::saved_size("usine-main"))
+    } else {
+        DEFAULT_WINDOW_SIZE
+    };
+
+    let spec = AppSpec {
+        min_size: Some(MIN_WINDOW_SIZE),
+        scenes: scenes(),
+        families: (
+            "Inter",
+            "JetBrains Mono, JetBrainsMonoNL Nerd Font, JetBrainsMono Nerd Font, ui-monospace",
+        ),
+        setup: Some(setup_app_state),
+        poll: Some(ui::live_clock::poll_live_timers),
+        on_key: Some(ui::on_key),
+        ..AppSpec::new("usine", initial_size, init_empty_state, ui::view)
+    };
+
+    let app = App::new(spec);
+    let app_handle = app.handle();
+    let launch_options = options.clone();
+    let started = std::cell::Cell::new(false);
+
+    let chrome = Chrome {
+        full_size_content: true,
+        traffic_lights: Some((16.0, 17.0)),
+        drag_regions: true,
+    };
+
+    // Stack-local RAII guard ensures the managed server is stopped even on panic unwind or
+    // OS exits that bypass `on_quit_cleanup`.
+    let _shutdown_guard = RuntimeShutdownGuard;
+
+    let initial_origin = options.origin.clone();
+    app.init(move || {
+        let mut state = AppState::new(initial_instance, None);
+        if let Some(origin) = initial_origin {
+            state.server.remote_origin = Some(display_origin_host(&origin));
+            state.server.url = Some(origin);
+        }
+        state
+    })
+        .on_key_up_capture(ui::on_key_up)
+        .ambient_fps(30.0)
+        .unfocused_fps(12.0)
+        .chrome(chrome)
+        .color_scheme(ColorScheme::Dark)
+        .font_smoothing(FontSmoothing::Off)
+        .standard_menus()
+        .recover_panics(true)
+        .on_ready(move |_| {
+            if started.replace(true) {
+                return;
+            }
+            if gui_launch {
+                let click_handle = app_handle.clone();
+                rune_notify::on_click(move |click| {
+                    click_handle.update(move |state, tx| {
+                        rune_notify::bring_to_front();
+                        state.handle_notification_click(click, tx);
+                    });
+                });
+            }
+            let sink = Arc::new(RuneEventSink {
+                handle: app_handle.clone(),
+            });
+            let runtime = start_runtime(launch_options.clone(), sink);
+            let cmd_tx = runtime.sender();
+            store_active_runtime(runtime);
+            app_handle.update(move |state, tx| {
+                tx.instant();
+                state.cmd_tx = Some(cmd_tx);
+            });
+        })
+        .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup)
+        .run();
+
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, clamp_initial_window_size,
+        is_headless_cli_arg,
+    };
+
+    #[test]
+    fn clamp_initial_window_size_enforces_bounds_and_defaults() {
+        assert_eq!(clamp_initial_window_size(None), DEFAULT_WINDOW_SIZE);
+        assert_eq!(
+            clamp_initial_window_size(Some((1440.0, 900.0))),
+            (1440.0, 900.0)
+        );
+        assert_eq!(
+            clamp_initial_window_size(Some((400.0, 300.0))),
+            MIN_WINDOW_SIZE
+        );
+        assert_eq!(
+            clamp_initial_window_size(Some((9000.0, 8000.0))),
+            MAX_WINDOW_SIZE
+        );
+        assert_eq!(
+            clamp_initial_window_size(Some((f32::NAN, 800.0))),
+            DEFAULT_WINDOW_SIZE
+        );
+        assert_eq!(
+            clamp_initial_window_size(Some((1200.0, f32::INFINITY))),
+            DEFAULT_WINDOW_SIZE
+        );
+    }
+
+    #[test]
+    fn headless_cli_arg_detection_matches_tooling_flags() {
+        for flag in [
+            "--list-scenes",
+            "--snap",
+            "--snap=out.png",
+            "--tree",
+            "--tree=out.txt",
+            "--trace",
+            "--trace=out.json",
+            "--probe",
+            "--probe=foo",
+            "--bench",
+            "--bench=scroll",
+            "--help",
+            "-h",
+        ] {
+            assert!(is_headless_cli_arg(flag), "expected headless flag: {flag}");
+        }
+        for flag in ["--instance-dir", "/tmp/usine", "--origin", "http://127.0.0.1:4190"] {
+            assert!(
+                !is_headless_cli_arg(flag),
+                "unexpected headless flag: {flag}"
+            );
+        }
+    }
+}

@@ -1,0 +1,747 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+mod drafts_save;
+mod layout;
+
+use serde_json::{Value, json};
+
+use crate::api::types::{ConfigProblem, ConfigurationView};
+use crate::flow::*;
+
+pub(super) fn dogfood_loop_json(name: &str) -> Value {
+    match name {
+        "usine/start-dev" => json!({
+            "name": "usine/start-dev",
+            "trigger": { "on": "issue", "label": ["ready-for-agent"] },
+            "selector": { "_tag": "None" },
+            "approval": "none",
+            "maxCycles": 3,
+            "ci": { "_tag": "Some", "value": { "fixLoop": "usine/act-on-findings", "timeoutSeconds": 1800 } },
+            "check": { "_tag": "None" },
+            "labels": {
+                "_tag": "Some",
+                "value": {
+                    "onStart": { "add": ["agent-in-progress"], "remove": ["ready-for-agent"] },
+                    "onGreen": {
+                        "add": [],
+                        "remove": ["agent-in-progress"],
+                        "pullRequest": { "add": ["ready-for-review"], "remove": [] }
+                    }
+                }
+            },
+            "permissions": "write",
+            "priority": { "_tag": "None" },
+            "step": "run",
+            "agent": "developer",
+            "body": "Implement the issue.\n"
+        }),
+        "usine/review-pr" => json!({
+            "name": "usine/review-pr",
+            "trigger": {
+                "on": "pr",
+                "label": ["ready-for-review"],
+                "without": ["review-passed", "ready-to-merge"]
+            },
+            "selector": { "_tag": "None" },
+            "approval": "none",
+            "maxCycles": 3,
+            "ci": { "_tag": "None" },
+            "check": { "_tag": "None" },
+            "labels": {
+                "_tag": "Some",
+                "value": {
+                    "onStart": { "add": [], "remove": ["ready-for-review"] },
+                    "outcomes": {
+                        "passed": {
+                            "when": "No finding blocks the merge.",
+                            "add": ["ready-to-merge"],
+                            "remove": ["agent-review-findings"]
+                        },
+                        "findings": {
+                            "when": "A finding blocks the merge.",
+                            "add": ["agent-review-findings"],
+                            "remove": []
+                        },
+                        "head-moved": {
+                            "when": "The pull request has a newer head than the one reviewed.",
+                            "add": ["ready-for-review"],
+                            "remove": []
+                        }
+                    }
+                }
+            },
+            "permissions": "write",
+            "priority": { "_tag": "None" },
+            "step": "run",
+            "agent": "reviewer",
+            "body": "Review the pull request.\n"
+        }),
+        "usine/act-on-findings" => json!({
+            "name": "usine/act-on-findings",
+            "trigger": { "on": "pr", "label": ["agent-review-findings"] },
+            "selector": { "_tag": "None" },
+            "approval": "none",
+            "maxCycles": 3,
+            "ci": { "_tag": "Some", "value": { "fixLoop": "usine/act-on-findings", "timeoutSeconds": 1800 } },
+            "check": { "_tag": "None" },
+            "labels": {
+                "_tag": "Some",
+                "value": {
+                    "onStart": { "add": [], "remove": ["agent-review-findings"] },
+                    "onQuestion": { "add": ["agent-review-findings"], "remove": [] },
+                    "onGreen": { "add": ["ready-for-review"], "remove": [] },
+                    "outcomes": {
+                        "nothing-to-fix": {
+                            "when": "Each finding has an answer and nothing was pushed.",
+                            "add": ["ready-for-review"],
+                            "remove": []
+                        }
+                    }
+                }
+            },
+            "permissions": "write",
+            "priority": { "_tag": "None" },
+            "step": "run",
+            "agent": "developer",
+            "body": "Address the review findings.\n"
+        }),
+        "usine/rebase-pr" => json!({
+            "name": "usine/rebase-pr",
+            "trigger": {
+                "on": "pr",
+                "if": "item.mergeable == \"CONFLICTING\"",
+                "label": ["ready-to-merge", "ready-for-review"]
+            },
+            "selector": { "_tag": "None" },
+            "approval": "none",
+            "maxCycles": 3,
+            "ci": { "_tag": "None" },
+            "check": { "_tag": "None" },
+            "labels": {
+                "_tag": "Some",
+                "value": {
+                    "onBlocked": { "add": [], "remove": ["ready-for-review", "ready-to-merge"] },
+                    "outcomes": {
+                        "rebased": {
+                            "when": "The pull request has the base branch merged in.",
+                            "add": [],
+                            "remove": []
+                        },
+                        "head-moved": {
+                            "when": "Someone pushed before the run began.",
+                            "add": [],
+                            "remove": []
+                        }
+                    }
+                }
+            },
+            "permissions": "write",
+            "priority": { "_tag": "None" },
+            "step": "run",
+            "agent": "finisher",
+            "body": "Merge the base branch into the pull request.\n"
+        }),
+        other => panic!("unknown dogfood loop {other}"),
+    }
+}
+
+pub(super) const DOGFOOD_NAMES: [&str; 4] = [
+    "usine/start-dev",
+    "usine/review-pr",
+    "usine/act-on-findings",
+    "usine/rebase-pr",
+];
+
+pub(super) fn dogfood_flow_loop(name: &str) -> FlowLoop {
+    read_flow_loop(name, &dogfood_loop_json(name)).expect("valid dogfood loop")
+}
+
+pub(super) fn dogfood_loops() -> Vec<FlowLoop> {
+    DOGFOOD_NAMES
+        .iter()
+        .map(|name| dogfood_flow_loop(name))
+        .collect()
+}
+
+pub(super) fn dogfood_lanes() -> Vec<FlowLane> {
+    [
+        ("Ready", "ready-for-agent"),
+        ("In progress", "agent-in-progress"),
+        ("Review", "ready-for-review"),
+        ("Findings", "agent-review-findings"),
+        ("Passed", "review-passed"),
+        ("Merge", "ready-to-merge"),
+    ]
+    .into_iter()
+    .map(|(name, label)| FlowLane {
+        name: name.to_owned(),
+        sources: vec![FlowLaneSource::Label(label.to_owned())],
+    })
+    .collect()
+}
+
+pub(super) fn dogfood_project_json() -> Value {
+    json!({
+        "id": "usine",
+        "name": "Usine",
+        "repositories": ["basaltbytes/usine"],
+        "lanes": lanes_array_json(&dogfood_lanes())
+    })
+}
+
+pub(super) fn dogfood_declared_labels() -> Vec<LabelFields> {
+    vec![
+        LabelFields {
+            name: "ready-for-agent".to_owned(),
+            color: Some("1f883d".to_owned()),
+            description: None,
+        },
+        LabelFields {
+            name: "agent-in-progress".to_owned(),
+            color: Some("fbca04".to_owned()),
+            description: None,
+        },
+        LabelFields {
+            name: "ready-for-review".to_owned(),
+            color: Some("0e8a16".to_owned()),
+            description: None,
+        },
+        LabelFields {
+            name: "agent-review-findings".to_owned(),
+            color: Some("d73a4a".to_owned()),
+            description: None,
+        },
+        LabelFields {
+            name: "review-passed".to_owned(),
+            color: None,
+            description: None,
+        },
+        LabelFields {
+            name: "ready-to-merge".to_owned(),
+            color: Some("5319e7".to_owned()),
+            description: None,
+        },
+        LabelFields {
+            name: "needs-design".to_owned(),
+            color: Some("c5def5".to_owned()),
+            description: Some("Waits for a design decision".to_owned()),
+        },
+    ]
+}
+
+#[test]
+fn round_trips_dogfood_loops_and_preserves_unknown_fields() {
+    for name in DOGFOOD_NAMES {
+        let mut raw = dogfood_loop_json(name);
+        raw.as_object_mut()
+            .expect("obj")
+            .insert("futureField".to_owned(), json!({ "keep": 1 }));
+        let flow = read_flow_loop(name, &raw).expect("read");
+        let written = write_flow_loop(&flow);
+        assert!(same_json(&written, &raw), "round-trip mismatch for {name}");
+    }
+}
+
+#[test]
+fn restores_none_labels_when_undeclared_loop_edit_is_undone_and_keeps_declared_empty_block() {
+    // 1. Loop that originally had labels: None returns to None after add+remove.
+    let mut no_labels = dogfood_loop_json("usine/review-pr");
+    no_labels["labels"] = json!({ "_tag": "None" });
+    let flow = read_flow_loop("usine/review-pr", &no_labels).expect("read");
+    let slot = LabelSlot::Moment {
+        moment: MomentRef::Start,
+        key: MomentLabelKey::Add,
+    };
+    let added = apply_edit(&flow, &label_edit(slot.clone(), "agent-in-progress", true));
+    let added_json = write_flow_loop(&added);
+    assert_eq!(
+        added_json["labels"],
+        json!({ "_tag": "Some", "value": { "onStart": { "add": ["agent-in-progress"], "remove": [] } } })
+    );
+    let undone = apply_edit(&added, &label_edit(slot, "agent-in-progress", false));
+    assert!(same_json(&write_flow_loop(&undone), &no_labels));
+
+    // 2. Loop that originally had labels: Some keeps { _tag: "Some", value: {} } when last change removed.
+    let rebase = dogfood_flow_loop("usine/rebase-pr");
+    let step1 = apply_edit(
+        &rebase,
+        &label_edit(
+            LabelSlot::Moment {
+                moment: MomentRef::Blocked,
+                key: MomentLabelKey::Remove,
+            },
+            "ready-for-review",
+            false,
+        ),
+    );
+    let step2 = apply_edit(
+        &step1,
+        &label_edit(
+            LabelSlot::Moment {
+                moment: MomentRef::Blocked,
+                key: MomentLabelKey::Remove,
+            },
+            "ready-to-merge",
+            false,
+        ),
+    );
+    let step3 = apply_edit(
+        &step2,
+        &LoopEdit::RemoveOutcome {
+            name: "rebased".to_owned(),
+        },
+    );
+    let step4 = apply_edit(
+        &step3,
+        &LoopEdit::RemoveOutcome {
+            name: "head-moved".to_owned(),
+        },
+    );
+    assert_eq!(
+        write_flow_loop(&step4)["labels"],
+        json!({ "_tag": "Some", "value": {} })
+    );
+}
+
+#[test]
+fn computes_moments_rows_lines_and_problem_places() {
+    let all_loops = dogfood_loops();
+    let all_lines = lines(&all_loops);
+    let got_lines: Vec<(&str, &str, &str)> = all_lines
+        .iter()
+        .map(|l| (l.loop_id.as_str(), l.moment_id.as_str(), l.label.as_str()))
+        .collect();
+    assert_eq!(
+        got_lines,
+        vec![
+            ("usine/start-dev", "start", "agent-in-progress"),
+            ("usine/start-dev", "green-pr", "ready-for-review"),
+            ("usine/review-pr", "outcome:passed", "ready-to-merge"),
+            ("usine/review-pr", "outcome:findings", "agent-review-findings"),
+            ("usine/review-pr", "outcome:head-moved", "ready-for-review"),
+            (
+                "usine/act-on-findings",
+                "outcome:nothing-to-fix",
+                "ready-for-review"
+            ),
+            ("usine/act-on-findings", "green", "ready-for-review"),
+            ("usine/act-on-findings", "question", "agent-review-findings"),
+        ]
+    );
+
+    let rebase_rows: Vec<String> = rows(&dogfood_flow_loop("usine/rebase-pr"), None)
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(rebase_rows, vec!["blocked"]);
+
+    let start_dev_rows: Vec<String> = rows(&dogfood_flow_loop("usine/start-dev"), None)
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(start_dev_rows, vec!["start", "green", "green-pr"]);
+
+    let check_place = |path: Vec<Value>| {
+        problem_place(&ConfigProblem {
+            path,
+            message: "msg".to_owned(),
+            expression: None,
+            position: None,
+        })
+    };
+    assert_eq!(
+        check_place(vec![json!("trigger"), json!("if")]),
+        ProblemPlace::Field("condition".to_owned())
+    );
+    assert_eq!(
+        check_place(vec![json!("trigger"), json!("label"), json!(0)]),
+        ProblemPlace::Field("trigger".to_owned())
+    );
+    assert_eq!(
+        check_place(vec![json!("body")]),
+        ProblemPlace::Field("prompt".to_owned())
+    );
+    assert_eq!(
+        check_place(vec![json!("maxCycles")]),
+        ProblemPlace::Field("cycles".to_owned())
+    );
+    assert_eq!(
+        check_place(vec![
+            json!("labels"),
+            json!("value"),
+            json!("outcomes"),
+            json!("passed"),
+            json!("add")
+        ]),
+        ProblemPlace::Moment(MomentRef::Outcome("passed".to_owned()))
+    );
+    assert_eq!(
+        check_place(vec![
+            json!("labels"),
+            json!("value"),
+            json!("onGreen"),
+            json!("pullRequest")
+        ]),
+        ProblemPlace::Moment(MomentRef::GreenPr)
+    );
+    assert_eq!(check_place(vec![json!("selector")]), ProblemPlace::General);
+}
+
+#[test]
+fn new_loop_template_decodes_cleanly() {
+    let tpl = new_loop_template("usine", "triage", "developer");
+    let flow = read_flow_loop("usine/triage", &tpl).expect("template parses");
+    assert_eq!(flow.id, "usine/triage");
+    assert_eq!(flow.short_name, "triage");
+    assert_eq!(flow.stream, FlowStream::Issue);
+    assert_eq!(flow.agent, "developer");
+    assert_eq!(flow.max_cycles, 3);
+    assert_eq!(flow.step, "run");
+}
+
+#[test]
+fn lane_operations_match_board_rules() {
+    let lanes = vec![
+        FlowLane {
+            name: "Ready".to_owned(),
+            sources: vec![FlowLaneSource::Label("ready-for-agent".to_owned())],
+        },
+        FlowLane {
+            name: "Review".to_owned(),
+            sources: vec![
+                FlowLaneSource::Label("ready-for-review".to_owned()),
+                FlowLaneSource::Label("agent-review-findings".to_owned()),
+            ],
+        },
+        FlowLane {
+            name: "Merge".to_owned(),
+            sources: vec![FlowLaneSource::Label("ready-to-merge".to_owned())],
+        },
+        FlowLane {
+            name: "Done".to_owned(),
+            sources: vec![FlowLaneSource::State("pr-merged".to_owned())],
+        },
+    ];
+
+    let proj = lanes_json(&json!({ "id": "usine" }), &lanes);
+    assert_eq!(read_lanes(&proj), Some(lanes.clone()));
+    assert_eq!(read_lanes(&json!({ "id": "usine" })), Some(Vec::new()));
+    assert_eq!(
+        read_lanes(&json!({ "lanes": [{ "name": "Ready" }] })),
+        None
+    );
+    assert_eq!(label_lane_names(&lanes), vec!["Ready", "Review", "Merge"]);
+    assert_eq!(
+        lane_of(&lanes, "Ready-For-Review").as_deref(),
+        Some("Review")
+    );
+    assert_eq!(lane_of(&lanes, "needs-design"), None);
+
+    let renamed = rename_lane_label(&lanes, "ready-for-review", "review-me");
+    assert_eq!(lane_of(&renamed, "review-me").as_deref(), Some("Review"));
+    assert_eq!(lane_of(&renamed, "ready-for-review"), None);
+
+    // Dropping the only label removes the empty lane.
+    let dropped_ready = without_lane_label(&lanes, "ready-for-agent");
+    let names: Vec<&str> = dropped_ready.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, vec!["Review", "Merge", "Done"]);
+
+    // New lane replaces emptied lane.
+    let ship = with_lane_label(&lanes, "ready-to-merge", Some("Ship"));
+    assert_eq!(
+        ship.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+        vec!["Ready", "Review", "Ship", "Done"]
+    );
+    // New lane comes after lane that kept another label.
+    let findings = with_lane_label(&lanes, "agent-review-findings", Some("Findings"));
+    assert_eq!(
+        findings.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+        vec!["Ready", "Review", "Findings", "Merge", "Done"]
+    );
+    // Label without a lane creates new lane after last lane with a label.
+    let design = with_lane_label(&lanes, "needs-design", Some("Design"));
+    assert_eq!(
+        design.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+        vec!["Ready", "Review", "Merge", "Design", "Done"]
+    );
+}
+
+#[test]
+fn graph_color_lifting_usage_notes_and_trace_linking() {
+    // Dark colors lift toward white; bright colors stay unchanged.
+    assert!(luminance(0, 0, 0) < 0.01);
+    assert!((luminance(255, 255, 255) - 1.0).abs() < 0.01);
+    let lifted_dark = label_text_color_rgb("0052cc");
+    assert!(lifted_dark.0 > 0x00 && lifted_dark.1 > 0x52 && lifted_dark.2 > 0xcc);
+    let bright = label_text_color_rgb("fef2c0");
+    assert_eq!(bright, (0xfe, 0xf2, 0xc0));
+
+    let all_loops = dogfood_loops();
+    let row = label_row(&dogfood_lanes(), &dogfood_declared_labels(), &all_loops);
+    assert_eq!(
+        label_note("ready-for-agent", &all_loops),
+        Some(LabelNote::ByHand)
+    );
+    assert_eq!(
+        label_note("needs-design", &all_loops),
+        Some(LabelNote::Unused)
+    );
+    assert_eq!(label_note("ready-for-review", &all_loops), None);
+
+    assert_eq!(
+        label_items("ready-for-agent", &all_loops),
+        vec![FlowStream::Issue]
+    );
+    assert_eq!(
+        label_items("ready-for-review", &all_loops),
+        vec![FlowStream::Pr]
+    );
+    assert_eq!(label_items("needs-design", &all_loops), Vec::<FlowStream>::new());
+
+    let usage = label_usage("ready-for-review", &all_loops);
+    assert_eq!(usage.starts, vec!["usine/review-pr", "usine/rebase-pr"]);
+    assert_eq!(usage.adds.len(), 4);
+
+    let layout = layout_flow(&row, &all_loops, None);
+    let lit = linked(
+        &Focus::Label("agent-review-findings".to_owned()),
+        &all_loops,
+        &row,
+        &layout.edges,
+    );
+    assert!(lit.contains_loop("usine/act-on-findings"));
+    assert!(lit.contains_loop("usine/review-pr"));
+    assert!(!lit.contains_loop("usine/start-dev"));
+    assert!(lit.contains_edge("usine/review-pr|outcome:findings|agent-review-findings"));
+    assert!(lit.contains_edge("usine/act-on-findings|green|ready-for-review"));
+    assert!(lit.contains_edge("usine/act-on-findings|trigger|agent-review-findings"));
+    assert!(!lit.contains_edge("usine/review-pr|trigger|ready-for-review"));
+
+    let line_lit = linked(
+        &Focus::Line("usine/review-pr|outcome:passed|ready-to-merge".to_owned()),
+        &all_loops,
+        &row,
+        &layout.edges,
+    );
+    assert_eq!(line_lit.loops.len(), 1);
+    assert!(line_lit.contains_loop("usine/review-pr"));
+    assert!(line_lit.contains_label("ready-to-merge"));
+}
+
+#[test]
+fn edits_enforce_disjoint_lists_outcome_validation_and_label_renaming() {
+    let review = dogfood_flow_loop("usine/review-pr");
+    assert_eq!(
+        parse_outcome(&review, "Approved Elsewhere", "Ok.", None),
+        Err(OutcomeProblem::Name)
+    );
+    assert_eq!(
+        parse_outcome(&review, "findings", "Found.", None),
+        Err(OutcomeProblem::Taken)
+    );
+    assert_eq!(
+        parse_outcome(&review, "approved", "  \n", None),
+        Err(OutcomeProblem::When)
+    );
+    assert_eq!(
+        parse_outcome(&review, " approved ", " Approved. ", None),
+        Ok(ParsedOutcome {
+            name: "approved".to_owned(),
+            when: "Approved.".to_owned()
+        })
+    );
+    assert!(!can_declare_outcomes(&dogfood_flow_loop("usine/start-dev")));
+    assert!(can_declare_outcomes(&dogfood_flow_loop("usine/act-on-findings")));
+    assert!(!can_remove_start_label(&dogfood_flow_loop("usine/start-dev")));
+    assert!(can_remove_start_label(&dogfood_flow_loop("usine/rebase-pr")));
+
+    // Disjoint enforcement across add/remove and label/without.
+    let moved = apply_edit(
+        &review,
+        &label_edit(
+            LabelSlot::Moment {
+                moment: MomentRef::Outcome("passed".to_owned()),
+                key: MomentLabelKey::Remove,
+            },
+            "ready-to-merge",
+            true,
+        ),
+    );
+    let moved = apply_edit(
+        &moved,
+        &label_edit(LabelSlot::Trigger(TriggerLabelKey::Label), "review-passed", true),
+    );
+    assert!(
+        moved.labels.as_ref().expect("labels").outcomes[0]
+            .add
+            .is_empty()
+    );
+    assert_eq!(moved.label, vec!["ready-for-review", "review-passed"]);
+    assert_eq!(moved.without, vec!["ready-to-merge"]);
+
+    // Case-insensitive label rename with deduplication.
+    let renamed = apply_edit(
+        &review,
+        &LoopEdit::RenameLabel {
+            from: "Ready-For-Review".to_owned(),
+            to: "review-me".to_owned(),
+        },
+    );
+    assert_eq!(renamed.label, vec!["review-me"]);
+    assert_eq!(
+        renamed.labels.as_ref().expect("labels").on_start,
+        Some(LabelChange {
+            add: Vec::new(),
+            remove: vec!["review-me".to_owned()]
+        })
+    );
+}
+
+#[test]
+fn payload_fields_and_configuration_view_deserialization() {
+    let issue_fields = payload_fields_for_stream(FlowStream::Issue);
+    assert!(issue_fields.iter().any(|f| f.path == "repo.name"));
+    assert!(issue_fields.iter().any(|f| f.path == "item.labels.nodes[0].name"));
+    assert!(!issue_fields.iter().any(|f| f.path == "item.mergeable"));
+
+    let pr_fields = payload_fields_for_stream(FlowStream::Pr);
+    assert!(pr_fields.iter().any(|f| f.path == "item.mergeable"));
+    assert!(pr_fields.iter().any(|f| f.path == "item.statusCheckRollup.state"));
+
+    let sched_fields = payload_fields_for_stream(FlowStream::Schedule);
+    assert!(sched_fields.iter().any(|f| f.path == "item.tick.cron"));
+
+    let (inserted, cursor) = insert_payload_field("Fix #", 5, "item.number", true);
+    assert_eq!(inserted, "Fix #{{ item.number }}");
+    assert_eq!(cursor, inserted.len());
+
+    let (replaced, _) = insert_payload_field("item.la == true", 7, "item.labels.totalCount", false);
+    assert_eq!(replaced, "item.labels.totalCount == true");
+
+    // Full ConfigurationView wire JSON matching apps/web fixture.ts.
+    let config: ConfigurationView = serde_json::from_value(json!({
+        "projects": [{
+            "id": "usine",
+            "name": "Usine",
+            "repositories": ["basaltbytes/usine"],
+            "lanes": [
+                { "name": "Ready", "sources": [{ "label": "ready" }] },
+                { "name": "Done", "sources": [{ "state": "pr-merged" }] }
+            ],
+            "labels": [{ "name": "ready", "color": "0e8a16", "description": "Ready for work" }],
+            "releaseBranches": ["changeset-release/*"]
+        }],
+        "loops": [],
+        "quarantinedLoops": [{
+            "name": "usine/broken",
+            "file": "projects/usine/loops/broken.md",
+            "error": {
+                "_tag": "ConfigFileError",
+                "file": "projects/usine/loops/broken.md",
+                "stage": "schema",
+                "message": "Invalid loop"
+            }
+        }],
+        "agents": [{
+            "name": "developer",
+            "file": "agents/developer.md",
+            "harness": "default",
+            "model": "primary",
+            "effort": "high",
+            "persona": "Build changes",
+            "loops": ["usine/start-dev"]
+        }],
+        "repositories": [{
+            "name": "basaltbytes/usine",
+            "tags": ["engine"],
+            "lanes": [{
+                "name": "Ready",
+                "sources": [
+                    { "_tag": "Label", "label": { "name": "ready", "onGitHub": true, "color": "0e8a16", "declared": true } },
+                    { "_tag": "State", "state": "pr-open" }
+                ]
+            }],
+            "declaredLabels": [{ "name": "ready", "onGitHub": true, "color": "0e8a16", "declared": true }],
+            "loops": ["usine/start-dev"]
+        }]
+    }))
+    .expect("deserialize ConfigurationView");
+    assert_eq!(config.projects.len(), 1);
+    assert_eq!(config.projects[0].release_branches, vec!["changeset-release/*"]);
+    assert_eq!(project_quarantined(&config, "usine").len(), 1);
+    assert_eq!(config.repositories[0].declared_labels[0].on_github, Some(true));
+}
+
+#[test]
+fn plugin_namespaced_streams_decode_preserve_namespace_and_switch_cleanly() {
+    let issue_json = json!({
+        "name": "basaltbytes-usine/start-dev",
+        "trigger": {
+            "on": "github.issue",
+            "if": "item.state == \"OPEN\"",
+            "label": ["ready-for-agent"]
+        },
+        "selector": { "_tag": "None" },
+        "approval": "none",
+        "maxCycles": 3,
+        "ci": { "_tag": "None" },
+        "check": { "_tag": "None" },
+        "labels": { "_tag": "None" },
+        "permissions": "write",
+        "priority": { "_tag": "None" },
+        "step": "implement",
+        "agent": "developer",
+        "body": "Complete #{{ item.number }}.\n"
+    });
+    let issue_loop = read_flow_loop("basaltbytes-usine/start-dev", &issue_json)
+        .expect("decode github.issue loop");
+    assert_eq!(issue_loop.stream, FlowStream::Issue);
+    assert!(issue_loop.stream.is_item_stream());
+
+    // Round-trip write preserves plugin-namespaced `github.issue`.
+    let written = write_flow_loop(&issue_loop);
+    assert_eq!(
+        written.get("trigger").and_then(|t| t.get("on")),
+        Some(&json!("github.issue"))
+    );
+
+    // Switching stream on a namespaced loop emits `github.pr` (not legacy `pr`).
+    let mut as_pr = issue_loop.clone();
+    as_pr.stream = FlowStream::Pr;
+    let patched = crate::flow::model::codec::patch_flow_loop_value(
+        &issue_json,
+        &issue_json,
+        &issue_loop,
+        &as_pr,
+    );
+    assert_eq!(
+        patched.get("trigger").and_then(|t| t.get("on")),
+        Some(&json!("github.pr"))
+    );
+    let reparsed_pr =
+        read_flow_loop("basaltbytes-usine/start-dev", &patched).expect("decode github.pr loop");
+    assert_eq!(reparsed_pr.stream, FlowStream::Pr);
+
+    // Legacy `issue` loops keep legacy wire names on switch for older servers.
+    let legacy_json = new_loop_template("usine", "legacy", "developer");
+    let legacy_loop = read_flow_loop("usine/legacy", &legacy_json).expect("decode legacy loop");
+    let mut legacy_pr = legacy_loop.clone();
+    legacy_pr.stream = FlowStream::Pr;
+    let legacy_patched = crate::flow::model::codec::patch_flow_loop_value(
+        &legacy_json,
+        &legacy_json,
+        &legacy_loop,
+        &legacy_pr,
+    );
+    assert_eq!(
+        legacy_patched.get("trigger").and_then(|t| t.get("on")),
+        Some(&json!("pr"))
+    );
+
+    // `new_loop_template_on` targets namespaced stream when requested.
+    let modern_tpl = new_loop_template_on("usine", "modern", "developer", "github.issue");
+    assert_eq!(
+        modern_tpl.get("trigger").and_then(|t| t.get("on")),
+        Some(&json!("github.issue"))
+    );
+}

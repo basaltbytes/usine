@@ -1,0 +1,86 @@
+[workspace]
+resolver = "3"
+members = [".", "crates/core"]
+
+[package]
+name = "usine-rune"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "Native Rust + Rune desktop client for usine in essential mode."
+publish = false
+
+[features]
+default = []
+# Enable Rune headless tooling flags (--snap, --scene, --tree) in release builds.
+# Debug builds always include them.
+tooling = ["rune/tooling"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = [
+  "native-file-dialog",
+] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = [
+  "markdown",
+  "mermaid",
+] }
+rune-mac = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+usine-rune-core = { path = "crates/core" }
+
+[dev-dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = [
+  "test-support",
+] }
+tempfile = "3"
+
+# Rune's patched transitive crates (Cargo requires the root workspace to repeat [patch.crates-io]).
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
+
+# Keep dev builds lean in RAM (matches anomalyco/rune's workspace profile).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
+
+# Avoid rustc 1.99.1 aarch64 opt-level 1 PartialEq miscompile and speed up layout tests.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 16
+incremental = true
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+dbg_macro = "deny"
+expect_used = "warn"
+let_underscore_must_use = "deny"
+unwrap_used = "warn"
+
+[lints]
+workspace = true

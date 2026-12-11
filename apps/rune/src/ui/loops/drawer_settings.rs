@@ -1,0 +1,537 @@
+//! More settings section for `LoopDrawer` (`Approval`, `Wait for CI`, `Cycle limit`,
+//! `Permissions`, `Check run`, `Priority`, `Step`, and `Selector`).
+
+use rune::{El, TextEdit, col, row, text};
+use rune_kit::{
+    Button, ButtonVariant, Checkbox, ControlSize, NumberField, NumberFieldState, SegmentedControl,
+    Select, SelectAppearance, SelectOption, Switch, TextInput,
+};
+use serde_json::{Value, json};
+use usine_rune_core::api::types::ConfigProblem;
+use usine_rune_core::flow::{
+    FlowCi, FlowLabels, FlowLoop, FlowSelector, FlowStream, LabelChange, short_name,
+};
+
+use crate::state::AppState;
+use crate::theme::{UsineTheme, icons};
+use crate::ui::loops::drawer_triggers::{field_problems, payload_field_picker, problems_list_el};
+use crate::ui::loops::state::{
+    FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_full_and_check,
+};
+
+/// Section 4: More settings (`Approval`, `Wait for CI`, `Cycle limit`, `Permissions`, `Check run`,
+/// `Priority`, `Step`, `Selector`).
+pub fn settings_section(
+    state: &AppState,
+    project_id: &str,
+    flow: &FlowLoop,
+    scene: &FlowSceneData,
+    problems: &[ConfigProblem],
+    theme: &UsineTheme,
+    overlays: &mut Vec<El>,
+) -> El {
+    let mut sec = col().w_full().gap(14.0);
+
+    // 1. Approval (mode is stored explicitly so typing "none"/"required" inside CEL never unmounts)
+    let approval_idx = match state.loops_ui.approval_mode {
+        crate::ui::loops::state::ApprovalMode::None => 0,
+        crate::ui::loops::state::ApprovalMode::Required => 1,
+        crate::ui::loops::state::ApprovalMode::Condition => 2,
+    };
+    let loop_id_app = flow.id.clone();
+    let approval_seg = SegmentedControl::new(
+        &["Not required", "Always required", "Condition"],
+        Some(approval_idx),
+    )
+    .label("Approval")
+    .width(None)
+    .on_pick(move |s: &mut AppState, idx, _| {
+        let (mode, next) = match idx {
+            0 => (
+                crate::ui::loops::state::ApprovalMode::None,
+                "none".to_owned(),
+            ),
+            1 => (
+                crate::ui::loops::state::ApprovalMode::Required,
+                "required".to_owned(),
+            ),
+            _ => {
+                let existing = s.loops_ui.approval_cel_edit.text.trim().to_owned();
+                let val = if existing.is_empty() {
+                    s.loops_ui.approval_cel_edit = TextEdit::new("true");
+                    "true".to_owned()
+                } else {
+                    existing
+                };
+                (crate::ui::loops::state::ApprovalMode::Condition, val)
+            }
+        };
+        s.loops_ui.approval_mode = mode;
+        edit_loop_field_and_check(s, &loop_id_app, "approval", Some(Value::String(next)));
+    })
+    .build(&theme.kit)
+    .key("drawer-approval-seg");
+
+    let mut approval_block = col()
+        .w_full()
+        .gap(5.0)
+        .child(
+            text("Approval")
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.subtext1),
+        )
+        .child(approval_seg);
+
+    if approval_idx == 2 {
+        let loop_id_cel = flow.id.clone();
+        let picker_open = state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Approval);
+        let cel_input = TextInput::new(&state.loops_ui.approval_cel_edit)
+            .placeholder("CEL condition returning bool")
+            .width(None)
+            .on_edit(|s: &mut AppState| &mut s.loops_ui.approval_cel_edit)
+            .on_change(move |s: &mut AppState, _| {
+                let raw = s.loops_ui.approval_cel_edit.text.clone();
+                edit_loop_field_and_check(s, &loop_id_cel, "approval", Some(Value::String(raw)));
+            })
+            .build(&theme.kit)
+            .key("drawer-approval-cel");
+        approval_block = approval_block.child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .center_y()
+                .child(col().grow(1.0).child(cel_input))
+                .child(
+                    Button::new("Fields")
+                        .icon(&icons::CODE)
+                        .variant(if picker_open {
+                            ButtonVariant::Neutral
+                        } else {
+                            ButtonVariant::GhostMuted
+                        })
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut AppState| {
+                            if s.loops_ui.payload_picker_open
+                                == Some(PayloadPickerTarget::Approval)
+                            {
+                                s.loops_ui.payload_picker_open = None;
+                            } else {
+                                s.loops_ui.payload_picker_open =
+                                    Some(PayloadPickerTarget::Approval);
+                                s.loops_ui.payload_filter_edit = TextEdit::default();
+                            }
+                        })
+                        .build(&theme.kit)
+                        .key("drawer-approval-fields-btn"),
+                ),
+        );
+        if picker_open {
+            approval_block = approval_block.child(payload_field_picker(
+                state,
+                flow,
+                PayloadPickerTarget::Approval,
+                theme,
+            ));
+        }
+    }
+    if let Some(err) = problems_list_el(&field_problems(problems, "approval"), theme) {
+        approval_block = approval_block.child(err);
+    }
+    sec = sec.child(approval_block);
+
+    // 2. Wait for CI
+    let ci_enabled = flow.ci.is_some();
+    let loop_id_ci = flow.id.clone();
+    let default_fix = scene
+        .effective_loops
+        .iter()
+        .find(|lp| lp.id == flow.id)
+        .or_else(|| scene.effective_loops.first())
+        .map(|lp| lp.id.clone())
+        .unwrap_or_else(|| flow.id.clone());
+    let ci_switch = Switch::new(ci_enabled)
+        .label("Wait for CI after the agent pushes")
+        .on_toggle(move |s: &mut AppState| {
+            if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_ci) {
+                if lp.ci.is_some() {
+                    lp.ci = None;
+                    if let Some(labels) = lp.labels.as_mut() {
+                        labels.on_green = None;
+                        labels.on_green_pr = None;
+                    }
+                } else {
+                    lp.ci = Some(FlowCi {
+                        fix_loop: default_fix.clone(),
+                        timeout_seconds: 1800,
+                    });
+                    s.loops_ui.ci_timeout_num = NumberFieldState::new(Some(30.0));
+                    let stored_green = s
+                        .loops_ui
+                        .stored_loops
+                        .get(&loop_id_ci)
+                        .and_then(|(_, stored_lp)| stored_lp.labels.as_ref())
+                        .map(|sl| (sl.on_green.clone(), sl.on_green_pr.clone()));
+                    let labels = lp.labels.get_or_insert_with(FlowLabels::default);
+                    if labels.on_green.is_none() {
+                        labels.on_green = stored_green
+                            .as_ref()
+                            .and_then(|(g, _)| g.clone())
+                            .or_else(|| Some(LabelChange::default()));
+                    }
+                    if lp.stream == FlowStream::Issue && labels.on_green_pr.is_none() {
+                        labels.on_green_pr = stored_green.and_then(|(_, pr)| pr);
+                    }
+                }
+                edit_loop_full_and_check(s, &loop_id_ci, lp);
+            }
+        })
+        .build(&theme.kit)
+        .key("drawer-ci-switch");
+
+    let mut ci_block = col().w_full().gap(8.0).child(ci_switch);
+    if let Some(ci) = &flow.ci {
+        let fix_options: Vec<SelectOption> = scene
+            .effective_loops
+            .iter()
+            .map(|lp| SelectOption::new(lp.id.clone(), short_name(&lp.id).to_owned()))
+            .collect();
+        let loop_id_fix = flow.id.clone();
+        let fix_select = Select::options("drawer-ci-fix-select", fix_options)
+            .appearance(SelectAppearance::Field)
+            .fill()
+            .match_trigger_width()
+            .label("Fix loop")
+            .current(Some(&ci.fix_loop))
+            .open_state(&state.loops_ui.fix_loop_select, |s: &mut AppState| {
+                &mut s.loops_ui.fix_loop_select
+            })
+            .on_choose(move |s: &mut AppState, val, _| {
+                if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_fix)
+                    && let Some(c) = lp.ci.as_mut()
+                {
+                    c.fix_loop = val.to_owned();
+                    edit_loop_full_and_check(s, &loop_id_fix, lp);
+                }
+            })
+            .build(&theme.kit, overlays);
+
+        let loop_id_to = flow.id.clone();
+        let timeout_num = NumberField::new(&state.loops_ui.ci_timeout_num)
+            .label("Timeout (min)")
+            .range(1.0..=1440.0)
+            .step(5.0)
+            .integer()
+            .allow_empty(false)
+            .suffix("min")
+            .stepper(true)
+            .width(None)
+            .on_edit(|s: &mut AppState| &mut s.loops_ui.ci_timeout_num)
+            .on_change(move |s: &mut AppState, val| {
+                if let Some(mins) = val
+                    && let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_to)
+                    && let Some(c) = lp.ci.as_mut()
+                {
+                    c.timeout_seconds = (mins.round().clamp(1.0, 1440.0) as u64) * 60;
+                    edit_loop_full_and_check(s, &loop_id_to, lp);
+                }
+            })
+            .build(&theme.kit)
+            .key("drawer-ci-timeout");
+
+        ci_block = ci_block.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(4.0)
+                        .child(
+                            text("Fix loop")
+                                .font(theme.kit.ty.small_medium)
+                                .color(theme.colors.subtext0),
+                        )
+                        .child(fix_select),
+                )
+                .child(
+                    col()
+                        .w(136.0)
+                        .gap(4.0)
+                        .child(
+                            text("Timeout (min)")
+                                .font(theme.kit.ty.small_medium)
+                                .color(theme.colors.subtext0),
+                        )
+                        .child(timeout_num),
+                ),
+        );
+    }
+    if let Some(err) = problems_list_el(&field_problems(problems, "ci"), theme) {
+        ci_block = ci_block.child(err);
+    }
+    sec = sec.child(ci_block);
+
+    // 3. Cycle limit & Permissions side by side
+    let loop_id_cyc = flow.id.clone();
+    let cycles_field = NumberField::new(&state.loops_ui.max_cycles_num)
+        .label("Cycle limit")
+        .range(1.0..=10_000.0)
+        .step(1.0)
+        .integer()
+        .allow_empty(false)
+        .stepper(true)
+        .width(None)
+        .on_edit(|s: &mut AppState| &mut s.loops_ui.max_cycles_num)
+        .on_change(move |s: &mut AppState, val| {
+            if let Some(v) = val {
+                let n = v.round().clamp(1.0, 10_000.0) as u64;
+                edit_loop_field_and_check(s, &loop_id_cyc, "maxCycles", Some(Value::from(n)));
+            }
+        })
+        .build(&theme.kit)
+        .key("drawer-max-cycles");
+
+    let perm_idx = if flow.permissions == "read" { 1 } else { 0 };
+    let loop_id_perm = flow.id.clone();
+    let perm_seg = SegmentedControl::new(&["Write", "Read"], Some(perm_idx))
+        .label("Permissions")
+        .width(None)
+        .on_pick(move |s: &mut AppState, idx, _| {
+            let next = if idx == 1 { "read" } else { "write" };
+            edit_loop_field_and_check(
+                s,
+                &loop_id_perm,
+                "permissions",
+                Some(Value::String(next.to_owned())),
+            );
+        })
+        .build(&theme.kit)
+        .key("drawer-permissions-seg");
+
+    sec = sec.child(
+        row()
+            .w_full()
+            .gap(10.0)
+            .child(
+                col()
+                    .w(140.0)
+                    .gap(4.0)
+                    .child(
+                        text("Cycle limit")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext1),
+                    )
+                    .child(cycles_field),
+            )
+            .child(
+                col()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .gap(4.0)
+                    .child(
+                        text("Permissions")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext1),
+                    )
+                    .child(perm_seg),
+            ),
+    );
+    if let Some(err) = problems_list_el(&field_problems(problems, "cycles"), theme) {
+        sec = sec.child(err);
+    }
+    if let Some(err) = problems_list_el(&field_problems(problems, "permissions"), theme) {
+        sec = sec.child(err);
+    }
+
+    // 4. Check run (PR loops only)
+    if flow.stream == FlowStream::Pr {
+        let loop_id_chk = flow.id.clone();
+        let check_input = TextInput::new(&state.loops_ui.check_edit)
+            .placeholder("e.g. usine/review (blank for none)")
+            .width(None)
+            .on_edit(|s: &mut AppState| &mut s.loops_ui.check_edit)
+            .on_change(move |s: &mut AppState, _| {
+                let trimmed = s.loops_ui.check_edit.text.trim().to_owned();
+                let val = if trimmed.is_empty() {
+                    json!({ "_tag": "None" })
+                } else {
+                    json!({ "_tag": "Some", "value": trimmed })
+                };
+                edit_loop_field_and_check(s, &loop_id_chk, "check", Some(val));
+            })
+            .build(&theme.kit)
+            .key("drawer-check-input");
+        sec = sec.child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(
+                    text("Check run")
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.subtext1),
+                )
+                .child(check_input),
+        );
+        if let Some(err) = problems_list_el(&field_problems(problems, "check"), theme) {
+            sec = sec.child(err);
+        }
+    }
+
+    // 5. Priority & Step
+    let loop_id_pri = flow.id.clone();
+    let priority_input = TextInput::new(&state.loops_ui.priority_edit)
+        .placeholder("0 (int or CEL)")
+        .width(None)
+        .on_edit(|s: &mut AppState| &mut s.loops_ui.priority_edit)
+        .on_change(move |s: &mut AppState, _| {
+            let trimmed = s.loops_ui.priority_edit.text.trim().to_owned();
+            let val = if trimmed.is_empty() {
+                json!({ "_tag": "None" })
+            } else if let Ok(n) = trimmed.parse::<i64>() {
+                json!({ "_tag": "Some", "value": n })
+            } else {
+                json!({ "_tag": "Some", "value": trimmed })
+            };
+            edit_loop_field_and_check(s, &loop_id_pri, "priority", Some(val));
+        })
+        .build(&theme.kit)
+        .key("drawer-priority-input");
+
+    let loop_id_step = flow.id.clone();
+    let step_input = TextInput::new(&state.loops_ui.step_edit)
+        .placeholder("run")
+        .width(None)
+        .on_edit(|s: &mut AppState| &mut s.loops_ui.step_edit)
+        .on_change(move |s: &mut AppState, _| {
+            let step_val = s.loops_ui.step_edit.text.trim().to_owned();
+            edit_loop_field_and_check(s, &loop_id_step, "step", Some(Value::String(step_val)));
+        })
+        .build(&theme.kit)
+        .key("drawer-step-input");
+
+    sec = sec.child(
+        row()
+            .w_full()
+            .gap(10.0)
+            .child(
+                col()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .gap(4.0)
+                    .child(
+                        text("Priority")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext1),
+                    )
+                    .child(priority_input),
+            )
+            .child(
+                col()
+                    .w(140.0)
+                    .gap(4.0)
+                    .child(
+                        text("Step")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext1),
+                    )
+                    .child(step_input),
+            ),
+    );
+    if let Some(err) = problems_list_el(&field_problems(problems, "priority"), theme) {
+        sec = sec.child(err);
+    }
+    if let Some(err) = problems_list_el(&field_problems(problems, "step"), theme) {
+        sec = sec.child(err);
+    }
+
+    // 6. Selector (repos checkboxes + tags summary)
+    let project_repos = state
+        .configuration
+        .as_ref()
+        .and_then(|c| c.projects.iter().find(|p| p.id == project_id))
+        .map(|p| p.repositories.clone())
+        .or_else(|| state.project_by_id(project_id).map(|p| p.repositories.clone()))
+        .unwrap_or_default();
+
+    if !project_repos.is_empty()
+        || flow
+            .selector
+            .as_ref()
+            .and_then(|s| s.tags.as_ref())
+            .is_some()
+    {
+        let selected_repos = flow
+            .selector
+            .as_ref()
+            .and_then(|s| s.repos.as_ref())
+            .cloned()
+            .unwrap_or_default();
+        let mut sel_col = col()
+            .w_full()
+            .gap(6.0)
+            .child(
+                text("Repositories")
+                    .font(theme.kit.ty.small_medium)
+                    .color(theme.colors.subtext1),
+            )
+            .child(
+                text("Leave unchecked to include every repository in this project.")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.overlay0)
+                    .wrap(),
+            );
+        for repo in project_repos {
+            let checked = selected_repos
+                .iter()
+                .any(|r| r.eq_ignore_ascii_case(&repo));
+            let loop_id_repo = flow.id.clone();
+            let repo_c = repo.clone();
+            sel_col = sel_col.child(
+                Checkbox::new(checked)
+                    .label(repo.clone())
+                    .on_toggle(move |s: &mut AppState| {
+                        if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_repo)
+                        {
+                            let sel = lp.selector.get_or_insert_with(FlowSelector::default);
+                            let list = sel.repos.get_or_insert_with(Vec::new);
+                            if let Some(pos) =
+                                list.iter().position(|r| r.eq_ignore_ascii_case(&repo_c))
+                            {
+                                list.remove(pos);
+                            } else {
+                                list.push(repo_c.clone());
+                            }
+                            if list.is_empty() {
+                                sel.repos = None;
+                            }
+                            if sel.is_empty() {
+                                lp.selector = None;
+                            }
+                            edit_loop_full_and_check(s, &loop_id_repo, lp);
+                        }
+                    })
+                    .build(&theme.kit)
+                    .key(format!("drawer-repo-{repo}")),
+            );
+        }
+        if let Some(tags) = flow
+            .selector
+            .as_ref()
+            .and_then(|s| s.tags.as_ref())
+            .filter(|t| !t.is_empty())
+        {
+            sel_col = sel_col.child(
+                text(format!("Tags: {}", tags.join(", ")))
+                    .font(theme.mono_sm())
+                    .color(theme.colors.subtext0),
+            );
+        }
+        sec = sec.child(sel_col);
+    }
+
+    sec
+}
