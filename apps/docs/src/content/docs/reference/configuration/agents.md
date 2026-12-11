@@ -53,7 +53,7 @@ If an active child cannot resume after an orchestrator restart (or loses its wor
 | Harness | Version requirement | Authentication | Workers |
 | --- | --- | --- | --- |
 | `claude` | Claude Code with `auth status --json` | Claude subscription login, setup token, or API key | Local, SSH, Cloudflare |
-| `codex` | Codex CLI `0.172.0` (`0.164.0` also accepted) | ChatGPT login or API key | Local, SSH, Cloudflare |
+| `codex` | Codex CLI `0.177.1` (`0.164.0` also accepted) | ChatGPT login or API key | Local, SSH, Cloudflare |
 | `opencode` | OpenCode `2.3.2` (`@opencode/cli`), Node.js | OpenAI API key (attempt or gateway) or OpenCode Go key (gateway) | SSH |
 | `pi` | Bundled Pi runtime | Provider API key or `openai-codex` ChatGPT login | Local |
 

@@ -8,10 +8,12 @@ const tokens = (fields: Partial<ConstructorParameters<typeof TokenBreakdown>[0]>
   TokenBreakdown.make({ input: 0, cachedInput: 0, cacheWrite: 0, output: 0, ...fields });
 
 // The models with `visibility: "list"` in `codex-rs/models-manager/models.json` at each
-// `rust-v<version>` tag of openai/codex, or for 0.172.0 in the catalog that the npm release's
-// binary bundles. Hidden models have no price on OpenAI's pricing page.
+// `rust-v<version>` tag of openai/codex, or for 0.177.1 in the catalog that the npm release's
+// binary bundles. Hidden models have no price on OpenAI's pricing page. The 0.177.1 binary doesn't
+// bundle gpt-6.3-astra, which its catalog for a ChatGPT login lists.
 const codexCatalogs = {
-  "0.172.0": [
+  "0.177.1": [
+    "gpt-6.3-astra",
     "gpt-6.2-sol",
     "gpt-6.2-astra",
     "gpt-6-astra",
@@ -45,19 +47,26 @@ describe("OpenAI prices", () => {
     assert.deepStrictEqual(unpriced, []);
   });
 
-  it("prices GPT-6.2 Astra input, cache reads, cache writes, and output", () => {
-    for (const [kind, rate] of [
-      ["input", 8],
-      ["cachedInput", 0.4],
-      ["cacheWrite", 10],
-      ["output", 40],
-    ] as const) {
-      assert.deepStrictEqual(
-        openAiPrice("gpt-6.2-astra", tokens({ [kind]: 1_000_000 })),
-        Option.some(UsdAmount.make(rate)),
-      );
-    }
-  });
+  for (const [name, model] of [
+    ["GPT-6.3 Astra", "gpt-6.3-astra"],
+    ["GPT-6.2 Astra", "gpt-6.2-astra"],
+  ] as const) {
+    it(`prices ${name} input, cache reads, cache writes, and output`, () => {
+      for (const [kind, rate, longContextRate] of [
+        ["input", 8, 16],
+        ["cachedInput", 0.4, 0.8],
+        ["cacheWrite", 10, 20],
+        ["output", 40, 60],
+      ] as const) {
+        const turn = tokens({ [kind]: 1_000_000 });
+        assert.deepStrictEqual(openAiPrice(model, turn), Option.some(UsdAmount.make(rate)));
+        assert.deepStrictEqual(
+          openAiPrice(model, turn, Option.some(turn)),
+          Option.some(UsdAmount.make(longContextRate)),
+        );
+      }
+    });
+  }
 
   it("prices the tokens of requests above 272K input tokens at the long-context rates", () => {
     // A 400K-token turn: 300K input tokens read from the cache and 1K output tokens.

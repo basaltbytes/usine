@@ -24,7 +24,16 @@ import {
 import { CODEX_PROTOCOL } from "../src/protocol/codex/version.ts";
 import { CODEX_CLI_VERSION, codex } from "../src/harness/codex/descriptor.ts";
 import { unsupportedCodexVersion } from "../src/harness/codex/preflight.ts";
-import { ThreadTokenUsageUpdatedNotification } from "../src/protocol/codex/generated.ts";
+import {
+  AccountRateLimitsUpdatedNotification,
+  AgentMessageThreadItem,
+  GetAccountResponse,
+  ImageGenerationThreadItem,
+  PlanTypeValues,
+  SpendControlUnitValues,
+  ThreadTokenUsageUpdatedNotification,
+  TurnCompletedNotification,
+} from "../src/protocol/codex/generated.ts";
 import { UsageCount } from "../src/protocol/count.ts";
 import { expectTypeOf } from "vitest";
 
@@ -264,6 +273,92 @@ describe("Codex 0.172.0 additions to the selected types", () => {
         content: [{ type: "audio", fileId: "file" }],
       });
       expect(user.content).toEqual([{ type: "audio", fileId: "file" }]);
+    }),
+  );
+});
+
+// Fails on a key that `generated` lacks, at any depth.
+const decodeStrict = <T, E>(generated: Schema.Codec<T, E>, payload: E) =>
+  Schema.decodeEffect(generated)(payload, { onExcessProperty: "error" });
+
+// Each case is a payload shape that Codex 0.177.1 adds to a type that the adapter selects.
+describe("Codex 0.177.1 additions to the selected types", () => {
+  it.effect("decodes a ChatGPT account on a new plan type", () =>
+    Effect.gen(function* () {
+      const response = {
+        account: { type: "chatgpt" as const, email: "dev@example.com", planType: "law" },
+        requiresOpenaiAuth: true,
+      };
+      expect(PlanTypeValues).toContain("law");
+      yield* decodeStrict(GetAccountResponse, response);
+      const { account } = yield* Schema.decodeEffect(AccountResponse)(response);
+      expect(account).toEqual({ type: "chatgpt", email: "dev@example.com" });
+    }),
+  );
+
+  it.effect("decodes a completed turn with a client turn ID", () =>
+    Effect.gen(function* () {
+      const notification = {
+        threadId: "thread",
+        turn: { id: "turn", clientTurnId: "client-turn", items: [], status: "completed" },
+      };
+      yield* decodeStrict(TurnCompletedNotification, notification);
+      const { turn } = yield* Schema.decodeEffect(TurnCompleted)(notification);
+      expect(turn).toEqual({ id: "turn", status: "completed" });
+    }),
+  );
+
+  it.effect("decodes an agent message with prompt wellbeing results", () =>
+    Effect.gen(function* () {
+      const item = {
+        type: "agentMessage" as const,
+        id: "message",
+        text: "Done",
+        moderation: {
+          moderated: false,
+          promptWellbeingResults: [{ inputItemId: "input", labels: [], scores: { calm: 0.9 } }],
+        },
+      };
+      yield* decodeStrict(AgentMessageThreadItem, item);
+      const message = yield* Schema.decodeEffect(AgentMessageItem)(item);
+      expect(message).toEqual({ type: "agentMessage", id: "message", text: "Done" });
+    }),
+  );
+
+  it.effect("decodes an image generation with metadata and a relative input image path", () =>
+    Effect.gen(function* () {
+      const item = {
+        type: "imageGeneration" as const,
+        id: "image",
+        fileId: "file",
+        status: "completed",
+        imageMetadata: { width: 1024 },
+        inputImages: [{ path: "images/input.png", sha256: "0".repeat(64) }],
+      };
+      yield* decodeStrict(ImageGenerationThreadItem, item);
+      const tool = yield* Schema.decodeEffect(ToolItem)(item);
+      expect(tool).toEqual({ type: "imageGeneration", id: "image", status: "completed" });
+    }),
+  );
+
+  it.effect("decodes a rate-limit update with a spend control unit", () =>
+    Effect.gen(function* () {
+      const notification = {
+        rateLimits: {
+          primary: { usedPercent: 25 },
+          individualLimit: {
+            limit: "100",
+            remainingPercent: 40,
+            resetsAt: 1_765_000_000,
+            unit: "usd",
+            used: "60",
+          },
+        },
+      };
+      expect(SpendControlUnitValues).toContain("usd");
+      yield* decodeStrict(AccountRateLimitsUpdatedNotification, notification);
+      const rates = yield* Schema.decodeEffect(RateLimitsUpdated)(notification);
+      expect(rates).toEqual({ rateLimits: { primary: { usedPercent: 25 } } });
     }),
   );
 });

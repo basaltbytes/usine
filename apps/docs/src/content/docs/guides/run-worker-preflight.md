@@ -24,7 +24,7 @@ Preflight verifies the harnesses used by saved agents and pulls missing SSH atte
 
 Version-pinned harnesses must match accepted releases before attempts can launch:
 
-- **Codex**: `0.172.0` (installed by worker images; `0.164.0` is also accepted). If a configured model is unavailable on the worker's Codex CLI, the launch error lists the offered model IDs and CLI version.
+- **Codex**: `0.177.1` (installed by worker images; `0.164.0` is also accepted). If a configured model is unavailable on the worker's Codex CLI, the launch error lists the offered model IDs and CLI version.
 - **OpenCode**: `2.3.2`.
 
 Rebuild worker snapshots or redeploy the Cloudflare Worker when upgrading to a release with updated harness pins.
