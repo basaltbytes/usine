@@ -18,7 +18,7 @@ import {
   labelIdentifier,
   quarantinedStoredLoops,
 } from "./entities.ts";
-import { withoutRemovedKeys } from "./upgrade.ts";
+import { withMovedGitHubSettings, withoutRemovedKeys } from "./upgrade.ts";
 import {
   Configuration,
   ConfigurationChange,
@@ -144,14 +144,14 @@ export const validateConfiguration = (
             group === "plugins"
               ? "plugin"
               : group === "bindings"
-              ? "binding"
-              : group === "projects"
-                ? "project"
-                : group === "workers"
-                  ? "worker"
-                  : group === "repos"
-                    ? "repository"
-                    : "settings";
+                ? "binding"
+                : group === "projects"
+                  ? "project"
+                  : group === "workers"
+                    ? "worker"
+                    : group === "repos"
+                      ? "repository"
+                      : "settings";
           const found =
             kind === "settings"
               ? settings
@@ -335,8 +335,9 @@ const withoutInstanceLabels = (
   });
 
 /**
- * Applies changes like `commit`, but accepts exe.dev workers and skips changes of the instance
- * labels of earlier versions. Use it for revisions that the store already accepted, such as those
+ * Applies changes like `commit`, but accepts exe.dev workers, skips changes of the instance
+ * labels of earlier versions, and moves `settings.poll_interval` and `webhooks` to the `github`
+ * plugin's entry. Use it for revisions that the store already accepted, such as those
  * stored before the store refused exe.dev workers.
  */
 export const replay = (
@@ -345,7 +346,17 @@ export const replay = (
   expected: ConfigurationRevisionNumber,
   stored: ReadonlyArray<ConfigurationChange>,
   metadata: Pick<ConfigurationRevision, "actor" | "time" | "message">,
-) => apply(parser, current, expected, withoutInstanceLabels(stored), metadata);
+) =>
+  apply(
+    parser,
+    current,
+    expected,
+    withMovedGitHubSettings(
+      Option.match(current.instance, { onNone: () => [], onSome: configurationEntities }),
+      withoutInstanceLabels(stored),
+    ),
+    metadata,
+  );
 
 const apply = (
   parser: ConfigParser["Service"],

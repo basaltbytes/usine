@@ -95,7 +95,7 @@ export interface KnownPlugin {
 
 /**
  * The plugins whose manifests the server holds, which a configuration's entries are checked
- * against. Empty by default: every entry is then kept as written.
+ * against. Empty by default: every entry then needs a `package` and is kept as written.
  */
 export const PluginCatalog: Context.Reference<KnownPlugins> = Context.Reference<KnownPlugins>(
   "@usine/config/plugin/plugin/PluginCatalog",

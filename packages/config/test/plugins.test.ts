@@ -1,0 +1,483 @@
+import { NodeServices } from "@effect/platform-node";
+import { SqliteClient } from "@effect/sql-sqlite-node";
+import { assert, describe, expect, it } from "@effect/vitest";
+import { OperatorLogin } from "@usine/core/operator";
+import { PluginName } from "@usine/core/plugin";
+import { makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
+import { SecretId } from "@usine/plugin/host";
+import { Context, DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
+import { replay } from "../src/configuration/commit.ts";
+import { configurationEntities } from "../src/configuration/entities.ts";
+import { sqliteConfigurationLayer } from "../src/configuration/sqlite/store.ts";
+import {
+  commit,
+  Configuration,
+  ConfigurationChange,
+  configurationDiff,
+  ConfigurationEntity,
+  ConfigurationEntityId,
+  ConfigurationEntityKey,
+  ConfigurationRevision,
+  ConfigurationRevisionNumber,
+  ConfigurationStore,
+} from "../src/configuration/store.ts";
+import { InstancePath } from "../src/file.ts";
+import { LoadedInstance } from "../src/instance/instance.ts";
+import { ConfigParser, makeConfigParser } from "../src/parser.ts";
+import { ConfigurationFolder } from "../src/configuration/folder.ts";
+import { InstanceDirectory } from "@usine/core/instance";
+import {
+  type KnownPlugins,
+  MOVED_POLL_INTERVAL_MESSAGE,
+  MOVED_WEBHOOKS_MESSAGE,
+} from "../src/plugin/plugin.ts";
+import { testParserLayer, testPlugins, testStreamCatalog } from "./support/streams.ts";
+
+/** A plugin installed in the instance folder, with a required secret. */
+const sentry = {
+  name: PluginName.make("sentry"),
+  bundled: false,
+  settings: Schema.Struct({
+    organization: Schema.String,
+    poll_minutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  }),
+  secrets: [{ id: SecretId.make("token"), description: "Reads issues", required: true }],
+};
+
+const catalog: KnownPlugins = { plugins: [...testPlugins.plugins, sentry] };
+const parser = makeConfigParser(makeExpressionEngine(), testStreamCatalog, catalog);
+const file = InstancePath.make("usine.yaml");
+
+const metadata = {
+  actor: Option.some(OperatorLogin.make("operator")),
+  message: Option.none(),
+  time: DateTime.makeUnsafe("2026-12-01T12:00:00Z"),
+};
+const zero = ConfigurationRevisionNumber.make(0);
+
+const parse = (lines: ReadonlyArray<string>) =>
+  parser.parseUsineYaml(file, ["version: 1", "repos: []", ...lines].join("\n"));
+
+/** Returns each problem of a failed parse as its path and message. */
+const problemsOf = (lines: ReadonlyArray<string>) =>
+  parse(lines).pipe(
+    Effect.flip,
+    Effect.map((error) => (error.details ?? []).map(({ path, message }) => [path, message])),
+  );
+
+const pluginKey = (name: string) =>
+  ConfigurationEntityKey.make({ kind: "plugin", identifier: ConfigurationEntityId.make(name) });
+
+/** The entities of an instance whose `usine.yaml` is `lines`, without agents or loops. */
+const instanceEntities = (lines: ReadonlyArray<string>) =>
+  Effect.map(parse(lines), (config) =>
+    configurationEntities(
+      LoadedInstance.make({
+        config,
+        agents: [],
+        loops: [],
+        warnings: [],
+        invalidAgents: [],
+        quarantinedLoops: [],
+      }),
+    ),
+  );
+
+/** Asserts that `usine.yaml` contents `lines` fail with `expected` problems. */
+const expectProblems = (lines: ReadonlyArray<string>, expected: ReadonlyArray<unknown>) =>
+  Effect.map(problemsOf(lines), (problems) => expect(problems).toEqual(expected));
+
+describe("plugin entries", () => {
+  it.effect("decodes an entry's settings with the plugin's schema, at their paths", () =>
+    Effect.gen(function* () {
+      const config = yield* parse([
+        "plugins:",
+        "  sentry:",
+        '    package: "@usine/plugin-sentry"',
+        "    secrets: { token: SENTRY_AUTH_TOKEN }",
+        "    organization: acme",
+        "    poll_minutes: 5",
+      ]);
+      const entry = config.plugins[PluginName.make("sentry")];
+      assert(entry !== undefined);
+      expect(entry.package).toEqual(Option.some("@usine/plugin-sentry"));
+      expect(entry.secrets).toEqual({ token: "SENTRY_AUTH_TOKEN" });
+      expect(entry.settings).toEqual({ organization: "acme", poll_minutes: 5 });
+
+      yield* expectProblems(
+        [
+          "plugins:",
+          "  sentry:",
+          '    package: "@usine/plugin-sentry"',
+          "    secrets: { token: SENTRY_AUTH_TOKEN }",
+          "    organization: acme",
+          "    poll_minutes: 0",
+        ],
+        [[["plugins", "sentry", "poll_minutes"], expect.any(String)]],
+      );
+    }),
+  );
+
+  it.effect("refuses an unknown setting, such as enabled under a bundled plugin", () =>
+    Effect.gen(function* () {
+      const problems = yield* problemsOf(["plugins:", "  github:", "    enabled: false"]);
+      expect(problems.map(([path]) => path)).toEqual([["plugins", "github", "enabled"]]);
+    }),
+  );
+
+  it.effect("refuses a package on a bundled plugin and a missing or undeclared secret", () =>
+    expectProblems(
+      [
+        "plugins:",
+        "  github:",
+        '    package: "@usine/plugin-github"',
+        "  sentry:",
+        '    package: "@usine/plugin-sentry"',
+        "    secrets: { client: SENTRY_CLIENT }",
+        "    organization: acme",
+      ],
+      [
+        [
+          ["plugins", "github", "package"],
+          "The plugin github ships with the server, so its entry has no package",
+        ],
+        [
+          ["plugins", "sentry", "secrets", "token"],
+          "The plugin sentry needs the secret token: map it to the environment variable that holds it",
+        ],
+        [["plugins", "sentry", "secrets", "client"], "The plugin sentry declares no secret client"],
+      ],
+    ),
+  );
+
+  it.effect("keeps the entry of a plugin that isn't loaded as written, and needs its package", () =>
+    Effect.gen(function* () {
+      const config = yield* parse([
+        "plugins:",
+        "  echo:",
+        "    package: usine-plugin-echo",
+        "    greeting: [not, checked]",
+      ]);
+      expect(config.plugins[PluginName.make("echo")]?.settings).toEqual({
+        greeting: ["not", "checked"],
+      });
+      yield* expectProblems(
+        ["plugins:", "  echo:", "    greeting: hello"],
+        [
+          [
+            ["plugins", "echo", "package"],
+            "Expected package: the plugin echo doesn't ship with the server, so its entry names the package installed in the instance folder",
+          ],
+        ],
+      );
+    }),
+  );
+
+  it.effect("refuses the settings that moved to the GitHub plugin with their new places", () =>
+    Effect.gen(function* () {
+      yield* expectProblems(
+        ["settings:", "  poll_interval: 30"],
+        [[["settings", "poll_interval"], MOVED_POLL_INTERVAL_MESSAGE]],
+      );
+      yield* expectProblems(
+        ["webhooks:", "  mode: deliveries"],
+        [[["webhooks"], MOVED_WEBHOOKS_MESSAGE]],
+      );
+    }),
+  );
+
+  it.effect(
+    "stores each entry as a plugin entity with its settings beside package and secrets",
+    () =>
+      Effect.gen(function* () {
+        const lines = [
+          "plugins:",
+          "  github:",
+          "    poll_interval: 30",
+          "  sentry:",
+          '    package: "@usine/plugin-sentry"',
+          "    secrets: { token: SENTRY_AUTH_TOKEN }",
+          "    organization: acme",
+        ];
+        const entities = yield* instanceEntities(lines);
+        expect(
+          entities
+            .filter(({ key }) => key.kind === "plugin")
+            .map(({ key, value }) => [key.key, value]),
+        ).toEqual([
+          ["plugin:github", { secrets: {}, poll_interval: 30 }],
+          [
+            "plugin:sentry",
+            {
+              package: "@usine/plugin-sentry",
+              secrets: { token: "SENTRY_AUTH_TOKEN" },
+              organization: "acme",
+            },
+          ],
+        ]);
+        const config = yield* parse(lines);
+        const { configuration } = yield* commit(
+          parser,
+          Configuration.empty,
+          zero,
+          configurationDiff([], entities),
+          metadata,
+        );
+        assert(Option.isSome(configuration.instance));
+        expect(configuration.instance.value.config.plugins).toEqual(config.plugins);
+      }),
+  );
+
+  it.effect("round-trips plugins through export and import as a table keyed by plugin name", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* ConfigurationFolder;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const root = InstanceDirectory.make(directory);
+      const config = yield* parse([
+        "plugins:",
+        "  sentry:",
+        '    package: "@usine/plugin-sentry"',
+        "    secrets: { token: SENTRY_AUTH_TOKEN }",
+        "    organization: acme",
+        "    poll_minutes: 5",
+      ]);
+      const instance = LoadedInstance.make({
+        config,
+        agents: [],
+        loops: [],
+        warnings: [],
+        invalidAgents: [],
+        quarantinedLoops: [],
+      });
+      yield* folder.export(root, instance);
+      const exported = yield* fs.readFileString(`${root}/usine.yaml`);
+      expect(exported).toContain(
+        'plugins:\n  sentry:\n    package: "@usine/plugin-sentry"\n    secrets:\n      token: SENTRY_AUTH_TOKEN\n    organization: acme\n    poll_minutes: 5\n',
+      );
+      const imported = yield* folder.load(root);
+      expect(imported.config.plugins).toEqual(config.plugins);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        ConfigurationFolder.layer.pipe(
+          Layer.provide(Layer.succeed(ConfigParser, parser)),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    "refuses a save whose plugin entry is invalid at plugin:<name> and the setting's path",
+    () =>
+      Effect.gen(function* () {
+        const entities = yield* instanceEntities([]);
+        const { configuration } = yield* commit(
+          parser,
+          Configuration.empty,
+          zero,
+          configurationDiff([], entities),
+          metadata,
+        );
+        const refused = yield* commit(
+          parser,
+          configuration,
+          configuration.number,
+          [
+            ConfigurationChange.make({
+              key: pluginKey("sentry"),
+              before: Option.none(),
+              after: Option.some({
+                package: "@usine/plugin-sentry",
+                secrets: { token: "SENTRY_AUTH_TOKEN" },
+                organization: "acme",
+                poll_minutes: "often",
+              }),
+            }),
+          ],
+          metadata,
+        ).pipe(Effect.flip);
+        assert(refused._tag === "ConfigurationInvalid");
+        expect(
+          refused.problems.map(({ file: at, details }) => [at, details?.map(({ path }) => path)]),
+        ).toEqual([["plugin:sentry", [["poll_minutes"]]]]);
+      }),
+  );
+
+  it.effect("quarantines a changed loop on a stream of a plugin that isn't loaded", () =>
+    Effect.gen(function* () {
+      const developer = yield* parser.parseAgentFile(
+        InstancePath.make("agents/developer.md"),
+        "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nWork.\n",
+      );
+      const config = yield* parse([]);
+      const entities = configurationEntities(
+        LoadedInstance.make({
+          config,
+          agents: [developer],
+          loops: [],
+          warnings: [],
+          invalidAgents: [],
+          quarantinedLoops: [],
+        }),
+      );
+      const { configuration } = yield* commit(
+        parser,
+        Configuration.empty,
+        zero,
+        configurationDiff([], entities),
+        metadata,
+      );
+      const loop = ConfigurationChange.make({
+        key: ConfigurationEntityKey.make({
+          kind: "loop",
+          identifier: ConfigurationEntityId.make("pings"),
+        }),
+        before: Option.none(),
+        after: Option.some({
+          name: "pings",
+          trigger: { on: "echo.ping" },
+          agent: "developer",
+          prompt: "Answer the ping.",
+        }),
+      });
+      const saved = yield* commit(parser, configuration, configuration.number, [loop], metadata);
+      assert(Option.isSome(saved.configuration.instance));
+      expect(saved.configuration.instance.value.loops).toEqual([]);
+      expect(saved.configuration.instance.value.quarantinedLoops.map(({ file: at }) => at)).toEqual(
+        ["loops/pings.md"],
+      );
+    }),
+  );
+});
+
+const StoredEntity = ConfigurationEntity.pipe(Schema.toCodecJson, Schema.fromJsonString);
+const StoredRevision = ConfigurationRevision.pipe(Schema.toCodecJson, Schema.fromJsonString);
+
+/** Returns a settings value as an earlier version stored it, with `poll_interval` and `webhooks`. */
+const withOldKeys = (value: Schema.Json): Schema.Json => {
+  const object = Schema.decodeUnknownOption(Schema.JsonObject);
+  const fields = Option.getOrElse(object(value), (): Schema.JsonObject => ({}));
+  const settings = Option.getOrElse(object(fields.settings), (): Schema.JsonObject => ({}));
+  return {
+    ...fields,
+    settings: { ...settings, poll_interval: 45 },
+    webhooks: { mode: "endpoint", public_url: "https://usine.example.com" },
+  };
+};
+
+it.live("moves a stored poll_interval and webhooks to the github entry once", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
+    const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
+    const open = Effect.map(
+      Layer.build(
+        sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer), Layer.provide(sqlite)),
+      ),
+      (services) => Context.get(services, ConfigurationStore),
+    );
+    const store = yield* open;
+    const entities = yield* instanceEntities([]);
+    yield* store.commit({
+      expected: zero,
+      changes: configurationDiff([], entities),
+      ...metadata,
+    });
+
+    // Rewrites the stored settings and revision 1 as an earlier version wrote them.
+    const sqlServices = yield* Layer.build(sqlite);
+    const sql = Context.get(sqlServices, SqlClient.SqlClient);
+    const [row] = yield* sql<{
+      readonly value: string;
+    }>`SELECT value FROM usine_configuration_entities WHERE key = 'settings:instance'`;
+    assert(row !== undefined);
+    const settings = yield* Schema.decodeEffect(StoredEntity)(row.value);
+    const legacy = yield* Schema.encodeEffect(StoredEntity)(
+      ConfigurationEntity.make({ key: settings.key, value: withOldKeys(settings.value) }),
+    );
+    yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = 'settings:instance'`;
+    const [first] = yield* sql<{
+      readonly value: string;
+    }>`SELECT value FROM usine_configuration_revisions WHERE number = 1`;
+    assert(first !== undefined);
+    const revision = yield* Schema.decodeEffect(StoredRevision)(first.value);
+    const legacyRevision = yield* Schema.encodeEffect(StoredRevision)(
+      ConfigurationRevision.make({
+        ...revision,
+        changes: revision.changes.map((change) =>
+          change.key.kind === "settings"
+            ? ConfigurationChange.make({ ...change, after: Option.map(change.after, withOldKeys) })
+            : change,
+        ),
+      }),
+    );
+    yield* sql`UPDATE usine_configuration_revisions SET value = ${legacyRevision} WHERE number = 1`;
+
+    const reopened = yield* open;
+    const loaded = yield* reopened.read;
+    expect(loaded.number).toBe(2);
+    assert(Option.isSome(loaded.instance));
+    const { config } = loaded.instance.value;
+    expect(config.settings.ciPollInterval).toBe(45);
+    const entry = config.plugins[PluginName.make("github")];
+    assert(entry !== undefined);
+    expect(entry.settings).toEqual({
+      poll_interval: 45,
+      webhooks: { mode: "endpoint", public_url: "https://usine.example.com" },
+    });
+    expect(entry.secrets).toEqual({ webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" });
+    const upgrade = yield* reopened.revision(ConfigurationRevisionNumber.make(2));
+    assert(Option.isSome(upgrade));
+    expect(upgrade.value.changes.map(({ key }) => key.key).sort()).toEqual([
+      "plugin:github",
+      "settings:instance",
+    ]);
+    expect(upgrade.value.message).toEqual(
+      Option.some(
+        "Moved settings.poll_interval and webhooks to the github plugin's entry, and copied the interval to settings.ci_poll_interval",
+      ),
+    );
+
+    // A second start finds nothing to move.
+    const restarted = yield* open;
+    const again = yield* restarted.read;
+    expect(again.number).toBe(2);
+
+    // The history that still holds the old keys replays to the stored configuration.
+    let replayed = Configuration.empty;
+    for (const stored of yield* reopened.list(Option.none()))
+      replayed = (yield* replay(parser, replayed, replayed.number, stored.changes, stored))
+        .configuration;
+    expect(replayed.number).toBe(2);
+    assert(Option.isSome(replayed.instance));
+    expect(replayed.instance.value.config.plugins).toEqual(config.plugins);
+    expect(replayed.instance.value.config.settings).toEqual(config.settings);
+  }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
+
+it.live("gives no github entry to a stored configuration without the moved keys", () =>
+  Effect.gen(function* () {
+    const services = yield* Layer.build(
+      sqliteConfigurationLayer.pipe(
+        Layer.provide(testParserLayer),
+        Layer.provide(SqliteClient.layer({ filename: ":memory:" })),
+      ),
+    );
+    const store = Context.get(services, ConfigurationStore);
+    const entities = yield* instanceEntities([]);
+    yield* store.commit({
+      expected: zero,
+      changes: configurationDiff([], entities),
+      ...metadata,
+    });
+    const loaded = yield* store.read;
+    expect(loaded.number).toBe(1);
+    assert(Option.isSome(loaded.instance));
+    expect(loaded.instance.value.config.plugins).toEqual({});
+    expect(loaded.instance.value.config.settings.ciPollInterval).toBe(60);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

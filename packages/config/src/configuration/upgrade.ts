@@ -268,6 +268,83 @@ const movedGitHubSettings = (value: Schema.Json) =>
     });
   });
 
+const githubEntryKey = ConfigurationEntityKey.make({
+  kind: "plugin",
+  identifier: ConfigurationEntityId.make("github"),
+});
+
+/** Returns `value` without the keys that moved to the `github` plugin's entry. */
+const withoutMovedKeys = (value: Schema.Json): Schema.Json =>
+  Option.match(movedGitHubSettings(value), {
+    onNone: () => value,
+    onSome: ({ settings }) => settings,
+  });
+
+/** Returns the fields of the `github` entry that the moved keys of a settings value give. */
+const movedEntry = (value: Option.Option<Schema.Json>): Schema.JsonObject =>
+  Option.match(Option.flatMap(value, movedGitHubSettings), {
+    onNone: () => ({}),
+    onSome: ({ entry }) => entry,
+  });
+
+/**
+ * Returns the `changes` of a revision stored before `settings.poll_interval` and `webhooks` moved,
+ * as the current rules write them, so that a replay over `entities` accepts them: the settings
+ * change loses the moved keys, and the `github` plugin's entry gains what they held. In the
+ * revision that recorded the move, the entry's change starts from the entry that the replay
+ * derived from the earlier revisions.
+ */
+export const withMovedGitHubSettings = (
+  entities: ReadonlyArray<ConfigurationEntity>,
+  changes: ReadonlyArray<ConfigurationChange>,
+): ReadonlyArray<ConfigurationChange> => {
+  const settings = changes.find(({ key }) => key.kind === "settings");
+  if (settings === undefined) return changes;
+  const previous = movedEntry(settings.before);
+  const next = movedEntry(settings.after);
+  if (Object.keys(previous).length === 0 && Object.keys(next).length === 0) return changes;
+  const stored = Option.map(
+    Option.fromUndefinedOr(entities.find(({ key }) => key.key === githubEntryKey.key)),
+    ({ value }) => value,
+  );
+  const settingsChange = ConfigurationChange.make({
+    ...settings,
+    before: Option.map(settings.before, withoutMovedKeys),
+    after: Option.map(settings.after, withoutMovedKeys),
+  });
+  const own = changes.find(({ key }) => key.key === githubEntryKey.key);
+  if (own !== undefined)
+    return changes.map((change) => {
+      if (change === settings) return settingsChange;
+      return change === own ? ConfigurationChange.make({ ...own, before: stored }) : change;
+    });
+  const entry = Option.getOrElse(Option.flatMap(stored, jsonObject), (): Schema.JsonObject => ({}));
+  const kept = Object.fromEntries(
+    Object.entries(entry).filter(([key]) => key !== "secrets" && !Object.hasOwn(previous, key)),
+  );
+  const secrets = Object.fromEntries(
+    Object.entries(
+      Option.getOrElse(jsonObject(entry.secrets), (): Schema.JsonObject => ({})),
+    ).filter(([id]) => !Object.hasOwn(previous, "secrets") || id !== "webhook_secret"),
+  );
+  const nextSecrets = { ...secrets, ...Option.getOrElse(jsonObject(next.secrets), () => ({})) };
+  const after: Schema.JsonObject = {
+    ...kept,
+    ...next,
+    ...(Object.keys(nextSecrets).length === 0 ? {} : { secrets: nextSecrets }),
+  };
+  const entryChange = ConfigurationChange.make({
+    key: githubEntryKey,
+    before: stored,
+    after:
+      Option.isNone(stored) && Object.keys(after).length === 0 ? Option.none() : Option.some(after),
+  });
+  return [
+    ...changes.map((change) => (change === settings ? settingsChange : change)),
+    ...(Option.isNone(stored) && Option.isNone(entryChange.after) ? [] : [entryChange]),
+  ];
+};
+
 /** Returns the message of the revision that records `upgrades`. */
 export const upgradeMessage = (upgrades: ReadonlyArray<StoredUpgrade>): string => {
   const removedKeys = new Set(upgrades.flatMap(({ removed }) => removed));
