@@ -13,6 +13,7 @@ import {
   Result,
   Schema,
   SchemaGetter,
+  SchemaTransformation,
   Struct,
 } from "effect";
 
@@ -58,30 +59,44 @@ export class PluginEntry extends Schema.Class<
   settings: Schema.JsonObject.pipe(Schema.withConstructorDefault(Effect.succeed({}))),
 }) {}
 
-/** The encoded fields of {@link PluginEntry} before its settings are split out. */
-type EntryFields = (typeof PluginEntry)["Encoded"];
+/** An entry with its settings split out from the core's keys, which `PluginEntry` decodes. */
+const SplitEntry = Schema.Struct({
+  package: Schema.optionalKey(Schema.Json),
+  secrets: Schema.optionalKey(Schema.Json),
+  settings: Schema.JsonObject,
+});
+
+/** Whether `value` is an object without keys, such as an entry's `secrets: {}`. */
+const isEmptyTable = (value: Schema.Json) =>
+  Option.exists(
+    Schema.decodeUnknownOption(Schema.JsonObject)(value),
+    (table) => Object.keys(table).length === 0,
+  );
 
 /**
  * A plugin's entry as `usine.yaml` and the configuration store write it: `package` and `secrets`,
- * then each setting directly under the plugin's name.
+ * then each setting directly under the plugin's name. An entry that maps no secret is written
+ * without `secrets`.
  */
 export const PluginEntryFromYaml = Schema.JsonObject.pipe(
-  Schema.decodeTo(PluginEntry, {
-    decode: SchemaGetter.transform((fields: Schema.JsonObject): EntryFields => {
-      const settings = Struct.omit(fields, CORE_ENTRY_KEYS);
-      // The schema of the core's keys reports a wrong value at its own path.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoded by `PluginEntry`
-      return { ...Struct.pick(fields, CORE_ENTRY_KEYS), settings } as unknown as EntryFields;
-    }),
-    // An entry that maps no secret is written without `secrets`.
+  Schema.decodeTo(SplitEntry, {
+    // The schema of the core's keys reports a wrong value at its own path.
+    decode: SchemaGetter.transform((fields: Schema.JsonObject): typeof SplitEntry.Type => ({
+      ...Struct.pick(fields, CORE_ENTRY_KEYS),
+      settings: Struct.omit(fields, CORE_ENTRY_KEYS),
+    })),
     encode: SchemaGetter.transform(
-      ({ settings, secrets, ...core }: EntryFields): Schema.JsonObject => ({
-        ...core,
-        ...(secrets === undefined || Object.keys(secrets).length === 0 ? {} : { secrets }),
-        ...settings,
-      }),
+      ({ settings, ...core }: typeof SplitEntry.Type): Schema.JsonObject => {
+        const fields: Record<string, Schema.Json> = {};
+        if (core.package !== undefined) fields.package = core.package;
+        if (core.secrets !== undefined && !isEmptyTable(core.secrets)) {
+          fields.secrets = core.secrets;
+        }
+        return { ...fields, ...settings };
+      },
     ),
   }),
+  Schema.decodeTo(PluginEntry, SchemaTransformation.passthroughSupertype()),
 );
 
 /** The `plugins` table, keyed by plugin name. */
@@ -175,9 +190,7 @@ export const pluginEntryProblems = (
     );
   const undeclared = Object.keys(entry.secrets)
     .filter((id) => !declared.has(id))
-    .map((id) =>
-      problem(["secrets", id], `The plugin ${name} declares no secret ${id}`),
-    );
+    .map((id) => problem(["secrets", id], `The plugin ${name} declares no secret ${id}`));
   return [
     ...packageProblem,
     ...settingsProblems(plugin.settings, entry.settings),

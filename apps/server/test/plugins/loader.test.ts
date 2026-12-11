@@ -21,7 +21,7 @@ import { LoadedPlugins, type PluginLoad, reportLoads } from "@usine/orchestrator
 import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
 import { hostServicePackages } from "@usine/orchestrator/runtime";
 import { jsonKey } from "@usine/core/json-key";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { type DeclaredPlugin, loadPlugins } from "../../src/plugins/loader.ts";
 import { bundledPluginPackages } from "../../src/plugins/plugins.ts";
 
@@ -61,7 +61,7 @@ interface FixtureOptions {
   /** The range on `@usine/plugin` that the package declares as a peer. */
   readonly range?: string;
   /** More fields of the package's `package.json`. */
-  readonly manifest?: Record<string, unknown>;
+  readonly manifest?: Schema.JsonObject;
   /** The fields of the settings schema, as JavaScript. */
   readonly settings?: string;
   /** The `uses` of the manifest, as JavaScript. */
@@ -140,7 +140,7 @@ const load = (
 const outcomes = (loads: ReadonlyArray<PluginLoad>) =>
   loads.map((load) => [load.origin.name, load._tag, load._tag === "Loaded" ? "" : load.reason]);
 
-const echo = (entry: Record<string, unknown> = {}): DeclaredPlugin => ({
+const echo = (entry: Schema.JsonObject = {}): DeclaredPlugin => ({
   name: "echo",
   entry: { package: "usine-plugin-echo", ...entry },
 });
@@ -305,7 +305,8 @@ describe("The plugin loader", () => {
         adapt: (exported) =>
           Effect.sync(() => {
             adapted.push("echo");
-            // The test adapter presents the fixture's manifest as it is.
+            // SAFETY: the fixture is a plugin of the current contract, which this test adapter
+            // presents as it is.
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a test adapter
             return exported as AnyPlugin;
           }),

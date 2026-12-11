@@ -14,6 +14,7 @@ export interface PluginAdapter {
    * Returns the current form of `exported`, a plugin package's default export. Fails with the
    * reason when `exported` isn't a plugin of `major`.
    */
+  // oxlint-disable-next-line usine/no-unknown-parameters -- an import's default export, of another major's shape, which the adapter parses
   readonly adapt: (exported: unknown) => Effect.Effect<AnyPlugin, string>;
 }
 

@@ -95,7 +95,7 @@ const quietPlugin = definePlugin({
 });
 
 it("hands a bearer delivery to its plugin and answers each refusal with its status", () => {
-  const env: Record<string, string> = {
+  const env = {
     TICKET_TOKEN: bearerToken,
     TICKET_API_KEY: "ticket-api-key",
     ALERT_TOKEN: "alert-token",
@@ -193,8 +193,8 @@ it("hands a bearer delivery to its plugin and answers each refusal with its stat
         yield* answered(handlerError("unavailable"), false),
       ];
       assert.deepEqual(failed, [400, 503, 404, 503]);
-      // A secret whose variable isn't set refuses every delivery.
-      delete env.TICKET_TOKEN;
+      // A secret whose variable is empty refuses every delivery.
+      env.TICKET_TOKEN = "";
       const unset = yield* answered();
       assert.equal(unset, 503);
     }).pipe(Effect.scoped),

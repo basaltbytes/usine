@@ -275,8 +275,12 @@ const checkPlugin = Effect.fn("PluginLoader.checkPlugin")(function* (
   );
 });
 
-/** Whether `value` holds the fields that every plugin has, so that it can be checked as one. */
-const isPluginShaped = (value: unknown): value is AnyPlugin =>
+/**
+ * Whether a package's default export holds the fields that every plugin has, so that the
+ * registry's checks and `manifestJson` can check it as one.
+ */
+// oxlint-disable-next-line usine/no-unknown-parameters -- an import's default export, parsed here
+const isPluginExport = (value: unknown): value is AnyPlugin =>
   Predicate.hasProperty(value, "name") &&
   Predicate.hasProperty(value, "settings") &&
   Predicate.hasProperty(value, "layer") &&
@@ -309,6 +313,8 @@ const loadOne = Effect.fn("PluginLoader.loadOne")(function* (
   const served = compatibility(range.value, input.contract, input.adapters);
   if (served._tag === "Incompatible") return refused(located, served.reason);
   const imported = yield* Effect.tryPromise({
+    // SAFETY: a module namespace of code that the loader doesn't know; its default export is
+    // checked before it is used.
     try: () => import(pathToFileURL(found.success.entry).href) as Promise<unknown>,
     catch: (error) => String(error),
   }).pipe(Effect.result);
@@ -321,7 +327,7 @@ const loadOne = Effect.fn("PluginLoader.loadOne")(function* (
   const adapted =
     served._tag === "Adapted"
       ? yield* served.adapter.adapt(exported).pipe(Effect.result)
-      : isPluginShaped(exported)
+      : isPluginExport(exported)
         ? Result.succeed(exported)
         : Result.fail("its default export isn't a plugin");
   if (Result.isFailure(adapted)) return failed(located, adapted.failure);

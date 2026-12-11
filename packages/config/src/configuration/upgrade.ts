@@ -229,6 +229,22 @@ export const removedKeyUpgrades = (
   ];
 };
 
+/**
+ * Returns the fields of the `github` entry that a stored `interval` and `webhooks` become, with
+ * the webhook secret mapped to `USINE_GITHUB_WEBHOOK_SECRET` when `endpoint` holds.
+ */
+const movedEntryFields = (
+  interval: Option.Option<Schema.Json>,
+  webhooks: Option.Option<Schema.JsonObject>,
+  endpoint: boolean,
+): Schema.JsonObject => {
+  const entry: Record<string, Schema.Json> = {};
+  if (Option.isSome(interval)) entry.poll_interval = interval.value;
+  if (Option.isSome(webhooks)) entry.webhooks = webhooks.value;
+  if (endpoint) entry.secrets = { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" };
+  return entry;
+};
+
 /** The stored keys that moved to the `github` plugin's entry. */
 const MOVED_KEYS = ["settings.poll_interval", "webhooks"] as const;
 
@@ -254,14 +270,7 @@ const movedGitHubSettings = (value: Schema.Json) =>
           onSome: (seconds) => ({ ...otherSettings, ci_poll_interval: seconds }),
         }),
       },
-      entry: {
-        ...Option.match(interval, {
-          onNone: () => ({}),
-          onSome: (seconds) => ({ poll_interval: seconds }),
-        }),
-        ...Option.match(webhooks, { onNone: () => ({}), onSome: (hooks) => ({ webhooks: hooks }) }),
-        ...(endpoint ? { secrets: { webhook_secret: "USINE_GITHUB_WEBHOOK_SECRET" } } : {}),
-      } satisfies Schema.JsonObject,
+      entry: movedEntryFields(interval, webhooks, endpoint),
       removed: MOVED_KEYS.filter((key) =>
         key === "webhooks" ? Option.isSome(webhooks) : Option.isSome(interval),
       ),
@@ -328,11 +337,9 @@ export const withMovedGitHubSettings = (
     ).filter(([id]) => !Object.hasOwn(previous, "secrets") || id !== "webhook_secret"),
   );
   const nextSecrets = { ...secrets, ...Option.getOrElse(jsonObject(next.secrets), () => ({})) };
-  const after: Schema.JsonObject = {
-    ...kept,
-    ...next,
-    ...(Object.keys(nextSecrets).length === 0 ? {} : { secrets: nextSecrets }),
-  };
+  const { secrets: _secrets, ...fields } = { ...kept, ...next };
+  const after: Schema.JsonObject =
+    Object.keys(nextSecrets).length === 0 ? fields : { ...fields, secrets: nextSecrets };
   const entryChange = ConfigurationChange.make({
     key: githubEntryKey,
     before: stored,
