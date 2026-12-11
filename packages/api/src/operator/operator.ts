@@ -126,6 +126,7 @@ import { OperatorHttpPolicy } from "./policy.ts";
 import { queryValue } from "./transcript.ts";
 import { ViewsGroup } from "../views.ts";
 import { OperationsGroup } from "../operations.ts";
+import { CatalogGroup } from "../catalog.ts";
 
 const taskDescription =
   "Returns the task's items, its lane, whether it needs the operator, `runsTotal`, and its newest runs that fit 10 KB of JSON, without task prompts or result text. Read the other runs with taskRuns from offset `runs.length`, a run's prompt and transcript with detail, and an item's body and comments with item.";
@@ -1110,6 +1111,7 @@ export const OperatorApi = operatorApi.add(
   walkthroughGroup,
   ViewsGroup,
   OperationsGroup,
+  CatalogGroup,
 );
 
 export { OperatorHttpPolicy } from "./policy.ts";

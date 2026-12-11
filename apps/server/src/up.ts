@@ -99,7 +99,7 @@ const serve = Effect.fnUntraced(function* (options: {
   readonly upgrades: ServerUpgrades["Service"];
   readonly configurationEditor: ConfigurationEditor["Service"];
   readonly catalog?: Layer.Layer<
-    GitHubIdentity | GitHubPolling | GitHubFiles | GitHubBlobs | PluginOperations
+    GitHubIdentity | GitHubPolling | GitHubFiles | GitHubBlobs | PluginOperations | PluginRegistry
   >;
   readonly webhooks?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
   readonly conversations?: Layer.Layer<Conversations | Permissions, never, HttpRouter.HttpRouter>;
@@ -330,6 +330,7 @@ const start = Effect.fnUntraced(function* (
             Layer.succeed(GitHubFiles, Context.get(context, GitHubFiles)),
             Layer.succeed(GitHubBlobs, Context.get(context, GitHubBlobs)),
             Layer.succeed(PluginOperations, Context.get(context, PluginOperations)),
+            Layer.succeed(PluginRegistry, Context.get(context, PluginRegistry)),
           ),
           webRoot,
           url,

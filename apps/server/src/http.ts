@@ -101,8 +101,10 @@ import { OperatorApi, OperatorHttpPolicy } from "@usine/api/operator";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
 import { conversationHandlers } from "./supervisor/conversations-http.ts";
+import { catalogHandlers } from "./operator/catalog.ts";
 import { operationsHandlers } from "./operator/operations.ts";
 import type { PluginOperations } from "@usine/orchestrator/plugins/operations";
+import type { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import { ByteSize, Effect, Layer, Option, Path, Schema } from "effect";
 import {
   Headers,
@@ -693,6 +695,7 @@ export const apiRoutes = Layer.mergeAll(HttpApiBuilder.layer(OperatorApi), docum
   Layer.provide(walkthroughHandlers),
   Layer.provide(viewsHandlers),
   Layer.provide(operationsHandlers),
+  Layer.provide(catalogHandlers),
   Layer.provide(Changes.layer),
   Layer.provide(policy),
   Layer.provide(NodeHttpServer.layerHttpServices),
@@ -786,6 +789,7 @@ export const serverLayer = (
         | GitHubBlobs
         | ProviderLogins
         | PluginOperations
+        | PluginRegistry
       >
     | Layer.Layer<never> = Layer.empty,
   webhooks: Layer.Layer<never, never, HttpRouter.HttpRouter> = Layer.empty,

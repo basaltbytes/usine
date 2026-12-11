@@ -145,6 +145,11 @@ export const operationsPermissions = {
   pluginOperations: "read",
 } as const satisfies Record<keyof typeof OperatorApi.groups.operations.endpoints, "read">;
 
+/** Every member reads the instance's message catalog. */
+export const catalogPermissions = {
+  messages: "read",
+} as const satisfies Record<keyof typeof OperatorApi.groups.catalog.endpoints, "read">;
+
 /** The sign-in paths that a request reaches without a session or token. */
 export const publicAuthPaths: ReadonlySet<string> = new Set([
   "/api/health",
@@ -198,6 +203,7 @@ const groupPermissions = {
   [OperatorApi.groups.walkthrough.identifier]: walkthroughPermissions,
   [OperatorApi.groups.views.identifier]: viewsPermissions,
   [OperatorApi.groups.operations.identifier]: operationsPermissions,
+  [OperatorApi.groups.catalog.identifier]: catalogPermissions,
   [AuthApi.identifier]: authPermissions,
   [SetupApi.identifier]: setupPermissions,
   [ProviderApi.identifier]: Object.fromEntries(
