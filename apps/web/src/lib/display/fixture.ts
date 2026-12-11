@@ -33,9 +33,18 @@ export const coreAction = <Name extends CoreOperationName>(
     can: options.can ?? allowed,
   });
 
-/** Returns the outcome that the operations route answers for the core's operation `name`. */
-export const completedOutcome = (name: CoreOperationName): Message =>
-  coreMessage("operation.completed", { operation: name });
+/**
+ * Returns the outcome that the operations route answers for the core's operation `name`, with the
+ * label that the catalog builds from `label`.
+ */
+export const completedOutcome = <Name extends CoreOperationName>(
+  name: Name,
+  label: CoreMessageData<Name>,
+): Message =>
+  coreMessage("operation.completed", {
+    operation: name,
+    label: plainText(renderCore(name, label).message),
+  });
 
 /** Returns the JSON body of `outcome`, as the operations route answers it. */
 export const outcomeBody = (outcome: Message): string => JSON.stringify(outcome);

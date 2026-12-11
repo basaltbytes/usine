@@ -118,7 +118,7 @@ it("names the problem with its fix and links to the page that fixes it", async (
 it("checks again through the operations route and shows the outcome", async () => {
   await commands.operationResponses(
     200,
-    outcomeBody(completedOutcome("usine.check_github_access")),
+    outcomeBody(completedOutcome("usine.check_github_access", {})),
     false,
   );
   renderNeed();
@@ -179,7 +179,7 @@ it("disables the check, with its reason, for a member who isn't an instance admi
 it("says that the checks fail, and checks again", async () => {
   await commands.operationResponses(
     200,
-    outcomeBody(completedOutcome("usine.check_github_access")),
+    outcomeBody(completedOutcome("usine.check_github_access", {})),
     false,
   );
   renderNeed(

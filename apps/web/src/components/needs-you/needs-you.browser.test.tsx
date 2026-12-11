@@ -611,11 +611,11 @@ const replayNeed = CycleBudgetNeed.make({
 
 it("resets a cycle budget through the operations route and shows the outcome in a toast", async () => {
   await replaceNeeds([replayNeed]);
-  const outcome = completedOutcome("usine.reset_cycle_budget");
+  const outcome = completedOutcome("usine.reset_cycle_budget", {});
   await commands.operationResponses(200, outcomeBody(outcome), false);
   const row = needs.getByRole("listitem").filter({ hasText: replayNeed.itemLabel });
   await row.getByRole("button", { name: "Reset cycle budget" }).click();
-  await expect.element(page.getByText(plainText(outcome.message), { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Done: Reset cycle budget.", { exact: true })).toBeVisible();
   expect(await commands.recordedOperations()).toEqual([
     {
       operation: "usine.reset_cycle_budget",
@@ -749,7 +749,7 @@ it("opens with Enter and Space, tabs through row actions, and returns focus to t
 });
 
 it("approves in the dropdown through the operations route, disabled until the answer, and shows the outcome", async () => {
-  const outcome = completedOutcome("usine.approve");
+  const outcome = completedOutcome("usine.approve", {});
   await commands.operationResponses(200, outcomeBody(outcome), true);
   await bell(2).click();
   const row = tray().getByRole("listitem").filter({ hasText: "#367" });

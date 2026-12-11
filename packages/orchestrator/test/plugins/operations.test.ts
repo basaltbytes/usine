@@ -585,7 +585,7 @@ describe("PluginOperations", () => {
                   Ref.update(ran, (count) => count + 1).pipe(
                     Effect.as({
                       code: MessageCode.make("operation.completed"),
-                      data: { operation: coreRecheck },
+                      data: { operation: coreRecheck, label: "Check GitHub access again" },
                     }),
                   ),
               },
@@ -608,7 +608,7 @@ describe("PluginOperations", () => {
               PermissionGrant.make({ permission: "operate", scope: InstanceScope.make() }),
             ]),
           );
-        assert.strictEqual(answer.message, "usine ran usine.check\\_github\\_access.");
+        assert.strictEqual(answer.message, "Done: Check GitHub access again.");
         const count = yield* Ref.get(ran);
         assert.strictEqual(count, 1);
         const outside = yield* Effect.flip(
@@ -639,7 +639,7 @@ describe("PluginOperations", () => {
                   Ref.update(ran, (count) => count + 1).pipe(
                     Effect.as({
                       code: MessageCode.make("operation.completed"),
-                      data: { operation: retry },
+                      data: { operation: retry, label: "Retry" },
                     }),
                   ),
               },

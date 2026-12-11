@@ -100,7 +100,7 @@ beforeAll(() => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
     calls.push({ path, body: await request.json() });
-    return new Response(outcomeBody(completedOutcome("usine.retry_with_current_agent")), {
+    return new Response(outcomeBody(completedOutcome("usine.retry_with_current_agent", {})), {
       headers: { "content-type": "application/json" },
     });
   };

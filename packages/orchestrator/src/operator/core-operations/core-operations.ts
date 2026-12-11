@@ -1,10 +1,10 @@
-import { apiErrorMessage } from "@usine/api/messages";
+import { apiErrorMessage, catalogEntries } from "@usine/api/messages";
 import { EditAndRetry } from "@usine/api/run";
 import { ColdTranscriptRequest } from "@usine/api/transcript";
 import { AttemptId, AttemptTask } from "@usine/core/attempt";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { LoopName, OutcomeName } from "@usine/core/loop";
-import { MessageCode } from "@usine/core/message";
+import { MessageCode, plainText, renderFromCatalog } from "@usine/core/message";
 import { OperationName } from "@usine/core/plugin";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
@@ -43,11 +43,19 @@ interface CoreOperation {
   readonly handler: (operator: Operator["Service"]) => CoreOperationHandler;
 }
 
-/** The answer of a core operation that ran. */
-const completed = (operation: OperationName) => ({
-  code: MessageCode.make("operation.completed"),
-  data: { operation },
-});
+/**
+ * The answer of the core's operation `operation` that ran, with its label, which the catalog
+ * entry of its name builds from `labelData`.
+ */
+const completed = (operation: OperationName, labelData: Schema.JsonObject) =>
+  renderFromCatalog(catalogEntries, operation, labelData).pipe(
+    // The catalog's tests render every label from the data that its schema accepts.
+    Effect.orDie,
+    Effect.map(({ message }) => ({
+      code: MessageCode.make("operation.completed"),
+      data: { operation, label: plainText(message) },
+    })),
+  );
 
 /**
  * Returns the operation `name`, which calls the Operator member of `endpoint` with the parameters
@@ -60,6 +68,8 @@ const coreOperation = <Parameters>(spec: {
   readonly endpoint: WriteOperation;
   readonly parameters: Schema.Codec<Parameters, Schema.JsonObject>;
   readonly request: (parameters: Parameters) => WriteRequest;
+  /** The data of the operation's label in the outcome; none by default. */
+  readonly labelData?: (parameters: Parameters) => Schema.JsonObject;
   readonly run: (
     operator: Operator["Service"],
     parameters: Parameters,
@@ -98,16 +108,19 @@ const coreOperation = <Parameters>(spec: {
       ),
       run: (call) =>
         parametersOf(call).pipe(
-          Effect.flatMap((parameters) => spec.run(operator, parameters)),
-          Effect.mapError(refusal),
-          Effect.tapError((refused) =>
-            Effect.logInfo("A core operation refused its call as its typed endpoint does", {
-              operation: name,
-              endpoint: endpointId,
-              code: refused.code,
-            }),
+          Effect.flatMap((parameters) =>
+            spec.run(operator, parameters).pipe(
+              Effect.mapError(refusal),
+              Effect.tapError((refused) =>
+                Effect.logInfo("A core operation refused its call as its typed endpoint does", {
+                  operation: name,
+                  endpoint: endpointId,
+                  code: refused.code,
+                }),
+              ),
+              Effect.andThen(completed(name, spec.labelData?.(parameters) ?? {})),
+            ),
           ),
-          Effect.as(completed(name)),
           Effect.withSpan("CoreOperations.run", { attributes: { operation: name } }),
         ),
     }),
@@ -145,6 +158,8 @@ export const coreOperations: ReadonlyArray<CoreOperation> = [
     endpoint: "resolveFailure",
     parameters: AttemptParameters,
     request: ({ runId }) => ({ operation: "resolveFailure", input: runId }),
+    // The outcome doesn't say whether the failure was a question.
+    labelData: () => ({ question: false }),
     run: (operator, { runId, attemptId }) => operator.resolveFailure(runId, attemptId),
   }),
   coreOperation({
@@ -159,6 +174,7 @@ export const coreOperations: ReadonlyArray<CoreOperation> = [
     endpoint: "pickOutcome",
     parameters: Schema.Struct({ runId: RunId, attemptId: AttemptId, outcome: OutcomeName }),
     request: ({ runId }) => ({ operation: "pickOutcome", input: runId }),
+    labelData: ({ outcome }) => ({ outcome }),
     run: (operator, { runId, attemptId, outcome }) =>
       operator.pickOutcome(runId, attemptId, outcome),
   }),

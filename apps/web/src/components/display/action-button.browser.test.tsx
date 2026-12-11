@@ -14,7 +14,7 @@ const decodeAction = Schema.decodeUnknownSync(Schema.toCodecJson(Action));
 
 const outcome = Message.make({
   code: MessageCode.make("operation.completed"),
-  data: { operation: "sentry.recheck" },
+  data: { operation: "sentry.recheck", label: "Check again now" },
   message: "Done.",
 });
 

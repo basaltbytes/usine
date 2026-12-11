@@ -9,7 +9,11 @@ const NoData = Schema.Struct({});
 
 /** The data of the outcome and of the labels of the core's operations, by code. */
 export const operationData = {
-  "operation.completed": Schema.Struct({ operation: Schema.String }),
+  "operation.completed": Schema.Struct({
+    operation: Schema.String,
+    /** The operation's label, as its button shows it, such as "Reset cycle budget". */
+    label: Schema.String,
+  }),
   "usine.approve": NoData,
   "usine.retry": NoData,
   "usine.retry_with_current_agent": NoData,
@@ -33,7 +37,7 @@ export type OperationMessageCode = keyof typeof operationData;
 export const operationEntries: {
   readonly [Code in OperationMessageCode]: MessageEntry<(typeof operationData)[Code]["Type"]>;
 } = entries(operationData, {
-  "operation.completed": { template: "usine ran {operation}." },
+  "operation.completed": { template: "Done: {label}." },
   "usine.approve": { template: "Approve" },
   "usine.retry": { template: "Retry" },
   "usine.retry_with_current_agent": { template: "Retry with current agent" },

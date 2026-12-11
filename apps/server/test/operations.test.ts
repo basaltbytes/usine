@@ -327,72 +327,85 @@ const operationCall = (parameters: Record<string, string>) => ({ parameters, rep
 /** Each of the core's operations: its name, its parameters, and the typed endpoint that does it. */
 const rows: ReadonlyArray<{
   readonly operation: string;
+  /** The operation's label, which its outcome names. */
+  readonly label: string;
   readonly parameters: Record<string, string>;
   readonly path: string;
   readonly payload: Schema.JsonObject;
 }> = [
   {
     operation: "usine.approve",
+    label: "Approve",
     parameters: { runId },
     path: `/api/runs/${runId}/approve`,
     payload: {},
   },
   {
     operation: "usine.retry",
+    label: "Retry",
     parameters: { runId },
     path: `/api/runs/${runId}/retry`,
     payload: {},
   },
   {
     operation: "usine.retry_with_current_agent",
+    label: "Retry with current agent",
     parameters: { runId },
     path: `/api/runs/${runId}/retry-with-current-agent`,
     payload: {},
   },
   {
     operation: "usine.resolve_failure",
+    label: "Mark resolved",
     parameters: { runId, attemptId },
     path: `/api/runs/${runId}/resolve-failure`,
     payload: { attemptId },
   },
   {
     operation: "usine.apply_ci_labels",
+    label: "Apply CI labels",
     parameters: { runId, attemptId },
     path: `/api/runs/${runId}/apply-ci-labels`,
     payload: { attemptId },
   },
   {
     operation: "usine.pick_outcome",
+    label: "Pick approved",
     parameters: { runId, attemptId, outcome: OutcomeName.make("approved") },
     path: `/api/runs/${runId}/pick-outcome`,
     payload: { attemptId, outcome: "approved" },
   },
   {
     operation: "usine.run_again",
+    label: "Run again",
     parameters: { runId },
     path: `/api/runs/${runId}/run-again`,
     payload: { task: detail.run.task, agent },
   },
   {
     operation: "usine.reset_cycle_budget",
+    label: "Reset cycle budget",
     parameters: { askId },
     path: "/api/cycle-budgets/reset",
     payload: { askId },
   },
   {
     operation: "usine.unpause",
+    label: "Resume",
     parameters: { loop },
     path: `/api/loops/${loop}/unpause`,
     payload: {},
   },
   {
     operation: "usine.check_github_access",
+    label: "Check GitHub access again",
     parameters: {},
     path: "/api/github/access/check",
     payload: {},
   },
   {
     operation: "usine.discard_leftovers",
+    label: "Discard leftovers",
     parameters: { worker },
     path: `/api/workers/${worker}/discard-leftovers`,
     payload: {},
@@ -418,7 +431,8 @@ describe("the operations route", () => {
           const called = yield* post(route, operationCall(row.parameters), credential);
           assert.strictEqual(called.status, 200, called.text);
           assert.deepStrictEqual(called.body.code, "operation.completed");
-          assert.deepStrictEqual(called.body.data, { operation: row.operation });
+          assert.deepStrictEqual(called.body.data, { operation: row.operation, label: row.label });
+          assert.strictEqual(called.body.message, `Done: ${row.label}.`);
           assert.deepStrictEqual(state.actions.splice(0), typedActions);
           assert.strictEqual(typedActions.length, 1);
 
