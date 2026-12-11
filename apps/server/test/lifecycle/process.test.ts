@@ -216,6 +216,61 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
     }),
   );
 
+  it.live(
+    "restarts and stops an instance of an older release without its checks, and says so",
+    () =>
+      Effect.gen(function* () {
+        const directory = instanceFolder();
+        const first = yield* startFixture(directory);
+        writeFileSync(join(directory, "fixture-older"), "");
+        writeFileSync(
+          join(directory, "fixture-runs.json"),
+          jsonKey([{ id: "run-live", state: "Running" }]),
+        );
+        writeFileSync(
+          join(directory, "fixture-gateway-env"),
+          `USINE_TEST_GATEWAY_TOKEN_${process.pid}`,
+        );
+        const older = "The running usine is older than this CLI's release, so";
+
+        const restarted = yield* runCli(directory, ["restart", "--timeout", "20"]);
+        assert.include(
+          restarted,
+          `${older} usine restart didn't check that the next start has the gateway variables it needs.`,
+        );
+        assert.include(restarted, `${older} usine restart didn't check for running attempts.`);
+        const restartedState = yield* probeInstance(directory).pipe(Effect.provide(services));
+        assert(restartedState._tag === "Running");
+        pids.add(restartedState.record.pid);
+        assert.isFalse(alive(first.pid));
+
+        // Without a readable record, the older instance's port answers, and the checks pass there.
+        writeFileSync(instanceFiles(directory).record, "unreadable");
+        const fallback = InstanceLaunch.make({
+          node: first.launch.node,
+          nodeOptions: first.launch.nodeOptions,
+          script: FIXTURE,
+          port: yield* freePort,
+          logLevel: "Info",
+          allowVolatileInstance: false,
+        });
+        yield* restart(directory, options(20), Effect.succeed(fallback)).pipe(
+          Effect.provide(services),
+        );
+        const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+        assert(state._tag === "Running");
+        pids.add(state.record.pid);
+        assert.isFalse(alive(restartedState.record.pid));
+
+        const stopped = yield* runCli(directory, ["stop", "--timeout", "20"]);
+        assert.include(
+          stopped,
+          `${older} usine stop can't list its running attempts. The drain still waits for them to end.`,
+        );
+        assert.isFalse(alive(state.record.pid));
+      }),
+  );
+
   // Another user's descriptors are unreadable, so this runs where pid 1 belongs to someone else.
   it.live.skipIf(!pid1OfAnotherUser)(
     "refuses to restart an instance without a readable record whose ports it can't list",

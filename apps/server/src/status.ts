@@ -175,7 +175,11 @@ const runningLines = Effect.fn("Cli.statusRunning")(function* (
   const now = yield* DateTime.now;
   const runs = yield* listRuns(record.launch.port, directory).pipe(
     Effect.map(openRuns),
-    Effect.catchTag("OperatorApiError", (error) => Effect.succeed(`unavailable: ${error.reason}`)),
+    Effect.catchTags({
+      OperatorApiError: (error) => Effect.succeed(`unavailable: ${error.reason}`),
+      OlderInstanceError: () =>
+        Effect.succeed("unknown: the running usine is older than this CLI's release"),
+    }),
   );
   const github = yield* gitHubLines(record.launch.port, directory, now);
   const instancePath = yield* realPathOrSelf(directory);

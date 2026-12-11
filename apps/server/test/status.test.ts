@@ -29,7 +29,7 @@ import {
   ProcessId,
   instanceFiles,
 } from "../src/instance/record.ts";
-import { OperatorApiError, listRuns } from "../src/instance/operator-api.ts";
+import { OlderInstanceError, OperatorApiError, listRuns } from "../src/instance/operator-api.ts";
 import { status } from "../src/status.ts";
 
 const folders: Array<string> = [];
@@ -80,10 +80,11 @@ const checkedNow: Answer = {
 /**
  * Serves `GET /api/views/navigation` with `runs`, `GET /api/github` with `github`, and
  * `GET /api/github/access` with `access` on a free port, as a running instance would, and records
- * each requested path in `requested`.
+ * each requested path in `requested`. Without `runs`, it answers HTTP 404 for the view, as an
+ * instance of a release from before the views does.
  */
 const fakeOperatorApi = (
-  runs: ReadonlyArray<{ id: string; state: Schema.Json }>,
+  runs: ReadonlyArray<{ id: string; state: Schema.Json }> | null,
   github: Answer = appIdentity,
   access: Answer = checkedNow,
   requested: Array<string> = [],
@@ -102,7 +103,7 @@ const fakeOperatorApi = (
         response.end(jsonKey(answer.body));
         return;
       }
-      if (request.url !== "/api/views/navigation") {
+      if (request.url !== "/api/views/navigation" || runs === null) {
         response.writeHead(404).end();
         return;
       }
@@ -364,6 +365,23 @@ describe("usine status", () => {
       assert.instanceOf(error, OperatorApiError);
       assert.strictEqual(error.url, `http://127.0.0.1:${port}/api/views/navigation`);
     }),
+  );
+
+  it.live(
+    "says that an instance of an older release, without the views, doesn't list its runs",
+    () =>
+      Effect.gen(function* () {
+        const directory = instanceFolder();
+        const port = yield* fakeOperatorApi(null);
+        const report = yield* statusWhileHeld(directory, port);
+        assert.include(
+          report.lines,
+          "  runs      unknown: the running usine is older than this CLI's release",
+        );
+        const error = yield* listRuns(port, directory).pipe(Effect.flip, Effect.provide(services));
+        assert.instanceOf(error, OlderInstanceError);
+        assert.strictEqual(error.url, `http://127.0.0.1:${port}/api/views/navigation`);
+      }),
   );
 
   it.live("lists the runs of an instance of another release, without a version header", () =>

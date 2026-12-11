@@ -10,6 +10,7 @@
 // then exits with status 1 a second later, before it writes the admin token, as a failed migration
 // does. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
+// If `fixture-older` exists, it answers HTTP 404 for the views, as a release from before them does.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -90,7 +91,7 @@ const listen = (port, started, answered) =>
           response.writeHead(401).end();
           return;
         }
-        const body = responses[request.url];
+        const body = existsSync(fixtureFile("fixture-older")) ? undefined : responses[request.url];
         if (body === undefined) {
           response.writeHead(404).end();
           return;

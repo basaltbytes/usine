@@ -114,6 +114,19 @@ export class OperatorApiError extends Schema.TaggedError<
 >("@usine/server/OperatorApiError")("OperatorApiError", {
   url: Schema.String,
   reason: Schema.String,
+  /** The HTTP status of a refusal, absent when nothing answered or the answer didn't decode. */
+  status: Schema.optional(Schema.Int),
+}) {}
+
+/**
+ * The running instance answered HTTP 404 for a view: it runs a release older than this CLI's, from
+ * before the views of `/api/views`. This CLI has no other read of the same data.
+ */
+export class OlderInstanceError extends Schema.TaggedError<
+  OlderInstanceError,
+  Brand.Brand<"@usine/server/instance/operator-api/OlderInstanceError">
+>("@usine/server/OlderInstanceError")("OlderInstanceError", {
+  url: Schema.String,
 }) {}
 
 const apiUrl = (port: Port, path: string) => `http://${SERVER_HOST}:${port}${path}`;
@@ -137,6 +150,7 @@ const getJson = <A, I>(
     const body = yield* Effect.orElseSucceed(response.json, () => null);
     return yield* OperatorApiError.make({
       url,
+      status: response.status,
       reason: Option.match(decodeFailure(body), {
         onNone: () => `HTTP status ${response.status}`,
         onSome: ({ code, message }) =>
@@ -156,15 +170,31 @@ const getJson = <A, I>(
   );
 };
 
+/** Reads a view, and fails with `OlderInstanceError` if the instance doesn't serve it. */
+const getView = <A, I>(
+  port: Port,
+  path: string,
+  schema: Schema.Codec<A, I>,
+  directory: InstanceDirectory,
+) =>
+  getJson(port, path, schema, directory).pipe(
+    Effect.catchTag("OperatorApiError", (error) =>
+      Effect.fail<OperatorApiError | OlderInstanceError>(
+        error.status === 404 ? OlderInstanceError.make({ url: error.url }) : error,
+      ),
+    ),
+  );
+
 /**
  * Lists the Runs of the instance that listens on `port`, with one `GET /api/views/navigation`,
- * which has the projects' runs without their boards.
+ * which has the projects' runs without their boards. Fails with `OlderInstanceError` on an
+ * instance of an older release, which has no such view.
  */
 export const listRuns = Effect.fn("Instance.listRuns")(function* (
   port: Port,
   directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
 ) {
-  const navigation = yield* getJson(port, "/api/views/navigation", Navigation, directory);
+  const navigation = yield* getView(port, "/api/views/navigation", Navigation, directory);
   return navigation.projects.flatMap(({ runs }) => runs);
 });
 
@@ -208,13 +238,14 @@ export const readGitHubAccess = Effect.fn("Instance.readGitHubAccess")(function*
 
 /**
  * Returns the environment variables with the gateways' admin tokens, which `usine up` reads at
- * startup, from `GET /api/views/configuration`.
+ * startup, from `GET /api/views/configuration`. Fails with `OlderInstanceError` on an instance of an
+ * older release, which has no such view.
  */
 export const gatewayTokenVariables = Effect.fn("Instance.gatewayTokenVariables")(function* (
   port: Port,
   directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
 ) {
-  const configuration = yield* getJson(port, "/api/views/configuration", Configuration, directory);
+  const configuration = yield* getView(port, "/api/views/configuration", Configuration, directory);
   return [...new Set(configuration.workers.flatMap(({ gateway }) => gateway?.adminTokenEnv ?? []))];
 });
 
