@@ -37,7 +37,7 @@ A save or an import checks each entry against the plugin's manifest and refuses 
 
 An entry for a plugin that isn't loaded, such as one added since the last start, is saved as written. usine checks it when it loads the plugin at the next start, and a problem then is the plugin's need in **Needs attention**. A plugin that usine imported and then failed, such as on its entry's settings, still checks its entry with its manifest. The entry of a bundled plugin that isn't loaded has no `package`. A loop on a stream of a plugin that the configuration has an entry for, or that ships with usine, and that isn't loaded is quarantined, and the rest of the configuration loads. A loop on a stream of any other plugin, such as `githb.issue`, is refused.
 
-Only instance admins can change plugin entries. To change an entry, run `usine config edit plugin <name>`, such as `usine config edit plugin github`. To add or remove an entry, export the configuration, edit `plugins` in `usine.yaml`, and import it. See [`usine config`](/reference/configuration/config/).
+Only instance admins can change plugin entries. To change an entry, open the plugin's page under **Instance > Plugins**, or run `usine config edit plugin <name>`, such as `usine config edit plugin github`. On the page of a bundled plugin without an entry, **Save settings** or **Add entry** adds one. To add an entry that names a `package`, or to remove an entry, export the configuration, edit `plugins` in `usine.yaml`, and import it. See [`usine config`](/reference/configuration/config/).
 
 ### When a change applies
 

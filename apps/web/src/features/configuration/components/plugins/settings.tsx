@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PluginJsonSchemaView } from "@usine/api/configuration";
-import { ConfigurationInvalidRefusal, OperatorHttpError } from "@usine/api/operator";
+import { ConfigurationInvalidRefusal } from "@usine/api/operator";
 import type { PluginName } from "@usine/core/plugin";
 import type { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { Schema } from "effect";
@@ -16,13 +16,13 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { sameJson } from "~/features/configuration/lib/flow/save";
 import {
   pluginSettingFields,
+  type PluginSetting,
   type PluginSettingField,
 } from "~/features/configuration/lib/plugin-settings";
 import { fieldValue, withField, type FormProblem } from "~/features/configuration/lib/forms";
 import {
-  configurationHeadQuery,
-  entityQuery,
   newConfigurationSaveId,
+  pluginEntryQuery,
   useConfigurationWrite,
 } from "~/features/configuration/queries";
 import { editorCopy } from "~/features/configuration/strings";
@@ -36,23 +36,34 @@ type SettingFieldProps = {
   readonly problems: readonly FormProblem[];
 };
 
+/** Returns the description of `setting`, with its default when the entry `value` doesn't set it. */
+const describe = (setting: PluginSetting, value: Schema.JsonObject): string | undefined => {
+  const unset =
+    value[setting.key] === undefined && setting.defaultText !== undefined
+      ? pluginCopy.unsetDefault(setting.defaultText)
+      : undefined;
+  const parts = [setting.description, unset].filter((part) => part !== undefined);
+  return parts.length === 0 ? undefined : parts.join(" ");
+};
+
 /** Renders one setting: a checkbox for a boolean, and a text, number, or choice field otherwise. */
 const SettingField = ({ field, value, onChange, problems }: SettingFieldProps) => {
   const id = useId();
+  const description = describe(field, value);
   if (field.kind === "boolean")
     return (
       <div className="flex flex-col gap-1">
         <Label>
           <Checkbox
             checked={fieldValue(value, field.key) === true}
-            aria-describedby={field.description === undefined ? undefined : `${id}-help`}
+            aria-describedby={description === undefined ? undefined : `${id}-help`}
             onCheckedChange={(checked) => onChange(withField(value, field.key, checked))}
           />
           {field.label}
         </Label>
-        {field.description !== undefined && (
+        {description !== undefined && (
           <p id={`${id}-help`} className="text-xs text-muted-foreground">
-            {field.description}
+            {description}
           </p>
         )}
       </div>
@@ -65,12 +76,39 @@ const SettingField = ({ field, value, onChange, problems }: SettingFieldProps) =
       path={field.key}
       label={field.label}
       optional={!field.required}
-      {...(field.description === undefined ? {} : { description: field.description })}
+      {...(description === undefined ? {} : { description })}
       {...(field.kind === "number" ? { kind: "number" } : {})}
       {...(field.kind === "choice" ? { options: field.options } : {})}
     />
   );
 };
+
+type OtherSettingsProps = {
+  readonly settings: readonly PluginSetting[];
+  readonly value: Schema.JsonObject;
+};
+
+/** Lists the settings that the form doesn't render, with their defaults when the entry lacks them. */
+const OtherSettings = ({ settings, value }: OtherSettingsProps) => (
+  <ul className="flex flex-col gap-2">
+    {settings.map((setting) => {
+      const description = describe(setting, value);
+      return (
+        <li key={setting.key} className="flex flex-col gap-0.5">
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <span className="font-medium">{setting.label}</span>
+            {setting.label !== setting.key && (
+              <span className="font-mono text-xs text-muted-foreground">{setting.key}</span>
+            )}
+          </span>
+          {description !== undefined && (
+            <span className="text-muted-foreground">{description}</span>
+          )}
+        </li>
+      );
+    })}
+  </ul>
+);
 
 type SettingsFormProps = {
   readonly plugin: PluginName;
@@ -145,7 +183,14 @@ const SettingsForm = ({
         </div>
       </fieldset>
       {other.length > 0 && (
-        <p className="text-muted-foreground">{pluginCopy.otherSettings(other)}</p>
+        <div className="flex flex-col gap-2">
+          <OtherSettings settings={other} value={value} />
+          {canEdit && (
+            <p className="text-muted-foreground">
+              {creates ? pluginCopy.otherSettingsNewEntry : pluginCopy.otherSettings}
+            </p>
+          )}
+        </div>
       )}
       {canEdit && fields.length > 0 && (
         <>
@@ -200,36 +245,28 @@ type PluginSettingsProps = {
 export const PluginSettings = ({ plugin, schema }: PluginSettingsProps) => {
   const can = useInstanceCan();
   const [saved, setSaved] = useState(false);
-  const entity = useQuery({ ...entityQuery(entityKey("plugin", plugin)), retry: false });
-  const missing =
-    entity.isError &&
-    Schema.is(OperatorHttpError)(entity.error) &&
-    entity.error.error === "ConfigurationNotFound";
-  const head = useQuery({ ...configurationHeadQuery(), enabled: missing });
-  if (entity.isError && !missing) return <ErrorAlert message={entity.error.message} />;
-  if (head.isError) return <ErrorAlert message={head.error.message} />;
-  const base = missing
-    ? head.data === undefined
-      ? undefined
-      : { value: {}, number: head.data.number, canEdit: can.createEntity.plugin.allowed }
-    : entity.data === undefined
-      ? undefined
-      : {
-          value: isObject(entity.data.value) ? entity.data.value : {},
-          number: entity.data.number,
-          canEdit: entity.data.can.replaceConfigurationEntity.allowed,
-        };
-  if (base === undefined) return <p role="status">{editorCopy.loading}</p>;
+  const entry = useQuery(pluginEntryQuery(plugin));
+  if (entry.data === undefined)
+    return entry.isError ? (
+      <ErrorAlert message={entry.error.message} />
+    ) : (
+      <p role="status">{editorCopy.loading}</p>
+    );
+  const { entity, number } = entry.data;
   return (
     <SettingsForm
       // A new revision starts the form again from the stored entry.
-      key={base.number}
+      key={number}
       plugin={plugin}
       schema={schema}
-      initial={base.value}
-      number={base.number}
-      canEdit={base.canEdit}
-      creates={missing}
+      initial={entity !== null && isObject(entity.value) ? entity.value : {}}
+      number={number}
+      canEdit={
+        entity === null
+          ? can.createEntity.plugin.allowed
+          : entity.can.replaceConfigurationEntity.allowed
+      }
+      creates={entity === null}
       saved={saved}
       onSaved={setSaved}
     />

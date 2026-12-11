@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { CommandButton } from "~/components/command-palette/button";
 import type { PluginManifestView, PluginsView, PluginView } from "@usine/api/configuration";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import {
@@ -19,7 +21,9 @@ import {
   Missing,
 } from "~/features/configuration/components/section";
 import { entityKey } from "~/features/configuration/lib/entities";
-import { entityQuery } from "~/features/configuration/queries";
+import { pluginEntryQuery } from "~/features/configuration/queries";
+import { useInstanceCan } from "~/lib/permissions";
+import { NewPluginEntry } from "./entry";
 import { pluginCopy } from "./strings";
 import { PluginPreflight } from "./preflight";
 import { PluginSettings } from "./settings";
@@ -164,6 +168,77 @@ const Operations = ({ manifest, agentOperations }: Omit<ManifestProps, "name">) 
     </DetailSection>
   );
 
+type PluginPageProps = {
+  readonly plugin: PluginView;
+  readonly view: PluginsView;
+};
+
+const PluginPage = ({ plugin, view }: PluginPageProps) => {
+  const can = useInstanceCan();
+  const [adding, setAdding] = useState(false);
+  const entry = useQuery(pluginEntryQuery(plugin.name)).data;
+  const key = entityKey("plugin", plugin.name);
+  const { manifest } = plugin;
+  // Only an entry that exists gets the editor's Edit, Delete, and history. Without one, Add entry
+  // opens the text editor on a new entry, for the settings that the form doesn't render.
+  const stored = entry !== undefined && entry.entity !== null;
+  const missing = entry !== undefined && entry.entity === null;
+  return (
+    <ConfigurationPage
+      title={plugin.name}
+      {...(stored ? { entity: key } : {})}
+      marks={<PluginStatus plugin={plugin} />}
+      actions={
+        missing &&
+        can.createEntity.plugin.allowed && (
+          <CommandButton
+            command={pluginCopy.addEntryCommand(plugin.name)}
+            variant="outline"
+            disabled={adding}
+            onClick={() => setAdding(true)}
+          >
+            {pluginCopy.addEntry}
+          </CommandButton>
+        )
+      }
+    >
+      {adding && missing ? (
+        <NewPluginEntry plugin={plugin.name} number={entry.number} close={() => setAdding(false)} />
+      ) : (
+        <>
+          <PluginTrust trust={view.trust} />
+          <DetailColumns facts={<PluginFacts plugin={plugin} />}>
+            {plugin.reason !== null && (
+              <Alert variant="destructive" role="status">
+                <AlertTitle>
+                  {plugin.load === "Refused" ? pluginCopy.refused : pluginCopy.failed}
+                </AlertTitle>
+                <AlertDescription className="wrap-anywhere">{plugin.reason}</AlertDescription>
+              </Alert>
+            )}
+            {manifest === null ? (
+              <p className="text-muted-foreground">{pluginCopy.noManifest}</p>
+            ) : (
+              <>
+                <DetailSection title={pluginCopy.settings}>
+                  <PluginSettings plugin={plugin.name} schema={manifest.settings} />
+                </DetailSection>
+                <Secrets manifest={manifest} />
+                <Reach name={plugin.name} manifest={manifest} />
+                <Streams manifest={manifest} />
+                <Operations manifest={manifest} agentOperations={view.agentOperations} />
+              </>
+            )}
+            <DetailSection title={pluginCopy.preflight} aside={pluginCopy.preflightTiming}>
+              <PluginPreflight plugin={plugin} />
+            </DetailSection>
+          </DetailColumns>
+        </>
+      )}
+    </ConfigurationPage>
+  );
+};
+
 type PluginDetailProps = {
   readonly name: string;
   readonly view: PluginsView;
@@ -171,13 +246,11 @@ type PluginDetailProps = {
 
 /**
  * Renders a plugin: how the server loaded it, its settings form, its secrets, what it reaches, its
- * streams and operations, and its preflight. Edit opens its entry in the text editor.
+ * streams and operations, and its preflight. Edit opens its entry in the text editor, and Add
+ * entry opens a new one when the instance has none.
  */
 export const PluginDetail = ({ name, view }: PluginDetailProps) => {
   const plugin = view.plugins.find((candidate) => candidate.name === name);
-  const key = entityKey("plugin", name);
-  // Only an entry that exists gets the editor's Edit, Delete, and history.
-  const stored = useQuery({ ...entityQuery(key), retry: false }).data !== undefined;
   if (plugin === undefined)
     return (
       <ConfigurationPage title={name}>
@@ -190,40 +263,5 @@ export const PluginDetail = ({ name, view }: PluginDetailProps) => {
         </Missing>
       </ConfigurationPage>
     );
-  const { manifest } = plugin;
-  return (
-    <ConfigurationPage
-      title={plugin.name}
-      {...(stored ? { entity: key } : {})}
-      marks={<PluginStatus plugin={plugin} />}
-    >
-      <PluginTrust trust={view.trust} />
-      <DetailColumns facts={<PluginFacts plugin={plugin} />}>
-        {plugin.reason !== null && (
-          <Alert variant="destructive" role="status">
-            <AlertTitle>
-              {plugin.load === "Refused" ? pluginCopy.refused : pluginCopy.failed}
-            </AlertTitle>
-            <AlertDescription className="wrap-anywhere">{plugin.reason}</AlertDescription>
-          </Alert>
-        )}
-        {manifest === null ? (
-          <p className="text-muted-foreground">{pluginCopy.noManifest}</p>
-        ) : (
-          <>
-            <DetailSection title={pluginCopy.settings}>
-              <PluginSettings plugin={plugin.name} schema={manifest.settings} />
-            </DetailSection>
-            <Secrets manifest={manifest} />
-            <Reach name={plugin.name} manifest={manifest} />
-            <Streams manifest={manifest} />
-            <Operations manifest={manifest} agentOperations={view.agentOperations} />
-          </>
-        )}
-        <DetailSection title={pluginCopy.preflight} aside={pluginCopy.preflightTiming}>
-          <PluginPreflight plugin={plugin} />
-        </DetailSection>
-      </DetailColumns>
-    </ConfigurationPage>
-  );
+  return <PluginPage plugin={plugin} view={view} />;
 };

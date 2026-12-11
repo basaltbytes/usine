@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { entityKey } from "~/features/configuration/lib/entities";
-import { entityQuery, pluginsQuery } from "~/features/configuration/queries";
+import { entityQuery, pluginEntryQuery, pluginsQuery } from "~/features/configuration/queries";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
@@ -105,10 +105,57 @@ const refused = PluginView.make({
   can: { runPreflight: { allowed: false, reason: message("plugin.preflight_not_loaded", "No.") } },
 });
 
+/** A bundled plugin whose settings all have defaults, like `github`, on an instance without its entry. */
+const bundled = PluginView.make({
+  name: PluginName.make("hub"),
+  bundled: true,
+  package: "@usine/plugin-hub",
+  version: "1.0.0",
+  level: "2.0.0",
+  adapter: null,
+  load: "Loaded",
+  reason: null,
+  running: true,
+  preflight: null,
+  manifest: {
+    settings: {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "object",
+      properties: {
+        poll_interval: {
+          type: "integer",
+          minimum: 1,
+          title: "Poll interval",
+          description: "Seconds between two polls.",
+          default: 60,
+        },
+        webhooks: {
+          anyOf: [
+            { type: "object", properties: { mode: { type: "string", enum: ["off"] } } },
+            { type: "object", properties: { mode: { type: "string", enum: ["deliveries"] } } },
+          ],
+          title: "Webhooks",
+          description: "Where webhook hints come from.",
+          default: { mode: "off" },
+        },
+      },
+      additionalProperties: true,
+    },
+    secrets: [],
+    egress: [],
+    streams: [],
+    webhook: false,
+    uses: [],
+    factoryEvents: [],
+    operations: [],
+  },
+  can: { runPreflight: allowed },
+});
+
 const view = PluginsView.make({
   trust: message("plugin.trust", trust),
   agentOperations: message("plugin.agent_operations", tokens),
-  plugins: [sentry, refused],
+  plugins: [sentry, refused, bundled],
 });
 
 const entry = {
@@ -137,16 +184,18 @@ beforeEach(() => {
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   queryClient.setQueryData(pluginsQuery().queryKey, view);
-  queryClient.setQueryData(
-    entityQuery(entityKey("plugin", "sentry")).queryKey,
-    ConfigurationEntityView.make({
-      key: entityKey("plugin", "sentry"),
-      value: entry,
-      text: "",
-      number: ConfigurationRevisionNumber.make(4),
-      can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
-    }),
-  );
+  const stored = ConfigurationEntityView.make({
+    key: entityKey("plugin", "sentry"),
+    value: entry,
+    text: "",
+    number: ConfigurationRevisionNumber.make(4),
+    can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
+  });
+  queryClient.setQueryData(entityQuery(entityKey("plugin", "sentry")).queryKey, stored);
+  queryClient.setQueryData(pluginEntryQuery(sentry.name).queryKey, {
+    entity: stored,
+    number: stored.number,
+  });
 });
 
 afterEach(async () => {
@@ -226,8 +275,10 @@ it("renders a plugin's settings form from its served schema, its reach, and its 
   await expect.element(page.getByRole("spinbutton", { name: "Poll interval" })).toHaveValue(null);
   await expect.element(page.getByRole("checkbox", { name: "Verbose" })).not.toBeChecked();
   await expect.element(page.getByRole("combobox", { name: "Mode" })).toHaveValue("poll");
+  // The settings that the form doesn't render are listed, with how to change them.
+  await expect.element(page.getByText("projects", { exact: true })).toBeVisible();
   await expect
-    .element(page.getByText("To change projects, edit the entry as text with Edit."))
+    .element(page.getByText("To change these settings, edit the entry as text with Edit."))
     .toBeVisible();
   await expect.element(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
   // The secret shows its variable and whether it is set, and the reach its sentences.
@@ -280,4 +331,116 @@ it("runs a plugin's preflight on demand, and offers none for a refused plugin", 
   await mount("/configuration/plugins/old");
   await expect.element(page.getByText("its peer range ^0.3.0 excludes 0.4.0")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Run preflight" })).toBeDisabled();
+});
+
+type HubAnswers = {
+  /** The answer to a save of the plugin's entry. */
+  readonly save: () => Response;
+};
+
+/**
+ * Answers the reads of the `hub` plugin, which has no entry at revision 7, and its template, and
+ * records each save of its entry.
+ */
+const interceptHub = ({ save }: HubAnswers) => {
+  const sent: Sent[] = [];
+  const send = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    const path = new URL(request.url, location.origin).pathname;
+    if (path === "/api/configuration/entities/plugin/hub" && request.method === "GET")
+      return Response.json(
+        { error: "ConfigurationNotFound", message: "No plugin entity named hub" },
+        { status: 404 },
+      );
+    if (path === "/api/configuration/head") return Response.json({ number: 7 });
+    if (path === "/api/configuration/templates/plugin/hub")
+      return Response.json({
+        key: { kind: "plugin", identifier: "hub" },
+        value: {},
+        text: "{}\n",
+        problems: [],
+      });
+    if (path === "/api/configuration/entities/plugin/hub" && request.method === "PUT") {
+      sent.push({ method: request.method, path, body: await request.clone().json() });
+      return save();
+    }
+    return send(input, init);
+  });
+  return sent;
+};
+
+const tooLow = "Expected a value greater than or equal to 1";
+
+it("keeps the typed value and shows the problem at its field when the server refuses a save that adds the entry", async () => {
+  const sent = interceptHub({
+    save: () =>
+      Response.json(
+        {
+          error: "ConfigurationInvalid",
+          message: "The configuration is invalid.",
+          problems: [
+            {
+              entity: { kind: "plugin", identifier: "hub" },
+              path: ["poll_interval"],
+              message: tooLow,
+            },
+          ],
+        },
+        { status: 422 },
+      ),
+  });
+  await mount("/configuration/plugins/hub");
+  await expect
+    .element(
+      page.getByText("This plugin has no entry in usine.yaml yet. Saving its settings adds one."),
+    )
+    .toBeVisible();
+  const interval = page.getByRole("spinbutton", { name: "Poll interval" });
+  await interval.fill("0");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]?.body).toMatchObject({ value: { poll_interval: 0 }, expected: 7 });
+  await expect.element(page.getByText(tooLow).first()).toBeVisible();
+  await expect.element(interval).toHaveAttribute("aria-invalid", "true");
+  // The reads that follow the refusal don't start the form again.
+  await expect.poll(() => queryClient.isFetching()).toBe(0);
+  await expect.element(interval).toHaveValue(0);
+  await expect.element(page.getByText(tooLow).first()).toBeVisible();
+});
+
+it("shows the defaults of unset settings, and offers Add entry, which opens a new entry as text, on a plugin without an entry", async () => {
+  const sent = interceptHub({
+    save: () =>
+      Response.json(
+        { error: "ConfigurationStoreError", message: "The store is read-only" },
+        { status: 500 },
+      ),
+  });
+  await mount("/configuration/plugins/hub");
+  await expect
+    .element(page.getByText("Seconds between two polls. Not set, so the plugin uses 60."))
+    .toBeVisible();
+  await expect.element(page.getByText("Webhooks", { exact: true })).toBeVisible();
+  await expect
+    .element(
+      page.getByText('Where webhook hints come from. Not set, so the plugin uses {"mode":"off"}.'),
+    )
+    .toBeVisible();
+  // The sentence names the button that the page shows, and the page has no Edit without an entry.
+  await expect
+    .element(
+      page.getByText("To change these settings, write the plugin's entry as text with Add entry."),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Edit", exact: true }))
+    .not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Add entry" }).click();
+  const text = page.getByRole("textbox", { name: "Configuration text", exact: true });
+  await expect.element(text).toHaveValue("{}\n");
+  await text.fill("webhooks:\n  mode: deliveries\n");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]?.body).toMatchObject({ text: "webhooks:\n  mode: deliveries\n", expected: 7 });
 });

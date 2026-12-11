@@ -83,7 +83,7 @@ usine runs without a plugin that it doesn't load, and quarantines the loops on t
 
 ## Change a plugin's settings
 
-In the web UI, open **Instance > Plugins**, select the plugin, change its settings, and select **Save settings**. The form shows the plugin's text, number, yes-or-no, and choice settings. To change another setting, such as a list, or the entry's `secrets`, select **Edit**, which opens the entry as text.
+In the web UI, open **Instance > Plugins**, select the plugin, change its settings, and select **Save settings**. The form shows the plugin's text, number, yes-or-no, and choice settings, and lists its other settings, such as a list. A setting that the entry doesn't set shows the default that the plugin uses. To change another setting, or the entry's `secrets`, select **Edit**, which opens the entry as text. A plugin without an entry, such as `github` on a new instance, has **Add entry** instead, which opens a new entry as text.
 
 From a shell in the instance folder, edit the plugin's entry instead:
 

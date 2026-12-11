@@ -32,10 +32,20 @@ export type GitHubWebhooks = typeof GitHubWebhooks.Type;
  * 60 by default, and where webhook hints come from, `off` by default.
  */
 export const GitHubSettings = Schema.Struct({
-  pollInterval: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(60)),
-  ),
-  webhooks: GitHubWebhooks.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ mode: "off" }))),
+  pollInterval: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
+    .annotate({
+      title: "Poll interval",
+      description:
+        "Seconds between the starts of two GitHub poll cycles, longer under rate-limit backoff.",
+      default: 60,
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
+  webhooks: GitHubWebhooks.annotate({
+    title: "Webhooks",
+    description:
+      "Where webhook hints come from: off, deliveries for the GitHub App's delivery history, or endpoint for deliveries at the instance's webhook endpoint, whose public URL is public_url. Polling continues in every mode.",
+    default: { mode: "off" },
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({ mode: "off" }))),
 }).pipe(Schema.encodeKeys({ pollInterval: "poll_interval" }));
 
 export type GitHubSettings = typeof GitHubSettings.Type;

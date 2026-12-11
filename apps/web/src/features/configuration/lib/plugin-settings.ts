@@ -1,13 +1,19 @@
 import type { PluginJsonSchemaView } from "@usine/api/configuration";
 import { Schema } from "effect";
 
-/** A setting that the plugins view renders as a field: text, a number, a checkbox, or a choice. */
-export type PluginSettingField = {
+/** A setting of a plugin, as its settings schema describes it. */
+export type PluginSetting = {
   /** The setting's key in the plugin's entry. */
   readonly key: string;
   /** The schema's `title`, or the key without one. */
   readonly label: string;
   readonly description: string | undefined;
+  /** The schema's `default` as text: a string as is, and any other value as JSON. */
+  readonly defaultText: string | undefined;
+};
+
+/** A setting that the plugins view renders as a field: text, a number, a checkbox, or a choice. */
+export type PluginSettingField = PluginSetting & {
   readonly required: boolean;
   readonly kind: "string" | "number" | "boolean" | "choice";
   /** The values of a `choice` field; empty for the other kinds. */
@@ -15,12 +21,12 @@ export type PluginSettingField = {
 };
 
 /**
- * The settings of a plugin's schema: the ones that a field shows, and the keys of the others, such
- * as an object or a list, which the text editor changes.
+ * The settings of a plugin's schema: the ones that a field shows, and the others, such as an
+ * object or a list, which the text editor changes.
  */
 export type PluginSettingFields = {
   readonly fields: readonly PluginSettingField[];
-  readonly other: readonly string[];
+  readonly other: readonly PluginSetting[];
 };
 
 const isObject = Schema.is(Schema.JsonObject);
@@ -76,24 +82,28 @@ export const pluginSettingFields = (schema: PluginJsonSchemaView): PluginSetting
   const root = resolved(schema, schema);
   const required = root["required"];
   const fields: PluginSettingField[] = [];
-  const other: string[] = [];
+  const other: PluginSetting[] = [];
   for (const [key, property] of Object.entries(objectAt(root["properties"]))) {
     const node = resolved(objectAt(property), schema);
-    // A field's path is dotted, so a key with a dot is changed as text.
-    const kind = key.includes(".") ? undefined : kindOf(node, schema);
-    if (kind === undefined) {
-      other.push(key);
-      continue;
-    }
     const title = node["title"];
     const description = node["description"];
-    fields.push({
+    const fallback = node["default"];
+    const setting: PluginSetting = {
       key,
       label: isString(title) ? title : key,
       description: isString(description) ? description : undefined,
-      required: isStrings(required) && required.includes(key),
-      ...kind,
-    });
+      defaultText:
+        fallback === undefined
+          ? undefined
+          : isString(fallback)
+            ? fallback
+            : JSON.stringify(fallback),
+    };
+    // A field's path is dotted, so a key with a dot is changed as text.
+    const kind = key.includes(".") ? undefined : kindOf(node, schema);
+    if (kind === undefined) other.push(setting);
+    else
+      fields.push({ ...setting, required: isStrings(required) && required.includes(key), ...kind });
   }
   return { fields, other };
 };

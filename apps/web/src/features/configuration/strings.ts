@@ -503,7 +503,8 @@ export const settingsExtraCopy = {
   otlpHint: "Collector endpoint that receives every span as OTLP/HTTP protobuf.",
   service: "Service name",
   serviceHint: "The service.name resource attribute of every exported span.",
-  githubPlugin: "The GitHub plugin's entry holds how often GitHub is polled and the webhooks mode.",
+  githubPlugin:
+    "How often GitHub is polled and where webhook hints come from are settings of the GitHub plugin. Change them in Instance > Plugins > github.",
 };
 
 export const workerFormCopy = {

@@ -15,6 +15,8 @@ const operationScopeLabel = {
   target: "the task's target",
 } satisfies Record<OperationScope, string>;
 
+const addEntry = "Add entry";
+
 export const pluginCopy = {
   title: "Plugins",
   plugin: "Plugin",
@@ -50,9 +52,12 @@ export const pluginCopy = {
   noManifest: "The server didn't read this plugin's manifest, so it shows no settings or reach.",
   settings: "Settings",
   noSettings: "This plugin has no settings.",
-  otherSettings: (keys: readonly string[]) =>
-    `To change ${keys.join(", ")}, edit the entry as text with Edit.`,
+  otherSettings: "To change these settings, edit the entry as text with Edit.",
+  otherSettingsNewEntry: `To change these settings, write the plugin's entry as text with ${addEntry}.`,
+  unsetDefault: (value: string) => `Not set, so the plugin uses ${value}.`,
   createdOnSave: "This plugin has no entry in usine.yaml yet. Saving its settings adds one.",
+  addEntry,
+  addEntryCommand: (name: string) => `Add an entry for the ${name} plugin`,
   save: "Save settings",
   saving: "Saving…",
   saved: "Saved",
