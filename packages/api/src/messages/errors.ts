@@ -89,6 +89,7 @@ import {
   AppReturnRefused,
   AppCodeRefused,
   AppRequestLimit,
+  DeviceRequestLimit,
   SignInUnverified,
   SignInExpired,
   SignInLinkInvalid,
@@ -425,6 +426,10 @@ export const errorEntries = {
   "auth.app_code_refused": error(
     AppCodeRefused,
     "The authorization code or verifier is invalid. Start again from the app.",
+  ),
+  "auth.device_request_limit": error(
+    DeviceRequestLimit,
+    "Too many pending device sign-ins. Try again later.",
   ),
   "auth.app_request_limit": error(AppRequestLimit, "Too many sign-in requests. Try again later."),
   "auth.sign_in_unverified": error(

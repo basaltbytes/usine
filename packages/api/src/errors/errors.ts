@@ -137,6 +137,7 @@ export {
   AppReturnRefused,
   AppCodeRefused,
   AppRequestLimit,
+  DeviceRequestLimit,
   SignInUnverified,
   TokenNotFound,
   UnknownOperations,

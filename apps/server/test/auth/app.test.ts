@@ -1,9 +1,14 @@
 import { jsonKey } from "@usine/core/json-key";
+import { NodeServices } from "@effect/platform-node";
+import { InstanceDirectory } from "@usine/core/instance";
 import { assert, it } from "@effect/vitest";
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { HttpRouter, HttpServerRequest } from "effect/http";
+import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
 import { DESKTOP_APP_RETURN, DESKTOP_APP_ORIGIN } from "@usine/api/desktop";
+import { signIn as cliSignIn } from "../../src/auth/cli.ts";
+import { SignInCommand } from "../../src/cli.ts";
+import { ServerOrigin } from "../../src/deployment.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { verifierChallenge } from "../../src/auth/crypto.ts";
 import { securityMiddleware } from "../../src/security.ts";
@@ -32,6 +37,8 @@ const fixture = Effect.fn("App.fixture")(function* (empty: boolean = false) {
     { disableLogger: true },
   );
   yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
+  const fetch: typeof globalThis.fetch = (input, init) =>
+    app.handler(new Request(input, init), clock);
   const send = (
     path: string,
     body?: Schema.Json | URLSearchParams,
@@ -47,7 +54,7 @@ const fixture = Effect.fn("App.fixture")(function* (empty: boolean = false) {
             : { "content-type": "application/json", ...headers },
       };
       if (body !== undefined) options.body = body instanceof URLSearchParams ? body : jsonKey(body);
-      return app.handler(new Request(origin + path, options), clock);
+      return fetch(origin + path, options);
     });
   const start = (returnTo: string, headers: Record<string, string> = {}, proof = verifier) =>
     send(
@@ -74,7 +81,7 @@ const fixture = Effect.fn("App.fixture")(function* (empty: boolean = false) {
     const { csrf } = yield* read(session, Schema.Struct({ csrf: Schema.String }));
     return { headers, csrf };
   });
-  return { services, send, start, create, signIn };
+  return { services, send, start, create, signIn, fetch };
 });
 
 const read = <A, I>(response: Response, schema: Schema.Codec<A, I>) =>
@@ -382,22 +389,45 @@ it.effect("bounds the return URL and scopes retained for app and device sign-in"
   }).pipe(Effect.scoped),
 );
 
-it.effect("refuses a 65th pending device sign-in until a slot opens", () =>
+it.effect("limits pending device sign-ins per address and globally until slots reopen", () =>
   Effect.gen(function* () {
-    const { send, services } = yield* fixture();
-    const begin = send("/api/auth/device", { name: "test" });
-    const started = yield* begin;
+    const { send, services, fetch } = yield* fixture();
+    const begin = (address: number) =>
+      send("/api/auth/device", { name: "test" }, { "test-peer": "192.0.2." + address });
+    const started = yield* begin(1);
     const first = yield* read(started, Schema.Struct({ id: Schema.String }));
+    for (let i = 1; i < 8; i++) assert.equal((yield* begin(1)).status, 200);
     yield* TestClock.adjust("1 minute");
-    for (let i = 1; i < 64; i++) {
-      if (i === 32) yield* TestClock.adjust("1 minute");
-      assert.equal((yield* begin).status, 200);
-    }
-    const refused = yield* begin;
+    const refused = yield* begin(1);
     assert.equal(refused.status, 429);
+    const { code, message } = yield* read(
+      refused,
+      Schema.Struct({ code: Schema.String, message: Schema.String }),
+    );
+    assert.equal(code, "auth.device_request_limit");
+    assert.equal(message, "Too many pending device sign-ins. Try again later.");
+    assert.lengthOf(services.seen, 8);
+
+    for (let address = 2; address <= 8; address++)
+      for (let i = 0; i < 8; i++) assert.equal((yield* begin(address)).status, 200);
+    const full = yield* begin(9);
+    assert.equal(full.status, 429);
+    assert.equal((yield* read(full, Schema.Struct({ code: Schema.String }))).code, code);
+    const failure = yield* cliSignIn(
+      InstanceDirectory.make("/nonexistent"),
+      SignInCommand.make({ action: "device", origin: ServerOrigin.make(origin) }),
+    ).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, fetch),
+      Effect.provide(NodeServices.layer),
+      Effect.flip,
+    );
+    assert.equal(failure.message, message);
     assert.lengthOf(services.seen, 64);
     assert.equal((yield* send("/api/auth/device/poll", { id: first.id })).status, 200);
-    assert.equal((yield* begin).status, 200);
+    assert.equal((yield* begin(1)).status, 200);
+    yield* TestClock.adjust("15 minutes");
+    assert.equal((yield* begin(2)).status, 200);
   }).pipe(Effect.scoped),
 );
 

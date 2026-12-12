@@ -13,7 +13,7 @@ import { intersectPermissions } from "@usine/core/access";
 import { plainText } from "@usine/core/message";
 import { DateTime, Clock, Effect, Option, Redacted } from "effect";
 import { HttpServerResponse, type HttpServerRequest } from "effect/http";
-import { MAX_PENDING_SIGN_INS, type SignInClient } from "./limit.ts";
+import { pendingSignInLimit, type SignInClient } from "./limit.ts";
 import { checkExpiry } from "./tokens/tokens.ts";
 import type { Authentication } from "./authentication.ts";
 import type { Member, TokenHash } from "./model.ts";
@@ -23,7 +23,6 @@ import { escapeHtml, expiredPage, page, validReturn } from "./page.ts";
 
 type Request = HttpServerRequest.HttpServerRequest;
 type Details = typeof AppRequest.Type;
-const MAX_PENDING_PER_CLIENT = 8;
 interface Pending {
   readonly client: SignInClient;
   readonly details: Details;
@@ -91,14 +90,9 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     const now = yield* Clock.currentTimeMillis;
     for (const [key, value] of requests) if (value.expires <= now) requests.delete(key);
     for (const [key, value] of approvals) if (value.expires <= now) approvals.delete(key);
-    const pending = Array.from(requests.values()).filter((entry) => entry.client === client).length;
-    if (pending >= MAX_PENDING_PER_CLIENT || requests.size >= MAX_PENDING_SIGN_INS) {
-      yield* Effect.logWarning("Pending app sign-in limit reached", {
-        client,
-        pending,
-        total: requests.size,
-        bootstrap,
-      });
+    const limit = pendingSignInLimit(client, requests.values());
+    if (Option.isSome(limit)) {
+      yield* Effect.logWarning("Pending app sign-in limit reached", { ...limit.value, bootstrap });
       return yield* apiError(AppRequestLimit, {});
     }
     const id = AppRequestId.make(Redacted.value(randomSecret()));

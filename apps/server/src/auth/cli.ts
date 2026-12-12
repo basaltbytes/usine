@@ -54,8 +54,8 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
   });
   const client = yield* HttpClient.HttpClient;
   const release = yield* packageVersion();
-  const refused = (response: HttpClientResponse.HttpClientResponse) =>
-    response.status === 429
+  const refused = (path: string, response: HttpClientResponse.HttpClientResponse) =>
+    path === AuthApi.endpoints.pollDevice.path && response.status === 429
       ? Effect.fail(
           SignInError.make({
             reason: "slow_down",
@@ -99,7 +99,7 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
       .pipe(
         Effect.flatMap((response) =>
           response.status >= 400
-            ? refused(response)
+            ? refused(path, response)
             : HttpClientResponse.schemaBodyJson(schema)(response),
         ),
         Effect.timeout("20 seconds"),

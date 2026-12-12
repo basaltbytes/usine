@@ -16,6 +16,7 @@ import {
   AppReturnRefused,
   AppCodeRefused,
   AppRequestLimit,
+  DeviceRequestLimit,
   ExpiryInPast,
   GitHubAuthorizationFailed,
   GitHubAuthorizationRefused,
@@ -432,7 +433,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
         verificationUri: Schema.String,
         interval: Schema.Finite,
       }),
-      error: [...gitHubSignInErrors, ExpiryInPast],
+      error: [...gitHubSignInErrors, DeviceRequestLimit, ExpiryInPast],
     })
       .annotate(OpenApi.Summary, "Start device sign-in")
       .annotate(

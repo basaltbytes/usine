@@ -17,6 +17,11 @@ export class AppRequestLimit extends ApiError<AppRequestLimit>()(
   429,
   {},
 ) {}
+export class DeviceRequestLimit extends ApiError<DeviceRequestLimit>()(
+  "auth.device_request_limit",
+  429,
+  {},
+) {}
 // auth: sign-in, sessions, tokens, and members.
 
 /** Operation IDs of a token's ceiling that the published API doesn't have, comma-separated. */
@@ -203,6 +208,7 @@ export const authErrors = [
   AppReturnRefused,
   AppCodeRefused,
   AppRequestLimit,
+  DeviceRequestLimit,
   SignInUnverified,
   SignInExpired,
   SignInLinkInvalid,

@@ -11,7 +11,8 @@ interface LimitWindow {
 }
 const SignInClient = Schema.String.pipe(Schema.brand("SignInClient"));
 export type SignInClient = typeof SignInClient.Type;
-export const MAX_PENDING_SIGN_INS = 64;
+const MAX_PENDING_SIGN_INS = 64;
+const MAX_PENDING_PER_CLIENT = 8;
 const LIMIT_WINDOW = 60_000;
 const CLIENT_LIMIT = 60;
 const INSTANCE_LIMIT = 600;
@@ -28,6 +29,21 @@ const clientLimit = {
   manifest: CLIENT_LIMIT,
 };
 export type SignInEndpoint = keyof typeof clientLimit;
+
+export const pendingSignInLimit = (
+  client: SignInClient,
+  entries: Iterable<{ readonly client: SignInClient }>,
+) => {
+  let pending = 0;
+  let total = 0;
+  for (const entry of entries) {
+    total++;
+    if (entry.client === client) pending++;
+  }
+  return pending >= MAX_PENDING_PER_CLIENT || total >= MAX_PENDING_SIGN_INS
+    ? Option.some({ client, pending, total })
+    : Option.none();
+};
 
 export const signInLimiter = (
   trustedProxies: ReadonlyArray<IpNetwork.IpNetwork>,

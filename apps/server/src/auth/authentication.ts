@@ -16,7 +16,7 @@ import { SecureRandom } from "effect/crypto";
 import { type PostingCredential, turnGrants } from "@usine/core/conversation";
 import type { IpNetwork } from "effect/net";
 import {
-  MAX_PENDING_SIGN_INS,
+  pendingSignInLimit,
   type SignInClient,
   type SignInEndpoint,
   signInLimiter,
@@ -25,6 +25,7 @@ import { GitHubSignIn } from "./github.ts";
 import {
   AccessDenied,
   ConfigurationMissing,
+  DeviceRequestLimit,
   ExpiryBeyondCaller,
   ExpiryInPast,
   GitHubAuthorizationFailed,
@@ -107,7 +108,13 @@ interface WebState {
   readonly expires: number;
   readonly bootstrap: boolean;
 }
+interface DeviceReservation {
+  readonly _tag: "Reserved";
+  readonly client: SignInClient;
+}
 interface DeviceState {
+  readonly _tag: "Pending";
+  readonly client: SignInClient;
   readonly options: typeof StartDevice.Type;
   readonly expires: number;
   readonly code: Redacted.Redacted<string>;
@@ -247,7 +254,7 @@ export class Authentication extends Context.Service<
         readonly verificationUri: string;
         readonly interval: number;
       },
-      GitHubSignInRefusal | GitHubAuthorizationFailed | ExpiryInPast
+      GitHubSignInRefusal | GitHubAuthorizationFailed | DeviceRequestLimit | ExpiryInPast
     >;
     readonly pollDevice: (
       id: string,
@@ -324,29 +331,35 @@ export const authenticationLayer = (options: {
       >();
       const bootstrapSessions = new Map<TokenHash, number>();
       const states = new Map<TokenHash, WebState>();
-      const devices = new Map<TokenHash, DeviceState | "busy">();
-      const reserveDevice = Effect.gen(function* () {
-        if (devices.size >= MAX_PENDING_SIGN_INS) {
-          yield* Effect.logWarning("Pending device sign-in limit reached", {
-            pending: devices.size,
-          });
-          return yield* apiError(SignInRateLimited, {});
+      const devices = new Map<TokenHash, DeviceState | DeviceReservation>();
+      const reserve = (hash: TokenHash, client: SignInClient) => {
+        const reservation: DeviceReservation = { _tag: "Reserved", client };
+        devices.set(hash, reservation);
+        return reservation;
+      };
+      const reserveDevice = Effect.fn("Authentication.reserveDevice")(function* (
+        hash: TokenHash,
+        client: SignInClient,
+      ) {
+        yield* Effect.annotateCurrentSpan({ client });
+        const reached = pendingSignInLimit(client, devices.values());
+        if (Option.isSome(reached)) {
+          yield* Effect.logWarning("Pending device sign-in limit reached", reached.value);
+          return yield* apiError(DeviceRequestLimit, {});
         }
+        return reserve(hash, client);
       });
       const withDeviceSlot = <A, E, E2>(
         hash: TokenHash,
-        check: Effect.Effect<void, E2>,
+        acquire: Effect.Effect<DeviceReservation, E2>,
         use: Effect.Effect<A, E>,
       ) =>
         Effect.acquireUseRelease(
-          Effect.gen(function* () {
-            yield* check;
-            devices.set(hash, "busy");
-          }),
+          acquire,
           () => use,
-          () =>
+          (reservation) =>
             Effect.sync(() => {
-              if (devices.get(hash) === "busy") devices.delete(hash);
+              if (devices.get(hash) === reservation) devices.delete(hash);
             }),
         );
       const turnCredentials = new Map<
@@ -378,7 +391,7 @@ export const authenticationLayer = (options: {
           if (expires <= now) bootstrapSessions.delete(key);
         for (const [key, value] of states) if (value.expires <= now) states.delete(key);
         for (const [key, value] of devices)
-          if (value !== "busy" && value.expires <= now) {
+          if (value._tag === "Pending" && value.expires <= now) {
             Redacted.wipeUnsafe(value.code);
             devices.delete(key);
           }
@@ -803,17 +816,19 @@ export const authenticationLayer = (options: {
         }),
         startDevice: Effect.fn("Authentication.startDevice")(function* (options) {
           yield* checkExpiry(Option.fromUndefinedOr(options.expiresAt));
-          yield* limit("device");
+          const client = yield* limit("device");
           yield* refuseGitHubSignIn();
           const id = randomSecret();
           const hash = id.pipe(Redacted.value, secretHash);
           return yield* withDeviceSlot(
             hash,
-            reserveDevice,
+            reserveDevice(hash, client),
             Effect.gen(function* () {
               const response = yield* github.device;
               const now = yield* Clock.currentTimeMillis;
               devices.set(hash, {
+                _tag: "Pending",
+                client,
                 expires: now + response.expires_in * 1000,
                 code: response.device_code,
                 options,
@@ -833,7 +848,7 @@ export const authenticationLayer = (options: {
           const hash = secretHash(id);
           const now = yield* Clock.currentTimeMillis;
           const state = devices.get(hash);
-          if (state === undefined || state === "busy" || state.expires <= now) {
+          if (state === undefined || state._tag === "Reserved" || state.expires <= now) {
             yield* limit("invalid-device-poll");
             return yield* apiError(SignInExpired, { flow: "device" });
           }
@@ -841,7 +856,7 @@ export const authenticationLayer = (options: {
           yield* limit("device-poll");
           const claim = Effect.suspend(() =>
             devices.get(hash) === state
-              ? Effect.void
+              ? Effect.succeed(reserve(hash, state.client))
               : Effect.fail(apiError(SignInExpired, { flow: "device" })),
           );
           return yield* withDeviceSlot(
