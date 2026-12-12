@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
-import { LoopFile, PromptTemplate } from "@usine/config/loop";
+import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
@@ -10,14 +10,28 @@ import { CycleGeneration } from "@usine/core/cycle-budget";
 import { Source } from "@usine/core/expression";
 import { ItemKey } from "@usine/core/item";
 import { CycleBudgetReset } from "@usine/engine/cycle-budget";
-import { type LoopName, LoopName as LoopNameSchema } from "@usine/core/loop";
+import { LoopLabelChange, type LoopName, LoopName as LoopNameSchema } from "@usine/core/loop";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { Claimed, type Submission } from "@usine/engine/engine";
 import type { ItemProjection } from "@usine/engine/item-projection";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { GitHubLabelName } from "@usine/core/label";
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { GitHubItemWriter } from "@usine/github/item-writer";
+import { CodeHost } from "@usine/executor";
+import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
+import { loopLabelWriterLayer } from "../src/loop-labels.ts";
+import { fixedInstanceLayer } from "./support/current-instance.ts";
+import {
+  LIVE_TEST_TIMEOUT,
+  withLocalEngine,
+  waitFor,
+  workerCredential,
+  TOKEN,
+} from "./local-worker/support.ts";
+import { DateTime, Effect, Option, Schema, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
 import { observedGitHubItem } from "./support/observations.ts";
@@ -152,6 +166,90 @@ const reconcileWith = (loops: ReadonlyArray<LoopFile>, paused: ReadonlyArray<Loo
   });
 
 describe("TriggerIntake", () => {
+  it.live(
+    "checks out the work repository at HEAD and applies start labels only in the source repository",
+    () =>
+      Effect.gen(function* () {
+        const work = RepositoryName.make("acme/demo");
+        const loop = LoopFile.make({
+          ...issueLoop("implement", "true"),
+          body: PromptTemplate.make("Work in {{ repo.url }}."),
+          repository: Option.some(work),
+          labels: Option.some(
+            LoopLabels.make({
+              onStart: Option.some(
+                LoopLabelChange.make({ add: [GitHubLabelName.make("working")] }),
+              ),
+            }),
+          ),
+        });
+        const current = yield* subscriptions([loop]);
+        const config = yield* Schema.decodeEffect(UsineConfig)({
+          version: 1,
+          repos: [{ name: repository }, { name: work }],
+        });
+        const instance = LoadedInstance.make({ ...current.instance, config });
+        const writes: Array<readonly [RepositoryName, number]> = [];
+        const labels = loopLabelWriterLayer.pipe(
+          Layer.provide([
+            fixedInstanceLayer(instance),
+            Layer.succeed(GitHubItemWriter)({
+              updateLabels: (repo, number) =>
+                Effect.sync(() => {
+                  writes.push([repo, number]);
+                  return [];
+                }),
+            }),
+          ]),
+        );
+        const tokens: Array<RepositoryName> = [];
+        const credentials = Layer.succeed(CodeHost)({
+          cloneUrl: (repo) => `https://code.example/${repo}.git`,
+          webUrl: (repo) => `https://code.example/${repo}`,
+          credential: (repo) =>
+            Effect.sync(() => {
+              tokens.push(repo);
+              return workerCredential(Redacted.make(TOKEN));
+            }),
+        });
+        const checkouts: Array<readonly [string, string]> = [];
+        const attemptRuntime = stubAttemptRuntime(new StubStorage(), ({ request }) =>
+          Effect.sync(() => {
+            checkouts.push([request.spec.repository, request.spec.revision]);
+            return "Done.";
+          }),
+        );
+        yield* withLocalEngine({ credentials, labels, attemptRuntime }, ({ engine }) =>
+          Effect.gen(function* () {
+            const intakes = yield* TriggerIntakes;
+            const subscribed = yield* intakes.reconcile(gitHubPluginName, gitHubSourceStreams, {
+              ...current,
+              instance,
+            });
+            const intake = intakes.make(gitHubPluginName, gitHubHandlers("app"), subscribed);
+            const result = yield* observeIssue(intake, 28, null);
+            const claimed = result.submissions[0];
+            assert(claimed?._tag === "Claimed");
+            const finished = yield* waitFor(engine, claimed.runId, "Succeeded");
+            assert.include(finished.task, "Work in https://code.example/acme/demo.");
+            const writer = yield* LoopLabelWriter;
+            assert.deepStrictEqual(writer.numberIn(finished.itemKey, work), Option.none());
+          }).pipe(
+            Effect.provide([
+              intakeTestLayer({ budgets: emptyCycleBudgets, runs: engine }).pipe(
+                Layer.provide(credentials),
+              ),
+              labels,
+            ]),
+          ),
+        );
+        assert.deepStrictEqual(tokens, [work]);
+        assert.deepStrictEqual(checkouts, [[work, "HEAD"]]);
+        assert.deepStrictEqual(writes, [["basaltbytes/usine", 28]]);
+      }),
+    LIVE_TEST_TIMEOUT,
+  );
+
   it.effect(
     "evaluates if in the source and the prompt and approval in the selected work repository",
     () => {

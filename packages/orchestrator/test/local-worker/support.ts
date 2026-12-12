@@ -129,7 +129,7 @@ export const makeRemote = Effect.fn("test.makeRemote")(function* (root: string) 
   const remote = path.join(root, "origin.git");
   const seed = path.join(root, "seed");
   yield* fileSystem.makeDirectory(seed, { recursive: true });
-  yield* run("git", ["init", "--bare", remote]);
+  yield* run("git", ["init", "--bare", "--initial-branch=main", remote]);
   yield* run("git", ["init"], seed);
   yield* run("git", ["config", "user.name", "Usine Test"], seed);
   yield* run("git", ["config", "user.email", "usine@example.invalid"], seed);
@@ -214,6 +214,7 @@ export interface LocalRuntimeOptions {
   readonly attemptRuntime?: Layer.Layer<AttemptRuntime>;
   readonly platform?: Layer.Layer<NodeServices.NodeServices>;
   readonly credentials?: Layer.Layer<CodeHost>;
+  readonly labels?: Layer.Layer<LoopLabelWriter>;
   readonly executor?: Omit<LocalExecutorOptions, "instanceDirectory">;
   /** The instance's `settings` block. */
   readonly settings?: SettingsInput;
@@ -253,7 +254,7 @@ export const localRuntime = (
         Layer.provide(harnessesLive.pipe(Layer.provide(options.platform ?? NodeServices.layer))),
         Layer.provide(hostLoginLockLayer),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(options.labels ?? LoopLabelWriter.none),
       ),
     ),
   );

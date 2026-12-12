@@ -240,7 +240,7 @@ export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   };
 });
 
-/** The instructions that end the task of a loop with a CI policy. */
+/** The instructions for a loop with a CI policy. */
 export const CI_INSTRUCTIONS = Schema.NonEmptyString.make(
   "\n\nusine waits for CI on the pull request that you push to. Push your commits to the pull request's branch before you end, and don't wait for CI.",
 );
