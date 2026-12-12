@@ -18,7 +18,7 @@ The `schedule` plugin of [usine](https://github.com/basaltbytes/usine). It decla
 
 A loop on `schedule` sets `cron` and `tz` in its trigger's settings, and requires `if:`. At each cron time, the source hands the core one tick for each repository that the loop selects. Its payload is `item.tick = { scheduledAt, scheduledAtLocal, cron, tz }`: `scheduledAt` is the UTC time of the tick, and `scheduledAtLocal` is the same instant in `tz`. The core evaluates `if:`, renders the prompt, applies the approval policy, and opens the run.
 
-A tick's fingerprint is the canonical repository name and `scheduledAt`, and its item is `["github", <repository>]`, so the dedup key of a run is `[loop, repository, scheduledAt]`. A local time that a DST change skips fires at the instant after the gap, and one that a DST change repeats fires at both of its instants.
+A tick's fingerprint is the canonical repository name and `scheduledAt`, and its item is `["schedule", <repository>]`, so the dedup key of a run is `[loop, repository, scheduledAt]`. A local time that a DST change skips fires at the instant after the gap, and one that a DST change repeats fires at both of its instants.
 
 The source evaluates its subscriptions at startup, then sleeps until the next cron time, at most one minute, or until `SourceContext.changed` completes because the configuration is loaded again. It remembers the ticks it handed in memory, for each loop's trigger: after a restart, or when a loop's trigger changes, only the latest missed tick fires, and the core's dedup ledger keeps a tick from opening a second run.
 

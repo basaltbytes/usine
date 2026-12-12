@@ -4,6 +4,10 @@ Runs each attempt's coordinator in the orchestrator. The coordinator is the [eve
 
 Brain specifications use the branded `Harness` ID from `@usine/core/agent/brain`. Configuration checks registered harnesses through the platform-free `@usine/agents/harness` catalog before an attempt starts. Each child launch repeats harness admission.
 
+## Issue verification
+
+`harvestedResult` rejects a report with any unverified issue as an `AgentFailure`. A GitHub read failure also requires operator action. Automatically repeating the attempt could open duplicate issues.
+
 ## Entry points
 
 - `/attempt-runtime`: the `AttemptRuntime` contract that the executor calls, with `AttemptRequest`, `StoredRequest`, and `AttemptReport`.

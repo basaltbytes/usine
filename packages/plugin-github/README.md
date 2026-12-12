@@ -4,6 +4,10 @@ The `github` plugin of [usine](https://github.com/basaltbytes/usine). It declare
 
 0.x APIs change without notice. The package depends on `@usine/plugin`, `@usine/core` and `@usine/github`, and on no other `@usine` package. It lists the `github` host service in `uses` and reaches GitHub only through `PluginGitHub` from `@usine/github/plugin`, which sends requests as the instance's GitHub identity for the registered repositories; the plugin holds no credential. Supply the peer dependency `effect` at the pinned version.
 
+## Item identity and retention
+
+The source uses `@usine/github/item` to key issues and pull requests by canonical repository name and number. It orders observations by number. An open item has no settlement time. For other items the source uses the first available value of `mergedAt`, `closedAt`, and `updatedAt`.
+
 ## Exports
 
 | Export                        | What it is                                                                                           |

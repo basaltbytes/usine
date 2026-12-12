@@ -8,6 +8,8 @@ The default adapter stores the event ledger and run records in `<instance>/.usin
 
 ## Stores and readers
 
+The engine stores each source's item key unchanged. `ItemProjectionReader.unsettled` finds active items by source, stream, and optional repository. The source owns pending cycle resets. When a step result includes an `Issue`, the same transaction indexes its originating run and item in `usine_run_issues` for `RunReader.issueOrigin`.
+
 Operations without arguments are Effect values: `yield* reader.revision`, `yield* engine.reconcile`, and `yield* budgets.asks`. This also applies to `admitCiFixes`, `awaitingCi`, `drain`, `recoverWorkspaces`, `latestPoolRateLimits`, `pendingResets`, and attention acknowledgement `list`. Each execution reads current state.
 
 - `CursorStore` stores typed keys with JSON values, for efficiency-only trigger cursors such as GitHub watermarks and ETags. Deleting one safely replays events; the ledger deduplicates.
@@ -277,9 +279,9 @@ Run `pnpm --filter @usine/engine check` after building dependencies to check Typ
 
 ## Step outputs
 
-`StepOutputStore` (`/step-outputs`) writes full documents idempotently by attempt and name. `/step-outputs/sqlite` provides the SQL adapter on the application's `SqlClient`, with gzip bodies and a separate migration ledger. `/step-outputs/memory` provides the same contract with an injected attempt-success reader. `list` reads metadata by repository, item, and optional opaque type; `read` returns a document by attempt and name, and `readCompressed` returns its metadata with the stored gzip body, for a reader that sends the body as it is, and `decompress` decodes that body to the JSON text. They expose only succeeded attempts. Lists use binary order by attempt ID, then output name.
+`StepOutputStore` (`/step-outputs`) writes full documents idempotently by attempt and name. `/step-outputs/sqlite` provides the SQL adapter on the application's `SqlClient`, with gzip bodies and a separate migration ledger. `/step-outputs/memory` provides the same contract with an injected attempt-success reader. `list` reads metadata by opaque item key and optional output type; `read` returns a document by attempt and name, and `readCompressed` returns its metadata with the stored gzip body, for a reader that sends the body as it is, and `decompress` decodes that body to the JSON text. They expose only succeeded attempts. Lists use binary order by attempt ID, then output name.
 
-`prune(closedBefore)` deletes the body of every output, whatever its attempt's outcome, whose item closed or merged before `closedBefore`, and records `prunedAt` on its metadata; it returns how many bodies it deleted. The SQL adapter reads the close time from the item projection: `mergedAt`, else `closedAt`, else `updatedAt` for a pull request closed without merging. An output of an open item, of an item that polling never stored, or of a schedule run keeps its body. `list` still returns a pruned output, with `prunedAt`, and `read` and `readCompressed` fail with `StepOutputPrunedError`. A rewritten body clears `prunedAt`. The memory adapter reads close times from an injected reader, which defaults to no closed items.
+`prune(closedBefore)` deletes the body of every output, whatever its attempt's outcome, whose item closed or merged before `closedBefore`, and records `prunedAt` on its metadata; it returns how many bodies it deleted. The SQL adapter reads `settledAt` from the source projection by item key. An output of an open item, of an item that polling never stored, or of a schedule run keeps its body. `list` still returns a pruned output, with `prunedAt`, and `read` and `readCompressed` fail with `StepOutputPrunedError`. A rewritten body clears `prunedAt`. The memory adapter reads close times from an injected reader, which defaults to no closed items.
 
 The local database composition provides `StepOutputStore` alongside `RunDatabase`. `layerWithDatabase` requires both ports. The engine writes documents before `finishAttempt`; replay preserves one row per output. Run reads and exports include only `StepResult.outputs` refs.
 

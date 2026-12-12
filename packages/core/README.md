@@ -39,7 +39,7 @@ Domain model for [usine](https://github.com/basaltbytes/usine): event, run, step
 | `@usine/core/files` | `FileChanges` with `ChangedFile` and `FilePatch`: the changed files of a commit range; `FileChangesPage`, one page of them with the `total` and the `nextOffset`; `PullRequestFilesQuery` and `CommitRangeFilesQuery`, the two selections of files |
 | `@usine/core/checks` | `nonBlankString`, a string schema that rejects text without a non-whitespace character with a given message |
 | `@usine/core/pull-request` | `ReviewState`, the state of a submitted pull request review |
-| `@usine/core/worker`, `/item`, `/loop`, `/instance` | `WorkerName`, `WorkerKind`, `GatewayCredentialKind`, `ContainerId`; `ItemKey`, `ItemNumber`; `LoopName`, `ApprovalRequirement`, `LoopFileName`, `PromptTemplate`, `PriorityValue`, `LoopPriority`, `LoopApproval`; `InstanceDirectory`, `InstanceId` |
+| `@usine/core/worker`, `/item`, `/loop`, `/instance` | `WorkerName`, `WorkerKind`, `GatewayCredentialKind`, `ContainerId`; `ItemKey`, `sourceItemKey`, `ItemRef`, `PullRequestNumber`; `LoopName`, `ApprovalRequirement`, `LoopFileName`, `PromptTemplate`, `PriorityValue`, `LoopPriority`, `LoopApproval`; `InstanceDirectory`, `InstanceId` |
 | `@usine/core/cycle-budget` | `CycleLimit`, `CycleGeneration`, `CycleCount`, `LoopCycleCount`, `CycleBudgetBlock`, `CycleBudgetAsk` |
 | `@usine/core/merge` | `MergeMethod`, `BranchPattern` and `matchesBranchPattern` (`*` matches any characters except `/`, `**` any characters), and the `MergeRefusal` union of the reasons usine refuses a pull request merge, whose sentences are in the catalog of `@usine/api/messages` |
 | `@usine/core/message` | `MessageCode` and `Message`: a text that usine writes for a person, as a code, its data, and a default English sentence |
@@ -61,6 +61,8 @@ Parent and child sessions record the resolved `pool` at launch. API-key sessions
 `SessionStarted.prompt` records the exact initial prompt sent to a child. It is `None` for parents and older transcripts.
 
 ## Runs
+
+Each source builds its own opaque `ItemKey`. An `ItemRef` carries the source, stream, label, and optional URL for display. `reportedIssues` reads issue markers outside fenced code blocks. Harvesting verifies the named issues against the work repository, account, and attempt windows before recording any `Issue` facts.
 
 The run state machine is `pending → waiting → queued → running → succeeded / failed / canceled`, plus `running → awaiting CI → succeeded / handed off / failed / canceled` for CI waits and `failed → running` on operator retry. `RunState.operatorActions(state)` returns which of approval, retry, failure resolution, cancel, and run again apply. Command handlers share these typed transitions.
 

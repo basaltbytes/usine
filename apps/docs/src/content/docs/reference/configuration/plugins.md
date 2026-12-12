@@ -47,6 +47,10 @@ Only instance admins can change plugin entries. To change an entry, open the plu
 | A setting or a `secrets` mapping | On reload. usine runs the plugin's settings check and preflight again and rebuilds that plugin only. |
 | The value of a secret's variable in `.env` | At the next start. |
 
+## Stream repositories
+
+A stream declares whether its observations come from a repository. The GitHub and schedule streams supply one. For a stream without a repository, set the loop's [work repository](/reference/configuration/loops/#work-repository). Each source supplies the display name and optional link for its items. If the source is unavailable, the run page shows the stored key without a link.
+
 ## Bundled plugins
 
 The `github` and `schedule` plugins ship with usine and are always loaded, whether or not `plugins` has an entry for them. You can't turn them off. An entry for a bundled plugin has no `package` and holds only its settings and secrets. Removing the entry puts its settings back to their defaults.
