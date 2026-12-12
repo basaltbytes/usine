@@ -20,6 +20,7 @@ import {
   engineLayer,
   executorLayer,
   polling,
+  progressTimeout,
   stepResult,
   stillMatches,
   submission,
@@ -378,6 +379,50 @@ const pausingWriter = (
       });
     }),
   );
+
+it.live("commits an operator pick when the request ends during the label write", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const log = yield* Ref.make<ReadonlyArray<LoopLabelChange>>([]);
+      const writing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const writer = pausingWriter(
+        log,
+        Deferred.succeed(writing, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      );
+      const plans = yield* Ref.make(reporting("No outcome marker"));
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const claimed = yield* engine.submit(submission({ number: 1, item: githubItem(7) }));
+        assert(claimed._tag === "Claimed");
+        const { runId } = claimed;
+        const failed = yield* waitFor(engine, runId, ({ run }) => run.state._tag === "Failed");
+        const [attempt] = failed.attempts;
+        assert(attempt !== undefined);
+        const pick = yield* Effect.forkChild(
+          engine.pickOutcome(runId, attempt.id, OutcomeName.make("passed"), Option.none()),
+        );
+        yield* Deferred.await(writing).pipe(Effect.timeout(progressTimeout));
+        const disconnect = yield* Effect.forkChild(Fiber.interrupt(pick), {
+          startImmediately: true,
+        });
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(disconnect).pipe(Effect.timeout(progressTimeout));
+        const picked = yield* engine.inspect(runId);
+        assert.strictEqual(picked.run.state._tag, "Succeeded");
+        assert.deepStrictEqual(
+          Option.flatMap(picked.step.result, ({ outcome }) => outcome),
+          Option.some(OutcomeName.make("passed")),
+        );
+        const history = yield* (yield* EffectApplications).history([attempt.id]);
+        assert.deepStrictEqual(
+          history.map(({ origin, moment, state }) => [origin, moment, state]),
+          [["operator", "outcome", "applied"]],
+        );
+      }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, writer)));
+    }),
+  ),
+);
 
 const headMoved = changeOf("head-moved");
 const headMovedReverted = { add: headMoved.remove, remove: headMoved.add };

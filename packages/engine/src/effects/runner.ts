@@ -258,6 +258,7 @@ const makeRunner = Effect.gen(function* () {
     row: ApplicationRow,
     run: TemplateRun,
     context: BindingContext,
+    restore: typeof Effect.interruptible,
   ) {
     yield* Effect.annotateCurrentSpan({
       runId: row.runId,
@@ -278,7 +279,7 @@ const makeRunner = Effect.gen(function* () {
     const finish = (failure: Option.Option<string>) =>
       end(row, failure).pipe(retryingStore(row.runId, "record the result of an effect"));
     const call = Effect.suspend(() => host.apply(bound, request, row.reverts !== null));
-    const result = yield* (row.reverts === null ? Effect.interruptible(call) : call).pipe(
+    const result = yield* restore(call).pipe(
       Effect.onInterrupt(() =>
         recordInterruption(row).pipe(
           retryingStore(row.runId, "record an interrupted delivery"),
@@ -328,16 +329,18 @@ const makeRunner = Effect.gen(function* () {
           return yield* refused(interrupted);
         }
       }
-      yield* Effect.gen(function* () {
-        const row = yield* insert(data).pipe(asRefusal);
-        if (Option.isSome(entry.refusal)) {
-          yield* publish(row, "unbound", entry.refusal);
-          return yield* refused(entry.refusal.value);
-        }
-        applied.push(row);
-        const result = yield* deliver(row, run, context).pipe(asRefusal);
-        if (Result.isFailure(result)) return yield* result.failure;
-      }).pipe(Effect.uninterruptible);
+      yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const row = yield* insert(data).pipe(asRefusal);
+          if (Option.isSome(entry.refusal)) {
+            yield* publish(row, "unbound", entry.refusal);
+            return yield* refused(entry.refusal.value);
+          }
+          applied.push(row);
+          const result = yield* deliver(row, run, context, restore).pipe(asRefusal);
+          if (Result.isFailure(result)) return yield* result.failure;
+        }),
+      );
     }
     return applied;
   });
@@ -356,7 +359,7 @@ const makeRunner = Effect.gen(function* () {
         startedAt,
         failure: null,
       }).pipe(asRefusal);
-      const result = yield* deliver(undo, run, context).pipe(asRefusal);
+      const result = yield* deliver(undo, run, context, Effect.uninterruptible).pipe(asRefusal);
       if (Result.isFailure(result))
         yield* Effect.logWarning("Could not revert effect", {
           applicationId,
@@ -442,7 +445,7 @@ const makeRunner = Effect.gen(function* () {
         .where(and(eq(table.applicationId, row.applicationId), eq(table.state, row.state)))
         .returning()
         .execute();
-      if (claimed !== undefined) yield* deliver(claimed, run, context);
+      if (claimed !== undefined) yield* deliver(claimed, run, context, Effect.interruptible);
     },
     storage,
     Effect.uninterruptible,
@@ -624,7 +627,7 @@ const makeRunner = Effect.gen(function* () {
             : EnginePersistenceError.make({ operation: "retry effect", cause: error }),
         ),
       );
-    const result = yield* deliver(row, run, context);
+    const result = yield* deliver(row, run, context, Effect.interruptible);
     if (Result.isFailure(result)) return yield* result.failure;
   }, Effect.uninterruptible);
   const green = Effect.fn("EffectRunner.green")(function* (
