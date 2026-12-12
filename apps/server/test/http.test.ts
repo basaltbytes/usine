@@ -2149,9 +2149,10 @@ it.live("keeps credential writes within the caller's grants, operation ceiling a
     const expiresAt = (yield* Clock.currentTimeMillis) + 3_600_000;
     const operations = endpoints.map(({ operation }) => operation);
     const outside = OperationId.make("operator.overview");
+    const mixedGrants = [...reader, ...administratorPermissions];
     const wider = {
-      scopes: administratorPermissions,
-      permissions: administratorPermissions,
+      scopes: mixedGrants,
+      permissions: mixedGrants,
       operations: [outside],
       pluginOperations: [recheck],
       expiresAt: expiresAt + 1,
