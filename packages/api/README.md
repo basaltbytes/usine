@@ -52,3 +52,10 @@ npm keeps one immutable pair per version. A pull request that changes either fil
 | `@usine/api/open-union` | `openUnion(members, common, { key })`: a tagged union whose last member matches any tag that the known `members` don't have, so that a client built at an earlier revision decodes a member that a later one adds. An unknown member decodes to `{ _tag: "Unknown", tag, ...common }`, drops the fields beyond `common`, and encodes back to its wire tag; a known tag whose fields don't decode still fails. `key` names the discriminator, `_tag` by default. The open unions of the contract are `NeedView`, `RunStateView`, and `ChangeTargetView`; an agent's `Harness` is a kebab-case string, so it is open too. Every other union is closed |
 
 `@usine/api/web` exports `WebRoutes` for home, sign-in, setup, and task links. `@usine/api/desktop` exports the desktop origin and the authorization and setup return addresses. The authentication group declares browser approval, code exchange, and link consumption for device tokens. The setup group includes the manifest start page for clients without cookies.
+
+## Desktop connections
+
+`@usine/api/desktop` defines the sandbox bridge, connection snapshots and return URLs.
+A snapshot exposes the current device's name and expiry. In the token list,
+`current: true` identifies the device that authenticated the request, even when
+several devices have the same name.

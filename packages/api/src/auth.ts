@@ -197,6 +197,9 @@ const pluginOperations = Schema.Array(OperationName).annotate({
 });
 /** A device token or browser session of the member, without its secret. */
 export const TokenView = Schema.Struct({
+  current: Schema.optionalKey(Schema.Literal(true)).annotate({
+    description: "Present on the device token that authenticated this request.",
+  }),
   ...Struct.pick(tokenFields, ["id", "name", "createdAt", "lastUsedAt", "kind", "scopes"]),
   operations: Schema.optionalKey(operations),
   pluginOperations: pluginOperations.annotate({

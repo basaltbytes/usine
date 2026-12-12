@@ -201,7 +201,9 @@ it.live.each([DESKTOP_APP_RETURN, "http://127.0.0.1:8123/return", "http://[::1]:
       const list = yield* send("/api/tokens", undefined, bearer);
       const json = yield* Effect.promise(() => list.json());
       const tokens = yield* Schema.decodeUnknownEffect(
-        Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })),
+        Schema.Array(
+          Schema.Struct({ id: Schema.String, kind: Schema.String, current: Schema.Literal(true) }),
+        ),
       )(json);
       assert.lengthOf(tokens, 1);
       assert.equal(tokens[0]?.kind, "device");

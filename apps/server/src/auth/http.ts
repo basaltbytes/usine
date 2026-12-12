@@ -475,6 +475,7 @@ const authHandlers = (services: AuthServices) => {
         Effect.gen(function* () {
           const actor = yield* memberOf("tokens");
           const tokens = yield* store.tokens(actor.id);
+          const { token } = yield* accessEffect;
           const own = yield* deviceOnly;
           return tokens
             .filter((token) => Option.isNone(own) || token.id === own.value)
@@ -497,6 +498,9 @@ const authHandlers = (services: AuthServices) => {
                 kind,
                 scopes,
                 pluginOperations,
+                ...(kind === "device" && Option.exists(token, (current) => current.id === id)
+                  ? { current: true as const }
+                  : {}),
                 ...Option.match(operations, {
                   onNone: () => ({}),
                   onSome: (allowed) => {
