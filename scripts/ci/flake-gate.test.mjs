@@ -55,11 +55,40 @@ PATH="\${PATH#*:}" exec pnpm "$@"
   assert.equal(readFileSync(join(pkg, "count"), "utf8"), "xxx");
 });
 
+test("the gate skips adding or removing only the timing tag but repeats a test edit", (t) => {
+  const { cwd, pkg, git, run } = timingFixture(t);
+  const added = join(pkg, "test/added.test.mjs");
+  const removed = join(pkg, "test/removed.test.mjs");
+  const edited = join(pkg, "test/edited test.test.mjs");
+  const tag = "// @module-tag timing\n";
+  const source = 'import { it } from "vitest";\nit("runs", () => {});\n';
+  writeFileSync(added, source);
+  writeFileSync(removed, tag + source);
+  writeFileSync(edited, source);
+  git("add", "packages/example/test");
+  git("commit", "-qm", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFileSync(added, tag + source);
+  writeFileSync(removed, source);
+  git("commit", "-qam", "change tags");
+  writeFileSync(join(cwd, "pnpm"), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+  const skipped = run("./flake-gate.mjs", "node");
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.match(skipped.stdout, /No changed test files/u);
+
+  writeFileSync(edited, tag + source.replace("runs", "edited"));
+  git("commit", "-qam", "tag and edit a test");
+  const mixed = run("./flake-gate.mjs", "node");
+  assert.equal(mixed.status, 0, mixed.stderr);
+  assert.match(mixed.stdout, /edited test\.test\.mjs/u);
+  assert.doesNotMatch(mixed.stdout, /(?:added|removed)\.test\.mjs/u);
+});
+
 test("the gate runs ten times idle and ten times with a worker per CPU", (t) => {
   const { cwd, pkg, git, run } = timingFixture(t);
   git("commit", "--allow-empty", "-qm", "base");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
-  writeFileSync(join(pkg, "test/changed.test.mjs"), "// @module-tag timing");
+  writeFileSync(join(pkg, "test/changed.test.mjs"), '// @module-tag timing\nimport "vitest";\n');
   git("add", "packages/example/test");
   git("commit", "-qm", "add test");
   writeFileSync(join(cwd, "pnpm"), '#!/bin/sh\nif [ "$1" != turbo ]; then echo test; fi\n', {

@@ -35,8 +35,8 @@ The PR suite checks overview response size, task detail, and concurrent overview
 
 ## Timing-sensitive tests
 
-Add `// @module-tag timing` at the top of a Vitest file that starts a server, a child process, or a browser, or waits in real time. To repeat only one test in a file, give it the option `{ tags: ["timing"] }`. Run `node scripts/ci/test-tags.mjs` to check the required tags.
+Add `// @module-tag timing` at the top of a Vitest file that starts a server, a child process, or a browser, or waits in real time. To repeat only one test in a file, give it the option `{ tags: ["timing"] }`. Run `node scripts/ci/test-tags.mjs` to check the required tags. The check follows relative imports through test helpers in the same package outside `src/`. If a helper imports `effect/process` only to stub the spawner, add `// @stub-spawner` to that helper. The check still follows its other imports.
 
-On a pull request, the `flake` job repeats tagged tests in added or modified test files 10 times with no added load and 10 times with one busy worker per CPU. It stops at the first failure in each group. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date.
+On a pull request, the `flake` job repeats tagged tests in added or modified test files 10 times with no added load and 10 times with one busy worker per CPU. It skips files whose only change adds or removes the `// @module-tag timing` line. It stops at the first failure in each group. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date.
 
 At 03:00 UTC, the nightly workflow runs the tagged tests in the package test scripts on `main` twice with no added load and three times under load. It records failing runs in one GitHub issue per test with the `flaky-test` label. You can also run **Nightly timing tests** manually on a branch.

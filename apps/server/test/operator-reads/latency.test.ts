@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { checkReads } from "./fixture.ts";

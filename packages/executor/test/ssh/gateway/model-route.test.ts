@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, it } from "@effect/vitest";
 import { GatewaySlot } from "@usine/core/agent/provider";
 import { jsonKey } from "@usine/core/json-key";

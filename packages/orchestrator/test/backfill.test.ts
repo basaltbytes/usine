@@ -1,3 +1,4 @@
+// @module-tag timing
 import { EffectRegistry } from "@usine/config/effect";
 import { configurationCodeHost } from "../src/credentials.ts";
 import { NodeServices } from "@effect/platform-node";

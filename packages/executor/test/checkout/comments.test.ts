@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { AttemptWindow, AttemptWindows } from "@usine/core/attempt";
 import { DateTime, Deferred, Effect, Fiber, Option } from "effect";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import type { AttemptSalvage } from "@usine/core/attempt/salvage";
 import { InfraFailure } from "@usine/core/attempt/failure";

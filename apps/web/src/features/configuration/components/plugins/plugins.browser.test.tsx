@@ -7,7 +7,6 @@ import { allowed } from "@usine/core/can";
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { Message, MessageCode } from "@usine/core/message";
 import { HostServiceName, OperationName, PluginName, StreamName } from "@usine/core/plugin";
-import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -168,14 +167,6 @@ const entry = {
   projects: ["web"],
 };
 
-const stored = ConfigurationEntityView.make({
-  key: entityKey("plugin", "sentry"),
-  value: entry,
-  text: "",
-  number: ConfigurationRevisionNumber.make(4),
-  can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
-});
-
 let host: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
@@ -193,6 +184,13 @@ beforeEach(() => {
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   queryClient.setQueryData(pluginsQuery().queryKey, view);
+  const stored = ConfigurationEntityView.make({
+    key: entityKey("plugin", "sentry"),
+    value: entry,
+    text: "",
+    number: ConfigurationRevisionNumber.make(4),
+    can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
+  });
   queryClient.setQueryData(entityQuery(entityKey("plugin", "sentry")).queryKey, stored);
   queryClient.setQueryData(pluginEntryQuery(sentry.name).queryKey, {
     entity: stored,
@@ -236,8 +234,6 @@ const interceptRequests = () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const path = new URL(request.url, location.origin).pathname;
-    if (path === "/api/configuration/entities/plugin/sentry" && request.method === "GET")
-      return Response.json(Schema.encodeSync(ConfigurationEntityView)(stored));
     if (path === "/api/configuration/entities/plugin/sentry" && request.method === "PUT") {
       sent.push({ method: request.method, path, body: await request.clone().json() });
       return Response.json(

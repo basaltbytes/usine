@@ -47,9 +47,21 @@ const fileFilters = (path, changed) => {
 const gate = async (leg) => {
   const changed = execFileSync(
     "git",
-    ["diff", "--name-only", "-z", "--diff-filter=AM", "origin/main...HEAD", "--", "*.test.*"],
+    [
+      "diff",
+      "--numstat",
+      "-z",
+      "--diff-filter=AM",
+      "--ignore-matching-lines=^[[:space:]]*//[[:space:]]*@module-tag[[:space:]]+timing[[:space:]]*$",
+      "origin/main...HEAD",
+      "--",
+      "*.test.*",
+    ],
     { encoding: "utf8" },
-  ).split("\0");
+  )
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => entry.replace(/^[^\t]+\t[^\t]+\t/u, ""));
   const packages = legPackages(leg)
     .map((pkg) => ({
       ...pkg,

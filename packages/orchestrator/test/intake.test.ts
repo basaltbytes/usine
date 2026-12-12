@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Selector } from "@usine/config/selector";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentFile } from "@usine/config/agent";

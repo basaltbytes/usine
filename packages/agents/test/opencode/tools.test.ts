@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { type Cause, Deferred, Effect, Fiber, Option, Queue, Schema, Stream } from "effect";

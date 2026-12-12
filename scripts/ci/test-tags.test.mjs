@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,43 @@ test("the tag check rejects an untagged process test under test/ until the file 
   writeFileSync(path, `// @module-tag timing\n${source}`);
   const tagged = run("./test-tags.mjs");
   assert.equal(tagged.status, 0, tagged.stderr);
+});
+
+test("the tag check follows local test helpers through cycles and stops at src", (t) => {
+  const { pkg, git, run } = timingFixture(t);
+  const testFile = join(pkg, "test/child.test.ts");
+  const source = 'import { spawn } from "./support";';
+  writeFileSync(testFile, source);
+  writeFileSync(join(pkg, "test/support.ts"), 'export { spawn } from "./process.ts";');
+  writeFileSync(
+    join(pkg, "test/process.ts"),
+    'import "./support.ts"; export { spawn } from "node:child_process";',
+  );
+  mkdirSync(join(pkg, "src"));
+  writeFileSync(join(pkg, "src/server.ts"), 'import "node:http";');
+  writeFileSync(join(pkg, "test/unit.test.ts"), 'import "../src/server.ts";');
+  git("add", "packages/example/test", "packages/example/src");
+  const missing = run("./test-tags.mjs");
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /child\.test\.ts/u);
+  writeFileSync(testFile, `// @module-tag timing\n${source}`);
+  const tagged = run("./test-tags.mjs");
+  assert.equal(tagged.status, 0, tagged.stderr);
+});
+
+test("a stub spawner in a helper exempts only its Effect process import", (t) => {
+  const { pkg, git, run } = timingFixture(t);
+  const helper = join(pkg, "test/fake.ts");
+  const source = 'import { ChildProcessSpawner } from "effect/process";';
+  writeFileSync(join(pkg, "test/user.test.ts"), 'import "./fake.ts";');
+  writeFileSync(helper, source);
+  git("add", "packages/example/test");
+  assert.equal(run("./test-tags.mjs").status, 1);
+  writeFileSync(helper, `// @stub-spawner\n${source}`);
+  const exempt = run("./test-tags.mjs");
+  assert.equal(exempt.status, 0, exempt.stderr);
+  writeFileSync(helper, `// @stub-spawner\n${source}\nimport "node:net";`);
+  assert.equal(run("./test-tags.mjs").status, 1);
 });
 
 test("a process test needs a timing tag on the file or a test", () => {
