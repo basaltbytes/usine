@@ -85,7 +85,11 @@ const changeRows = (
       });
       continue;
     }
-    if (change._tag === "LoopLabelsChanged" || change._tag === "EffectApplied") {
+    if (
+      change._tag === "LoopLabelsChanged" ||
+      change._tag === "EffectApplied" ||
+      change._tag === "ToolAction"
+    ) {
       placed.push({
         slot,
         row: {

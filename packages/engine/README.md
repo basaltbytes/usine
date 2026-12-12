@@ -6,6 +6,10 @@ The default adapter stores the event ledger and run records in `<instance>/.usin
 
 0.x APIs can change. Supply `effect` at the workspace's pinned version.
 
+## Agent tools
+
+The `ToolCalls` service from `@usine/engine/effects` increments `usine_attempts.tool_calls` atomically. Actions claim a unique key in `usine_effect_applications` before invocation. A repeated key returns the recorded answer or an in-progress error. Startup marks interrupted actions failed. The effect runner never retries them.
+
 ## Stores and readers
 
 The engine stores each source's item key unchanged. `ItemProjectionReader.unsettled` finds active items by source, stream, and optional repository. The source owns pending cycle resets. When a step result includes an `Issue`, the same transaction indexes its originating run and item in `usine_run_issues` for `RunReader.issueOrigin`.

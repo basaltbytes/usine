@@ -1,3 +1,4 @@
+import { ToolRegistry } from "@usine/config/tool";
 import { EffectRegistry } from "@usine/config/effect";
 import { CORE_ENTRY_KEYS, type KnownPlugins, PluginCatalog } from "@usine/config/plugin";
 import { CORE_TRIGGER_KEYS, makeStreamCatalog, StreamCatalog } from "@usine/config/stream";
@@ -130,6 +131,12 @@ const checkContributions = Effect.fn("PluginRegistry.checkContributions")(functi
     if (!Predicate.isFunction(spec.plan?.check) || !Predicate.isFunction(spec.plan?.bind))
       return yield* refuse(plugin.name, `Missing plan for ${spec.name}`);
     names.add(spec.name);
+  }
+  const tools = new Set<string>();
+  for (const spec of plugin.tools ?? []) {
+    if (!spec.name.startsWith(prefix) || tools.has(spec.name))
+      return yield* refuse(plugin.name, `Invalid or duplicate tool name ${spec.name}`);
+    tools.add(spec.name);
   }
   const operations = new Set<string>();
   for (const operation of plugin.operations) {
@@ -272,6 +279,10 @@ const registryContext = Effect.fn("PluginRegistry.context")(function* (
   }).pipe(
     Context.add(StreamCatalog, catalog),
     Context.add(PluginCatalog, known),
+    Context.add(
+      ToolRegistry,
+      plugins.flatMap((plugin) => plugin.tools ?? []),
+    ),
     Context.add(EffectRegistry, {
       specs: plugins.flatMap((plugin) => plugin.effects ?? []),
     }),

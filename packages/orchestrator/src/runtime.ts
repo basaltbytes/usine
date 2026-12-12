@@ -1,3 +1,5 @@
+import { attemptToolsLayer } from "./tools.ts";
+import { ToolCalls } from "@usine/engine/effects";
 import type { CodeHost } from "@usine/executor";
 import { loopEffectsLayer } from "./effects.ts";
 import type { RunningSources } from "./plugins/supervisor.ts";
@@ -19,7 +21,7 @@ import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { installHttpDispatcher } from "@usine/agents/http-dispatcher";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { ConfigParser } from "@usine/config/parser";
 import type { EffectRegistry } from "@usine/config/effect";
 import type { StreamCatalog } from "@usine/config/stream";
@@ -151,6 +153,7 @@ export const engineItemChecksLayer = <E, R>(
   | CurrentInstance
   | EffectRegistry
   | StreamCatalog
+  | PluginRegistry
   | TriggerSources
   | RunningSources
   | ItemProjectionReader
@@ -303,6 +306,10 @@ export const runtimeLayer = (
     Layer.provide(database),
     Layer.provide(NodeServices.layer),
   );
+  const tools = attemptToolsLayer.pipe(
+    Layer.provide(ToolCalls.layer.pipe(Layer.provide(database))),
+    Layer.provide(NodeCrypto.layer),
+  );
   const engine = Layer.unwrap(
     Effect.gen(function* () {
       const startup = yield* (yield* CurrentInstance).get;
@@ -321,6 +328,7 @@ export const runtimeLayer = (
     Layer.provide(credentials),
     Layer.provide(github),
     Layer.provide(itemChecks),
+    Layer.provide(tools),
     Layer.provide(projections),
     Layer.provide(sources),
     Layer.provide(attemptRuntime),

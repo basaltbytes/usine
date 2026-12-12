@@ -1,0 +1,2 @@
+ALTER TABLE `usine_attempts` ADD `tool_calls` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX `usine_tool_call_key` ON `usine_effect_applications` (`application_key`) WHERE "usine_effect_applications"."moment" = 'tool';

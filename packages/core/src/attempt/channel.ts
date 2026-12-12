@@ -1,3 +1,5 @@
+import { toolFields } from "../tool.ts";
+import { StreamName } from "../plugin.ts";
 import { type Brand, Effect, Option, Result, Schema } from "effect";
 import { Agent } from "../agent/agent.ts";
 import { ModelId } from "../agent/brain.ts";
@@ -44,6 +46,10 @@ export class RunSpec extends Schema.Class<
 >("AttemptChannel/RunSpec")({
   /** The attempt that all channel messages must identify. */
   attemptId: AttemptId,
+  ...toolFields,
+  toolStream: Schema.OptionFromOptionalKey(StreamName).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** The managed repo checked out for this attempt. */
   repository: RepositoryName,
   /** The requested branch, tag, or commit resolved during checkout preparation. */

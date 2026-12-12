@@ -1,11 +1,7 @@
-import {
-  EffectHandlers,
-  type EffectHandler,
-  type EffectName,
-  EffectRefusedError,
-} from "@usine/plugin/effect";
-import { type EffectDispatch, effectDispatch } from "./effects.ts";
-import { unservedOperations, unservedStreams, unservedEffects } from "./handlers.ts";
+import { ToolHandlers, type ToolHandler, type ToolName } from "@usine/plugin/tool";
+import { EffectHandlers, type EffectHandler, type EffectName } from "@usine/plugin/effect";
+import { type PluginDispatch, pluginDispatch } from "./dispatch.ts";
+import { unservedOperations, unservedStreams, unservedEffects, unservedTools } from "./handlers.ts";
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
@@ -84,6 +80,7 @@ export const SourceHandler = Schema.Literals([
   "refresh",
   "delivered",
   "effect",
+  "tool",
 ]);
 
 export type SourceHandler = typeof SourceHandler.Type;
@@ -158,6 +155,7 @@ const undeclaredService = (
 /** The handlers of a running plugin: its source, its operations, and its preflight. */
 export interface RunningPlugin {
   readonly plugin: AnyPlugin;
+  readonly tools?: ReadonlyMap<ToolName, ToolHandler>;
   readonly effects?: ReadonlyMap<EffectName, EffectHandler>;
   readonly source: Option.Option<TriggerSource>;
   readonly operations: ReadonlyMap<OperationName, OperationHandler>;
@@ -218,6 +216,7 @@ const makeSources = Effect.gen(function* () {
     effect: Effect.Effect<A, E>,
     isAnswer: (error: E) => boolean = () => false,
     bound: Duration.Duration = HANDLER_TIMEOUT,
+    describeFailure: (cause: Cause.Cause<unknown>) => string = reasonOf,
   ): Effect.Effect<A, E | SourceHandlerError> =>
     Effect.gen(function* () {
       const exit = yield* answerWithin(effect, bound).pipe(Effect.exit);
@@ -240,7 +239,7 @@ const makeSources = Effect.gen(function* () {
       if (Option.isSome(failure) && isAnswer(failure.value))
         return yield* Effect.fail(failure.value);
       const message =
-        reasonOf(exit.cause) || `The ${plugin} plugin failed in its ${handler} handler`;
+        describeFailure(exit.cause) || `The ${plugin} plugin failed in its ${handler} handler`;
       if (Cause.hasDies(exit.cause))
         yield* Effect.logError("Plugin handler crashed", { plugin, handler, message });
       yield* reportHandlerFailure({ plugin, handler, reason: message });
@@ -464,9 +463,7 @@ const makeSources = Effect.gen(function* () {
         }),
     ).pipe(Effect.asVoid);
 
-  const dispatch = yield* effectDispatch(registry.plugins, runningPlugin, (owner, call) =>
-    supervised(owner, "effect", call, Schema.is(EffectRefusedError), Duration.seconds(45)),
-  );
+  const dispatch = yield* pluginDispatch(registry.plugins, runningPlugin, supervised);
   return Context.make(
     TriggerSources,
     TriggerSources.of({
@@ -612,8 +609,10 @@ const makeSupervisor = Effect.gen(function* () {
       }
       const source = Context.get(exit.value, Sources).source;
       const operations = Context.get(exit.value, Operations).handlers;
+      const tools = Context.get(exit.value, ToolHandlers);
       const effects = Context.get(exit.value, EffectHandlers);
       const unserved = unservedEffects(plugin, effects).pipe(
+        Option.orElse(() => unservedTools(plugin, tools)),
         Option.orElse(() => unservedStreams(plugin, source)),
         Option.orElse(() => unservedOperations(plugin, operations)),
       );
@@ -624,7 +623,7 @@ const makeSupervisor = Effect.gen(function* () {
         if (Option.isSome(failed)) return failed.value;
       }
       const preflightFailed = yield* preflights.whileRunning(plugin, entry);
-      yield* attach({ plugin, source, operations, preflight, effects });
+      yield* attach({ plugin, source, operations, preflight, effects, tools });
       yield* settled(plugin.name);
       yield* failures.clear(plugin.name, [STOPPED_KEY]);
       yield* Effect.logInfo("Plugin started", {
@@ -922,7 +921,7 @@ export class TriggerSources extends Context.Service<
  */
 export class RunningSources extends Context.Service<
   RunningSources,
-  EffectDispatch & {
+  PluginDispatch & {
     /** Attaches a plugin's handlers until the current scope closes. */
     readonly attach: (handlers: RunningPlugin) => Effect.Effect<void, never, Scope.Scope>;
     /** The handlers of `plugin`, while it runs. */

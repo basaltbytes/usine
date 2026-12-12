@@ -18,6 +18,10 @@ Operator usage reads use each harness descriptor’s token price table when the 
 
 Every attempt runs on the event-driven coordinator, which needs no model credential of its own.
 
+## Agent tools
+
+The scheduler snapshots each loop’s tools and budget when preparing an attempt. The server binds the selected tools to the plugin supervisor and supplies the event, work repository, item, and decoded bounds at invocation. Each handler has 30 seconds. The server truncates results over 24,000 bytes and reports them as errors. Reads stay in the session transcript. Failed actions appear in Needs attention without a retry action.
+
 ## Orchestrator credentials
 
 `runtimeLayer` provides the supervisor's placement through `supervisorPlacementLayer`, which `supervisorPlacement(workers)` chooses once at startup and logs as `Chose where the supervisor runs`: with a local worker, `hostPlacementLayer` from `@usine/executor/supervisor`, which runs each turn on this host with the harness's own login and the first local worker's login lock; without one, the supervisor sandbox below. It is the only module that names both placements; conversations, the status, and the configuration view read the placement's `kind`, `tools`, and `refusal(grants)` as facts, and a conversation refuses a member whom the placement refuses before it stores anything. Before usine opens, `operatorObservationLayer` provides `supervisorPlacementBeforeStartLayer`, which reports the same kind and refuses turns.

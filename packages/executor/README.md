@@ -10,6 +10,10 @@ Harness credential providers, login mounts, and login egress hosts come from the
 
 Worker preflight checks each coding-agent brain with the shared `admitBrain` policy before probing binaries or credentials. Pi's descriptor permits local children; remote and sandbox refusals include the role, missing placement, and adapter reason.
 
+## Agent tools
+
+For each worker kind, the durable session binds the prepared workspace’s `RunSpec` through `AttemptTools`. A reattachment uses the stored spec. The handlers run in the process that opens the session. Workers need no additional network route or credential.
+
 ## Code host
 
 `CodeHost` supplies the clone URL, repository web URL, and attempt credential for the work repository. Local, SSH, and Cloudflare checkouts use `cloneUrl`. The SSH gateway still routes Git traffic through its proxy.

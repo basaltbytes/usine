@@ -92,6 +92,10 @@
       "types": "./dist/project/operations.d.ts",
       "default": "./dist/project/operations.js"
     },
+    "./tool": {
+      "types": "./dist/tool.d.ts",
+      "default": "./dist/tool.js"
+    },
     "./effect": {
       "types": "./dist/effect.d.ts",
       "default": "./dist/effect.js"

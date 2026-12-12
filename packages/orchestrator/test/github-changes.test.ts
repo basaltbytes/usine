@@ -333,6 +333,7 @@ const testLayer = (
 const summary = (view: RunGitHubChangesView) =>
   view.attempts.map(({ changes }) =>
     changes.map((change) => {
+      if (change._tag === "ToolAction") return change.tool;
       if (change._tag === "EffectApplied") return change.effect;
       if (change._tag === "BoardMoved")
         return `${change.at} ${change._tag} ${change.fromLane} -> ${change.toLane}`;
