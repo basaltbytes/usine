@@ -395,8 +395,7 @@ const everyFailure: Predicate.Predicate<unknown> = () => true;
 
 /**
  * Runs a `gh` read and decodes its output. Retries a failed read or invalid output that
- * `retryable` accepts on the polling reads' schedule and logs each retry. Fails with
- * `GitHubReadFailed` after the last try.
+ * `retryable` accepts on the polling reads' schedule and logs each retry.
  */
 const readGitHub = <A, E extends ReadError, D>(
   spec: HarvestSpec,
@@ -416,9 +415,6 @@ const readGitHub = <A, E extends ReadError, D>(
         retry,
         delayMs: Duration.toMillis(delay),
       }),
-    ),
-    Effect.mapError((error) =>
-      GitHubReadFailed.make({ message: describeReadError(error), cause: error }),
     ),
   );
 
@@ -456,16 +452,26 @@ const readPullRequest = <E extends ReadError>(
  * Runs `read` for each candidate, four at a time, and returns the successes and, with their
  * candidates, the failures.
  */
-const readCandidates = Effect.fn("StepResult.readCandidates")(function* <C, A>(
+const readCandidates = Effect.fn("StepResult.readCandidates")(function* <C, A, E extends ReadError>(
   candidates: ReadonlyArray<C>,
-  read: (candidate: C) => Effect.Effect<A, GitHubReadFailed>,
+  read: (candidate: C) => Effect.Effect<A, E>,
 ) {
   const results = yield* Effect.forEach(candidates, (candidate) => Effect.result(read(candidate)), {
     concurrency: 4,
   });
   const succeeded = results.flatMap((result) => (Result.isSuccess(result) ? [result.success] : []));
   const failed = results.flatMap((result, index) =>
-    Result.isFailure(result) ? [{ candidate: candidates[index], failure: result.failure }] : [],
+    Result.isFailure(result)
+      ? [
+          {
+            candidate: candidates[index],
+            failure: GitHubReadFailed.make({
+              message: describeReadError(result.failure),
+              cause: result.failure,
+            }),
+          },
+        ]
+      : [],
   );
   return { succeeded, failed };
 });
@@ -1043,7 +1049,13 @@ const decodeIssue = Schema.decodeUnknownEffect(
   ),
 );
 
-const missingIssue = (error: ReadError) => /\b404\b|not found/iu.test(error.message);
+const missingIssue = (error: ReadError) => {
+  const message =
+    Predicate.hasProperty(error, "cause") && Predicate.isError(error.cause)
+      ? error.cause.message
+      : error.message;
+  return /\bHTTP 404\b/iu.test(message);
+};
 
 const harvestIssues = Effect.fn("StepResult.harvestIssues")(function* <E extends ReadError, W>(
   spec: HarvestSpec,

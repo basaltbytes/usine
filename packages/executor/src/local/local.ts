@@ -40,7 +40,7 @@ export type { HarnessProbe } from "../harness-preflight.ts";
 export interface LocalExecutorOptions {
   /** The directory for local Worker caches and Attempt checkouts. */
   readonly instanceDirectory: InstanceDirectory;
-  /** Returns the fetch URL for `repository`, for example a local mirror. Defaults to the GitHub HTTPS clone URL. */
+  /** Returns the fetch URL for `repository`, for example a local mirror. Defaults to `CodeHost.cloneUrl`. */
   readonly repositoryUrl?: (repository: RepositoryName) => string;
   /** The timeout for the parent task's cancellation, then separately for the Attempt to finish. Defaults to two seconds. */
   readonly interruptGrace?: Parameters<typeof Effect.timeoutOption>[1];

@@ -6,7 +6,7 @@ The plugin contract of [usine](https://github.com/basaltbytes/usine). A plugin h
 
 ## Source items
 
-Build an opaque key with `sourceItemKey(plugin.name, parts)` from `@usine/core/item`. Implement `TriggerSource.describe` to return an `ItemRef` with a label and an optional link using only the key, stream, and stored payload.
+Build an opaque key with `sourceItemKey(plugin.name, parts)` from `@usine/plugin/source`. Implement `TriggerSource.describe` to return an `ItemRef` with a label and an optional link using only the key, stream, and stored payload.
 
 Set the stream's `repository` to `"source"` if the event names a repository or `"none"` if it doesn't. Use the same scope in observations, gone notifications, and unsettled reads. Each observation supplies an integer `ordinal` for descending display order and a `settledAt` time for output retention. Leave `settledAt` empty for active items. The intake returns only your plugin's pending cycle resets. A reset without a stored projection has no repository.
 

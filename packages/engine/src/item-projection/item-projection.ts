@@ -25,6 +25,7 @@ const persistence =
 
 /** The options for listing Item projections, newest first. */
 export interface ItemProjectionListOptions {
+  readonly source?: PluginName;
   /** The maximum number of projections to return, ordered by ordinal descending. */
   readonly limit: number;
 }
@@ -59,11 +60,20 @@ const makeReader = Effect.gen(function* () {
       repository: RepositoryName,
       options: ItemProjectionListOptions,
     ) {
-      yield* Effect.annotateCurrentSpan({ repository, limit: options.limit });
+      yield* Effect.annotateCurrentSpan({
+        repository,
+        source: options.source,
+        limit: options.limit,
+      });
       const rows = yield* database
         .select(projectionSelection)
         .from(itemProjections)
-        .where(eq(itemProjections.repository, repository))
+        .where(
+          and(
+            eq(itemProjections.repository, repository),
+            options.source === undefined ? undefined : eq(itemProjections.source, options.source),
+          ),
+        )
         .orderBy(desc(itemProjections.ordinal))
         .limit(options.limit)
         .execute();
@@ -194,7 +204,7 @@ export class ItemProjectionReader extends Context.Service<
     readonly get: (
       itemKey: ItemKey,
     ) => Effect.Effect<Option.Option<ItemProjection>, EnginePersistenceError>;
-    /** Returns the newest `limit` Item projections of `repository`, highest number first. */
+    /** Returns up to `limit` projections in descending ordinal order, optionally restricted to one source. */
     readonly list: (
       repository: RepositoryName,
       options: ItemProjectionListOptions,

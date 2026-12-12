@@ -171,6 +171,27 @@ describe("issues reported by the attempt", () => {
     }),
   );
 
+  it.effect("does not retry a 404 reported on the worker's standard error", () =>
+    Effect.gen(function* () {
+      const missing = Effect.fail(
+        CommandFailed.make({
+          message: "gh exited with code 1",
+          cause: new Error("gh: Not Found (HTTP 404)"),
+        }),
+      );
+      const running = yield* verify(missing).pipe(Effect.forkChild);
+      yield* TestClock.adjust("10 seconds");
+      const result = yield* Fiber.join(running);
+      assert.deepStrictEqual(
+        result.commands.filter((cmd) => cmd === path),
+        [path],
+      );
+      assert.deepStrictEqual(result.unverifiedIssues, [
+        { number: IssueNumber.make(7), check: "NotFound" },
+      ]);
+    }),
+  );
+
   it.effect("returns ReadFailed after the issue reads exhaust their retries", () =>
     Effect.gen(function* () {
       const unavailable = Effect.fail(CommandFailed.make({ message: "HTTP 500" }));

@@ -1,8 +1,8 @@
 import { ISSUE_INSTRUCTIONS } from "../../src/trigger-submission.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { CycleGeneration } from "@usine/core/cycle-budget";
-import { ItemKey } from "@usine/core/item";
-import { StreamName } from "@usine/core/plugin";
+import { sourceItemKey } from "@usine/core/item";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { PluginFailures, SourceFailureReport } from "@usine/plugin/host";
 import { Sources } from "@usine/plugin/source";
 import { Deferred, Effect, Layer, Option } from "effect";
@@ -44,7 +44,7 @@ describe("A test plugin", () => {
                         repository: Option.some(name),
                         ordinal: 0,
                         settledAt: Option.none(),
-                        item: ItemKey.make(`test:${name}`),
+                        item: sourceItemKey(PluginName.make("test"), [name]),
                         cycleGeneration: CycleGeneration.make(0),
                         payload: { message: "ping 1" },
                         changedAt: Option.none(),

@@ -263,6 +263,7 @@ describe("local worker", () => {
     { number: 7, state: "Succeeded", reason: "" },
     { number: 8, state: "Failed", reason: "creation time" },
     { number: 9, state: "Failed", reason: "a second time" },
+    { number: 999, state: "Failed", reason: "GitHub found no such issue in the work repository" },
   ] as const)(
     "verifies reported issue #$number before recording the step and its origin",
     ({ number, state, reason }) =>

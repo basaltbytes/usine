@@ -402,7 +402,10 @@ const makeDesk = Effect.gen(function* () {
       instance.config.repos,
       (repository) =>
         Effect.gen(function* () {
-          const items = yield* itemReader.list(repository.name, { limit: DESK_ITEMS });
+          const items = yield* itemReader.list(repository.name, {
+            source: gitHubPluginName,
+            limit: DESK_ITEMS,
+          });
           const matches = yield* loopMatches.matching(instance, repository, items);
           return { repository, items, matches };
         }),

@@ -36,6 +36,7 @@ export class CommandFailed extends Schema.TaggedError<
   { readonly Brand: unique symbol }
 >()("CommandFailed", {
   message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
 /** Returns an Attempt window that is open if `endedAt` is `null`. */

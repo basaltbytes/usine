@@ -47,7 +47,7 @@ import { gitHubPluginName } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
 import { issueStream } from "@usine/plugin-github";
 import { type SourceHandlers, TriggerIntakes } from "../src/plugins/intake/intake.ts";
-import { sourceItemKey } from "@usine/core/item";
+import { ItemKey, sourceItemKey } from "@usine/core/item";
 import { gitHubItemKey } from "@usine/github/item";
 import { gitHubHandlers, sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
 import {
@@ -224,6 +224,44 @@ const withIntake = <A, E, R>(
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
 describe("Alert intake", () => {
+  it.effect("refuses to observe or mark gone a bare key or another plugin's item", () =>
+    withIntake(({ projections, submitted }) =>
+      Effect.gen(function* () {
+        const intake = yield* openAlertIntake(loopOn(alertStream.name));
+        const observation = alert(7, "2026-12-10T09:00:00Z");
+        for (const item of [gitHubItemKey(repository, 7), ItemKey.make("7")]) {
+          const observed = yield* Effect.flip(intake.contract.observe({ ...observation, item }));
+          const gone = yield* Effect.flip(
+            intake.contract.gone(alertStream.name, Option.none(), item),
+          );
+          for (const error of [observed, gone]) {
+            assert.strictEqual(error._tag, "PluginError");
+            assert.include(error.message, "namespace");
+          }
+        }
+        assert.deepStrictEqual(projections, []);
+        assert.deepStrictEqual(submitted, []);
+      }),
+    ),
+  );
+
+  it.effect("rejects fractional ordinals before writing an item projection", () =>
+    withIntake(({ projections }) =>
+      Effect.gen(function* () {
+        const intake = yield* openAlertIntake(loopOn(alertStream.name));
+        const error = yield* Effect.flip(
+          intake.observe({
+            ...alert(7, "2026-12-10T09:00:00Z"),
+            ordinal: 1765357200.5,
+          }),
+        );
+        assert.strictEqual(error._tag, "PluginError");
+        assert.include(error.message, "ordinal");
+        assert.deepStrictEqual(projections, []);
+      }),
+    ),
+  );
+
   it.effect("rejects a repository on an unscoped stream before storing the projection", () =>
     withIntake(({ projections }) =>
       Effect.gen(function* () {

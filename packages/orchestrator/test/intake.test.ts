@@ -44,6 +44,7 @@ import {
   evaluationFailureKey,
   type IntakeInstance,
   observationDedupKey,
+  subscribedLoop,
   type SourceIntake,
   TriggerIntakes,
 } from "../src/plugins/intake/intake.ts";
@@ -321,6 +322,22 @@ describe("TriggerIntake", () => {
         }
       }).pipe(Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs })));
     },
+  );
+
+  it.effect("preserves the original subscription key until a work repository is selected", () =>
+    Effect.gen(function* () {
+      const loop = issueLoop("plan", "item.state == 'OPEN'");
+      const { instance } = yield* subscriptions([loop]);
+      const key = (file: LoopFile) =>
+        subscribedLoop(instance, file, issueStream, DateTime.makeUnsafe(0)).key;
+      assert.strictEqual(key(loop), `["github.issue","item.state == 'OPEN'",[],[],null,{}]`);
+      const directed = LoopFile.make({ ...loop, repository: Option.some(repository) });
+      assert.notStrictEqual(key(directed), key(loop));
+      assert.notStrictEqual(
+        key(directed),
+        key(LoopFile.make({ ...loop, repository: Option.some(RepositoryName.make("acme/demo")) })),
+      );
+    }),
   );
 
   it.effect("keeps the dedup keys and Run IDs that GitHub items had before the intake", () => {

@@ -18,6 +18,18 @@ export type PullRequestNumber = typeof PullRequestNumber.Type;
 export const sourceItemKey = (source: PluginName, parts: ReadonlyArray<string | number>): ItemKey =>
   ItemKey.make(jsonKey([source, ...parts]));
 
+const decodeSourceKey = Schema.decodeOption(
+  Schema.fromJsonString(
+    Schema.TupleWithRest(Schema.Tuple([PluginName]), [
+      Schema.Union([Schema.String, Schema.Finite]),
+    ]),
+  ),
+);
+
+/** Tests whether a plugin supplied a key in its own namespace. */
+export const isSourceItemKey = (source: PluginName, key: string): key is ItemKey =>
+  Option.exists(decodeSourceKey(key), ([owner]) => owner === source);
+
 /** The source's display name and link for an item. */
 export class ItemRef extends Schema.Class<ItemRef, Brand.Brand<"ItemRef">>("ItemRef")({
   key: ItemKey,

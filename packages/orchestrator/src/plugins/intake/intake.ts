@@ -9,7 +9,7 @@ import { StreamCatalog } from "@usine/config/stream";
 import { AttemptTask } from "@usine/core/attempt";
 import type { CycleGeneration } from "@usine/core/cycle-budget";
 import { DedupKey } from "@usine/core/event";
-import { type ItemKey } from "@usine/core/item";
+import { isSourceItemKey, type ItemKey } from "@usine/core/item";
 import { GitHubItemKey } from "@usine/github/item";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidItemLabelsError, type RepositoryLabel } from "@usine/core/label";
@@ -167,13 +167,13 @@ export const observationDedupKey = (
   );
 
 /**
- * Returns the key that changes when `loop`'s trigger changes: its stream, `if`, `label`,
+ * Returns the key that changes when `loop`'s trigger changes: its stream, work repository, `if`, `label`,
  * `without`, `backfill`, or settings.
  */
 const triggerKey = ({ trigger, repository }: LoopFile): string =>
   jsonKey([
     trigger.on,
-    Option.getOrNull(repository),
+    ...Option.toArray(repository),
     trigger.if ?? null,
     trigger.label,
     trigger.without,
@@ -461,6 +461,13 @@ const makeIntakes = Effect.gen(function* () {
     handlers: SourceHandlers,
     subscriptions: IntakeSubscriptions,
   ): SourceIntake => {
+    const checkKey = (item: ItemKey) =>
+      isSourceItemKey(plugin, item)
+        ? Effect.void
+        : Effect.fail(
+            PluginError.make({ message: `Expected an item key in the ${plugin} namespace` }),
+          );
+
     const labelsReader: LabelsReader = (stream, payload) =>
       Option.match(handlers.labels, {
         onNone: () =>
@@ -639,6 +646,11 @@ const makeIntakes = Effect.gen(function* () {
         item: observation.item,
       });
       const stream = yield* descriptorOf(observation.stream);
+      yield* checkKey(observation.item);
+      if (!Schema.is(Schema.Int)(observation.ordinal))
+        return yield* PluginError.make({
+          message: `Observation on ${stream.name} needs an integer ordinal`,
+        });
       if ((stream.repository === "source") !== Option.isSome(observation.repository))
         return yield* PluginError.make({
           message: `Observation on ${stream.name} has the wrong repository scope`,
@@ -744,6 +756,7 @@ const makeIntakes = Effect.gen(function* () {
         item,
       });
       const stream = yield* descriptorOf(streamName);
+      yield* checkKey(item);
       const repository = Option.flatMap(repositoryName, (name) =>
         registeredRepository(subscriptions.instance, name),
       );

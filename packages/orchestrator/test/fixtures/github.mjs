@@ -18,6 +18,10 @@ if (args[0] !== "api" || args[1] === "graphql")
 const issue = /^repos\/acme\/demo\/issues\/(\d+)$/u.exec(args[1]);
 if (issue !== null) {
   const number = Number(issue[1]);
+  if (number === 999) {
+    process.stderr.write("gh: Not Found (HTTP 404)");
+    process.exit(1);
+  }
   if (number === 9) {
     process.stderr.write("gh: Internal Server Error (HTTP 500)");
     process.exit(1);

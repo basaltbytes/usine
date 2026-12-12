@@ -49,7 +49,7 @@ Only instance admins can change plugin entries. To change an entry, open the plu
 
 ## Stream repositories
 
-A stream declares whether its observations come from a repository. The GitHub and schedule streams supply one. For a stream without a repository, set the loop's [work repository](/reference/configuration/loops/#work-repository). Each source supplies the display name and optional link for its items. If the source is unavailable, the run page shows the stored key without a link.
+A stream declares whether its observations come from a repository. The GitHub and schedule streams supply one. For a stream without a repository, set the loop's [work repository](/reference/configuration/loops/#work-repository). Each source supplies the display name and optional link for its items. If the source is unavailable or its `describe` handler fails, the run page shows the stored key without a link. usine reports a handler failure if the description is invalid or identifies a different item, source, or stream.
 
 ## Bundled plugins
 
