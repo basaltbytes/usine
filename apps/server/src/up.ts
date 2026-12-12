@@ -455,6 +455,11 @@ export const up = (command: UpCommand) =>
             "Serving HTTP off loopback with --allow-insecure-http. Use only on an encrypted network.",
             { host, origin },
           );
+        if ((host === "0.0.0.0" || host === "::") && Option.isNone(command.origin))
+          yield* Effect.logWarning(
+            "The public API address uses loopback. For browsers on other machines, set --origin to an address they can reach.",
+            { host, origin },
+          );
         yield* monitorEventLoop;
         yield* logUnhandledRejections;
         const directory = InstanceDirectory.make(process.cwd());

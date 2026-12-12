@@ -1,3 +1,4 @@
+import { DEFAULT_HOST } from "./deployment.ts";
 import { Context, Effect, Layer, Ref, type Scope, type PlatformError } from "effect";
 import {
   HttpMiddleware,
@@ -90,10 +91,10 @@ export type StartupListener = Effect.Success<ReturnType<typeof startupListener>>
 export const listenForStartup = Effect.fnUntraced(function* (
   port: Port,
   version: string,
-  host = "127.0.0.1",
+  host = DEFAULT_HOST,
 ) {
   const http = yield* Layer.build(NodeHttpServer.layer(createServer, { host, port })).pipe(
-    Effect.mapError((error) => serverStartError(port, error)),
+    Effect.mapError((error) => serverStartError(host, port, error)),
     Effect.catchTag("PortInUseError", ({ port }) => portInUse(port)),
   );
   return yield* startupListener(version).pipe(

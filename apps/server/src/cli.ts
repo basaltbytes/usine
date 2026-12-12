@@ -84,7 +84,7 @@ export const CLI_USAGE = `Usage:
 Options:
   -p, --port <port>            Listen on this port (default: 7331)
   --host <address>             Listen address (default 127.0.0.1, USINE_HOST)
-  --origin <url>               Public server origin
+  --origin <url>               Public server origin for up, or instance to contact for mcp
   --ui-url <url>               Public same-site UI origin (USINE_UI_URL)
   --web <dir>                  Serve a matching web build (USINE_WEB)
   --no-web                     Serve only the API (USINE_NO_WEB=1)
@@ -106,7 +106,12 @@ Options:
 
 Environment:
   USINE_PORT                     Listen on this port if --port is not set
+  USINE_HOST                     Listen address if --host is not set
   USINE_ORIGIN                   Public server origin if --origin is not set
+  USINE_UI_URL                   Public UI origin if --ui-url is not set
+  USINE_WEB                      Web build directory if --web is not set
+  USINE_NO_WEB                   Set to 1 for the same effect as --no-web
+  USINE_ALLOW_INSECURE_HTTP      Set to 1 for the same effect as --allow-insecure-http
   USINE_LOG_LEVEL                Log at this level if --log-level is not set
   USINE_ALLOW_VOLATILE_INSTANCE  Set to 1 for the same effect as --allow-volatile-instance
   USINE_TOKEN                    The instance token that usine mcp --origin sends
@@ -136,7 +141,11 @@ export class PortInUseError extends Schema.TaggedError<
 export class ServerStartError extends Schema.TaggedError<
   ServerStartError,
   Brand.Brand<"@usine/server/cli/ServerStartError">
->("@usine/server/ServerStartError")("ServerStartError", { port: Port, cause: Schema.Defect() }) {}
+>("@usine/server/ServerStartError")("ServerStartError", {
+  host: Host,
+  port: Port,
+  cause: Schema.Defect(),
+}) {}
 
 /** The instance folder is in a directory the OS may clear, which would delete the run history. */
 export class VolatileInstanceDirectoryError extends Schema.TaggedError<
@@ -769,10 +778,10 @@ export const gatewayRelease = Effect.fn("Cli.gatewayRelease")(function* () {
 const AddressInUse = Schema.Struct({ code: Schema.Literal("EADDRINUSE") });
 
 /** Returns `PortInUseError` for `EADDRINUSE`, otherwise `ServerStartError`. */
-export const serverStartError = (port: Port, error: HttpServerError.ServeError) =>
+export const serverStartError = (host: Host, port: Port, error: HttpServerError.ServeError) =>
   Schema.is(AddressInUse)(error.cause)
     ? PortInUseError.make({ port, holder: Option.none() })
-    : ServerStartError.make({ port, cause: error.cause });
+    : ServerStartError.make({ host, port, cause: error.cause });
 
 const ProcessIdFromString = Schema.FiniteFromString.pipe(Schema.decodeTo(Schema.Int));
 

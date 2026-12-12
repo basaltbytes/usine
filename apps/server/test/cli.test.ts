@@ -1,3 +1,5 @@
+import { Host } from "../src/deployment.ts";
+import { failureMessage } from "../src/failure-message.ts";
 import { createServer } from "node:net";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -346,6 +348,20 @@ describe("usine CLI", () => {
         assert(matchesEnvironmentError);
         assert.match(environmentError.message, /^USINE_ORIGIN/u);
       }),
+  );
+
+  it.live("names the requested host and how to change it when the address is unavailable", () =>
+    Effect.gen(function* () {
+      const host = Host.make("192.0.2.123");
+      const error = yield* listenForStartup(Port.make(7331), "test", host).pipe(
+        Effect.flip,
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      );
+      const message = failureMessage(error);
+      assert.include(message, "could not listen on 192.0.2.123:7331");
+      assert.include(message, "--host");
+    }),
   );
 
   it.live("refuses a port another process listens on and names that process", () =>

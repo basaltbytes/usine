@@ -10,15 +10,19 @@ The `@usine/server` package provides the `usine` CLI. Run commands from the inst
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `-p`, `--port` | integer, 1–65535 | `USINE_PORT`, then `7331` | HTTP port. |
-| `--host` | IP address or localhost | `USINE_HOST`, then `127.0.0.1` | Listen address. Local commands use loopback for wildcard addresses. |
+| `--host` | IP address without a zone ID or `localhost` | `USINE_HOST`, then `127.0.0.1` | Listen address. Local commands use loopback for wildcard addresses. |
 | `--allow-insecure-http` | flag | `USINE_ALLOW_INSECURE_HTTP=1` enables it | Allow HTTP off loopback on a network that encrypts traffic. |
 | `--ui-url` | same-site origin | `USINE_UI_URL`, then the server origin if serving the UI | Public address for sign-in, setup and task links. |
 | `--no-web` | flag | `USINE_NO_WEB=1` enables it | Disable the static UI. |
 | `--web` | directory | `USINE_WEB`, then the installed web package | Serve a build whose `build.json` version matches the server. Mutually exclusive with `--no-web`. |
-| `--origin` | HTTP or HTTPS origin | `USINE_ORIGIN`, then loopback | Public API address without a path, query, or fragment. |
+| `--origin` | HTTP or HTTPS origin | `USINE_ORIGIN`, then the listen address or loopback for wildcard addresses | Public API address without a path, query, or fragment. |
 | `--log-level` | `trace`, `debug`, `info`, `warn`, or `error` | `USINE_LOG_LEVEL`, then `info` | Minimum log level (case-insensitive). |
 | `--allow-volatile-instance` | flag | off | Permit an instance folder under temporary storage. |
 | `--detach` | flag | off | Start a detached process logging to `.usine/usine.log`. |
+
+Open the built-in UI at the exact server origin. For example, a server at `http://127.0.0.1:7331` treats `http://localhost:7331` as a different origin.
+
+When you listen on `0.0.0.0` or `::`, set `--origin` to an address that browsers on other machines can reach. Otherwise, the client configuration points each browser to its own loopback address, even with `--allow-insecure-http`.
 
 ```sh
 usine up
@@ -216,7 +220,7 @@ The backup file contains the old App's private key and secrets. Delete it after 
 
 | Argument | Type | Default | Description |
 | --- | --- | --- | --- |
-| `<origin>` | instance origin | `USINE_ORIGIN`, then `http://127.0.0.1:<port>` | Instance that issues the device token. |
+| `<origin>` | instance origin | Running instance record, then `USINE_ORIGIN`, then the local address from `USINE_HOST` and `USINE_PORT` | Instance that issues the device token. |
 | `--browser` | flag | selected on a graphical desktop | Open the authorization page and wait up to ten minutes for a loopback return. |
 | `--code` | flag | selected over SSH or on Linux without a display | Use GitHub device authorization. Requires a GitHub App. |
 
@@ -260,7 +264,12 @@ See [`usine config`](/reference/configuration/config/) for `export`, `import`, `
 | --- | --- | --- | --- |
 | `USINE_LAUNCHD_SERVICE` | `gui/<uid>/<label>` | none | LaunchAgent target for supervised macOS lifecycle commands. |
 | `USINE_PORT` | integer, 1–65535 | `7331` | HTTP port when `--port` is omitted. |
-| `USINE_ORIGIN` | origin | loopback listener | Canonical browser origin when `--origin` is omitted. |
+| `USINE_HOST` | address | `127.0.0.1` | Listen address when `--host` is omitted. |
+| `USINE_ORIGIN` | origin | listen address or loopback for wildcard addresses | Public API address when `--origin` is omitted. |
+| `USINE_UI_URL` | origin | server origin if serving the UI | Public UI address when `--ui-url` is omitted. |
+| `USINE_WEB` | path | installed web package | Web build directory when `--web` is omitted. |
+| `USINE_NO_WEB` | `1` | off | Equivalent to `--no-web`. |
+| `USINE_ALLOW_INSECURE_HTTP` | `1` | off | Equivalent to `--allow-insecure-http`. |
 | `USINE_LOG_LEVEL` | log level | `info` | Minimum log level when `--log-level` is omitted. |
 | `USINE_ALLOW_VOLATILE_INSTANCE` | `1` | off | Equivalent to `--allow-volatile-instance`. |
 | `USINE_TOKEN` | secret string | none | Bearer token sent by `usine mcp --origin`. |
