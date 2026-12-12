@@ -55,7 +55,7 @@ const RATE_LIMIT_PRESSURE_THRESHOLD = 100;
 const MAX_CHANGE_PAGES = 10;
 /** The maximum label pages per repository. */
 const MAX_LABEL_PAGES = 100;
-/** The number of issue numbers per `missingIssues` GraphQL request. */
+/** The number of issues per GraphQL request when checking open issues. */
 const ISSUES_PER_PRESENCE_CHECK = 50;
 
 const RestChangedItem = Schema.Struct({
@@ -98,7 +98,12 @@ const PullRequestData = Schema.Struct({
     }),
   ),
 });
-const IssuePresence = Schema.NullOr(Schema.Struct({ number: Schema.Int }));
+const IssuePresence = Schema.NullOr(
+  Schema.Struct({
+    state: Schema.Literals(["OPEN", "CLOSED"]),
+    updatedAt: Schema.DateTimeUtcFromString,
+  }),
+);
 /** The response schema for `issuesPresentQuery(count)`; every alias from `i0` to `i<count - 1>` must be present. */
 const issuesPresentData = (count: number) =>
   Schema.Struct({
@@ -244,6 +249,20 @@ export class GitHubPolling extends Context.Service<
       repository: RepositoryName,
       item: ChangedItem,
     ) => Effect.Effect<PayloadSnapshot, GitHubError | GitHubItemNotFoundError>;
+    /**
+     * Checks up to 50 issues per request. Returns missing numbers and closed issues to
+     * fetch again, even when the REST cursor reports no changes.
+     */
+    readonly checkOpenIssues: (
+      repository: RepositoryName,
+      numbers: ReadonlyArray<GitHubItemNumber>,
+    ) => Effect.Effect<
+      {
+        readonly missing: ReadonlyArray<GitHubItemNumber>;
+        readonly closed: ReadonlyArray<ChangedIssue>;
+      },
+      GitHubError
+    >;
     /**
      * Returns the issue numbers in `numbers` that the repository no longer has (deleted,
      * transferred, or not readable by the App). Sends sequential GraphQL requests of 50 numbers,
@@ -623,43 +642,55 @@ export class GitHubPolling extends Context.Service<
           }),
       );
 
-      const missingIssues = Effect.fn("GitHubPolling.missingIssues")(function* (
+      const checkOpenIssues = Effect.fn("GitHubPolling.checkOpenIssues")(function* (
         repository: RepositoryName,
         numbers: ReadonlyArray<GitHubItemNumber>,
       ) {
         yield* Effect.annotateCurrentSpan({ repository, issues: numbers.length });
         const { name, owner } = splitRepositoryName(repository);
-        const missing = yield* Effect.forEach(
-          Arr.chunksOf(numbers, ISSUES_PER_PRESENCE_CHECK),
-          (chunk) =>
-            Effect.gen(function* () {
-              const token = yield* identity.token;
-              const data = yield* queryGraphql(
-                http,
-                token,
-                "find-missing-issues",
-                issuesPresentQuery(chunk.length),
-                {
-                  owner,
-                  name,
-                  ...Object.fromEntries(chunk.map((number, index) => [`n${index}`, number])),
-                },
-                issuesPresentData(chunk.length),
-              );
-              if (Option.isNone(data.repository)) {
-                return yield* invalidResponse(
-                  "find-missing-issues",
-                  `repository "${repository}" is null: deleted, renamed, or no longer accessible`,
-                );
-              }
-              const issues = data.repository.value;
-              return chunk.filter((_, index) => issues[`i${index}`] === null);
-            }),
-        );
-        return missing.flat();
+        const missing: Array<GitHubItemNumber> = [];
+        const closed: Array<ChangedIssue> = [];
+        for (const chunk of Arr.chunksOf(numbers, ISSUES_PER_PRESENCE_CHECK)) {
+          const token = yield* identity.token;
+          const data = yield* queryGraphql(
+            http,
+            token,
+            "find-missing-issues",
+            issuesPresentQuery(chunk.length),
+            {
+              owner,
+              name,
+              ...Object.fromEntries(chunk.map((number, index) => [`n${index}`, number])),
+            },
+            issuesPresentData(chunk.length),
+          );
+          if (Option.isNone(data.repository)) {
+            return yield* invalidResponse(
+              "find-missing-issues",
+              `repository "${repository}" is null: deleted, renamed, or no longer accessible`,
+            );
+          }
+          const issues = data.repository.value;
+          for (const [index, number] of chunk.entries()) {
+            const issue = issues[`i${index}`];
+            if (issue === null) missing.push(number);
+            else if (issue?.state === "CLOSED") {
+              closed.push(ChangedIssue.make({ number, updatedAt: issue.updatedAt }));
+            }
+          }
+        }
+        return { missing, closed };
       });
 
-      return { changes, labels, itemLabels, baseRefHead, snapshot, missingIssues };
+      const missingIssues = Effect.fn("GitHubPolling.missingIssues")(function* (
+        repository: RepositoryName,
+        numbers: ReadonlyArray<GitHubItemNumber>,
+      ) {
+        yield* Effect.annotateCurrentSpan({ repository, issues: numbers.length });
+        return (yield* checkOpenIssues(repository, numbers)).missing;
+      });
+
+      return { changes, labels, itemLabels, baseRefHead, snapshot, checkOpenIssues, missingIssues };
     }),
   );
 }

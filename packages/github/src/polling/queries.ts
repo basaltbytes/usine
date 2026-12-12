@@ -162,7 +162,7 @@ export const issuesPresentQuery = (count: number): string => {
   return `
   query UsineIssuesPresent($owner: String!, $name: String!, ${indexes.map((index) => `$n${index}: Int!`).join(", ")}) {
     repository(owner: $owner, name: $name) {
-      ${indexes.map((index) => `i${index}: issue(number: $n${index}) { number }`).join("\n      ")}
+      ${indexes.map((index) => `i${index}: issue(number: $n${index}) { state updatedAt }`).join("\n      ")}
     }
   }
 `;

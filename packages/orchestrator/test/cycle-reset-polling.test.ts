@@ -191,6 +191,7 @@ describe("cycle reset polling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
@@ -268,6 +269,7 @@ describe("cycle reset polling", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       labels: () =>
         Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
@@ -360,6 +362,7 @@ describe("cycle reset polling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
@@ -456,6 +459,7 @@ describe("cycle reset polling", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       labels: () =>
         Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
@@ -508,6 +512,7 @@ describe("cycle reset polling", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       labels: () =>
         Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
@@ -636,6 +641,7 @@ it.live(
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),

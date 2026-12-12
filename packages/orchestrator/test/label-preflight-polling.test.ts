@@ -93,6 +93,7 @@ describe("TestPolling label preflight", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       labels: () =>
         Effect.sync(() => {
@@ -135,6 +136,7 @@ describe("TestPolling label preflight", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () => Effect.succeed(emptyCatalog),
         changes: (_repository, cursor) =>
@@ -199,6 +201,7 @@ describe("TestPolling label preflight", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       labels: () => Effect.succeed(emptyCatalog),
       changes: (_repository, cursor) =>
@@ -263,6 +266,7 @@ describe("TestPolling label preflight", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       labels: () =>
         Effect.fail(
@@ -302,6 +306,7 @@ describe("TestPolling label preflight", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       labels: () =>
         rateLimited
@@ -361,6 +366,7 @@ describe("TestPolling label preflight", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       labels: (_repository, entityTag) =>
         Effect.sync(() => {
@@ -410,6 +416,7 @@ describe("TestPolling label preflight", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: (_repository, entityTag) =>
           Effect.sync(() => {
@@ -457,6 +464,7 @@ describe("TestPolling label preflight", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       labels: () => Effect.succeed(emptyCatalog),
       changes: (_repository, cursor) =>

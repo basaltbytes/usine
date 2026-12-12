@@ -282,6 +282,7 @@ describe("Loop evaluation failures", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: () => Effect.succeed([]),
           labels: () =>
             Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
@@ -353,6 +354,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: base.baseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
@@ -418,6 +420,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
@@ -482,6 +485,7 @@ describe("Loop evaluation failures", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: () => Effect.succeed([]),
           labels: () =>
             Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
@@ -570,6 +574,7 @@ describe("Loop evaluation failures", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: () => Effect.succeed([]),
           labels: () =>
             Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
@@ -630,6 +635,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
@@ -681,6 +687,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
@@ -757,6 +764,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),

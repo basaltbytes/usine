@@ -210,6 +210,7 @@ describe("TestPolling open-issue check", () => {
           snapshot: () => Effect.succeed(issue28),
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: (_, numbers) =>
             Effect.sync(() => {
               asked.push(numbers);
@@ -272,6 +273,7 @@ describe("TestPolling open-issue check", () => {
           snapshot: () => Effect.die("no Item changed"),
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: () =>
             Effect.gen(function* () {
               requests += 1;

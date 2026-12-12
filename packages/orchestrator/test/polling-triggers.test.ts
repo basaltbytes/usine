@@ -306,6 +306,7 @@ describe("TestPolling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: base.baseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () => Effect.succeed(emptyLabelCatalog),
         changes: (_repository, cursor) =>
@@ -499,6 +500,7 @@ describe("TestPolling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () => Effect.succeed(emptyLabelCatalog),
         changes: (repository, cursor) =>
@@ -625,6 +627,7 @@ describe("TestPolling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () => Effect.succeed(emptyLabelCatalog),
         changes: (repository, cursor) =>
@@ -785,6 +788,7 @@ describe("TestPolling", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: () => Effect.succeed([]),
           labels: () => Effect.succeed(emptyLabelCatalog),
           changes: (repository, cursor) =>
@@ -911,6 +915,7 @@ describe("TestPolling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         changes: (_repository, cursor) =>
           Effect.gen(function* () {
@@ -971,6 +976,7 @@ describe("TestPolling", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
       missingIssues: () => Effect.succeed([]),
       changes: () =>
         Effect.suspend(() => {
@@ -1018,6 +1024,7 @@ describe("TestPolling", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: () => Effect.succeed([]),
           changes: (repository, cursor) =>
             Effect.sync(() => {
@@ -1078,6 +1085,7 @@ describe("TestPolling", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: () => Effect.succeed([]),
           changes: (_repository, cursor) =>
             Effect.succeed(
@@ -1160,6 +1168,7 @@ describe("TestPolling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         changes: (repository, cursor) =>
           Effect.gen(function* () {
@@ -1289,6 +1298,7 @@ describe("TestPolling", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: () => Effect.succeed([]),
           changes: (repository, cursor) =>
             Effect.gen(function* () {
@@ -1491,6 +1501,7 @@ describe("TestPolling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         changes: (repository, cursor) =>
           repository === "basaltbytes/failing" && failing
@@ -1640,6 +1651,7 @@ describe("TestPolling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         labels: () => Effect.succeed(emptyLabelCatalog),
         changes: (repository, cursor) =>
@@ -1856,6 +1868,7 @@ describe("TestPolling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         changes: (_repository, cursor) =>
           Effect.succeed(
@@ -1969,6 +1982,7 @@ describe("TestPolling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
         missingIssues: () => Effect.succeed([]),
         changes: (_repository, cursor) =>
           Effect.succeed(
@@ -2033,6 +2047,7 @@ describe("TestPolling", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
           missingIssues: () => Effect.succeed([]),
           labels: () => Effect.succeed(emptyLabelCatalog),
           changes: (_repository, cursor) =>

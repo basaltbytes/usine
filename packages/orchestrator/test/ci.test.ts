@@ -384,6 +384,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
           nextPollAt: Option.none(),
         });
       }),
+    checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
     missingIssues: () => Effect.succeed([]),
     labels: () =>
       Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),

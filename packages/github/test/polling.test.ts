@@ -626,12 +626,14 @@ describe("GitHubPolling", () => {
     }).pipe(Effect.provide(pollingLayer(client)));
   });
 
-  it.effect("asks about 60 issues in two requests and returns the ones that come back null", () => {
+  it.effect("distinguishes closed and missing issues across batches of 50", () => {
     const PresenceRequest = Schema.Struct({
       query: Schema.String,
       variables: Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Int])),
     });
     const gone = new Set([7, 55]);
+    const closed = new Set([28, 51]);
+    const updatedAt = "2026-08-30T21:00:00Z";
     const asked: Array<ReadonlyArray<number>> = [];
     const client = HttpClient.make((request) =>
       Effect.gen(function* () {
@@ -645,11 +647,19 @@ describe("GitHubPolling", () => {
           ([, value]) => Schema.decodeUnknownEffect(Schema.Int)(value),
         );
         asked.push(numbers);
-        assert.include(query, `i${numbers.length - 1}: issue(number: $n${numbers.length - 1})`);
+        assert.include(
+          query,
+          `i${numbers.length - 1}: issue(number: $n${numbers.length - 1}) { state updatedAt }`,
+        );
         return response(request, {
           data: {
             repository: Object.fromEntries(
-              numbers.map((number, index) => [`i${index}`, gone.has(number) ? null : { number }]),
+              numbers.map((number, index) => [
+                `i${index}`,
+                gone.has(number)
+                  ? null
+                  : { state: closed.has(number) ? "CLOSED" : "OPEN", updatedAt },
+              ]),
             ),
           },
           errors: numbers
@@ -672,8 +682,14 @@ describe("GitHubPolling", () => {
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
       const numbers = Array.from({ length: 60 }, (_, index) => GitHubItemNumber.make(index + 1));
-      const currentMissingIssues = yield* polling.missingIssues(repository, numbers);
-      assert.deepStrictEqual(currentMissingIssues, [
+      const checked = yield* polling.checkOpenIssues(repository, numbers);
+      assert.deepStrictEqual(
+        checked.closed,
+        [28, 51].map((number) =>
+          ChangedIssue.make({ number, updatedAt: DateTime.makeUnsafe(updatedAt) }),
+        ),
+      );
+      assert.deepStrictEqual(checked.missing, [
         GitHubItemNumber.make(7),
         GitHubItemNumber.make(55),
       ]);
@@ -695,7 +711,12 @@ describe("GitHubPolling", () => {
       Effect.sync(() => {
         requests++;
         return response(request, {
-          data: { repository: { i0: null, i1: requests === 1 ? null : { number: 29 } } },
+          data: {
+            repository: {
+              i0: null,
+              i1: requests === 1 ? null : { state: "CLOSED", updatedAt: "2026-08-30T21:00:00Z" },
+            },
+          },
           errors:
             requests === 1
               ? [missing, { type: "INTERNAL", message: "Internal server error" }]
