@@ -1,3 +1,4 @@
+import { ChildRequest } from "@usine/agents/runtime";
 import { issueLabel, reportedIssues } from "@usine/core/loop";
 import { ChildHost } from "@usine/agents/child-host";
 import * as AttemptChannel from "@usine/core/attempt/channel";
@@ -9,7 +10,7 @@ import type { StepOutput } from "@usine/core/step/output";
 import { GatewayCredentialKind, MachineId, WorkerName } from "@usine/core/worker";
 import { type Brand, Context, type Duration, Effect, type Option, Result, Schema } from "effect";
 
-/** The persisted part of an Attempt's request, without `host`, `machine`, and `environment`. */
+/** The persisted part of an Attempt's request, without server handlers, host details, or credentials. */
 export class StoredRequest extends Schema.Class<
   StoredRequest,
   Brand.Brand<"@usine/durable/attempt-runtime/StoredRequest">
@@ -25,6 +26,7 @@ export class AttemptRequest extends Schema.Class<
   Brand.Brand<"@usine/durable/attempt-runtime/AttemptRequest">
 >("@usine/durable/AttemptRequest")({
   ...StoredRequest.fields,
+  hostTools: ChildRequest.fields.hostTools,
   host: ChildHost,
   /**
    * The provider's ID of the machine that a provisioned Worker created for the Attempt, or `None`

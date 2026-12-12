@@ -8,6 +8,7 @@ import {
   type HostToolResult,
   type HostToolSet,
   hostToolNames,
+  toolGroups,
 } from "../tools.ts";
 import type { BridgeClient, BridgeLineTooLong } from "./bridge/client.ts";
 import type { BridgeMcpClosed, BridgeMcpMessage, McpMessage } from "./bridge/lines.ts";
@@ -87,7 +88,8 @@ export interface OpenCodeTools {
  * `initialize`, `ping`, `tools/list`, and `tools/call` requests. A `notifications/cancelled` for a
  * pending call interrupts its handler, and its answer is never sent.
  */
-export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(function* (
+const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
+  server: string,
   tools: HostToolSet,
   sessionId: AgentSessionId,
 ) {
@@ -105,7 +107,7 @@ export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(functi
       })),
     ),
   );
-  const prefix = `${TOOL_SERVER}_`;
+  const prefix = `${server}_`;
   const toolName = (name: string) =>
     name.startsWith(prefix)
       ? Option.getOrElse(names.name(name.slice(prefix.length)), () => name)
@@ -135,7 +137,7 @@ export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(functi
         message: error.message,
       });
     const reply = (message: McpMessage) =>
-      connection.sendMcp(TOOL_SERVER, message).pipe(Effect.catch(unanswered));
+      connection.sendMcp(server, message).pipe(Effect.catch(unanswered));
     const answer = (id: RequestId, result: Schema.Json) => reply({ jsonrpc: "2.0", id, result });
     const refuse = (id: RequestId, code: number, message: string) =>
       reply({ jsonrpc: "2.0", id, error: { code, message } });
@@ -163,10 +165,10 @@ export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(functi
       const result = yield* call(
         params.name,
         decodeHostToolInput(params.arguments ?? {}),
-        Option.some(String(id)),
+        Option.none(),
       );
       return yield* connection
-        .sendMcp(TOOL_SERVER, { jsonrpc: "2.0", id, result: callResult(result) })
+        .sendMcp(server, { jsonrpc: "2.0", id, result: callResult(result) })
         .pipe(
           Effect.catchTag("BridgeLineTooLong", (error) =>
             Effect.logWarning(
@@ -202,7 +204,7 @@ export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(functi
           return yield* answer(id, {
             protocolVersion: version,
             capabilities: { tools: {} },
-            serverInfo: { name: TOOL_SERVER, version: "1.0.0" },
+            serverInfo: { name: server, version: "1.0.0" },
           });
         }
         case "ping":
@@ -296,7 +298,7 @@ export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(functi
 
     const receive = (line: BridgeMcpMessage | BridgeMcpClosed) => {
       if ("closed" in line) return socketClosed(line.closed);
-      if (line.mcp !== TOOL_SERVER)
+      if (line.mcp !== server)
         return Effect.logWarning("Skipping a message for another MCP server", {
           sessionId,
           server: line.mcp,
@@ -342,7 +344,7 @@ export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(functi
       Effect.forkScoped,
     );
 
-    const attached = yield* connection.connectMcp("launch", TOOL_SERVER, directory);
+    const attached = yield* connection.connectMcp("launch", server, directory);
     if (attached.status === 200)
       return yield* Effect.logInfo("The retained OpenCode bridge already serves the usine tools", {
         sessionId,
@@ -366,7 +368,7 @@ export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(functi
         // the tools that it listed.
         yield* (
           connection
-            .sendMcp(TOOL_SERVER, { jsonrpc: "2.0", id, method: "ping" })
+            .sendMcp(server, { jsonrpc: "2.0", id, method: "ping" })
             // A ping always fits in a line.
             .pipe(Effect.catchTag("BridgeLineTooLong", (error) => Effect.die(error)))
         );
@@ -404,4 +406,35 @@ export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(functi
   });
 
   return { toolName, attach } satisfies OpenCodeTools;
+});
+
+export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(function* (
+  tools: HostToolSet,
+  sessionId: AgentSessionId,
+) {
+  const groups = toolGroups(tools);
+  const servers = yield* Effect.forEach(groups, (group) =>
+    serveGroup(group.group, group, sessionId),
+  );
+  return {
+    toolName: (name) => servers.reduce((reported, server) => server.toolName(reported), name),
+    attach: Effect.fn("OpenCodeRuntime.attachGroups")(function* (
+      connection: McpConnection,
+      directory: string,
+      root: string,
+    ) {
+      const streams = yield* Stream.broadcastN(connection.mcp, { n: servers.length, capacity: 16 });
+      yield* Effect.forEach(
+        streams,
+        (stream, index) => {
+          const server = servers[index];
+          const group = groups[index];
+          if (server === undefined || group === undefined) return Effect.die("Missing MCP server");
+          const mcp = Stream.filter(stream, (line) => line.mcp === group.group);
+          return server.attach({ ...connection, mcp }, directory, root);
+        },
+        { concurrency: "unbounded", discard: true },
+      );
+    }),
+  } satisfies OpenCodeTools;
 });

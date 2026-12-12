@@ -1,3 +1,4 @@
+import type { HostToolSet } from "./tools.ts";
 import { Clock, Effect, Option, Ref, Result, Scope, Exit } from "effect";
 import {
   type AgentSession,
@@ -148,6 +149,7 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
   spec: SessionSpec,
   task: string,
   restored: RestartState,
+  hostTools?: HostToolSet,
 ) {
   const journal = yield* ChildSessionJournal;
   const session = spec.session;
@@ -175,15 +177,23 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
       ),
     recover: Effect.fn("HarnessContinuation.recover")(function* (state, tools, unread, emit, send) {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id });
-      for (const tool of tools)
+      const recovered: string[] = [];
+      for (const tool of tools) {
+        const recover = hostTools?.tools.find((entry) => entry.name === tool.tool)?.recover;
+        const result =
+          recover === undefined
+            ? { text: "The session was interrupted before this call returned", isError: true }
+            : yield* recover(tool.callId);
+        if (recover !== undefined) recovered.push(`${tool.tool}: ${result.text}`);
         yield* emit(
           ToolFinished.make({
             session,
             ...tool,
-            output: "The session was interrupted before this call returned",
-            isError: true,
+            output: result.text,
+            isError: result.isError,
           }),
         );
+      }
       const now = yield* Clock.currentTimeMillis;
       const before = yield* Ref.get(history);
       const plan = yield* Effect.fromResult(continuationPlan(session, state, before, now)).pipe(
@@ -211,7 +221,7 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
         tools: tools.length,
         unread: unread.length,
       });
-      yield* send(state.empty === true ? task : CONTINUATION_MESSAGE);
+      yield* send([state.empty === true ? task : CONTINUATION_MESSAGE, ...recovered].join("\n"));
       if (state.paused) {
         yield* Effect.logInfo("Recovered paused child keeps unread guidance queued", {
           sessionId: session.id,
@@ -249,6 +259,7 @@ export const childContinuation = (
     spec: SessionSpec,
     reference: HarnessSession,
     policy: ContinuationPolicy,
+    tools: ChildRequest["hostTools"],
   ) {
     yield* Effect.annotateCurrentSpan({
       sessionId: spec.session.id,
@@ -256,22 +267,29 @@ export const childContinuation = (
     });
     const parent = yield* Effect.scope;
     const scope = yield* Scope.fork(parent);
-    return yield* runtime.open(spec, StartResume.make({ reference }), policy).pipe(
-      Scope.provide(scope),
-      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
-      Effect.tapErrorTag("SessionOperationError", (error) =>
-        Effect.logWarning("Saved native conversation could not be reopened", {
-          sessionId: spec.session.id,
-          message: error.message,
-        }),
-      ),
-    );
+    return yield* runtime
+      .open<Record<never, never>>(spec, StartResume.make({ reference }), policy, tools)
+      .pipe(
+        Scope.provide(scope),
+        Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+        Effect.tapErrorTag("SessionOperationError", (error) =>
+          Effect.logWarning("Saved native conversation could not be reopened", {
+            sessionId: spec.session.id,
+            message: error.message,
+          }),
+        ),
+      );
   });
   /** Admits `request` and returns its spec and continuation policy. */
   const prepare = Effect.fn("HarnessContinuation.prepare")(function* (request: ChildRequest) {
     const admitted = yield* admitChild(catalog, request);
     const spec = childSpec(request, admitted);
-    const policy = yield* continuationPolicy(spec, request.prompt, childRestart(request));
+    const policy = yield* continuationPolicy(
+      spec,
+      request.prompt,
+      childRestart(request),
+      request.hostTools,
+    );
     return { spec, policy };
   });
   return {
@@ -280,7 +298,7 @@ export const childContinuation = (
       const { spec, policy } = yield* prepare(
         ChildRequest.make({ ...request, resume: Option.some(reference) }),
       );
-      return yield* reopen(spec, reference, policy).pipe(
+      return yield* reopen(spec, reference, policy, request.hostTools).pipe(
         Effect.asSome,
         Effect.catchTag("SessionOperationError", () => Effect.succeedNone),
       );
@@ -289,9 +307,18 @@ export const childContinuation = (
       yield* Effect.annotateCurrentSpan({ sessionId: request.session.id });
       const { spec, policy } = yield* prepare(request);
       if (Option.isNone(request.resume))
-        return (yield* runtime.open(spec, StartPrompt.make({ text: request.prompt }), policy))
-          .running;
-      const { running, active, recover } = yield* reopen(spec, request.resume.value, policy).pipe(
+        return (yield* runtime.open<Record<never, never>>(
+          spec,
+          StartPrompt.make({ text: request.prompt }),
+          policy,
+          request.hostTools,
+        )).running;
+      const { running, active, recover } = yield* reopen(
+        spec,
+        request.resume.value,
+        policy,
+        request.hostTools,
+      ).pipe(
         Effect.catchTag("SessionOperationError", (error) =>
           Effect.fail(
             SessionInterruptedError.make({

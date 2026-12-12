@@ -12,12 +12,10 @@ import {
   type HostToolResult,
   type HostToolSet,
   hostToolNames,
+  toolGroups,
 } from "../tools.ts";
 import { toolName } from "./codec.ts";
 import type { CodexServerRequest } from "./connection.ts";
-
-/** The namespace of usine tools; tools in it can't collide with Codex's own tools. */
-const TOOL_NAMESPACE = "usine";
 
 /**
  * Codex takes tool names of at most 128 characters and reserves `mcp`. It also refuses a name that
@@ -59,7 +57,7 @@ interface CodexTools {
 }
 
 /**
- * Serves `tools` as client-served dynamic tools in the `usine` namespace. Codex sends each call
+ * Serves `tools` as client-served dynamic tools in a namespace per group. Codex sends each call
  * as an `item/tool/call` request on the session's connection, and a failed call reaches the model
  * as a tool error. A resumed thread restores the tools that it started with. The session cancels a
  * pending call when Codex stops waiting for its answer, and its handler is interrupted.
@@ -68,8 +66,34 @@ export const serveCodexTools = Effect.fn("CodexRuntime.serveTools")(function* (
   tools: HostToolSet,
   sessionId: AgentSessionId,
 ) {
-  const names = yield* hostToolNames(tools, toolNameRule);
-  const call = callHostTool(tools, names);
+  const groups = yield* Effect.forEach(toolGroups(tools), (group) =>
+    Effect.gen(function* () {
+      const names = yield* hostToolNames(group, toolNameRule);
+      const functions = yield* Effect.forEach(group.tools, (tool) =>
+        decodeJsonSchema(tool.parameters).pipe(
+          Effect.orDie,
+          Effect.map((inputSchema) => ({
+            type: "function" as const,
+            name: names.alias(tool.name),
+            description: tool.description,
+            inputSchema,
+          })),
+        ),
+      );
+      return {
+        names,
+        call: callHostTool(group, names),
+        namespace: {
+          type: "namespace" as const,
+          name: group.group,
+          description: "Tools that usine provides to this session.",
+          tools: functions,
+        },
+      };
+    }),
+  );
+  const find = (name: string | null | undefined) =>
+    groups.find(({ namespace }) => namespace.name === name);
   // The pending calls by call ID. `serve` registers a call before its answer starts, so a call
   // that Codex completes first is cancelled before its handler runs.
   const pending = new Map<string, PendingCall>();
@@ -85,9 +109,10 @@ export const serveCodexTools = Effect.fn("CodexRuntime.serveTools")(function* (
     yield* Effect.annotateCurrentSpan({ sessionId, callId });
     if (entry.cancelled) return yield* Effect.interrupt;
     entry.fiber = yield* Effect.fiber;
-    // A dotted name matches no alias, so a tool outside the namespace is refused as unknown.
-    const alias = namespace === TOOL_NAMESPACE ? tool : `${namespace ?? ""}.${tool}`;
-    const result = yield* call(alias, decodeHostToolInput(input), Option.some(callId));
+    const group = find(namespace);
+    if (group === undefined)
+      return response({ isError: true, text: `No usine tool is named ${namespace ?? ""}.${tool}` });
+    const result = yield* group.call(tool, decodeHostToolInput(input), Option.some(callId));
     return response(result);
   });
   const unreadable = Effect.fn("CodexRuntime.answerToolCall")(function* () {
@@ -123,38 +148,18 @@ export const serveCodexTools = Effect.fn("CodexRuntime.serveTools")(function* (
     pending.set(callId, entry);
     return Option.some(answer(decoded.value, entry).pipe(Effect.ensuring(forget(callId, entry))));
   };
-  const functions = yield* Effect.forEach(tools.tools, (tool) =>
-    // The toolkit's JSON Schema is JSON, so only a defect fails here.
-    decodeJsonSchema(tool.parameters).pipe(
-      Effect.orDie,
-      Effect.map((inputSchema) => ({
-        type: "function" as const,
-        name: names.alias(tool.name),
-        description: tool.description,
-        inputSchema,
-      })),
-    ),
-  );
   return {
     dynamicTools:
-      functions.length === 0
-        ? Option.none()
-        : Option.some([
-            {
-              type: "namespace",
-              name: TOOL_NAMESPACE,
-              description: "Tools that usine provides to this session.",
-              tools: functions,
-            },
-          ]),
+      groups.length === 0 ? Option.none() : Option.some(groups.map((group) => group.namespace)),
     serve,
     cancel,
     cancelAll,
-    toolName: (item) =>
-      item.type === "dynamicToolCall" &&
-      item.namespace === TOOL_NAMESPACE &&
-      item.tool !== undefined
-        ? Option.getOrElse(names.name(item.tool), () => toolName(item))
-        : toolName(item),
+    toolName: (item) => {
+      if (item.type !== "dynamicToolCall" || item.tool === undefined) return toolName(item);
+      const group = find(item.namespace);
+      return group === undefined
+        ? toolName(item)
+        : Option.getOrElse(group.names.name(item.tool), () => toolName(item));
+    },
   } satisfies CodexTools;
 });

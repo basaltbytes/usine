@@ -41,7 +41,8 @@ export const claudeTransport = (
 ) => {
   const ids = new Map<string, string>();
   return Layer.succeed(ClaudeSdk)({
-    open: (input, options, tools) => {
+    open: (input, options, servers) => {
+      const tools = Option.fromUndefinedOr(servers[0]);
       const port = tape.port("claude");
       const serializedOptions = optionsJson(encode(options));
       if (options.sessionId !== undefined) {
@@ -203,7 +204,7 @@ export const claudeTransport = (
               },
             }
           : hookedOptions,
-        recordedTools,
+        Option.toArray(recordedTools),
       );
       if (query === undefined) {
         void (async () => {

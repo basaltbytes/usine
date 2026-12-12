@@ -1,3 +1,4 @@
+import { INTERRUPTED_TOOL_ACTION } from "@usine/core/tool";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
@@ -115,6 +116,48 @@ describe("shared continuation policy", () => {
     );
   });
 
+  it.effect("refuses an attempt with tools before opening a harness without usine-tools", () =>
+    Effect.gen(function* () {
+      const restricted = HarnessCatalog.make({
+        descriptors: [
+          HarnessDescriptor.make({
+            ...claude,
+            capabilities: Arr.map(claude.capabilities, (profile) =>
+              CapabilityProfile.make({
+                ...profile,
+                supported: profile.supported.filter((capability) => capability !== "usine-tools"),
+                lacking: [
+                  ...profile.lacking,
+                  Lacking.make({ capability: "usine-tools", reason: "No tools" }),
+                ],
+              }),
+            ),
+          }),
+        ],
+      });
+      const adapter = childContinuation(restricted, {
+        stop: () => Effect.void,
+        open: () => Effect.die("unexpected open"),
+      });
+      const child = ChildRequest.make({
+        ...request,
+        hostTools: {
+          tools: [
+            {
+              name: "test.read",
+              group: "test",
+              parameters: { type: "object" },
+              description: "Read",
+              call: () => Effect.die("unexpected call"),
+            },
+          ],
+        },
+      });
+      const failure = yield* Effect.flip(adapter.launch(child));
+      assert.include(failure.message, "usine-tools");
+    }).pipe(Effect.scoped, Effect.provideService(ChildSessionJournal, ChildSessionJournal.noop)),
+  );
+
   it("refuses the fourth continuation within ten minutes and ages out old entries", () => {
     const fourth = continuationPlan(session, working, [1, 2, 3], 4);
     assert(Result.isFailure(fourth));
@@ -138,6 +181,7 @@ describe("shared continuation policy", () => {
 
   for (const state of [
     "working",
+    "interrupted",
     "empty",
     "held",
     "paused",
@@ -146,6 +190,7 @@ describe("shared continuation policy", () => {
     "missing",
   ] as const) {
     it.effect(`reopens without a prompt and applies the ${state} recovery decision`, () => {
+      const continues = state === "working" || state === "interrupted" || state === "empty";
       const history: Array<ReadonlyArray<number>> = [];
       return Effect.gen(function* () {
         const sent: Array<{ message: string; id?: OperatorMessageId }> = [];
@@ -206,8 +251,27 @@ describe("shared continuation policy", () => {
               };
             }),
         });
-        const input = ChildRequest.make({
+        const interrupted = ChildRequest.make({
           ...request,
+          inFlight: [{ callId: "tool-1", tool: "test.act" }],
+          hostTools: {
+            tools: [
+              {
+                name: "test.act",
+                group: "test",
+                parameters: { type: "object" },
+                description: "Act",
+                call: () => Effect.die("Recovery must never call the plugin"),
+                recover: (id) => {
+                  assert.equal(id, "tool-1");
+                  return Effect.succeed({ text: INTERRUPTED_TOOL_ACTION, isError: true });
+                },
+              },
+            ],
+          },
+        });
+        const input = ChildRequest.make({
+          ...(state === "interrupted" ? interrupted : request),
           held: state === "held" || state === "idle",
           paused: state === "paused",
           idle:
@@ -227,7 +291,7 @@ describe("shared continuation policy", () => {
           assert.lengthOf(sent, 0, "resume is only a native primitive");
           const running = yield* adapter.launch(input);
           yield* running.events.pipe(
-            Stream.take(state === "working" || state === "empty" ? 1 : 2),
+            Stream.take(continues ? 1 : 2),
             Stream.runForEach((event) =>
               Effect.sync(() => {
                 events.push(event);
@@ -244,12 +308,20 @@ describe("shared continuation policy", () => {
             const tool = events.find((event) => event._tag === "ToolFinished");
             assert(tool?._tag === "ToolFinished" && tool.isError);
             assert.strictEqual(tool.callId, "tool-1");
+            if (state === "interrupted") assert.equal(tool.output, INTERRUPTED_TOOL_ACTION);
           }
           assert.deepStrictEqual(
             sent,
-            state === "working" || state === "empty"
+            continues
               ? [
-                  { message: state === "empty" ? request.prompt : CONTINUATION_MESSAGE },
+                  {
+                    message:
+                      state === "empty"
+                        ? request.prompt
+                        : state === "interrupted"
+                          ? `${CONTINUATION_MESSAGE}\ntest.act: ${INTERRUPTED_TOOL_ACTION}`
+                          : CONTINUATION_MESSAGE,
+                  },
                   {
                     message: "Check this too",
                     id: OperatorMessageId.make("00000000-0000-4000-8000-000000000001"),
@@ -257,7 +329,7 @@ describe("shared continuation policy", () => {
                 ]
               : [],
           );
-          assert.lengthOf(history, state === "working" || state === "empty" ? 1 : 0);
+          assert.lengthOf(history, continues ? 1 : 0);
         }
         assert.strictEqual(opens, 2);
       }).pipe(

@@ -117,7 +117,7 @@ export class ClaudeSdk extends Context.Service<
     readonly open: (
       input: AsyncIterable<ClaudeUserMessage>,
       options: ClaudeQueryOptions,
-      tools: Option.Option<ClaudeToolServer>,
+      tools: ReadonlyArray<ClaudeToolServer>,
     ) => ClaudeQuery;
   }
 >()("@usine/agents/harness/claude/sdk/ClaudeSdk") {}
@@ -130,7 +130,7 @@ const vendorMessageJson = (message: SDKMessage): Schema.Json =>
   decodeVendorMessage(serializeVendorValue(message));
 
 /** Claude Code sends each MCP tool call's `tool_use` ID in its `_meta`. */
-const decodeToolUseId = Schema.decodeUnknownOption(Schema.String);
+const decodeToolUseId = Schema.decodeUnknownOption(Schema.NonEmptyString);
 
 /**
  * Returns an MCP server that lists `server`'s tools with their own JSON Schemas and runs their
@@ -169,15 +169,18 @@ export const claudeSdkLive = Layer.succeed(ClaudeSdk)({
     const query = openClaudeQuery({
       // SAFETY: ClaudeUserMessage is the streaming-input subset of SDKUserMessage.
       prompt: input as AsyncIterable<SDKUserMessage>,
-      options: Option.match(tools, {
-        onNone: () => options,
-        onSome: (server) => ({
-          ...options,
-          mcpServers: {
-            [server.name]: { type: "sdk", name: server.name, instance: toolServer(server) },
-          },
-        }),
-      }),
+      options:
+        tools.length === 0
+          ? options
+          : {
+              ...options,
+              mcpServers: Object.fromEntries(
+                tools.map((server) => [
+                  server.name,
+                  { type: "sdk" as const, name: server.name, instance: toolServer(server) },
+                ]),
+              ),
+            },
     });
     return {
       close: () => query.close(),
