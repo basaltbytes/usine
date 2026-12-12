@@ -55,7 +55,7 @@ const githubInstructions = (agent: AgentName): ReadonlyArray<string> => [
   "",
   "All factory Agents use the same GitHub App identity, including the Agent that opened a pull request.",
   "Submit pull request reviews with event COMMENT (gh pr review --comment), never APPROVE or REQUEST_CHANGES. Attach each review to the exact commit you reviewed.",
-  "Use the Loop's outcome labels to report findings or a passed review, and remove the opposite outcome label. A passed label does not satisfy GitHub required approvals; the operator provides any independent approval and merges.",
+  "usine applies the labels for the outcome you name in your final report. A passed outcome does not satisfy GitHub required approvals; the operator provides any independent approval and merges.",
   "Append this signature to every GitHub comment, issue, pull request, or review you publish:",
   githubSignature(agent),
 ];
