@@ -226,13 +226,13 @@ const CARRIED = /^[A-Za-z0-9_-]+$/;
 export const hostToolNames = Effect.fn("HostTools.names")(function* (
   tools: HostToolSet,
   rule: ToolNameRule,
-  flat: boolean = false,
+  naming: "grouped" | "flat" = "grouped",
 ) {
   const aliases = new Map<string, string>();
   const names = new Map<string, string>();
   for (const { name, group } of tools.tools) {
     if (group !== undefined) {
-      const alias = flat ? name.replace(".", "_") : name.slice(group.length + 1);
+      const alias = naming === "flat" ? name.replace(".", "_") : name.slice(group.length + 1);
       aliases.set(name, alias);
       names.set(alias, name);
       continue;
@@ -262,6 +262,7 @@ export const hostToolNames = Effect.fn("HostTools.names")(function* (
  * as a number out of range, which `JSON.parse` reads as `Infinity`.
  */
 export const decodeHostToolInput = Schema.decodeUnknownOption(Schema.Json);
+export const decodeHostToolCallId = Schema.decodeUnknownOption(Schema.NonEmptyString);
 
 /**
  * Runs the call of the tool that the harness names `alias`. A name outside the toolkit, or an

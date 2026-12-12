@@ -1,5 +1,11 @@
 import { Effect, FiberSet, Option, type Scope } from "effect";
-import { callHostTool, decodeHostToolInput, type HostToolSet, hostToolNames } from "../tools.ts";
+import {
+  callHostTool,
+  decodeHostToolCallId,
+  decodeHostToolInput,
+  type HostToolSet,
+  hostToolNames,
+} from "../tools.ts";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { piBuiltInToolNames } from "./sdk.ts";
 /** Model APIs take tool names of at most 64 characters; Pi's own tools keep their names. */
@@ -17,7 +23,7 @@ export const servePiTools: (tools: HostToolSet) => Effect.Effect<
   never,
   Scope.Scope
 > = Effect.fn("PiRuntime.serveTools")(function* (tools: HostToolSet) {
-  const names = yield* hostToolNames(tools, toolNameRule, true);
+  const names = yield* hostToolNames(tools, toolNameRule, "flat");
   const call = callHostTool(tools, names);
   const run = yield* FiberSet.makeRuntimePromise();
   const definitions = tools.tools.map((tool): ToolDefinition =>
@@ -29,9 +35,16 @@ export const servePiTools: (tools: HostToolSet) => Effect.Effect<
       promptSnippet: tool.description,
       parameters: tool.parameters,
       execute: (toolCallId, params, signal) =>
-        run(call(names.alias(tool.name), decodeHostToolInput(params), Option.some(toolCallId)), {
-          signal,
-        }).then((result) => ({
+        run(
+          call(
+            names.alias(tool.name),
+            decodeHostToolInput(params),
+            decodeHostToolCallId(toolCallId),
+          ),
+          {
+            signal,
+          },
+        ).then((result) => ({
           content: [{ type: "text", text: result.text }],
           details: undefined,
           isError: result.isError,

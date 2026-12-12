@@ -1,4 +1,6 @@
 import { assert, it } from "@effect/vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
@@ -6,6 +8,7 @@ import { WorkerName } from "@usine/core/worker";
 import { Effect, Option } from "effect";
 import { LocalProcess, RemoteShell } from "../src/child-host/child-host.ts";
 import { catalog } from "../src/harness/catalog.ts";
+import { toolServer } from "../src/harness/claude/sdk.ts";
 import { serveClaudeTools } from "../src/harness/claude/tools.ts";
 import { serveCodexTools } from "../src/harness/codex/tools.ts";
 import { childContinuation } from "../src/harness/continuation.ts";
@@ -72,6 +75,39 @@ it.effect("registers distinct plugin names and translates calls back to dotted n
       assert.equal(pi.definitions[i]?.name, `${group}_read`);
       assert.equal(pi.toolName(`${group}_read`), `${group}.read`);
     }
+  }).pipe(Effect.scoped),
+);
+
+it.effect("marks Claude MCP calls replayable and treats an empty tool use ID as missing", () =>
+  Effect.gen(function* () {
+    const calls: Array<Parameters<HostTool["call"]>> = [];
+    const claude = yield* serveClaudeTools({
+      tools: [
+        {
+          ...read("test"),
+          call: (...args) =>
+            Effect.sync(() => {
+              calls.push(args);
+              return { text: "ok", isError: false };
+            }),
+        },
+      ],
+    });
+    const [group] = claude.server;
+    assert(group !== undefined);
+    const server = toolServer(group);
+    const client = new Client({ name: "test", version: "1" });
+    const [local, remote] = InMemoryTransport.createLinkedPair();
+    yield* Effect.addFinalizer(() => Effect.promise(() => client.close()));
+    yield* Effect.promise(() => server.connect(remote));
+    yield* Effect.promise(() => client.connect(local));
+    for (const meta of [{}, { "claudecode/toolUseId": "" }, { "claudecode/toolUseId": "id" }])
+      yield* Effect.promise(() => client.callTool({ name: "read", _meta: meta }));
+    assert.deepEqual(calls, [
+      [{}, Option.none(), "replayable"],
+      [{}, Option.none(), "replayable"],
+      [{}, Option.some("id"), "replayable"],
+    ]);
   }).pipe(Effect.scoped),
 );
 

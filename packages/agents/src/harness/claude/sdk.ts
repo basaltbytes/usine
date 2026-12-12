@@ -11,7 +11,7 @@ import {
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Context, Effect, type JsonSchema, Layer, Match, Option, Ref, Schema } from "effect";
-import { decodeHostToolInput, type HostToolResult } from "../tools.ts";
+import { decodeHostToolCallId, decodeHostToolInput, type HostToolResult } from "../tools.ts";
 
 // The Claude SDK iterator synchronously normalizes vendor messages, including omitted undefined fields, as JSON.
 // @effect-diagnostics-next-line schemaSync:off
@@ -129,14 +129,11 @@ const decodeVendorMessage = Schema.decodeUnknownSync(Schema.fromJsonString(Schem
 const vendorMessageJson = (message: SDKMessage): Schema.Json =>
   decodeVendorMessage(serializeVendorValue(message));
 
-/** Claude Code sends each MCP tool call's `tool_use` ID in its `_meta`. */
-const decodeToolUseId = Schema.decodeUnknownOption(Schema.NonEmptyString);
-
 /**
  * Returns an MCP server that lists `server`'s tools with their own JSON Schemas and runs their
  * calls. The Agent SDK connects it to the Claude Code process over the query's control messages.
  */
-const toolServer = (server: ClaudeToolServer): McpServer => {
+export const toolServer = (server: ClaudeToolServer): McpServer => {
   const mcp = new McpServer(
     { name: server.name, version: "1.0.0" },
     { capabilities: { tools: {} } },
@@ -155,7 +152,7 @@ const toolServer = (server: ClaudeToolServer): McpServer => {
     const result = await server.call(
       request.params.name,
       decodeHostToolInput(request.params.arguments ?? {}),
-      decodeToolUseId(request.params._meta?.["claudecode/toolUseId"]),
+      decodeHostToolCallId(request.params._meta?.["claudecode/toolUseId"]),
       extra.signal,
     );
     return { content: [{ type: "text", text: result.text }], isError: result.isError };
