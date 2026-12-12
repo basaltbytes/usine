@@ -224,6 +224,56 @@ it.live.each(["cookie", "bearer"])(
     }).pipe(Effect.scoped),
 );
 
+const expiryRefusal = Effect.fn("Test.expiryRefusal")(function* (response: Response) {
+  assert.equal(response.status, 400);
+  const body = yield* read(response, Schema.Record(Schema.String, Schema.Json));
+  assert.equal(body.code, "auth.expiry_in_past");
+  return body;
+});
+
+it.effect("refuses an app request that expires now before returning a request ID", () =>
+  Effect.gen(function* () {
+    const { send } = yield* fixture();
+    const response = yield* send("/api/auth/app/requests", {
+      name: "desktop",
+      challenge: verifierChallenge(verifier),
+      returnTo: DESKTOP_APP_RETURN,
+      expiresAt: yield* Clock.currentTimeMillis,
+    });
+    const body = yield* expiryRefusal(response);
+    assert.notProperty(body, "request");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("refuses a device request that expires now before requesting a GitHub code", () =>
+  Effect.gen(function* () {
+    const { send, services } = yield* fixture();
+    const response = yield* send("/api/auth/device", {
+      name: "terminal",
+      expiresAt: yield* Clock.currentTimeMillis,
+    });
+    const body = yield* expiryRefusal(response);
+    assert.notProperty(body, "id");
+    assert.notProperty(body, "userCode");
+    assert.isEmpty(services.seen);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("refuses to issue a token that expires while device sign-in is pending", () =>
+  Effect.gen(function* () {
+    const { send } = yield* fixture();
+    const flow = yield* send("/api/auth/device", {
+      name: "terminal",
+      expiresAt: (yield* Clock.currentTimeMillis) + 1000,
+    });
+    const { id } = yield* read(flow, Schema.Struct({ id: Schema.String }));
+    yield* TestClock.adjust("1 second");
+    const polled = yield* send("/api/auth/device/poll", { id });
+    const body = yield* expiryRefusal(polled);
+    assert.notProperty(body, "token");
+  }).pipe(Effect.scoped),
+);
+
 it.effect("enforces device scopes and expiry and refuses device cookies for approval", () =>
   Effect.gen(function* () {
     const { send, create } = yield* fixture();
