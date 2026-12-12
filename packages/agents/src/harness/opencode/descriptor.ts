@@ -29,6 +29,11 @@ export const OPENCODE_OPENAI_BASE_URL = "USINE_OPENCODE_OPENAI_BASE_URL";
 /** The variable with the base URL of the gateway's OpenCode Go slot. */
 export const OPENCODE_GO_BASE_URL = "USINE_OPENCODE_GO_BASE_URL";
 
+export const opencodeToolNameRule = (group: string) => ({
+  maxLength: 64 - `${group}_`.length,
+  reserved: new Set<string>(),
+});
+
 export const opencode = HarnessDescriptor.make({
   id: Harness.make("opencode"),
   label: "OpenCode",

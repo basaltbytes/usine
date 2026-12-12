@@ -7,9 +7,7 @@ import {
   hostToolNames,
 } from "../tools.ts";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { piBuiltInToolNames } from "./sdk.ts";
-/** Model APIs take tool names of at most 64 characters; Pi's own tools keep their names. */
-const toolNameRule = { maxLength: 64, reserved: piBuiltInToolNames };
+import { piToolNameRule } from "./descriptor.ts";
 
 /**
  * Defines `tools` as Pi tools, whose calls run in the calling scope. Returns them with the
@@ -23,7 +21,7 @@ export const servePiTools: (tools: HostToolSet) => Effect.Effect<
   never,
   Scope.Scope
 > = Effect.fn("PiRuntime.serveTools")(function* (tools: HostToolSet) {
-  const names = yield* hostToolNames(tools, toolNameRule, "flat");
+  const names = yield* hostToolNames(tools, piToolNameRule, "flat");
   const call = callHostTool(tools, names);
   const run = yield* FiberSet.makeRuntimePromise();
   const definitions = tools.tools.map((tool): ToolDefinition =>

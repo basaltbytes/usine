@@ -20,6 +20,11 @@ export const claudePlan = PoolDescriptor.make({
   windows: "separately",
 });
 
+export const claudeToolNameRule = (group: string) => ({
+  maxLength: 64 - `mcp__${group}__`.length,
+  reserved: new Set<string>(),
+});
+
 export const claude = HarnessDescriptor.make({
   id: Harness.make("claude"),
   label: "Claude Code",

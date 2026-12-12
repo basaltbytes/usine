@@ -1,13 +1,27 @@
+import type { PluginName } from "@usine/core/plugin";
+import type { ToolName } from "@usine/core/tool";
 import { Option } from "effect";
 import type { Placement } from "./capability.ts";
-import { claude } from "./claude/descriptor.ts";
-import { codex } from "./codex/descriptor.ts";
+import { claude, claudeToolNameRule } from "./claude/descriptor.ts";
+import { codex, codexToolNameRule } from "./codex/descriptor.ts";
 import { HarnessCatalog, HarnessPresentation } from "./harness.ts";
-import { opencode } from "./opencode/descriptor.ts";
-import { pi } from "./pi/descriptor.ts";
+import { acceptsGroup, acceptsToolName, pluginToolAlias } from "./names.ts";
+import { opencode, opencodeToolNameRule } from "./opencode/descriptor.ts";
+import { pi, piToolNameRule } from "./pi/descriptor.ts";
 
 /** The registered harnesses. Importing the catalog loads no vendor SDK or platform adapter. */
 export const catalog = HarnessCatalog.make({ descriptors: [claude, codex, pi, opencode] });
+
+export const acceptsPluginTool = (group: PluginName, name: ToolName) => {
+  const member = pluginToolAlias(name, group, "grouped");
+  return (
+    acceptsGroup(group, codexToolNameRule) &&
+    acceptsToolName(member, codexToolNameRule) &&
+    acceptsToolName(member, claudeToolNameRule(group)) &&
+    acceptsToolName(member, opencodeToolNameRule(group)) &&
+    acceptsToolName(pluginToolAlias(name, group, "flat"), piToolNameRule)
+  );
+};
 
 /**
  * Returns the npm packages and the image tag, in catalog order, of a worker image for `placement`:

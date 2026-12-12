@@ -5,7 +5,7 @@ import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
-import { Effect, Option } from "effect";
+import { Effect, Exit, Option } from "effect";
 import { LocalProcess, RemoteShell } from "../src/child-host/child-host.ts";
 import { catalog } from "../src/harness/catalog.ts";
 import { toolServer } from "../src/harness/claude/sdk.ts";
@@ -13,6 +13,7 @@ import { serveClaudeTools } from "../src/harness/claude/tools.ts";
 import { serveCodexTools } from "../src/harness/codex/tools.ts";
 import { childContinuation } from "../src/harness/continuation.ts";
 import { servePiTools } from "../src/harness/pi/tools.ts";
+import { hostToolNames } from "../src/harness/tools.ts";
 import { openWithTools } from "../src/harness/runtime.ts";
 import {
   AgentResultError,
@@ -76,6 +77,22 @@ it.effect("registers distinct plugin names and translates calls back to dotted n
       assert.equal(pi.toolName(`${group}_read`), `${group}.read`);
     }
   }).pipe(Effect.scoped),
+);
+
+it.effect("rejects reserved, oversized and duplicate plugin aliases", () =>
+  Effect.gen(function* () {
+    const rule = { maxLength: 5, reserved: new Set(["read"]) };
+    const tool = read("test");
+    const list = { ...tool, name: "test.list" };
+    const valid = yield* hostToolNames({ tools: [list] }, rule);
+    assert.deepEqual(valid.name("list"), Option.some("test.list"));
+    for (const tools of [[tool], [{ ...tool, name: "test.search" }], [list, list]]) {
+      const exit = yield* Effect.exit(hostToolNames({ tools }, rule));
+      assert(Exit.isFailure(exit));
+    }
+    const flat = yield* Effect.exit(hostToolNames({ tools: [list] }, rule, "flat"));
+    assert(Exit.isFailure(flat));
+  }),
 );
 
 it.effect("marks Claude MCP calls replayable and treats an empty tool use ID as missing", () =>

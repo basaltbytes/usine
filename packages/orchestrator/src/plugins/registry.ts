@@ -1,3 +1,4 @@
+import { acceptsPluginTool } from "@usine/agents/harness";
 import { ToolRegistry } from "@usine/config/tool";
 import { EffectRegistry } from "@usine/config/effect";
 import { CORE_ENTRY_KEYS, type KnownPlugins, PluginCatalog } from "@usine/config/plugin";
@@ -134,7 +135,11 @@ const checkContributions = Effect.fn("PluginRegistry.checkContributions")(functi
   }
   const tools = new Set<string>();
   for (const spec of plugin.tools ?? []) {
-    if (!spec.name.startsWith(prefix) || tools.has(spec.name))
+    if (
+      !spec.name.startsWith(prefix) ||
+      tools.has(spec.name) ||
+      !acceptsPluginTool(plugin.name, spec.name)
+    )
       return yield* refuse(plugin.name, `Invalid or duplicate tool name ${spec.name}`);
     tools.add(spec.name);
   }

@@ -83,6 +83,16 @@ it.effect("publishes data schemas and rejects a plugin with unmatched tools", ()
     const foreign = testPlugin("other", { tools: [spec] });
     const { refused } = yield* admitPlugins([foreign], new Set());
     assert.include(refused[0]?.message ?? "", "Invalid or duplicate tool name test.read");
+    for (const [group, member] of [
+      ["mcp", "read"],
+      ["test", "mcp"],
+      ["test", "mcp__read"],
+    ] as const) {
+      const name = ToolName.make(`${group}.${member}`);
+      const reserved = testPlugin(group, { streams: [], tools: [{ ...spec, name }] });
+      const result = yield* admitPlugins([reserved], new Set());
+      assert.include(result.refused[0]?.message ?? "", `Invalid or duplicate tool name ${name}`);
+    }
     const extra = ToolName.make("extra.read");
     const undeclared = testPlugin("extra", {
       streams: [],

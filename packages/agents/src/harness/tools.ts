@@ -12,6 +12,7 @@ import {
   Tracer,
 } from "effect";
 import { AiError, Tool, type Toolkit } from "effect/ai";
+import { acceptsGroup, acceptsToolName, pluginToolAlias, type ToolNameRule } from "./names.ts";
 
 /** The services that serving `Tools` to a session needs: each tool's handler and its services. */
 export type HostToolServices<Tools extends Record<string, Tool.Any>> =
@@ -189,14 +190,6 @@ export const hostToolSet = <Tools extends Record<string, Tool.Any>>(
     return { tools };
   }).pipe(Effect.withSpan("HostTools.make"));
 
-/** What names a harness accepts for a tool. */
-export interface ToolNameRule {
-  /** The longest name that the harness accepts, after any prefix it adds. */
-  readonly maxLength: number;
-  /** Names that the harness's own tools take. */
-  readonly reserved: ReadonlySet<string>;
-}
-
 /** Maps toolkit names to the names that a harness carries, and back. */
 export interface HostToolNames {
   /** The name that the harness carries for the toolkit name `name`. */
@@ -216,8 +209,6 @@ export const toolGroups = ({ tools }: HostToolSet) => {
   return [...groups].map(([group, members]) => ({ group, tools: members }));
 };
 
-const CARRIED = /^[A-Za-z0-9_-]+$/;
-
 /**
  * Names `tools` for a harness. A name that the harness accepts is kept; any other name gets a
  * stable alias: its accepted characters, cut to fit, and a hash of the full name. Dies when two
@@ -231,19 +222,21 @@ export const hostToolNames = Effect.fn("HostTools.names")(function* (
   const aliases = new Map<string, string>();
   const names = new Map<string, string>();
   for (const { name, group } of tools.tools) {
-    if (group !== undefined) {
-      const alias = naming === "flat" ? name.replace(".", "_") : name.slice(group.length + 1);
-      aliases.set(name, alias);
-      names.set(alias, name);
-      continue;
-    }
-    const kept = CARRIED.test(name) && name.length <= rule.maxLength && !rule.reserved.has(name);
+    const candidate = group === undefined ? name : pluginToolAlias(name, group, naming);
+    const kept = acceptsToolName(candidate, rule);
+    if (
+      group !== undefined &&
+      (!kept ||
+        !name.startsWith(`${group}.`) ||
+        (naming === "grouped" && !acceptsGroup(group, rule)))
+    )
+      return yield* Effect.die(new Error(`The harness cannot carry plugin tool "${name}"`));
     const suffix = `_${(Hash.string(name) >>> 0).toString(36)}`;
     const alias = kept
-      ? name
+      ? candidate
       : `${name.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, rule.maxLength - suffix.length)}${suffix}`;
     const taken = names.get(alias);
-    if (taken !== undefined || rule.reserved.has(alias))
+    if (taken !== undefined || !acceptsToolName(alias, rule))
       return yield* Effect.die(
         new Error(`The tool names "${taken ?? alias}" and "${name}" share the alias "${alias}"`),
       );

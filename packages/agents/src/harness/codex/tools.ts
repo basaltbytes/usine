@@ -16,12 +16,7 @@ import {
 } from "../tools.ts";
 import { toolName } from "./codec.ts";
 import type { CodexServerRequest } from "./connection.ts";
-
-/**
- * Codex takes tool names of at most 128 characters and reserves `mcp`. It also refuses a name that
- * starts with `mcp__`, which fails `thread/start` with Codex's message.
- */
-const toolNameRule = { maxLength: 128, reserved: new Set(["mcp"]) };
+import { codexToolNameRule } from "./descriptor.ts";
 
 const decodeCall = Schema.decodeUnknownOption(DynamicToolCallParams);
 const decodeJsonSchema = Schema.decodeUnknownEffect(Schema.Json);
@@ -68,7 +63,7 @@ export const serveCodexTools = Effect.fn("CodexRuntime.serveTools")(function* (
 ) {
   const groups = yield* Effect.forEach(toolGroups(tools), (group) =>
     Effect.gen(function* () {
-      const names = yield* hostToolNames(group, toolNameRule);
+      const names = yield* hostToolNames(group, codexToolNameRule);
       const functions = yield* Effect.forEach(group.tools, (tool) =>
         decodeJsonSchema(tool.parameters).pipe(
           Effect.orDie,

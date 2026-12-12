@@ -12,13 +12,8 @@ import {
 } from "../tools.ts";
 import type { BridgeClient, BridgeLineTooLong } from "./bridge/client.ts";
 import type { BridgeMcpClosed, BridgeMcpMessage, McpMessage } from "./bridge/lines.ts";
-import { TOOL_SERVER } from "./config.ts";
+import { opencodeToolNameRule } from "./descriptor.ts";
 
-/**
- * OpenCode names a tool `usine_<tool>`, and the OpenAI API takes function names of at most 64
- * characters.
- */
-const toolNameRule = { maxLength: 64 - TOOL_SERVER.length - 1, reserved: new Set<string>() };
 /** The MCP version that the server answers when OpenCode names none. */
 const PROTOCOL_VERSION = "2025-11-25";
 /** How long OpenCode has to list the tools of a new socket. */
@@ -94,7 +89,7 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
   sessionId: AgentSessionId,
 ) {
   yield* Effect.annotateCurrentSpan({ sessionId });
-  const names = yield* hostToolNames(tools, toolNameRule);
+  const names = yield* hostToolNames(tools, opencodeToolNameRule(server));
   const call = callHostTool(tools, names);
   const listing = yield* Effect.forEach(tools.tools, (tool) =>
     // The toolkit's JSON Schema is JSON, so only a defect fails here.
