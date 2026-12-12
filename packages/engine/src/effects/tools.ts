@@ -7,7 +7,17 @@ import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import { INTERRUPTED_TOOL_ACTION, type ToolName } from "@usine/core/tool";
 import { and, eq, sql } from "drizzle-orm";
-import { type Brand, Context, DateTime, Effect, Layer, Option, Predicate, Schema } from "effect";
+import {
+  type Brand,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Schedule,
+  Schema,
+} from "effect";
 import { RunDatabase } from "../database/database.ts";
 import {
   attempts,
@@ -48,6 +58,8 @@ const storage = Effect.mapError((cause: unknown) =>
   EnginePersistenceError.make({ operation: "record a plugin tool call", cause }),
 );
 const make = Effect.gen(function* () {
+  const scope = yield* Effect.scope;
+  const unsavedResults = new Map<EffectKey, Answer>();
   const db = yield* RunDatabase;
   const bus = yield* ChangeBus;
   const endedAt = yield* now;
@@ -90,6 +102,8 @@ const make = Effect.gen(function* () {
 
   const lookup = Effect.fn("ToolCalls.lookup")(function* (key: EffectKey) {
     yield* Effect.annotateCurrentSpan({ key });
+    const pending = unsavedResults.get(key);
+    if (pending !== undefined) return Option.some(pending);
     const [prior] = yield* db
       .select({ state: actions.state, failure: actions.failure, result: actions.resultJson })
       .from(actions)
@@ -101,10 +115,13 @@ const make = Effect.gen(function* () {
     return Option.some({ isError: true, text: prior.failure ?? "this call is already running" });
   }, storage);
 
-  const finish = Effect.fn("ToolCalls.finish")(function* (action: Action, answer: Answer) {
+  const finish = Effect.fn("ToolCalls.finish")(function* (
+    action: Action,
+    answer: Answer,
+    endedAt: string,
+  ) {
     const { key, runId, attemptId, repository } = action;
     yield* Effect.annotateCurrentSpan({ key, runId, attemptId });
-    const endedAt = yield* now;
     const state = answer.isError ? "failed" : "applied";
     yield* db
       .update(actions)
@@ -114,7 +131,13 @@ const make = Effect.gen(function* () {
         failure: answer.isError ? answer.text : null,
         resultJson: answer.isError ? null : answer.text,
       })
-      .where(and(eq(actions.applicationKey, key), eq(actions.state, "applying")))
+      .where(
+        and(
+          eq(actions.applicationKey, key),
+          eq(actions.moment, "tool"),
+          eq(actions.state, "applying"),
+        ),
+      )
       .execute();
     const audience = { _tag: "Repository", repository } as const;
     yield* bus.publish([
@@ -124,6 +147,31 @@ const make = Effect.gen(function* () {
     ]);
     yield* Effect.logInfo("Recorded agent tool action", { key, runId, attemptId, state });
   }, storage);
+
+  const save = Effect.fn("ToolCalls.save")(function* (action: Action, answer: Answer) {
+    const { key, runId, attemptId } = action;
+    const fields = { key, runId, attemptId };
+    yield* Effect.annotateCurrentSpan(fields);
+    const finishedAt = yield* now;
+    const write = finish(action, answer, finishedAt);
+    yield* write.pipe(
+      Effect.catchTag("EnginePersistenceError", () =>
+        Effect.gen(function* () {
+          unsavedResults.set(key, answer);
+          yield* Effect.logWarning("Tool result write pending", fields);
+          yield* write.pipe(
+            Effect.tapError(() => Effect.logWarning("Retrying tool result write", fields)),
+            Effect.retry(
+              Schedule.min([Schedule.exponential("200 millis"), Schedule.spaced("30 seconds")]),
+            ),
+            Effect.delay("100 millis"),
+            Effect.tap(() => Effect.sync(() => unsavedResults.delete(key))),
+            Effect.forkIn(scope),
+          );
+        }),
+      ),
+    );
+  });
 
   const record = Effect.fn("ToolCalls.record")(function* (
     action: Action,
@@ -170,17 +218,13 @@ const make = Effect.gen(function* () {
         }
         const answer = yield* restore(invoke).pipe(
           Effect.onInterrupt(() =>
-            finish(action, {
+            save(action, {
               isError: true,
               text: "the agent stopped waiting for this call; it may have applied",
-            }).pipe(
-              Effect.catch((error) =>
-                Effect.logError("Could not save an interrupted tool call", { key, error }),
-              ),
-            ),
+            }),
           ),
         );
-        yield* finish(action, answer);
+        yield* save(action, answer);
         return answer;
       }),
     );
