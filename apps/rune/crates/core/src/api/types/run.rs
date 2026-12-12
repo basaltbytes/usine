@@ -20,14 +20,23 @@ pub struct AgentBrain {
 /// Wire alias matching `@usine/core`'s `BrainSpec`.
 pub type BrainSpecView = AgentBrain;
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+/// One entry in `CiHandoff.onGreen`: either a `#1671` `BoundEffect` (`{ effect, target?, args }`)
+/// or a legacy `CiLabelMutation` (`{ item, add, remove }`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CiLabelMutationView {
+    #[serde(default)]
     pub item: u64,
     #[serde(default)]
     pub add: Vec<String>,
     #[serde(default)]
     pub remove: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ItemRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,6 +49,10 @@ pub struct CiHandoffView {
     pub timeout_seconds: u64,
     #[serde(default)]
     pub on_green: Vec<CiLabelMutationView>,
+    #[serde(default)]
+    pub loop_labels: Option<String>,
+    #[serde(default)]
+    pub missing_labels_of: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -1187,6 +1200,7 @@ mod tests {
                         item: 7,
                         add: vec!["ready".to_owned()],
                         remove: vec!["wip".to_owned()],
+                        ..CiLabelMutationView::default()
                     }],
                 }),
                 text: "Pushed the fix.".to_owned(),
@@ -1194,6 +1208,38 @@ mod tests {
                 rest: String::new(),
             }
         );
+
+        let bound_handoff: CiHandoffView = serde_json::from_str(
+            r##"{
+                "pullRequest": 1679,
+                "head": "deadbeef1234",
+                "fixLoop": "fix-ci",
+                "timeoutSeconds": 1800,
+                "onGreen": [
+                    {
+                        "effect": "github.labels",
+                        "args": { "item": 1679, "add": ["ready-for-review"], "remove": ["agent-in-progress"] }
+                    },
+                    {
+                        "effect": "webhook.post",
+                        "target": { "source": "github", "key": "pr:1679", "label": "#1679", "url": "https://github.com/acme/app/pull/1679" },
+                        "args": { "endpoint": "notify" }
+                    }
+                ],
+                "loopLabels": "recorded"
+            }"##,
+        )
+        .expect("CiHandoff with BoundEffect entries must decode");
+        assert_eq!(bound_handoff.on_green.len(), 2);
+        assert_eq!(
+            bound_handoff.on_green[0].effect.as_deref(),
+            Some("github.labels")
+        );
+        assert_eq!(
+            bound_handoff.on_green[1].effect.as_deref(),
+            Some("webhook.post")
+        );
+        assert_eq!(bound_handoff.loop_labels.as_deref(), Some("recorded"));
 
         assert_eq!(
             result_parts("[usine:awaiting-ci]"),
