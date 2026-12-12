@@ -86,6 +86,7 @@ import { apiError } from "@usine/api/messages";
 import { configurationRefusal } from "../configuration/http.ts";
 import { randomSecret, secretHash } from "../auth/crypto.ts";
 import { personalAccount, personalFailure } from "../github-identity.ts";
+import { WebRoutes } from "@usine/api/web";
 import type { ManifestRequest } from "@usine/api/setup";
 import { AppManifest, ManifestResponse } from "./model.ts";
 import { SETUP_MARKER_PATH, hasReplacedApp, setAsideApp } from "./replace-app.ts";
@@ -180,7 +181,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
   const registry = Effect.map(configuration, ({ repos }) => repos.map(({ name }) => name));
   const changed = yield* Deferred.make<void>();
   const lock = yield* Semaphore.make(1);
-  const pending = new Map<TokenHash, number>();
+  const pending = new Map<TokenHash, PreparedManifest>();
   const accounts = yield* Ref.make<
     ReadonlyMap<string, { readonly account: GitHubAccount; readonly readAt: number }>
   >(new Map());
@@ -215,6 +216,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
   });
   const marker = path.join(directory, SETUP_MARKER_PATH);
   const origin = auth.authentication.origin;
+  const uiUrl = Option.getOrElse(auth.authentication.uiUrl, () => origin);
   const fileServices = Context.make(FileSystem.FileSystem, fs).pipe(Context.add(Path.Path, path));
   const credentials = loadLocalCredentials(directory).pipe(Effect.provideContext(fileServices));
   const appLayer = (value: Pick<GitHubCredentials["Service"], "appId" | "privateKey">) =>
@@ -538,15 +540,21 @@ const makeSetup = Effect.fn("Setup.make")(function* (
           }),
         ),
     ),
+    prepared: Effect.fn("Setup.prepared")(function* (state: string) {
+      const entry = pending.get(secretHash(state));
+      if (entry === undefined || entry.expires <= (yield* Clock.currentTimeMillis))
+        return Option.none<PreparedManifest>();
+      return Option.some(entry);
+    }),
     begin: Effect.fn("Setup.begin")((request: typeof ManifestRequest.Type) =>
       lock.withPermit(
         Effect.gen(function* () {
           yield* needsCredentials;
           yield* auth.authentication.limit("manifest");
           const now = yield* Clock.currentTimeMillis;
-          for (const [key, expires] of pending) if (expires <= now) pending.delete(key);
+          for (const [key, { expires }] of pending) if (expires <= now) pending.delete(key);
           const state = Redacted.value(randomSecret());
-          pending.set(secretHash(state), now + 10 * 60_000);
+
           yield* fs.makeDirectory(path.dirname(marker), { recursive: true }).pipe(
             Effect.andThen(fs.writeFileString(marker, "App creation started\n", { mode: 0o600 })),
             Effect.mapError(() => apiError(ProgressUnwritable, {})),
@@ -558,11 +566,11 @@ const makeSetup = Effect.fn("Setup.make")(function* (
           yield* Effect.logInfo("GitHub App manifest prepared");
           const manifest = yield* Schema.encodeEffect(Schema.fromJsonString(AppManifest))({
             name: request.name,
-            url: origin,
+            url: uiUrl,
             public: false,
             redirect_url: `${origin}/api/setup/callback`,
             callback_urls: [`${origin}/api/auth/callback`],
-            setup_url: `${origin}/setup`,
+            setup_url: uiUrl + WebRoutes.setup({}),
             hook_attributes: {
               active: true,
               url:
@@ -581,11 +589,15 @@ const makeSetup = Effect.fn("Setup.make")(function* (
               "check_suite",
             ],
           }).pipe(Effect.orDie);
-          return {
-            state,
-            action: `https://github.com/${account}/apps/new?state=${encodeURIComponent(state)}`,
-            manifest: manifest,
-          };
+          const action = `https://github.com/${account}/apps/new?state=${encodeURIComponent(state)}`;
+          pending.set(secretHash(state), {
+            action,
+            manifest,
+            name: request.name,
+            expires: now + 600000,
+            returnTo: Option.fromUndefinedOr(request.returnTo),
+          });
+          return { state, action, manifest };
         }),
       ),
     ),
@@ -593,7 +605,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
       lock.withPermit(
         Effect.gen(function* () {
           const hash = secretHash(state);
-          const expires = pending.get(hash);
+          const expires = pending.get(hash)?.expires;
           pending.delete(hash);
           if (expires === undefined || expires <= (yield* Clock.currentTimeMillis))
             return yield* apiError(AppCreationExpired, {});
@@ -710,6 +722,7 @@ export class Setup extends Context.Service<
       | ConfigurationMissing
       | NoPersonalIdentity
     >;
+    readonly prepared: (state: string) => Effect.Effect<Option.Option<PreparedManifest>>;
     readonly begin: (
       request: typeof ManifestRequest.Type,
     ) => Effect.Effect<
@@ -744,4 +757,12 @@ export class Setup extends Context.Service<
     mode: "setup" | "runtime",
     personal: Layer.Layer<GitHubIdentity, GitHubError>,
   ) => Layer.effect(Setup, makeSetup(directory, configuration, auth, mode, personal));
+}
+
+interface PreparedManifest {
+  readonly name: string;
+  readonly action: string;
+  readonly manifest: string;
+  readonly expires: number;
+  readonly returnTo: Option.Option<string>;
 }
