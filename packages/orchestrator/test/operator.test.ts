@@ -957,7 +957,7 @@ const testLayer = (
       green: () => Effect.die("unused"),
       drain: () => Effect.die("unused"),
       revert: () => Effect.die("unused"),
-      retry: () => Effect.die("unused"),
+      retry: () => Effect.void,
     }),
     merging,
   );
@@ -5773,7 +5773,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 30);
+        assert.lengthOf(operations, 31);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },
