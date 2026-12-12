@@ -1,0 +1,29 @@
+{
+  "name": "@usine/desktop",
+  "private": true,
+  "version": "0.10.0",
+  "type": "module",
+  "main": "./dist/main.js",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -b",
+    "start": "electron .",
+    "check": "effect-tsgo tsc -p tsconfig.check.json",
+    "test": "tsc -b && vitest run"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@usine/api": "workspace:*",
+    "@usine/core": "workspace:*",
+    "@usine/server": "workspace:*",
+    "@usine/web": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@usine/tsconfig": "workspace:*",
+    "electron": "45.6.0",
+    "playwright": "1.65.2",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
