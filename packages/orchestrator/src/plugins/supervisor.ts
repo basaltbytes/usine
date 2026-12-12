@@ -391,7 +391,16 @@ const makeSources = Effect.gen(function* () {
     policy: Source,
     payload: Schema.Json,
   ): ApprovalNotes => {
-    const approval = Option.flatMap(sourceFor(plugin), ({ approval: handler }) => handler);
+    const source = sourceFor(plugin);
+    if (Option.isNone(source)) {
+      return {
+        required: Option.some(
+          `The approval handler of the ${plugin} plugin can't be called: the plugin isn't running`,
+        ),
+        notes: [],
+      };
+    }
+    const { approval } = source.value;
     if (Option.isNone(approval)) return noApprovalNotes(policy);
     const answered = trackApproval(
       plugin,
@@ -406,19 +415,9 @@ const makeSources = Effect.gen(function* () {
   };
 
   const approval = (loop: SubscribedLoop, policy: Source, payload: Schema.Json): ApprovalNotes =>
-    Option.match(registry.owner(loop.stream), {
+    Option.match(owner(loop.stream), {
       onNone: () => noApprovalNotes(policy),
-      onSome: ({ name: plugin }) => {
-        if (Option.isNone(runningPlugin(plugin))) {
-          return {
-            required: Option.some(
-              `The approval handler of the ${plugin} plugin can't be called: the plugin isn't running`,
-            ),
-            notes: [],
-          };
-        }
-        return approvalNotes(plugin, loop, policy, payload);
-      },
+      onSome: (plugin) => approvalNotes(plugin, loop, policy, payload),
     });
 
   const describe = describeWith(handlerOutcomes, sourceFor);

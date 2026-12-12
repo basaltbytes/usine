@@ -60,7 +60,9 @@ The server checks the caller's right before any plugin code runs, decodes the pa
 
 ## Preflight
 
-A plugin's layer can provide a preflight with `preflight(check)` from `@usine/plugin/preflight`, which checks that the plugin can reach its tool with its settings and secrets, such as a token that the tool refuses. `check` returns a `PluginPreflight`: `Passed`; `Degraded`, when the plugin can run with its findings; or `Failed`, when it can't run until they are fixed. Each `PreflightFinding` is a code of the plugin's catalog, with a title, and its data. What is wrong in the settings themselves is the settings check's.
+A plugin's layer can provide a preflight with `preflight(check)` from `@usine/plugin/preflight`, which checks that the plugin can reach its tool with its settings and secrets, such as a token that the tool refuses. `check` returns a `PluginPreflight`: `Passed`; `Degraded`, when the plugin can run with its findings; or `Failed`, when it can't run until they are fixed. Use the settings check to report invalid settings.
+
+Each `PreflightFinding` supplies a `code` from a catalog entry with a title and the `data` for its message. For a `Degraded` result, add `source: { key, repairs }` to a finding that the running source tracks. Use the same nonempty `key` as the source report and list the repair actions in button order. **Needs attention** shows the finding separately, in place of any source report with that key. The next call to `PluginFailures.replace(reports)` replaces all source findings from the preflight. Pass `[]` to clear them when the source has no failures. Findings without `source` stay grouped in the plugin's preflight entry.
 
 The server runs the preflight for at most 60 seconds before it starts the plugin's source, which includes each start after a change of the plugin's settings or secrets. A `Failed` preflight, or one that doesn't answer, leaves the plugin stopped with its findings as a need, and the server runs it again with backoff, or at once when the plugin's entry changes. A layer that doesn't provide `Preflight` has no preflight.
 

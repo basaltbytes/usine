@@ -20,11 +20,7 @@ import { shippedPlugins } from "../support/shipped-plugins.ts";
 import { pingStream, testPlugin, unreachableMessage } from "./support.ts";
 
 const load = (plugins: ReadonlyArray<AnyPlugin>) =>
-  Effect.gen(function* () {
-    const registry = yield* PluginRegistry;
-    const catalog = yield* StreamCatalog;
-    return { registry, catalog };
-  }).pipe(Effect.provide(bundledRegistry(plugins)));
+  Effect.provide(StreamCatalog, bundledRegistry(plugins));
 
 /** Returns the first plugin that `admitPlugins` refuses, with the host service `echo` provided. */
 const refusal = (plugins: ReadonlyArray<AnyPlugin>) =>
@@ -128,13 +124,13 @@ describe("PluginRegistry", () => {
 
   it.effect("builds the catalog of every plugin's streams", () =>
     Effect.gen(function* () {
-      const { registry, catalog } = yield* load([testPlugin("alpha"), testPlugin("beta")]);
+      const catalog = yield* load([testPlugin("alpha"), testPlugin("beta")]);
       assert.deepStrictEqual(
         catalog.streams.map(({ name }) => name),
         ["alpha.ping", "beta.ping", "usine.run", "usine.need"],
       );
       assert.strictEqual(
-        Option.getOrUndefined(registry.owner(StreamName.make("beta.ping")))?.name,
+        Option.getOrUndefined(catalog.get(StreamName.make("beta.ping")))?.owner,
         "beta",
       );
     }),
@@ -234,9 +230,7 @@ describe("PluginRegistry", () => {
 
   it.effect("lets only the schedule plugin take the bare schedule stream", () =>
     Effect.gen(function* () {
-      const { catalog } = yield* load([
-        testPlugin("schedule", { streams: [pingStream("schedule")] }),
-      ]);
+      const catalog = yield* load([testPlugin("schedule", { streams: [pingStream("schedule")] })]);
       assert.deepStrictEqual(
         catalog.streams.map(({ name }) => name),
         ["schedule", "usine.run", "usine.need"],

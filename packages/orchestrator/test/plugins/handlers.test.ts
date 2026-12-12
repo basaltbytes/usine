@@ -8,6 +8,7 @@ import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { Source } from "@usine/core/expression";
+import { runStream } from "@usine/core/factory-event";
 import { ItemKey, ItemRef, rawItemRef, sourceItemKey } from "@usine/core/item";
 import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
 import { PluginName, StreamName } from "@usine/core/plugin";
@@ -192,6 +193,10 @@ describe("TriggerSources.approval", () => {
               notes: [],
             },
           );
+          assert.deepStrictEqual(sources.approval(subscribedOn(runStream), policy, {}), {
+            required: Option.none(),
+            notes: [],
+          });
           assert.deepStrictEqual(
             sources.approval(subscribedOn(StreamName.make("nowhere.ping")), policy, {}),
             { required: Option.none(), notes: [] },

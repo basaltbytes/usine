@@ -178,8 +178,10 @@ A plugin can declare a preflight, which checks that it can reach its tool with i
 | Result | Effect |
 | --- | --- |
 | Passed | The plugin starts. |
-| Degraded | The plugin starts, and **Needs attention** shows an entry such as **Plugin echo: preflight found problems** with the findings. |
+| Degraded | The plugin starts. **Needs attention** lists each source failure separately and groups any other findings in an entry such as **Plugin echo: preflight found problems**. |
 | Failed, no answer within 60 seconds, or a result that isn't a preflight outcome | The plugin stays stopped, and **Needs attention** shows an entry such as **Plugin echo: preflight failed** with the findings. usine runs the preflight again after a delay that doubles from one second up to five minutes, and at once when the plugin's entry changes. |
+
+For a degraded preflight, each finding with a `source` field has its own entry with the repair buttons the plugin provides. If the running source already reported a failure with the same key, you see only the preflight entry. The next report from the source replaces all of these source entries, even if it reports no failures.
 
 To run a loaded plugin's preflight now, select **Run preflight** on its page under **Instance > Plugins**, or call `POST /api/plugins/<plugin>/preflight` as an instance admin. A preflight on demand has the same effects: a running plugin whose preflight fails stops and waits for its retry. For a plugin that a failed preflight keeps stopped, a preflight on demand ends the delay at once and returns the result of the preflight that the restart runs. **Instance > Plugins** shows each plugin's last preflight since the server started. See [Configuration capabilities and reads](/reference/operator-api/#configuration-capabilities-and-reads).
 

@@ -15,23 +15,35 @@ import { ConfigParser } from "@usine/config/parser";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import {
   type FactoryEvent,
+  FactoryDepth,
   FactoryEventCursor,
   FactoryEventSequence,
   factorySource,
   needStream,
+  runStream,
+  RunClosed,
 } from "@usine/core/factory-event";
 import { InstanceDirectory } from "@usine/core/instance";
-import { sourceItemKey } from "@usine/core/item";
+import { rawItemRef, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
+import type { StreamName } from "@usine/core/plugin";
 import { RunId } from "@usine/core/run";
 import { CursorStore, CursorKey } from "@usine/engine/cursor";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
 import { FactoryEvents } from "@usine/engine/factory-events";
+import {
+  ItemContentHash,
+  ItemProjection,
+  ItemProjectionReader,
+  ItemProjectionWriter,
+} from "@usine/engine/item-projection";
 import { localSqliteLayer } from "@usine/engine/local-sqlite";
 import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import { TriggerCondition } from "@usine/engine/trigger-condition";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { gitHubItemKey } from "@usine/github/item";
+import { gitHubPluginName, issueStreamName } from "@usine/github/items";
 import { PluginError } from "@usine/plugin";
 import { FactoryEventListener } from "@usine/plugin/factory-events";
 import { Sources } from "@usine/plugin/source";
@@ -50,7 +62,7 @@ import { OverviewReader } from "../src/operator/overview/overview.ts";
 import { PluginSettingsSource } from "../src/plugins/host/host.ts";
 import { HostServices } from "../src/plugins/host/services.ts";
 import { TriggerIntakes } from "../src/plugins/intake/intake.ts";
-import { PluginRegistry } from "../src/plugins/registry.ts";
+import { type AnyPlugin, PluginRegistry } from "../src/plugins/registry.ts";
 import { PluginSettingsChecks } from "../src/plugins/settings-check/settings-check.ts";
 import { PluginSupervisor, TriggerSources } from "../src/plugins/supervisor.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
@@ -59,8 +71,6 @@ import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
 import {
   emptyCycleBudgets,
-  itemProjectionReaderLayer,
-  itemProjectionWriterLayer,
   loopControlLayer,
   repositoryLabelProjectionReaderLayer,
   repositoryLabelProjectionWriterLayer,
@@ -144,16 +154,166 @@ const listener = (name: string, handle: FactoryEventListener["Service"]["handle"
     ),
   });
 
+const setup = (plugins: ReadonlyArray<AnyPlugin>, needs: ReadonlyArray<RunFailureFact>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* fs.makeTempDirectoryScoped({
+      directory: sqliteTempDirectory(),
+      prefix: "usine-factory-",
+    });
+    const database = localSqliteLayer(InstanceDirectory.make(path));
+    const registry = PluginRegistry.loaded.pipe(Layer.provideMerge(loadedBundled(plugins)));
+    const catalog = parser.pipe(Layer.provideMerge(registry));
+    const submitted: Submission[] = [];
+    const engine = unusedRunEngine({
+      submit: (submission) =>
+        Effect.sync(() => {
+          submitted.push(submission);
+          return Claimed.make({
+            eventId: submission.event.id,
+            runId: RunId.make("opened-" + submitted.length),
+          });
+        }),
+    });
+    const dependencies = Layer.mergeAll(
+      catalog,
+      sourceStateLayer,
+      configurationCodeHost,
+      repositoryLabelProjectionReaderLayer,
+      repositoryLabelProjectionWriterLayer,
+      loopControlLayer(),
+      Layer.succeed(CycleBudgets)(emptyCycleBudgets),
+      Layer.succeed(RunEngine)(engine),
+      Layer.succeed(CiFixRecheck)({ recheck: () => Effect.die("unexpected CI fix") }),
+      Layer.succeed(OverviewReader)({
+        read: () =>
+          Effect.sync(() =>
+            ReadyOverview.make({
+              projects: [],
+              loops: [],
+              ...partitionNeeds(needs, [], []),
+              webPages: "all",
+            }),
+          ),
+      }),
+      HostServices.layer([]),
+      PluginSettingsSource.empty,
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("unexpected HTTP")),
+      ),
+      Layer.mergeAll(
+        FactoryEvents.layer,
+        CursorStore.layer,
+        LoopSubscriptions.layer,
+        ItemProjectionReader.layer,
+        ItemProjectionWriter.layer,
+      ).pipe(Layer.provideMerge(database)),
+    );
+    return { dependencies, submitted };
+  });
+
+const start = (instance: LoadedInstance) =>
+  Layer.mergeAll(FactorySource.layer, PluginSupervisor.layer, triggerConditionLayer).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(TriggerSources.layer, TriggerIntakes.layer, PluginSettingsChecks.layer),
+    ),
+    Layer.provide(fixedInstanceLayer(instance)),
+  );
+
+const waitForSequence = <E>(
+  read: Effect.Effect<FactoryEventCursor | undefined, E>,
+  sequence: FactoryEventSequence,
+) =>
+  TestClock.adjust("100 millis").pipe(
+    Effect.andThen(read),
+    Effect.repeat({ until: (current) => current === sequence, times: 300 }),
+    Effect.map((current) => assert.strictEqual(current, sequence)),
+  );
+
+const readThrough = (stream: StreamName, sequence: FactoryEventSequence) =>
+  CursorStore.use((cursors) =>
+    waitForSequence(
+      cursors
+        .read(
+          CursorKey.make("factory-stream:" + stream),
+          Schema.Struct({ sequence: FactoryEventCursor, backfill: Schema.String }),
+        )
+        .pipe(Effect.map((position) => Option.getOrUndefined(position)?.sequence)),
+      sequence,
+    ),
+  );
+
+it.effect(
+  "skips closures at subscription time and above the loop depth, and preserves the subject's projection",
+  () =>
+    Effect.gen(function* () {
+      const { dependencies, submitted } = yield* setup([], []);
+      yield* Effect.gen(function* () {
+        const closed = yield* loop("closed", "usine.run");
+        const instance = yield* instanceWith([closed]);
+        const issue = ItemProjection.make({
+          itemKey: gitHubItemKey(repository, 42),
+          repository: Option.some(repository),
+          source: gitHubPluginName,
+          stream: issueStreamName,
+          ordinal: 42,
+          contentHash: ItemContentHash.make("issue-42"),
+          payload: { title: "Build fails", state: "OPEN" },
+        });
+        const subject = rawItemRef(issue.itemKey, issue.source, issue.stream);
+        yield* (yield* ItemProjectionWriter).upsert(issue);
+        const sql = yield* SqlClient.SqlClient;
+        const close = (id: RunId, depth: FactoryDepth) =>
+          Effect.gen(function* () {
+            const now = yield* DateTime.now;
+            const payload = yield* Schema.encodeEffect(Schema.fromJsonString(RunClosed))({
+              repository,
+              subject: Option.some(subject),
+              run: {
+                id,
+                loop: LoopName.make("build"),
+                state: "Failed",
+                outcome: Option.none(),
+                failure: Option.some("failed"),
+                attempts: 1,
+                openedAt: now,
+                closedAt: now,
+                handoff: Option.none(),
+              },
+            });
+            yield* sql`INSERT INTO usine_factory_events (kind, subject_key, depth, payload_json, recorded_at) VALUES ('run.closed', ${id}, ${depth}, ${payload}, ${DateTime.formatIso(now)})`;
+          });
+        yield* Effect.gen(function* () {
+          const intakes = yield* TriggerIntakes;
+          yield* intakes.reconcile(factorySource, [runStream], { instance, paused: new Set() });
+          yield* close(RunId.make("existing"), FactoryDepth.make(1));
+          yield* TestClock.adjust("1 second");
+          yield* close(RunId.make("too-deep"), FactoryDepth.make(2));
+          yield* close(RunId.make("eligible"), FactoryDepth.make(1));
+          yield* Effect.forkScoped((yield* FactorySource).run);
+          yield* readThrough(runStream, FactoryEventSequence.make(3));
+          assert.deepStrictEqual(
+            submitted.map(({ loop, itemKey, subject, factoryDepth }) => [
+              loop,
+              itemKey,
+              subject,
+              factoryDepth,
+            ]),
+            [[closed.name, issue.itemKey, Option.some(subject), 1]],
+          );
+          assert.deepInclude(submitted[0]?.event.payload, { sequence: 3 });
+          const stored = yield* (yield* ItemProjectionReader).get(issue.itemKey);
+          assert.deepStrictEqual(stored, Option.some(issue));
+        }).pipe(Effect.provide(start(instance)), Effect.scoped);
+      }).pipe(Effect.provide(dependencies));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect(
   "resumes need subscriptions, skips closed queued needs and keeps delivering during retries",
   () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* fs.makeTempDirectoryScoped({
-        directory: sqliteTempDirectory(),
-        prefix: "usine-factory-",
-      });
-      const database = localSqliteLayer(InstanceDirectory.make(path));
       const events: FactoryEvent[] = [];
       let attempts = 0;
       const slow = listener("slow", () => {
@@ -166,83 +326,21 @@ it.effect(
         }),
       );
       const plugins = [slow, healthy];
-      const registry = PluginRegistry.loaded.pipe(Layer.provideMerge(loadedBundled(plugins)));
-      const catalog = parser.pipe(Layer.provideMerge(registry));
       const needs = [failure("existing")];
-      const submitted: Submission[] = [];
-      const engine = unusedRunEngine({
-        submit: (submission) =>
-          Effect.sync(() => {
-            submitted.push(submission);
-            return Claimed.make({
-              eventId: submission.event.id,
-              runId: RunId.make("opened-" + submitted.length),
-            });
-          }),
-      });
-      const dependencies = Layer.mergeAll(
-        catalog,
-        sourceStateLayer,
-        configurationCodeHost,
-        itemProjectionReaderLayer,
-        itemProjectionWriterLayer,
-        repositoryLabelProjectionReaderLayer,
-        repositoryLabelProjectionWriterLayer,
-        loopControlLayer(),
-        Layer.succeed(CycleBudgets)(emptyCycleBudgets),
-        Layer.succeed(RunEngine)(engine),
-        Layer.succeed(CiFixRecheck)({ recheck: () => Effect.die("unexpected CI fix") }),
-        Layer.succeed(OverviewReader)({
-          read: () =>
-            Effect.sync(() =>
-              ReadyOverview.make({
-                projects: [],
-                loops: [],
-                ...partitionNeeds(needs, [], []),
-                webPages: "all",
-              }),
-            ),
-        }),
-        HostServices.layer([]),
-        PluginSettingsSource.empty,
-        Layer.succeed(
-          HttpClient.HttpClient,
-          HttpClient.make(() => Effect.die("unexpected HTTP")),
-        ),
-        Layer.mergeAll(FactoryEvents.layer, CursorStore.layer, LoopSubscriptions.layer).pipe(
-          Layer.provideMerge(database),
-        ),
-      );
+      const { dependencies, submitted } = yield* setup(plugins, needs);
       const run = Effect.gen(function* () {
         const alert = yield* loop("alert", "usine.need");
-        const closed = yield* loop("closed", "usine.run");
         const catchup = yield* loop("catchup", "usine.need, backfill: true");
-        const ordinary = yield* instanceWith([alert, closed]);
-        const withBackfill = yield* instanceWith([alert, closed, catchup]);
-        const sql = yield* SqlClient.SqlClient;
-        const start = (instance: LoadedInstance) =>
-          Layer.mergeAll(FactorySource.layer, PluginSupervisor.layer, triggerConditionLayer).pipe(
-            Layer.provideMerge(
-              Layer.mergeAll(
-                TriggerSources.layer,
-                TriggerIntakes.layer,
-                PluginSettingsChecks.layer,
-              ),
-            ),
-            Layer.provide(fixedInstanceLayer(instance)),
-          );
+        const ordinary = yield* instanceWith([alert]);
+        const withBackfill = yield* instanceWith([alert, catchup]);
         const outbox = yield* FactoryEvents;
         const cursors = yield* CursorStore;
-        const waitFor = (ready: () => boolean) =>
-          TestClock.adjust("100 millis").pipe(
-            Effect.andThen(outbox.latest),
-            Effect.repeat({ until: ready, times: 300 }),
-          );
         const acknowledged = (sequence: FactoryEventSequence) =>
-          TestClock.adjust("100 millis").pipe(
-            Effect.andThen(cursors.read(listenerKey(healthy.name), FactoryEventCursor)),
-            Effect.repeat({ until: (position) => Option.contains(position, sequence), times: 300 }),
-            Effect.map((position) => assert.deepStrictEqual(position, Option.some(sequence))),
+          waitForSequence(
+            cursors
+              .read(listenerKey(healthy.name), FactoryEventCursor)
+              .pipe(Effect.map(Option.getOrUndefined)),
+            sequence,
           );
         const serve = Effect.gen(function* () {
           const supervisor = yield* PluginSupervisor;
@@ -251,13 +349,19 @@ it.effect(
           yield* Effect.forkScoped(source.run);
         });
         const first = Effect.gen(function* () {
+          const intakes = yield* TriggerIntakes;
+          yield* intakes.reconcile(factorySource, [needStream], {
+            instance: ordinary,
+            paused: new Set(),
+          });
+          yield* TestClock.adjust("1 second");
           yield* serve;
           yield* acknowledged(FactoryEventSequence.make(1));
+          yield* readThrough(needStream, FactoryEventSequence.make(1));
           assert.deepStrictEqual(submitted, []);
           assert.deepStrictEqual(events, []);
           const sources = yield* TriggerSources;
           assert.deepStrictEqual(sources.owner(needStream), Option.some(factorySource));
-          const intakes = yield* TriggerIntakes;
           const subs = yield* intakes.reconcile(slow.name, [needStream], {
             instance: ordinary,
             paused: new Set(),
@@ -286,7 +390,7 @@ it.effect(
         const restart = Effect.gen(function* () {
           yield* serve;
           yield* acknowledged(FactoryEventSequence.make(2));
-          yield* waitFor(() => submitted.length > 0 && attempts > 0);
+          yield* readThrough(needStream, FactoryEventSequence.make(2));
           assert.deepStrictEqual(
             submitted.map(({ loop }) => loop),
             [alert.name],
@@ -294,55 +398,44 @@ it.effect(
           const [queued] = submitted;
           assert(queued !== undefined);
           assert.strictEqual(queued.factoryDepth, 1);
-          const position = yield* cursors
-            .read(
-              CursorKey.make("factory-stream:" + needStream),
-              Schema.Struct({ sequence: FactoryEventCursor, backfill: Schema.String }),
-            )
-            .pipe(
-              Effect.repeat({
-                until: (position) => Option.exists(position, ({ sequence }) => sequence === 2),
-                times: 100,
-              }),
-            );
-          assert.isTrue(Option.exists(position, ({ sequence }) => sequence === 2));
+          assert.strictEqual(queued.itemKey, sourceItemKey(factorySource, ["need", "offline"]));
           return queued;
         });
         const queued = yield* restart.pipe(Effect.provide(start(ordinary)), Effect.scoped);
+        const listenersOnly = yield* instanceWith([]);
+        yield* Effect.gen(function* () {
+          needs.push(failure("transient"));
+          yield* Effect.forkScoped((yield* FactorySource).run);
+          yield* waitForSequence(outbox.latest, FactoryEventSequence.make(3));
+          needs.pop();
+          yield* TestClock.adjust("60 seconds");
+          yield* waitForSequence(outbox.latest, FactoryEventSequence.make(4));
+        }).pipe(Effect.provide(start(listenersOnly)), Effect.scoped);
+
         const resume = Effect.gen(function* () {
           yield* serve;
           const recheck = yield* TriggerCondition;
           const open = yield* recheck.recheck(queued);
           assert.strictEqual(open._tag, "Matches");
-          assert.isAtLeast(attempts, 1);
-          const now = yield* DateTime.now;
-          const at = DateTime.formatIso(now);
-          const payload = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.JsonObject))({
-            repository,
-            subject: null,
-            run: {
-              id: "done",
-              loop: "build",
-              state: "Failed",
-              outcome: null,
-              failure: "failed",
-              attempts: 1,
-              openedAt: at,
-              closedAt: at,
-              handoff: null,
-            },
-          });
-          yield* sql`INSERT INTO usine_factory_events (kind, subject_key, depth, payload_json, recorded_at) VALUES ('run.closed', 'done', 1, ${payload}, ${at})`;
+          yield* readThrough(needStream, FactoryEventSequence.make(3));
+          assert.deepStrictEqual(
+            submitted.map(({ loop, itemKey }) => [loop, itemKey]),
+            [
+              [alert.name, queued.itemKey],
+              [catchup.name, sourceItemKey(factorySource, ["need", "existing"])],
+              [catchup.name, queued.itemKey],
+            ],
+          );
           needs.pop();
           yield* TestClock.adjust("60 seconds");
-          yield* acknowledged(FactoryEventSequence.make(4));
-          yield* waitFor(() => submitted.length >= 2);
-          assert.deepStrictEqual(
-            submitted.map(({ loop }) => loop),
-            [alert.name, closed.name],
-          );
+          yield* acknowledged(FactoryEventSequence.make(5));
+          assert.isAtLeast(attempts, 1);
           assert.isBelow(attempts, 6);
-          const [opened, ended] = events;
+          assert.deepStrictEqual(
+            events.map((event) => event._tag),
+            ["NeedOpened", "NeedOpened", "NeedClosed", "NeedClosed"],
+          );
+          const [opened, , , ended] = events;
           assert(opened?._tag === "NeedOpened" && ended?._tag === "NeedClosed");
           assert.strictEqual(opened.id, "offline");
           assert.strictEqual(ended.id, opened.id);
@@ -350,17 +443,7 @@ it.effect(
           const gone = yield* recheck.recheck(queued);
           assert.strictEqual(gone._tag, "ItemGone");
         });
-        yield* resume.pipe(Effect.provide(start(ordinary)), Effect.scoped);
-        yield* serve.pipe(
-          Effect.andThen(waitFor(() => submitted.length >= 3)),
-          Effect.provide(start(withBackfill)),
-          Effect.scoped,
-        );
-        assert.deepStrictEqual(
-          submitted.map(({ loop }) => loop),
-          [alert.name, closed.name, catchup.name],
-        );
-        assert.strictEqual(events.length, 2);
+        yield* resume.pipe(Effect.provide(start(withBackfill)), Effect.scoped);
       });
       yield* run.pipe(Effect.provide(dependencies));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

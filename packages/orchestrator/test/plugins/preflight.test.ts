@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
-import { PluginName, StreamName } from "@usine/core/plugin";
+import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { PluginSecrets, PluginSettings, SecretId } from "@usine/plugin/host";
 import { type PluginPreflight, preflight } from "@usine/plugin/preflight";
 import { Sources } from "@usine/plugin/source";
@@ -386,11 +386,14 @@ describe("A preflight on demand", () => {
           mixed.map(({ failure }) => failure.key),
           ["token", "supervisor:preflight"],
         );
-        assert.deepStrictEqual(mixed[0]?.failure.repairs, [repair]);
+        const token = mixed[0]?.failure;
+        assert(token !== undefined);
+        assert.deepStrictEqual(token.repairs, [repair]);
+        yield* failures.replace(plugin, [SourceFailure.make({ ...token, repairs: [] })]);
         yield* Ref.set(outcome, { _tag: "Degraded", findings: [finding] });
         yield* supervisor.preflight(plugin);
-        const repaired = yield* failuresOf("probe");
-        assert.deepStrictEqual(repaired, [{ key: "token", code: "probe.unreachable" }]);
+        const refreshed = yield* failures.current;
+        assert.deepStrictEqual(refreshed, [{ plugin, failure: token }]);
         yield* failures.replace(plugin, []);
         const cleared = yield* failuresOf("probe");
         assert.deepStrictEqual(cleared, []);
