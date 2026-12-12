@@ -275,6 +275,12 @@ The domain services are the persistence boundary. `RunDatabase` is the current S
 
 `test/contracts/persistence.test.ts` registers adapters against the port suites. An adapter fixture supplies service layers, isolated storage, reopening, and write-failure injection. These contracts run through `pnpm test`, alongside SQLite-specific migration and query-plan tests.
 
+## Durable worker tests
+
+Build each durable worker with `durableWorker(name, make)` in [workers.ts](src/effects/workers.ts). Add its name to `DurableWorkerName` and supply a [fault proof](test/contracts/durable-workers.ts) for that name. The engine type check reports missing proofs.
+
+The SQLite contract crashes at every write between the external action and its saved result. It checks recovery, ordering on the same item, isolation of handler and decoding failures, and recovery after a five-second write outage. Tool calls use the handler's answer while the result write is pending. Replaying the same call key returns that answer without invoking the handler again.
+
 ## Schema contracts
 
 Engine records and errors use nominal Schema brands. Construct records with their schema’s `make` method. Persistence encoding and decoding run inside Effects. Invalid stored data fails with `EnginePersistenceError`; internal encoding failures are defects.

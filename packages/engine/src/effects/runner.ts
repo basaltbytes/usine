@@ -35,6 +35,7 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 import { Hex } from "effect/encoding";
+import { durableWorker } from "./workers.ts";
 import { RunDatabase } from "../database/database.ts";
 import {
   effectApplications as table,
@@ -819,5 +820,5 @@ export class EffectRunner extends Context.Service<
     ) => Effect.Effect<void, EffectNotRetryable | EffectRefusedError | EnginePersistenceError>;
   }
 >()("@usine/engine/effects/runner/EffectRunner") {
-  static readonly layer = Layer.effect(EffectRunner, makeRunner);
+  static readonly layer = Layer.effect(EffectRunner, durableWorker("effect-runner", makeRunner));
 }
