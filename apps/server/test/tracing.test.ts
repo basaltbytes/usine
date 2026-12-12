@@ -98,7 +98,14 @@ describe("tracingLayer", () => {
     () =>
       Effect.gen(function* () {
         const collector = yield* startCollector();
-        const secrets = ["unspent-code", "invalid-state", "exchanged-code", "signed-url-secret"];
+        const secrets = [
+          "unspent-code",
+          "invalid-state",
+          "app-secret-id",
+          "authorize-secret-id",
+          "exchanged-code",
+          "signed-url-secret",
+        ];
         try {
           yield* Effect.promise(() =>
             withSpanExport(
@@ -111,7 +118,7 @@ describe("tracingLayer", () => {
                 const rejected = yield* Effect.promise(() =>
                   app.handler(
                     new Request(
-                      "https://usine.example/api/auth/callback?code=unspent-code&%73tate=invalid-state&Signature=signed-url-secret&display=kept",
+                      "https://usine.example/api/auth/callback?code=unspent-code&%73tate=invalid-state&Signature=signed-url-secret&app_request=app-secret-id&request=authorize-secret-id&display=kept",
                     ),
                     context,
                   ),
@@ -132,7 +139,7 @@ describe("tracingLayer", () => {
                     context,
                   ),
                 );
-                assert.equal(accepted.headers.get("location"), "/");
+                assert.equal(accepted.headers.get("location"), "https://usine.example/");
               }).pipe(Effect.scoped),
             ),
           );
@@ -145,6 +152,8 @@ describe("tracingLayer", () => {
             "display=kept",
             "code=REDACTED",
             "state=REDACTED",
+            "app_request=REDACTED",
+            "request=REDACTED",
           ])
             assert.include(exported, attribute);
           for (const secret of secrets) assert.notInclude(exported, secret);
