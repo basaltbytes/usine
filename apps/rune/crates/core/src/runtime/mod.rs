@@ -122,7 +122,7 @@ impl Drop for RuntimeHandle {
 
 /// Starts the background Tokio runtime on a dedicated OS thread using the platform OS keychain.
 pub fn start_runtime(options: LaunchOptions, sink: Arc<dyn EventSink>) -> RuntimeHandle {
-    start_runtime_with_store(options, sink, Arc::new(OsKeychainStore::probe()))
+    start_runtime_with_store(options, sink, Arc::new(OsKeychainStore::new()))
 }
 
 /// Starts the background Tokio runtime on a dedicated OS thread with an injected [`SecretStore`].

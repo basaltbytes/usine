@@ -251,6 +251,26 @@ pub enum ChapterRow {
         added: Vec<LabelView>,
         removed: Vec<LabelView>,
     },
+    EffectApplied {
+        key: String,
+        at: String,
+        application_id: Option<i64>,
+        effect: String,
+        moment: String,
+        target: Option<String>,
+        origin: String,
+        state: String,
+        failure: Option<String>,
+    },
+    ToolAction {
+        key: String,
+        at: String,
+        application_id: Option<i64>,
+        tool: String,
+        args: Value,
+        state: String,
+        failure: Option<String>,
+    },
 }
 
 impl ChapterRow {
@@ -263,7 +283,9 @@ impl ChapterRow {
             | Self::Ending { key, .. }
             | Self::GitHubChange { key, .. }
             | Self::BoardMove { key, .. }
-            | Self::LoopLabels { key, .. } => key.as_str(),
+            | Self::LoopLabels { key, .. }
+            | Self::EffectApplied { key, .. }
+            | Self::ToolAction { key, .. } => key.as_str(),
         }
     }
 }
@@ -810,7 +832,9 @@ pub fn chapter_checkpoints(
             | ChapterRow::Delegation { .. }
             | ChapterRow::GitHubChange { .. }
             | ChapterRow::BoardMove { .. }
-            | ChapterRow::LoopLabels { .. } => {}
+            | ChapterRow::LoopLabels { .. }
+            | ChapterRow::EffectApplied { .. }
+            | ChapterRow::ToolAction { .. } => {}
         }
     }
     out

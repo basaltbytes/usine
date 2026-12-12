@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use chrono::{Local, TimeZone, Utc};
-use rune::{Color, Cursor, El, FileDialogOptions, Icon, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, FileDialogOptions, Icon, Key, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{
     Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton,
     IconButtonVariant, TextInput,
@@ -104,9 +104,9 @@ pub fn version_compatibility_banner(state: &AppState, theme: &UsineTheme) -> Opt
 pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
     let (in_progress, badge_state, badge_label, title) = match &state.browser_auth {
         BrowserAuthState::Idle => (false, "paused", "Signed out", "Sign in to remote instance"),
-        BrowserAuthState::Starting { .. } => (true, "Running", "Starting", "Sign in to remote instance"),
-        BrowserAuthState::Waiting { .. } => (true, "Running", "Waiting for browser", "Waiting for the browser"),
-        BrowserAuthState::Exchanging { .. } => (true, "Running", "Completing", "Sign in to remote instance"),
+        BrowserAuthState::Starting { .. } => (true, "Running", "Starting", "Sign in"),
+        BrowserAuthState::Waiting { .. } => (true, "Running", "Waiting for browser", "Sign in"),
+        BrowserAuthState::Exchanging { .. } => (true, "Running", "Completing", "Sign in"),
         BrowserAuthState::Failed { .. } => (false, "Failed", "Sign-in failed", "Sign in to remote instance"),
     };
     let mark = if in_progress { usine_mark_running_el(32.0, theme) } else { usine_mark_el(32.0) };
@@ -173,7 +173,11 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
     {
         let sign_out_btn = Button::new("Sign out")
             .icon(&icons::SIGN_OUT).variant(ButtonVariant::Danger).control_size(ControlSize::Small)
-            .on_press(|s: &mut AppState| { s.connections_modal_open = false; s.sign_out_confirm_open = true; })
+            .on_press(|s: &mut AppState| {
+                s.connections_modal_open = false;
+                s.renaming_connection_id = None;
+                s.sign_out_confirm_open = true;
+            })
             .build(&theme.kit).key("connections-active-token-sign-out");
         body = body.child(device_token_card(tok, state, Some("Device token · "), Some(sign_out_btn), theme).key("connections-active-token"));
     }
@@ -184,7 +188,11 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
         .open(true)
         .description("Switch between local folders and remote usine instances.")
         .width(540.0).fit().body_padded(true).body_scrollable(true)
-        .on_close(|s: &mut AppState| { s.connections_modal_open = false; s.add_remote_error = None; })
+        .on_close(|s: &mut AppState| {
+            s.connections_modal_open = false;
+            s.add_remote_error = None;
+            s.renaming_connection_id = None;
+        })
         .child(body)
         .build(&theme.kit, overlays);
 }
@@ -224,6 +232,7 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
             pick_instance_folder(state, tx, |s, path| {
                 s.connections_modal_open = false;
                 s.add_remote_error = None;
+                s.renaming_connection_id = None;
                 s.send(AppCommand::AddLocalConnection { instance_dir: path, name: None });
             });
         })
@@ -238,7 +247,7 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
         let can_remove = state.connections.len() > 1;
         for conn in &state.connections {
             let is_active = state.active_connection_id.as_deref() == Some(conn.id.as_str());
-            list = list.child(saved_connection_row(conn, is_active, can_remove, theme));
+            list = list.child(saved_connection_row(state, conn, is_active, can_remove, theme));
         }
     }
 
@@ -249,10 +258,73 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
         .child(list)
 }
 
-fn saved_connection_row(conn: &SavedConnection, is_active: bool, can_remove: bool, theme: &UsineTheme) -> El {
+fn saved_connection_row(
+    state: &AppState,
+    conn: &SavedConnection,
+    is_active: bool,
+    can_remove: bool,
+    theme: &UsineTheme,
+) -> El {
     let glyph = if conn.is_remote() { &icons::SERVER } else { &icons::FOLDER };
     let icon_color = if is_active { theme.colors.mauve } else if conn.is_remote() { theme.colors.sapphire } else { theme.colors.subtext0 };
     let subtitle = conn.origin().map(ToOwned::to_owned).or_else(|| conn.instance_dir().map(|d| d.display().to_string())).unwrap_or_default();
+    let (fill, border) = if is_active {
+        (theme.colors.mauve.alpha(0.09), theme.colors.mauve.alpha(0.32))
+    } else {
+        (theme.colors.base, theme.colors.border_subtle)
+    };
+
+    if state.renaming_connection_id.as_deref() == Some(conn.id.as_str()) {
+        let submit_id = conn.id.clone();
+        let save_id = conn.id.clone();
+        let rename_input = TextInput::new(&state.rename_connection_input)
+            .placeholder("Connection name")
+            .label(format!("New name for {}", conn.name))
+            .width(None)
+            .on_edit(|s: &mut AppState| &mut s.rename_connection_input)
+            .on_submit(move |s: &mut AppState, _| submit_rename_connection(s, &submit_id))
+            .on_key(|s: &mut AppState, ev, _| {
+                if ev.key == Key::Escape {
+                    s.renaming_connection_id = None;
+                    true
+                } else {
+                    false
+                }
+            })
+            .build(&theme.kit)
+            .key(format!("connection-rename-input-{}", conn.id));
+
+        let save_btn = Button::new("Save")
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Small)
+            .disabled(state.rename_connection_input.text.trim().is_empty())
+            .on_press(move |s: &mut AppState| submit_rename_connection(s, &save_id))
+            .build(&theme.kit)
+            .key(format!("connection-rename-save-{}", conn.id));
+
+        let cancel_btn = Button::new("Cancel")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .on_press(|s: &mut AppState| s.renaming_connection_id = None)
+            .build(&theme.kit)
+            .key(format!("connection-rename-cancel-{}", conn.id));
+
+        return row()
+            .key(format!("connection-row-{}", conn.id))
+            .w_full().px(10.0).py(8.0).gap(10.0).center_y()
+            .radius(theme.kit.radius.md).fill(fill).border(1.0, border)
+            .child(icon(glyph, 15.0).color(icon_color).a11y_hidden())
+            .child(
+                col().gap(4.0).grow(1.0).shrink().min_w(0.0)
+                    .child(
+                        row().w_full().gap(6.0).center_y()
+                            .child(col().grow(1.0).shrink().min_w(0.0).child(rename_input))
+                            .child(save_btn)
+                            .child(cancel_btn),
+                    )
+                    .child(text(subtitle).font(theme.kit.ty.mono).color(theme.colors.subtext0).truncate()),
+            );
+    }
 
     let mut title_row = row().gap(6.0).center_y().min_w(0.0).child(
         text(conn.name.clone()).font(theme.kit.ty.ui_medium).color(theme.colors.text).truncate().shrink(),
@@ -274,9 +346,23 @@ fn saved_connection_row(conn: &SavedConnection, is_active: bool, can_remove: boo
             .on_press(move |s: &mut AppState| {
                 s.connections_modal_open = false;
                 s.add_remote_error = None;
+                s.renaming_connection_id = None;
                 s.send(AppCommand::SelectConnection { id: id.clone() });
             });
     }
+
+    let rename_id = conn.id.clone();
+    let current_name = conn.name.clone();
+    let rename_btn = IconButton::new(&icons::EDIT)
+        .variant(IconButtonVariant::GhostMuted).control_size(ControlSize::Small)
+        .label(format!("Rename connection {}", conn.name))
+        .help("Rename connection")
+        .on_press(move |s: &mut AppState| {
+            s.renaming_connection_id = Some(rename_id.clone());
+            s.rename_connection_input.replace_text(&current_name);
+            s.rename_connection_input.focused = true;
+        })
+        .build(&theme.kit).key(format!("connection-rename-{}", conn.id));
 
     let remove_id = conn.id.clone();
     let mut remove_btn = IconButton::new(&icons::TRASH)
@@ -285,19 +371,32 @@ fn saved_connection_row(conn: &SavedConnection, is_active: bool, can_remove: boo
         .help(if can_remove { "Remove connection" } else { "At least one connection is required" })
         .disabled(!can_remove);
     if can_remove {
-        remove_btn = remove_btn.on_press(move |s: &mut AppState| s.send(AppCommand::RemoveConnection { id: remove_id.clone() }));
+        remove_btn = remove_btn.on_press(move |s: &mut AppState| {
+            if s.renaming_connection_id.as_deref() == Some(remove_id.as_str()) {
+                s.renaming_connection_id = None;
+            }
+            s.send(AppCommand::RemoveConnection { id: remove_id.clone() });
+        });
     }
 
-    let (fill, border) = if is_active {
-        (theme.colors.mauve.alpha(0.09), theme.colors.mauve.alpha(0.32))
-    } else {
-        (theme.colors.base, theme.colors.border_subtle)
-    };
     row()
         .key(format!("connection-row-{}", conn.id))
         .w_full().pr(8.0).gap(4.0).center_y().radius(theme.kit.radius.md).fill(fill).border(1.0, border)
         .child(select_area)
+        .child(rename_btn)
         .child(remove_btn.build(&theme.kit).key(format!("connection-remove-{}", conn.id)))
+}
+
+fn submit_rename_connection(state: &mut AppState, id: &str) {
+    let name = state.rename_connection_input.text.trim().to_owned();
+    if name.is_empty() {
+        return;
+    }
+    state.renaming_connection_id = None;
+    state.send(AppCommand::RenameConnection {
+        id: id.to_owned(),
+        name,
+    });
 }
 
 fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
@@ -354,6 +453,7 @@ fn submit_add_remote(state: &mut AppState) {
     state.add_remote_error = None;
     state.add_remote_origin = TextEdit::default();
     state.add_remote_name = TextEdit::default();
+    state.renaming_connection_id = None;
     state.connections_modal_open = false;
     state.send(AppCommand::AddRemoteConnection { origin, name });
 }
@@ -394,7 +494,11 @@ fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
 
 fn open_connections_button(key: &'static str, label: &'static str, variant: ButtonVariant, theme: &UsineTheme) -> El {
     Button::new(label).icon(&icons::SERVER).variant(variant).control_size(ControlSize::Large)
-        .on_press(|s: &mut AppState| { s.add_remote_error = None; s.connections_modal_open = true; })
+        .on_press(|s: &mut AppState| {
+            s.add_remote_error = None;
+            s.renaming_connection_id = None;
+            s.connections_modal_open = true;
+        })
         .build(&theme.kit).key(key)
 }
 
@@ -737,6 +841,14 @@ mod tests {
         assert!(rt.find("browser-auth-waiting").is_some());
         assert!(rt.find("browser-auth-open-again-btn").is_some());
         assert!(rt.find("browser-auth-cancel-btn").is_some());
+        let waiting_texts = collect_text(&rt);
+        assert!(waiting_texts.iter().any(|t| t == "Sign in"));
+        assert!(waiting_texts.iter().any(|t| t == "Waiting for browser"));
+        assert_eq!(
+            waiting_texts.iter().filter(|t| t.as_str() == "Waiting for the browser").count(),
+            1,
+            "Waiting state must not duplicate the 'Waiting for the browser' heading; got: {waiting_texts:?}"
+        );
         assert_a11y_clean(&rt, "remote-sign-in-waiting");
 
         rt.click("browser-auth-cancel-btn");
@@ -837,5 +949,67 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.connections_modal_open);
         assert!(matches!(rx.try_recv(), Ok(AppCommand::SelectConnection { id }) if id == local_id));
+    }
+
+    #[test]
+    fn connections_modal_inline_rename_emits_command_and_passes_a11y() {
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        let local = SavedConnection::local(PathBuf::from("/tmp/local-rename"));
+        let remote = SavedConnection::remote(
+            "https://prod.usine.example.com".to_owned(),
+            Some("Prod".to_owned()),
+        );
+        let remote_id = remote.id.clone();
+
+        rt.state.connections = vec![local, remote];
+        rt.state.active_connection_id = Some(remote_id.clone());
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let rename_btn_key = format!("connection-rename-{remote_id}");
+        assert!(rt.find(&rename_btn_key).is_some());
+        assert_a11y_clean(&rt, "connections-modal-before-rename");
+
+        rt.click(&rename_btn_key);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(rt.state.renaming_connection_id.as_deref(), Some(remote_id.as_str()));
+        assert_eq!(rt.state.rename_connection_input.text, "Prod");
+        assert!(rt.find(&format!("connection-rename-input-{remote_id}")).is_some());
+        assert!(rt.find(&format!("connection-rename-save-{remote_id}")).is_some());
+        assert!(rt.find(&format!("connection-rename-cancel-{remote_id}")).is_some());
+        assert_a11y_clean(&rt, "connections-modal-renaming");
+
+        // Cancel clears inline rename mode without emitting a command.
+        rt.click(&format!("connection-rename-cancel-{remote_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.renaming_connection_id, None);
+        assert!(rx.try_recv().is_err());
+
+        // Re-enter rename, enter a new name with surrounding whitespace, and save.
+        rt.click(&rename_btn_key);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.state.rename_connection_input.replace_text("  Production EU  ");
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_a11y_clean(&rt, "connections-modal-renaming-edited");
+
+        rt.click(&format!("connection-rename-save-{remote_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.renaming_connection_id, None);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::RenameConnection { id, name })
+                if id == remote_id && name == "Production EU"
+        ));
+        assert_a11y_clean(&rt, "connections-modal-after-rename");
     }
 }

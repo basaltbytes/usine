@@ -1,8 +1,8 @@
 //! Transcript chapter row renderers (`Message`, `Note`, `Delegation`, `GitHubChange`,
-//! `BoardMove`, `LoopLabels`, `Ending`), live `CurrentActivity` footer with `PoolMeter` bars,
-//! and `UpdateNavigation` pill.
+//! `BoardMove`, `LoopLabels`, `EffectApplied`, `ToolAction`, `Ending`), live `CurrentActivity`
+//! footer with `PoolMeter` bars, and `UpdateNavigation` pill.
 
-use rune::{Align, Color, Cursor, El, Tx, col, el, icon, row, text};
+use rune::{Align, Color, Cursor, El, Span, Tx, col, el, icon, rich, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
 use serde_json::Value;
 use usine_rune_core::api::types::{
@@ -776,6 +776,76 @@ pub fn board_move_row_el(
         )
 }
 
+/// Maps an `EffectMoment` wire value to its human-readable transcript phrase, matching
+/// `apps/web/src/lib/strings.ts::effectMoments`.
+pub fn effect_moment_label(moment: &str) -> &str {
+    match moment {
+        "tool" => "when the agent called a tool",
+        "ci_green" => "when CI passed",
+        "failed" => "when the run failed",
+        "succeeded" => "when the run succeeded",
+        "canceled" => "when the run was canceled",
+        "handed_off" => "when the fix run took over",
+        "start" => "when the attempt started",
+        "question" => "after the agent's question",
+        "blocked" => "after the agent's blocker",
+        "outcome" => "for the run's outcome",
+        other => other,
+    }
+}
+
+/// Maps a loop effect or tool action state to its operator-facing label, matching
+/// `apps/web/src/lib/strings.ts::effectStateLabel`.
+pub fn effect_state_label(state: &str) -> &'static str {
+    match state {
+        "pending" => "Waiting",
+        "applying" => "Applying",
+        "applied" => "Applied",
+        "reverted" => "Reverted",
+        "failed" => "Failed",
+        "unbound" => "Could not prepare arguments",
+        _ => "Unknown status",
+    }
+}
+
+fn effect_state_tone(state: &str, theme: &UsineTheme) -> Color {
+    match state {
+        "applied" => theme.colors.run_succeeded,
+        "failed" | "unbound" => theme.colors.run_failed,
+        "pending" => theme.colors.warning,
+        "applying" => theme.colors.mauve,
+        "reverted" => theme.colors.overlay0,
+        _ => theme.colors.subtext0,
+    }
+}
+
+fn effect_status_dot(tone: Color) -> El {
+    row()
+        .size(12.0, 12.0)
+        .shrink_by(0.0)
+        .center()
+        .a11y_hidden()
+        .child(
+            el().size(7.0, 7.0)
+                .radius(3.5)
+                .shrink_by(0.0)
+                .fill(tone)
+                .a11y_hidden(),
+        )
+}
+
+const TOOL_ACTION_ARGS_MAX_CHARS: usize = 96;
+
+fn truncate_chars(raw: &str, max_chars: usize) -> String {
+    let mut chars = raw.chars();
+    let prefix: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{prefix}…")
+    } else {
+        prefix
+    }
+}
+
 /// Parameters for rendering a [`ChapterRow::LoopLabels`] row.
 pub struct LoopLabelsRowParams<'a> {
     pub key: &'a str,
@@ -791,13 +861,7 @@ pub struct LoopLabelsRowParams<'a> {
 /// Renders inline loop label changes (`+label` / `-label` chips + moment label).
 pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
     let theme = p.theme;
-    let moment_text = match p.moment {
-        "start" => "when the attempt started",
-        "question" => "after the agent's question",
-        "blocked" => "after the agent's blocker",
-        "outcome" => "for the run's outcome",
-        other => other,
-    };
+    let moment_text = effect_moment_label(p.moment);
 
     let mut chips = row()
         .gap(5.0)
@@ -823,7 +887,7 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
     }
 
     chips = chips.child(
-        text(moment_text)
+        text(moment_text.to_owned())
             .font(theme.kit.ty.small)
             .color(theme.colors.overlay0),
     );
@@ -845,6 +909,210 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
                 .color(theme.colors.overlay0)
                 .help(full_time_label(p.at)),
         )
+}
+
+/// Parameters for rendering a [`ChapterRow::EffectApplied`] row.
+pub struct EffectAppliedRowParams<'a> {
+    pub key: &'a str,
+    pub at: &'a str,
+    pub effect: &'a str,
+    pub moment: &'a str,
+    pub target: Option<&'a str>,
+    pub state: &'a str,
+    pub failure: Option<&'a str>,
+    pub theme: &'a UsineTheme,
+}
+
+/// Renders a compact loop effect timeline row (`{state_label} · {effect} · {target?} · {moment} · {failure?}`).
+pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
+    let theme = p.theme;
+    let state_label = effect_state_label(p.state);
+    let moment_label = effect_moment_label(p.moment);
+    let tone = effect_state_tone(p.state, theme);
+    let is_failure = matches!(p.state, "failed" | "unbound")
+        || p.failure.is_some_and(|f| !f.trim().is_empty());
+
+    let mut line = String::new();
+    let mut spans = Vec::new();
+
+    let state_start = line.len();
+    line.push_str(state_label);
+    let mut state_span = Span::new(state_start, line.len());
+    state_span.weight = Some(500.0);
+    state_span.color = Some(tone);
+    spans.push(state_span);
+
+    line.push_str(" · ");
+    let effect_start = line.len();
+    line.push_str(p.effect);
+    let mut effect_span = Span::new(effect_start, line.len());
+    effect_span.color = Some(theme.colors.subtext1);
+    spans.push(effect_span);
+
+    if let Some(target) = p.target.filter(|t| !t.trim().is_empty()) {
+        line.push_str(" · ");
+        line.push_str(target);
+    }
+
+    if !moment_label.is_empty() {
+        line.push_str(" · ");
+        let moment_start = line.len();
+        line.push_str(moment_label);
+        let mut moment_span = Span::new(moment_start, line.len());
+        moment_span.color = Some(theme.colors.overlay0);
+        spans.push(moment_span);
+    }
+
+    if let Some(err) = p.failure.filter(|f| !f.trim().is_empty()) {
+        let fail_start = line.len();
+        line.push_str(" · ");
+        line.push_str(err);
+        let mut fail_span = Span::new(fail_start, line.len());
+        fail_span.color = Some(theme.colors.run_failed);
+        spans.push(fail_span);
+    }
+
+    let mut container = row()
+        .key(format!("row-effect-applied-{}", p.key))
+        .w_full()
+        .px(10.0)
+        .py(5.0)
+        .gap(8.0)
+        .items_start()
+        .justify_between()
+        .radius(theme.kit.radius.sm)
+        .fill(if is_failure {
+            theme.colors.run_failed.alpha(0.08)
+        } else {
+            theme.colors.mantle.alpha(0.55)
+        });
+    if is_failure {
+        container = container.border(1.0, theme.colors.run_failed.alpha(0.28));
+    }
+
+    container
+        .child(
+            row()
+                .gap(7.0)
+                .items_start()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .child(row().pt(2.0).child(effect_status_dot(tone)))
+                .child(
+                    rich(line, spans)
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0)
+                        .wrap()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0),
+                ),
+        )
+        .child(
+            text(clock_label(p.at))
+                .font(theme.mono_sm())
+                .color(theme.colors.overlay0)
+                .help(full_time_label(p.at)),
+        )
+}
+
+/// Parameters for rendering a [`ChapterRow::ToolAction`] row.
+pub struct ToolActionRowParams<'a> {
+    pub key: &'a str,
+    pub at: &'a str,
+    pub tool: &'a str,
+    pub args: &'a Value,
+    pub state: &'a str,
+    pub failure: Option<&'a str>,
+    pub theme: &'a UsineTheme,
+}
+
+/// Renders a compact plugin agent tool action row (`{state_label} · {tool}`, compact JSON args
+/// snippet with full JSON tooltip, and optional failure message).
+pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
+    let theme = p.theme;
+    let state_label = effect_state_label(p.state);
+    let tone = effect_state_tone(p.state, theme);
+    let is_failure = matches!(p.state, "failed" | "unbound")
+        || p.failure.is_some_and(|f| !f.trim().is_empty());
+
+    let headline = format!("{state_label} · {}", p.tool);
+    let mut state_span = Span::new(0, state_label.len());
+    state_span.weight = Some(500.0);
+    state_span.color = Some(tone);
+
+    let full_json = serde_json::to_string(p.args).unwrap_or_else(|_| "{}".to_owned());
+    let args_snippet = truncate_chars(&full_json, TOOL_ACTION_ARGS_MAX_CHARS);
+
+    let mut body = row()
+        .gap(6.0)
+        .center_y()
+        .flex_wrap()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .child(effect_status_dot(tone))
+        .child(
+            rich(headline, vec![state_span])
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext1),
+        )
+        .child(
+            row()
+                .key(format!("tool-action-args-{}", p.key))
+                .px(5.0)
+                .py(1.0)
+                .radius(theme.kit.radius.xs)
+                .fill(theme.colors.surface0.alpha(0.75))
+                .shrink()
+                .min_w(0.0)
+                .help(full_json)
+                .child(
+                    text(args_snippet)
+                        .font(theme.mono_sm())
+                        .color(theme.colors.subtext0)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
+                ),
+        );
+
+    if let Some(err) = p.failure.filter(|f| !f.trim().is_empty()) {
+        body = body.child(
+            text(format!(" · {err}"))
+                .font(theme.kit.ty.small)
+                .color(theme.colors.run_failed)
+                .wrap()
+                .shrink()
+                .min_w(0.0),
+        );
+    }
+
+    let mut container = row()
+        .key(format!("row-tool-action-{}", p.key))
+        .w_full()
+        .px(10.0)
+        .py(5.0)
+        .gap(8.0)
+        .items_start()
+        .justify_between()
+        .radius(theme.kit.radius.sm)
+        .fill(if is_failure {
+            theme.colors.run_failed.alpha(0.08)
+        } else {
+            theme.colors.mantle.alpha(0.55)
+        });
+    if is_failure {
+        container = container.border(1.0, theme.colors.run_failed.alpha(0.28));
+    }
+
+    container.child(body).child(
+        text(clock_label(p.at))
+            .font(theme.mono_sm())
+            .color(theme.colors.overlay0)
+            .help(full_time_label(p.at)),
+    )
 }
 
 /// Renders an attempt's terminal outcome card (`AttemptEnd`, report, salvage, OOM, run-again).
@@ -1548,5 +1816,222 @@ fn delivery_label(delivery: MessageDelivery) -> &'static str {
         MessageDelivery::Child => "Delivered to child",
         MessageDelivery::Forwarded => "Forwarded to child",
         MessageDelivery::NotActedOn => "Not acted on",
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use std::path::PathBuf;
+
+    use rune::{Cx, El, Env, Runtime, col};
+    use serde_json::json;
+    use usine_rune_core::api::types::LabelView;
+
+    use super::{
+        EffectAppliedRowParams, LoopLabelsRowParams, ToolActionRowParams, effect_applied_row_el,
+        effect_moment_label, effect_state_label, loop_labels_row_el, tool_action_row_el,
+        truncate_chars,
+    };
+    use crate::state::AppState;
+
+    fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
+        rt.elements()
+            .into_iter()
+            .filter_map(|el| el.text)
+            .collect()
+    }
+
+    #[test]
+    fn effect_moment_and_state_labels_cover_all_known_values() {
+        let moments = [
+            ("tool", "when the agent called a tool"),
+            ("ci_green", "when CI passed"),
+            ("failed", "when the run failed"),
+            ("succeeded", "when the run succeeded"),
+            ("canceled", "when the run was canceled"),
+            ("handed_off", "when the fix run took over"),
+            ("start", "when the attempt started"),
+            ("question", "after the agent's question"),
+            ("blocked", "after the agent's blocker"),
+            ("outcome", "for the run's outcome"),
+            ("custom_moment", "custom_moment"),
+        ];
+        for (wire, expected) in moments {
+            assert_eq!(effect_moment_label(wire), expected);
+        }
+
+        let states = [
+            ("pending", "Waiting"),
+            ("applying", "Applying"),
+            ("applied", "Applied"),
+            ("reverted", "Reverted"),
+            ("failed", "Failed"),
+            ("unbound", "Could not prepare arguments"),
+            ("other", "Unknown status"),
+        ];
+        for (wire, expected) in states {
+            assert_eq!(effect_state_label(wire), expected);
+        }
+    }
+
+    #[test]
+    fn truncate_chars_respects_utf8_boundaries() {
+        let multi = "αβγδεζηθικλ";
+        assert_eq!(truncate_chars(multi, 5), "αβγδε…");
+        assert_eq!(truncate_chars(multi, 20), multi);
+    }
+
+    #[test]
+    fn renders_effect_applied_tool_action_and_closing_loop_labels_rows() {
+        fn build_long_args() -> serde_json::Value {
+            let long_text = "✓".repeat(120);
+            json!({ "channel": "#ops", "message": long_text })
+        }
+
+        fn test_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+            let theme = &state.theme;
+            let long_args = build_long_args();
+            let done_label = vec![LabelView {
+                name: "shipped".to_owned(),
+                color: Some("0e8a16".to_owned()),
+                description: None,
+            }];
+            let handoff_label = vec![LabelView {
+                name: "ci-fixing".to_owned(),
+                color: Some("d93f0b".to_owned()),
+                description: None,
+            }];
+            let green_label = vec![LabelView {
+                name: "verified".to_owned(),
+                color: Some("1d76db".to_owned()),
+                description: None,
+            }];
+
+            col()
+                .w(880.0)
+                .h(640.0)
+                .padding(12.0)
+                .gap(8.0)
+                .child(effect_applied_row_el(EffectAppliedRowParams {
+                    key: "eff-ok",
+                    at: "2026-12-09T01:00:05Z",
+                    effect: "notify.webhook",
+                    moment: "ci_green",
+                    target: Some("acme/repo#2"),
+                    state: "applied",
+                    failure: None,
+                    theme,
+                }))
+                .child(effect_applied_row_el(EffectAppliedRowParams {
+                    key: "eff-fail",
+                    at: "2026-12-09T01:00:06Z",
+                    effect: "notify.webhook",
+                    moment: "succeeded",
+                    target: None,
+                    state: "failed",
+                    failure: Some("HTTP 502 from webhook"),
+                    theme,
+                }))
+                .child(tool_action_row_el(ToolActionRowParams {
+                    key: "tool-1",
+                    at: "2026-12-09T01:00:07Z",
+                    tool: "alerts.post",
+                    args: &long_args,
+                    state: "failed",
+                    failure: Some("HTTP 403"),
+                    theme,
+                }))
+                .child(loop_labels_row_el(LoopLabelsRowParams {
+                    key: "lbl-succeeded",
+                    at: "2026-12-09T01:00:08Z",
+                    moment: "succeeded",
+                    added: &done_label,
+                    removed: &[],
+                    repository: "acme/repo",
+                    state,
+                    theme,
+                }))
+                .child(loop_labels_row_el(LoopLabelsRowParams {
+                    key: "lbl-ci-green",
+                    at: "2026-12-09T01:00:09Z",
+                    moment: "ci_green",
+                    added: &green_label,
+                    removed: &[],
+                    repository: "acme/repo",
+                    state,
+                    theme,
+                }))
+                .child(loop_labels_row_el(LoopLabelsRowParams {
+                    key: "lbl-handed-off",
+                    at: "2026-12-09T01:00:10Z",
+                    moment: "handed_off",
+                    added: &handoff_label,
+                    removed: &[],
+                    repository: "acme/repo",
+                    state,
+                    theme,
+                }))
+        }
+
+        let long_args = build_long_args();
+        let expected_snippet = truncate_chars(
+            &serde_json::to_string(&long_args).expect("serialize args"),
+            super::TOOL_ACTION_ARGS_MAX_CHARS,
+        );
+
+        let state = AppState::new(PathBuf::from("/tmp/usine-tx-rows-test"), None);
+        let mut rt = Runtime::new(state, test_view, (900.0, 660.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        for key in [
+            "row-effect-applied-eff-ok",
+            "row-effect-applied-eff-fail",
+            "row-tool-action-tool-1",
+            "tool-action-args-tool-1",
+            "row-loop-labels-lbl-succeeded",
+            "row-loop-labels-lbl-ci-green",
+            "row-loop-labels-lbl-handed-off",
+        ] {
+            assert!(rt.find(key).is_some(), "expected row `{key}` to mount");
+        }
+
+        let texts = collect_text(&rt);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Applied · notify.webhook · acme/repo#2 · when CI passed"),
+            "expected applied EffectApplied row text; got: {texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Failed · notify.webhook · when the run succeeded · HTTP 502 from webhook"),
+            "expected failed EffectApplied row text; got: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == "Failed · alerts.post"),
+            "expected ToolAction headline; got: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == &expected_snippet),
+            "expected safely truncated JSON args snippet; got: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("HTTP 403")),
+            "expected ToolAction failure message; got: {texts:?}"
+        );
+        for phrase in [
+            "when the run succeeded",
+            "when CI passed",
+            "when the fix run took over",
+        ] {
+            assert!(
+                texts.iter().any(|t| t == phrase),
+                "expected closing moment phrase `{phrase}`; got: {texts:?}"
+            );
+        }
     }
 }

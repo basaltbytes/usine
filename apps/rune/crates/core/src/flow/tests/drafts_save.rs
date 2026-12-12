@@ -522,3 +522,133 @@ async fn execute_flow_saves_auto_retries_unchanged_entities_and_gates_dependents
         vec!["ready-for-dev"]
     );
 }
+
+#[test]
+fn drafts_rename_label_updates_github_labels_effects_and_preserves_plugin_fields() {
+    let raw = json!({
+        "name": "usine/triage",
+        "repository": { "_tag": "Some", "value": "basaltbytes/usine" },
+        "trigger": {
+            "on": "github.issue",
+            "if": "item.state == \"OPEN\""
+        },
+        "selector": { "_tag": "None" },
+        "approval": "none",
+        "maxCycles": 3,
+        "ci": { "_tag": "None" },
+        "check": { "_tag": "None" },
+        "labels": { "_tag": "None" },
+        "tools": ["slack.post"],
+        "toolBudget": 25,
+        "outcomes": {
+            "triaged": { "when": "Categorized." }
+        },
+        "effects": [
+            {
+                "use": "github.labels",
+                "on": ["outcome.triaged"],
+                "with": { "add": ["triaged"], "remove": ["needs-triage"] }
+            },
+            {
+                "use": "slack.notify",
+                "on": ["succeeded"],
+                "with": { "channel": "#ops", "text": "needs-triage" }
+            }
+        ],
+        "permissions": "write",
+        "priority": { "_tag": "None" },
+        "step": "run",
+        "agent": "developer",
+        "body": "Triage #{{ item.number }}.\n"
+    });
+    let stored = StoredEntity {
+        value: raw.clone(),
+        text: String::new(),
+        number: 10,
+    };
+    let flow = read_flow_loop("usine/triage", &raw).expect("decode flow");
+    let declared = vec![LabelFields {
+        name: "needs-triage".to_owned(),
+        color: Some("1d76db".to_owned()),
+        description: None,
+    }];
+    let project = stored_project(10);
+    let lanes = dogfood_lanes();
+
+    let mut drafts = FlowDrafts::new("usine");
+    drafts.apply_label_edit(
+        &declared,
+        &project,
+        &lanes,
+        &[(stored.clone(), flow.clone())],
+        Some("needs-triage"),
+        LabelFields {
+            name: "triage-queue".to_owned(),
+            color: Some("1d76db".to_owned()),
+            description: None,
+        },
+        None,
+    );
+
+    let draft_loop = drafts
+        .loops
+        .get("usine/triage")
+        .expect("loop with github.labels effect must be dirtied by label rename");
+    assert_eq!(
+        draft_loop.value["effects"][0]["with"],
+        json!({ "add": ["triaged"], "remove": ["triage-queue"] })
+    );
+    assert_eq!(draft_loop.value["effects"][1], raw["effects"][1]);
+    assert_eq!(draft_loop.value["tools"], raw["tools"]);
+    assert_eq!(draft_loop.value["toolBudget"], raw["toolBudget"]);
+    assert_eq!(draft_loop.value["outcomes"], raw["outcomes"]);
+    assert_eq!(draft_loop.value["repository"], raw["repository"]);
+    assert_eq!(draft_loop.value["labels"], json!({ "_tag": "None" }));
+
+    // Save planner makes deleting the old label wait for `loop:usine/triage`.
+    let saves = plan_flow_saves(&drafts);
+    let delete_old = saves
+        .iter()
+        .find(|s| {
+            matches!(s.payload, EntitySavePayload::Delete)
+                && s.key.as_key_string() == "label:usine/needs-triage"
+        })
+        .expect("old label delete step");
+    assert!(delete_old.after.contains(&"loop:usine/triage".to_owned()));
+
+    // Form edit on top of renamed draft preserves renamed effects and plugin fields.
+    let mut edited = draft_loop.flow.clone();
+    edited.max_cycles = 5;
+    drafts.edit_loop_full(&stored, &flow, edited);
+    let after_form = &drafts.loops["usine/triage"].value;
+    assert_eq!(after_form["maxCycles"], json!(5));
+    assert_eq!(
+        after_form["effects"][0]["with"]["remove"],
+        json!(["triage-queue"])
+    );
+    assert_eq!(after_form["tools"], raw["tools"]);
+    assert_eq!(after_form["toolBudget"], raw["toolBudget"]);
+    assert_eq!(after_form["outcomes"], raw["outcomes"]);
+    assert_eq!(after_form["repository"], raw["repository"]);
+
+    // Reverting the label rename restores `needs-triage` in `effects` and drops clean draft.
+    let mut revert_drafts = FlowDrafts::new("usine");
+    revert_drafts.edit_loop_labels(
+        &stored,
+        &flow,
+        &LoopEdit::RenameLabel {
+            from: "needs-triage".to_owned(),
+            to: "triage-queue".to_owned(),
+        },
+    );
+    assert!(revert_drafts.loops.contains_key("usine/triage"));
+    revert_drafts.edit_loop_labels(
+        &stored,
+        &flow,
+        &LoopEdit::RenameLabel {
+            from: "triage-queue".to_owned(),
+            to: "needs-triage".to_owned(),
+        },
+    );
+    assert!(!revert_drafts.loops.contains_key("usine/triage"));
+}

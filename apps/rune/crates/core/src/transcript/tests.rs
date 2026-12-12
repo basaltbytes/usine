@@ -799,6 +799,8 @@ fn with_github_changes_coalesces_labels_respects_boundary_and_dedups_outcome() {
                 GitHubChangeView::LoopLabelsChanged {
                     at: iso_at(17),
                     moment: "start".to_owned(),
+                    application_id: None,
+                    target: None,
                     added: vec![label("wip")],
                     removed: Vec::new(),
                 },
@@ -838,6 +840,161 @@ fn with_github_changes_coalesces_labels_respects_boundary_and_dedups_outcome() {
             ..
         } if url.ends_with("#issuecomment-1")
     ));
+}
+
+#[test]
+fn with_github_changes_places_effects_and_tool_actions_with_deterministic_application_keys() {
+    let child = child_session_json("child-1", "developer");
+    let final_msg = "Added `shipped` and called slack.post.";
+    let transcript = vec![
+        session_ev(
+            5,
+            "att-1",
+            json!({ "_tag": "TextOutput", "session": child, "text": "Running checks." }),
+        ),
+        session_ev(
+            15,
+            "att-1",
+            json!({ "_tag": "TextOutput", "session": child, "text": "Wrapping up." }),
+        ),
+        ev(
+            25,
+            "att-1",
+            json!({ "_tag": "Final", "result": { "message": final_msg, "facts": [] } }),
+        ),
+    ];
+    let detail = sample_detail(
+        vec![sample_attempt(
+            "att-1",
+            1,
+            Some(AttemptOutcomeView::Succeeded {
+                outcome: Some("shipped".to_owned()),
+            }),
+        )],
+        transcript,
+        Vec::new(),
+        vec![EarlierTranscriptCursor {
+            attempt_id: "att-1".to_owned(),
+            before: 5,
+        }],
+    );
+
+    let same_ts = iso_at(10);
+    let gh: RunGitHubChangesView = serde_json::from_value(json!({
+        "attempts": [{
+            "attemptId": "att-1",
+            "changes": [
+                // Before loaded_from (seq 5) -> skipped when earlier_unloaded is set.
+                {
+                    "_tag": "EffectApplied",
+                    "at": iso_at(2),
+                    "applicationId": 100,
+                    "effect": "slack.notify",
+                    "moment": "start",
+                    "target": null,
+                    "origin": "driver",
+                    "state": "applied",
+                    "failure": null
+                },
+                // Same timestamp between seq 5 and seq 15 with distinct applicationIds.
+                {
+                    "_tag": "ToolAction",
+                    "applicationId": 101,
+                    "tool": "slack.post",
+                    "args": { "channel": "#releases", "text": "Deploying" },
+                    "at": same_ts,
+                    "state": "applied",
+                    "failure": null
+                },
+                {
+                    "_tag": "EffectApplied",
+                    "at": same_ts,
+                    "applicationId": 102,
+                    "effect": "webhook.dispatch",
+                    "moment": "succeeded",
+                    "target": "acme/repo#1",
+                    "origin": "driver",
+                    "state": "failed",
+                    "failure": "HTTP 502"
+                },
+                {
+                    "_tag": "LoopLabelsChanged",
+                    "at": same_ts,
+                    "applicationId": 103,
+                    "moment": "succeeded",
+                    "target": "acme/repo#1",
+                    "added": [{ "name": "shipped", "color": "0e8a16", "description": null }],
+                    "removed": []
+                },
+                // After seq 15, before Ending -> placed after seq 15 message.
+                {
+                    "_tag": "LoopLabelsChanged",
+                    "at": iso_at(20),
+                    "applicationId": 104,
+                    "moment": "ci_green",
+                    "target": "acme/repo#2",
+                    "added": [{ "name": "ready-for-review", "color": "0e8a16", "description": null }],
+                    "removed": []
+                }
+            ]
+        }]
+    }))
+    .expect("deserialize changes with effects and tool actions");
+
+    let doc = build_reader_document(&detail, Some(&gh), &harness_label);
+    let rows = &doc.chapters[0].rows;
+    assert_eq!(rows.len(), 7);
+
+    assert!(matches!(&rows[0], ChapterRow::Message { text, .. } if text == "Running checks."));
+    assert_eq!(rows[1].key(), "tool-action:att-1:101");
+    assert!(matches!(
+        &rows[1],
+        ChapterRow::ToolAction {
+            application_id: Some(101),
+            tool,
+            args,
+            state,
+            failure: None,
+            ..
+        } if tool == "slack.post" && args["channel"] == "#releases" && state == "applied"
+    ));
+    assert_eq!(rows[2].key(), "effect-applied:att-1:102");
+    assert!(matches!(
+        &rows[2],
+        ChapterRow::EffectApplied {
+            application_id: Some(102),
+            effect,
+            moment,
+            target: Some(target),
+            origin,
+            state,
+            failure: Some(failure),
+            ..
+        } if effect == "webhook.dispatch"
+            && moment == "succeeded"
+            && target == "acme/repo#1"
+            && origin == "driver"
+            && state == "failed"
+            && failure == "HTTP 502"
+    ));
+    assert_eq!(rows[3].key(), "loop-labels:att-1:103");
+    assert!(matches!(
+        &rows[3],
+        ChapterRow::LoopLabels { moment, added, .. }
+            if moment == "succeeded" && added.len() == 1 && added[0].name == "shipped"
+    ));
+    assert!(matches!(&rows[4], ChapterRow::Message { text, .. } if text == "Wrapping up."));
+    assert_eq!(rows[5].key(), "loop-labels:att-1:104");
+    assert!(matches!(
+        &rows[5],
+        ChapterRow::LoopLabels { moment, .. } if moment == "ci_green"
+    ));
+    assert!(matches!(&rows[6], ChapterRow::Ending { .. }));
+
+    // Without earlier_unloaded, the seq 2 effect is kept at slot 0 before seq 5.
+    let base_doc = build_reader_document(&detail, None, &harness_label);
+    let full_doc = with_github_changes(base_doc, &gh, &HashSet::new());
+    assert_eq!(full_doc.chapters[0].rows[0].key(), "effect-applied:att-1:100");
 }
 
 #[test]

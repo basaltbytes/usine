@@ -364,7 +364,7 @@ impl RuntimeActor {
         let (token, from_keychain) = if let Some(tok) = cli_token {
             (tok, false)
         } else if let Some(ref key) = keychain_key {
-            match self.secret_store.get(key) {
+            match self.read_remote_keychain_token(key) {
                 Ok(Some(tok)) if !tok.trim().is_empty() => (tok, true),
                 Ok(_) => {
                     self.emit_remote_signed_out(host_label, origin, server_release, None);
@@ -447,7 +447,7 @@ impl RuntimeActor {
             Err(ApiError::Http { status: 401, .. }) => {
                 warn!(origin = %origin, "Stored remote token rejected with HTTP 401; clearing");
                 if from_keychain && let Some(ref key) = keychain_key {
-                    if let Err(err) = self.secret_store.delete(key) {
+                    if let Err(err) = self.delete_remote_keychain_token(key) {
                         warn!(key = %key, error = %err, "Failed to delete rejected remote token");
                     }
                     self.emit_connections_updated();

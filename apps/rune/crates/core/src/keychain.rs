@@ -140,8 +140,10 @@ impl OsKeychainState {
 
 /// Cross-platform OS keychain store backed by `keyring`.
 ///
-/// When the OS keychain is unavailable at startup or becomes inaccessible at runtime, tokens fall
-/// back transparently to zeroized in-memory storage and are never written to disk.
+/// [`OsKeychainStore::new`] defers platform access until the first credential operation so
+/// local-only sessions never trigger an OS keychain unlock prompt at startup. When the OS keychain
+/// is unavailable or becomes inaccessible at runtime, tokens fall back transparently to zeroized
+/// in-memory storage and are never written to disk.
 pub struct OsKeychainStore {
     service: &'static str,
     backend: Box<dyn KeychainBackend>,
@@ -149,7 +151,16 @@ pub struct OsKeychainStore {
 }
 
 impl OsKeychainStore {
-    /// Probes the platform OS keychain and returns a store ready for use.
+    /// Creates a new [`OsKeychainStore`] without probing the platform OS keychain at startup.
+    ///
+    /// Starts optimistically as [`KeychainStatus::Available`] and transitions to
+    /// [`KeychainStatus::Unavailable`] with zeroized in-memory fallback on the first operation
+    /// that encounters storage-access or platform failure.
+    pub fn new() -> Self {
+        Self::with_backend(KEYCHAIN_SERVICE, Box::new(SystemKeyringBackend))
+    }
+
+    /// Probes the platform OS keychain eagerly and returns a store ready for use.
     ///
     /// Performs a read-only lookup on a sentinel key to determine whether the platform keychain is
     /// reachable without creating an entry.
@@ -157,9 +168,15 @@ impl OsKeychainStore {
         Self::probe_with_backend(KEYCHAIN_SERVICE, Box::new(SystemKeyringBackend))
     }
 
-    /// Creates a new [`OsKeychainStore`] by probing the platform OS keychain.
-    pub fn new() -> Self {
-        Self::probe()
+    fn with_backend(service: &'static str, backend: Box<dyn KeychainBackend>) -> Self {
+        Self {
+            service,
+            backend,
+            state: Mutex::new(OsKeychainState {
+                status: KeychainStatus::Available,
+                fallback: HashMap::new(),
+            }),
+        }
     }
 
     fn probe_with_backend(service: &'static str, backend: Box<dyn KeychainBackend>) -> Self {
@@ -206,7 +223,7 @@ impl OsKeychainStore {
 
 impl Default for OsKeychainStore {
     fn default() -> Self {
-        Self::probe()
+        Self::new()
     }
 }
 
@@ -562,6 +579,78 @@ mod tests {
                 .expect("get on fresh instance"),
             None
         );
+    }
+
+    #[test]
+    fn os_keychain_store_new_is_lazy_and_transitions_on_first_storage_failure() {
+        // Constructing the default store never probes the platform keychain.
+        assert_eq!(OsKeychainStore::new().status(), KeychainStatus::Available);
+        assert_eq!(
+            OsKeychainStore::default().status(),
+            KeychainStatus::Available
+        );
+
+        // Construction with a failing backend performs zero backend calls and reports Available.
+        let get_backend = Arc::new(StubBackend::new(FailureMode::NoStorageAccess));
+        let get_store = OsKeychainStore::with_backend(
+            KEYCHAIN_SERVICE,
+            Box::new(SharedStubBackend(Arc::clone(&get_backend))),
+        );
+        assert_eq!(get_backend.call_count(), 0);
+        assert_eq!(get_store.status(), KeychainStatus::Available);
+
+        // First get transitions to Unavailable and keeps subsequent calls in memory.
+        assert_eq!(get_store.get("connection:lazy-1").expect("lazy get"), None);
+        assert_eq!(get_backend.call_count(), 1);
+        assert!(!get_store.status().is_available());
+        assert!(get_store.status().notice().is_some());
+        assert!(get_store.status().reason().is_some());
+
+        get_store
+            .set("connection:lazy-1", "mem_token")
+            .expect("fallback set after lazy get");
+        assert_eq!(
+            get_store
+                .get("connection:lazy-1")
+                .expect("fallback get")
+                .as_deref(),
+            Some("mem_token")
+        );
+        assert_eq!(get_backend.call_count(), 1);
+
+        // First set against PlatformFailure transitions cleanly and retains secret in memory.
+        let set_backend = Arc::new(StubBackend::new(FailureMode::PlatformFailure));
+        let set_store = OsKeychainStore::with_backend(
+            KEYCHAIN_SERVICE,
+            Box::new(SharedStubBackend(Arc::clone(&set_backend))),
+        );
+        assert_eq!(set_backend.call_count(), 0);
+        set_store
+            .set("connection:lazy-2", "ephemeral_token")
+            .expect("lazy set fallback");
+        assert_eq!(set_backend.call_count(), 1);
+        assert!(!set_store.status().is_available());
+        assert_eq!(
+            set_store
+                .get("connection:lazy-2")
+                .expect("get fallback")
+                .as_deref(),
+            Some("ephemeral_token")
+        );
+        assert_eq!(set_backend.call_count(), 1);
+
+        // First delete against NoStorageAccess transitions cleanly without error.
+        let del_backend = Arc::new(StubBackend::new(FailureMode::NoStorageAccess));
+        let del_store = OsKeychainStore::with_backend(
+            KEYCHAIN_SERVICE,
+            Box::new(SharedStubBackend(Arc::clone(&del_backend))),
+        );
+        assert_eq!(del_backend.call_count(), 0);
+        del_store
+            .delete("connection:lazy-3")
+            .expect("lazy delete fallback");
+        assert_eq!(del_backend.call_count(), 1);
+        assert!(!del_store.status().is_available());
     }
 
     #[test]

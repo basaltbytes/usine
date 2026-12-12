@@ -1617,3 +1617,81 @@ fn matches_current_device_token_and_redacts_incoming_url_debug() {
     assert!(dbg.contains("[REDACTED]"));
 }
 
+#[tokio::test]
+async fn lazy_keychain_transition_to_unavailable_reemits_connections_updated() {
+    use crate::keychain::SecretStoreError;
+
+    struct TransitioningStore {
+        status: Mutex<KeychainStatus>,
+    }
+
+    impl TransitioningStore {
+        fn new() -> Self {
+            Self {
+                status: Mutex::new(KeychainStatus::Available),
+            }
+        }
+    }
+
+    impl SecretStore for TransitioningStore {
+        fn status(&self) -> KeychainStatus {
+            self.status.lock().expect("lock").clone()
+        }
+
+        fn get(&self, _key: &str) -> Result<Option<String>, SecretStoreError> {
+            *self.status.lock().expect("lock") =
+                KeychainStatus::Unavailable("keychain locked".to_owned());
+            Ok(None)
+        }
+
+        fn set(&self, _key: &str, _secret: &str) -> Result<(), SecretStoreError> {
+            *self.status.lock().expect("lock") =
+                KeychainStatus::Unavailable("keychain locked".to_owned());
+            Ok(())
+        }
+
+        fn delete(&self, _key: &str) -> Result<(), SecretStoreError> {
+            *self.status.lock().expect("lock") =
+                KeychainStatus::Unavailable("keychain locked".to_owned());
+            Ok(())
+        }
+    }
+
+    let state = default_remote_state("0.14.0", "usine_tok_lazy");
+    let state_clone = Arc::clone(&state);
+    let (origin, _reqs) =
+        spawn_mock_server(move |req| handle_remote_request(&state_clone, req)).await;
+
+    let tmp = TempDir::new().expect("temp dir");
+    let paths = temp_paths(&tmp);
+    let store = Arc::new(TransitioningStore::new());
+    let sink = Arc::new(EventRecorder::new());
+    let mut cfg = ActorStartConfig::new(
+        LaunchOptions {
+            origin: Some(origin),
+            ..LaunchOptions::default()
+        },
+        sink.clone(),
+        store,
+    );
+    cfg.paths_override = Some(paths);
+    cfg.client_version = "0.14.0".to_owned();
+    let handle = start_runtime_with_config(cfg);
+
+    // Initial emission starts Available, then first remote keychain `get()` flips to Unavailable
+    // and re-emits `ConnectionsUpdated` so the UI shows the no-keychain warning immediately.
+    sink.wait_for(0, |ev| {
+        matches!(
+            ev,
+            BackendEvent::ConnectionsUpdated {
+                keychain_status: KeychainStatus::Unavailable(reason),
+                ..
+            } if reason == "keychain locked"
+        )
+        .then_some(())
+    })
+    .await;
+
+    handle.shutdown_and_wait();
+}
+

@@ -347,10 +347,41 @@ pub enum GitHubChangeView {
     LoopLabelsChanged {
         at: String,
         moment: String,
+        #[serde(rename = "applicationId", default)]
+        application_id: Option<i64>,
+        #[serde(default)]
+        target: Option<String>,
         #[serde(default)]
         added: Vec<super::LabelView>,
         #[serde(default)]
         removed: Vec<super::LabelView>,
+    },
+    #[serde(rename_all = "camelCase")]
+    EffectApplied {
+        at: String,
+        #[serde(default)]
+        application_id: Option<i64>,
+        effect: String,
+        moment: String,
+        #[serde(default)]
+        target: Option<String>,
+        #[serde(default)]
+        origin: String,
+        state: String,
+        #[serde(default)]
+        failure: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ToolAction {
+        #[serde(default)]
+        application_id: Option<i64>,
+        tool: String,
+        #[serde(default)]
+        args: Value,
+        at: String,
+        state: String,
+        #[serde(default)]
+        failure: Option<String>,
     },
     #[serde(other)]
     Unknown,
@@ -1266,15 +1297,60 @@ mod tests {
                     { "_tag": "Reviewed", "at": "2026-12-09T01:00:03Z", "url": "https://github.com/acme/repo/pull/2#pullrequestreview-1", "state": "APPROVED" },
                     { "_tag": "BoardMoved", "at": "2026-12-09T01:00:04Z", "fromLane": "Todo", "toLane": "Doing" },
                     { "_tag": "LoopLabelsChanged", "at": "2026-12-09T01:00:05Z", "moment": "start", "added": [{ "name": "active", "color": null, "description": null }], "removed": [] },
-                    { "_tag": "FutureChange", "at": "2026-12-09T01:00:06Z" }
+                    { "_tag": "LoopLabelsChanged", "at": "2026-12-09T01:00:05Z", "applicationId": 41, "moment": "succeeded", "target": "acme/repo#1", "added": [{ "name": "done", "color": "0e8a16", "description": null }], "removed": [] },
+                    { "_tag": "EffectApplied", "at": "2026-12-09T01:00:05Z", "applicationId": 42, "effect": "slack.notify", "moment": "ci_green", "target": "acme/repo#2", "origin": "ci", "state": "applied", "failure": null },
+                    { "_tag": "ToolAction", "at": "2026-12-09T01:00:06Z", "applicationId": 43, "tool": "slack.post", "args": { "channel": "#eng", "text": "Ready" }, "state": "failed", "failure": "HTTP 403" },
+                    { "_tag": "FutureChange", "at": "2026-12-09T01:00:07Z" }
                 ]
             }]
         }))
         .expect("github changes");
         assert_eq!(changes.attempts.len(), 1);
-        assert_eq!(changes.attempts[0].changes.len(), 7);
+        assert_eq!(changes.attempts[0].changes.len(), 10);
         assert!(matches!(changes.attempts[0].changes[4], GitHubChangeView::BoardMoved { ref from_lane, ref to_lane, .. } if from_lane == "Todo" && to_lane == "Doing"));
-        assert!(matches!(changes.attempts[0].changes[6], GitHubChangeView::Unknown));
+        assert!(matches!(
+            changes.attempts[0].changes[5],
+            GitHubChangeView::LoopLabelsChanged {
+                application_id: None,
+                target: None,
+                ref moment,
+                ..
+            } if moment == "start"
+        ));
+        assert!(matches!(
+            changes.attempts[0].changes[6],
+            GitHubChangeView::LoopLabelsChanged {
+                application_id: Some(41),
+                target: Some(ref target),
+                ref moment,
+                ..
+            } if moment == "succeeded" && target == "acme/repo#1"
+        ));
+        assert!(matches!(
+            changes.attempts[0].changes[7],
+            GitHubChangeView::EffectApplied {
+                application_id: Some(42),
+                ref effect,
+                ref moment,
+                target: Some(ref target),
+                ref origin,
+                ref state,
+                failure: None,
+                ..
+            } if effect == "slack.notify" && moment == "ci_green" && target == "acme/repo#2" && origin == "ci" && state == "applied"
+        ));
+        assert!(matches!(
+            changes.attempts[0].changes[8],
+            GitHubChangeView::ToolAction {
+                application_id: Some(43),
+                ref tool,
+                ref args,
+                ref state,
+                failure: Some(ref failure),
+                ..
+            } if tool == "slack.post" && args["channel"] == "#eng" && state == "failed" && failure == "HTTP 403"
+        ));
+        assert!(matches!(changes.attempts[0].changes[9], GitHubChangeView::Unknown));
 
         let page: RunTextPageView = serde_json::from_value(json!({
             "runId": "run-1",

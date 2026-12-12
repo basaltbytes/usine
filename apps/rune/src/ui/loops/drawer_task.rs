@@ -312,29 +312,41 @@ pub fn labels_section(
     let expanded_empty = state.loops_ui.labels_section_expanded.contains(&flow.id);
     if flow.labels.is_none() && !expanded_empty {
         let loop_id = flow.id.clone();
-        return col()
+        let mut empty = col()
             .w_full()
             .gap(8.0)
             .child(
                 text("No label changes")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.overlay0),
-            )
-            .child(
-                row().child(
-                    Button::new("Add label changes")
-                        .icon(&icons::PLUS)
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
-                            // Expand the moment rows locally without marking the loop dirty until
-                            // an actual label or outcome is added.
-                            s.loops_ui.labels_section_expanded.insert(loop_id.clone());
-                        })
-                        .build(&theme.kit)
-                        .key("drawer-declare-labels-btn"),
-                ),
             );
+        if flow.has_top_level_outcomes {
+            empty = empty.child(
+                text(
+                    "Outcomes are declared at top level in YAML. Switch to YAML mode to edit them.",
+                )
+                .key("drawer-top-level-outcomes-note")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.overlay0)
+                .wrap()
+                .w_full(),
+            );
+        }
+        return empty.child(
+            row().child(
+                Button::new("Add label changes")
+                    .icon(&icons::PLUS)
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut AppState| {
+                        // Expand the moment rows locally without marking the loop dirty until
+                        // an actual label or outcome is added.
+                        s.loops_ui.labels_section_expanded.insert(loop_id.clone());
+                    })
+                    .build(&theme.kit)
+                    .key("drawer-declare-labels-btn"),
+            ),
+        );
     }
 
     let all_moments = moments(flow);
@@ -360,7 +372,19 @@ pub fn labels_section(
     }
 
     sec = sec.child(group_divider("Outcomes", theme));
-    if outcome_ms.is_empty() {
+    if flow.has_top_level_outcomes {
+        for m in outcome_ms {
+            sec = sec.child(drawer_moment_row(state, flow, m, &scene.labels, problems, theme));
+        }
+        sec = sec.child(
+            text("Outcomes are declared at top level in YAML. Switch to YAML mode to edit them.")
+                .key("drawer-top-level-outcomes-note")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.overlay0)
+                .wrap()
+                .w_full(),
+        );
+    } else if outcome_ms.is_empty() {
         let msg = if can_declare_outcomes(flow) {
             "No outcome yet. An outcome is an end of the run that the agent names in its report."
         } else {
@@ -370,7 +394,8 @@ pub fn labels_section(
             text(msg)
                 .font(theme.kit.ty.small)
                 .color(theme.colors.overlay0)
-                .wrap(),
+                .wrap()
+                .w_full(),
         );
     } else {
         for m in outcome_ms {
@@ -383,27 +408,29 @@ pub fn labels_section(
         .outcome_form
         .as_ref()
         .is_some_and(|f| f.editing_name.is_none());
-    if adding_outcome {
-        sec = sec.child(outcome_form_el(state, flow, None, theme));
-    } else if can_declare_outcomes(flow) {
-        sec = sec.child(
-            row().pt(2.0).child(
-                Button::new("Add outcome")
-                    .icon(&icons::PLUS)
-                    .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
-                    .on_press(|s: &mut AppState| {
-                        s.loops_ui.outcome_form = Some(OutcomeFormState {
-                            editing_name: None,
-                            name_edit: TextEdit::default(),
-                            when_edit: TextEdit::default(),
-                            error: None,
-                        });
-                    })
-                    .build(&theme.kit)
-                    .key("drawer-add-outcome-btn"),
-            ),
-        );
+    if can_declare_outcomes(flow) {
+        if adding_outcome {
+            sec = sec.child(outcome_form_el(state, flow, None, theme));
+        } else {
+            sec = sec.child(
+                row().pt(2.0).child(
+                    Button::new("Add outcome")
+                        .icon(&icons::PLUS)
+                        .variant(ButtonVariant::Neutral)
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut AppState| {
+                            s.loops_ui.outcome_form = Some(OutcomeFormState {
+                                editing_name: None,
+                                name_edit: TextEdit::default(),
+                                when_edit: TextEdit::default(),
+                                error: None,
+                            });
+                        })
+                        .build(&theme.kit)
+                        .key("drawer-add-outcome-btn"),
+                ),
+            );
+        }
     }
 
     sec = sec.child(group_divider("CI", theme));
@@ -551,4 +578,181 @@ fn drawer_moment_row(
             .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed));
     }
     row_el
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use std::path::PathBuf;
+
+    use rune::{Cx, El, Env, Runtime, TextEdit, col};
+    use serde_json::json;
+    use usine_rune_core::flow::{FlowLoop, read_flow_loop};
+
+    use super::labels_section;
+    use crate::state::AppState;
+    use crate::ui::loops::state::OutcomeFormState;
+
+    fn parse_loop(raw: serde_json::Value) -> FlowLoop {
+        read_flow_loop("core/review", &raw).expect("valid loop fixture")
+    }
+
+    fn mount_labels_section(
+        state: AppState,
+        view: fn(&AppState, &mut Cx<AppState>) -> El,
+    ) -> Runtime<AppState> {
+        let mut rt = Runtime::new(state, view, (460.0, 620.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt
+    }
+
+    fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
+        rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .collect()
+    }
+
+    #[test]
+    fn top_level_outcomes_shows_yaml_note_and_hides_add_outcome_button() {
+        fn build_flow() -> FlowLoop {
+            parse_loop(json!({
+                "name": "core/review",
+                "trigger": { "on": "github.pr", "label": ["review"] },
+                "approval": "none",
+                "maxCycles": 3,
+                "labels": {
+                    "_tag": "Some",
+                    "value": {
+                        "onStart": { "add": ["working"], "remove": [] }
+                    }
+                },
+                "outcomes": {
+                    "approved": { "when": "Changes look good" }
+                },
+                "permissions": "write",
+                "step": "run",
+                "agent": "reviewer",
+                "body": "Review the PR."
+            }))
+        }
+
+        fn test_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
+            let flow = build_flow();
+            let scene = s.loops_ui.build_scene_data("core", None);
+            col()
+                .w(440.0)
+                .h(600.0)
+                .padding(16.0)
+                .child(labels_section(s, &flow, &scene, &[], &s.theme))
+        }
+
+        assert!(build_flow().has_top_level_outcomes);
+
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-test"), None);
+        // Even if outcome_form was left open from another loop, it must not render here.
+        state.loops_ui.outcome_form = Some(OutcomeFormState {
+            editing_name: None,
+            name_edit: TextEdit::default(),
+            when_edit: TextEdit::default(),
+            error: None,
+        });
+
+        let rt = mount_labels_section(state, test_view);
+        assert!(
+            rt.find("drawer-top-level-outcomes-note").is_some(),
+            "expected top-level outcomes YAML note to mount"
+        );
+        assert!(
+            rt.find("drawer-add-outcome-btn").is_none(),
+            "Add outcome button must be hidden when has_top_level_outcomes is true"
+        );
+        let texts = collect_text(&rt);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Outcomes are declared at top level in YAML. Switch to YAML mode to edit them."),
+            "expected YAML mode note; got: {texts:?}"
+        );
+    }
+
+    #[test]
+    fn top_level_outcomes_without_labels_block_still_shows_yaml_note() {
+        fn build_flow() -> FlowLoop {
+            parse_loop(json!({
+                "name": "core/review",
+                "trigger": { "on": "github.pr", "label": ["review"] },
+                "approval": "none",
+                "maxCycles": 3,
+                "labels": { "_tag": "None" },
+                "outcomes": {
+                    "approved": { "when": "Changes look good" }
+                },
+                "permissions": "write",
+                "step": "run",
+                "agent": "reviewer",
+                "body": "Review the PR."
+            }))
+        }
+
+        fn test_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
+            let flow = build_flow();
+            let scene = s.loops_ui.build_scene_data("core", None);
+            col()
+                .w(440.0)
+                .h(600.0)
+                .padding(16.0)
+                .child(labels_section(s, &flow, &scene, &[], &s.theme))
+        }
+
+        let flow = build_flow();
+        assert!(flow.has_top_level_outcomes);
+        assert!(flow.labels.is_none());
+
+        let state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-empty-test"), None);
+        let rt = mount_labels_section(state, test_view);
+        assert!(rt.find("drawer-top-level-outcomes-note").is_some());
+        assert!(rt.find("drawer-add-outcome-btn").is_none());
+    }
+
+    #[test]
+    fn legacy_loop_without_top_level_outcomes_still_offers_add_outcome_button() {
+        fn build_flow() -> FlowLoop {
+            parse_loop(json!({
+                "name": "core/review",
+                "trigger": { "on": "github.pr", "label": ["review"] },
+                "approval": "none",
+                "maxCycles": 3,
+                "labels": {
+                    "_tag": "Some",
+                    "value": {
+                        "onStart": { "add": ["working"], "remove": [] }
+                    }
+                },
+                "permissions": "write",
+                "step": "run",
+                "agent": "reviewer",
+                "body": "Review the PR."
+            }))
+        }
+
+        fn test_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
+            let flow = build_flow();
+            let scene = s.loops_ui.build_scene_data("core", None);
+            col()
+                .w(440.0)
+                .h(600.0)
+                .padding(16.0)
+                .child(labels_section(s, &flow, &scene, &[], &s.theme))
+        }
+
+        assert!(!build_flow().has_top_level_outcomes);
+
+        let state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-legacy-test"), None);
+        let rt = mount_labels_section(state, test_view);
+        assert!(rt.find("drawer-top-level-outcomes-note").is_none());
+        assert!(rt.find("drawer-add-outcome-btn").is_some());
+    }
 }

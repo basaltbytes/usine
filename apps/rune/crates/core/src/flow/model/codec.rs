@@ -142,6 +142,11 @@ pub fn read_flow_loop(id: &str, value: &Value) -> Result<FlowLoop, String> {
         Some(inner) => Some(read_flow_labels(inner)?),
     };
 
+    let has_top_level_outcomes = obj
+        .get("outcomes")
+        .and_then(Value::as_object)
+        .is_some_and(|map| map.get("_tag").and_then(Value::as_str) != Some("None"));
+
     let permissions = match obj.get("permissions") {
         None | Some(Value::Null) => "write".to_owned(),
         Some(Value::String(s)) => s.clone(),
@@ -185,6 +190,7 @@ pub fn read_flow_loop(id: &str, value: &Value) -> Result<FlowLoop, String> {
         ci,
         check,
         labels,
+        has_top_level_outcomes,
         permissions,
         priority,
         step,
@@ -310,19 +316,21 @@ pub fn write_flow_loop(flow: &FlowLoop) -> Value {
     Value::Object(map)
 }
 
-/// Writes only trigger labels (`trigger.label`, `trigger.without`) and `labels` from `flow` onto
-/// `base`, leaving every other field (including temporarily invalid drafts like an empty `body`)
-/// intact.
+/// Writes only trigger labels (`trigger.label`, `trigger.without`), `labels`, and any updated
+/// `effects` from `flow` onto `base`, leaving every other field (including temporarily invalid
+/// drafts like an empty `body`) intact.
 pub fn write_flow_loop_labels(base: &Value, flow: &FlowLoop) -> Value {
-    write_flow_loop_labels_with_baseline(base, base, flow)
+    write_flow_loop_labels_with_baseline(base, base, flow, true)
 }
 
 /// Like [`write_flow_loop_labels`], but checks `stored_baseline` to decide whether an emptied
-/// `labels` block should collapse back to `{ "_tag": "None" }`.
+/// `labels` block should collapse back to `{ "_tag": "None" }` and syncs `effects` only when
+/// `sync_effects` is `true`.
 pub fn write_flow_loop_labels_with_baseline(
     base: &Value,
     stored_baseline: &Value,
     flow: &FlowLoop,
+    sync_effects: bool,
 ) -> Value {
     let mut map = base.as_object().cloned().unwrap_or_default();
     let mut trigger = map
@@ -349,6 +357,16 @@ pub fn write_flow_loop_labels_with_baseline(
             flow.stream == FlowStream::Issue,
         ),
     );
+    if sync_effects {
+        match flow.raw.get("effects") {
+            Some(effects) => {
+                map.insert("effects".to_owned(), effects.clone());
+            }
+            None => {
+                map.remove("effects");
+            }
+        }
+    }
     Value::Object(map)
 }
 
@@ -516,6 +534,16 @@ pub fn patch_flow_loop_value(
     }
     if prev.body != next.body {
         map.insert("body".to_owned(), Value::String(next.body.clone()));
+    }
+    if prev.raw.get("effects") != next.raw.get("effects") {
+        match next.raw.get("effects") {
+            Some(effects) => {
+                map.insert("effects".to_owned(), effects.clone());
+            }
+            None => {
+                map.remove("effects");
+            }
+        }
     }
 
     Value::Object(map)

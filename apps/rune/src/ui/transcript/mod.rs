@@ -84,7 +84,9 @@ pub fn row_session_key(row: &ChapterRow) -> Option<&str> {
         }
         ChapterRow::GitHubChange { .. }
         | ChapterRow::BoardMove { .. }
-        | ChapterRow::LoopLabels { .. } => None,
+        | ChapterRow::LoopLabels { .. }
+        | ChapterRow::EffectApplied { .. }
+        | ChapterRow::ToolAction { .. } => None,
     }
 }
 

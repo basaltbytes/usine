@@ -149,7 +149,9 @@ fn chapter_errors(chapter: &Chapter) -> ErrorTally {
             },
             ChapterRow::GitHubChange { .. }
             | ChapterRow::BoardMove { .. }
-            | ChapterRow::LoopLabels { .. } => {}
+            | ChapterRow::LoopLabels { .. }
+            | ChapterRow::EffectApplied { .. }
+            | ChapterRow::ToolAction { .. } => {}
         }
     }
 

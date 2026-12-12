@@ -270,10 +270,12 @@ impl FlowDrafts {
         });
         let stale = stale_failure(&current.failure);
         let next_flow = apply_edit(&current.flow, edit);
+        let sync_effects = current.flow.raw.get("effects") != next_flow.raw.get("effects");
         let next_value = crate::flow::model::codec::write_flow_loop_labels_with_baseline(
             &current.value,
             &current.stored.value,
             &next_flow,
+            sync_effects,
         );
         let next_entry = LoopDraftEntry {
             stored: current.stored,
