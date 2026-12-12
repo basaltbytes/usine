@@ -13,6 +13,10 @@ import { Effect, Layer, Option, Schema } from "effect";
  */
 export const memoryCursors = (stored: Map<CursorKey, Schema.Json> = new Map()) => {
   const cursors: PluginCursors["Service"] = {
+    remove: (key) =>
+      Effect.sync(() => {
+        stored.delete(key);
+      }),
     read: (key, schema) => {
       const value = stored.get(key);
       if (value === undefined) return Effect.succeedNone;

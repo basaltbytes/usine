@@ -147,6 +147,7 @@ export const repositoryLabelProjectionReaderLayer = Layer.succeed(RepositoryLabe
 );
 
 const forgetfulCursorStore: CursorStore["Service"] = {
+  remove: () => Effect.void,
   read: () => Effect.succeedNone,
   write: () => Effect.void,
 };
@@ -155,6 +156,10 @@ const forgetfulCursorStore: CursorStore["Service"] = {
 export const memoryCursorStore = () => {
   const stored = new Map<string, Schema.Json>();
   const store: CursorStore["Service"] = {
+    remove: (key) =>
+      Effect.sync(() => {
+        stored.delete(key);
+      }),
     read: (key, schema) =>
       Effect.gen(function* () {
         const value = stored.get(key);

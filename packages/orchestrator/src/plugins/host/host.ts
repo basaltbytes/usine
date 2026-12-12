@@ -157,6 +157,7 @@ export const pluginCursors = (
       cause,
     });
   return {
+    remove: (key) => store.remove(stored(key)).pipe(Effect.mapError(refused(key, "remove"))),
     read: (key, schema) =>
       store.read(stored(key), schema).pipe(Effect.mapError(refused(key, "read"))),
     write: (key, schema, value) =>

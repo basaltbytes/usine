@@ -47,7 +47,14 @@ export const preflightSupervision = Effect.gen(function* () {
     plugin: AnyPlugin,
     result: PreflightResult,
   ) {
-    if (result.outcome !== "Degraded") {
+    // A plugin can already have reported these findings with repair buttons.
+    const current = yield* failures.current;
+    if (
+      result.outcome !== "Degraded" ||
+      result.findings.every(({ code }) =>
+        current.some((entry) => entry.plugin === plugin.name && entry.failure.code === code),
+      )
+    ) {
       return yield* failures.clear(plugin.name, [PREFLIGHT_KEY]);
     }
     const failure = yield* coreFailure(
