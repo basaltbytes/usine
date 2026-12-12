@@ -269,6 +269,17 @@ pub struct CycleBudgetResetView {
     pub replayed_ci_fix_event_ids: Vec<String>,
 }
 
+/// One refused inline or delivered loop effect failure reported on a need.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectFailureView {
+    pub effect: String,
+    pub moment: String,
+    #[serde(default)]
+    pub outcome: Option<String>,
+    pub message: String,
+}
+
 /// One running attempt listed on an `UnresponsiveWorkerNeed`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -525,13 +536,45 @@ impl NeedView {
         Some((run_id, state))
     }
 
-    /// Returns the error message of `labelChangeFailure` on a `RunFailureNeed`, if present.
+    /// Returns the error message of `labelChangeFailure` on a `RunFailureNeed` or
+    /// `EffectFailureNeed`, if present.
     pub fn label_change_failure(&self) -> Option<&str> {
         let field = self.raw.get("labelChangeFailure")?;
         field
             .get("message")
             .and_then(Value::as_str)
             .or_else(|| field.as_str())
+    }
+
+    /// Returns the effect application ID on an `EffectFailureNeed`, if present.
+    pub fn application_id(&self) -> Option<i64> {
+        self.raw.get("applicationId").and_then(Value::as_i64)
+    }
+
+    /// Parses the `effectFailures` array attached to a `RunFailureNeed`, if present.
+    pub fn run_effect_failures(&self) -> Vec<EffectFailureView> {
+        let Some(arr) = self.raw.get("effectFailures").and_then(Value::as_array) else {
+            return Vec::new();
+        };
+        arr.iter()
+            .filter_map(|entry| serde_json::from_value::<EffectFailureView>(entry.clone()).ok())
+            .collect()
+    }
+
+    /// Parses the single `failure` [`EffectFailureView`] on an `EffectFailureNeed`, if present.
+    pub fn effect_failure(&self) -> Option<EffectFailureView> {
+        let field = self.raw.get("failure")?;
+        serde_json::from_value::<EffectFailureView>(field.clone()).ok()
+    }
+
+    /// Returns all [`EffectFailureView`] entries on this need: `effectFailures` on a
+    /// `RunFailureNeed`, or the single `failure` entry on an `EffectFailureNeed`.
+    pub fn effect_failures(&self) -> Vec<EffectFailureView> {
+        let run_failures = self.run_effect_failures();
+        if !run_failures.is_empty() {
+            return run_failures;
+        }
+        self.effect_failure().into_iter().collect()
     }
 
     /// Returns `lastAnsweredAt` on an `UnresponsiveWorkerNeed`.
@@ -585,6 +628,18 @@ impl NeedView {
                 let lp = self.loop_name().unwrap_or("loop");
                 format!("Run failed in {lp}")
             }
+            "EffectFailureNeed" => {
+                if self.label_change_failure().is_some() {
+                    "Label change failed".to_owned()
+                } else if let Some(failure) = self.effect_failure()
+                    && !failure.effect.trim().is_empty()
+                {
+                    format!("{} failed", failure.effect)
+                } else {
+                    "Effect failed".to_owned()
+                }
+            }
+            "EffectExpansionFailureNeed" => "Loop effects skipped".to_owned(),
             "SourceFailureNeed" => {
                 if let Some(title) = self
                     .raw
@@ -1903,5 +1958,121 @@ mod tests {
         assert_eq!(plugin_need.attention_revision(), "r1");
         assert_eq!(plugin_need.title(), "Custom plugin warning");
         assert_eq!(plugin_need.summary(), "Take action.");
+    }
+
+    #[test]
+    fn need_view_decodes_effect_failure_expansion_failure_and_run_effect_failures() {
+        let effect_need = NeedView::from_raw(json!({
+            "_tag": "EffectFailureNeed",
+            "id": "effect-failure:17",
+            "runId": "run-17",
+            "repository": "acme/repo",
+            "loop": "main/ship",
+            "applicationId": 17,
+            "state": "failed",
+            "failure": {
+                "effect": "slack.notify",
+                "moment": "succeeded",
+                "outcome": "shipped",
+                "message": "Slack returned HTTP 500"
+            },
+            "retryable": true,
+            "can": {
+                "dismissNeed": { "allowed": true },
+                "retryEffect": { "allowed": true }
+            }
+        }));
+        assert_eq!(effect_need.application_id(), Some(17));
+        assert_eq!(effect_need.run_id(), Some("run-17"));
+        assert_eq!(effect_need.title(), "slack.notify failed");
+        assert_eq!(effect_need.summary(), "Slack returned HTTP 500");
+        let expected_failure = EffectFailureView {
+            effect: "slack.notify".to_owned(),
+            moment: "succeeded".to_owned(),
+            outcome: Some("shipped".to_owned()),
+            message: "Slack returned HTTP 500".to_owned(),
+        };
+        assert_eq!(effect_need.effect_failure(), Some(expected_failure.clone()));
+        assert!(effect_need.run_effect_failures().is_empty());
+        assert_eq!(effect_need.effect_failures(), vec![expected_failure]);
+        assert!(effect_need.can_entry("retryEffect").is_some_and(|c| c.allowed));
+
+        let label_effect_need = NeedView::from_raw(json!({
+            "_tag": "EffectFailureNeed",
+            "id": "effect-failure:18",
+            "runId": "run-18",
+            "repository": "acme/repo",
+            "loop": "main/ship",
+            "applicationId": 18,
+            "state": "failed",
+            "failure": {
+                "effect": "github.labels",
+                "moment": "succeeded",
+                "outcome": null,
+                "message": "Label missing"
+            },
+            "labelChangeFailure": {
+                "moment": "succeeded",
+                "added": ["shipped"],
+                "removed": [],
+                "message": "Label missing"
+            },
+            "retryable": true
+        }));
+        assert_eq!(label_effect_need.title(), "Label change failed");
+        assert_eq!(label_effect_need.label_change_failure(), Some("Label missing"));
+
+        let fallback_effect_need = NeedView::from_raw(json!({
+            "_tag": "EffectFailureNeed",
+            "id": "effect-failure:19"
+        }));
+        assert_eq!(fallback_effect_need.title(), "Effect failed");
+
+        let expansion_need = NeedView::from_raw(json!({
+            "_tag": "EffectExpansionFailureNeed",
+            "id": "effect-expansion:att-1:succeeded",
+            "runId": "run-19",
+            "attemptId": "att-1",
+            "repository": "acme/repo",
+            "loop": "main/ship",
+            "moment": "succeeded",
+            "message": "Unknown field item.missing"
+        }));
+        assert_eq!(expansion_need.title(), "Loop effects skipped");
+        assert_eq!(expansion_need.summary(), "Unknown field item.missing");
+        assert_eq!(expansion_need.run_id(), Some("run-19"));
+        assert!(expansion_need.effect_failures().is_empty());
+
+        let run_failure = NeedView::from_raw(json!({
+            "_tag": "RunFailureNeed",
+            "id": "run-fail:20",
+            "repository": "acme/repo",
+            "runId": "run-20",
+            "loop": "main/ship",
+            "failure": { "_tag": "AgentFailure", "message": "Step failed" },
+            "effectFailures": [
+                {
+                    "effect": "fixture.guard",
+                    "moment": "start",
+                    "outcome": null,
+                    "message": "Guard refused start"
+                },
+                {
+                    "effect": "slack.post",
+                    "moment": "tool",
+                    "outcome": null,
+                    "message": "Channel not found"
+                }
+            ]
+        }));
+        assert!(run_failure.effect_failure().is_none());
+        let list = run_failure.run_effect_failures();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].effect, "fixture.guard");
+        assert_eq!(list[0].moment, "start");
+        assert_eq!(list[0].outcome, None);
+        assert_eq!(list[1].effect, "slack.post");
+        assert_eq!(list[1].moment, "tool");
+        assert_eq!(run_failure.effect_failures(), list);
     }
 }

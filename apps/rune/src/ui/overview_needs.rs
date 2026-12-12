@@ -34,13 +34,15 @@ pub fn need_kind_label(tag: &str) -> &'static str {
         "UnconfiguredWorkerNeed" => "Unconfigured worker",
         "UnresponsiveWorkerNeed" => "Unresponsive worker",
         "RunFailureNeed" => "Run failed",
+        "EffectFailureNeed" => "Effect failed",
+        "EffectExpansionFailureNeed" => "Loop effects skipped",
         "BoardProjectionNeed" => "Board item unavailable",
         "PollFailureNeed" => "Poll failed",
         "PreflightFindingNeed" => "Label preflight failed",
         "ScheduleFailureNeed" => "Schedule failed",
         "ConfigFileNeed" => "Configuration file not loaded",
         "UnconfirmedStopNeed" => "Parent task not stopped",
-        "SourceFailureNeed" => "Source failure",
+        "SourceFailureNeed" => "Source failed",
         _ => "Needs attention",
     }
 }
@@ -302,6 +304,8 @@ fn need_accent_color(need: &NeedView, theme: &UsineTheme) -> rune::Color {
     }
     match need.tag() {
         "RunFailureNeed"
+        | "EffectFailureNeed"
+        | "EffectExpansionFailureNeed"
         | "PollFailureNeed"
         | "BoardProjectionNeed"
         | "ConfigFileNeed"
@@ -359,6 +363,29 @@ fn resolve_need_copy(need: &NeedView, state: &AppState) -> (String, String) {
             }
             if let Some(lbl_err) = need.label_change_failure() {
                 parts.push(lbl_err.to_owned());
+            }
+            let effect_failures = need.run_effect_failures();
+            if !effect_failures.is_empty() {
+                let existing = parts.join(" ");
+                for ef in &effect_failures {
+                    let effect = ef.effect.trim();
+                    let msg = ef.message.trim();
+                    let formatted = if !effect.is_empty() && !msg.is_empty() {
+                        format!("{effect}: {msg}")
+                    } else if !msg.is_empty() {
+                        msg.to_owned()
+                    } else if !effect.is_empty() {
+                        format!("{effect} failed")
+                    } else {
+                        continue;
+                    };
+                    let already_included = !msg.is_empty()
+                        && existing.contains(msg)
+                        && (effect.is_empty() || existing.contains(effect));
+                    if !already_included {
+                        parts.push(formatted);
+                    }
+                }
             }
             (need.title(), parts.join(" · "))
         }
@@ -796,4 +823,273 @@ fn build_active_need_actions(
             .build(&theme.kit)
             .key(format!("{prefix}-dismiss-{need_id}")),
     )
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use std::path::PathBuf;
+
+    use rune::{Cx, El, Env, Runtime, col};
+    use serde_json::json;
+    use tokio::sync::mpsc;
+    use usine_rune_core::api::types::{FactoryOverview, NeedView};
+    use usine_rune_core::commands::AppCommand;
+
+    use super::{
+        attention_section, need_accent_color, need_kind_label, resolve_need_copy,
+    };
+    use crate::state::AppState;
+    use crate::theme::UsineTheme;
+
+    fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
+        let mut out = Vec::new();
+        for el in rt.elements() {
+            if let Some(t) = el.text {
+                out.push(t);
+            }
+            if let Some(l) = el.label {
+                out.push(l);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn need_kind_labels_and_accent_colors_match_effect_and_source_needs() {
+        assert_eq!(need_kind_label("EffectFailureNeed"), "Effect failed");
+        assert_eq!(
+            need_kind_label("EffectExpansionFailureNeed"),
+            "Loop effects skipped"
+        );
+        assert_eq!(need_kind_label("SourceFailureNeed"), "Source failed");
+
+        let theme = UsineTheme::mocha();
+        let effect_need = NeedView::from_raw(json!({
+            "_tag": "EffectFailureNeed",
+            "id": "effect-failure:1"
+        }));
+        let expansion_need = NeedView::from_raw(json!({
+            "_tag": "EffectExpansionFailureNeed",
+            "id": "effect-expansion:1"
+        }));
+        assert_eq!(
+            need_accent_color(&effect_need, &theme),
+            theme.colors.run_failed
+        );
+        assert_eq!(
+            need_accent_color(&expansion_need, &theme),
+            theme.colors.run_failed
+        );
+    }
+
+    #[test]
+    fn resolve_need_copy_preserves_run_effect_failures_without_duplicating_notice() {
+        let state = AppState::new(PathBuf::from("/tmp/usine-needs-copy-test"), None);
+
+        let with_failure = NeedView::from_raw(json!({
+            "_tag": "RunFailureNeed",
+            "id": "run-fail:20",
+            "repository": "acme/repo",
+            "runId": "run-20",
+            "loop": "main/ship",
+            "failure": { "_tag": "AgentFailure", "message": "Step failed" },
+            "effectFailures": [
+                {
+                    "effect": "fixture.guard",
+                    "moment": "start",
+                    "outcome": null,
+                    "message": "Guard refused start"
+                },
+                {
+                    "effect": "alerts.post",
+                    "moment": "tool",
+                    "outcome": null,
+                    "message": "Channel not found"
+                }
+            ]
+        }));
+        let (_, detail) = resolve_need_copy(&with_failure, &state);
+        assert!(detail.contains("Step failed"), "got: {detail}");
+        assert!(
+            detail.contains("fixture.guard: Guard refused start"),
+            "inline effect refusal must appear in RunFailureNeed copy; got: {detail}"
+        );
+        assert!(
+            detail.contains("alerts.post: Channel not found"),
+            "all effect failures must appear in RunFailureNeed copy; got: {detail}"
+        );
+
+        let notice_already_has_it = NeedView::from_raw(json!({
+            "_tag": "RunFailureNeed",
+            "id": "run-fail:21",
+            "repository": "acme/repo",
+            "runId": "run-21",
+            "loop": "main/ship",
+            "notice": {
+                "code": "run.failed",
+                "severity": "error",
+                "title": "Run failed",
+                "message": "Step failed. Effect fixture.guard failed: Guard refused start.",
+                "actions": []
+            },
+            "effectFailures": [
+                {
+                    "effect": "fixture.guard",
+                    "moment": "start",
+                    "outcome": null,
+                    "message": "Guard refused start"
+                }
+            ]
+        }));
+        let (_, dedup_detail) = resolve_need_copy(&notice_already_has_it, &state);
+        assert_eq!(
+            dedup_detail.matches("Guard refused start").count(),
+            1,
+            "must not duplicate effect failure already in notice; got: {dedup_detail}"
+        );
+    }
+
+    #[test]
+    fn renders_effect_failure_send_again_expansion_failure_and_run_effect_failures() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-needs-render-test"), Some(tx));
+        state.overview = Some(FactoryOverview::Ready {
+            identities: Vec::new(),
+            projects: Vec::new(),
+            loops: Vec::new(),
+            needs_you: vec![
+                NeedView::from_raw(json!({
+                    "_tag": "EffectFailureNeed",
+                    "id": "effect-failure:17",
+                    "runId": "run-17",
+                    "repository": "acme/repo",
+                    "loop": "main/ship",
+                    "applicationId": 17,
+                    "state": "failed",
+                    "failure": {
+                        "effect": "notify.webhook",
+                        "moment": "succeeded",
+                        "outcome": "shipped",
+                        "message": "Webhook returned HTTP 500"
+                    },
+                    "retryable": true,
+                    "notice": {
+                        "code": "usine.effect_failed",
+                        "severity": "error",
+                        "title": "Effect notify.webhook failed",
+                        "message": "Webhook returned HTTP 500",
+                        "actions": [
+                            {
+                                "_tag": "Operation",
+                                "label": "Send again",
+                                "operation": "usine.retry_effect",
+                                "parameters": { "runId": "run-17", "applicationId": 17 },
+                                "confirm": false,
+                                "can": { "allowed": true }
+                            }
+                        ]
+                    },
+                    "can": {
+                        "dismissNeed": { "allowed": true },
+                        "retryEffect": { "allowed": true }
+                    }
+                })),
+                NeedView::from_raw(json!({
+                    "_tag": "EffectExpansionFailureNeed",
+                    "id": "effect-expansion:att-1:succeeded",
+                    "runId": "run-19",
+                    "attemptId": "att-1",
+                    "repository": "acme/repo",
+                    "loop": "main/ship",
+                    "moment": "succeeded",
+                    "message": "Unknown field item.missing"
+                })),
+                NeedView::from_raw(json!({
+                    "_tag": "RunFailureNeed",
+                    "id": "run-fail:20",
+                    "repository": "acme/repo",
+                    "runId": "run-20",
+                    "loop": "main/ship",
+                    "failure": { "_tag": "AgentFailure", "message": "Step failed" },
+                    "effectFailures": [
+                        {
+                            "effect": "fixture.guard",
+                            "moment": "start",
+                            "outcome": null,
+                            "message": "Guard refused start"
+                        }
+                    ]
+                })),
+            ],
+            dismissed_needs: Vec::new(),
+            web_pages: "essential".to_owned(),
+        });
+
+        fn test_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
+            let needs = s
+                .overview
+                .as_ref()
+                .map(FactoryOverview::needs_you)
+                .unwrap_or(&[]);
+            col()
+                .w(920.0)
+                .h(720.0)
+                .padding(16.0)
+                .child(attention_section(s, needs, &[], &s.theme))
+        }
+
+        let mut rt = Runtime::new(state, test_view, (940.0, 740.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let texts = collect_text(&rt);
+        assert!(
+            texts.iter().any(|t| t == "Effect notify.webhook failed"),
+            "expected EffectFailureNeed title; got: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == "Send again"),
+            "expected Send again operation button; got: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == "Loop effects skipped"),
+            "expected EffectExpansionFailureNeed title; got: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == "Unknown field item.missing"),
+            "expected EffectExpansionFailureNeed message; got: {texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("Step failed") && t.contains("fixture.guard: Guard refused start")),
+            "expected RunFailureNeed detail to include inline effect refusal; got: {texts:?}"
+        );
+
+        let send_again_key = "need-notice-action-effect-failure:17-0";
+        let (x, y) = rt
+            .find(send_again_key)
+            .expect("Send again operation button should be mounted");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+
+        let cmd = rx
+            .try_recv()
+            .expect("clicking Send again must dispatch CallOperation");
+        assert!(matches!(
+            cmd,
+            AppCommand::CallOperation {
+                ref operation,
+                ref label,
+                ref parameters,
+                ..
+            } if operation == "usine.retry_effect"
+                && label == "Send again"
+                && parameters.get("runId").and_then(|v| v.as_str()) == Some("run-17")
+                && parameters.get("applicationId").and_then(|v| v.as_i64()) == Some(17)
+        ));
+    }
 }

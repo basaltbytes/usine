@@ -629,7 +629,7 @@ impl RuntimeActor {
                         .upsert_remote_connection(exchanged.origin.clone(), None)
                 };
                 let keychain_key = format!("connection:{conn_id}");
-                if let Err(err) = self.secret_store.set(&keychain_key, token.as_str()) {
+                if let Err(err) = self.store_remote_keychain_token(&keychain_key, token.as_str()) {
                     warn!(
                         connection_id = %conn_id,
                         error = %err,

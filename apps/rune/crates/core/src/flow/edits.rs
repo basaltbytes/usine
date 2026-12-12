@@ -1,5 +1,7 @@
 //! Pure loop label and outcome editing operations for the Flow view.
 
+use serde_json::Value;
+
 use crate::flow::graph::{includes_label, same_label};
 use crate::flow::model::{FlowLabels, FlowLoop, FlowOutcome, FlowStream, LabelChange, MomentRef};
 
@@ -129,14 +131,18 @@ pub fn apply_edit(flow: &FlowLoop, edit: &LoopEdit) -> FlowLoop {
     }
 }
 
-/// Returns whether `flow` may declare named outcomes (issue loops with a CI policy cannot).
+/// Returns whether `flow` may declare named outcomes under `labels.outcomes`.
+///
+/// Issue loops with a CI policy and loops that already declare top-level `outcomes` cannot add
+/// `labels.outcomes`.
 pub fn can_declare_outcomes(flow: &FlowLoop) -> bool {
-    flow.stream == FlowStream::Pr
-        || flow
-            .labels
-            .as_ref()
-            .and_then(|l| l.on_green.as_ref())
-            .is_none()
+    !flow.has_top_level_outcomes
+        && (flow.stream == FlowStream::Pr
+            || flow
+                .labels
+                .as_ref()
+                .and_then(|l| l.on_green.as_ref())
+                .is_none())
 }
 
 /// Returns whether removing one start label leaves `flow` with a valid non-empty trigger.
@@ -391,6 +397,68 @@ fn rename_change(change: &LabelChange, from: &str, to: &str) -> LabelChange {
     }
 }
 
+fn rename_effects_in_raw(raw: &Value, from: &str, to: &str) -> Value {
+    let Some(obj) = raw.as_object() else {
+        return raw.clone();
+    };
+    let Some(effects) = obj.get("effects").and_then(Value::as_array) else {
+        return raw.clone();
+    };
+    let mut changed = false;
+    let mut next_effects = Vec::with_capacity(effects.len());
+    for entry in effects {
+        let Some(entry_obj) = entry.as_object() else {
+            next_effects.push(entry.clone());
+            continue;
+        };
+        let is_github_labels = entry_obj
+            .get("use")
+            .and_then(Value::as_str)
+            .is_some_and(|use_name| use_name == "github.labels");
+        if !is_github_labels {
+            next_effects.push(entry.clone());
+            continue;
+        }
+        let Some(with_obj) = entry_obj.get("with").and_then(Value::as_object) else {
+            next_effects.push(entry.clone());
+            continue;
+        };
+        let mut next_with = with_obj.clone();
+        let mut entry_changed = false;
+        for key in ["add", "remove"] {
+            if let Some(arr) = with_obj.get(key).and_then(Value::as_array) {
+                let items: Vec<String> = arr
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect();
+                if items.len() == arr.len() && includes_label(&items, from) {
+                    let renamed = renamed_in(&items, from, to);
+                    next_with.insert(
+                        key.to_owned(),
+                        Value::Array(renamed.into_iter().map(Value::String).collect()),
+                    );
+                    entry_changed = true;
+                }
+            }
+        }
+        if entry_changed {
+            changed = true;
+            let mut next_entry = entry_obj.clone();
+            next_entry.insert("with".to_owned(), Value::Object(next_with));
+            next_effects.push(Value::Object(next_entry));
+        } else {
+            next_effects.push(entry.clone());
+        }
+    }
+    if !changed {
+        return raw.clone();
+    }
+    let mut next_obj = obj.clone();
+    next_obj.insert("effects".to_owned(), Value::Array(next_effects));
+    Value::Object(next_obj)
+}
+
 fn rename_label(flow: &FlowLoop, from: &str, to: &str) -> FlowLoop {
     let mut next = flow.clone();
     next.label = renamed_in(&flow.label, from, to);
@@ -423,5 +491,6 @@ fn rename_label(flow: &FlowLoop, from: &str, to: &str) -> FlowLoop {
                 .collect(),
         });
     }
+    next.raw = rename_effects_in_raw(&flow.raw, from, to);
     next
 }

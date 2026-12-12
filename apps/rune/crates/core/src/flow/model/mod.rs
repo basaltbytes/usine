@@ -171,6 +171,9 @@ pub struct FlowLoop {
     pub ci: Option<FlowCi>,
     pub check: Option<String>,
     pub labels: Option<FlowLabels>,
+    /// Whether the stored loop JSON declares a top-level `outcomes` map (mutually exclusive with
+    /// `labels.outcomes`).
+    pub has_top_level_outcomes: bool,
     pub permissions: String,
     pub priority: Option<Value>,
     pub step: String,

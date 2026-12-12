@@ -12,11 +12,13 @@ use crate::transcript::text::parse_iso_millis;
 /// Maximum span (ms) between consecutive label writes that coalesce into one row.
 const LABELS_IN_ONE_GO_MILLIS: i64 = 10_000;
 
-/// Inserts each attempt's GitHub changes, operator board moves, and loop label changes into the
-/// matching chapter of `document` before the first row that started after the change.
+/// Inserts each attempt's GitHub changes, operator board moves, loop label changes, loop effects,
+/// and plugin tool actions into the matching chapter of `document` before the first row that
+/// started after the change.
 ///
 /// Agent GitHub changes that the attempt outcome already links to or states are omitted;
-/// `BoardMove` and `LoopLabels` rows are always retained within the loaded window.
+/// `BoardMove`, `LoopLabels`, `EffectApplied`, and `ToolAction` rows are always retained within
+/// the loaded window.
 pub fn with_github_changes(
     mut document: ReaderDocument,
     changes: &RunGitHubChangesView,
@@ -133,17 +135,65 @@ fn build_change_rows(
             GitHubChangeView::LoopLabelsChanged {
                 at,
                 moment,
+                application_id,
+                target: _,
                 added,
                 removed,
             } => {
                 placed.push(PlacedRow {
                     slot: slot_of(at),
                     row: ChapterRow::LoopLabels {
-                        key: format!("loop-labels:{attempt_id}:{at}:{idx}"),
+                        key: application_row_key("loop-labels", attempt_id, *application_id, at),
                         at: at.clone(),
                         moment: moment.clone(),
                         added: added.clone(),
                         removed: removed.clone(),
+                    },
+                });
+            }
+            GitHubChangeView::EffectApplied {
+                at,
+                application_id,
+                effect,
+                moment,
+                target,
+                origin,
+                state,
+                failure,
+            } => {
+                placed.push(PlacedRow {
+                    slot: slot_of(at),
+                    row: ChapterRow::EffectApplied {
+                        key: application_row_key("effect-applied", attempt_id, *application_id, at),
+                        at: at.clone(),
+                        application_id: *application_id,
+                        effect: effect.clone(),
+                        moment: moment.clone(),
+                        target: target.clone(),
+                        origin: origin.clone(),
+                        state: state.clone(),
+                        failure: failure.clone(),
+                    },
+                });
+            }
+            GitHubChangeView::ToolAction {
+                application_id,
+                tool,
+                args,
+                at,
+                state,
+                failure,
+            } => {
+                placed.push(PlacedRow {
+                    slot: slot_of(at),
+                    row: ChapterRow::ToolAction {
+                        key: application_row_key("tool-action", attempt_id, *application_id, at),
+                        at: at.clone(),
+                        application_id: *application_id,
+                        tool: tool.clone(),
+                        args: args.clone(),
+                        state: state.clone(),
+                        failure: failure.clone(),
                     },
                 });
             }
@@ -229,6 +279,18 @@ fn build_change_rows(
     placed
 }
 
+fn application_row_key(
+    prefix: &str,
+    attempt_id: &str,
+    application_id: Option<i64>,
+    at: &str,
+) -> String {
+    match application_id {
+        Some(id) => format!("{prefix}:{attempt_id}:{id}"),
+        None => format!("{prefix}:{attempt_id}:{at}"),
+    }
+}
+
 fn within_coalesce_window(first_at: &str, next_at: &str) -> bool {
     match (parse_iso_millis(first_at), parse_iso_millis(next_at)) {
         (Some(first), Some(next)) => next - first <= LABELS_IN_ONE_GO_MILLIS,
@@ -251,7 +313,9 @@ fn row_start_millis(row: &ChapterRow) -> i64 {
         ChapterRow::Ending { .. } => i64::MAX,
         ChapterRow::GitHubChange { at, .. }
         | ChapterRow::BoardMove { at, .. }
-        | ChapterRow::LoopLabels { at, .. } => parse_iso_millis(at).unwrap_or(i64::MAX),
+        | ChapterRow::LoopLabels { at, .. }
+        | ChapterRow::EffectApplied { at, .. }
+        | ChapterRow::ToolAction { at, .. } => parse_iso_millis(at).unwrap_or(i64::MAX),
     }
 }
 

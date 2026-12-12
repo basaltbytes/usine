@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Native Rust + Rune desktop client for `usine` in essential mode.
+//! Native cross-platform Rust + Rune desktop client for usine.
 
 use std::path::PathBuf;
 use std::process::ExitCode;

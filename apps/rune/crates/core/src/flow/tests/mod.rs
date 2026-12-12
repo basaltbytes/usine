@@ -745,3 +745,145 @@ fn plugin_namespaced_streams_decode_preserve_namespace_and_switch_cleanly() {
         Some(&json!("github.issue"))
     );
 }
+
+#[test]
+fn preserves_plugin_fields_detects_top_level_outcomes_and_tracks_effect_labels() {
+    let modern_loop_json = json!({
+        "name": "usine/triage",
+        "repository": { "_tag": "Some", "value": "basaltbytes/usine" },
+        "trigger": {
+            "on": "github.issue",
+            "if": "item.state == \"OPEN\""
+        },
+        "selector": { "_tag": "None" },
+        "approval": "none",
+        "maxCycles": 3,
+        "ci": { "_tag": "None" },
+        "check": { "_tag": "None" },
+        "labels": { "_tag": "None" },
+        "tools": [
+            "slack.post",
+            { "use": "github.comment", "with": { "prefix": "[triage]" } }
+        ],
+        "toolBudget": 40,
+        "outcomes": {
+            "triaged": { "when": "Issue is categorized." }
+        },
+        "effects": [
+            {
+                "use": "github.labels",
+                "on": ["outcome.triaged"],
+                "with": {
+                    "add": ["triaged", "{{ item.label }}"],
+                    "remove": ["needs-triage"],
+                    "target": "pull_request"
+                }
+            },
+            {
+                "use": "slack.notify",
+                "on": ["succeeded"],
+                "with": {
+                    "channel": "#triage",
+                    "add": ["needs-triage"]
+                }
+            }
+        ],
+        "permissions": "write",
+        "priority": { "_tag": "None" },
+        "step": "run",
+        "agent": "developer",
+        "body": "Triage #{{ item.number }}.\n"
+    });
+
+    let flow = read_flow_loop("usine/triage", &modern_loop_json).expect("decode modern loop");
+    assert!(flow.has_top_level_outcomes);
+    assert!(!can_declare_outcomes(&flow));
+
+    // Top-level outcomes absent / null / Effect None all report false.
+    let legacy = dogfood_flow_loop("usine/review-pr");
+    assert!(!legacy.has_top_level_outcomes);
+    assert!(can_declare_outcomes(&legacy));
+    let mut null_outcomes = dogfood_loop_json("usine/review-pr");
+    null_outcomes["outcomes"] = Value::Null;
+    assert!(
+        !read_flow_loop("usine/review-pr", &null_outcomes)
+            .expect("null outcomes")
+            .has_top_level_outcomes
+    );
+    let mut none_outcomes = dogfood_loop_json("usine/review-pr");
+    none_outcomes["outcomes"] = json!({ "_tag": "None" });
+    assert!(
+        !read_flow_loop("usine/review-pr", &none_outcomes)
+            .expect("none outcomes")
+            .has_top_level_outcomes
+    );
+
+    // Label discovery and usage include labels referenced only in `github.labels` effects.
+    let loops = vec![flow.clone()];
+    let usage_removed = label_usage("needs-triage", &loops);
+    assert!(usage_removed.starts.is_empty());
+    assert!(usage_removed.adds.is_empty());
+    assert!(usage_removed.removes.is_empty());
+    assert_eq!(usage_removed.effect_removes.len(), 1);
+    assert_eq!(usage_removed.effect_removes[0].loop_id, "usine/triage");
+    assert_eq!(usage_removed.effect_removes[0].on, vec!["outcome.triaged"]);
+    assert_eq!(usage_loops(&usage_removed), vec!["usine/triage"]);
+
+    let usage_added = label_usage("triaged", &loops);
+    assert_eq!(usage_added.effect_adds.len(), 1);
+    assert_eq!(usage_loops(&usage_added), vec!["usine/triage"]);
+    assert_eq!(label_note("triaged", &loops), None);
+    assert_eq!(label_note("needs-triage", &loops), None);
+    assert_eq!(label_items("triaged", &loops), vec![FlowStream::Pr]);
+
+    // `label_row` discovers literal effect labels while skipping CEL template strings.
+    let discovered: Vec<String> = label_row(&[], &[], &loops)
+        .into_iter()
+        .map(|l| l.name)
+        .collect();
+    assert_eq!(discovered, vec!["triaged", "needs-triage"]);
+
+    // `RenameLabel` updates `github.labels` effects while preserving other effects and plugin keys.
+    let renamed = apply_edit(
+        &flow,
+        &LoopEdit::RenameLabel {
+            from: "Needs-Triage".to_owned(),
+            to: "triage-queue".to_owned(),
+        },
+    );
+    let written = write_flow_loop(&renamed);
+    assert_eq!(
+        written["effects"][0]["with"],
+        json!({
+            "add": ["triaged", "{{ item.label }}"],
+            "remove": ["triage-queue"],
+            "target": "pull_request"
+        })
+    );
+    // Unrelated `slack.notify` effect is untouched even though its `with.add` has the same string.
+    assert_eq!(written["effects"][1], modern_loop_json["effects"][1]);
+    assert_eq!(written["tools"], modern_loop_json["tools"]);
+    assert_eq!(written["toolBudget"], modern_loop_json["toolBudget"]);
+    assert_eq!(written["outcomes"], modern_loop_json["outcomes"]);
+    assert_eq!(written["repository"], modern_loop_json["repository"]);
+
+    // `write_flow_loop_labels` also writes updated `effects` and preserves plugin fields.
+    let labels_written = write_flow_loop_labels(&modern_loop_json, &renamed);
+    assert!(same_json(&labels_written, &written));
+
+    // Form edits via `patch_flow_loop_value` preserve `tools`, `toolBudget`, `effects`, `outcomes`, `repository`.
+    let mut edited = renamed.clone();
+    edited.agent = "reviewer".to_owned();
+    let patched = crate::flow::model::codec::patch_flow_loop_value(
+        &written,
+        &modern_loop_json,
+        &renamed,
+        &edited,
+    );
+    assert_eq!(patched["agent"], json!("reviewer"));
+    assert_eq!(patched["tools"], modern_loop_json["tools"]);
+    assert_eq!(patched["toolBudget"], modern_loop_json["toolBudget"]);
+    assert_eq!(patched["outcomes"], modern_loop_json["outcomes"]);
+    assert_eq!(patched["repository"], modern_loop_json["repository"]);
+    assert_eq!(patched["effects"], written["effects"]);
+}

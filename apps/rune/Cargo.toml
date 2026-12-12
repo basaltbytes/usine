@@ -7,7 +7,7 @@ name = "usine-rune"
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-only"
-description = "Native Rust + Rune desktop client for usine in essential mode."
+description = "Native cross-platform Rust + Rune desktop client for usine."
 publish = false
 
 [features]

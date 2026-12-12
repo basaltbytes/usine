@@ -24,11 +24,11 @@ pub use edits::{
     label_choices, label_edit, outcome_edits, parse_outcome,
 };
 pub use graph::{
-    ACCENT_PALETTE, DEFAULT_LABEL_COLOR, FlowLabel, GITHUB_LABEL_SWATCHES, LabelFields,
-    LabelMomentUse, LabelNote, LabelUsage, canonical_label_name, includes_label, label_items,
-    label_note, label_row, label_text_color_hex, label_text_color_rgb, label_usage, layout_loops,
-    luminance, node_rows, other_start_labels, parse_hex_rgb, project_loops, project_quarantined,
-    same_label, usage_loops,
+    ACCENT_PALETTE, DEFAULT_LABEL_COLOR, FlowLabel, GITHUB_LABEL_SWATCHES, LabelEffectUse,
+    LabelFields, LabelMomentUse, LabelNote, LabelUsage, canonical_label_name, includes_label,
+    label_items, label_note, label_row, label_text_color_hex, label_text_color_rgb, label_usage,
+    layout_loops, luminance, node_rows, other_start_labels, parse_hex_rgb, project_loops,
+    project_quarantined, same_label, usage_loops,
 };
 pub use lanes::{
     FlowLane, FlowLaneSource, label_lane_names, lane_labels, lane_of, lanes_array_json,

@@ -11,6 +11,7 @@ use crate::commands::{BackendEvent, BrowserAuthState, ServerPhase, ServerSnapsho
 use crate::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, SavedConnection, normalize_origin,
 };
+use crate::keychain::SecretStoreError;
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
 use crate::runtime::fetch::ActiveView;
 use crate::version_gate::VersionGateState;
@@ -281,6 +282,46 @@ impl RuntimeActor {
             .map(ToOwned::to_owned)
     }
 
+    /// Reads a remote credential from the secret store, re-emitting `ConnectionsUpdated` if the
+    /// keychain transitioned from available to unavailable during the lookup.
+    pub(super) fn read_remote_keychain_token(
+        &self,
+        key: &str,
+    ) -> Result<Option<String>, SecretStoreError> {
+        let was_available = self.secret_store.status().is_available();
+        let result = self.secret_store.get(key);
+        if was_available && !self.secret_store.status().is_available() {
+            self.emit_connections_updated();
+        }
+        result
+    }
+
+    /// Writes a remote credential to the secret store, re-emitting `ConnectionsUpdated` if the
+    /// keychain transitioned from available to unavailable during the write.
+    pub(super) fn store_remote_keychain_token(
+        &self,
+        key: &str,
+        secret: &str,
+    ) -> Result<(), SecretStoreError> {
+        let was_available = self.secret_store.status().is_available();
+        let result = self.secret_store.set(key, secret);
+        if was_available && !self.secret_store.status().is_available() {
+            self.emit_connections_updated();
+        }
+        result
+    }
+
+    /// Deletes a remote credential from the secret store, re-emitting `ConnectionsUpdated` if the
+    /// keychain transitioned from available to unavailable during the deletion.
+    pub(super) fn delete_remote_keychain_token(&self, key: &str) -> Result<(), SecretStoreError> {
+        let was_available = self.secret_store.status().is_available();
+        let result = self.secret_store.delete(key);
+        if was_available && !self.secret_store.status().is_available() {
+            self.emit_connections_updated();
+        }
+        result
+    }
+
     pub(super) fn delete_active_remote_keychain_token(&self) {
         if !self.active_target.is_remote() {
             return;
@@ -288,7 +329,7 @@ impl RuntimeActor {
         let Some(key) = self.active_target.keychain_key() else {
             return;
         };
-        if let Err(err) = self.secret_store.delete(&key) {
+        if let Err(err) = self.delete_remote_keychain_token(&key) {
             warn!(
                 key = %key,
                 error = %err,
@@ -398,7 +439,7 @@ impl RuntimeActor {
 
         if existing.is_remote() {
             let key = existing.keychain_key();
-            if let Err(err) = self.secret_store.delete(&key) {
+            if let Err(err) = self.delete_remote_keychain_token(&key) {
                 warn!(
                     connection_id = %id,
                     key = %key,
