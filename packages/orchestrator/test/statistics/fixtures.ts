@@ -1,20 +1,18 @@
-import { ItemNumber } from "@usine/core/item";
+import { Option } from "effect";
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
-import {
-  ItemContentHash,
-  ItemProjection,
-  ItemProjectionSource,
-} from "@usine/engine/item-projection";
-import { gitHubItemKey } from "@usine/github/items";
+import { ItemContentHash, ItemProjection } from "@usine/engine/item-projection";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 
 export const issue = (number: number, pullRequests: ReadonlyArray<number>) =>
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
-    repository,
-    source: ItemProjectionSource.make("github.issue"),
-    number: ItemNumber.make(number),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.issue"),
+    ordinal: GitHubItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}`),
     payload: {
       number,
@@ -46,9 +44,10 @@ export const issue = (number: number, pullRequests: ReadonlyArray<number>) =>
 export const mergedPullRequest = (number: number, mergedAt: string) =>
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
-    repository,
-    source: ItemProjectionSource.make("github.pr"),
-    number: ItemNumber.make(number),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.pr"),
+    ordinal: GitHubItemNumber.make(number),
     contentHash: ItemContentHash.make(`pr-${number}`),
     payload: {
       number,

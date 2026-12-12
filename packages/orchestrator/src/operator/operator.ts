@@ -76,8 +76,7 @@ import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
 import type { WorkerName } from "@usine/core/worker";
 import type { PluginName } from "@usine/core/plugin";
-import { type ItemNumber } from "@usine/core/item";
-import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
+import { type GitHubItemNumber } from "@usine/github/item";
 import {
   RetryRequest,
   RunAgainRequest,
@@ -95,7 +94,11 @@ import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import { RunReader } from "@usine/engine/run-reader";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { GitHubItemWriter } from "@usine/github/item-writer";
-import type { CommitSha } from "@usine/core/repository";
+import {
+  canonicalRepositoryName,
+  type RepositoryName,
+  type CommitSha,
+} from "@usine/core/repository";
 import type {
   PullRequestMerge,
   PullRequestMergeCheckView,
@@ -237,7 +240,7 @@ const makeOperatorObservation = Effect.gen(function* () {
 
   const taskSummary = Effect.fn("Operator.taskSummary")(function* (
     repository: RepositoryName,
-    item: ItemNumber,
+    item: GitHubItemNumber,
   ) {
     const instance = yield* instances.get;
     yield* Effect.annotateCurrentSpan({ repository, item });
@@ -251,7 +254,10 @@ const makeOperatorObservation = Effect.gen(function* () {
       needsYou: taskNeedsAttention(view, current.needsYou),
     });
   });
-  const task = Effect.fn("Operator.task")(function* (repository: RepositoryName, item: ItemNumber) {
+  const task = Effect.fn("Operator.task")(function* (
+    repository: RepositoryName,
+    item: GitHubItemNumber,
+  ) {
     const instance = yield* instances.get;
     yield* Effect.annotateCurrentSpan({ repository, item });
     yield* requirePermission("read", repositoryScope(instance, repository));
@@ -263,7 +269,7 @@ const makeOperatorObservation = Effect.gen(function* () {
   });
   const item = Effect.fn("Operator.item")(function* (
     repository: RepositoryName,
-    number: ItemNumber,
+    number: GitHubItemNumber,
     cursor: ItemEntryCursor,
   ) {
     const instance = yield* instances.get;
@@ -402,7 +408,7 @@ export class OperatorObservation extends Context.Service<
      */
     readonly taskSummary: (
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
     ) => Effect.Effect<TaskSummaryView, TaskReadError | AccessDenied>;
     /**
      * Reads the Task that contains Item `item` of `repository`, with its Items, its saved Runs, and
@@ -411,7 +417,7 @@ export class OperatorObservation extends Context.Service<
      */
     readonly task: (
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
     ) => Effect.Effect<TaskView, TaskReadError | AccessDenied>;
     /**
      * Reads the Run without its event payload and transcript, with the beginnings of its task
@@ -479,7 +485,7 @@ export class OperatorObservation extends Context.Service<
      */
     readonly item: (
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
       cursor: ItemEntryCursor,
     ) => Effect.Effect<ItemView, OperatorObservationError | TaskReadError>;
     /**
@@ -627,7 +633,7 @@ const makeOperator = Effect.gen(function* () {
     Effect.flatMap(
       openAskRepository(askId),
       Option.match({
-        onNone: () => budgets.answeredAskRepository(askId),
+        onNone: () => budgets.resetRepository(askId),
         onSome: (repository) => Effect.succeedSome(repository),
       }),
     );
@@ -982,7 +988,7 @@ const makeOperator = Effect.gen(function* () {
       const source = board.lanes.find(({ items: laneItems }) =>
         laneItems.some(({ items }) => items.some(({ number }) => number === move.item)),
       );
-      const movedItem = storedItems.find(({ number }) => number === move.item);
+      const movedItem = storedItems.find(({ ordinal }) => ordinal === move.item);
       if (source === undefined || movedItem === undefined) {
         return yield* BoardItemNotFound.make({ repository: move.repository, item: move.item });
       }
@@ -1008,7 +1014,7 @@ const makeOperator = Effect.gen(function* () {
         }),
       );
       const stream =
-        movedItem.source === pullRequestSource ? pullRequestStreamName : issueStreamName;
+        movedItem.stream === pullRequestSource ? pullRequestStreamName : issueStreamName;
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.
@@ -1080,7 +1086,7 @@ const makeOperator = Effect.gen(function* () {
 
   const mergeCheck = (
     repository: RepositoryName,
-    number: ItemNumber,
+    number: GitHubItemNumber,
     head: Option.Option<CommitSha>,
   ) =>
     Effect.flatMap(instances.get, (instance) => merger.check(instance, repository, number, head));
@@ -1309,7 +1315,11 @@ const makeSetupOperator = (errorTag: string) =>
       unpause: refuse("unpause", loop),
       mergeCheck: refuse(
         "mergeCheck",
-        (repository: RepositoryName, pullRequest: ItemNumber, _head: Option.Option<CommitSha>) => ({
+        (
+          repository: RepositoryName,
+          pullRequest: GitHubItemNumber,
+          _head: Option.Option<CommitSha>,
+        ) => ({
           repository,
           pullRequest,
         }),
@@ -1472,7 +1482,7 @@ export class Operator extends Context.Service<
      */
     readonly mergeCheck: (
       repository: RepositoryName,
-      pullRequest: ItemNumber,
+      pullRequest: GitHubItemNumber,
       head: Option.Option<CommitSha>,
     ) => Effect.Effect<PullRequestMergeCheckView, MergeCheckError | BackendUnavailableError>;
     /**

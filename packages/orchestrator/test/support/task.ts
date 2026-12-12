@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { noLoopLabelRecords } from "./loop-labels.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../../src/walkthrough-review/memory.ts";
 import { noStepOutputs } from "./step-outputs.ts";
@@ -23,7 +24,6 @@ import { Attempt, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/atte
 import { AgentFailure } from "@usine/core/attempt/failure";
 import { AttemptCanceled, AttemptFailed, AttemptSucceeded } from "@usine/core/attempt/outcome";
 import { DedupKey, Event, EventId } from "@usine/core/event";
-import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
@@ -37,7 +37,6 @@ import {
   ItemContentHash,
   ItemProjection,
   ItemProjectionReader,
-  ItemProjectionSource,
 } from "@usine/engine/item-projection";
 import { RunNotFoundError, UnconfirmedStops } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
@@ -45,7 +44,7 @@ import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-
 import { RunEvent, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { OperatorObservation } from "../../src/operator/operator.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { celWithSources, sourceReportsLayer } from "./sources.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
 import { noCycleBudgets } from "./polling.ts";
@@ -98,9 +97,10 @@ export const issue = (
 ) =>
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
-    repository,
-    source: ItemProjectionSource.make("github.issue"),
-    number: ItemNumber.make(number),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.issue"),
+    ordinal: GitHubItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}`),
     payload: {
       number,
@@ -137,9 +137,10 @@ export const pullRequest = (
 ) =>
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
-    repository,
-    source: ItemProjectionSource.make("github.pr"),
-    number: ItemNumber.make(number),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.pr"),
+    ordinal: GitHubItemNumber.make(number),
     contentHash: ItemContentHash.make(`pr-${number}`),
     payload: {
       number,
@@ -459,6 +460,13 @@ export const taskReads = (
   mergeRecords: Layer.Layer<PullRequestMerges> = noMergeRecords,
 ) => {
   const reader = Layer.succeed(RunReader)({
+    issueOrigin: (repo, number) =>
+      repo === repository && number === 50
+        ? Effect.succeedSome({
+            runId: RunId.make("run-plan"),
+            itemKey: gitHubItemKey(repository, 40),
+          })
+        : Effect.succeedNone,
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(new Map()),
     latestPoolRateLimits: Effect.succeed([]),
@@ -543,7 +551,7 @@ const readTaskWith =
     read: (
       operator: OperatorObservation["Service"],
       project: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
     ) => Effect.Effect<A, E>,
   ) =>
   (
@@ -558,7 +566,7 @@ const readTaskWith =
       const inspected = yield* Ref.make(0);
       const task = yield* Effect.gen(function* () {
         const operator = yield* OperatorObservation;
-        return yield* read(operator, project, ItemNumber.make(number));
+        return yield* read(operator, project, GitHubItemNumber.make(number));
       }).pipe(
         Effect.provide(
           observation(requested, runEvents, inspected).pipe(

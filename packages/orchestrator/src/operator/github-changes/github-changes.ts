@@ -23,7 +23,7 @@ import {
 } from "@usine/github/item-history";
 import type { RepositoryLabel } from "@usine/github/polling";
 import { Clock, Context, DateTime, Effect, Layer, Match, Option, Ref, Schema } from "effect";
-import { GitHubItemKey } from "@usine/core/item";
+import { GitHubItemKey } from "@usine/github/item";
 import { LabelView } from "@usine/api/board";
 import {
   AttemptGitHubChangesView,
@@ -210,8 +210,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
       yield* Effect.logDebug("The Run has no GitHub Item, so it has no GitHub changes", { runId });
       return RunGitHubChangesView.make({ attempts: [] });
     }
-    const [, , number] = item.value;
-    const repository = snapshot.repository;
+    const [, repository, number] = item.value;
     yield* Effect.annotateCurrentSpan({ repository, item: number });
     const view = (changes: ReadonlyMap<AttemptId, ReadonlyArray<GitHubChangeView>>) =>
       RunGitHubChangesView.make({

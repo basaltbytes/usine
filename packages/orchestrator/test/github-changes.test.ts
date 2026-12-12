@@ -36,7 +36,7 @@ import { DateTime, Effect, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { RunGitHubChanges } from "../src/operator/github-changes/github-changes.ts";
 import type { RunGitHubChangesView } from "@usine/api/run";
-import { gitHubItemKey } from "@usine/github/items";
+import { gitHubItemKey } from "@usine/github/item";
 
 const appActor = BotLogin.make("usine-test[bot]");
 const exeActor = BotLogin.make("exe-dev-github-integration[bot]");
@@ -259,6 +259,7 @@ const testLayer = (
   identity: Layer.Layer<GitHubIdentity> = testAppLayer,
 ) => {
   const reader = Layer.succeed(RunReader)({
+    issueOrigin: () => Effect.succeedNone,
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(new Map()),
     latestPoolRateLimits: Effect.succeed([]),

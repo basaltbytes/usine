@@ -1,5 +1,4 @@
 import { ChangeTarget } from "@usine/core/changes";
-import { GitHubItemKey } from "@usine/core/item";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { type Brand, Context, Option, Schema } from "effect";
 import { HttpApi, type HttpApiGroup } from "effect/http-api";
@@ -130,7 +129,6 @@ export const staleness = <Id extends string, Groups extends HttpApiGroup.Constra
   // the OpenAPI document does, which is what `ReadKey` spells.
   declaredStaleness(api) as ReadonlyMap<ReadKey<HttpApi.HttpApi<Id, Groups>>, Staleness>;
 
-const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 const decodeRepository = Schema.decodeUnknownOption(RepositoryName);
 
 const ruleMatches = (
@@ -141,14 +139,12 @@ const ruleMatches = (
   if (rule.kind !== target.kind) return false;
   if ("param" in rule) return params[rule.param] === target.id;
   if (!("repository" in rule)) return true;
-  // Until item keys are opaque (#1636), the item's repository is read from its key.
   const [owner, name] = rule.repository;
-  const item = decodeItemKey(target.id);
   const repository = decodeRepository(`${params[owner]}/${params[name]}`);
   return (
-    Option.isSome(item) &&
+    target.repository !== undefined &&
     Option.isSome(repository) &&
-    canonicalRepositoryName(item.value[1]) === canonicalRepositoryName(repository.value)
+    canonicalRepositoryName(target.repository) === canonicalRepositoryName(repository.value)
   );
 };
 

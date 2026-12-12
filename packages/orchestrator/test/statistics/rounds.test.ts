@@ -2,7 +2,8 @@ import { assert, it } from "@effect/vitest";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { EventId } from "@usine/core/event";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { Run, RunId } from "@usine/core/run";
@@ -56,7 +57,7 @@ it.each([
       tasks: [
         {
           repository,
-          number: ItemNumber.make(1),
+          number: GitHubItemNumber.make(1),
           mergedAt: now,
           budgetResets: 0,
           runs: [

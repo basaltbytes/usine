@@ -341,12 +341,9 @@ export class CycleBudgetNeed extends Schema.TaggedClass<
   id: Schema.String,
   /** The unanswered cycle-budget ask that prevents another run. */
   ask: CycleBudgetAsk,
-  /**
-   * The repository and item number for display, or the stored item key when it cannot be
-   * decoded.
-   */
+  /** The source's label, or the raw item key if the source is unavailable. */
   itemLabel: Schema.String,
-  /** The GitHub item URL, or null when the item key cannot be decoded. */
+  /** The source's item URL, or null for an item without a link. */
   itemUrl: Schema.NullOr(Schema.String),
   ...completion,
   /** The need's dismissal, and whether this member may reset the cycle budget now. */

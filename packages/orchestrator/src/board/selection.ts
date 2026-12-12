@@ -1,3 +1,4 @@
+import { isGitHubStream } from "@usine/github/items";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import type { ItemProjectionReader } from "@usine/engine/item-projection";
@@ -45,5 +46,7 @@ export const readBoardItems = Effect.fn("Board.readItems")(function* (
     additional: additional.length,
     missing: missing.size - additional.length,
   });
-  return [...history, ...additional].sort((left, right) => right.number - left.number);
+  return [...history, ...additional]
+    .filter((item) => isGitHubStream(item.stream) && Option.contains(item.repository, repository))
+    .sort((left, right) => right.ordinal - left.ordinal);
 });

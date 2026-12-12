@@ -3,7 +3,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { ConfigProblem } from "@usine/core/configuration";
 import { LaneItemState } from "@usine/core/project";
 import { StreamName } from "@usine/core/plugin";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
 
@@ -96,7 +96,7 @@ export class LoopPreviewItem extends Schema.Class<
   itemKey: ItemKey,
   repository: RepositoryName,
   kind: Schema.Literals(["issue", "pr"]),
-  number: ItemNumber,
+  number: PullRequestNumber,
   title: Schema.String,
   url: Schema.String,
   state: LaneItemState,

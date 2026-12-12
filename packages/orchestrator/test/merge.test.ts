@@ -3,7 +3,6 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { PermissionGrant, ProjectScope, RequestPermissions } from "@usine/core/access";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
-import { ItemNumber } from "@usine/core/item";
 import {
   AttemptRunning,
   BranchPattern,
@@ -41,7 +40,8 @@ import { accessDenied } from "../src/operator/can.ts";
 import { refused } from "@usine/core/can";
 import { TaskReader } from "../src/operator/task/task.ts";
 import { RefreshHint } from "@usine/plugin/source";
-import { gitHubItemKey, pullRequestStreamName } from "@usine/github/items";
+import { pullRequestStreamName } from "@usine/github/items";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { refreshingSourcesLayer } from "./support/sources.ts";
 import { memoryMergeRecords } from "./support/merges.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
@@ -57,7 +57,7 @@ import {
 
 const head = CommitSha.make("a".repeat(40));
 const merged = CommitSha.make("b".repeat(40));
-const pullRequest = ItemNumber.make(42);
+const pullRequest = GitHubItemNumber.make(42);
 
 const candidate = (fields: Partial<MergeCandidate> = {}) =>
   MergeCandidate.make({
@@ -185,7 +185,7 @@ const withMerger = <A, E>(
     const merges: Array<{ readonly head: CommitSha; readonly method: MergeMethod }> = [];
     const deleted: Array<{ readonly branch: string; readonly head: CommitSha }> = [];
     const hints: Array<RefreshHint> = [];
-    const gitHubReads: Array<ItemNumber> = [];
+    const gitHubReads: Array<GitHubItemNumber> = [];
     const github = Layer.succeed(GitHubMerges)({
       candidate: (_repository, number) =>
         Effect.sync(() => gitHubReads.push(number)).pipe(Effect.as(fixture.candidate)),
@@ -597,7 +597,7 @@ describe("Task merges", () => {
       const loaded = yield* instance;
       const task = yield* Effect.gen(function* () {
         const tasks = yield* TaskReader;
-        return yield* tasks.summary(loaded, repository, ItemNumber.make(40));
+        return yield* tasks.summary(loaded, repository, GitHubItemNumber.make(40));
       }).pipe(
         Effect.provide(
           TaskReader.layer.pipe(

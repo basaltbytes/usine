@@ -51,7 +51,7 @@ import {
 } from "../../../packages/orchestrator/test/plugins/support.ts";
 import { RunDetailView, RunView } from "@usine/api/run";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { ItemKey } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
 import { runCan, stateView } from "./support/can.ts";
 import { alice, authFixture, localSecret } from "./auth/fixture.ts";
 import { authenticatedRoutes } from "../src/auth/http.ts";
@@ -96,6 +96,7 @@ const detail = RunDetailView.make({
   agentDefinitionChanged: false,
   sessionState: [],
   run: RunView.make({
+    item: rawItemRef(ItemKey.make("issue:31")),
     agentBrain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("test-model"),

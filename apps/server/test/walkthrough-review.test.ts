@@ -1,6 +1,6 @@
+import { gitHubItemKey } from "@usine/github/item";
 import { assert, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
-import { ItemNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { RunId } from "@usine/core/run";
@@ -53,7 +53,7 @@ it.live("keeps each member's review marks to them, and refuses another commit's 
           runId: RunId.make("run-review"),
           stepName: StepName.make("run"),
           repository,
-          itemNumber: Option.some(ItemNumber.make(41)),
+          itemKey: gitHubItemKey(repository, 41),
         }),
         [reviewWalkthrough],
       ),

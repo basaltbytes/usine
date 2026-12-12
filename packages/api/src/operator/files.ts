@@ -1,6 +1,6 @@
 import { blobErrors, pullRequestFilesErrors } from "./errors.ts";
 import { StaleOn } from "../changes.ts";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { ProjectId } from "@usine/core/project";
 import { BlobSha, RepositoryName } from "@usine/core/repository";
 import { CommitRangeFilesQuery, FileChangesPage, PullRequestFilesQuery } from "@usine/core/files";
@@ -29,7 +29,7 @@ const PagedFileChangesQuery = selection({ offset });
 export const fileChangesParams = Schema.Struct({
   project: ProjectId,
   repository: RepositoryName,
-  item: ItemNumber,
+  item: PullRequestNumber,
 });
 
 const selectionParameters: ReadonlyArray<QueryParameter> = [

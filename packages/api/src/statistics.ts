@@ -2,7 +2,7 @@ import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { TokenCount, UsdAmount } from "@usine/core/agent/session";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName, MachineStarts } from "@usine/core/worker";
@@ -39,7 +39,7 @@ export class TaskDoneView extends Schema.Class<
   /** The managed repo, in `owner/name` form. */
   repository: RepositoryName,
   /** The task's first issue, or its first pull request if it has no issue. */
-  number: ItemNumber,
+  number: PullRequestNumber,
   /** The pull request merge time as an ISO 8601 timestamp. */
   mergedAt: Schema.String,
   /**

@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import { noMergeRecords } from "./support/merges.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
@@ -44,7 +45,6 @@ import {
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
-import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import {
   RepositoryName,
@@ -59,7 +59,6 @@ import {
   ItemContentHash,
   ItemProjection,
   ItemProjectionReader,
-  ItemProjectionSource,
 } from "@usine/engine/item-projection";
 import { UnconfirmedStop, UnconfirmedStops } from "@usine/engine/engine";
 import { LoopRuntimeState } from "@usine/engine/loop-control";
@@ -73,7 +72,7 @@ import { UnconfirmedStopView } from "@usine/api/run";
 import { gitHubPluginName } from "@usine/github/items";
 import type { DeskView } from "@usine/api/desk";
 import { SourceStatus } from "../src/plugins/source/status.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { celWithSources, sourceReportsLayer } from "./support/sources.ts";
 import { type QueuedRun, WorkerStatus } from "../src/worker-status.ts";
 import {
@@ -138,9 +137,10 @@ const itemKey = (number: number) => gitHubItemKey(repository, number);
 const issue = (number: number, labels: ReadonlyArray<string>, gone = false) =>
   ItemProjection.make({
     itemKey: itemKey(number),
-    repository,
-    source: ItemProjectionSource.make("github.issue"),
-    number: ItemNumber.make(number),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.issue"),
+    ordinal: GitHubItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}`),
     payload: {
       number,
@@ -519,6 +519,7 @@ const deskLayer = (
 ) => {
   const all = [...runs, ...stopped.runs];
   const reader = Layer.succeed(RunReader)({
+    issueOrigin: () => Effect.succeedNone,
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(new Map()),
     latestPoolRateLimits: Effect.succeed([]),

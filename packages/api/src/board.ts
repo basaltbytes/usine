@@ -1,5 +1,5 @@
 import { LaneItemState, LaneName, LaneSource } from "@usine/core/project";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubLabelName } from "@usine/core/label";
@@ -30,7 +30,7 @@ export class BoardItemLink extends Schema.Class<
   /** Whether this item is an issue or pull request. */
   kind: Schema.Literals(["issue", "pr"]),
   /** The GitHub item number within its repository. */
-  number: ItemNumber,
+  number: PullRequestNumber,
   /** The last polled GitHub title. */
   title: Schema.String,
   /** The GitHub URL for the item. */
@@ -49,7 +49,7 @@ export class BoardPullRequestView extends Schema.Class<
   Brand.Brand<"@usine/api/board/BoardPullRequestView">
 >("@usine/orchestrator/BoardPullRequestView")({
   /** The pull request number within its repository. */
-  number: ItemNumber,
+  number: PullRequestNumber,
   /** The GitHub pull request URL. */
   url: Schema.NonEmptyString,
   /** Whether the selected pull request is open or merged. */
@@ -234,7 +234,7 @@ export class BoardMove extends Schema.Class<BoardMove, Brand.Brand<"@usine/api/b
   /** The managed repo, in `owner/name` form. */
   repository: RepositoryName,
   /** The GitHub item number to move within the repository. */
-  item: ItemNumber,
+  item: PullRequestNumber,
   /** The destination lane ID; it must identify a writable authored lane. */
   toLane: BoardLaneId,
 }) {}

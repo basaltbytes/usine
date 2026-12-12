@@ -1,3 +1,4 @@
+import { rawItemRef } from "@usine/core/item";
 import type { RunId } from "@usine/core/run";
 import { AttemptNumber, pendingProviderRetry, ProviderRetry } from "@usine/core/attempt";
 import type { Worker as ConfigWorker } from "@usine/config/factory";
@@ -366,9 +367,14 @@ export const runView = (
   workers: DeclaredWorkers,
   waits: ReadonlyMap<RunId, MachineQuotaWait> = new Map(),
   engine: EngineWaits = noEngineWaits,
+  item: RunView["item"] = rawItemRef(snapshot.itemKey),
 ): RunView =>
   RunView.make({
     ...runSummaryView(summarizeRun(snapshot), pausedLoops, workers, waits, engine),
+    item,
+    issues: Option.toArray(snapshot.step.result).flatMap(({ facts }) =>
+      facts.filter((fact) => fact._tag === "Issue"),
+    ),
     task: snapshot.task,
     resultMessage: Option.match(snapshot.step.result, {
       onNone: () => null,

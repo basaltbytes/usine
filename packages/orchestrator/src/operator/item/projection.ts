@@ -129,7 +129,7 @@ export const itemPage = (
   const view = (page: ReadonlyArray<ItemEntryView>, next: ItemEntryCursor | null) =>
     ItemView.make({
       itemKey: projected.itemKey,
-      repository: stored.repository,
+      repository: Option.getOrThrow(stored.repository),
       kind: projected.kind,
       number: projected.number,
       title: projected.title,

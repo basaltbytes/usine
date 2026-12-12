@@ -509,9 +509,9 @@ const makeDesk = Effect.gen(function* () {
       });
       if (Option.isNone(reason)) continue;
       yield* Effect.logDebug("Matched Item is not moving", {
-        repository: item.repository,
+        repository: Option.getOrThrow(item.repository),
         loop: loop.name,
-        item: item.number,
+        item: item.ordinal,
         reason: reason.value._tag,
         ...Match.valueTags(reason.value, {
           AwaitingApproval: ({ run }) => ({ runId: run.id }),
@@ -537,7 +537,7 @@ const makeDesk = Effect.gen(function* () {
       });
       notMoving.push(
         StalledItemView.make({
-          repository: item.repository,
+          repository: Option.getOrThrow(item.repository),
           loop: loop.name,
           item: link,
           reason: reason.value,

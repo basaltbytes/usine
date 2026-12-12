@@ -38,6 +38,7 @@ const sentry = definePlugin({
       settingFields: [],
       environment: Environment.make({ types: [], variables: [] }),
       condition: "required",
+      repository: "source",
       subject: "none",
       labels: false,
       pullRequest: false,

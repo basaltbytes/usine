@@ -1,3 +1,4 @@
+import { isGitHubStream } from "@usine/github/items";
 import type { ItemRunHistory } from "@usine/engine/run-reader";
 import type { PoolDescriptor } from "@usine/core/agent/pool";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
@@ -211,8 +212,12 @@ export const projectBoard = Effect.fn("Board.project")(
   ): Effect.Effect<BoardView> =>
     Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ repository: repository.name });
-      const results = yield* Effect.forEach(storedItems, (item) =>
-        projectedItem(item).pipe(Effect.result),
+      const results = yield* Effect.forEach(
+        storedItems.filter(
+          (item) =>
+            isGitHubStream(item.stream) && Option.contains(item.repository, repository.name),
+        ),
+        (item) => projectedItem(item).pipe(Effect.result),
       );
       const items: Array<ProjectedItem> = [];
       const failures: Array<BoardProjectionError> = [];

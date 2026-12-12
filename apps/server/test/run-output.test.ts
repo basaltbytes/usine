@@ -1,8 +1,8 @@
+import { gitHubItemKey } from "@usine/github/item";
 import { testViewer } from "./support/viewer.ts";
 import { assert, it } from "@effect/vitest";
 import { jsonKey } from "@usine/core/json-key";
 import { AttemptId } from "@usine/core/attempt";
-import { ItemNumber } from "@usine/core/item";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
@@ -27,7 +27,7 @@ const stored = {
     runId,
     stepName: StepName.make("run"),
     repository: RepositoryName.make("acme/demo"),
-    itemNumber: Option.some(ItemNumber.make(7)),
+    itemKey: gitHubItemKey(RepositoryName.make("acme/demo"), 7),
     name: StepOutputName.make("walkthrough"),
     type: StepOutputType.make("balade.walkthrough"),
     commit: Option.some(CommitSha.make("a".repeat(40))),

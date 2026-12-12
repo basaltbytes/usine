@@ -75,7 +75,8 @@ import {
   CycleLimit,
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { OperatorLogin } from "@usine/core/operator";
@@ -256,6 +257,7 @@ const instance = Effect.gen(function* () {
   });
 });
 const run = RunView.make({
+  item: rawItemRef(ItemKey.make("issue:31")),
   agentBrain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),
@@ -412,7 +414,7 @@ const githubChanges = RunGitHubChangesView.make({
 });
 const task = TaskView.make({
   repository: repositoryName,
-  number: ItemNumber.make(31),
+  number: GitHubItemNumber.make(31),
   title: "Review issue 31",
   current: run.itemKey,
   lane: TaskLaneView.make({
@@ -424,7 +426,7 @@ const task = TaskView.make({
     TaskItemView.make({
       itemKey: run.itemKey,
       kind: "issue",
-      number: ItemNumber.make(31),
+      number: GitHubItemNumber.make(31),
       title: "Review issue 31",
       url: "https://github.com/basaltbytes/usine/issues/31",
       state: "issue-open",
@@ -1734,7 +1736,7 @@ describe("operator HTTP API", () => {
           const currentGithubChanges = yield* client.githubChanges({ params: { runId } });
           assert.deepStrictEqual(currentGithubChanges, githubChanges);
           const currentTask = yield* client.task({
-            params: { owner: "basaltbytes", repository: "usine", item: ItemNumber.make(31) },
+            params: { owner: "basaltbytes", repository: "usine", item: GitHubItemNumber.make(31) },
           });
           assert.deepStrictEqual(currentTask, taskSummary(taskSummaryView));
           const currentProject = yield* client.project({
@@ -1744,13 +1746,13 @@ describe("operator HTTP API", () => {
           assert(workspace !== undefined);
           assert.deepStrictEqual(currentProject, projectSummary(workspace));
           const nextTask = yield* client.projectTask({
-            params: { project: ProjectId.make("workspace"), item: ItemNumber.make(31) },
+            params: { project: ProjectId.make("workspace"), item: GitHubItemNumber.make(31) },
             query: { repository: repositoryName },
           });
           assert.deepStrictEqual(nextTask, taskSummary(taskSummaryView));
           const unrelatedProject = yield* client
             .projectTask({
-              params: { project: ProjectId.make("workspace"), item: ItemNumber.make(31) },
+              params: { project: ProjectId.make("workspace"), item: GitHubItemNumber.make(31) },
               query: { repository: RepositoryName.make("other/repository") },
             })
             .pipe(Effect.flip);
@@ -1812,7 +1814,7 @@ describe("operator HTTP API", () => {
             });
           }
           const moveResult = yield* client.moveBoardItem({
-            params: { owner: "basaltbytes", repository: "usine", item: ItemNumber.make(31) },
+            params: { owner: "basaltbytes", repository: "usine", item: GitHubItemNumber.make(31) },
             payload: { toLane: BoardLaneId.make("authored:Review") },
           });
           assert.deepStrictEqual(moveResult, { ok: true });
@@ -2310,7 +2312,7 @@ it.live("retains all linked card membership when the board read omits settled ca
       ...member,
       itemKey: ItemKey.make("github:basaltbytes/usine:42"),
       kind: "pr",
-      number: ItemNumber.make(42),
+      number: GitHubItemNumber.make(42),
       state: "pr-merged",
     });
     const card = BoardTaskView.make({
@@ -2473,7 +2475,7 @@ describe("what the operator HTTP API answers for the caller", () => {
       scope: ProjectScope.make({ project: ProjectId.make("workspace") }),
     }),
   ];
-  const pullRequestNumber = ItemNumber.make(42);
+  const pullRequestNumber = GitHubItemNumber.make(42);
   const readHead = CommitSha.make("a".repeat(40));
   const movedHead = CommitSha.make("c".repeat(40));
   const loopKey = ConfigurationEntityKey.make({
@@ -2719,7 +2721,7 @@ describe("what the operator HTTP API answers for the caller", () => {
   const callerApp = (
     grants: ReadonlyArray<PermissionGrant>,
     ceiling: Option.Option<ReadonlyArray<OperationId>>,
-    mergeChecks: Array<ItemNumber> = [],
+    mergeChecks: Array<GitHubItemNumber> = [],
     member = false,
   ) =>
     HttpRouter.toWebHandler(
@@ -2734,7 +2736,7 @@ describe("what the operator HTTP API answers for the caller", () => {
                 overview: Effect.succeed(callerOverview),
                 desk: Effect.succeed(stalledDesk),
                 brief: () => Effect.succeed(brief),
-                mergeCheck: (_repository: RepositoryName, number: ItemNumber) =>
+                mergeCheck: (_repository: RepositoryName, number: GitHubItemNumber) =>
                   Effect.sync(() => {
                     mergeChecks.push(number);
                     return PullRequestMergeCheckView.make({
@@ -3071,7 +3073,7 @@ describe("what the operator HTTP API answers for the caller", () => {
 
   it.live("reads a board of pull-request cards without a merge check or a merge entry", () =>
     Effect.gen(function* () {
-      const mergeChecks: Array<ItemNumber> = [];
+      const mergeChecks: Array<GitHubItemNumber> = [];
       const admin = callerApp(administratorPermissions, Option.none(), mergeChecks);
       yield* Effect.addFinalizer(() => Effect.promise(() => admin.dispose()));
       for (const view of ["/api/views/projects/workspace/board", "/api/views/projects/workspace"]) {
