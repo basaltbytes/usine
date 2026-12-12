@@ -349,8 +349,10 @@ interface RecordedSuffix {
  * and the fixed label sentence when they have no separately recorded text.
  */
 export const recordedPrompt = (
-  submission: Pick<Submission, "task" | "ciInstructions" | "ciPolicy" | "outcomeInstructions"> &
-    Partial<Pick<Submission, "effectInstructions">>,
+  submission: Pick<
+    Submission,
+    "task" | "ciInstructions" | "ciPolicy" | "outcomeInstructions" | "effectInstructions"
+  >,
 ): {
   readonly prompt: string;
   readonly removed: RemovedCiInstructions;
@@ -381,10 +383,7 @@ export const recordedPrompt = (
     Option.filter(submission.outcomeInstructions, (outcomes) => prompt.endsWith(outcomes)),
     { onNone: () => prompt, onSome: (outcomes) => prompt.slice(0, -outcomes.length) },
   );
-  const effects = Option.getOrElse(
-    submission.effectInstructions ?? Option.none(),
-    () => LABEL_INSTRUCTIONS,
-  );
+  const effects = Option.getOrElse(submission.effectInstructions, () => LABEL_INSTRUCTIONS);
   return withoutOutcomes.endsWith(effects)
     ? {
         prompt: withoutOutcomes.slice(0, -effects.length),

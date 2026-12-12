@@ -28,6 +28,7 @@ it("removes the recorded CI handoff instructions, whatever their wording", () =>
     ciInstructions: Option.some(earlier),
     ciPolicy: Option.some(policy),
     outcomeInstructions: noOutcome,
+    effectInstructions: Option.none(),
   };
   assert.deepStrictEqual(recordedPrompt(recorded), {
     prompt,
@@ -47,6 +48,7 @@ it("removes the current CI handoff instructions from an Event recorded without t
       ciInstructions: Option.none(),
       ciPolicy: Option.some(policy),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt, removed: "current-wording", removedLabelInstructions: false },
   );
@@ -56,6 +58,7 @@ it("removes the current CI handoff instructions from an Event recorded without t
       ciInstructions: Option.none(),
       ciPolicy: Option.some(policy),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt, removed: "none", removedLabelInstructions: false },
   );
@@ -74,6 +77,7 @@ it("leaves the task unchanged when the CI handoff instructions aren't its end", 
       ciInstructions: Option.none(),
       ciPolicy: Option.some(policy),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt: quoting, removed: "none", removedLabelInstructions: false },
   );
@@ -85,6 +89,7 @@ it("leaves the task unchanged when the CI handoff instructions aren't its end", 
       ciInstructions: current,
       ciPolicy: Option.some(policy),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt: amended, removed: "none", removedLabelInstructions: false },
   );
@@ -111,6 +116,7 @@ it("appends the label sentence before the CI handoff, and the recorded prompt ex
       ciInstructions: generated.ciInstructions,
       ciPolicy: Option.some(policy),
       outcomeInstructions: generated.outcomeInstructions,
+      effectInstructions: generated.effectInstructions,
     }),
     { prompt, removed: "recorded", removedLabelInstructions: true },
   );
@@ -124,6 +130,7 @@ it("appends the label sentence before the CI handoff, and the recorded prompt ex
       ciInstructions: Option.none(),
       ciPolicy: Option.none(),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt, removed: "none", removedLabelInstructions: true },
   );
@@ -166,6 +173,7 @@ it("ends the task with the generated outcome list, and the recorded prompt exclu
       ciInstructions: Option.none(),
       ciPolicy: Option.none(),
       outcomeInstructions: generated.outcomeInstructions,
+      effectInstructions: generated.effectInstructions,
     }),
     { prompt, removed: "none", removedLabelInstructions: true },
   );
