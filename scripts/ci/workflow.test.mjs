@@ -727,3 +727,21 @@ test("CI checks timing tags and requires the repeat gate on pull requests", () =
   assert.ok(job.steps.some(({ run }) => run?.includes("node scripts/ci/flake-gate.mjs")));
   assert.ok(workflow.jobs.ci.needs.includes("flake"));
 });
+
+test("nightly timing tests run at 03:00 UTC on main and allow manual dispatch", () => {
+  const nightly = parse(readFileSync(new URL(".github/workflows/flaky.yml", root), "utf8"));
+  assert.deepEqual(nightly.on, { schedule: [{ cron: "0 3 * * *" }], workflow_dispatch: null });
+  assert.deepEqual(nightly.permissions, { contents: "read", issues: "write" });
+  const job = nightly.jobs.flaky;
+  assertTimingLegs(job);
+  assert.equal(
+    job.if,
+    "github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'",
+  );
+  const timing = job.steps.find(({ id }) => id === "timing");
+  assert.match(timing.run, /node scripts\/ci\/flaky\.mjs/u);
+  const report = job.steps.at(-1);
+  assert.match(report.run, /node scripts\/ci\/flaky-issues\.mjs/u);
+  assert.match(report.if, /failure\(\)/u);
+  assert.equal(report.env.GITHUB_TOKEN, "${{ secrets.GITHUB_TOKEN }}");
+});

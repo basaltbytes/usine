@@ -29,6 +29,14 @@ SQLite storage fixtures use `tooling/test/sqlite.mts` to select writable `/dev/s
 
 Set `VITEST_MAX_WORKERS=1 pnpm test` to limit Vitest concurrency on a busy worker. Turbo forwards this variable and includes it in the test cache key. To repeat the tests without reading cached results, run `TURBO_CACHE=local:w pnpm test`.
 
-CI runs static checks and root script tests alongside four package test groups: web, server, engine/orchestrator/durable, and the remaining packages. The `ci` check aggregates their results. Each group runs packages serially, with a 15-minute job limit and a 10-minute test limit. The web and server groups use the Playwright container matching their package version, with browsers and system dependencies preinstalled. The server group installs its CLI tools as root and runs tests as `pwuser` so permission checks run. Pull request pushes cancel earlier runs for the same branch; pushes to `main` finish independently. Turbo caches restore per group and Node version, and only `main` saves them.
+CI runs static checks and root script tests alongside five package test groups covering web, server, engine/orchestrator/durable, executor, and the remaining packages. The `ci` check aggregates their results. Each group runs packages serially, with a 15-minute job limit and a 10-minute test limit. The web and server groups use the Playwright container matching their package version, with browsers and system dependencies preinstalled. The server group installs its CLI tools as root and runs tests as `pwuser` so permission checks run. Pull request pushes cancel earlier runs for the same branch; pushes to `main` finish independently. Turbo caches restore per group and Node version, and only `main` saves them.
 
 The PR suite checks overview response size, task detail, and concurrent overview and desk reads. The fixed 500 ms read budget runs in a separate job on `main`. Local `pnpm test` includes both functional and latency tests. After building, run `pnpm --filter @usine/server exec vitest run --project=server` for the functional suite or `--project=latency` for the timing check.
+
+## Timing-sensitive tests
+
+Add `// @module-tag timing` at the top of a Vitest file that starts a server, a child process, or a browser, or waits in real time. To repeat only one test in a file, give it the option `{ tags: ["timing"] }`. Run `node scripts/ci/test-tags.mjs` to check the required tags.
+
+On a pull request, the `flake` job repeats tagged tests in added or modified test files 10 times with no added load and 10 times with one busy worker per CPU. It stops at the first failure in each group. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date.
+
+At 03:00 UTC, the nightly workflow runs the tagged tests in the package test scripts on `main` twice with no added load and three times under load. It records failing runs in one GitHub issue per test with the `flaky-test` label. You can also run **Nightly timing tests** manually on a branch.
