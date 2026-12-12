@@ -1,3 +1,5 @@
+import { Host } from "../src/deployment.ts";
+import { failureMessage } from "../src/failure-message.ts";
 import { createServer } from "node:net";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -34,6 +36,11 @@ import { replaceGitHubApp } from "../src/replace-github-app.ts";
 import { ReplaceAppError } from "../src/setup/replace-app.ts";
 
 const noEnvironment = {
+  host: Option.none<string>(),
+  web: Option.none<string>(),
+  uiUrl: Option.none<string>(),
+  noWeb: Option.none<string>(),
+  allowInsecureHttp: Option.none<string>(),
   port: Option.none<string>(),
   origin: Option.none<string>(),
   logLevel: Option.none<string>(),
@@ -343,6 +350,20 @@ describe("usine CLI", () => {
       }),
   );
 
+  it.live("names the requested host and how to change it when the address is unavailable", () =>
+    Effect.gen(function* () {
+      const host = Host.make("192.0.2.123");
+      const error = yield* listenForStartup(Port.make(7331), "test", host).pipe(
+        Effect.flip,
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      );
+      const message = failureMessage(error);
+      assert.include(message, "could not listen on 192.0.2.123:7331");
+      assert.include(message, "--host");
+    }),
+  );
+
   it.live("refuses a port another process listens on and names that process", () =>
     Effect.gen(function* () {
       const listener = createServer();
@@ -397,3 +418,40 @@ describe("usine CLI", () => {
     }),
   );
 });
+
+it.effect("checks site boundaries and requires HTTPS away from loopback", () =>
+  Effect.gen(function* () {
+    for (const args of [
+      [],
+      ["--origin", "http://127.0.0.1:7331"],
+      ["--origin", "http://10.0.0.5:7331"],
+    ]) {
+      const host = ["up", "--host", "0.0.0.0", ...args];
+      const refused = yield* parseCli(host, noEnvironment).pipe(Effect.flip);
+      assert.include(refused.message, "--allow-insecure-http");
+      const insecure = yield* parseCli([...host, "--allow-insecure-http"], noEnvironment);
+      assert(insecure._tag === "UpCommand" && insecure.allowInsecureHttp);
+    }
+    const scoped = yield* parseCli(["up", "--host", "fe80::1%eth0"], noEnvironment).pipe(
+      Effect.flip,
+    );
+    assert.include(scoped.message, "zone ID");
+    const mixed = yield* parseCli(
+      ["up", "--origin", "http://localhost:7331", "--ui-url", "https://localhost:5174"],
+      noEnvironment,
+    ).pipe(Effect.flip);
+    assert.include(mixed.message, "session cookie");
+    const args = ["up", "--no-web", "--origin", "https://usine.example.test", "--ui-url"];
+    const ok = yield* parseCli([...args, "https://app.example.test"], noEnvironment);
+    assert(ok._tag === "UpCommand" && ok.noWeb);
+    assert.deepEqual(ok.uiUrl, Option.some("https://app.example.test"));
+    const mismatch = yield* parseCli([...args, "https://app.other.test"], noEnvironment).pipe(
+      Effect.flip,
+    );
+    assert.match(mismatch.message, /app.other.test.*usine.example.test.*session cookie/u);
+    const conflict = yield* parseCli(["up", "--web", "ui", "--no-web"], noEnvironment).pipe(
+      Effect.flip,
+    );
+    assert.include(conflict.message, "--web");
+  }),
+);

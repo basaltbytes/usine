@@ -640,6 +640,23 @@ export const UiOrigin = Schema.String.check(
 ).pipe(Schema.brand("UiOrigin"));
 export type UiOrigin = typeof UiOrigin.Type;
 
+/** A client scheme has an opaque URL origin, so the server compares its spelling verbatim. */
+export const AppOrigin = Schema.String.check(
+  Schema.makeFilter(
+    (value) =>
+      /^[a-z][a-z0-9+.-]*:\/\/(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|\[[a-f0-9:]+\])(?::[0-9]+)?$/u.test(
+        value,
+      ) &&
+      URL.canParse(value) &&
+      !["http:", "https:", "file:", "data:", "blob:", "javascript:"].includes(
+        new URL(value).protocol,
+      ),
+    { message: "Expected a lowercase app origin such as myapp://client" },
+  ),
+).pipe(Schema.brand("AppOrigin"));
+export const ClientOrigin = Schema.Union([UiOrigin, AppOrigin]);
+export type ClientOrigin = typeof ClientOrigin.Type;
+
 /** A reverse proxy network in CIDR notation, such as `127.0.0.1/32`, without host bits. */
 const TrustedProxy = Schema.String.pipe(
   Schema.decodeTo(
@@ -881,7 +898,7 @@ export class UsineConfig extends Schema.Class<
     ),
     /** Browser origins and reverse proxies that the server trusts; changes require a restart. */
     auth: Schema.Struct({
-      origins: Schema.Array(UiOrigin).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+      origins: Schema.Array(ClientOrigin).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
       /**
        * Networks whose `X-Forwarded-For` header names the client address for sign-in rate limits;
        * decoding defaults to none.

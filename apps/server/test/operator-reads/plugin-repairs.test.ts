@@ -108,6 +108,7 @@ it.effect(
       const signIn = new URL(link);
       const browser = yield* services.authentication.consumeLink(
         new URLSearchParams(signIn.hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       const loaded = yield* instance;
       const operator = Layer.mock(Operator)({

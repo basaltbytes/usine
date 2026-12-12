@@ -47,12 +47,20 @@ describe("ConfigParser", () => {
         const file = InstancePath.make("usine.yaml");
         const config = yield* parser.parseUsineYaml(
           file,
-          "version: 1\nrepos: []\nauth:\n  origins: [https://client.example, http://localhost:5173]\n",
+          "version: 1\nrepos: []\nauth:\n  origins: [https://client.example, http://localhost:5173, myapp://client]\n",
         );
-        expect(config.auth.origins).toEqual(["https://client.example", "http://localhost:5173"]);
+        expect(config.auth.origins).toEqual([
+          "https://client.example",
+          "http://localhost:5173",
+          "myapp://client",
+        ]);
         for (const origin of [
           "*",
           "null",
+          "file://x",
+          "javascript:x",
+          "myapp://",
+          "blob://app",
           "http://remote.example",
           "https://client.example/",
           "https://user:pass@client.example",
@@ -64,6 +72,10 @@ describe("ConfigParser", () => {
             .pipe(Effect.result);
           expect(Result.isFailure(result), origin).toBe(true);
         }
+        const launchOnly = yield* parser
+          .parseUsineYaml(file, "version: 1\nrepos: []\nauth:\n  ui_url: https://app.acme.dev\n")
+          .pipe(Effect.result);
+        expect(Result.isFailure(launchOnly)).toBe(true);
         const typo = yield* parser
           .parseUsineYaml(file, "version: 1\nrepos: []\nauth:\n  orgins: []\n")
           .pipe(Effect.result);

@@ -12,6 +12,11 @@ import { OperationName } from "@usine/core/plugin";
 import {
   ConfigurationMissing,
   ExpiryBeyondCaller,
+  AppRequestUnknown,
+  AppReturnRefused,
+  AppCodeRefused,
+  AppRequestLimit,
+  DeviceRequestLimit,
   ExpiryInPast,
   GitHubAuthorizationFailed,
   GitHubAuthorizationRefused,
@@ -107,9 +112,31 @@ export const tokenFields = {
 };
 
 /** The body of `consumeLink`: the one-time token of a sign-in link. */
-export const ConsumeLink = Schema.Struct({ token: Schema.NonEmptyString });
+export const ConsumeLink = Schema.Struct({
+  as: Schema.optionalKey(Schema.Literal("token")),
+  token: Schema.NonEmptyString,
+});
+export const AppReturnUrl = Schema.String.check(Schema.isMaxLength(2048));
+const requestedScope = PermissionGrant.check(
+  Schema.makeFilter(({ scope }) => scope._tag !== "Project" || scope.project.length <= 256, {
+    message: "Project names in requested scopes can have at most 256 characters.",
+  }),
+);
 /** The body of `device`: the name of the device token to create. */
-export const StartDevice = Schema.Struct({ name: TokenName });
+export const StartDevice = Schema.Struct({
+  name: TokenName,
+  scopes: Schema.optionalKey(Schema.Array(requestedScope).check(Schema.isMaxLength(64))),
+  expiresAt: Schema.optionalKey(Schema.Finite),
+});
+export const AppRequest = Schema.Struct({
+  ...StartDevice.fields,
+  challenge: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{43}$/u)),
+  returnTo: AppReturnUrl,
+});
+const html = Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/html" }));
+export const AppRequestId = Schema.NonEmptyString.pipe(Schema.brand("AppRequestId"));
+export type AppRequestId = typeof AppRequestId.Type;
+const requestId = Schema.Struct({ request: AppRequestId });
 /** The body of `pollDevice`: the ID of the challenge that `device` returned. */
 export const PollDevice = Schema.Struct({ id: Schema.NonEmptyString });
 /** The body of `addMember`: the GitHub login to enroll. */
@@ -271,11 +298,14 @@ export const AuthApi = HttpApiGroup.make("authentication")
         "Public liveness check with the SQLite reader state; does not require instance setup.",
       ),
     HttpApiEndpoint.get("info", "/api/auth/info", {
-      success: Schema.Struct({ github: Schema.Boolean }),
+      success: Schema.Struct({ github: Schema.Boolean, uiUrl: Schema.NullOr(Schema.String) }),
     })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read sign-in availability")
-      .annotate(OpenApi.Description, "Reports whether GitHub sign-in is configured."),
+      .annotate(
+        OpenApi.Description,
+        "Reports whether GitHub sign-in is available and the public UI origin, or null when there is no UI.",
+      ),
     HttpApiEndpoint.get("session", "/api/auth/session", {
       success: Schema.Struct({
         member: Schema.NullOr(Member),
@@ -305,37 +335,95 @@ export const AuthApi = HttpApiGroup.make("authentication")
       .annotate(OpenApi.Summary, "Create a sign-in link")
       .annotate(
         OpenApi.Description,
-        "Requires the local admin bearer token. Returns a single-use link valid for ten minutes.",
+        "Requires the local admin bearer token. Returns a single-use link valid for ten minutes, or its bare token when there is no UI.",
       ),
     HttpApiEndpoint.post("consumeLink", "/api/auth/link/consume", {
       payload: ConsumeLink,
-      success: Schema.Struct({ ok: Schema.Literal(true), bootstrap: Schema.Boolean }),
+      success: Schema.Struct({
+        ok: Schema.Literal(true),
+        bootstrap: Schema.Boolean,
+        token: Schema.optionalKey(Schema.String),
+      }),
       error: [SignInLinkInvalid, SignInRateLimited, ...enrollmentErrors],
     })
       .annotate(OpenApi.Summary, "Consume a sign-in link")
       .annotate(
         OpenApi.Description,
-        "Consumes the one-time token and sets browser session and CSRF cookies.",
+        "Consumes the link and sets session cookies. With as set to token, returns a member device token without setting cookies.",
+      ),
+    HttpApiEndpoint.post("appRequest", "/api/auth/app/requests", {
+      payload: AppRequest,
+      success: requestId,
+      error: [AppReturnRefused, AppRequestLimit, ExpiryInPast],
+    })
+      .annotate(OpenApi.Summary, "Start browser sign-in with a SHA-256 verifier challenge")
+      .annotate(
+        OpenApi.Description,
+        "Open the authorization page with the returned request ID within ten minutes.",
+      ),
+    HttpApiEndpoint.post("appToken", "/api/auth/app/token", {
+      payload: Schema.Struct({ code: Schema.NonEmptyString, verifier: Schema.NonEmptyString }),
+      success: Schema.Struct({ token: Schema.String }),
+      error: [AppCodeRefused, StoreFailed, PersonalIdentityOnly, ExpiryInPast, NotAMember],
+    })
+      .annotate(OpenApi.Summary, "Exchange a one-time authorization code")
+      .annotate(
+        OpenApi.Description,
+        "Present the code and original verifier within 60 seconds to receive a device token.",
+      ),
+    HttpApiEndpoint.get("authorize", "/api/auth/app/authorize", {
+      query: requestId,
+      success: html,
+      error: [StoreFailed],
+    })
+      .annotate(StaleOn, "never")
+      .annotate(OpenApi.Summary, "Authorize an app")
+      .annotate(OpenApi.Description, "Sign in and review a client request in the browser."),
+    HttpApiEndpoint.post("authorizeSignIn", "/api/auth/app/authorize/sign-in", {
+      payload: Schema.Struct({ ...requestId.fields, link: Schema.String }).pipe(
+        HttpApiSchema.asFormUrlEncoded(),
+      ),
+      success: [html, HttpApiSchema.Empty(303)],
+    })
+      .annotate(OpenApi.Summary, "Sign in on the authorization page")
+      .annotate(
+        OpenApi.Description,
+        "Consumes a link or its token and returns to the authorization page.",
+      ),
+    HttpApiEndpoint.post("decide", "/api/auth/app/authorize", {
+      payload: Schema.Struct({
+        ...requestId.fields,
+        csrf: Schema.String,
+        decision: Schema.Literals(["approve", "deny"]),
+      }).pipe(HttpApiSchema.asFormUrlEncoded()),
+      success: html,
+      error: [StoreFailed],
+    })
+      .annotate(OpenApi.Summary, "Approve or deny an app")
+      .annotate(
+        OpenApi.Description,
+        "Requires a browser session and its CSRF token. Returns the decision to the client.",
       ),
     HttpApiEndpoint.get("github", "/api/auth/github", {
+      query: Schema.Struct({ app_request: Schema.optionalKey(AppRequestId) }),
       success: HttpApiSchema.Empty(302),
-      error: gitHubSignInErrors,
+      error: [...gitHubSignInErrors, AppRequestUnknown],
     })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Start GitHub web sign-in")
       .annotate(
         OpenApi.Description,
-        "Redirects to GitHub and sets a short-lived state cookie. First enrollment requires a setup session.",
+        "Redirects to GitHub and sets a short-lived state cookie. First enrollment requires a setup session or an app_request created with setup authority.",
       ),
     HttpApiEndpoint.get("callback", "/api/auth/callback", {
       query: Schema.Struct({ state: Schema.String, code: Schema.String }),
-      success: HttpApiSchema.Empty(302),
+      success: [HttpApiSchema.Empty(302), html],
     })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Complete GitHub web sign-in")
       .annotate(
         OpenApi.Description,
-        "Verifies state against the browser cookie, sets a session, and redirects to the UI. Failed sign-ins redirect to the sign-in page.",
+        "Verifies state against the browser cookie and sets a session. Returns to the UI or displays a result page for app sign-in and instances without a UI.",
       ),
     HttpApiEndpoint.post("device", "/api/auth/device", {
       payload: StartDevice,
@@ -345,7 +433,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
         verificationUri: Schema.String,
         interval: Schema.Finite,
       }),
-      error: gitHubSignInErrors,
+      error: [...gitHubSignInErrors, DeviceRequestLimit, ExpiryInPast],
     })
       .annotate(OpenApi.Summary, "Start device sign-in")
       .annotate(
@@ -363,6 +451,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
         ...enrollmentErrors,
         SignInExpired,
         PollTooSoon,
+        ExpiryInPast,
+        PersonalIdentityOnly,
         GitHubAuthorizationRefused,
       ],
     })
@@ -421,7 +511,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       .annotate(OpenApi.Summary, "List member tokens")
       .annotate(
         OpenApi.Description,
-        "Returns the current member devices and browser sessions, excluding expired credentials and token secrets.",
+        "Lists active devices and browser sessions without secrets. A non-admin device sees only its own entry.",
       ),
     HttpApiEndpoint.post("createToken", "/api/tokens", {
       payload: CreateToken,
@@ -452,7 +542,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
       .annotate(OpenApi.Summary, "Revoke a token")
       .annotate(
         OpenApi.Description,
-        "Revokes a device or browser session belonging to the current member.",
+        "Revokes a device or browser session belonging to the current member. A non-admin device can only revoke itself.",
       ),
   )
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })

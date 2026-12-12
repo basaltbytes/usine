@@ -1,3 +1,4 @@
+import { DEFAULT_HOST } from "./deployment.ts";
 import { Context, Effect, Layer, Ref, type Scope, type PlatformError } from "effect";
 import {
   HttpMiddleware,
@@ -11,7 +12,7 @@ import { ApiVersionHeader } from "@usine/api/versions";
 // The Node server adapter requires the native HTTP server constructor.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createServer } from "node:http";
-import { type Port, portInUse, SERVER_HOST, serverStartError } from "./cli.ts";
+import { type Port, portInUse, serverStartError } from "./cli.ts";
 
 type HttpHandler = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
@@ -87,11 +88,13 @@ export type StartupListener = Effect.Success<ReturnType<typeof startupListener>>
  * request gets an answer from the moment the port accepts connections. Fails with
  * `PortInUseError` when another process holds the port. The listener closes with the scope.
  */
-export const listenForStartup = Effect.fnUntraced(function* (port: Port, version: string) {
-  const http = yield* Layer.build(
-    NodeHttpServer.layer(createServer, { host: SERVER_HOST, port }),
-  ).pipe(
-    Effect.mapError((error) => serverStartError(port, error)),
+export const listenForStartup = Effect.fnUntraced(function* (
+  port: Port,
+  version: string,
+  host = DEFAULT_HOST,
+) {
+  const http = yield* Layer.build(NodeHttpServer.layer(createServer, { host, port })).pipe(
+    Effect.mapError((error) => serverStartError(host, port, error)),
     Effect.catchTag("PortInUseError", ({ port }) => portInUse(port)),
   );
   return yield* startupListener(version).pipe(

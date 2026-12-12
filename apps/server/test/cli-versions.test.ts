@@ -4,7 +4,7 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { DateTime, Effect, FileSystem, Option } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { packageVersion, Port, ProviderCommand, SignInCommand } from "../src/cli.ts";
-import { UiOrigin } from "@usine/config/factory";
+import { ServerOrigin } from "../src/deployment.ts";
 import {
   InstanceLaunch,
   InstanceRecord,
@@ -41,7 +41,7 @@ it.live("signs in with the release in the version header, and reports a version 
     const release = yield* packageVersion();
     const refused = yield* signIn(
       InstanceDirectory.make("/nonexistent"),
-      SignInCommand.make({ action: "device", origin: UiOrigin.make("https://usine.example") }),
+      SignInCommand.make({ action: "device", origin: ServerOrigin.make("https://usine.example") }),
     ).pipe(Effect.provideService(HttpClient.HttpClient, otherRelease(sent)), Effect.flip);
     assert.deepStrictEqual(sent, [release]);
     assert.strictEqual(refused._tag, "SignInError");

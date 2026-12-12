@@ -1,3 +1,5 @@
+import type { ServerOrigin } from "../deployment.ts";
+import type { AppRequestId, StartDevice } from "@usine/api/auth";
 import { MemberAccess } from "./access.ts";
 import {
   type AccessScope,
@@ -6,18 +8,24 @@ import {
   type PermissionGrant,
 } from "@usine/core/access";
 import type { OperationName } from "@usine/core/plugin";
-import type { UiOrigin, UsineConfig } from "@usine/config/factory";
+import { WebRoutes } from "@usine/api/web";
+import type { ClientOrigin, UiOrigin, UsineConfig } from "@usine/config/factory";
 import { OperatorLogin } from "@usine/core/operator";
 import { Clock, Context, Effect, Layer, Option, Redacted, Ref, type Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { type PostingCredential, turnGrants } from "@usine/core/conversation";
-import { HttpServerRequest } from "effect/http";
 import type { IpNetwork } from "effect/net";
-import { type ClientAddress, clientAddress } from "./client.ts";
+import {
+  pendingSignInLimit,
+  type SignInClient,
+  type SignInEndpoint,
+  signInLimiter,
+} from "./limit.ts";
 import { GitHubSignIn } from "./github.ts";
 import {
   AccessDenied,
   ConfigurationMissing,
+  DeviceRequestLimit,
   ExpiryBeyondCaller,
   ExpiryInPast,
   GitHubAuthorizationFailed,
@@ -65,6 +73,7 @@ import {
 import { AuthStore } from "./store.ts";
 import { randomSecret, secretHash } from "./crypto.ts";
 import {
+  checkExpiry,
   checkScopeEdit,
   checkTokenRequest,
   type DeclaredPluginOperations,
@@ -95,24 +104,24 @@ export interface IssuedToken {
   readonly csrf: string;
 }
 interface WebState {
+  readonly appRequest: Option.Option<AppRequestId>;
   readonly expires: number;
   readonly bootstrap: boolean;
 }
+interface DeviceReservation {
+  readonly _tag: "Reserved";
+  readonly client: SignInClient;
+}
 interface DeviceState {
+  readonly _tag: "Pending";
+  readonly client: SignInClient;
+  readonly options: typeof StartDevice.Type;
   readonly expires: number;
   readonly code: Redacted.Redacted<string>;
   readonly nextPoll: number;
   readonly interval: number;
-  readonly name: TokenName;
-}
-interface LimitWindow {
-  readonly until: number;
-  readonly count: number;
 }
 const TEN_MINUTES = 600_000;
-const LIMIT_WINDOW = 60_000;
-const CLIENT_LIMIT = 60;
-const INSTANCE_LIMIT = 600;
 const SESSION_LIFETIME = 30 * 24 * 60 * 60 * 1000;
 
 /** Why a credential that a supervisor turn or call posted with no longer authenticates. */
@@ -191,8 +200,9 @@ export class Authentication extends Context.Service<
       IssuedToken,
       NoPersonalIdentity | NotAMember | StoreFailed
     >;
-    readonly origin: UiOrigin;
-    readonly origins: ReadonlyArray<UiOrigin>;
+    readonly origin: ServerOrigin;
+    readonly uiUrl: Option.Option<UiOrigin | ServerOrigin>;
+    readonly origins: ReadonlyArray<ClientOrigin>;
     readonly githubAvailable: Effect.Effect<boolean>;
     /**
      * Fails with `auth.personal_identity_only` for a member whom a personal identity keeps from
@@ -212,13 +222,16 @@ export class Authentication extends Context.Service<
     readonly link: Effect.Effect<string, SignInRateLimited | StoreFailed>;
     readonly consumeLink: (
       secret: string,
+      as: Option.Option<"token">,
     ) => Effect.Effect<IssuedToken, SignInLinkInvalid | SignInRateLimited | EnrollmentRefusal>;
     readonly startWeb: (
       bootstrap: boolean,
+      appRequest: Option.Option<AppRequestId>,
     ) => Effect.Effect<
       { readonly state: Redacted.Redacted<string>; readonly url: string },
       GitHubSignInRefusal
     >;
+    readonly appRequestForState: (state: string) => Effect.Effect<Option.Option<AppRequestId>>;
     readonly finishWeb: (
       state: string,
       code: string,
@@ -230,14 +243,18 @@ export class Authentication extends Context.Service<
       | GitHubAuthorizationRefused
       | EnrollmentRefusal
     >;
-    readonly startDevice: (name: TokenName) => Effect.Effect<
+    readonly issueDevice: (
+      member: Member,
+      options: typeof StartDevice.Type,
+    ) => Effect.Effect<IssuedToken, ExpiryInPast | PersonalIdentityOnly | StoreFailed | NotAMember>;
+    readonly startDevice: (options: typeof StartDevice.Type) => Effect.Effect<
       {
         readonly id: Redacted.Redacted<string>;
         readonly userCode: string;
         readonly verificationUri: string;
         readonly interval: number;
       },
-      GitHubSignInRefusal | GitHubAuthorizationFailed
+      GitHubSignInRefusal | GitHubAuthorizationFailed | DeviceRequestLimit | ExpiryInPast
     >;
     readonly pollDevice: (
       id: string,
@@ -245,12 +262,14 @@ export class Authentication extends Context.Service<
       Option.Option<IssuedToken>,
       | SignInExpired
       | PollTooSoon
+      | ExpiryInPast
+      | PersonalIdentityOnly
       | GitHubSignInRefusal
       | GitHubAuthorizationFailed
       | GitHubAuthorizationRefused
       | EnrollmentRefusal
     >;
-    readonly limit: (endpoint: string) => Effect.Effect<void, SignInRateLimited>;
+    readonly limit: (endpoint: SignInEndpoint) => Effect.Effect<SignInClient, SignInRateLimited>;
     readonly signOut: (secret: string) => Effect.Effect<void, Unauthenticated | CredentialRefusal>;
     /**
      * Returns the current access of the credential with which `member` posted a message: the
@@ -293,8 +312,9 @@ export class Authentication extends Context.Service<
 >()("@usine/server/auth/authentication") {}
 
 export const authenticationLayer = (options: {
-  readonly origin: UiOrigin;
-  readonly origins: ReadonlyArray<UiOrigin>;
+  readonly origin: ServerOrigin;
+  readonly uiUrl: Option.Option<UiOrigin | ServerOrigin>;
+  readonly origins: ReadonlyArray<ClientOrigin>;
   readonly localToken: Redacted.Redacted<string>;
   readonly trustedProxies: ReadonlyArray<IpNetwork.IpNetwork>;
 }) =>
@@ -311,9 +331,37 @@ export const authenticationLayer = (options: {
       >();
       const bootstrapSessions = new Map<TokenHash, number>();
       const states = new Map<TokenHash, WebState>();
-      const devices = new Map<TokenHash, DeviceState>();
-      const clientLimits = new Map<string, LimitWindow>();
-      const instanceLimits = new Map<string, LimitWindow>();
+      const devices = new Map<TokenHash, DeviceState | DeviceReservation>();
+      const reserve = (hash: TokenHash, client: SignInClient) => {
+        const reservation: DeviceReservation = { _tag: "Reserved", client };
+        devices.set(hash, reservation);
+        return reservation;
+      };
+      const reserveDevice = Effect.fn("Authentication.reserveDevice")(function* (
+        hash: TokenHash,
+        client: SignInClient,
+      ) {
+        yield* Effect.annotateCurrentSpan({ client });
+        const reached = pendingSignInLimit(client, devices.values());
+        if (Option.isSome(reached)) {
+          yield* Effect.logWarning("Pending device sign-in limit reached", reached.value);
+          return yield* apiError(DeviceRequestLimit, {});
+        }
+        return reserve(hash, client);
+      });
+      const withDeviceSlot = <A, E, E2>(
+        hash: TokenHash,
+        acquire: Effect.Effect<DeviceReservation, E2>,
+        use: Effect.Effect<A, E>,
+      ) =>
+        Effect.acquireUseRelease(
+          acquire,
+          () => use,
+          (reservation) =>
+            Effect.sync(() => {
+              if (devices.get(hash) === reservation) devices.delete(hash);
+            }),
+        );
       const turnCredentials = new Map<
         TokenHash,
         {
@@ -335,16 +383,15 @@ export const authenticationLayer = (options: {
       const sole = yield* Ref.make(Option.none<GitHubUser>());
       const localHash = options.localToken.pipe(Redacted.value, secretHash);
       const csrf = (secret: string) => secretHash(`csrf:${secret}`);
+      const { uiUrl } = options;
       const callback = `${options.origin}/api/auth/callback`;
       const prune = (now: number) => {
         for (const [key, link] of links) if (link.expires <= now) links.delete(key);
         for (const [key, expires] of bootstrapSessions)
           if (expires <= now) bootstrapSessions.delete(key);
         for (const [key, value] of states) if (value.expires <= now) states.delete(key);
-        for (const windows of [clientLimits, instanceLimits])
-          for (const [key, window] of windows) if (window.until <= now) windows.delete(key);
         for (const [key, value] of devices)
-          if (value.expires <= now) {
+          if (value._tag === "Pending" && value.expires <= now) {
             Redacted.wipeUnsafe(value.code);
             devices.delete(key);
           }
@@ -585,61 +632,32 @@ export const authenticationLayer = (options: {
         if (Option.isSome(access.refusal)) return yield* access.refusal.value;
         return access;
       });
-      const limit = Effect.fn("Authentication.limit")(function* (endpoint: string) {
-        const now = yield* Clock.currentTimeMillis;
-        prune(now);
-        const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
-        const resolved = Option.match(request, {
-          onNone: ():
-            | ClientAddress
-            | { readonly address: string; readonly source: "in-process" } => ({
-            address: "in-process",
-            source: "in-process",
+      const limit = signInLimiter(options.trustedProxies, prune);
+      const issueDevice = Effect.fn("Authentication.issueDevice")(function* (
+        member: Member,
+        options: typeof StartDevice.Type,
+      ) {
+        const refusal = yield* refusalOf(member.id);
+        if (Option.isSome(refusal)) return yield* refusal.value;
+        const expiresAt = Option.fromUndefinedOr(options.expiresAt);
+        yield* checkExpiry(expiresAt).pipe(Effect.annotateLogs({ memberId: member.id }));
+        const grants = yield* access.permissions(member.id);
+        const scopes =
+          options.scopes === undefined ? grants : intersectPermissions(grants, options.scopes);
+        return yield* issue(
+          member,
+          "device",
+          options.name,
+          Option.some({
+            name: options.name,
+            scopes,
+            operations: Option.none(),
+            expiresAt,
           }),
-          onSome: (current) => clientAddress(current, options.trustedProxies),
-        });
-        const client = resolved.address;
-        const source = resolved.source === "connection" ? resolved.reason : resolved.source;
-        yield* Effect.annotateCurrentSpan({ endpoint, client, source });
-        if (resolved.source === "connection" && resolved.forwardedFor !== undefined) {
-          const forwardedFor = resolved.forwardedFor.slice(0, 200);
-          if (resolved.reason === "unreadable-forwarded-entry")
-            yield* Effect.logWarning(
-              "A trusted proxy sent an X-Forwarded-For entry that isn't an IP address; counting sign-in requests against the proxy",
-              { endpoint, client, forwardedFor },
-            );
-          else if (resolved.reason === "untrusted-peer")
-            yield* Effect.logInfo(
-              "Ignored X-Forwarded-For from a peer outside auth.trusted_proxies; counting sign-in requests against the peer",
-              { endpoint, client, forwardedFor },
-            );
-        }
-        const clientKey = `${endpoint} ${client}`;
-        const clientWindow = clientLimits.get(clientKey) ?? { until: now + LIMIT_WINDOW, count: 0 };
-        if (clientWindow.count >= CLIENT_LIMIT) {
-          yield* Effect.logWarning("Sign-in rate limit reached for a client", {
-            endpoint,
-            client,
-            source,
-          });
-          return yield* apiError(SignInRateLimited, {});
-        }
-        const instanceWindow = instanceLimits.get(endpoint) ?? {
-          until: now + LIMIT_WINDOW,
-          count: 0,
-        };
-        if (instanceWindow.count >= INSTANCE_LIMIT) {
-          yield* Effect.logWarning("Instance-wide sign-in rate limit reached", {
-            endpoint,
-            client,
-            source,
-          });
-          return yield* apiError(SignInRateLimited, {});
-        }
-        clientLimits.set(clientKey, { ...clientWindow, count: clientWindow.count + 1 });
-        instanceLimits.set(endpoint, { ...instanceWindow, count: instanceWindow.count + 1 });
+        );
       });
       return Authentication.of({
+        issueDevice,
         createToken: Effect.fn("Authentication.createToken")(function* (
           secret,
           request,
@@ -713,7 +731,8 @@ export const authenticationLayer = (options: {
           return yield* issue(member, "session", TokenName.make("Browser"));
         }).pipe(Effect.withSpan("Authentication.soleMemberSession")),
         origin: options.origin,
-        origins: [options.origin, ...options.origins],
+        uiUrl,
+        origins: options.origins,
         githubAvailable: Effect.flatMap(Ref.get(sole), (only) =>
           Option.isSome(only) ? Effect.succeed(false) : github.available,
         ),
@@ -731,9 +750,13 @@ export const authenticationLayer = (options: {
               : Option.fromUndefinedOr((yield* store.members)[0]?.id),
           });
           yield* Effect.logInfo("One-time sign-in link issued");
-          return `${options.origin}/sign-in#link=${Redacted.value(secret)}`;
+          const link = Redacted.value(secret);
+          return Option.match(uiUrl, {
+            onNone: () => link,
+            onSome: (url) => url + WebRoutes.signIn({ link }),
+          });
         }),
-        consumeLink: Effect.fn("Authentication.consumeLink")(function* (secret) {
+        consumeLink: Effect.fn("Authentication.consumeLink")(function* (secret, as) {
           const hash = secretHash(secret);
           const link = links.get(hash);
           links.delete(hash);
@@ -747,9 +770,12 @@ export const authenticationLayer = (options: {
             const member = members.find((entry) => entry.id === memberId);
             if (member === undefined)
               return yield* apiError(SignInLinkInvalid, { reason: "member_removed" });
-            return yield* issue(member, "session", TokenName.make("Browser"));
+            return Option.isSome(as)
+              ? yield* issue(member, "device", TokenName.make("Sign-in link"))
+              : yield* issue(member, "session", TokenName.make("Browser"));
           }
           if (members.length > 0) return yield* apiError(SetupCompleted, {});
+          if (Option.isSome(as)) return yield* apiError(NotAMember, {});
           const session = randomSecret();
           bootstrapSessions.set(
             session.pipe(Redacted.value, secretHash),
@@ -758,7 +784,7 @@ export const authenticationLayer = (options: {
           yield* Effect.logInfo("Setup session opened with a one-time link");
           return { secret: session, csrf: session.pipe(Redacted.value, csrf) };
         }),
-        startWeb: Effect.fn("Authentication.startWeb")(function* (bootstrap) {
+        startWeb: Effect.fn("Authentication.startWeb")(function* (bootstrap, appRequest) {
           yield* limit("web");
           yield* refuseGitHubSignIn();
           const state = randomSecret();
@@ -766,9 +792,14 @@ export const authenticationLayer = (options: {
           states.set(state.pipe(Redacted.value, secretHash), {
             expires: (yield* Clock.currentTimeMillis) + TEN_MINUTES,
             bootstrap,
+            appRequest,
           });
           return { state, url };
         }),
+        appRequestForState: (state) =>
+          Effect.sync(
+            () => states.get(secretHash(state))?.appRequest ?? Option.none<AppRequestId>(),
+          ),
         finishWeb: Effect.fn("Authentication.finishWeb")(function* (state, code) {
           const hash = secretHash(state);
           const pending = states.get(hash);
@@ -783,60 +814,80 @@ export const authenticationLayer = (options: {
           const member = yield* memberFor(user, pending.bootstrap);
           return yield* issue(member, "session", TokenName.make("Browser"));
         }),
-        startDevice: Effect.fn("Authentication.startDevice")(function* (name) {
-          yield* limit("device");
+        startDevice: Effect.fn("Authentication.startDevice")(function* (options) {
+          yield* checkExpiry(Option.fromUndefinedOr(options.expiresAt));
+          const client = yield* limit("device");
           yield* refuseGitHubSignIn();
-          const response = yield* github.device;
           const id = randomSecret();
-          const now = yield* Clock.currentTimeMillis;
-          devices.set(id.pipe(Redacted.value, secretHash), {
-            expires: now + response.expires_in * 1000,
-            code: response.device_code,
-            nextPoll: now + response.interval * 1000,
-            interval: response.interval,
-            name,
-          });
-          return {
-            id,
-            userCode: response.user_code,
-            verificationUri: response.verification_uri,
-            interval: response.interval,
-          };
+          const hash = id.pipe(Redacted.value, secretHash);
+          return yield* withDeviceSlot(
+            hash,
+            reserveDevice(hash, client),
+            Effect.gen(function* () {
+              const response = yield* github.device;
+              const now = yield* Clock.currentTimeMillis;
+              devices.set(hash, {
+                _tag: "Pending",
+                client,
+                expires: now + response.expires_in * 1000,
+                code: response.device_code,
+                options,
+                nextPoll: now + response.interval * 1000,
+                interval: response.interval,
+              });
+              return {
+                id,
+                userCode: response.user_code,
+                verificationUri: response.verification_uri,
+                interval: response.interval,
+              };
+            }),
+          );
         }),
         pollDevice: Effect.fn("Authentication.pollDevice")(function* (id) {
           const hash = secretHash(id);
+          const now = yield* Clock.currentTimeMillis;
           const state = devices.get(hash);
-          if (state === undefined || state.expires <= (yield* Clock.currentTimeMillis)) {
+          if (state === undefined || state._tag === "Reserved" || state.expires <= now) {
             yield* limit("invalid-device-poll");
             return yield* apiError(SignInExpired, { flow: "device" });
           }
-          const now = yield* Clock.currentTimeMillis;
           if (state.nextPoll > now) return yield* apiError(PollTooSoon, {});
           yield* limit("device-poll");
-          devices.delete(hash);
-          yield* refuseGitHubSignIn().pipe(
-            Effect.tapError(() => Effect.sync(() => Redacted.wipeUnsafe(state.code))),
+          const claim = Effect.suspend(() =>
+            devices.get(hash) === state
+              ? Effect.succeed(reserve(hash, state.client))
+              : Effect.fail(apiError(SignInExpired, { flow: "device" })),
           );
-          const user = yield* github.poll(state.code).pipe(
-            Effect.tapError((error) => {
-              if (error.code === "auth.poll_too_soon")
-                devices.set(hash, {
-                  ...state,
-                  interval: state.interval + 5,
-                  nextPoll: now + (state.interval + 5) * 1000,
-                });
-              else Redacted.wipeUnsafe(state.code);
-              return Effect.void;
+          return yield* withDeviceSlot(
+            hash,
+            claim,
+            Effect.gen(function* () {
+              yield* refuseGitHubSignIn().pipe(
+                Effect.tapError(() => Effect.sync(() => Redacted.wipeUnsafe(state.code))),
+              );
+              const user = yield* github.poll(state.code).pipe(
+                Effect.tapError((error) => {
+                  if (error.code === "auth.poll_too_soon")
+                    devices.set(hash, {
+                      ...state,
+                      interval: state.interval + 5,
+                      nextPoll: now + (state.interval + 5) * 1000,
+                    });
+                  else Redacted.wipeUnsafe(state.code);
+                  return Effect.void;
+                }),
+              );
+              if (Option.isNone(user)) {
+                devices.set(hash, { ...state, nextPoll: now + state.interval * 1000 });
+                return Option.none();
+              }
+              Redacted.wipeUnsafe(state.code);
+              const member = yield* memberFor(user.value, false);
+              const token = yield* issueDevice(member, state.options);
+              return Option.some(token);
             }),
           );
-          if (Option.isNone(user)) {
-            devices.set(hash, { ...state, nextPoll: now + state.interval * 1000 });
-            return Option.none();
-          }
-          Redacted.wipeUnsafe(state.code);
-          const member = yield* memberFor(user.value, false);
-          const token = yield* issue(member, "device", state.name);
-          return Option.some(token);
         }),
         postingAccess,
         turnCredential: (member, scope, credential) =>

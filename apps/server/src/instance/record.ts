@@ -5,7 +5,7 @@ import { renameSync, writeFileSync } from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { type Brand, DateTime, Effect, FileSystem, Option, Schema } from "effect";
-import { UiOrigin } from "@usine/config/factory";
+import { deploymentFields, ServerOrigin } from "../deployment.ts";
 import { DEFAULT_LOG_LEVEL, Port, type UpCommand, UpLogLevel } from "../cli.ts";
 import { LaunchdService } from "./launchd.ts";
 import { SystemdUnit } from "./systemd.ts";
@@ -26,9 +26,10 @@ export class InstanceLaunch extends Schema.Class<
   /** The CLI entry point, from `process.argv[1]`. */
   script: Schema.NonEmptyString,
   port: Port,
+  ...deploymentFields,
   /** The origin of `--origin`, which a record omits without one. */
-  origin: Schema.OptionFromOptionalKey(UiOrigin).pipe(
-    Schema.withConstructorDefault(Effect.succeed(Option.none<UiOrigin>())),
+  origin: Schema.OptionFromOptionalKey(ServerOrigin).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<ServerOrigin>())),
   ),
   /** Decodes as `Info` from a record that a `usine up` without `--log-level` wrote. */
   logLevel: UpLogLevel.pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_LOG_LEVEL))),
@@ -39,7 +40,17 @@ export class InstanceLaunch extends Schema.Class<
  * Returns how this process was started with the settings of `command`. Dies without
  * `process.argv[1]`, which a CLI always has.
  */
-export const currentLaunch = ({ port, origin, logLevel, allowVolatileInstance }: UpCommand) =>
+export const currentLaunch = ({
+  port,
+  origin,
+  logLevel,
+  allowVolatileInstance,
+  host,
+  uiUrl,
+  web,
+  noWeb,
+  allowInsecureHttp,
+}: UpCommand) =>
   Schema.decodeUnknownEffect(Schema.NonEmptyString)(process.argv[1]).pipe(
     Effect.map((script) =>
       InstanceLaunch.make({
@@ -48,6 +59,11 @@ export const currentLaunch = ({ port, origin, logLevel, allowVolatileInstance }:
         script,
         port,
         origin,
+        host,
+        uiUrl,
+        web,
+        noWeb,
+        allowInsecureHttp,
         logLevel,
         allowVolatileInstance,
       }),

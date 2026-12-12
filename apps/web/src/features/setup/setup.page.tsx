@@ -4,7 +4,7 @@ import type { AccessProblem, AccessProblemEntry } from "@usine/api/github";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";
-import { rejectionMessage } from "~/lib/api";
+import { apiUrls, rejectionMessage } from "~/lib/api";
 import { AppSetup } from "~/features/setup/components/app-setup";
 import { IdentityChoice } from "~/features/setup/components/identity-choice";
 import { PersonalCard } from "~/features/setup/components/personal-card";
@@ -139,7 +139,10 @@ export const SetupPage = ({ error }: SetupPageProps) => {
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">{signInHelp}</p>
               {state.github ? (
-                <Button nativeButton={false} render={<a href="/api/auth/github" />}>
+                <Button
+                  nativeButton={false}
+                  render={<a href={apiUrls().authentication.github({ query: {} })} />}
+                >
                   {signInLabel}
                 </Button>
               ) : (

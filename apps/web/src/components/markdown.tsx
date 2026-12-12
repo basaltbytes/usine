@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { Reference } from "~/components/references/reference";
 import { ReferenceScopeContext } from "~/components/references/scope";
 import { REFERENCE_ELEMENT, remarkReferences } from "~/lib/references/syntax";
+import { clientConfig } from "~/lib/client";
 import { cn } from "~/lib/utils";
 
 type RemarkPlugins = NonNullable<Options["remarkPlugins"]>;
@@ -26,11 +27,14 @@ const linkTarget = (url: string | undefined) =>
  */
 const appHref = (url: string | undefined, router: AnyRouter | null): string | undefined => {
   if (url === undefined || router === null) return undefined;
-  const { origin } = window.location;
+  const { webOrigins } = clientConfig();
   const absolute = URL.canParse(url);
   if (!absolute && !(url.startsWith("/") && !url.startsWith("//"))) return undefined;
-  const target = new URL(url, origin);
-  if (target.origin !== origin || (absolute && !["http:", "https:"].includes(target.protocol)))
+  const target = new URL(url, webOrigins[0]);
+  if (
+    !webOrigins.includes(target.origin) ||
+    (absolute && !["http:", "https:"].includes(target.protocol))
+  )
     return undefined;
   const [, params, route] = router.getMatchedRoutes(target.pathname);
   return route === undefined || params["**"] !== undefined

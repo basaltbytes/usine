@@ -105,6 +105,11 @@ const listen = (port, started, answered) =>
   );
 
 const noEnvironment = {
+  host: Option.none(),
+  web: Option.none(),
+  uiUrl: Option.none(),
+  noWeb: Option.none(),
+  allowInsecureHttp: Option.none(),
   port: Option.none(),
   origin: Option.none(),
   logLevel: Option.none(),

@@ -158,6 +158,16 @@ export const requireMember = Effect.fn("Authentication.requireMember")(function*
   return caller.member.value;
 });
 
+export const checkExpiry = Effect.fn("Authentication.checkExpiry")(function* (
+  expiry: Option.Option<number>,
+) {
+  if (Option.isNone(expiry)) return;
+  if (expiry.value <= (yield* Clock.currentTimeMillis)) {
+    yield* Effect.logWarning("Token creation refused: expiry is not in the future");
+    return yield* apiError(ExpiryInPast, {});
+  }
+});
+
 /**
  * Checks that `caller` may create the device token of `request`: its scopes, operation ceiling,
  * plugin operations, and expiry fit the caller's own. Returns the member and the request with its
@@ -185,13 +195,7 @@ export const checkTokenRequest = Effect.fn("Authentication.checkTokenRequest")(f
     [],
     declared,
   );
-  const now = yield* Clock.currentTimeMillis;
-  if (Option.exists(request.expiresAt, (expiresAt) => expiresAt <= now)) {
-    yield* Effect.logWarning("Token creation refused: expiry is not in the future", {
-      memberId: member.id,
-    });
-    return yield* apiError(ExpiryInPast, {});
-  }
+  yield* checkExpiry(request.expiresAt).pipe(Effect.annotateLogs({ memberId: member.id }));
   // A device token can't issue a token that outlives it.
   const callerExpiry = deviceExpiry(caller);
   if (

@@ -124,7 +124,13 @@ export const tracingLayer = (
     Layer.merge(
       Layer.effect(
         UrlParams.CurrentRedactedNames,
-        Effect.map(UrlParams.CurrentRedactedNames, (names) => [...names, "code", "state"]),
+        Effect.map(UrlParams.CurrentRedactedNames, (names) => [
+          ...names,
+          "code",
+          "state",
+          "app_request",
+          "request",
+        ]),
       ),
     ),
   );

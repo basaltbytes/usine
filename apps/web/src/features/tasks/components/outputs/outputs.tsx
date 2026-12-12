@@ -1,3 +1,6 @@
+import { api, rejectionMessage } from "~/lib/api";
+import { useMutation } from "@tanstack/react-query";
+import { ErrorAlert } from "~/components/error-alert";
 import type { RunId } from "@usine/core/run";
 import type { TaskOutputView, TaskPageView } from "@usine/api/task";
 import type { ReactNode } from "react";
@@ -22,20 +25,32 @@ type OutputRenderer = (output: TaskOutputView) => ReactNode;
  */
 const outputRenderers: ReadonlyMap<string, OutputRenderer> = new Map();
 
-/** The operator API path that reads the output's content. */
-const outputPath = ({ runId, name }: TaskOutputView) =>
-  `/api/runs/${encodeURIComponent(runId)}/outputs/${name}`;
-
-const jsonDownload: OutputRenderer = (output) => (
-  <a
-    className="text-primary underline-offset-4 hover:underline"
-    href={outputPath(output)}
-    download={`${output.name}.json`}
-    aria-label={downloadOutputLabel(output.name)}
-  >
-    {downloadOutput}
-  </a>
-);
+const download = async ({ runId, name }: TaskOutputView) => {
+  const json = await api((client) => client.runOutput({ params: { runId, name } }));
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(json)], { type: "application/json" }));
+  link.download = `${name}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 0);
+};
+const JsonDownload = ({ output }: { readonly output: TaskOutputView }) => {
+  const mutation = useMutation({ mutationFn: download });
+  return (
+    <>
+      <Button
+        variant="link"
+        size="inline"
+        disabled={mutation.isPending}
+        aria-label={downloadOutputLabel(output.name)}
+        onClick={() => mutation.mutate(output)}
+      >
+        {downloadOutput}
+      </Button>
+      {mutation.isError && <ErrorAlert message={rejectionMessage(mutation.error)} />}
+    </>
+  );
+};
+const jsonDownload: OutputRenderer = (output) => <JsonDownload output={output} />;
 
 type TaskOutputsProps = {
   readonly task: TaskPageView;

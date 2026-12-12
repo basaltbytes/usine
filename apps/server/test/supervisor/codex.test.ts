@@ -104,6 +104,7 @@ const turnTools = Effect.gen(function* () {
   const link = new URL(signIn);
   const session = yield* services.authentication.consumeLink(
     new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+    Option.none(),
   );
   const routes = yield* Layer.build(HttpRouter.layer);
   const router = Context.get(routes, HttpRouter.HttpRouter);

@@ -29,7 +29,7 @@ import { Effect } from "effect";
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
 import type { Page, Request, Route } from "playwright";
 import vite from "./vite.config.ts";
-import { CONTENT_SECURITY_POLICY } from "../server/src/content-security-policy.ts";
+import { webSecurityHeaders } from "./security.ts";
 
 // Set on Workers from infra/hetzner/cloud-init.yaml, which use Debian's Chromium, not Playwright's.
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
@@ -162,7 +162,7 @@ export default mergeConfig(
                 executablePath === undefined ? {} : { launchOptions: { executablePath } },
               ),
               commands: {
-                contentSecurityPolicy: async () => CONTENT_SECURITY_POLICY,
+                contentSecurityPolicy: async () => webSecurityHeaders()["content-security-policy"],
                 // Records every request of the page until `recordedRequests`, and fails those that
                 // would leave the test server, so that no test reaches the network.
                 recordRequests: async ({ page }) => {

@@ -25,7 +25,7 @@ import { Deferred, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { checkRunAttentionFor } from "../src/operator/check-runs.ts";
 import { ReadyOverview } from "@usine/api/overview";
-import { InstanceOrigin, RunChecks, taskPageUrl } from "../src/run-checks.ts";
+import { WebUiUrl, RunChecks, taskPageUrl } from "../src/run-checks.ts";
 import { testAppLayer, testPersonalIdentity, withAppIdentity } from "./support/github-app.ts";
 import { GitHubIdentity } from "@usine/github/identity";
 
@@ -301,7 +301,7 @@ describe("run check runs", () => {
       assert.strictEqual(records.get(runId)?.head, head);
     }).pipe(
       Effect.provide(layer),
-      Effect.provideService(InstanceOrigin, Option.some(new URL("https://usine.example"))),
+      Effect.provideService(WebUiUrl, Option.some(new URL("https://usine.example"))),
     );
   });
 

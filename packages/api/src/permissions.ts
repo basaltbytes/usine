@@ -155,6 +155,10 @@ export const catalogPermissions = {
 
 /** The sign-in paths that a request reaches without a session or token. */
 export const publicAuthPaths: ReadonlySet<string> = new Set([
+  AuthApi.endpoints.appRequest.path,
+  AuthApi.endpoints.appToken.path,
+  AuthApi.endpoints.authorize.path,
+  AuthApi.endpoints.authorizeSignIn.path,
   "/api/health",
   "/api/auth/github",
   "/api/auth/callback",
@@ -169,6 +173,11 @@ export const authPermissions = {
   health: "public",
   info: "public",
   consumeLink: "public",
+  appRequest: "public",
+  appToken: "public",
+  authorize: "public",
+  authorizeSignIn: "public",
+  decide: "public",
   github: "public",
   callback: "public",
   device: "public",
@@ -193,6 +202,7 @@ export const setupPermissions = {
   status: "setup",
   identity: "setup",
   manifest: "setup",
+  appStart: "public",
   callback: "public",
   restore: "setup",
   replaceApp: "setup",
@@ -233,6 +243,7 @@ export const publicOperatorPaths: ReadonlySet<string> = new Set([
   DocumentationApi.endpoints.openapi.path,
   VersionsApi.endpoints.read.path,
   SetupApi.endpoints.callback.path,
+  SetupApi.endpoints.appStart.path,
 ]);
 
 /** The routes that tell a client of any version which versions the server runs. */

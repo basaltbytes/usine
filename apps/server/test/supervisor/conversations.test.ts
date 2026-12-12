@@ -91,6 +91,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
     const link = new URL(signIn);
     const browser = yield* services.authentication.consumeLink(
       new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+      Option.none(),
     );
     let issued = 0;
     const token = Effect.fn(function* (

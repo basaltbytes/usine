@@ -4,7 +4,7 @@ import type { PermissionGrant } from "@usine/core/access";
 import { type Can, refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import { createContext, useContext } from "react";
-import { authApi } from "./api";
+import { readSession } from "./api";
 
 /**
  * What the web reads of the session: the effective permissions, what the member may do on the
@@ -24,7 +24,7 @@ export type Session = {
 export const sessionQuery = () =>
   queryOptions({
     queryKey: ["auth-session"],
-    queryFn: (): Promise<Session> => authApi((client) => client.session()),
+    queryFn: (): Promise<Session> => readSession(),
     staleTime: 60_000,
     refetchInterval: (query) =>
       canReadOverview(query.state.data?.permissions ?? []) ? false : 60_000,

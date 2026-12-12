@@ -6,5 +6,5 @@
     "version": false,
     "tag": false
   },
-  "fixed": [["@usine/server", "create-usine"]]
+  "fixed": [["@usine/server", "@usine/web", "create-usine"]]
 }

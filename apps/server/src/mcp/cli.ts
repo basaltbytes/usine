@@ -1,3 +1,4 @@
+import { localUrl } from "../deployment.ts";
 import { NodeStdio } from "@effect/platform-node";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { Config, Effect, Layer, Option } from "effect";
@@ -37,7 +38,7 @@ export const mcpCommand = Effect.fn("Cli.mcp")(function* (
           ),
         );
         const token = yield* readAdminToken(directory);
-        return { origin: `http://127.0.0.1:${record.launch.port}`, token };
+        return { origin: localUrl(record.launch), token };
       }),
   });
   yield* Effect.annotateCurrentSpan({ origin: target.origin });

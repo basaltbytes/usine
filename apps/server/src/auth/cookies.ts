@@ -1,17 +1,20 @@
-import { Effect, Redacted } from "effect";
+import { AppOrigin } from "@usine/config/factory";
+import { Effect, Redacted, Schema } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { IssuedToken } from "./authentication.ts";
 
 /** The cookie that holds the secret of a browser session. */
 export const SESSION_COOKIE = "usine_session";
-/** The cookie that holds the CSRF token of a browser session, which the web UI reads. */
+/** The cookie that holds the CSRF token of a browser session. */
 export const CSRF_COOKIE = "usine_csrf";
 
 /** Returns the secret of the request's bearer token, or else of its session cookie. */
 export const secretOf = (request: HttpServerRequest.HttpServerRequest) =>
   request.headers.authorization?.startsWith("Bearer ") === true
     ? request.headers.authorization.slice(7)
-    : (request.cookies[SESSION_COOKIE] ?? "");
+    : Schema.is(AppOrigin)(request.headers.origin)
+      ? ""
+      : (request.cookies[SESSION_COOKIE] ?? "");
 
 /**
  * Sets the session and CSRF cookies of `issued` on `response`, which signs the browser in. The

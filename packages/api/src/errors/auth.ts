@@ -1,6 +1,27 @@
 import { Schema } from "effect";
 import { ApiError } from "./api-error.ts";
 
+export class AppRequestUnknown extends ApiError<AppRequestUnknown>()(
+  "auth.app_request_unknown",
+  404,
+  {},
+) {}
+export class AppReturnRefused extends ApiError<AppReturnRefused>()(
+  "auth.app_return_refused",
+  400,
+  {},
+) {}
+export class AppCodeRefused extends ApiError<AppCodeRefused>()("auth.app_code_refused", 401, {}) {}
+export class AppRequestLimit extends ApiError<AppRequestLimit>()(
+  "auth.app_request_limit",
+  429,
+  {},
+) {}
+export class DeviceRequestLimit extends ApiError<DeviceRequestLimit>()(
+  "auth.device_request_limit",
+  429,
+  {},
+) {}
 // auth: sign-in, sessions, tokens, and members.
 
 /** Operation IDs of a token's ceiling that the published API doesn't have, comma-separated. */
@@ -183,6 +204,11 @@ export const authErrors = [
   UnknownOperations,
   UnknownPluginOperations,
   PluginOperationsExceeded,
+  AppRequestUnknown,
+  AppReturnRefused,
+  AppCodeRefused,
+  AppRequestLimit,
+  DeviceRequestLimit,
   SignInUnverified,
   SignInExpired,
   SignInLinkInvalid,

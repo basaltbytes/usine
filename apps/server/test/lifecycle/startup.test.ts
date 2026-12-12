@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { type InstanceDirectory } from "@usine/core/instance";
 import { HttpClient } from "effect/http";
 import { assert, describe, it } from "@effect/vitest";
-import { type Port, SERVER_HOST } from "../../src/cli.ts";
+import { packageVersion, type Port, SERVER_HOST } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
 import { InstanceLaunch, instanceFiles } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
@@ -245,3 +245,82 @@ describe("usine up --detach and usine restart", { timeout: SCENARIO_TIMEOUT_MS }
     }),
   );
 });
+
+it.live(
+  "keeps the UI URL and API-only listener on restart",
+  () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const port = yield* freePort;
+      const api = "https://usine.example.test";
+      const ui = "https://app.example.test";
+      yield* runCli(directory, [
+        "up",
+        "--allow-volatile-instance",
+        "--detach",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        String(port),
+        "--no-web",
+        "--origin",
+        api,
+        "--ui-url",
+        ui,
+      ]);
+      for (const restart of [false, true]) {
+        if (restart) yield* runCli(directory, ["restart"]);
+        const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+        assert(state._tag === "Running");
+        pids.add(state.record.pid);
+        assert.equal(state.record.launch.host, "0.0.0.0");
+        const client = yield* HttpClient.HttpClient;
+        for (const [path, status] of [
+          ["/", 404],
+          ["/usine-client.json", 404],
+          ["/api/version", 200],
+        ] as const) {
+          const response = yield* client.get(`http://127.0.0.1:${port}${path}`);
+          assert.equal(response.status, status);
+        }
+        const info = yield* client.get(`http://127.0.0.1:${port}/api/auth/info`);
+        const body = yield* info.json;
+        assert.deepInclude(body, { uiUrl: ui });
+        const link = yield* runCli(directory, ["sign-in-link"]);
+        assert.include(link, ui + "/sign-in#link=");
+      }
+      yield* runCli(directory, ["stop"]);
+    }).pipe(run),
+  SCENARIO_TIMEOUT_MS,
+);
+
+it.live(
+  "serves another build after checking its release",
+  () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const root = join(directory, "site");
+      mkdirSync(root);
+      writeFileSync(join(root, "index.html"), "<main>local build</main>");
+      const port = yield* freePort;
+      const args = ["up", "--allow-volatile-instance", "--port", String(port), "--web", root];
+      const missing = yield* runCli(directory, args).pipe(Effect.flip);
+      assert.include(missing.message, "build.json");
+      writeFileSync(join(root, "build.json"), '{"version":"9.9.9"}');
+      const wrong = yield* runCli(directory, args).pipe(Effect.flip);
+      const version = yield* packageVersion();
+      assert.include(wrong.message, version);
+      assert.include(wrong.message, "9.9.9");
+      writeFileSync(join(root, "build.json"), `{"version":"${version}"}`);
+      yield* runCli(directory, [...args, "--detach"]);
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+      const client = yield* HttpClient.HttpClient;
+      const response = yield* client.get(`http://127.0.0.1:${port}/`);
+      const text = yield* response.text;
+      assert.equal(text, "<main>local build</main>");
+      yield* runCli(directory, ["stop"]);
+    }).pipe(run),
+  SCENARIO_TIMEOUT_MS,
+);

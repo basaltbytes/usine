@@ -156,7 +156,7 @@ it.live("enrolls the first admin only after a setup link and a cookie-bound GitH
         cookie: cookie(started),
       }),
     );
-    assert.equal(completed.headers.get("location"), "/setup");
+    assert.equal(completed.headers.get("location"), "https://usine.example/setup");
 
     assert.equal((yield* services.store.members)[0]?.login, alice.login);
 
@@ -180,7 +180,7 @@ it.live("enrolls the first admin only after a setup link and a cookie-bound GitH
 it.live("issues a device token once, refuses non-members, and expires one-time links", () =>
   Effect.gen(function* () {
     const services = yield* authFixture();
-    const started = yield* services.authentication.startDevice(TokenName.make("Laptop"));
+    const started = yield* services.authentication.startDevice({ name: TokenName.make("Laptop") });
     yield* TestClock.adjust("2 seconds");
     const result = yield* services.authentication.pollDevice(Redacted.value(started.id));
     assert.isTrue(Option.isSome(result));
@@ -194,7 +194,9 @@ it.live("issues a device token once, refuses non-members, and expires one-time l
       "auth.sign_in_expired",
     );
     const outsiders = yield* authFixture([alice], bob);
-    const outsider = yield* outsiders.authentication.startDevice(TokenName.make("Laptop"));
+    const outsider = yield* outsiders.authentication.startDevice({
+      name: TokenName.make("Laptop"),
+    });
     yield* TestClock.adjust("2 seconds");
 
     assert.equal(
@@ -207,7 +209,7 @@ it.live("issues a device token once, refuses non-members, and expires one-time l
     yield* TestClock.adjust("11 minutes");
 
     assert.equal(
-      (yield* services.authentication.consumeLink(token).pipe(Effect.flip)).code,
+      (yield* services.authentication.consumeLink(token, Option.none()).pipe(Effect.flip)).code,
       "auth.link_invalid",
     );
     const local = yield* services.authentication.authenticate(localSecret);
@@ -239,11 +241,11 @@ it.live("limits repeated sign-in requests and refuses cross-site link consumptio
       )).status,
       403,
     );
-    yield* services.authentication.consumeLink(token);
+    yield* services.authentication.consumeLink(token, Option.none());
     for (let count = 1; count < 60; count++) yield* services.authentication.link;
 
     assert.equal((yield* services.authentication.link.pipe(Effect.flip)).code, "auth.rate_limited");
-    const started = yield* services.authentication.startDevice(TokenName.make("Phone"));
+    const started = yield* services.authentication.startDevice({ name: TokenName.make("Phone") });
 
     assert.equal(
       (yield* services.authentication.pollDevice(Redacted.value(started.id)).pipe(Effect.flip))
@@ -257,10 +259,12 @@ it.live("reads the client address from X-Forwarded-For only behind a trusted pro
   Effect.gen(function* () {
     const direct = (yield* authFixture()).authentication;
     for (let count = 0; count < 60; count++)
-      yield* direct.startWeb(false).pipe(from("127.0.0.1", `203.0.113.${count}`));
+      yield* direct.startWeb(false, Option.none()).pipe(from("127.0.0.1", `203.0.113.${count}`));
 
     assert.equal(
-      (yield* direct.startWeb(false).pipe(from("127.0.0.1", "198.51.100.4"), Effect.flip)).code,
+      (yield* direct
+        .startWeb(false, Option.none())
+        .pipe(from("127.0.0.1", "198.51.100.4"), Effect.flip)).code,
       "auth.rate_limited",
     );
 
@@ -268,24 +272,28 @@ it.live("reads the client address from X-Forwarded-For only behind a trusted pro
       IpNetwork.fromStringUnsafe("127.0.0.0/8"),
     ])).authentication;
     for (let count = 0; count < 60; count++)
-      yield* proxied.startWeb(false).pipe(from("192.0.2.1", `203.0.113.${count}`));
+      yield* proxied.startWeb(false, Option.none()).pipe(from("192.0.2.1", `203.0.113.${count}`));
     assert.equal(
-      (yield* proxied.startWeb(false).pipe(from("192.0.2.1", "198.51.100.4"), Effect.flip)).code,
+      (yield* proxied
+        .startWeb(false, Option.none())
+        .pipe(from("192.0.2.1", "198.51.100.4"), Effect.flip)).code,
       "auth.rate_limited",
     );
     for (let count = 0; count < 60; count++)
       yield* proxied
-        .startWeb(false)
+        .startWeb(false, Option.none())
         .pipe(from("127.0.0.1", `198.51.100.${count}, 203.0.113.7, 127.0.0.2`));
-    yield* proxied.startWeb(false).pipe(from("127.0.0.1", "198.51.100.201, 203.0.113.9"));
+    yield* proxied
+      .startWeb(false, Option.none())
+      .pipe(from("127.0.0.1", "198.51.100.201, 203.0.113.9"));
 
     assert.equal(
       (yield* proxied
-        .startWeb(false)
+        .startWeb(false, Option.none())
         .pipe(from("127.0.0.1", "198.51.100.200, 203.0.113.7"), Effect.flip)).code,
       "auth.rate_limited",
     );
-    yield* proxied.startWeb(false).pipe(from("127.0.0.1", "203.0.113.8"));
+    yield* proxied.startWeb(false, Option.none()).pipe(from("127.0.0.1", "203.0.113.8"));
   }).pipe(Effect.scoped),
 );
 
@@ -293,42 +301,43 @@ it.live("doesn't count a client's refused requests toward the instance-wide ceil
   Effect.gen(function* () {
     const { authentication: auth } = yield* authFixture();
     for (let count = 0; count < 700; count++)
-      yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.ignore);
+      yield* auth.startWeb(false, Option.none()).pipe(from("203.0.113.7"), Effect.ignore);
 
     assert.equal(
-      (yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.flip)).code,
+      (yield* auth.startWeb(false, Option.none()).pipe(from("203.0.113.7"), Effect.flip)).code,
       "auth.rate_limited",
     );
-    yield* auth.startWeb(false).pipe(from("198.51.100.4"));
+    yield* auth.startWeb(false, Option.none()).pipe(from("198.51.100.4"));
   }).pipe(Effect.scoped),
 );
 
 it.live("resets the client limit and the instance-wide ceiling after a minute", () =>
   Effect.gen(function* () {
     const { authentication: auth } = yield* authFixture();
-    for (let count = 0; count < 60; count++) yield* auth.startWeb(false).pipe(from("203.0.113.7"));
+    for (let count = 0; count < 60; count++)
+      yield* auth.startWeb(false, Option.none()).pipe(from("203.0.113.7"));
     assert.equal(
-      (yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.flip)).code,
+      (yield* auth.startWeb(false, Option.none()).pipe(from("203.0.113.7"), Effect.flip)).code,
       "auth.rate_limited",
     );
     yield* TestClock.adjust("59 seconds");
     assert.equal(
-      (yield* auth.startWeb(false).pipe(from("203.0.113.7"), Effect.flip)).code,
+      (yield* auth.startWeb(false, Option.none()).pipe(from("203.0.113.7"), Effect.flip)).code,
       "auth.rate_limited",
     );
     yield* TestClock.adjust("1 second");
-    yield* auth.startWeb(false).pipe(from("203.0.113.7"));
+    yield* auth.startWeb(false, Option.none()).pipe(from("203.0.113.7"));
 
     yield* TestClock.adjust("1 minute");
     for (let client = 1; client <= 10; client++)
       for (let count = 0; count < 60; count++)
-        yield* auth.startWeb(false).pipe(from(`192.0.2.${client}`));
+        yield* auth.startWeb(false, Option.none()).pipe(from(`192.0.2.${client}`));
     assert.equal(
-      (yield* auth.startWeb(false).pipe(from("198.51.100.4"), Effect.flip)).code,
+      (yield* auth.startWeb(false, Option.none()).pipe(from("198.51.100.4"), Effect.flip)).code,
       "auth.rate_limited",
     );
     yield* TestClock.adjust("1 minute");
-    yield* auth.startWeb(false).pipe(from("198.51.100.4"));
+    yield* auth.startWeb(false, Option.none()).pipe(from("198.51.100.4"));
   }).pipe(Effect.provide(TestClock.layer()), Effect.scoped),
 );
 
@@ -338,20 +347,28 @@ it.live("reads X-Forwarded-For entries that carry a port", () =>
       IpNetwork.fromStringUnsafe("127.0.0.0/8"),
     ])).authentication;
     for (let count = 0; count < 60; count++)
-      yield* auth.startWeb(false).pipe(from("127.0.0.1", `203.0.113.7:${4000 + count}`));
+      yield* auth
+        .startWeb(false, Option.none())
+        .pipe(from("127.0.0.1", `203.0.113.7:${4000 + count}`));
     assert.equal(
-      (yield* auth.startWeb(false).pipe(from("127.0.0.1", "203.0.113.7"), Effect.flip)).code,
+      (yield* auth
+        .startWeb(false, Option.none())
+        .pipe(from("127.0.0.1", "203.0.113.7"), Effect.flip)).code,
       "auth.rate_limited",
     );
-    yield* auth.startWeb(false).pipe(from("127.0.0.1", "203.0.113.8:5000"));
+    yield* auth.startWeb(false, Option.none()).pipe(from("127.0.0.1", "203.0.113.8:5000"));
 
     for (let count = 0; count < 60; count++)
-      yield* auth.startWeb(false).pipe(from("127.0.0.1", `[2001:db8::1]:${4000 + count}`));
+      yield* auth
+        .startWeb(false, Option.none())
+        .pipe(from("127.0.0.1", `[2001:db8::1]:${4000 + count}`));
     assert.equal(
-      (yield* auth.startWeb(false).pipe(from("127.0.0.1", "2001:db8::1"), Effect.flip)).code,
+      (yield* auth
+        .startWeb(false, Option.none())
+        .pipe(from("127.0.0.1", "2001:db8::1"), Effect.flip)).code,
       "auth.rate_limited",
     );
-    yield* auth.startWeb(false).pipe(from("127.0.0.1", "[2001:db8::2]:443"));
+    yield* auth.startWeb(false, Option.none()).pipe(from("127.0.0.1", "[2001:db8::2]:443"));
   }).pipe(Effect.scoped),
 );
 
@@ -372,12 +389,14 @@ it.live(
         IpNetwork.fromStringUnsafe("127.0.0.0/8"),
       ])).authentication;
       for (let count = 0; count < 60; count++)
-        yield* auth.startWeb(false).pipe(from("127.0.0.1", `198.51.100.${count}, unknown`));
+        yield* auth
+          .startWeb(false, Option.none())
+          .pipe(from("127.0.0.1", `198.51.100.${count}, unknown`));
       const refused = yield* auth
-        .startWeb(false)
+        .startWeb(false, Option.none())
         .pipe(from("127.0.0.1", "198.51.100.200, unknown"), Effect.flip, Effect.withLogger(logger));
       assert.equal(refused.code, "auth.rate_limited");
-      yield* auth.startWeb(false).pipe(from("127.0.0.2", "198.51.100.200, unknown"));
+      yield* auth.startWeb(false, Option.none()).pipe(from("127.0.0.2", "198.51.100.200, unknown"));
 
       assert.deepInclude(logs, {
         level: "Warn",
@@ -408,7 +427,7 @@ it.live(
         { disableLogger: true },
       );
       yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
-      const web = yield* services.authentication.startWeb(false);
+      const web = yield* services.authentication.startWeb(false, Option.none());
       const bobSession = yield* services.authentication.finishWeb(
         Redacted.value(web.state),
         "fake",
@@ -445,12 +464,17 @@ it.live(
       yield* services.store.remove(alice.id);
 
       assert.equal(
-        (yield* services.authentication.consumeLink(linkToken(url)).pipe(Effect.flip)).code,
+        (yield* services.authentication
+          .consumeLink(linkToken(url), Option.none())
+          .pipe(Effect.flip)).code,
         "auth.link_invalid",
       );
       const setup = yield* authFixture([]);
       const currentLink = yield* setup.authentication.link;
-      const setupSession = yield* setup.authentication.consumeLink(linkToken(currentLink));
+      const setupSession = yield* setup.authentication.consumeLink(
+        linkToken(currentLink),
+        Option.none(),
+      );
       const setupApp = HttpRouter.toWebHandler(authenticatedRoutes(setup).routes, {
         disableLogger: true,
       });
@@ -483,10 +507,10 @@ it.live(
         { disableLogger: true },
       );
       yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
-      const web = yield* auth.startWeb(false);
+      const web = yield* auth.startWeb(false, Option.none());
       const bobSession = yield* auth.finishWeb(Redacted.value(web.state), "fake");
       const asBob = { authorization: `Bearer ${Redacted.value(bobSession.secret)}` };
-      const laptop = yield* auth.startWeb(false);
+      const laptop = yield* auth.startWeb(false, Option.none());
       const bobLaptop = yield* auth.finishWeb(Redacted.value(laptop.state), "fake");
       const asBobLaptop = { authorization: `Bearer ${Redacted.value(bobLaptop.secret)}` };
       const asLocal = { authorization: `Bearer ${localSecret}` };
@@ -510,7 +534,7 @@ it.live(
         ["alice", "bob", "carol"],
       );
       const info = yield* call("/api/auth/info");
-      assert.deepEqual(info.body, { github: false });
+      assert.deepEqual(info.body, { github: false, uiUrl: "https://usine.example" });
 
       const refusal = "This instance acts on GitHub as carol, so only carol can sign in.";
       // A refused member reads why, so the web UI can show it with a sign-out action.
@@ -543,13 +567,13 @@ it.live(
       assert.deepEqual(signedOut, { status: 200, body: { ok: true } });
 
       const signIn = apiError(GitHubSignInOff, { login: "carol" });
-      const webRefused = yield* auth.startWeb(false).pipe(Effect.flip);
+      const webRefused = yield* auth.startWeb(false, Option.none()).pipe(Effect.flip);
       assert.deepEqual(webRefused, signIn);
-      const device = yield* auth.startDevice(TokenName.make("Laptop")).pipe(Effect.flip);
+      const device = yield* auth.startDevice({ name: TokenName.make("Laptop") }).pipe(Effect.flip);
       assert.deepEqual(device, signIn);
 
       const link = yield* auth.link;
-      const linked = yield* auth.consumeLink(linkToken(link));
+      const linked = yield* auth.consumeLink(linkToken(link), Option.none());
       const access = yield* auth.authenticate(Redacted.value(linked.secret));
       assert.equal(Option.getOrNull(access.member)?.login, "carol");
 
@@ -576,7 +600,7 @@ it.live(
       const revoked = yield* call("/api/auth/session", "GET", asBobLaptop);
       assert.equal(revoked.status, 401);
       const reopened = yield* call("/api/auth/info");
-      assert.deepEqual(reopened.body, { github: true });
+      assert.deepEqual(reopened.body, { github: true, uiUrl: "https://usine.example" });
     }).pipe(Effect.scoped),
 );
 
@@ -584,7 +608,7 @@ it.live("ends the setup sessions when a personal identity's account becomes the 
   Effect.gen(function* () {
     const { authentication: auth } = yield* authFixture([]);
     const link = yield* auth.link;
-    const setup = yield* auth.consumeLink(linkToken(link));
+    const setup = yield* auth.consumeLink(linkToken(link), Option.none());
     const before = yield* auth.authenticate(Redacted.value(setup.secret));
     assert.equal(before.credential, "bootstrap");
     yield* auth.setSoleMember(Option.some(GitHubUser.make({ id: carol.id, login: carol.login })));
@@ -637,13 +661,13 @@ it.live("keeps valid sign-ins available after invalid challenges exhaust their l
     const { authentication: auth } = yield* authFixture();
     const currentLink = yield* auth.link;
     const link = linkToken(currentLink);
-    const web = yield* auth.startWeb(false);
-    const device = yield* auth.startDevice(TokenName.make("Phone"));
+    const web = yield* auth.startWeb(false, Option.none());
+    const device = yield* auth.startDevice({ name: TokenName.make("Phone") });
     for (let count = 0; count < 61; count++) {
       const limited = count < 60 ? undefined : "auth.rate_limited";
 
       assert.equal(
-        (yield* auth.consumeLink("invalid").pipe(Effect.flip)).code,
+        (yield* auth.consumeLink("invalid", Option.none()).pipe(Effect.flip)).code,
         limited ?? "auth.link_invalid",
       );
 
@@ -657,7 +681,7 @@ it.live("keeps valid sign-ins available after invalid challenges exhaust their l
         limited ?? "auth.sign_in_expired",
       );
     }
-    yield* auth.consumeLink(link);
+    yield* auth.consumeLink(link, Option.none());
     yield* auth.finishWeb(Redacted.value(web.state), "fake");
     yield* TestClock.adjust("2 seconds");
     const deviceResult = yield* auth.pollDevice(Redacted.value(device.id));
@@ -673,11 +697,11 @@ it.live("persists a GitHub login rename through web and device sign-in", () =>
       const signIn =
         flow === "web"
           ? Effect.gen(function* () {
-              const started = yield* auth.startWeb(false);
+              const started = yield* auth.startWeb(false, Option.none());
               return yield* auth.finishWeb(Redacted.value(started.state), "fake");
             })
           : Effect.gen(function* () {
-              const started = yield* auth.startDevice(TokenName.make("Phone"));
+              const started = yield* auth.startDevice({ name: TokenName.make("Phone") });
               yield* TestClock.adjust("2 seconds");
               const issued = yield* auth.pollDevice(Redacted.value(started.id));
               assert.isTrue(Option.isSome(issued));

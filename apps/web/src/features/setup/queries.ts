@@ -5,7 +5,7 @@ import { ConfigurationEntityId } from "@usine/core/configuration";
 import { ManifestRequest } from "@usine/api/setup";
 import { Effect, Schema } from "effect";
 import type { SupervisorDraft } from "~/components/configuration/supervisor-fields";
-import { api, setupApi } from "~/lib/api";
+import { api, readSession, setupApi } from "~/lib/api";
 import { objectValue } from "~/lib/configuration/json";
 
 export const setupQuery = () =>
@@ -22,8 +22,12 @@ export const manifestMutationKey = ["setup", "manifest"];
  * Saves how usine acts on GitHub. A saved personal identity also signs the browser in as its
  * account; one that can't use a registry repository saves nothing and lists the repositories.
  */
-export const chooseIdentity = (identity: GitHubIdentityKind) =>
-  setupApi((client) => client.identity({ payload: { identity } }));
+export const chooseIdentity = async (identity: GitHubIdentityKind) => {
+  const result = await setupApi((client) => client.identity({ payload: { identity } }));
+  // Saving the personal account replaces the setup cookie with a member session.
+  if (identity === "personal" && result._tag === "Saved") await readSession();
+  return result;
+};
 /** Moves the saved App credentials to a backup file, so that setup offers a new App. */
 export const replaceApp = () => setupApi((client) => client.replaceApp());
 export const prepareManifest = (name: string, organization: string) =>

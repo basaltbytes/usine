@@ -1,3 +1,5 @@
+import { authPageChecks } from "../support/auth-page.ts";
+import { browserPage } from "../support/browser.ts";
 import { plainText } from "@usine/core/message";
 import { allowed } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
@@ -53,6 +55,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "effect/http";
 import { assert, it } from "vitest";
+import { TestClock } from "effect/testing";
 import { GitHubSignIn, githubSignInLayer } from "../../src/auth/github.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { Setup, type SetupCaller, type SetupConfiguration } from "../../src/setup/control.ts";
@@ -117,7 +120,15 @@ const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const currentDirectory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-setup-" });
   const directory = InstanceDirectory.make(currentDirectory);
-  const auth = yield* authFixture([]);
+  const auth = yield* authFixture(
+    [],
+    alice,
+    undefined,
+    undefined,
+    [],
+    "https://usine.example.test",
+    Option.some("https://app.example.test"),
+  );
   let installation: FakeInstallation | undefined;
   let appOwner = "alice";
   let appStatus = 200;
@@ -310,7 +321,7 @@ const fixture = Effect.gen(function* () {
         headers: { "content-type": "application/json", ...headers },
       };
       if (body !== undefined) options.body = jsonKey(body);
-      return app.handler(new Request(`https://usine.example${path}`, options));
+      return app.handler(new Request(`https://usine.example.test${path}`, options));
     });
   const begin = Effect.gen(function* () {
     const response = yield* request(
@@ -318,7 +329,7 @@ const fixture = Effect.gen(function* () {
       { name: "usine test" },
       {
         authorization: `Bearer ${localSecret}`,
-        origin: "https://usine.example",
+        origin: "https://usine.example.test",
       },
     );
     assert.equal(response.status, 200);
@@ -432,19 +443,27 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
       Schema.fromJsonString(
         Schema.Struct({
           default_permissions: Schema.Record(Schema.String, Schema.String),
+          url: Schema.String,
+          setup_url: Schema.String,
+          redirect_url: Schema.String,
           callback_urls: Schema.Array(Schema.String),
           hook_attributes: Schema.Struct({ url: Schema.String }),
         }),
       ),
     )(begun.manifest).pipe(Effect.orDie);
+    const start = yield* f.request("/api/setup/app/start?state=" + begun.state, undefined, {});
+    assert.equal(start.status, 404);
     const manifest = json1;
     assert.deepEqual(manifest.default_permissions, {
       ...REQUIRED_REPOSITORY_PERMISSIONS,
       checks: "write",
       workflows: "write",
     });
-    assert.deepEqual(manifest.callback_urls, ["https://usine.example/api/auth/callback"]);
-    assert.equal(manifest.hook_attributes.url, "https://usine.example/webhooks/github");
+    assert.equal(manifest.url, "https://app.example.test");
+    assert.equal(manifest.setup_url, "https://app.example.test/setup");
+    assert.equal(manifest.redirect_url, "https://usine.example.test/api/setup/callback");
+    assert.deepEqual(manifest.callback_urls, ["https://usine.example.test/api/auth/callback"]);
+    assert.equal(manifest.hook_attributes.url, "https://usine.example.test/webhooks/github");
     assert.equal((yield* (yield* f.resume).status)._tag, "MissingKey");
     const rejected = yield* f.request(
       `/api/setup/callback?state=${begun.state}&code=code`,
@@ -455,9 +474,9 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     assert.equal(f.requests.length, 0);
     const callback = `/api/setup/callback?state=${begun.state}&code=code`;
     const response = yield* f.request(callback, undefined, { cookie: begun.cookie });
-    assert.equal(response.headers.get("location"), "/setup");
+    assert.equal(response.headers.get("location"), "https://app.example.test/setup");
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-    assert.include(response.headers.get("content-security-policy") ?? "", "script-src 'self'");
+    assert.include(response.headers.get("content-security-policy") ?? "", "default-src 'none'");
     assert.match(response.headers.get("set-cookie") ?? "", /Max-Age=0/);
     const target = `${f.directory}/${GITHUB_APP_SECRETS_PATH}`;
     assert.equal((yield* f.fs.stat(target)).mode & 511, 384);
@@ -476,12 +495,12 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     assert.equal(nextAvailable, true);
     const authorizationUrl = yield* f.github.authorizeUrl(
       "state",
-      "https://usine.example/api/auth/callback",
+      "https://usine.example.test/api/auth/callback",
     );
     assert.match(authorizationUrl, /client_id=Iv1.created/);
     const decodedValue4 = yield* f.github.web(
       "user-code",
-      "https://usine.example/api/auth/callback",
+      "https://usine.example.test/api/auth/callback",
     );
     assert.equal(decodedValue4.login, alice.login);
     const replay = yield* f.request(callback, undefined, { cookie: begun.cookie });
@@ -635,6 +654,7 @@ it("keeps failed exchange recoverable, rejects unsafe requests, and restores leg
     const currentLink = yield* f.auth.authentication.link;
     const session = yield* f.auth.authentication.consumeLink(
       new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "",
+      Option.none(),
     );
     assert.equal(
       (yield* f.request(
@@ -674,7 +694,7 @@ it("drains the activation response before closing setup HTTP and preserves its a
     const f = yield* fixture;
     const currentLink = yield* f.auth.authentication.link;
     const token = new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "";
-    const session = yield* f.auth.authentication.consumeLink(token);
+    const session = yield* f.auth.authentication.consumeLink(token, Option.none());
     const ready = yield* Deferred.make<HttpClient.HttpClient>();
     const json4 = jsonKey({
       app_id: 123,
@@ -711,6 +731,7 @@ const setupSession = (f: Effect.Success<typeof fixture>) =>
     const link = yield* f.auth.authentication.link;
     return yield* f.auth.authentication.consumeLink(
       new URLSearchParams(new URL(link).hash.slice(1)).get("link") ?? "",
+      Option.none(),
     );
   });
 
@@ -721,7 +742,7 @@ const browser = (issued: {
 }) => ({
   cookie: `usine_session=${Redacted.value(issued.secret)}`,
   "x-usine-csrf": issued.csrf,
-  origin: "https://usine.example",
+  origin: "https://usine.example.test",
 });
 
 /** Reads the JSON body of `response`. */
@@ -1005,6 +1026,17 @@ it("saves the personal identity for the local admin token and for its own accoun
     assert.deepEqual(saved, { _tag: "Saved" });
     assert.isNull(local.headers.get("set-cookie"));
     assert.equal(f.saved.length, 1);
+    const link = yield* f.auth.authentication.link;
+    const token = new URLSearchParams(new URL(link).hash.slice(1)).get("link");
+    const consumed = yield* f.request("/api/auth/link/consume", { token, as: "token" }, {});
+    assert.isNull(consumed.headers.get("set-cookie"));
+    const consumedBody = yield* bodyOf(consumed);
+    const credential = yield* Schema.decodeUnknownEffect(Schema.Struct({ token: Schema.String }))(
+      consumedBody,
+    );
+    const signed = yield* f.auth.authentication.authenticate(credential.token);
+    assert.equal(Option.getOrUndefined(signed.member)?.login, alice.login);
+    assert.equal(Option.getOrUndefined(signed.token)?.kind, "device");
     // alice, now a member, opens setup again and continues as herself.
     const session = yield* setupSession(f);
     const own = yield* f.request("/api/setup/identity", { identity: "personal" }, browser(session));
@@ -1088,3 +1120,125 @@ it("refuses to set the App aside while the runtime uses it or the environment se
     const credentials = yield* f.fs.exists(`${f.directory}/${GITHUB_APP_SECRETS_PATH}`);
     assert.isTrue(credentials);
   }).pipe(run, Effect.runPromise));
+
+it(
+  "submits the cookie-free setup manifest to GitHub in a browser",
+  () =>
+    Effect.gen(function* () {
+      const page = yield* browserPage;
+      const f = yield* fixture.pipe(Effect.provide(emptyEnvironment));
+      const begun = yield* f.request("/api/setup/manifest", {
+        name: "usine",
+        returnTo: "usine-desktop://setup",
+      });
+      const prepared = yield* bodyOf(begun);
+      const { start, action, manifest } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ start: Schema.String, action: Schema.String, manifest: Schema.String }),
+      )(prepared);
+      const url = new URL(start);
+      const form = yield* f.request(url.pathname + url.search, undefined, {});
+      assert.equal(form.status, 200);
+      const checkPage = yield* authPageChecks(page);
+      yield* checkPage(form.clone(), "Create the GitHub App", ["Continue to GitHub"]);
+      const body = yield* Effect.promise(() => form.text());
+      yield* Effect.promise(() =>
+        page.route(start, (route) =>
+          route.fulfill({ body, headers: Object.fromEntries(form.headers) }),
+        ),
+      );
+      yield* Effect.promise(() =>
+        page.route("https://github.com/**", (route) => route.fulfill({ body: "Done" })),
+      );
+      yield* Effect.promise(() => page.goto(start));
+      const [submission] = yield* Effect.promise(() =>
+        Promise.all([
+          page.waitForRequest(action),
+          page.getByRole("button", { name: "Continue to GitHub" }).click(),
+        ]),
+      );
+      assert.equal(submission.method(), "POST");
+      assert.isUndefined(submission.headers().referer);
+      assert.equal(new URLSearchParams(submission.postData() ?? "").get("manifest"), manifest);
+      const callback = yield* f.request(
+        "/api/setup/callback" + url.search + "&code=ok",
+        undefined,
+        {},
+      );
+      yield* checkPage(callback, "GitHub App was created", ["usine"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise),
+  45000,
+);
+
+it.each([true, false])(
+  "returns GitHub App creation to the client without cookies (success %s)",
+  (success) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const returnTo = "usine-desktop://setup";
+      const invalid = yield* f.request("/api/setup/manifest", {
+        name: "usine",
+        returnTo: "https://evil.example/",
+      });
+      assert.equal(invalid.status, 400);
+      const other = "http://127.0.0.1:8123/setup";
+      const neighbor = yield* f.request("/api/setup/manifest", { name: "other", returnTo: other });
+      const otherBody = yield* bodyOf(neighbor);
+      const first = yield* Schema.decodeUnknownEffect(Schema.Struct({ start: Schema.String }))(
+        otherBody,
+      );
+      const begun = yield* f.request("/api/setup/manifest", { name: "usine", returnTo });
+      assert.isNull(begun.headers.get("set-cookie"));
+      const body = yield* bodyOf(begun);
+      const { start, action } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ start: Schema.String, action: Schema.String }),
+      )(body);
+      const url = new URL(start);
+      const form = yield* f.request(url.pathname + url.search, undefined, {});
+      const html = yield* Effect.promise(() => form.text());
+      assert.include(html, action);
+      assert.include(html, 'name="manifest"');
+      assert.include(
+        form.headers.get("content-security-policy") ?? "",
+        "form-action https://github.com",
+      );
+      if (!success) f.failExchange();
+      const callback = yield* f.request(
+        "/api/setup/callback" + url.search + "&code=ok",
+        undefined,
+        {},
+      );
+      assert.equal(callback.status, 200);
+      assert.isNull(callback.headers.get("set-cookie"));
+      const result = yield* Effect.promise(() => callback.text());
+      assert.include(
+        result,
+        returnTo + (success ? "?result=created" : "?result=failed&amp;error="),
+      );
+      const saved = yield* f.fs.exists(f.directory + "/" + GITHUB_APP_SECRETS_PATH);
+      assert.equal(saved, success);
+      const otherCallback = yield* f.request(
+        "/api/setup/callback" + new URL(first.start).search + "&code=other",
+        undefined,
+        {},
+      );
+      const otherResult = yield* Effect.promise(() => otherCallback.text());
+      assert.include(otherResult, other + "?result=failed");
+      const expired = yield* f.request(url.pathname + url.search);
+      assert.equal(expired.status, 404);
+    }).pipe(run, Effect.runPromise),
+);
+
+it("expires an unused app setup state after ten minutes", () =>
+  Effect.gen(function* () {
+    const { setup } = yield* fixture;
+    const { state } = yield* setup.begin({
+      name: "usine",
+      organization: Option.none(),
+      returnTo: "usine-desktop://setup",
+    });
+    const prepared = yield* setup.prepared(state);
+    assert.isTrue(Option.isSome(prepared));
+    yield* TestClock.adjust("11 minutes");
+    const expired = yield* setup.prepared(state);
+    assert.isTrue(Option.isNone(expired));
+  }).pipe(run, Effect.provide(TestClock.layer()), Effect.runPromise));

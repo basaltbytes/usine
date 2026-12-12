@@ -1,5 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
-import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
+import { Option, DateTime, Effect, Layer, Redacted, Schema } from "effect";
 // The test fixture uses native subprocess handles and synchronous process operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { execFile, spawnSync } from "node:child_process";
@@ -954,7 +954,7 @@ it.live.each(["legacy", "current"])("supports %s upgrade health checks", (genera
     try {
       yield* Effect.gen(function* () {
         const services = yield* authFixture();
-        const started = yield* services.authentication.startWeb(false);
+        const started = yield* services.authentication.startWeb(false, Option.none());
         const session = yield* services.authentication.finishWeb(
           Redacted.value(started.state),
           "fake",
