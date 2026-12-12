@@ -6,6 +6,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentName, AgentPersona } from "@usine/core/agent";
+import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
@@ -328,6 +329,31 @@ describe("The schedule plugin in the core", () => {
       assert.deepStrictEqual(
         (yield* Ref.get(submissions)).map(({ loop }) => loop),
         [active.name],
+      );
+    }),
+  );
+
+  it.effect("opens one run per tick for a schedule with an explicit work repository", () =>
+    Effect.gen(function* () {
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 2,
+        repos: [{ name: "acme/one" }, { name: "acme/two" }],
+        projects: [{ id: "app", name: "App", repositories: ["acme/one"] }],
+      });
+      const loop = LoopFile.make({
+        ...(yield* scheduleLoop(config, { cron: "0 3 * * *", name: "app/nightly" })),
+        repository: Option.some(RepositoryName.make("acme/one")),
+      });
+      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
+      yield* TestClock.setTime(Date.parse("2026-08-31T03:00:30.000Z"));
+      yield* startSchedules(instanceWith(config, [loop])).pipe(
+        Effect.andThen(TestClock.adjust("1 second")),
+        Effect.scoped,
+        Effect.provide(fakeLayer(submissions)),
+      );
+      assert.deepStrictEqual(
+        (yield* Ref.get(submissions)).map(({ repository }) => repository),
+        ["acme/one"],
       );
     }),
   );
