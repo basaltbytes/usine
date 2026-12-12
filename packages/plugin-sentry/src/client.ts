@@ -1,5 +1,5 @@
 import { PluginHttp, PluginSecrets, PluginSettings } from "@usine/plugin/host";
-import { type Brand, Context, Layer, Clock, Effect, Option, Schema } from "effect";
+import { type Brand, Context, Layer, Effect, Option, Schedule, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 import { Issue, type Settings, token } from "./model.ts";
 
@@ -21,6 +21,18 @@ class InvalidIssue extends Schema.TaggedError<InvalidIssue, Brand.Brand<"Invalid
     return "Sentry returned an unsupported issue.";
   }
 }
+class RateLimited extends Schema.TaggedError<RateLimited, Brand.Brand<"RateLimited">>()(
+  "RateLimited",
+  { reset: Schema.Finite },
+) {}
+const retries = Schedule.recurs(3).pipe(
+  Schedule.modifyDelay<number, RateLimited | SentryError>(({ input, now, attempt }) => {
+    const delay = input._tag === "RateLimited" && input.reset > now ? input.reset - now : 60000;
+    return Effect.logInfo("Retrying a rate-limited Sentry request", { attempt, delay }).pipe(
+      Effect.as(delay),
+    );
+  }),
+);
 const decodeIssue = Schema.decodeUnknownOption(Issue);
 const unavailable = () => SentryError.make({ status: 0 });
 const nextCursor = (link: string | undefined) => {
@@ -45,7 +57,7 @@ const makeClient = Effect.gen(function* () {
       body === undefined
         ? HttpClientRequest.get(url)
         : HttpClientRequest.put(url).pipe(HttpClientRequest.bodyJsonUnsafe(body));
-    while (true) {
+    const send = Effect.gen(function* () {
       const secret = yield* secrets.get(token).pipe(Effect.mapError(unavailable));
       if (Option.isNone(secret)) return yield* SentryError.make({ status: 401 });
       const response = yield* http
@@ -53,16 +65,16 @@ const makeClient = Effect.gen(function* () {
         .pipe(Effect.timeout("15 seconds"), Effect.mapError(unavailable));
       const { status, headers } = response;
       if (status === 429 && retry) {
-        const now = yield* Clock.currentTimeMillis;
         const reset = Number(headers["x-sentry-rate-limit-reset"]) * 1000;
-        const delay = Number.isFinite(reset) ? Math.max(1, reset - now) : 60000;
-        yield* Effect.logWarning("Sentry rate limit reached. Retrying the same request", { delay });
-        yield* Effect.sleep(delay);
-        continue;
+        return yield* RateLimited.make({ reset: Number.isFinite(reset) ? reset : 0 });
       }
       if (status < 200 || status >= 300) return yield* SentryError.make({ status });
       return response;
-    }
+    });
+    return yield* send.pipe(
+      Effect.retry({ while: (error) => error._tag === "RateLimited", schedule: retries }),
+      Effect.catchTag("RateLimited", () => Effect.fail(SentryError.make({ status: 429 }))),
+    );
   });
   const read = Effect.fn("Sentry.read")(function* (id: string, retry = false) {
     const response = yield* request(id + "/", retry);

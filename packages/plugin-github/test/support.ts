@@ -71,6 +71,7 @@ export const emptyIntake: TriggerIntake = {
   generation: () => Effect.succeed(CycleGeneration.make(0)),
   observe: () => Effect.die("the test observes no item"),
   gone: () => Effect.die("no item is gone in the test"),
+  previous: () => Effect.succeedNone,
   unsettled: () => Effect.succeed([]),
   resets: Effect.succeed([]),
   acknowledge: () => Effect.void,

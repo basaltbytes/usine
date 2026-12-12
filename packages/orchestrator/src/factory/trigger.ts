@@ -6,7 +6,7 @@ import {
   runStream,
   needStream,
 } from "@usine/core/factory-event";
-import { ItemRef, rawItemRef, sourceItemKey } from "@usine/core/item";
+import { ItemRef, rawItemRef } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { CursorKey, CursorStore } from "@usine/engine/cursor";
 import { FactoryEvents } from "@usine/engine/factory-events";
@@ -37,7 +37,7 @@ const make = Effect.gen(function* () {
         return CurrentItem.Unknown({ reason: "Missing factory event reference" });
       const value = yield* outbox.current(saved.value.sequence, kindOf(stream));
       return Option.match(value, {
-        onNone: () => CurrentItem.Gone(),
+        onNone: () => CurrentItem.Superseded(),
         onSome: (payload) => CurrentItem.Present({ payload }),
       });
     },
@@ -110,13 +110,7 @@ const make = Effect.gen(function* () {
           continue;
         }
       }
-      const item = Option.match(event.subject, {
-        onSome: (subject) => subject.key,
-        onNone: () =>
-          event._tag === "RunClosed"
-            ? sourceItemKey(factorySource, ["run", event.run.id])
-            : sourceItemKey(factorySource, ["need", event.id]),
-      });
+      const item = event.itemKey;
       yield* intake.observe({
         item,
         stream,
@@ -127,7 +121,7 @@ const make = Effect.gen(function* () {
         revision: Option.none(),
         cycleGeneration: yield* intake.generation(item),
         payload: { ...payload, sequence, depth: event.depth },
-        fingerprint: [item, event._tag === "RunClosed" ? sequence : event.revision],
+        fingerprint: [item, sequence],
         loops: Option.some(targets),
         revokeScope: "all",
       });

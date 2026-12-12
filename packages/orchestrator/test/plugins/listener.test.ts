@@ -72,7 +72,7 @@ it.effect("bounds a stalled handler and reports the skipped sequence after six a
     const { store, stored } = memoryCursorStore();
     const failures = yield* SourceFailures;
     const seen: number[] = [];
-    yield* Effect.forkScoped(
+    const running = yield* Effect.forkScoped(
       listen(outbox, store, failures, plugin, ["need.closed"], {
         handle: ({ sequence }) => {
           seen.push(sequence);
@@ -91,5 +91,22 @@ it.effect("bounds a stalled handler and reports the skipped sequence after six a
     assert.strictEqual(reported.length, 1);
     assert.strictEqual(reported[0]?.failure.code, "plugin.factory_event_skipped");
     assert.strictEqual(reported[0]?.failure.data.sequence, 3);
+    yield* Fiber.interrupt(running);
+    const skipped = {
+      ...outbox,
+      after: (sequence: FactoryEventCursor) =>
+        Effect.succeed([row(5), row(6)].filter(({ event }) => event.sequence > sequence)),
+    };
+    yield* Effect.forkScoped(
+      listen(skipped, store, failures, plugin, ["need.closed"], {
+        handle: () => Effect.fail(PluginError.make({ message: "failed" })),
+      }),
+    );
+    yield* TestClock.adjust("1512 seconds");
+    const latest = yield* failures.current;
+    assert.deepStrictEqual(
+      latest.map(({ failure }) => failure.data.sequence),
+      [6],
+    );
   }).pipe(Effect.provide(SourceFailures.layer)),
 );

@@ -25,7 +25,7 @@ it("accepts zero only for initial cursors and external trigger depths", () => {
   assert.isTrue(Option.isSome(FactoryDepth.makeOption(0)));
 });
 
-it.live("commits the closure and its depth with the run and pairs each need revision once", () =>
+it.live("commits run closures and pairs need episodes", () =>
   withInstance((directory) =>
     Effect.gen(function* () {
       const events = yield* FactoryEvents;
@@ -69,7 +69,7 @@ it.live("commits the closure and its depth with the run and pairs each need revi
         [
           ["NeedOpened", 2, true],
           ["NeedOpened", 2, false],
-          ["NeedClosed", 2, false],
+          ["NeedClosed", 2, true],
         ],
       );
       const [previous, current, closed] = needs;
@@ -81,10 +81,22 @@ it.live("commits the closure and its depth with the run and pairs each need revi
       assert.isTrue(Option.isNone(previousPayload));
       const currentPayload = yield* events.current(current.event.sequence, "need.opened");
       assert.isTrue(Option.isSome(currentPayload));
+      yield* events.reconcile([first, first]);
+      yield* events.reconcile([first]);
+      const reopened = yield* events.after(closed.event.sequence, ["need.opened"]);
+      assert.strictEqual(reopened.length, 1);
+      const [again] = reopened;
+      assert(again?.event._tag === "NeedOpened");
+      assert.strictEqual(again.event.revision, first.revision);
+      assert.strictEqual(again.baseline, false);
+      const originalEpisode = yield* events.current(previous.event.sequence, "need.opened");
+      const nextEpisode = yield* events.current(again.event.sequence, "need.opened");
+      assert.isTrue(Option.isNone(originalEpisode));
+      assert.isTrue(Option.isSome(nextEpisode));
       yield* events.unwatch;
       const third = { ...first, revision: AttentionRevision.make("three") };
       yield* events.reconcile([third]);
-      const [baseline] = yield* events.after(closed.event.sequence, ["need.opened"]);
+      const [baseline] = yield* events.after(again.event.sequence, ["need.opened"]);
       assert.strictEqual(baseline?.baseline, true);
       yield* sql`UPDATE usine_factory_events SET recorded_at = '2000-01-01T00:00:00.000Z'`;
       yield* events.sweep;
@@ -100,6 +112,25 @@ it.live("commits the closure and its depth with the run and pairs each need revi
       assert.strictEqual(ended.event.revision, third.revision);
       const rowPayload = yield* events.current(row.event.sequence, "run.closed");
       assert.isTrue(Option.isNone(rowPayload));
+
+      const scheduled = submission({ number: 43 });
+      const scheduledId = RunId.make("scheduled");
+      yield* store.recordAndClaim(
+        Submission.make({ ...scheduled, subject: Option.none() }),
+        scheduledId,
+      );
+      yield* store.cancel(scheduledId);
+      yield* events.reconcile([{ ...first, run: Option.some(scheduledId) }]);
+      const unlabelled = yield* events.after(ended.event.sequence, ["run.closed", "need.opened"]);
+      assert.deepStrictEqual(
+        unlabelled.map(({ event }) =>
+          event._tag === "NeedClosed" ? undefined : [event._tag, event.itemKey, event.subject],
+        ),
+        [
+          ["RunClosed", scheduled.itemKey, Option.none()],
+          ["NeedOpened", scheduled.itemKey, Option.none()],
+        ],
+      );
     }).pipe(
       Effect.provide(
         Layer.merge(RunStore.layer, FactoryEvents.layer).pipe(

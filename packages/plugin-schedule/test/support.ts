@@ -99,6 +99,7 @@ export const recordingIntake = (
         }
       }),
     gone: unused,
+    previous: () => Effect.succeedNone,
     unsettled: unused,
     resets: unused(),
     acknowledge: unused,

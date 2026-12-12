@@ -10,7 +10,7 @@ import {
   type SubscribedLoop,
 } from "@usine/plugin/source";
 import { TestHost, testLayer } from "@usine/plugin/testing";
-import { DateTime, Effect, Option, Queue } from "effect";
+import { DateTime, Effect, Option, Queue, type Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { sentry, stream, token } from "../src/model.ts";
@@ -88,6 +88,8 @@ it.effect(
       assert(Option.isSome(current) && Option.isSome(delivered));
       const ready = yield* Queue.unbounded<void>();
       const observations: Observation[] = [];
+      const projections = new Map<string, Schema.JsonObject>();
+      const refresh: string[] = ["9"];
       const loops: SubscribedLoop[] = [];
       const context: SourceContext = {
         subscriptions: Effect.sync(() => ({ loops, repositories: [] })),
@@ -97,11 +99,15 @@ it.effect(
           observe: (observation) =>
             Effect.sync(() => {
               observations.push(observation);
+              projections.set(observation.item, observation.payload);
               return { submissions: [], revokedRuns: 0, failures: [] };
             }),
           gone: () => Effect.void,
+          previous: (item) => Effect.succeed(Option.fromUndefinedOr(projections.get(item))),
           unsettled: () =>
-            Effect.succeed([{ itemKey: sourceItemKey(sentry, ["acme", "9"]), payload: {} }]),
+            Effect.succeed(
+              refresh.map((id) => ({ itemKey: sourceItemKey(sentry, ["acme", id]), payload: {} })),
+            ),
           resets: Effect.succeed([]),
           acknowledge: () => Effect.void,
           labelCatalog: () => Effect.void,
@@ -156,12 +162,30 @@ it.effect(
         ["resolved", null, "regressed", 1],
         ["ignored", "archived_until_escalating", "escalating", 2],
       ] as const) {
+        const host = yield* TestHost;
+        const queued = { ...item, payload: projections.get(item.item) ?? {} };
+        const before = yield* host.cursors;
         Object.assign(fourth, { status, substatus });
         const read = yield* current.value(item);
         assert(read._tag === "Present");
         assert.strictEqual(read.payload.status, status);
+        const afterRead = yield* host.cursors;
+        assert.deepStrictEqual(afterRead, before);
+        refresh.push("4");
+        yield* poll;
+        refresh.pop();
+        assert.isFalse([...(yield* host.cursors).keys()].some((key) => key === "episode:acme:4"));
         Object.assign(fourth, { status: "unresolved", substatus: comeback });
+        const prior = yield* host.cursors;
+        assert.strictEqual((yield* current.value(queued))._tag, "Superseded");
+        const afterRegression = yield* host.cursors;
+        assert.deepStrictEqual(afterRegression, prior);
         const changed = yield* poll;
+        const old = yield* current.value(queued);
+        assert.strictEqual(old._tag, "Superseded");
+        const latest = yield* current.value({ ...item, payload: projections.get(item.item) ?? {} });
+        assert(latest._tag === "Present");
+        assert.strictEqual(latest.payload.episode, episode);
         assert.deepStrictEqual(
           changed.map((o) => o.fingerprint),
           [["acme", "4", episode]],
@@ -190,7 +214,11 @@ it.effect(
       yield* Effect.yieldNow;
       assert.strictEqual(requests.length, count);
       backlog.splice(backlog.indexOf(fourth), 1);
+      const host = yield* TestHost;
+      const cursors = yield* host.cursors;
       const gone = yield* current.value(item);
+      const afterGone = yield* host.cursors;
+      assert.deepStrictEqual(afterGone, cursors);
       assert.strictEqual(gone._tag, "Gone");
       assert(requests.every((path) => path.startsWith("/api/0/organizations/acme/issues/")));
     }).pipe(Effect.provide(host));

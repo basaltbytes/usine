@@ -20,6 +20,10 @@ Build an opaque key with `sourceItemKey(plugin.name, parts)` from `@usine/plugin
 
 Set the stream's `repository` to `"source"` if the event names a repository or `"none"` if it doesn't. Use the same scope in observations, gone notifications, and unsettled reads. Each observation supplies an integer `ordinal` for descending display order and a `settledAt` time for output retention. Leave `settledAt` empty for active items. `intake.unsettled` returns their keys and stored payloads so the source can check for missed updates. The intake returns only your plugin's pending cycle resets. A reset without a stored projection has no repository.
 
+Use `intake.previous(key)` to read the last stored payload for one of your items, including a settled item. It returns `None` if no payload is available and refuses keys outside your plugin's namespace.
+
+When `current` rechecks a queued event, return `CurrentItem.Superseded()` if the observation has expired but the item still exists. This skips just that event. Return `CurrentItem.Gone()` when the item itself is gone.
+
 ## Subpaths
 
 | Subpath | Exports |

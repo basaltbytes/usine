@@ -814,6 +814,16 @@ const makeIntakes = Effect.gen(function* () {
       return { revokedRuns, projectionMarkedGone } satisfies GoneItem;
     });
 
+    const previous = Effect.fn("TriggerIntake.previous")(function* (item: ItemKey) {
+      yield* Effect.annotateCurrentSpan({ plugin, item });
+      yield* checkKey(item);
+      const projection = yield* projections.get(item);
+      return Option.map(
+        Option.filter(projection, (row) => row.source === plugin),
+        (row) => row.payload,
+      );
+    });
+
     const unsettled = Effect.fn("TriggerIntake.unsettled")(function* (
       stream: StreamName,
       repository: Option.Option<RepositoryName>,
@@ -937,6 +947,7 @@ const makeIntakes = Effect.gen(function* () {
         observe: (observation) => observe(observation).pipe(Effect.mapError(toPluginError)),
         gone: (stream, repository, item) =>
           gone(stream, repository, item).pipe(Effect.asVoid, Effect.mapError(toPluginError)),
+        previous: (item) => previous(item).pipe(Effect.mapError(toPluginError)),
         unsettled: (stream, repository) =>
           unsettled(stream, repository).pipe(Effect.mapError(toPluginError)),
         resets: resets.pipe(Effect.mapError(toPluginError)),

@@ -53,12 +53,12 @@ export interface ObservedItem {
 }
 
 /**
- * An item's state in its tool now: `Present` with its payload, `Gone`, or `Unknown` when the
- * source couldn't tell.
+ * `Superseded` skips just this observation. `Gone` also removes the item from open lists.
  */
 export type CurrentItem = Data.TaggedEnum<{
   Present: { readonly payload: Schema.JsonObject };
   Gone: {};
+  Superseded: {};
   Unknown: { readonly reason: string };
 }>;
 
@@ -177,6 +177,10 @@ export interface TriggerIntake {
     repository: Option.Option<RepositoryName>,
     item: ItemKey,
   ) => Effect.Effect<void, PluginError>;
+  /** The last payload this source stored for the item, including a settled item. */
+  readonly previous: (
+    item: ItemKey,
+  ) => Effect.Effect<Option.Option<Schema.JsonObject>, PluginError>;
   /** Keys and stored payloads of the stream's open items in this repository. */
   readonly unsettled: (
     stream: StreamName,

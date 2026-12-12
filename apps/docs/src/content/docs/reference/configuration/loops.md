@@ -347,8 +347,10 @@ CI handoff markers and `ci.on_green` are retired. Handoff markers in reports are
 
 The core reserves the `usine.` prefix. Both streams require an `if` condition and default to `backfill: false`.
 
-- `usine.run` uses the closed run's repository. Expressions can read `run`, `repository`, and `subject`. The state is `Succeeded`, `Failed`, `Canceled`, or `HandedOff`. For a handoff, `run.handoff.fixRun` identifies the CI fix run.
-- `usine.need` requires a work `repository`. Expressions can read `kind`, `need`, `run` (a run ID or null), and `subject`. The stream covers the instance before member filters. Each revision can open one run. If the need closes while queued, usine skips the event.
+- `usine.run` uses the closed run's repository. Expressions can read `run`, `repository`, and `subject`. The state is `Succeeded`, `Failed`, `Canceled`, or `HandedOff`. For a handoff, `run.handoff.fixRun` identifies the CI fix run. If an operator selects an outcome for a failed run, the run closes again. A loop that matches both closures receives two events for the same run ID.
+- `usine.need` requires a work `repository`. Expressions can read `kind`, `need`, `run` (a run ID or null), and `subject`. A loop in one project receives needs from every project before member filters apply. Each new revision can trigger a run. A need that closes and returns can trigger another run even if its revision stays the same. If the need closes while queued, usine skips the event.
+
+Both streams reuse the original run’s item key for cycle limits, even when the run has no subject.
 
 Set `backfill: true` to include retained run closures or still-open needs, including needs present when watching began. The outbox retains events for 30 days. It keeps older opening events while their needs remain open.
 

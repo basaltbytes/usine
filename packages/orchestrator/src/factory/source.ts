@@ -5,7 +5,7 @@ import {
   needStream,
   NeedId,
   NeedKind,
-  type NeedOpened,
+  type NeedSnapshot,
 } from "@usine/core/factory-event";
 import { FactoryEvents } from "@usine/engine/factory-events";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
@@ -56,7 +56,7 @@ const make = Effect.gen(function* () {
       need,
       run: "runId" in value ? Option.some(value.runId) : Option.none(),
       subject,
-    } satisfies typeof NeedOpened.Type;
+    } satisfies typeof NeedSnapshot.Type;
   });
   const watch = Effect.fn("FactorySource.watchNeeds")(function* () {
     const { loops } = yield* context.subscriptions;

@@ -21,7 +21,9 @@ import { EffectApplications, ToolCalls, LoopEffects } from "@usine/engine/effect
 import { layer as engineLayer, localSqliteLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { RunReader } from "@usine/engine/run-reader";
-import { TriggerCondition, TriggerRecheck, savedSettings } from "@usine/engine/trigger-condition";
+import { ItemProjectionReader } from "@usine/engine/item-projection";
+import { triggerConditionLayer } from "./node_modules/@usine/orchestrator/dist/trigger-condition.js";
+import { CiFixRecheck } from "./node_modules/@usine/orchestrator/dist/ci/fix-recheck.js";
 import { AttemptTools } from "@usine/executor";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubFacts, PluginGitHub } from "@usine/github/plugin";
@@ -38,10 +40,10 @@ import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import { PluginSettingsChecks } from "@usine/orchestrator/plugins/settings-check";
 import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
 import { PluginSupervisor, TriggerSources } from "@usine/orchestrator/plugins/supervisor";
-import { verifySignature } from "@usine/orchestrator/plugins/webhook";
+import { webhookEndpoint } from "./node_modules/@usine/server/dist/webhooks.js";
 import { hostServicePackages } from "@usine/orchestrator/runtime";
-import { DateTime, Effect, Layer, Option, Redacted, Schedule, Schema, Stream } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { DateTime, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
+import { HttpClient, HttpClientResponse, HttpRouter } from "effect/http";
 import { loadPlugins } from "./node_modules/@usine/server/dist/plugins/loader.js";
 import { declaredPlugins } from "./node_modules/@usine/server/dist/plugins/plugins.js";
 import { CurrentInstance } from "./node_modules/@usine/orchestrator/dist/current-instance/current-instance.js";
@@ -109,6 +111,7 @@ const token = "fixture-token";
 const secret = "fixture-client-secret";
 const sentryIssues = new Map();
 const updates = [];
+const issueReads = [];
 const http = HttpClient.make((request, url) =>
   Effect.sync(() => {
     assert.equal(request.headers.authorization, "Bearer " + token);
@@ -117,6 +120,7 @@ const http = HttpClient.make((request, url) =>
         url.pathname,
       );
     assert(match, url.href);
+    if (match[1]) issueReads.push(match[1]);
     const issue = sentryIssues.get(match[1]);
     if (request.method === "PUT") {
       const update = JSON.parse(new TextDecoder().decode(request.body.body));
@@ -277,7 +281,7 @@ const check = Effect.gen(function* () {
   for (const load of loads) assert.equal(load._tag, "Loaded", load.reason);
   const echo = loads.find((load) => load.plugin.name === "echo").plugin;
   assert.deepEqual((yield* manifestJson(echo)).factoryEvents, ["run.closed"]);
-  const sentry = loads.find((load) => load.plugin.name === "sentry").plugin;
+
   const registry = PluginRegistry.loaded.pipe(Layer.provideMerge(LoadedPlugins.layer(loads)));
   const parser = ConfigParser.layer.pipe(
     Layer.provideMerge(MarcbachmannCelLayer),
@@ -354,10 +358,15 @@ const check = Effect.gen(function* () {
       pools,
       LoopEffects.none,
       worker(instance).pipe(Layer.provide(tools)),
-      Layer.succeed(TriggerCondition, {
-        recheck: (submission) =>
-          Effect.succeed(TriggerRecheck.Matches({ settings: savedSettings(submission) })),
-      }),
+      triggerConditionLayer.pipe(
+        Layer.provide([
+          sources,
+          current,
+          configurationCodeHost,
+          ItemProjectionReader.layer.pipe(Layer.provide(database)),
+          Layer.succeed(CiFixRecheck, { recheck: () => Effect.die("unexpected CI fix") }),
+        ]),
+      ),
     ]),
   );
   const host = HostServices.layer([
@@ -403,6 +412,19 @@ const check = Effect.gen(function* () {
         until: (set) => set.has("sentry") && set.has("github") && set.has("echo"),
       }),
     );
+    const routes = webhookEndpoint({
+      instances: yield* CurrentInstance,
+      registry: yield* PluginRegistry,
+      sources,
+    });
+    const web = HttpRouter.toWebHandler(routes, { disableLogger: true });
+    yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
+    const post = (body, headers) =>
+      Effect.promise(() =>
+        web.handler(
+          new Request("https://usine.example/webhooks/sentry", { method: "POST", body, headers }),
+        ),
+      ).pipe(Effect.map(({ status }) => status));
     const outbox = yield* FactoryEvents;
     yield* outbox.reconcile([]);
     for (const id of ["100", "3", "1", "2"]) {
@@ -434,21 +456,10 @@ const check = Effect.gen(function* () {
         "sentry-hook-resource": "issue",
         "sentry-hook-signature": createHmac("sha256", secret).update(body).digest("hex"),
       };
-      const valid = yield* verifySignature(
-        sentry.webhook.value,
-        headers,
-        body,
-        Redacted.make(secret),
-      );
-      assert(valid);
-      const altered = yield* verifySignature(
-        sentry.webhook.value,
-        headers,
-        new Uint8Array([...body, 32]),
-        Redacted.make(secret),
-      );
-      assert(!altered);
-      yield* sources.delivered("sentry", { body, headers, receivedAt: now });
+      assert.equal(yield* post(body, { ...headers, "sentry-hook-signature": "0".repeat(64) }), 401);
+      assert.equal(yield* post(new Uint8Array([...body, 32]), headers), 401);
+      assert.equal(yield* post(body, headers), 204);
+      assert(!issueReads.includes(id), "The webhook must answer before reading the issue");
     }
     const closed = yield* outbox.after(0, ["run.closed"]).pipe(
       Effect.repeat({

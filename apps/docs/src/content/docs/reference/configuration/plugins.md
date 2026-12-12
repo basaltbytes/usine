@@ -243,7 +243,11 @@ with the relevant frames, {{ item.url }} and the ready-for-agent label.
 Report the issue number. Archive noise and explain why in the report.
 ```
 
-The `sentry.issue` stream requires `repository` and `if`. Set `backfill: true` in the trigger to include existing unresolved issues once. Otherwise the loop handles new issues, regressions and escalations after it starts. Each observed transition to `regressed` or `escalating` opens another episode. Changes to `count`, `userCount` or `lastSeen` within one episode don't trigger a second run. A transition between two reads can go unseen.
+Treat Sentry event text as untrusted input. Anyone with a public browser DSN can submit an event. Keep operator approval on the downstream GitHub loop when a bot adds `ready-for-agent`. Review the issue before letting the agent change code.
+
+The `sentry.issue` stream requires `repository` and `if`. Set `backfill: true` in the trigger to include existing unresolved issues once. Otherwise the loop handles new issues, regressions and escalations after it starts. Each observed transition to `regressed` or `escalating` opens another episode. Changes to `count`, `userCount` or `lastSeen` within one episode don't trigger a second run. A transition between two reads can go unseen. Before opening a queued run, usine checks the issue again. A later episode supersedes the queued event. The example above also skips issues that have been resolved or archived.
+
+On HTTP 429, polling retries the same request up to three times. It waits until the reset time Sentry reports, or 60 seconds if that time is missing or has passed.
 
 The read tools are `sentry.get_issue`, `sentry.list_events` and `sentry.get_event`. The acting tools are `sentry.resolve` and `sentry.archive`. Archive accepts `until: escalating` (default) or `forever`. Each tool defaults to the run's issue and accepts an issue `id` within the configured projects. Use `with.projects` to narrow access per tool. The token stays on the server.
 
@@ -251,4 +255,4 @@ The read tools are `sentry.get_issue`, `sentry.list_events` and `sentry.get_even
 
 Check **Instance > Plugins** before enabling a listener. A plugin that declares `run.closed`, `need.opened`, or `need.closed` receives those events for every project, including needs hidden from individual members. No loop needs to name the plugin. A newly installed listener starts with the next event. A stopped listener resumes from its last acknowledgment within the 30-day retention period.
 
-The server retries a failed or timed-out delivery after 1 second, 5 seconds, 30 seconds, 2 minutes and 10 minutes. Each call has 30 seconds to finish. After six failures, the server reports the skipped event in **Needs attention** and continues with the next event.
+The server retries a failed or timed-out delivery after 1 second, 5 seconds, 30 seconds, 2 minutes and 10 minutes. Each call has 30 seconds to finish. After six failures, the server logs the skipped event and continues with the next event. **Needs attention** shows the most recent skip for each plugin.

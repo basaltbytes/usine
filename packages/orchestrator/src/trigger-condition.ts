@@ -159,6 +159,10 @@ export const triggerConditionLayer: Layer.Layer<
         });
         return undetermined;
       }
+      if (current._tag === "Superseded") {
+        yield* Effect.logInfo("Skipped a superseded observation", fields);
+        return TriggerRecheck.NoLongerMatches();
+      }
       if (current._tag === "Gone") {
         yield* Effect.logInfo(
           "Queued Event's Item is gone from its source; its Events are revoked",

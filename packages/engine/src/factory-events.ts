@@ -7,10 +7,11 @@ import {
   type FactoryEventKind,
   NeedClosed,
   NeedOpened,
+  type NeedSnapshot,
+  factorySource,
 } from "@usine/core/factory-event";
 import { jsonKey } from "@usine/core/json-key";
-import { ItemRef } from "@usine/core/item";
-import type { RunId } from "@usine/core/run";
+import { ItemRef, sourceItemKey } from "@usine/core/item";
 import { and, desc, eq, gt, inArray, like, lt, ne, or, not, notExists } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
@@ -45,21 +46,40 @@ const stillOpen = (db: RunDatabaseClient) =>
       .from(closed)
       .where(and(eq(closed.kind, "need.closed"), eq(closed.subjectKey, rows.subjectKey))),
   );
-const origin = Effect.fn("FactoryEvents.origin")(function* (db: RunDatabaseClient, runId: RunId) {
+const origin = Effect.fn("FactoryEvents.origin")(function* (
+  db: RunDatabaseClient,
+  need: typeof NeedSnapshot.Type,
+) {
+  const fallback = {
+    depth: FactoryDepth.make(1),
+    subject: need.subject,
+    itemKey: Option.match(need.subject, {
+      onSome: (subject) => subject.key,
+      onNone: () => sourceItemKey(factorySource, ["need", need.id]),
+    }),
+  };
+  if (Option.isNone(need.run)) return fallback;
+  const runId = need.run.value;
+  yield* Effect.annotateCurrentSpan({ runId, need: need.id });
   const [row] = yield* db
-    .select({ depth: triggerEvents.factoryDepth, subject: triggerEvents.subjectJson })
+    .select({
+      depth: triggerEvents.factoryDepth,
+      subject: triggerEvents.subjectJson,
+      itemKey: triggerEvents.itemKey,
+    })
     .from(runs)
     .innerJoin(triggerEvents, eq(runs.eventId, triggerEvents.eventId))
     .where(eq(runs.runId, runId))
     .execute();
-  const subject = yield* Schema.decodeUnknownEffect(Schema.OptionFromNullOr(ItemRef))(
-    row?.subject ?? null,
-  );
-  return { depth: FactoryDepth.make((row?.depth ?? 0) + 1), subject };
+  if (row === undefined) {
+    yield* Effect.logWarning("Could not find the run for a need", { runId, need: need.id });
+    return fallback;
+  }
+  const subject = yield* Schema.decodeUnknownEffect(Schema.OptionFromNullOr(ItemRef))(row.subject);
+  return { depth: FactoryDepth.make(row.depth + 1), subject, itemKey: row.itemKey };
 });
-const make = Effect.gen(function* () {
-  const db = yield* RunDatabase;
-  const latest = db
+const tail = (db: RunDatabaseClient) =>
+  db
     .select({ sequence: rows.sequence })
     .from(rows)
     .orderBy(desc(rows.sequence))
@@ -68,8 +88,10 @@ const make = Effect.gen(function* () {
     .pipe(
       Effect.map((entries) => entries[0]?.sequence ?? 0),
       Effect.flatMap(Schema.decodeUnknownEffect(FactoryEventCursor)),
-      persistence("read factory event tail"),
     );
+const make = Effect.gen(function* () {
+  const db = yield* RunDatabase;
+  const latest = tail(db).pipe(persistence("read factory event tail"));
   const after = Effect.fn("FactoryEvents.after")(function* (
     sequence: FactoryEventCursor,
     kinds: ReadonlyArray<FactoryEventKind>,
@@ -103,7 +125,7 @@ const make = Effect.gen(function* () {
     return Option.fromUndefinedOr(row?.payloadJson);
   }, persistence("recheck a factory event"));
   const reconcile = Effect.fn("FactoryEvents.reconcile")(function* (
-    needs: ReadonlyArray<typeof NeedOpened.Type>,
+    needs: ReadonlyArray<typeof NeedSnapshot.Type>,
   ) {
     const now = yield* DateTime.now;
     const recordedAt = DateTime.formatIso(now);
@@ -120,32 +142,28 @@ const make = Effect.gen(function* () {
           .from(rows)
           .where(and(eq(rows.kind, "need.opened"), stillOpen(tx)))
           .execute();
-        const remaining = new Map(opened.map((row) => [row.subjectKey, row]));
-        for (const need of needs) {
-          const subjectKey = jsonKey([need.id, need.revision]);
-          if (remaining.delete(subjectKey)) continue;
-          const { depth, subject } = Option.isSome(need.run)
-            ? yield* origin(tx, need.run.value)
-            : { depth: FactoryDepth.make(1), subject: need.subject };
-          const payloadJson = yield* Schema.encodeEffect(NeedOpened)({ ...need, subject });
+        const pending = new Map(needs.map((need) => [jsonKey([need.id, need.revision]), need]));
+        const remaining = [];
+        for (const { payloadJson, subjectKey, depth, baseline } of opened) {
+          const payload = yield* Schema.decodeUnknownEffect(NeedClosed)(payloadJson);
+          if (!pending.delete(jsonKey([payload.id, payload.revision])))
+            remaining.push({ subjectKey, depth, baseline, payloadJson: payload });
+        }
+        const episode = pending.size > 0 ? yield* tail(tx) : 0;
+        for (const need of pending.values()) {
+          const subjectKey = jsonKey([need.id, need.revision, episode]);
+          const { depth, ...item } = yield* origin(tx, need);
+          const payloadJson = yield* Schema.encodeEffect(NeedOpened)({ ...need, ...item });
           yield* tx
             .insert(rows)
             .values({ kind: "need.opened", subjectKey, payloadJson, depth, baseline, recordedAt })
             .onConflictDoNothing()
             .execute();
         }
-        for (const { payloadJson, subjectKey, depth } of remaining.values()) {
-          const payload = yield* Schema.decodeUnknownEffect(NeedClosed)(payloadJson);
+        for (const closing of remaining) {
           yield* tx
             .insert(rows)
-            .values({
-              kind: "need.closed",
-              subjectKey,
-              payloadJson: payload,
-              depth,
-              baseline,
-              recordedAt,
-            })
+            .values({ kind: "need.closed", ...closing, recordedAt })
             .onConflictDoNothing()
             .execute();
         }
@@ -158,7 +176,8 @@ const make = Effect.gen(function* () {
         yield* Effect.logDebug("Compared factory needs", {
           baseline,
           needs: needs.length,
-          closed: remaining.size,
+          opened: pending.size,
+          closed: remaining.length,
         });
       }),
     );
@@ -217,7 +236,7 @@ export class FactoryEvents extends Context.Service<
       kind: "run.closed" | "need.opened",
     ) => Effect.Effect<Option.Option<Schema.JsonObject>, RunStoreError>;
     readonly reconcile: (
-      needs: ReadonlyArray<typeof NeedOpened.Type>,
+      needs: ReadonlyArray<typeof NeedSnapshot.Type>,
     ) => Effect.Effect<void, RunStoreError>;
     readonly unwatch: Effect.Effect<void, RunStoreError>;
     readonly prune: (keep: ReadonlySet<string>) => Effect.Effect<void, RunStoreError>;

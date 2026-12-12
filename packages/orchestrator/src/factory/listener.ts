@@ -45,7 +45,7 @@ const deliver = Effect.fn("FactoryEvents.deliver")(function* (
       const failure = yield* coreFailure(
         catalog["plugin.factory_event_skipped"],
         { plugin, kind, sequence },
-        { key: "factory-event:" + sequence },
+        { key: "factory-event-skipped" },
       );
       yield* failures.report(plugin, failure);
       yield* Effect.logError("Skipped factory event after six failures", {

@@ -235,6 +235,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
         database,
         {
           repository: closed.repository,
+          itemKey: closed.itemKey,
           subject,
           run: {
             id: runId,

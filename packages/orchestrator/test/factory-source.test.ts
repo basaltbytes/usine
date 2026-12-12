@@ -264,12 +264,13 @@ it.effect(
         const subject = rawItemRef(issue.itemKey, issue.source, issue.stream);
         yield* (yield* ItemProjectionWriter).upsert(issue);
         const sql = yield* SqlClient.SqlClient;
-        const close = (id: RunId, depth: FactoryDepth) =>
+        const close = (id: RunId, depth: FactoryDepth, ref = Option.some(subject)) =>
           Effect.gen(function* () {
             const now = yield* DateTime.now;
             const payload = yield* Schema.encodeEffect(Schema.fromJsonString(RunClosed))({
               repository,
-              subject: Option.some(subject),
+              subject: ref,
+              itemKey: issue.itemKey,
               run: {
                 id,
                 loop: LoopName.make("build"),
@@ -303,6 +304,10 @@ it.effect(
             [[closed.name, issue.itemKey, Option.some(subject), 1]],
           );
           assert.deepInclude(submitted[0]?.event.payload, { sequence: 3 });
+          yield* close(RunId.make("without-subject"), FactoryDepth.make(1), Option.none());
+          yield* readThrough(runStream, FactoryEventSequence.make(4));
+          assert.strictEqual(submitted[1]?.itemKey, issue.itemKey);
+          assert.deepStrictEqual(submitted[1]?.subject, Option.none());
           const stored = yield* (yield* ItemProjectionReader).get(issue.itemKey);
           assert.deepStrictEqual(stored, Option.some(issue));
         }).pipe(Effect.provide(start(instance)), Effect.scoped);
@@ -441,7 +446,20 @@ it.effect(
           assert.strictEqual(ended.id, opened.id);
           assert.strictEqual(ended.revision, opened.revision);
           const gone = yield* recheck.recheck(queued);
-          assert.strictEqual(gone._tag, "ItemGone");
+          assert.strictEqual(gone._tag, "NoLongerMatches");
+          needs.push(failure("offline"));
+          yield* TestClock.adjust("60 seconds");
+          yield* acknowledged(FactoryEventSequence.make(6));
+          yield* readThrough(needStream, FactoryEventSequence.make(6));
+          const again = submitted.filter(({ loop }) => loop === alert.name);
+          assert.strictEqual(again.length, 2);
+          assert.strictEqual(again[1]?.itemKey, queued.itemKey);
+          const reopened = events.at(-1);
+          assert(reopened?._tag === "NeedOpened");
+          assert.strictEqual(reopened.id, opened.id);
+          assert.strictEqual(reopened.revision, opened.revision);
+          assert.notStrictEqual(again[1]?.event.dedupKey, queued.event.dedupKey);
+          assert.strictEqual((yield* recheck.recheck(queued))._tag, "NoLongerMatches");
         });
         yield* resume.pipe(Effect.provide(start(withBackfill)), Effect.scoped);
       });

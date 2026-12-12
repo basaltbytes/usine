@@ -18,7 +18,7 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { Claimed, type Submission } from "@usine/engine/engine";
-import type { ItemProjection } from "@usine/engine/item-projection";
+import { ItemProjection } from "@usine/engine/item-projection";
 import { GitHubLabelName } from "@usine/core/label";
 
 import { GitHubItemWriter } from "@usine/github/item-writer";
@@ -470,6 +470,17 @@ describe("TriggerIntake", () => {
         [[gitHubItemKey(repository, 28), "github.issue", 28, issuePayload(28, null)]],
       );
 
+      const previous = yield* intake.contract.previous(observation.item);
+      assert.deepStrictEqual(previous, Option.some(observation.payload));
+      const foreign = yield* intake.contract
+        .previous(ItemKey.make('["other","28"]'))
+        .pipe(Effect.flip);
+      assert.match(foreign.message, /github namespace/u);
+      const [row] = stored;
+      assert(row !== undefined);
+      stored[0] = ItemProjection.make({ ...row, source: PluginName.make("other") });
+      const unrelated = yield* intake.contract.previous(observation.item);
+      assert.isTrue(Option.isNone(unrelated));
       const refused = yield* intake.contract
         .observe({ ...observation, changedAt: Option.none() })
         .pipe(Effect.flip);
@@ -480,6 +491,13 @@ describe("TriggerIntake", () => {
         intakeTestLayer({
           budgets: emptyCycleBudgets,
           runs: unusedRunEngine(),
+          projections: {
+            get: (key) =>
+              Effect.succeed(Option.fromUndefinedOr(stored.find((row) => row.itemKey === key))),
+            list: () => Effect.succeed([]),
+            target: (id) => Effect.succeed({ kind: "item", id }),
+            unsettled: () => Effect.succeed([]),
+          },
           items: {
             upsert: (item) => Effect.sync(() => stored.push(item)).pipe(Effect.as(true)),
             markGone: () => Effect.succeed(true),

@@ -145,3 +145,31 @@ it.effect("lets a save through at eight seconds and fails a hung read at fifteen
     assert.strictEqual((yield* Fiber.join(read)).status, 0);
   }).pipe(Effect.provide(SentryClient.layer.pipe(Layer.provideMerge(host(() => "hang"))))),
 );
+
+it.effect("backs off for a stale reset time and stops after three rate-limit retries", () => {
+  let attempts = 0;
+  return Effect.gen(function* () {
+    const client = yield* SentryClient;
+    const read = yield* client.page().pipe(Effect.flip, Effect.forkScoped);
+    yield* TestClock.adjust("59 seconds");
+    assert.strictEqual(attempts, 1);
+    yield* TestClock.adjust("121 seconds");
+    assert.strictEqual(attempts, 4);
+    assert.isDefined(read.pollUnsafe());
+    assert.strictEqual((yield* Fiber.join(read)).status, 429);
+  }).pipe(
+    Effect.provide(
+      SentryClient.layer.pipe(
+        Layer.provide(
+          host(() => {
+            attempts++;
+            return Response.json([], {
+              status: 429,
+              headers: { "X-Sentry-Rate-Limit-Reset": "0" },
+            });
+          }),
+        ),
+      ),
+    ),
+  );
+});

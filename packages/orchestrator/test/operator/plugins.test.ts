@@ -46,7 +46,7 @@ const sentry = definePlugin({
       loopKeys: [],
     },
   ],
-  factoryEvents: [],
+  factoryEvents: ["run.closed", "need.opened", "need.closed"],
   webhook: Option.none(),
   checkSettings: Option.none(),
   layer: Layer.merge(Operations.none, Layer.succeed(Sources, { source: Option.none() })),
@@ -231,7 +231,14 @@ describe("OperatorPlugins", () => {
         manifest?.uses.map(({ service, sentence }) => [service, sentence.message]),
         [["github", "Uses this instance's GitHub identity."]],
       );
-      assert.deepStrictEqual(manifest?.factoryEvents, []);
+      assert.deepStrictEqual(
+        manifest?.factoryEvents.map(({ event, sentence }) => [event, sentence.message]),
+        [
+          ["run.closed", "Receives the end of every run of this instance."],
+          ["need.opened", "Receives every need of this instance."],
+          ["need.closed", "Receives a notification when any need of this instance closes."],
+        ],
+      );
       assert.deepStrictEqual(manifest?.operations, [
         {
           name: OperationName.make("sentry.recheck"),

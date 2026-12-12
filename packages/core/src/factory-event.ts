@@ -1,6 +1,6 @@
 import { AttentionRevision } from "./attention.ts";
 import { Data, Schema } from "effect";
-import { ItemRef } from "./item.ts";
+import { ItemKey, ItemRef } from "./item.ts";
 import { LoopName, OutcomeName } from "./loop.ts";
 import { PluginName, StreamName } from "./plugin.ts";
 import { CommitSha, RepositoryName } from "./repository.ts";
@@ -43,6 +43,7 @@ export const ClosedRun = Schema.Struct({
 export type ClosedRun = typeof ClosedRun.Type;
 export const RunClosed = Schema.Struct({
   run: ClosedRun,
+  itemKey: ItemKey,
   subject: Schema.OptionFromNullOr(ItemRef),
   repository: RepositoryName,
 });
@@ -51,12 +52,13 @@ export const NeedClosed = Schema.Struct({
   revision: AttentionRevision,
   kind: NeedKind,
 });
-export const NeedOpened = Schema.Struct({
+export const NeedSnapshot = Schema.Struct({
   ...NeedClosed.fields,
   need: Schema.JsonObject,
   run: Schema.OptionFromNullOr(RunId),
   subject: Schema.OptionFromNullOr(ItemRef),
 });
+export const NeedOpened = Schema.Struct({ ...NeedSnapshot.fields, itemKey: ItemKey });
 const recorded = {
   sequence: FactoryEventSequence,
   recordedAt: Schema.DateTimeUtcFromString,

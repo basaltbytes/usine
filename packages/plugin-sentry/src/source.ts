@@ -19,6 +19,15 @@ const Episode = Schema.Struct({
   substatus: Issue.fields.substatus,
   since: Schema.DateTimeUtcFromString,
 });
+const savedEpisode = Schema.decodeUnknownOption(
+  Schema.Struct({
+    episode: Episode.fields.episode,
+    substatus: Episode.fields.substatus,
+  }),
+);
+const comeback = (issue: Issue) =>
+  issue.status === "unresolved" &&
+  (issue.substatus === "regressed" || issue.substatus === "escalating");
 const deliveryId = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({ data: Schema.Struct({ issue: Schema.Struct({ id: IssueId }) }) }),
@@ -52,17 +61,23 @@ const makeSource = Effect.gen(function* () {
     issue: Issue,
     baseline: boolean,
     now: DateTime.Utc,
+    intake: SourceContext["intake"],
   ) {
     const { id, substatus } = issue;
     const cursor = episodeKey(id);
     const stored = yield* cursors.read(cursor, Episode);
-    const comeback = !baseline && (substatus === "regressed" || substatus === "escalating");
-    const previous = Option.getOrUndefined(stored);
-    const transition = comeback && previous?.substatus !== substatus;
+    const lastEpisode = Option.getOrUndefined(stored);
+    const previous =
+      lastEpisode ??
+      (yield* intake
+        .previous(key(id))
+        .pipe(Effect.map(Option.flatMap(savedEpisode)), Effect.map(Option.getOrUndefined)));
+    const transition = !baseline && comeback(issue) && previous?.substatus !== substatus;
     const episode = previous === undefined ? 0 : previous.episode + Number(transition);
-    const since = transition ? now : (previous?.since ?? DateTime.makeUnsafe(issue.firstSeen));
+    const since = transition ? now : (lastEpisode?.since ?? DateTime.makeUnsafe(issue.firstSeen));
     yield* Effect.annotateCurrentSpan({ id, episode, transition, baseline });
-    yield* cursors.write(cursor, Episode, { episode, since, substatus });
+    if (issue.status === "unresolved")
+      yield* cursors.write(cursor, Episode, { episode, since, substatus });
     return { episode, since };
   });
   const lookup = Effect.fn("Sentry.lookup")(function* (id: string, retry: boolean) {
@@ -71,7 +86,7 @@ const makeSource = Effect.gen(function* () {
       Effect.asSome,
       Effect.catchIf(
         (error) => error._tag === "SentryError" && error.status === 404,
-        () => cursors.remove(episodeKey(id)).pipe(Effect.as(Option.none<Issue>())),
+        () => Effect.succeedNone,
       ),
     );
   });
@@ -106,7 +121,7 @@ const makeSource = Effect.gen(function* () {
     const { intake } = context;
     const observe = Effect.fn("Sentry.observe")(function* (issue: Issue) {
       const now = yield* DateTime.now;
-      const { episode, since } = yield* episodeOf(issue, baseline, now);
+      const { episode, since } = yield* episodeOf(issue, baseline, now, intake);
       const item = key(issue.id);
       const targets = loops.filter(
         (loop) => DateTime.isGreaterThan(since, loop.since) || catchup.has(loop),
@@ -125,11 +140,22 @@ const makeSource = Effect.gen(function* () {
         revision: Option.none(),
         revokeScope: "all",
       });
+      if (issue.status !== "unresolved") {
+        yield* cursors.remove(episodeKey(issue.id));
+        yield* Effect.logInfo("Removed a settled Sentry episode", {
+          organization,
+          id: issue.id,
+          episode,
+        });
+      }
     });
     const refresh = Effect.fn("Sentry.refresh")(
       function* (id: string) {
         const issue = yield* lookup(id, true);
-        if (Option.isNone(issue)) return yield* intake.gone(stream, Option.none(), key(id));
+        if (Option.isNone(issue)) {
+          yield* cursors.remove(episodeKey(id));
+          return yield* intake.gone(stream, Option.none(), key(id));
+        }
         yield* observe(issue.value);
       },
       Effect.catchTag("InvalidIssue", ({ id }) =>
@@ -172,7 +198,10 @@ const makeSource = Effect.gen(function* () {
           yield* Effect.logWarning("Sentry read failed", { message: error.message });
           if (error._tag === "PluginError") return yield* error;
           const problems =
-            error.status >= 400 && error.status < 500 && error.status !== 401
+            error.status >= 400 &&
+            error.status < 500 &&
+            error.status !== 401 &&
+            error.status !== 429
               ? yield* projectFailures(client)
               : [];
           yield* failures.replace(problems.length > 0 ? problems : [failure(settings, error)]);
@@ -199,17 +228,23 @@ const makeSource = Effect.gen(function* () {
         url: Option.map(info, (value) => value.url),
       });
     },
-    current: Option.some(({ item }) =>
+    current: Option.some(({ item, payload }) =>
       Effect.gen(function* () {
         const id = idOf(item);
         if (Option.isNone(id)) return CurrentItem.Gone();
         const issue = yield* lookup(id.value, false);
         if (Option.isNone(issue)) return CurrentItem.Gone();
-        const now = yield* DateTime.now;
-        const { episode } = yield* episodeOf(issue.value, false, now);
+        const queued = Option.getOrUndefined(savedEpisode(payload));
+        const stored = yield* cursors.read(episodeKey(id.value), Episode);
+        const latest = Option.getOrUndefined(stored);
+        const episode = queued?.episode ?? latest?.episode ?? 0;
+        if (
+          (latest !== undefined && latest.episode > episode) ||
+          (comeback(issue.value) && latest?.substatus !== issue.value.substatus)
+        )
+          return CurrentItem.Superseded();
         return CurrentItem.Present({ payload: payloadOf(issue.value, episode) });
       }).pipe(
-        lock.withPermits(1),
         Effect.catch((error) => Effect.succeed(CurrentItem.Unknown({ reason: error.message }))),
       ),
     ),
