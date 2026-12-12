@@ -157,6 +157,8 @@ The coordinator encodes events, decisions, and state as JSON; the journal stores
 
 `memoryAttemptJournalLayer` from `/coordinator/memory` keeps the journal in a `Ref`. `sqliteAttemptJournalLayer` from `/coordinator/sqlite` requires `SqlClient`; the application supplies the runtime database's connection. Its dialect SQL, Drizzle schema, and embedded migrations are in `src/coordinator/sqlite/`, with their own `usine_attempt_journal_migrations` ledger. Run `pnpm db:generate` after changing the schema. `test/contracts/` runs one contract suite against both adapters, plus a SQLite write-failure check.
 
+The [stop-path contract](test/contracts/stop-paths.ts) counts the journal writes during cancellation and repeats the attempt with a SQLite crash at each write. It checks that cancellation commits before the child stops, recovery leaves the attempt settled, and replay preserves a single terminal record.
+
 ## Storage contracts
 
 The coordinator keeps each attempt in the attempt journal, in the runtime database. It doesn't open `.usine/durable.sqlite`, where earlier versions kept the Pi parent's tasks; that file can be deleted. See the [persistence inventory](../../docs/persistence.md) for the storage boundaries and adapter test matrix.
