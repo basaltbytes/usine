@@ -89,6 +89,19 @@ const instanceLayer = Layer.unwrap(
       labels: Option.none(),
       ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
     });
+    const green = LoopFile.make({
+      ...loop,
+      name: LoopName.make("green"),
+      labels: Option.none(),
+      ci: scheduled.ci,
+      effects: [
+        DeclaredEffect.make({
+          use: EffectName.make("github.labels"),
+          on: ["ci_green"],
+          with: { add: ["tested"] },
+        }),
+      ],
+    });
     return fixedInstanceLayer(
       LoadedInstance.make({
         config,
@@ -102,7 +115,7 @@ const instanceLayer = Layer.unwrap(
           }),
         ],
         invalidAgents: [],
-        loops: [loop, scheduled],
+        loops: [loop, scheduled, green],
         quarantinedLoops: [],
         warnings: [],
       }),
@@ -221,4 +234,24 @@ it.effect(
         body: { text: "implement failed on basaltbytes/usine", info: ['A "quoted" title'] },
       });
     }).pipe(provide([])),
+);
+
+it.effect("only binds an on-green item change for an item in the work repository", () =>
+  Effect.gen(function* () {
+    const effects = yield* LoopEffects;
+    const green = { ...run, loop: LoopName.make("green") };
+    const context = yield* effects.context(green, "ci_green", Option.none());
+    const local = yield* effects.declared(green, context, false);
+    assert.deepStrictEqual(
+      Option.map(local, (entries) => entries.length),
+      Option.some(1),
+    );
+    for (const other of [
+      { ...context, item: Option.none() },
+      { ...context, workRepository: RepositoryName.make("another/project") },
+    ]) {
+      const skipped = yield* effects.declared(green, other, false);
+      assert.deepStrictEqual(skipped, Option.some([]));
+    }
+  }).pipe(provide([])),
 );

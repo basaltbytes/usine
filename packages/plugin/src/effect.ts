@@ -47,7 +47,11 @@ export interface EffectArgIssue {
 /** Pure operations available before the supervisor starts a plugin's layer. */
 export interface EffectPlan<Args = unknown> {
   check(args: Args, loop: EffectLoopFacts): ReadonlyArray<EffectArgIssue>;
-  bind(args: Args, context: BindingContext): Option.Option<BoundEffect>;
+  bind(
+    args: Args,
+    context: BindingContext,
+    skip?: (reason: string) => Option.Option<never>,
+  ): Option.Option<BoundEffect>;
 }
 export interface EffectHandler<Args = unknown> extends EffectPlan<Args> {
   readonly apply: (

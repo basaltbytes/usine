@@ -151,6 +151,11 @@ export const loopEffectsLayer = (instance: InstanceId) =>
               continue;
             const spec = registry.specs.find((value) => value.name === entry.use);
             if (spec === undefined || afterCommit(moment, spec.revertible) !== deferred) continue;
+            let reason = "The plugin bound no change";
+            const skip = (message: string) => {
+              reason = message;
+              return Option.none<never>();
+            };
             const bound = yield* Effect.gen(function* () {
               const args = spec.templated ? yield* renderJson(entry.with, render) : entry.with;
               const decoded = yield* Schema.decodeEffect(spec.args)(args, {
@@ -163,11 +168,11 @@ export const loopEffectsLayer = (instance: InstanceId) =>
               const owner = PluginName.make(entry.use.split(".")[0] ?? "");
               if (Option.isSome(plan) && Option.isNone(supervisor.running(owner)))
                 return yield* Effect.try({
-                  try: () => plan.value.bind(decoded, context),
+                  try: () => plan.value.bind(decoded, context, skip),
                   catch: () => EffectRefusedError.make({ message: `Could not bind ${entry.use}` }),
                 });
               return yield* supervisor.effect(entry.use, (handler) =>
-                Effect.sync(() => handler.bind(decoded, context)),
+                Effect.sync(() => handler.bind(decoded, context, skip)),
               );
             }).pipe(Effect.result);
             if (Result.isFailure(bound)) {
@@ -185,6 +190,15 @@ export const loopEffectsLayer = (instance: InstanceId) =>
                 bound: bound.success.value,
                 idempotent: spec.idempotent,
                 refusal: Option.none(),
+              });
+            else
+              yield* Effect.logInfo("Skipped effect", {
+                reason,
+                runId: run.id,
+                moment,
+                effect: entry.use,
+                item: Option.map(context.item, ({ key }) => key),
+                workRepository: context.workRepository,
               });
           }
           return Option.some(prepared);

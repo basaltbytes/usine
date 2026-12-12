@@ -55,8 +55,8 @@ export const labelPlan: EffectPlan<typeof Arguments.Type> = {
       ? [{ path: ["remove"], message: "A label cannot be both added and removed" }]
       : [];
   },
-  bind({ add, remove, target }, context) {
-    if (add.length === 0 && remove.length === 0) return Option.none();
+  bind({ add, remove, target }, context, skip = () => Option.none()) {
+    if (add.length === 0 && remove.length === 0) return skip("No labels to add or remove");
     const ref =
       target === "item"
         ? context.item
@@ -67,20 +67,20 @@ export const labelPlan: EffectPlan<typeof Arguments.Type> = {
               pullRequestStreamName,
             ),
           );
-    return Option.flatMap(ref, (value) =>
-      Option.flatMap(decodeItem(value.key), ([, repository, item]) => {
-        if (
-          context.moment === "ci_green" &&
-          canonicalRepositoryName(context.workRepository) !== canonicalRepositoryName(repository)
-        )
-          return Option.none();
-        return Option.some(
-          BoundEffect.make({
-            effect: GITHUB_LABELS,
-            target: ref,
-            args: { repository, item, add, remove },
-          }),
-        );
+    if (Option.isNone(ref)) return skip("No target item");
+    const decoded = decodeItem(ref.value.key);
+    if (Option.isNone(decoded)) return skip("The target is not a GitHub item");
+    const [, repository, item] = decoded.value;
+    if (
+      context.moment === "ci_green" &&
+      canonicalRepositoryName(context.workRepository) !== canonicalRepositoryName(repository)
+    )
+      return skip("The item is outside the work repository");
+    return Option.some(
+      BoundEffect.make({
+        effect: GITHUB_LABELS,
+        target: ref,
+        args: { repository, item, add, remove },
       }),
     );
   },
