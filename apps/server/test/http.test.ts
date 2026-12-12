@@ -1,7 +1,7 @@
 import { webSecurityHeaders } from "@usine/web";
-import { chromium } from "playwright";
+import { browserPage } from "./support/browser.ts";
 import { fileURLToPath } from "node:url";
-import { Config } from "effect";
+import { verifierChallenge } from "../src/auth/crypto.ts";
 import { HttpServer } from "effect/http";
 import { startupListener } from "../src/listener.ts";
 import { testViewer } from "./support/viewer.ts";
@@ -3142,19 +3142,77 @@ describe("what the operator HTTP API answers for the caller", () => {
   );
 });
 
+const testServer = Effect.gen(function* () {
+  const context = yield* Layer.build(NodeHttpServer.layerTest);
+  const server = Context.get(context, HttpServer.HttpServer);
+  const address = server.address;
+  if (address._tag === "UnixPathAddress") return yield* Effect.die("Expected TCP");
+  return { context, url: `http://localhost:${address.port}` };
+});
+
+it.live.each(["Approve", "Deny"])(
+  "signs in with a link and submits %s from the browser authorization page",
+  (decision) =>
+    Effect.gen(function* () {
+      const api = yield* testServer;
+      const services = yield* authFixture([alice], alice, undefined, undefined, [], api.url);
+      yield* Layer.merge(
+        authenticatedRoutes(services).routes,
+        securityMiddleware(services.authentication),
+      ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(api.context)), Layer.build);
+      const page = yield* browserPage;
+      const link = yield* services.authentication.link;
+      const verifier = "v".repeat(43);
+      const returnTo = "http://127.0.0.1:8123/return";
+      const created = yield* Effect.promise(() =>
+        page.request.post(api.url + "/api/auth/app/requests", {
+          data: { name: "test app", challenge: verifierChallenge(verifier), returnTo },
+        }),
+      );
+      const result = yield* Effect.promise(() => created.json());
+      const { request } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ request: Schema.String }),
+      )(result);
+      yield* Effect.promise(() =>
+        page.route(returnTo + "**", (route) => route.fulfill({ body: "Done" })),
+      );
+      const authorize = api.url + "/api/auth/app/authorize";
+      yield* Effect.promise(() => page.goto(authorize + "?request=" + request));
+      yield* Effect.promise(() => page.getByRole("textbox").fill(link));
+      const submit = (name: string, url: string) =>
+        Effect.promise(() =>
+          Promise.all([page.waitForResponse(url), page.getByRole("button", { name }).click()]),
+        );
+      const [signed] = yield* submit("Sign in", authorize + "/sign-in");
+      assert.equal(signed.status(), 303);
+      const [decided] = yield* submit(decision, authorize);
+      assert.equal(decided.status(), 200);
+      yield* Effect.promise(() => page.waitForURL(returnTo + "**"));
+      const params = new URL(page.url()).searchParams;
+      assert.equal(params.get("request"), request);
+      if (decision === "Deny") {
+        assert.equal(params.get("error"), "denied");
+        assert.isFalse(params.has("code"));
+        return;
+      }
+      const exchanged = yield* Effect.promise(() =>
+        page.request.post(api.url + "/api/auth/app/token", {
+          data: { code: params.get("code"), verifier },
+        }),
+      );
+      assert.equal(exchanged.status(), 200);
+      const issued = yield* Effect.promise(() => exchanged.json());
+      yield* Schema.decodeUnknownEffect(Schema.Struct({ token: Schema.NonEmptyString }))(issued);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  45000,
+);
+
 it.live(
   "signs in, refreshes the overview and writes from a separate same-site static host",
   () =>
     Effect.gen(function* () {
-      const serve = Effect.gen(function* () {
-        const context = yield* Layer.build(NodeHttpServer.layerTest);
-        const server = Context.get(context, HttpServer.HttpServer);
-        const address = server.address;
-        if (address._tag === "UnixPathAddress") return yield* Effect.die("Expected TCP");
-        return { context, url: `http://localhost:${address.port}` };
-      });
-      const api = yield* serve;
-      const ui = yield* serve;
+      const api = yield* testServer;
+      const ui = yield* testServer;
       const services = yield* authFixture(
         [alice],
         alice,
@@ -3179,19 +3237,7 @@ it.live(
         api.url,
         webSecurityHeaders(api.url),
       ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(ui.context)), Layer.build);
-      const path = yield* Config.option(Config.String("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"));
-      const browser = yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          chromium.launch(
-            Option.match(path, {
-              onSome: (executablePath) => ({ executablePath }),
-              onNone: () => ({}),
-            }),
-          ),
-        ),
-        (b) => Effect.promise(() => b.close()),
-      );
-      const page = yield* Effect.promise(() => browser.newPage());
+      const page = yield* browserPage;
       const link = yield* services.authentication.link;
       assert.isTrue(link.startsWith(ui.url + "/sign-in"));
       const navigation = api.url + "/api/views/navigation";

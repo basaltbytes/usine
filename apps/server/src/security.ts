@@ -52,6 +52,7 @@ export const securityMiddleware = (options: Origins) => {
             ...headers,
             "content-security-policy":
               response.headers["content-security-policy"] ?? headers["content-security-policy"],
+            "referrer-policy": response.headers["referrer-policy"] ?? headers["referrer-policy"],
             vary: vary.filter((value) => value !== undefined).join(", "),
           });
           return Effect.succeed(

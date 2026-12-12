@@ -41,7 +41,8 @@ export const page = (sentence: string, content: Content = { status: 200 }) => {
       headers: {
         "content-security-policy": `default-src 'none'; style-src 'nonce-${nonce}'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'`,
         "cache-control": "no-store",
-        "referrer-policy": "no-referrer",
+        "referrer-policy":
+          "formAction" in content && content.formAction === "self" ? "same-origin" : "no-referrer",
         "x-content-type-options": "nosniff",
         "x-frame-options": "DENY",
       },

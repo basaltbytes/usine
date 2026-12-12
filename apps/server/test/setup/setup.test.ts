@@ -1,3 +1,4 @@
+import { browserPage } from "../support/browser.ts";
 import { plainText } from "@usine/core/message";
 import { allowed } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
@@ -1118,6 +1119,46 @@ it("refuses to set the App aside while the runtime uses it or the environment se
     const credentials = yield* f.fs.exists(`${f.directory}/${GITHUB_APP_SECRETS_PATH}`);
     assert.isTrue(credentials);
   }).pipe(run, Effect.runPromise));
+
+it(
+  "submits the cookie-free setup manifest to GitHub in a browser",
+  () =>
+    Effect.gen(function* () {
+      const page = yield* browserPage;
+      const f = yield* fixture.pipe(Effect.provide(emptyEnvironment));
+      const begun = yield* f.request("/api/setup/manifest", {
+        name: "usine",
+        returnTo: "usine-desktop://setup",
+      });
+      const prepared = yield* bodyOf(begun);
+      const { start, action, manifest } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ start: Schema.String, action: Schema.String, manifest: Schema.String }),
+      )(prepared);
+      const url = new URL(start);
+      const form = yield* f.request(url.pathname + url.search, undefined, {});
+      assert.equal(form.status, 200);
+      const body = yield* Effect.promise(() => form.text());
+      yield* Effect.promise(() =>
+        page.route(start, (route) =>
+          route.fulfill({ body, headers: Object.fromEntries(form.headers) }),
+        ),
+      );
+      yield* Effect.promise(() =>
+        page.route("https://github.com/**", (route) => route.fulfill({ body: "Done" })),
+      );
+      yield* Effect.promise(() => page.goto(start));
+      const [submission] = yield* Effect.promise(() =>
+        Promise.all([
+          page.waitForRequest(action),
+          page.getByRole("button", { name: "Continue to GitHub" }).click(),
+        ]),
+      );
+      assert.equal(submission.method(), "POST");
+      assert.isUndefined(submission.headers().referer);
+      assert.equal(new URLSearchParams(submission.postData() ?? "").get("manifest"), manifest);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise),
+  45000,
+);
 
 it.each([true, false])(
   "returns GitHub App creation to the client without cookies (success %s)",

@@ -81,6 +81,7 @@ it.live.each([DESKTOP_APP_RETURN, "http://127.0.0.1:8123/return", "http://[::1]:
       const form = new URLSearchParams({ request, link });
       const missing = yield* send(authorize + "/sign-in", form);
       assert.equal(missing.status, 403);
+      assert.equal((yield* send(authorize + "/sign-in", form, { origin: "null" })).status, 403);
       const signed = yield* send(authorize + "/sign-in", form, { origin });
       assert.equal(signed.status, 303);
       const headers = { origin, cookie: cookie(signed) };
@@ -94,6 +95,7 @@ it.live.each([DESKTOP_APP_RETURN, "http://127.0.0.1:8123/return", "http://[::1]:
       for (const [h, status] of [
         [{ origin }, 401],
         [{ ...headers, origin: "https://client.example" }, 403],
+        [{ ...headers, origin: "null" }, 403],
         [{ cookie: headers.cookie }, 403],
       ] as const) {
         const refused = yield* send(authorize, consent, h);
