@@ -677,10 +677,12 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
   const root = createRoot(host);
   try {
     await router.load();
+    await expect
+      .poll(() =>
+        queryClient.getQueryData(options.queryKey)?.transcript.map(({ sequence }) => sequence),
+      )
+      .toEqual([3, 4]);
     expect(queryClient.getQueryState(options.queryKey)?.error).toBeNull();
-    expect(
-      queryClient.getQueryData(options.queryKey)?.transcript.map(({ sequence }) => sequence),
-    ).toEqual([3, 4]);
     flushSync(() =>
       root.render(
         <AccessContext.Provider value={adminAccess}>

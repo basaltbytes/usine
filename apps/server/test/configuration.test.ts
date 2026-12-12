@@ -655,7 +655,7 @@ it.live(
         database.close();
       }
     }).pipe(Effect.provide(NodeFileSystem.layer)),
-  { timeout: 30_000 },
+  { timeout: 60_000 },
 );
 
 it.live(
@@ -851,59 +851,62 @@ it.live(
   { timeout: 60_000 },
 );
 
-it.live("preserves authored loops and revisions when migration has an unmatched selector", () =>
-  Effect.gen(function* () {
-    const directory = yield* directoryFixture;
-    const repos = [
-      { name: "acme/one", tags: ["app"] },
-      { name: "acme/two", tags: ["other"] },
-    ];
-    yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-      fileSystem.writeFileString(join(directory, "usine.yaml"), stringify({ version: 1, repos })),
-    );
-    const selector = "selector: { repos: [acme/one], tags: [other] }\n";
-    for (const name of ["implement", "review"])
+it.live(
+  "preserves authored loops and revisions when migration has an unmatched selector",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* directoryFixture;
+      const repos = [
+        { name: "acme/one", tags: ["app"] },
+        { name: "acme/two", tags: ["other"] },
+      ];
       yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-        fileSystem.writeFileString(
-          join(directory, `loops/${name}.md`),
-          `---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n${selector}---\nImplement.\n`,
-        ),
+        fileSystem.writeFileString(join(directory, "usine.yaml"), stringify({ version: 1, repos })),
       );
-    const root = InstanceDirectory.make(directory);
-    const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
-    const legacyStore = Layer.mergeAll(sqliteConfigurationLayer, InstanceFolder.layer).pipe(
-      Layer.provide(parser),
-      Layer.provide(localSqliteLayer(root)),
-      Layer.provide(NodeServices.layer),
-    );
-    yield* Effect.gen(function* () {
-      const instance = yield* (yield* InstanceFolder).load(root);
-      const store = yield* ConfigurationStore;
-      const current = yield* store.read;
-      const decodedValue4 = configurationEntities(instance);
-      yield* store.commit({
-        expected: current.number,
-        actor: instance.config.operator,
-        message: Option.some("Part 1 configuration"),
-        changes: configurationDiff([], decodedValue4),
-      });
-    }).pipe(Effect.provide(legacyStore), Effect.scoped);
-    const database = new DatabaseSync(join(directory, ".usine/runtime.sqlite"));
-    try {
-      const entities = () =>
-        database.prepare("SELECT * FROM usine_configuration_entities ORDER BY key").all();
-      const before = entities();
-      const result = run(directory, ["export", join(directory, "exported")]);
-      expect(result.status).not.toBe(0);
+      const selector = "selector: { repos: [acme/one], tags: [other] }\n";
       for (const name of ["implement", "review"])
-        expect(result.stdout + result.stderr).toContain(`Cannot migrate loop ${name}: selector`);
-      expect(entities()).toEqual(before);
-      expect(
-        database.prepare("SELECT count(*) AS count FROM usine_configuration_revisions").get()
-          ?.count,
-      ).toBe(1);
-    } finally {
-      database.close();
-    }
-  }).pipe(Effect.provide(NodeFileSystem.layer)),
+        yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+          fileSystem.writeFileString(
+            join(directory, `loops/${name}.md`),
+            `---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n${selector}---\nImplement.\n`,
+          ),
+        );
+      const root = InstanceDirectory.make(directory);
+      const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
+      const legacyStore = Layer.mergeAll(sqliteConfigurationLayer, InstanceFolder.layer).pipe(
+        Layer.provide(parser),
+        Layer.provide(localSqliteLayer(root)),
+        Layer.provide(NodeServices.layer),
+      );
+      yield* Effect.gen(function* () {
+        const instance = yield* (yield* InstanceFolder).load(root);
+        const store = yield* ConfigurationStore;
+        const current = yield* store.read;
+        const decodedValue4 = configurationEntities(instance);
+        yield* store.commit({
+          expected: current.number,
+          actor: instance.config.operator,
+          message: Option.some("Part 1 configuration"),
+          changes: configurationDiff([], decodedValue4),
+        });
+      }).pipe(Effect.provide(legacyStore), Effect.scoped);
+      const database = new DatabaseSync(join(directory, ".usine/runtime.sqlite"));
+      try {
+        const entities = () =>
+          database.prepare("SELECT * FROM usine_configuration_entities ORDER BY key").all();
+        const before = entities();
+        const result = run(directory, ["export", join(directory, "exported")]);
+        expect(result.status).not.toBe(0);
+        for (const name of ["implement", "review"])
+          expect(result.stdout + result.stderr).toContain(`Cannot migrate loop ${name}: selector`);
+        expect(entities()).toEqual(before);
+        expect(
+          database.prepare("SELECT count(*) AS count FROM usine_configuration_revisions").get()
+            ?.count,
+        ).toBe(1);
+      } finally {
+        database.close();
+      }
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  { timeout: 30_000 },
 );

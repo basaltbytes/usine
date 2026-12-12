@@ -10,14 +10,14 @@ export const vitestPackages = () =>
   );
 
 const timingImport =
-  /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["'](?:node:(?:child_process|net|https?)|playwright)["']/u;
+  /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["'](?:(?:node:)?(?:child_process|net|https?|http2)|effect\/process|playwright)["']/u;
 
 export const missingTimingTag = (file, source) =>
   (file.includes(".browser.test.") ||
     timingImport.test(source) ||
-    /\bNodeHttpServer\b/u.test(source)) &&
+    /\b(?:NodeHttpServer|NodeChildProcessSpawner)\b/u.test(source)) &&
   !/^\s*\/\/\s*@module-tag\s+timing\s*$/mu.test(source) &&
-  !/\btags\s*:\s*\[[^\]]*["']timing["']/u.test(source);
+  !/\btags\s*:\s*\[[^\]]*["']timing["']/u.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//gu, ""));
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const paths = vitestPackages().map(({ path }) => `${path}/*.test.*`);

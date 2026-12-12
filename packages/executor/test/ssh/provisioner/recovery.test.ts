@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";

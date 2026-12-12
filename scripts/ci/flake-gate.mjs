@@ -65,7 +65,7 @@ const gate = async (leg) => {
     for (const { path, files } of packages) {
       const result = spawnSync(
         "pnpm",
-        ["exec", "vitest", "run", ...files, "--tags-filter=timing", "--passWithNoTests"],
+        ["run", "test", ...files, "--tags-filter=timing", "--passWithNoTests"],
         { cwd: path, stdio: "inherit" },
       );
       if (result.error) throw result.error;

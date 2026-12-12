@@ -46,17 +46,20 @@ export const failures = (packages) => {
         report = JSON.parse(readFileSync(file, "utf8"));
       } catch (error) {
         console.error(`Cannot read ${file}: ${error.message}`);
+        process.exitCode = 1;
         continue;
       }
       for (const suite of report.testResults) {
-        if (suite.status === "failed" && suite.message) console.error(suite.name, suite.message);
-        for (const test of suite.assertionResults) {
-          if (test.status !== "failed") continue;
-          const name = `${relative(process.cwd(), suite.name)} › ${test.fullName}`;
-          console.error(`Run ${number}: ${name}`, ...test.failureMessages);
+        const record = (title, messages) => {
+          const name = `${relative(process.cwd(), suite.name)} › ${title}`;
+          console.error(`Run ${number}: ${name}`, ...messages);
           if (!failed.has(name)) failed.set(name, new Set());
           failed.get(name).add(number);
-        }
+        };
+        const tests = suite.assertionResults.filter((test) => test.status === "failed");
+        if (suite.status === "failed" && (suite.message || !tests.length))
+          record("(suite)", [suite.message]);
+        for (const test of tests) record(test.fullName, test.failureMessages);
       }
     }
   }

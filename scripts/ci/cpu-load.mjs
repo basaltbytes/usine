@@ -1,8 +1,9 @@
 import { once } from "node:events";
 import { availableParallelism } from "node:os";
-import { isMainThread, Worker } from "node:worker_threads";
+import { isMainThread, parentPort, Worker } from "node:worker_threads";
 
 if (!isMainThread) {
+  parentPort.postMessage("ready");
   // Keep the worker busy until the parent terminates it.
   for (;;) Math.random();
 }
@@ -14,9 +15,10 @@ export const repeat = async (idle, loaded, run) => {
       if (number === idle + 1) {
         for (let i = 0; i < availableParallelism(); i++)
           workers.push(new Worker(new URL(import.meta.url)));
-        await Promise.all(workers.map((worker) => once(worker, "online")));
+        await Promise.all(workers.map((worker) => once(worker, "message")));
       }
-      console.log(`Run ${number} of ${idle + loaded} (${number <= idle ? "idle" : "under load"})`);
+      const load = workers.length ? `under load, ${workers.length} workers` : "idle";
+      console.log(`Run ${number} of ${idle + loaded} (${load})`);
       run(number);
     }
   } finally {

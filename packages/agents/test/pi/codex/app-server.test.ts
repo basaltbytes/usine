@@ -1,3 +1,4 @@
+// @module-tag timing
 import { MessageSizeMib } from "@usine/core/worker";
 import { ChildProcessLost } from "../../../src/child-host/process.ts";
 import { RequestTimedOut } from "../../../src/child-host/requests.ts";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";

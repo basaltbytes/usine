@@ -1,9 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { LoopName } from "@usine/core/loop";
-import { Context, Effect, Fiber, Layer } from "effect";
+import { Clock, Context, Duration, Effect, Fiber, Latch, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { LoopControl } from "../../src/loop-control/loop-control.ts";
+import { progressTimeout } from "../support.ts";
 import { type PersistenceAdapter } from "./adapter.ts";
 
 export const loopControlContract = (adapter: PersistenceAdapter) => {
@@ -45,22 +46,25 @@ export const loopControlContract = (adapter: PersistenceAdapter) => {
         const waiting = control(waitingServices);
         const writing = control(writingServices);
         yield* writing.pause(loop);
-        const wait = yield* Effect.forkScoped(waiting.awaitUnpaused(loop));
-        yield* TestClock.withLive(Effect.sleep("100 millis"));
-        const waitedForPause = wait.pollUnsafe() === undefined;
+        const clock = yield* TestClock.testClockWith(Effect.succeed);
+        const recheckScheduled = yield* Latch.make();
+        const wait = yield* waiting.awaitUnpaused(loop).pipe(
+          Effect.provideService(Clock.Clock, {
+            ...clock,
+            sleep: (duration) =>
+              Duration.equals(duration, Duration.minutes(1))
+                ? Effect.andThen(recheckScheduled.open, clock.sleep(duration))
+                : clock.sleep(duration),
+          }),
+          Effect.forkScoped,
+        );
+        yield* recheckScheduled.await.pipe(Effect.timeout(progressTimeout), TestClock.withLive);
+        assert.isUndefined(wait.pollUnsafe());
         yield* writing.unpause(loop);
-        yield* TestClock.withLive(Effect.sleep("100 millis"));
-        // The unpause doesn't wake the other instance's wait; a later read of the state ends it.
-        const wokenByWrite = wait.pollUnsafe() !== undefined;
-        assert.isTrue(waitedForPause);
-        assert.isFalse(wokenByWrite);
-        const ended = yield* Effect.gen(function* () {
-          yield* TestClock.adjust("1 minute");
-          yield* Effect.yieldNow;
-          return wait.pollUnsafe() !== undefined;
-        }).pipe(Effect.repeat({ until: (done) => done, times: 20 }));
-        assert.isTrue(ended);
-        yield* Fiber.join(wait);
+        yield* TestClock.adjust("59 seconds");
+        assert.isUndefined(wait.pollUnsafe());
+        yield* TestClock.adjust("1 second");
+        yield* wait.pipe(Fiber.join, Effect.timeout(progressTimeout), TestClock.withLive);
       }).pipe(Effect.scoped),
     );
   });
