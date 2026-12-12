@@ -88,7 +88,7 @@ export const migrateProjectLoops = Effect.fn("RunDatabase.migrateProjectLoops")(
             AND ${dialect.unqualified(sql.literal("trigger.loop_name"))} AND ${dialect.jsonExtract(sql.literal("event.dedup_key"), "$[0]")} = trigger.loop_name)`;
       yield* sql`UPDATE ${sql(getTableName(cycleReservations))} SET loop = ${project} || '/' || loop
         WHERE ${dialect.unqualified(sql.literal("loop"))} AND item_key IN
-          (SELECT item_key FROM ${sql(getTableName(itemCycleBudgets))} WHERE lower(repository) = lower(${repository}))`;
+          (SELECT item_key FROM ${sql(getTableName(itemCycleBudgets))} WHERE CASE WHEN ${dialect.jsonValid(sql.literal("item_key"))} THEN lower(${dialect.jsonExtract(sql.literal("item_key"), "$[1]")}) = lower(${repository}) ELSE 0 END)`;
       yield* sql`UPDATE ${sql(getTableName(triggerEvents))} SET loop_name = ${project} || '/' || loop_name
         WHERE lower(repository) = lower(${repository}) AND ${dialect.unqualified(sql.literal("loop_name"))}`;
       yield* sql`UPDATE ${sql(getTableName(runs))} SET loop_name = ${project} || '/' || loop_name
@@ -104,7 +104,7 @@ export const migrateProjectLoops = Effect.fn("RunDatabase.migrateProjectLoops")(
       }
       const asks =
         yield* sql`SELECT item_key AS key, ask_json AS value FROM ${sql(getTableName(itemCycleBudgets))}
-        WHERE lower(repository) = lower(${repository}) AND ask_json IS NOT NULL`;
+        WHERE CASE WHEN ${dialect.jsonValid(sql.literal("item_key"))} THEN lower(${dialect.jsonExtract(sql.literal("item_key"), "$[1]")}) = lower(${repository}) ELSE 0 END AND ask_json IS NOT NULL`;
       for (const row of asks) {
         const decoded = yield* Schema.decodeUnknownEffect(
           Schema.Struct({ key: Schema.String, value: Json }),

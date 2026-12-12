@@ -223,6 +223,11 @@ describe("Item cycle budgets", () => {
             DROP TABLE usine_item_cycle_budgets;
             ALTER TABLE usine_trigger_events DROP COLUMN cycle_limit;
             ALTER TABLE usine_trigger_events DROP COLUMN cycle_generation;
+            DROP TABLE usine_run_issues;
+            ALTER TABLE usine_item_projections DROP COLUMN stream;
+            ALTER TABLE usine_item_projections DROP COLUMN settled_at;
+            ALTER TABLE usine_item_projections RENAME COLUMN ordinal TO item_number;
+            DELETE FROM usine_migrations WHERE name = '20261212000343_opaque_items';
             DELETE FROM usine_migrations WHERE name = '20260905150403_item_cycle_budgets';
             DELETE FROM usine_migrations WHERE name = '20261210202151_reset_ci_seen';
           `);
@@ -249,6 +254,10 @@ describe("Item cycle budgets", () => {
               assert.strictEqual((yield* (yield* CycleBudgets).asks)[0]?.completedCycles, 3);
               const tick = yield* store.nextQueued(idFor(scheduled));
               assert(Option.isSome(tick) && Option.isNone(tick.value.submission.cycleLimit));
+              assert.strictEqual(
+                tick.value.submission.itemKey,
+                jsonKey(["schedule", "basaltbytes/usine"]),
+              );
             }),
           );
         }),

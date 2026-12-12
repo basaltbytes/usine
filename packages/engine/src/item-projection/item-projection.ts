@@ -1,23 +1,16 @@
-import { ChangeBus } from "@usine/core/changes";
-import { type ItemKey, ItemNumber } from "@usine/core/item";
-import { RepositoryName } from "@usine/core/repository";
+import { ChangeBus, type ScopedChange } from "@usine/core/changes";
+import type { PluginName, StreamName } from "@usine/core/plugin";
+import type { ItemKey } from "@usine/core/item";
+import type { RepositoryName } from "@usine/core/repository";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
-import { distinctFrom, jsonExtract } from "../database/dialect.ts";
+import { distinctFrom } from "../database/dialect.ts";
 import { RunDatabase } from "../database/database.ts";
 import { itemProjections } from "../database/schema.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
-import { ItemContentHash, ItemProjection, ItemProjectionSource } from "./model.ts";
+import { ItemProjection } from "./model.ts";
 
-const ItemProjectionRow = Schema.Struct({
-  itemKey: ItemProjection.fields.itemKey,
-  repository: RepositoryName,
-  source: ItemProjectionSource,
-  number: ItemNumber,
-  contentHash: ItemContentHash,
-  payload: Schema.JsonObject,
-  goneAt: ItemProjection.fields.goneAt,
-});
+const ItemProjectionRow = Schema.Struct(ItemProjection.fields);
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(ItemProjectionRow));
 const decodeItemKeys = Schema.decodeUnknownEffect(Schema.Array(ItemProjection.fields.itemKey));
@@ -31,7 +24,7 @@ const persistence =
 
 /** The options for listing Item projections, newest first. */
 export interface ItemProjectionListOptions {
-  /** The maximum number of projections to return, ordered by item number descending. */
+  /** The maximum number of projections to return, ordered by ordinal descending. */
   readonly limit: number;
 }
 
@@ -39,7 +32,9 @@ const projectionSelection = {
   itemKey: itemProjections.itemKey,
   repository: itemProjections.repository,
   source: itemProjections.source,
-  number: itemProjections.itemNumber,
+  stream: itemProjections.stream,
+  settledAt: itemProjections.settledAt,
+  ordinal: itemProjections.ordinal,
   contentHash: itemProjections.contentHash,
   payload: itemProjections.payloadJson,
   goneAt: itemProjections.goneAt,
@@ -67,7 +62,7 @@ const makeReader = Effect.gen(function* () {
         .select(projectionSelection)
         .from(itemProjections)
         .where(eq(itemProjections.repository, repository))
-        .orderBy(desc(itemProjections.itemNumber))
+        .orderBy(desc(itemProjections.ordinal))
         .limit(options.limit)
         .execute();
 
@@ -76,8 +71,9 @@ const makeReader = Effect.gen(function* () {
       );
     }, persistence("list item projections")),
     unsettled: Effect.fn("ItemProjectionReader.unsettled")(function* (
-      repository: RepositoryName,
-      source: ItemProjectionSource,
+      source: PluginName,
+      stream: StreamName,
+      repository: Option.Option<RepositoryName>,
     ) {
       yield* Effect.annotateCurrentSpan({ repository, source });
       const rows = yield* database
@@ -85,18 +81,26 @@ const makeReader = Effect.gen(function* () {
         .from(itemProjections)
         .where(
           and(
-            eq(itemProjections.repository, repository),
+            Option.isSome(repository)
+              ? eq(itemProjections.repository, repository.value)
+              : isNull(itemProjections.repository),
             eq(itemProjections.source, source),
+            eq(itemProjections.stream, stream),
             isNull(itemProjections.goneAt),
-            sql`${jsonExtract(itemProjections.payloadJson, "$.state")} = 'OPEN'`,
+            isNull(itemProjections.settledAt),
           ),
         )
-        .orderBy(asc(itemProjections.itemNumber))
+        .orderBy(asc(itemProjections.ordinal))
         .execute();
       return yield* decodeItemKeys(rows.map(({ itemKey }) => itemKey));
     }, persistence("list unsettled item projections")),
   } as const;
 });
+
+const projectionChange = (id: ItemKey, repository: RepositoryName | null): ScopedChange =>
+  repository === null
+    ? { audience: { _tag: "Readers" }, target: { kind: "item", id } }
+    : { audience: { _tag: "Repository", repository }, target: { kind: "item", id, repository } };
 
 const makeWriter = Effect.gen(function* () {
   const database = yield* RunDatabase;
@@ -105,53 +109,46 @@ const makeWriter = Effect.gen(function* () {
     upsert: Effect.fn("ItemProjectionWriter.upsert")(function* (item: ItemProjection) {
       yield* Effect.annotateCurrentSpan({
         repository: item.repository,
-        item: item.number,
+        item: item.ordinal,
         itemKey: item.itemKey,
       });
       const goneAt = yield* encodeGoneAt(item.goneAt);
       const payloadJson = yield* encodePayload(item.payload);
+      const values = {
+        repository: Option.getOrNull(item.repository),
+        source: item.source,
+        stream: item.stream,
+        ordinal: item.ordinal,
+        settledAt: Option.getOrNull(Option.map(item.settledAt, DateTime.formatIso)),
+        contentHash: item.contentHash,
+        payloadJson,
+        goneAt,
+      };
       const changed = yield* database
         .insert(itemProjections)
-        .values({
-          itemKey: item.itemKey,
-          repository: item.repository,
-          source: item.source,
-          itemNumber: item.number,
-          contentHash: item.contentHash,
-          payloadJson: payloadJson,
-          goneAt,
-        })
+        .values({ itemKey: item.itemKey, ...values })
         .onConflictDoUpdate({
           target: itemProjections.itemKey,
-          set: {
-            repository: item.repository,
-            source: item.source,
-            itemNumber: item.number,
-            contentHash: item.contentHash,
-            payloadJson: payloadJson,
-            goneAt,
-          },
-          setWhere: sql`${itemProjections.contentHash} != ${item.contentHash} OR ${distinctFrom(itemProjections.goneAt, sql`${goneAt}`)}`,
+          set: values,
+          setWhere: sql`${itemProjections.contentHash} != ${item.contentHash} OR ${distinctFrom(itemProjections.goneAt, sql`${goneAt}`)}
+            OR ${distinctFrom(itemProjections.settledAt, sql`${values.settledAt}`)}
+            OR ${distinctFrom(itemProjections.repository, sql`${values.repository}`)}
+            OR ${itemProjections.ordinal} != ${item.ordinal} OR ${itemProjections.stream} != ${item.stream} OR ${itemProjections.source} != ${item.source}`,
         })
         .returning({ itemKey: itemProjections.itemKey })
         .execute();
       if (changed.length === 0) {
         yield* Effect.logDebug("Item projection already matched the observed snapshot", {
           repository: item.repository,
-          item: item.number,
+          item: item.ordinal,
           contentHash: item.contentHash,
         });
         return false;
       }
-      yield* bus.publish([
-        {
-          audience: { _tag: "Repository", repository: item.repository },
-          target: { kind: "item", id: item.itemKey },
-        },
-      ]);
+      yield* bus.publish([projectionChange(item.itemKey, Option.getOrNull(item.repository))]);
       yield* Effect.logDebug("Item projection updated from trigger polling", {
         repository: item.repository,
-        item: item.number,
+        item: item.ordinal,
         source: item.source,
         contentHash: item.contentHash,
       });
@@ -173,12 +170,7 @@ const makeWriter = Effect.gen(function* () {
         yield* Effect.logDebug("Item projection already gone or never stored", { itemKey });
         return false;
       }
-      yield* bus.publish(
-        marked.map(({ repository }) => ({
-          audience: { _tag: "Repository", repository },
-          target: { kind: "item", id: itemKey },
-        })),
-      );
+      yield* bus.publish(marked.map(({ repository }) => projectionChange(itemKey, repository)));
       yield* Effect.logInfo("Item projection marked gone from GitHub", {
         itemKey,
         goneAt: DateTime.formatIso(goneAt),
@@ -206,11 +198,12 @@ export class ItemProjectionReader extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<ItemProjection>, EnginePersistenceError>;
     /**
      * Returns the keys of the items of `source` in `repository` that are still open: not marked
-     * gone, with the state `OPEN` in their payload. Lowest number first, without a limit.
+     * gone, without a settlement time. Lowest ordinal first, without a limit.
      */
     readonly unsettled: (
-      repository: RepositoryName,
-      source: ItemProjectionSource,
+      source: PluginName,
+      stream: StreamName,
+      repository: Option.Option<RepositoryName>,
     ) => Effect.Effect<ReadonlyArray<ItemKey>, EnginePersistenceError>;
   }
 >()("@usine/engine/item-projection/item-projection/ItemProjectionReader") {
@@ -244,4 +237,4 @@ export class ItemProjectionWriter extends Context.Service<
   static readonly layer = Layer.effect(ItemProjectionWriter, makeWriter);
 }
 
-export { ItemContentHash, ItemProjection, ItemProjectionSource } from "./model.ts";
+export { ItemContentHash, ItemProjection } from "./model.ts";

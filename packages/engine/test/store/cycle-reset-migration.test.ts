@@ -61,8 +61,8 @@ describe("Cycle reset CI migration", () => {
         const [pending] = yield* budgets.pendingResets;
         assert(pending !== undefined);
         assert.deepStrictEqual(
-          [pending.itemKey, pending.generation, pending.ciSeen],
-          [itemKey, CycleGeneration.make(1), false],
+          [pending.itemKey, pending.source, pending.generation, pending.ciSeen],
+          [itemKey, "github", CycleGeneration.make(1), false],
         );
         yield* budgets.markResetsSeen([pending]);
         const [seen] = yield* budgets.pendingResets;

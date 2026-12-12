@@ -1,6 +1,5 @@
 import type { Attempt } from "@usine/core/attempt";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
-import { GitHubItemKey } from "@usine/core/item";
 import {
   LoopLabelChange,
   type LoopLabelMoment,
@@ -8,7 +7,7 @@ import {
   type OutcomeName,
 } from "@usine/core/loop";
 import type { StepResult } from "@usine/core/step/result";
-import { DateTime, Effect, Exit, Option, Result, Schema } from "effect";
+import { DateTime, Effect, Exit, Option, Result } from "effect";
 import type { LoopLabelRecords, LoopLabelWriter } from "../loop-labels/loop-labels.ts";
 import { LoopLabelRecord } from "../loop-labels/model.ts";
 import type { RunStore } from "../store/store.ts";
@@ -104,17 +103,17 @@ export const loopLabelsFor = (
     };
     yield* Effect.annotateCurrentSpan(fields);
     const labels = { ...fields, added: change.add, removed: change.remove };
-    const item = Schema.decodeOption(GitHubItemKey)(submission.itemKey);
-    if (Option.isNone(item)) {
-      yield* Effect.logInfo(
-        "Skipped the Loop's label change: the Run has no issue or pull request",
-        labels,
-      );
+    const at = yield* DateTime.now;
+    const written = yield* writer.apply(submission.itemKey, change).pipe(Effect.result);
+    const target = Result.match(written, {
+      onSuccess: (value) => value,
+      onFailure: (error) => Option.some(error.repository),
+    });
+    if (Option.isNone(target)) {
+      yield* Effect.logInfo("Skipped the label change because this item has no labels", labels);
       return false;
     }
-    const [, repository, number] = item.value;
-    const at = yield* DateTime.now;
-    const written = yield* writer.apply(repository, number, change).pipe(Effect.result);
+    const repository = target.value;
     yield* records
       .record(
         LoopLabelRecord.make({

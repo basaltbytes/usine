@@ -1,7 +1,7 @@
 import { type Agent, sameAgent } from "@usine/core/agent";
 import type { LoopGreenLabels, OutcomeName } from "@usine/core/loop";
 import type { CommitSha } from "@usine/core/repository";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
 import {
   Attempt,
@@ -183,7 +183,7 @@ export interface CiGreenLabels {
   readonly inherited: ReadonlyArray<CiLabelMutation>;
   readonly inheritedMissing: Option.Option<CiMissingLoopLabels>;
   readonly loop: Option.Option<LoopGreenLabels>;
-  readonly item: Option.Option<ItemNumber>;
+  readonly item: Option.Option<PullRequestNumber>;
 }
 
 /**
@@ -202,7 +202,7 @@ const ciWaitLoopLabels = (
       });
 
 /** Returns the label changes of `labels` for a CI wait on `pullRequest`, without repeats. */
-const ciWaitLabels = (labels: CiGreenLabels, pullRequest: ItemNumber) =>
+const ciWaitLabels = (labels: CiGreenLabels, pullRequest: PullRequestNumber) =>
   distinctLabelMutations([
     ...labels.inherited,
     ...Option.match(labels.loop, {
@@ -275,7 +275,7 @@ export const finishAttempt = (
           }),
       }),
     );
-  const pullRequest = ItemNumber.make(pushed.number);
+  const pullRequest = PullRequestNumber.make(pushed.number);
   return {
     _tag: "RunAwaitingCi",
     attempt,

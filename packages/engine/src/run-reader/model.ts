@@ -1,3 +1,4 @@
+import { Issue } from "@usine/core/step/result";
 import { CheckRunName } from "@usine/core/check-run";
 import { CiPolicy } from "@usine/core/ci";
 import { Agent } from "@usine/core/agent";
@@ -176,6 +177,7 @@ export class ItemRunHistory extends Schema.Class<
     }),
   ),
   pullRequestUrls: Schema.Array(Schema.String),
+  issues: Schema.Array(Issue),
   usageSources: Schema.Array(RunUsageSource),
 }) {}
 

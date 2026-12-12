@@ -1,7 +1,7 @@
 import { BillingPool } from "@usine/core/agent/pool";
 import { jsonKey } from "@usine/core/json-key";
 import { CiHandoff } from "@usine/core/ci";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
 import { Agent } from "@usine/core/agent";
 import {
@@ -44,7 +44,7 @@ export const seedReadFixture = Effect.fn("ReadPlans.seedFixture")(function* (pad
   const valueDecoded4 = yield* Schema.encodeEffect(RunState.RunState)(
     RunState.AwaitingCi.make({
       handoff: CiHandoff.make({
-        pullRequest: ItemNumber.make(1),
+        pullRequest: PullRequestNumber.make(1),
         head: CommitSha.make("a".repeat(40)),
         fixLoop: lifecycleSubmission.loop,
         timeoutSeconds: 1800,

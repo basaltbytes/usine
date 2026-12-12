@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -6,7 +7,7 @@ import { ChangeBus, changeBusLayer, type ChangeTarget } from "@usine/core/change
 import { CycleLimit } from "@usine/core/cycle-budget";
 import { Event, EventId, DedupKey } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { BillingPool, BillingPools, PoolDescriptor } from "@usine/core/agent/pool";
 import {
   AgentSessionId,
@@ -40,7 +41,6 @@ import { Submission } from "../../src/engine/submission.ts";
 import {
   ItemProjectionWriter,
   ItemProjection,
-  ItemProjectionSource,
   ItemContentHash,
 } from "../../src/item-projection/item-projection.ts";
 import { RunDatabase } from "../../src/database/database.ts";
@@ -268,14 +268,17 @@ it.effect(
         yield* expectUnchanged(budgets.reset(reopened.result.ask.id, answer));
         const item = ItemProjection.make({
           itemKey: ItemKey.make("older-linked-pr"),
-          repository: start.repository,
-          number: ItemNumber.make(41),
-          source: ItemProjectionSource.make("github.pr"),
+          repository: Option.some(start.repository),
+          ordinal: PullRequestNumber.make(41),
+          source: PluginName.make("github"),
+          stream: StreamName.make("github.pr"),
           contentHash: ItemContentHash.make("clean"),
           payload: { mergeable: "MERGEABLE", labels: [] },
         });
         const writer = yield* ItemProjectionWriter;
-        yield* expectWrite(writer.upsert(item), [{ kind: "item", id: item.itemKey }]);
+        yield* expectWrite(writer.upsert(item), [
+          { kind: "item", id: item.itemKey, repository: start.repository },
+        ]);
         for (const [contentHash, payload] of [
           ["conflicting", { mergeable: "CONFLICTING", labels: [] }],
           ["labelled", { mergeable: "CONFLICTING", labels: ["review"] }],
@@ -288,11 +291,11 @@ it.effect(
                 payload: { ...payload, labels: [...payload.labels] },
               }),
             ),
-            [{ kind: "item", id: item.itemKey }],
+            [{ kind: "item", id: item.itemKey, repository: start.repository }],
           );
         const nextNow = yield* DateTime.now;
         yield* expectWrite(writer.markGone(item.itemKey, nextNow), [
-          { kind: "item", id: item.itemKey },
+          { kind: "item", id: item.itemKey, repository: start.repository },
         ]);
         const updatedNow = yield* DateTime.now;
         yield* expectUnchanged(writer.markGone(item.itemKey, updatedNow));

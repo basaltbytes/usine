@@ -1,8 +1,8 @@
+import type { RepositoryName } from "@usine/core/repository";
 import { ChangeBus } from "@usine/core/changes";
-import { changeTransaction } from "../store/changes.ts";
+import { itemTarget, changeTransaction } from "../store/changes.ts";
 import { CycleBudgetAsk, CycleBudgetAskId, CycleGeneration } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
-import type { RepositoryName } from "@usine/core/repository";
 import { Event, type EventId } from "@usine/core/event";
 import * as RunState from "@usine/core/run/state";
 import { and, eq, inArray, isNotNull, notExists, or } from "drizzle-orm";
@@ -46,11 +46,11 @@ export class CycleBudgets extends Context.Service<
       itemKey: ItemKey,
     ) => Effect.Effect<CycleGeneration, EnginePersistenceError>;
     /** Returns all unanswered cycle-budget Asks, including those for Items whose labels no longer match. */
-    readonly asks: Effect.Effect<ReadonlyArray<CycleBudgetAsk>, EnginePersistenceError>;
-    /** Returns the repository of an Ask that a reset answered, or `None` for any other ID. */
-    readonly answeredAskRepository: (
+    /** Returns the work repository of the event that raised a previously reset ask. */
+    readonly resetRepository: (
       askId: CycleBudgetAskId,
     ) => Effect.Effect<Option.Option<RepositoryName>, EnginePersistenceError>;
+    readonly asks: Effect.Effect<ReadonlyArray<CycleBudgetAsk>, EnginePersistenceError>;
     /**
      * Records the answer to the Ask and requests fresh trigger evaluation. Returns the blocked CI
      * fix Events that the reset moved into the new cycle generation. Repeated calls are idempotent
@@ -126,17 +126,25 @@ export class CycleBudgets extends Context.Service<
             ),
           ),
       ).pipe(Effect.withSpan("CycleBudgets.asks"));
-      const answeredAskRepository = Effect.fn("CycleBudgets.answeredAskRepository")(function* (
+      const resetRepository = Effect.fn("CycleBudgets.resetRepository")(function* (
         askId: CycleBudgetAskId,
       ) {
         yield* Effect.annotateCurrentSpan({ askId });
-        return yield* queries
-          .answeredAskRepository(askId)
+        const [row] = yield* database
+          .select({ repository: triggerEvents.repository })
+          .from(cycleResets)
+          .innerJoin(
+            triggerEvents,
+            eq(triggerEvents.eventId, jsonExtract(cycleResets.askId, "$[0]")),
+          )
+          .where(eq(cycleResets.askId, askId))
+          .execute()
           .pipe(
             Effect.mapError((cause) =>
-              EnginePersistenceError.make({ operation: "read answered cycle ask", cause }),
+              EnginePersistenceError.make({ operation: "read reset scope", cause }),
             ),
           );
+        return Option.fromUndefinedOr(row?.repository);
       });
       const reset = Effect.fn("CycleBudgets.reset")(function* (
         askId: CycleBudgetAskId,
@@ -248,7 +256,7 @@ export class CycleBudgets extends Context.Service<
             });
             yield* record({
               audience: { _tag: "Repository", repository: ask.repository },
-              target: { kind: "item", id: ask.itemKey },
+              target: yield* itemTarget(transaction, ask.itemKey),
             });
             yield* Effect.logInfo("Operator reset Item cycle budget", {
               askId,
@@ -301,7 +309,7 @@ export class CycleBudgets extends Context.Service<
             });
             yield* record({
               audience: { _tag: "Repository", repository: ask.repository },
-              target: { kind: "item", id: ask.itemKey },
+              target: yield* itemTarget(transaction, ask.itemKey),
             });
             yield* Effect.logInfo("Closed cycle-budget Ask without a reset", {
               askId,
@@ -341,6 +349,7 @@ export class CycleBudgets extends Context.Service<
               eq(itemCycleBudgets.itemKey, reset.itemKey),
               eq(itemCycleBudgets.generation, reset.generation),
               eq(itemCycleBudgets.resetCiSeen, true),
+              eq(itemCycleBudgets.source, reset.source),
             ),
           )
           .returning({ itemKey: itemCycleBudgets.itemKey })
@@ -395,7 +404,7 @@ export class CycleBudgets extends Context.Service<
       return {
         generation,
         asks,
-        answeredAskRepository,
+        resetRepository,
         reset,
         close,
         pendingResets,

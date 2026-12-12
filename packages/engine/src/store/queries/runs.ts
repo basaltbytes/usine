@@ -22,6 +22,7 @@ import {
   ignoredEvents,
   runAgainEvents,
   runs,
+  runIssues,
   steps,
   triggerEvents,
 } from "../../database/schema.ts";
@@ -225,6 +226,35 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     result: StepResult,
   ) {
     const resultJson = yield* encodeStepResult(result);
+    const issues = result.facts.filter((fact) => fact._tag === "Issue");
+    if (issues.length > 0 && Option.isSome(result.attemptId)) {
+      const attemptId = result.attemptId.value;
+      const [origin] = yield* database
+        .select({ repository: runs.repository, itemKey: triggerEvents.itemKey })
+        .from(runs)
+        .innerJoin(triggerEvents, eq(runs.eventId, triggerEvents.eventId))
+        .where(eq(runs.runId, runId))
+        .execute();
+      if (origin === undefined) return yield* RunNotFoundError.make({ runId });
+      yield* database
+        .insert(runIssues)
+        .values(
+          issues.map((issue) => ({
+            ...origin,
+            runId,
+            attemptId,
+            issueNumber: issue.number,
+            createdAt: encodeDateTime(issue.at),
+          })),
+        )
+        .onConflictDoNothing()
+        .execute();
+      yield* Effect.logInfo("Recorded issues opened by the attempt", {
+        runId,
+        attemptId,
+        issues: issues.map(({ number }) => number),
+      });
+    }
     yield* database
       .update(steps)
       .set({ result: resultJson })

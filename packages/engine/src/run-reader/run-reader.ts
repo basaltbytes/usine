@@ -12,7 +12,7 @@ import { PoolRateLimitsUpdated } from "@usine/core/agent/session";
 import { and, asc, eq, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { jsonExtract, startsWith } from "../database/dialect.ts";
-import { events as storedEvents, runs, triggerEvents } from "../database/schema.ts";
+import { events as storedEvents, runs, runIssues, triggerEvents } from "../database/schema.ts";
 import type { DedupKey } from "@usine/core/event";
 import type { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -56,6 +56,18 @@ const makeRunReader = Effect.gen(function* () {
   const inspect = Effect.fn("RunReader.inspect")((runId: RunId) =>
     snapshot.run(database, runReads.snapshot(runId)).pipe(persistence("read run")),
   );
+  const issueOrigin = Effect.fn("RunReader.issueOrigin")(function* (
+    repository: RepositoryName,
+    issueNumber: number,
+  ) {
+    yield* Effect.annotateCurrentSpan({ repository, issueNumber });
+    const [row] = yield* database
+      .select({ runId: runIssues.runId, itemKey: runIssues.itemKey })
+      .from(runIssues)
+      .where(and(eq(runIssues.repository, repository), eq(runIssues.issueNumber, issueNumber)))
+      .execute();
+    return Option.fromUndefinedOr(row);
+  }, persistence("read the run that opened an issue"));
   const runForEvent = Effect.fn("RunReader.runForEvent")(function* (dedupKey: DedupKey) {
     yield* Effect.annotateCurrentSpan({ dedupKey });
     const rows = yield* database
@@ -234,6 +246,7 @@ const makeRunReader = Effect.gen(function* () {
 
   return {
     inspect,
+    issueOrigin,
     summary,
     runForEvent,
     ciFixRuns,
@@ -260,6 +273,13 @@ export class RunReader extends Context.Service<
   RunReader,
   {
     /** Returns the Run's state, effective task and Agent, Step result, and Attempt history. */
+    readonly issueOrigin: (
+      repository: RepositoryName,
+      issueNumber: number,
+    ) => Effect.Effect<
+      Option.Option<{ readonly runId: RunId; readonly itemKey: ItemKey }>,
+      RunStoreError
+    >;
     readonly inspect: (runId: RunId) => Effect.Effect<RunSnapshot, RunStoreError>;
     /** Returns polling metadata for one run without prompts, results, or comments. */
     readonly summary: (runId: RunId) => Effect.Effect<RunSummary, RunStoreError>;

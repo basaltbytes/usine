@@ -67,7 +67,7 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           const ask = blocked.result.ask;
           const currentAsks = yield* budgets.asks;
           assert.deepStrictEqual(currentAsks, [ask]);
-          const unansweredRepository = yield* budgets.answeredAskRepository(ask.id);
+          const unansweredRepository = yield* budgets.resetRepository(ask.id);
           assert.deepStrictEqual(unansweredRepository, Option.none());
           const currentGeneration = yield* budgets.generation(first.itemKey);
           assert.strictEqual(currentGeneration, 0);
@@ -83,9 +83,9 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           assert.strictEqual(nextGeneration, 1);
           const nextAsks = yield* budgets.asks;
           assert.deepStrictEqual(nextAsks, []);
-          const answeredRepository = yield* budgets.answeredAskRepository(ask.id);
+          const answeredRepository = yield* budgets.resetRepository(ask.id);
           assert.deepStrictEqual(answeredRepository, Option.some(first.repository));
-          const unknownRepository = yield* budgets.answeredAskRepository(
+          const unknownRepository = yield* budgets.resetRepository(
             CycleBudgetAskId.make(EventId.make("budget-unknown")),
           );
           assert.deepStrictEqual(unknownRepository, Option.none());
