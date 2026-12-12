@@ -1,3 +1,4 @@
+// @module-tag timing
 import { createRequire } from "node:module";
 import { NodeServices } from "@effect/platform-node";
 import { expect, layer } from "@effect/vitest";

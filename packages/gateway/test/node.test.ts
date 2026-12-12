@@ -1,3 +1,4 @@
+// @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { webRequest } from "../../../tooling/test/http.mts";
 // The Node server adapter requires native HTTP server and connection types.

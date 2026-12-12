@@ -1,3 +1,4 @@
+// @module-tag timing
 import { adminAccess } from "~/lib/testing/access";
 import { allowed, refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";

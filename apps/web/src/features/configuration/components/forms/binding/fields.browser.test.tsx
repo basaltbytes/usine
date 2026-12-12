@@ -1,3 +1,4 @@
+// @module-tag timing
 import { adminGrants, sessionJsonOf } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";

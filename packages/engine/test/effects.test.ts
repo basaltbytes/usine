@@ -1,3 +1,4 @@
+// @module-tag timing
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { AttemptId } from "@usine/core/attempt";
 import { QuestionFailure, BlockedFailure } from "@usine/core/attempt/failure";

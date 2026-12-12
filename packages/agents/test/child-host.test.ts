@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeServices } from "@effect/platform-node";
 import {
   type Cause,

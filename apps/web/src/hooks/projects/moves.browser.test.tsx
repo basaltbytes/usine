@@ -1,3 +1,4 @@
+// @module-tag timing
 import { adminAccess } from "~/lib/testing/access";
 import { cardRuns } from "~/lib/testing/card";
 import { invalidateChanges } from "~/lib/changes";

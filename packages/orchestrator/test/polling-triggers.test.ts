@@ -1,3 +1,4 @@
+// @module-tag timing
 import { BoundEffect, GITHUB_LABELS } from "@usine/core/effect";
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { gitHubHostOverStore } from "./support/polling.ts";

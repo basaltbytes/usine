@@ -1,3 +1,4 @@
+// @module-tag timing
 import { accessOf } from "~/lib/testing/access";
 import { PermissionGrant, ProjectScope, TokenId } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";

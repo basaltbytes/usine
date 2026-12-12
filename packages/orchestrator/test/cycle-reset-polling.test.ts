@@ -1,3 +1,4 @@
+// @module-tag timing
 import type { ItemProjectionReader } from "@usine/engine/item-projection";
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { StreamName, PluginName } from "@usine/core/plugin";

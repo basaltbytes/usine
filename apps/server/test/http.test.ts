@@ -1,3 +1,4 @@
+// @module-tag timing
 import { webSecurityHeaders } from "@usine/web";
 import { browserPage } from "./support/browser.ts";
 import { fileURLToPath } from "node:url";

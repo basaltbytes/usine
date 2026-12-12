@@ -1,3 +1,4 @@
+// @module-tag timing
 import { authPageChecks } from "../support/auth-page.ts";
 import { browserPage } from "../support/browser.ts";
 import { plainText } from "@usine/core/message";

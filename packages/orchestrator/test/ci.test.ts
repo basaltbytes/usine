@@ -1,3 +1,4 @@
+// @module-tag timing
 import { gitHubLabelHandler } from "@usine/plugin-github";
 import { GITHUB_LABELS } from "@usine/core/effect";
 import { rawItemRef } from "@usine/core/item";

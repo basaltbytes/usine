@@ -119,6 +119,7 @@ jobs:
       # Compares the packed @usine/api's openapi.json and messages/en.json with the latest on npm.
       - run: node scripts/ci/api-compatibility.mjs
       - run: pnpm test:scripts
+      - run: node scripts/ci/test-tags.mjs
       - name: Keep this commit's builds in the turbo cache
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: node scripts/ci/turbo-cache.mjs prune

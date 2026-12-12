@@ -1,3 +1,4 @@
+// @module-tag timing
 import { itemProjectionReaderLayer } from "./support/polling.ts";
 import { PluginName } from "@usine/core/plugin";
 import { Harness } from "@usine/core/agent/brain";

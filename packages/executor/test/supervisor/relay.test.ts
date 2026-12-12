@@ -1,3 +1,4 @@
+// @module-tag timing
 // Node clients exercise the relay's HTTP connection and streaming boundaries.
 // @effect-diagnostics asyncFunction:off
 // @effect-diagnostics newPromise:off

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { LoopEffects, EffectRunner, EffectApplications } from "../src/effects/effects.ts";
 import { BoundEffect, EffectName, GITHUB_LABELS, type EffectContext } from "@usine/core/effect";
 import { ciLabels } from "./label-writer.ts";

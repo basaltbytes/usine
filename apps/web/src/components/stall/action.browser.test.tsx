@@ -1,3 +1,4 @@
+// @module-tag timing
 import { PluginName } from "@usine/core/plugin";
 import { adminAccess } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";

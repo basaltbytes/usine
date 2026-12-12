@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeFileSystem } from "@effect/platform-node";
 import { Effect, Config, Option, FileSystem } from "effect";
 import { it } from "@effect/vitest";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { assert, it } from "@effect/vitest";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { assert, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";

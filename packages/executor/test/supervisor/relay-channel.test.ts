@@ -1,3 +1,4 @@
+// @module-tag timing
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createHash } from "node:crypto";
 import {

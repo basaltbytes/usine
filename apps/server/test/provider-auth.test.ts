@@ -1,3 +1,4 @@
+// @module-tag timing
 // The CLI case types an API key on a stand-in terminal, which only the unstable Terminal API builds.
 // @effect-diagnostics unstableApiUsage:off
 import { administratorPermissions } from "@usine/core/access";

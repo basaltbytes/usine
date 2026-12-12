@@ -1,3 +1,4 @@
+// @module-tag timing
 // These tests drive standalone Node programs through real pipes, signals, and temporary journals.
 // @effect-diagnostics nodeBuiltinImport:off
 // @effect-diagnostics asyncFunction:off

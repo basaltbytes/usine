@@ -1,3 +1,4 @@
+// @module-tag timing
 import { seedViews } from "~/features/projects/views-fixture";
 import { encodeTaskPage, overviewViewAnswer } from "~/lib/testing/views";
 import { adminAccess, adminSession } from "~/lib/testing/access";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { PluginName } from "@usine/core/plugin";
 import { LoopEffects } from "../src/effects/effects.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";

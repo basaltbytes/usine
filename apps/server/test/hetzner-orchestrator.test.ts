@@ -1,3 +1,4 @@
+// @module-tag timing
 import { runInNewContext } from "node:vm";
 // The Node process boundary uses native process handles and synchronous subprocess operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
