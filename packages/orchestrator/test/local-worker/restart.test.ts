@@ -1,4 +1,4 @@
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
@@ -90,7 +90,7 @@ const durableRuntime = (
       Layer.provideMerge(durable),
       Layer.provide(hostLoginLockLayer),
       Layer.provide(alwaysHoldsLayer),
-      Layer.provide(LoopLabelWriter.none),
+      Layer.provide(LoopEffects.none),
       Layer.provide(fixedConfigLayer(decodedValue7)),
       Layer.provide(testAppLayer),
     );

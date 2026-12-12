@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -216,7 +216,7 @@ export interface LocalRuntimeOptions {
   readonly attemptRuntime?: Layer.Layer<AttemptRuntime>;
   readonly platform?: Layer.Layer<NodeServices.NodeServices>;
   readonly credentials?: Layer.Layer<CodeHost>;
-  readonly labels?: Layer.Layer<LoopLabelWriter>;
+  readonly labels?: Layer.Layer<LoopEffects>;
   readonly executor?: Omit<LocalExecutorOptions, "instanceDirectory">;
   /** The instance's `settings` block. */
   readonly settings?: SettingsInput;
@@ -256,7 +256,7 @@ export const localRuntime = (
         Layer.provide(harnessesLive.pipe(Layer.provide(options.platform ?? NodeServices.layer))),
         Layer.provide(hostLoginLockLayer),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(options.labels ?? LoopLabelWriter.none),
+        Layer.provide(options.labels ?? LoopEffects.none),
       ),
     ),
   );

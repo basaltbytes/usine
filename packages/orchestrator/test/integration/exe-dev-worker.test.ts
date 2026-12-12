@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -121,7 +121,7 @@ describe("live exe.dev Worker", () => {
         Layer.provide(catalogPools),
         Layer.provide(schedulerTestLayer),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(LoopEffects.none),
         Layer.provide(durableAttemptRuntimeLayer.pipe(Layer.provide(database))),
         Layer.provide(harnessesLive),
         Layer.provide(hostLoginLockLayer),

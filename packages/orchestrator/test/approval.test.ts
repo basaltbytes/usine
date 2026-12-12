@@ -1,5 +1,5 @@
 import { gitHubPluginName } from "@usine/github/items";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
@@ -198,7 +198,7 @@ for (const scenario of [
         Layer.provide(catalogPools),
         Layer.provide(executor),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(LoopEffects.none),
       );
       const runId = yield* Effect.gen(function* () {
         const engine = yield* RunEngine;

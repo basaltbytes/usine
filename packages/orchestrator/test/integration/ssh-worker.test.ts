@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -298,7 +298,7 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
           Layer.provide(gitHubCodeHostLayer.pipe(Layer.provide(app))),
           Layer.provide(schedulerTestLayer),
           Layer.provide(alwaysHoldsLayer),
-          Layer.provide(LoopLabelWriter.none),
+          Layer.provide(LoopEffects.none),
           Layer.provide(stubAttemptRuntime(new StubStorage(), parent)),
           Layer.provide(hostLoginLockLayer),
           Layer.provide(fixedConfigLayer(config)),
@@ -693,7 +693,7 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
           Layer.provide(gitHubCodeHostLayer.pipe(Layer.provide(app))),
           Layer.provide(schedulerTestLayer),
           Layer.provide(alwaysHoldsLayer),
-          Layer.provide(LoopLabelWriter.none),
+          Layer.provide(LoopEffects.none),
           Layer.provide(stubAttemptRuntime(new StubStorage(), parent)),
           Layer.provide(hostLoginLockLayer),
           Layer.provide(fixedConfigLayer(config)),

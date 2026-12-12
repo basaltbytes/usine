@@ -1,3 +1,4 @@
+import { EffectRegistry } from "@usine/config/effect";
 import { CodeHost } from "@usine/executor";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -97,6 +98,7 @@ export class CiFixRecheck extends Context.Service<
           submission.event.payload,
         );
         const recorded = recordedPrompt(submission);
+        const effects = yield* EffectRegistry;
         yield* Effect.logInfo("Queued CI fix takes its Loop's current settings", {
           ...ciFixLogFields(submission),
           approval: settings.approval,
@@ -119,7 +121,7 @@ export class CiFixRecheck extends Context.Service<
         }
         return Option.some<AdmissionSettings>({
           ...settings,
-          ...withGeneratedInstructions(recorded.prompt, resolved.success.loop),
+          ...withGeneratedInstructions(recorded.prompt, resolved.success.loop, effects),
         });
       });
 

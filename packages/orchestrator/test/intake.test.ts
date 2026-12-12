@@ -19,11 +19,11 @@ import { StepName } from "@usine/core/step";
 import { Claimed, type Submission } from "@usine/engine/engine";
 import type { ItemProjection } from "@usine/engine/item-projection";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { CodeHost } from "@usine/executor";
 import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
-import { loopLabelWriterLayer } from "../src/loop-labels.ts";
+import { testLoopEffects } from "./support/loop-labels.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import {
   LIVE_TEST_TIMEOUT,
@@ -193,7 +193,7 @@ describe("TriggerIntake", () => {
         });
         const instance = LoadedInstance.make({ ...current.instance, config });
         const writes: Array<readonly [RepositoryName, number]> = [];
-        const labels = loopLabelWriterLayer.pipe(
+        const labels = testLoopEffects.pipe(
           Layer.provide([
             fixedInstanceLayer(instance),
             Layer.succeed(GitHubItemWriter)({
@@ -253,8 +253,7 @@ describe("TriggerIntake", () => {
             assert(claimed?._tag === "Claimed");
             const finished = yield* waitFor(engine, claimed.runId, "Succeeded");
             assert.include(finished.task, "Work in https://code.example/acme/demo.");
-            const writer = yield* LoopLabelWriter;
-            assert.deepStrictEqual(writer.numberIn(finished.itemKey, work), Option.none());
+            assert.strictEqual(finished.repository, work);
           }).pipe(
             Effect.provide([
               intakeTestLayer({ budgets: emptyCycleBudgets, runs: engine, host: credentials }),

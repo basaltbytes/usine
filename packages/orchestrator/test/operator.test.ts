@@ -1,8 +1,9 @@
+import { EffectRunner } from "@usine/engine/effects";
 import { byId, known, withoutCan } from "./support/can.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
-import { noLoopLabelRecords } from "./support/loop-labels.ts";
-import { LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-labels";
+import { noEffectApplications } from "./support/loop-labels.ts";
+import { LoopLabelRecord, EffectApplications } from "@usine/engine/effects";
 import { catalog } from "@usine/agents/harness";
 import { BillingPool, BillingPools } from "@usine/core/agent/pool";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -644,7 +645,7 @@ const testLayer = (
   ciFixRuns: ReadonlyMap<RunId, CiFixRun> = new Map(),
   capacityWaits: Effect.Effect<ReadonlyArray<CapacityWait>> = Effect.succeed([]),
   /** The label changes that the Loops' `labels` applied, or failed to apply. */
-  loopLabelRecords: Layer.Layer<LoopLabelRecords> = noLoopLabelRecords,
+  loopLabelRecords: Layer.Layer<EffectApplications> = noEffectApplications,
   app: Layer.Layer<GitHubApp | GitHubIdentity> = testAppLayer,
   merging: Layer.Layer<GitHubMerges | PullRequestMerges> = noMerging,
   /** The sources' approval notes; by default, the GitHub source's for the GitHub streams. */
@@ -951,6 +952,13 @@ const testLayer = (
     workerStatus,
     Layer.succeed(UnconfirmedStops)({ list: unconfirmedStops }),
     idleCiMonitor,
+    Layer.succeed(EffectRunner)({
+      apply: () => Effect.die("unused"),
+      green: () => Effect.die("unused"),
+      drain: () => Effect.die("unused"),
+      revert: () => Effect.die("unused"),
+      retry: () => Effect.die("unused"),
+    }),
     merging,
   );
   return Operator.layer.pipe(
@@ -2065,7 +2073,8 @@ describe("Operator", () => {
           failure: Option.some("Label does not exist"),
         });
       const records = (found: ReadonlyArray<LoopLabelRecord>) =>
-        Layer.succeed(LoopLabelRecords)({
+        Layer.succeed(EffectApplications)({
+          history: () => Effect.succeed([]),
           record: () => Effect.void,
           onItem: () => Effect.succeed([]),
           failed: (attemptIds) =>
@@ -3119,7 +3128,7 @@ describe("Operator", () => {
             Effect.succeedNone,
             new Map(),
             Effect.succeed([]),
-            noLoopLabelRecords,
+            noEffectApplications,
             testAppLayer,
             noMerging,
             (subscribed, policy, payload) => {
@@ -4364,7 +4373,7 @@ describe("The board's pull-request cards", () => {
             Effect.succeedNone,
             new Map(),
             Effect.succeed([]),
-            noLoopLabelRecords,
+            noEffectApplications,
             testAppLayer,
             Layer.merge(recordingGitHub, noMergeRecords),
             undefined,
@@ -5535,6 +5544,10 @@ describe("Operator write access", () => {
     retry: inRun((operator, id) => operator.retry(id)),
     cancel: inRun((operator, id) => operator.cancel(id)),
     resolveFailure: inRun((operator, id) => operator.resolveFailure(id, attemptId), { attemptId }),
+    retryEffect: {
+      ...inRun((operator, id) => operator.retryEffect(id, 17)),
+      raw: { params: { runId, applicationId: "17" }, body: undefined },
+    },
     applyCiLabels: inRun((operator, id) => operator.applyCiLabels(id, attemptId), { attemptId }),
     pickOutcome: inRun((operator, id) => operator.pickOutcome(id, attemptId, outcome), {
       attemptId,
@@ -5802,6 +5815,7 @@ describe("Operator write access", () => {
           "cancel",
           "resolveFailure",
           "applyCiLabels",
+          "retryEffect",
           "editAndRetry",
           "retryWithCurrentAgent",
           "runAgain",

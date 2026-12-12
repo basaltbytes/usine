@@ -1,3 +1,6 @@
+import { BoundEffect, GITHUB_LABELS } from "@usine/core/effect";
+import { PullRequestNumber, rawItemRef } from "@usine/core/item";
+import { distinctEffects } from "@usine/core/ci";
 import { CodeHost } from "@usine/executor";
 import { workContext } from "../credentials.ts";
 import { ConfigParser } from "@usine/config/parser";
@@ -9,7 +12,6 @@ import {
   type CiHandoff,
   CiHandedOff,
   CiIncomplete,
-  type CiLabelMutation,
   CiPassed,
   CiPassedWithoutLabels,
   CiPullRequestClosed,
@@ -46,7 +48,8 @@ import {
   HeadWorkflowRunState,
   type UnfinishedCheck,
 } from "@usine/github/checks";
-import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
+import { EffectRunner } from "@usine/engine/effects";
+import { GitHubApiError } from "@usine/github/github-app";
 import {
   ItemContentHash,
   ItemProjection,
@@ -129,6 +132,26 @@ const missingLabelsMessage = (wait: RunSnapshot, handoff: CiHandoff): Option.Opt
     return `CI passed on head ${head}, and usine applied the ${handoff.onGreen.length} label changes that the CI wait recorded, but ${why}. Apply loop ${loop}'s labels to pull request #${pullRequest} or its issue by hand, then mark the failure resolved. Pull request: ${pullRequestUrl(wait.repository, pullRequest)}`;
   });
 };
+
+/** Legacy waits store the item number without its repository or item reference. */
+const greenEffects = (repository: RepositoryName, handoff: CiHandoff) =>
+  distinctEffects(
+    handoff.onGreen.map((bound) => {
+      if (bound.effect !== GITHUB_LABELS || Option.isSome(bound.target)) return bound;
+      const decoded = Schema.decodeUnknownOption(Schema.JsonObject)(bound.args);
+      if (Option.isNone(decoded)) return bound;
+      const args = decoded.value;
+      if (!Schema.is(PullRequestNumber)(args.item)) return bound;
+      const stream = args.item === handoff.pullRequest ? pullRequestStreamName : issueStreamName;
+      return BoundEffect.make({
+        effect: bound.effect,
+        args: { repository, ...args },
+        target: Option.some(
+          rawItemRef(gitHubItemKey(repository, args.item), gitHubPluginName, stream),
+        ),
+      });
+    }),
+  );
 
 const afterGreen = (head: CommitSha) =>
   `After CI on head ${head} passes, apply the completion labels from Needs attention.`;
@@ -236,7 +259,7 @@ export class CiMonitor extends Context.Service<
       const budgets = yield* CycleBudgets;
       const reader = yield* RunReader;
       const checks = yield* GitHubChecks;
-      const writer = yield* GitHubItemWriter;
+      const effects = yield* EffectRunner;
       const parser = yield* ConfigParser;
       const expressions = yield* ExpressionEngine;
       const identity = yield* GitHubIdentity;
@@ -261,13 +284,8 @@ export class CiMonitor extends Context.Service<
           ),
         );
 
-      const applyLabels = (repository: RepositoryName, mutations: ReadonlyArray<CiLabelMutation>) =>
-        Effect.forEach(
-          mutations,
-          ({ item, add, remove }) =>
-            writer.updateLabels(repository, item, ItemLabelMutation.make({ add, remove })),
-          { discard: true },
-        );
+      const refusal = ({ message }: { readonly message: string }) =>
+        GitHubApiError.make({ operation: "update-item-labels", status: Option.none(), message });
 
       const observationServices = (yield* Effect.context<
         CycleBudgets | GitHubPolling | ItemProjectionWriter
@@ -588,7 +606,9 @@ export class CiMonitor extends Context.Service<
           });
         else if (yield* settleUnfinished(unfinished, pendingChecks)) return;
         if (observed.state === "success") {
-          yield* applyLabels(wait.repository, handoff.onGreen);
+          yield* effects
+            .green(wait, greenEffects(wait.repository, handoff), "ci", handoff.pullRequest)
+            .pipe(Effect.mapError(refusal));
           yield* Effect.logInfo("CI passed; the CI wait's label changes applied", {
             runId,
             head,
@@ -682,7 +702,7 @@ export class CiMonitor extends Context.Service<
           repo: yield* workContext(repository),
           item: observation.projection.payload,
         });
-        const inherited = handoff.onGreen;
+        const inherited = greenEffects(wait.repository, handoff);
         const inheritedMissing = missingLoopLabels(handoff, wait.run.loop);
         const fixStream = yield* Effect.fromOption(streams.get(fix.loop.trigger.on)).pipe(
           Effect.orDie,
@@ -834,8 +854,10 @@ export class CiMonitor extends Context.Service<
           return yield* notPassed(
             `CI on head ${head} reads green, but these workflow runs on it didn't finish in full: ${workflowRunDetails([...incomplete, ...running])}.`,
           );
-        const mutations = handoff.onGreen;
-        yield* applyLabels(failed.repository, mutations);
+        const mutations = greenEffects(failed.repository, handoff);
+        yield* effects
+          .green(failed, mutations, "operator", pullRequest)
+          .pipe(Effect.mapError(refusal));
         const missing = missingLabelsMessage(failed, handoff);
         if (Option.isSome(missing))
           yield* Effect.logWarning(

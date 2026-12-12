@@ -2,7 +2,7 @@ import type { ItemProjectionReader } from "@usine/engine/item-projection";
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { gitHubHostOverStore } from "./support/polling.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { Harness } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -682,7 +682,7 @@ it.live(
         Layer.provide(catalogPools),
         Layer.provide(executor),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(LoopEffects.none),
       );
       const dependencies = Layer.mergeAll(
         appIdentityKind,

@@ -1,3 +1,6 @@
+import { EffectFailureFact } from "../../src/operator/needs/fact.ts";
+import { EffectFailureView } from "@usine/api/needs";
+import { EffectName } from "@usine/core/effect";
 import { assert, describe, it } from "@effect/vitest";
 import {
   GitHubUserId,
@@ -224,6 +227,7 @@ describe("needProjects", () => {
 /** The severity of each need kind, from what it means for work. */
 const severities = {
   RunFailureNeed: "error",
+  EffectFailureNeed: "error",
   UnconfirmedStopNeed: "error",
   GitHubAccessNeed: "error",
   GitHubTokenNeed: "error",
@@ -314,6 +318,20 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
         repository: alphaRepository,
         itemKey,
         message: "The stored item has no number.",
+      }),
+    }),
+    EffectFailureFact.make({
+      id: "effect",
+      repository: alphaRepository,
+      runId,
+      loop,
+      applicationId: 17,
+      retryable: true,
+      failure: EffectFailureView.make({
+        effect: EffectName.make("webhook.post"),
+        moment: "canceled",
+        outcome: null,
+        message: "The endpoint returned 500.",
       }),
     }),
     RunFailureFact.make({
@@ -545,6 +563,7 @@ describe("the buttons of the core's operations", () => {
         askId: "ask",
       }),
       button("ApprovalNeed", "Approve", "usine.approve", { runId }),
+      button("EffectFailureNeed", "Send again", "usine.retry_effect", { runId, applicationId: 17 }),
       button(
         "UnconfiguredWorkerNeed",
         "Discard leftovers",

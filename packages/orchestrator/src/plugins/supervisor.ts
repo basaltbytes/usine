@@ -1,3 +1,9 @@
+import {
+  EffectHandlers,
+  type EffectHandler,
+  type EffectName,
+  EffectRefusedError,
+} from "@usine/plugin/effect";
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
@@ -25,6 +31,7 @@ import {
   Cause,
   Clock,
   Context,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -75,6 +82,7 @@ export const SourceHandler = Schema.Literals([
   "describe",
   "refresh",
   "delivered",
+  "effect",
 ]);
 
 export type SourceHandler = typeof SourceHandler.Type;
@@ -202,6 +210,7 @@ const unservedOperations = (
 /** The handlers of a running plugin: its source, its operations, and its preflight. */
 export interface RunningPlugin {
   readonly plugin: AnyPlugin;
+  readonly effects?: ReadonlyMap<EffectName, EffectHandler>;
   readonly source: Option.Option<TriggerSource>;
   readonly operations: ReadonlyMap<OperationName, OperationHandler>;
   readonly preflight: Option.Option<Effect.Effect<PluginPreflight>>;
@@ -229,6 +238,17 @@ const makeSources = Effect.gen(function* () {
   const running = yield* SubscriptionRef.make<ReadonlyMap<PluginName, RunningPlugin>>(new Map());
   const runningPlugin = (plugin: PluginName) =>
     Option.fromUndefinedOr(SubscriptionRef.getUnsafe(running).get(plugin));
+  const starts = new Map<PluginName, Deferred.Deferred<void>>();
+  for (const plugin of registry.plugins) {
+    const ready = yield* Deferred.make<void>();
+    starts.set(plugin.name, ready);
+  }
+  const settled = (name: PluginName) => {
+    const started = starts.get(name);
+    return started === undefined
+      ? Effect.void
+      : Deferred.succeed(started, undefined).pipe(Effect.asVoid);
+  };
   const handlerOutcomes = yield* Queue.unbounded<HandlerOutcome>();
   const trackApproval = trackHandler(handlerOutcomes, "approval");
 
@@ -527,7 +547,35 @@ const makeSources = Effect.gen(function* () {
       attached: Effect.map(SubscriptionRef.get(running), runningNames),
       attachedChanges: Stream.map(SubscriptionRef.changes(running), runningNames),
     }),
-  ).pipe(Context.add(RunningSources, RunningSources.of({ attach, running: runningPlugin })));
+  ).pipe(
+    Context.add(
+      RunningSources,
+      RunningSources.of({
+        attach,
+        running: runningPlugin,
+        settled,
+        effect: Effect.fn("PluginSupervisor.effect")(function* <A>(
+          name: EffectName,
+          call: (handler: EffectHandler) => Effect.Effect<A, EffectRefusedError>,
+        ) {
+          const owner = PluginName.make(name.split(".")[0] ?? "");
+          const ready = starts.get(owner);
+          if (ready !== undefined)
+            yield* Deferred.await(ready).pipe(Effect.timeoutOption("60 seconds"));
+          const handler = Option.getOrUndefined(runningPlugin(owner))?.effects?.get(name);
+          if (handler === undefined)
+            return yield* EffectRefusedError.make({ message: `The ${owner} plugin isn't running` });
+          return yield* supervised(
+            owner,
+            "effect",
+            Effect.suspend(() => call(handler)),
+            Schema.is(EffectRefusedError),
+            Duration.seconds(45),
+          ).pipe(Effect.mapError((error) => EffectRefusedError.make({ message: error.message })));
+        }),
+      }),
+    ),
+  );
 });
 
 const makeSupervisor = Effect.gen(function* () {
@@ -544,7 +592,7 @@ const makeSupervisor = Effect.gen(function* () {
   const sources = yield* TriggerSources;
   const checks = yield* PluginSettingsChecks;
   const preflights = yield* preflightSupervision;
-  const { attach, running: runningPlugin } = yield* RunningSources;
+  const { attach, running: runningPlugin, settled } = yield* RunningSources;
 
   /** What the core gives `plugin`'s source: its subscriptions and its intake. */
   const sourceContext = (plugin: AnyPlugin, source: TriggerSource) =>
@@ -640,6 +688,18 @@ const makeSupervisor = Effect.gen(function* () {
       }
       const source = Context.get(exit.value, Sources).source;
       const operations = Context.get(exit.value, Operations).handlers;
+      const effects = Context.get(exit.value, EffectHandlers);
+      for (const spec of plugin.effects ?? []) {
+        const handler = effects.get(spec.name);
+        if (handler === undefined || Option.isSome(handler.revert) !== spec.revertible)
+          return {
+            _tag: "Refused",
+            reason: `Missing handler or inconsistent revert for ${spec.name}`,
+          } as const;
+      }
+      for (const name of effects.keys())
+        if (!(plugin.effects ?? []).some((spec) => spec.name === name))
+          return { _tag: "Refused", reason: `Undeclared effect ${name}` } as const;
       const unserved = Option.orElse(unservedStreams(plugin, source), () =>
         unservedOperations(plugin, operations),
       );
@@ -650,7 +710,8 @@ const makeSupervisor = Effect.gen(function* () {
         if (Option.isSome(failed)) return failed.value;
       }
       const preflightFailed = yield* preflights.whileRunning(plugin, entry);
-      yield* attach({ plugin, source, operations, preflight });
+      yield* attach({ plugin, source, operations, preflight, effects });
+      yield* settled(plugin.name);
       yield* failures.clear(plugin.name, [STOPPED_KEY]);
       yield* Effect.logInfo("Plugin started", {
         plugin: plugin.name,
@@ -754,6 +815,7 @@ const makeSupervisor = Effect.gen(function* () {
       while (true) {
         const startedAt = yield* Clock.currentTimeMillis;
         const stopped = yield* Effect.scoped(start(plugin, shown));
+        yield* settled(plugin.name);
         if (stopped._tag === "Unsettled") {
           yield* awaitSettled(plugin, stopped, shown);
           delay = FIRST_RESTART;
@@ -950,6 +1012,11 @@ export class RunningSources extends Context.Service<
     /** Attaches a plugin's handlers until the current scope closes. */
     readonly attach: (handlers: RunningPlugin) => Effect.Effect<void, never, Scope.Scope>;
     /** The handlers of `plugin`, while it runs. */
+    readonly settled: (name: PluginName) => Effect.Effect<void>;
+    readonly effect: <A>(
+      name: EffectName,
+      call: (handler: EffectHandler) => Effect.Effect<A, EffectRefusedError>,
+    ) => Effect.Effect<A, EffectRefusedError>;
     readonly running: (plugin: PluginName) => Option.Option<RunningPlugin>;
   }
 >()("@usine/orchestrator/plugins/supervisor/RunningSources") {}

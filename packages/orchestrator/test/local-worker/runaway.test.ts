@@ -1,4 +1,4 @@
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -115,7 +115,7 @@ describe("local worker runaway guard", () => {
             Layer.provide(stubAttemptRuntime(storage, spender)),
             Layer.provide(hostLoginLockLayer),
             Layer.provide(alwaysHoldsLayer),
-            Layer.provide(LoopLabelWriter.none),
+            Layer.provide(LoopEffects.none),
             Layer.provide(fixedConfigLayer(ceiling)),
             Layer.provide(testAppLayer),
           );

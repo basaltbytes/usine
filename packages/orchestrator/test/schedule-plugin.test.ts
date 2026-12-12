@@ -1,5 +1,5 @@
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
@@ -260,7 +260,7 @@ const runtimeLayer = (directory: InstanceDirectory) => {
     Layer.provide(catalogPools),
     Layer.provide(executor),
     Layer.provide(alwaysHoldsLayer),
-    Layer.provide(LoopLabelWriter.none),
+    Layer.provide(LoopEffects.none),
   );
   const dependencies = Layer.mergeAll(
     appIdentityKind,
@@ -457,6 +457,7 @@ describe("The schedule plugin in the core", () => {
         parseAgentFile: () => Effect.die("unused"),
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
+        invalidEffects: () => Option.none(),
         unknownStream: () => Option.none(),
         unloadedStream: () => Option.none(),
         configWarnings: () => Effect.succeed([]),

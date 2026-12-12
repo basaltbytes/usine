@@ -24,7 +24,7 @@ import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import { RunEngine, Submission } from "@usine/engine/engine";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { StepExecutor } from "@usine/engine/step-executor";
 import {
   Cause,
@@ -334,7 +334,7 @@ it.live("keeps a member's walkthrough review marks in the runtime database acros
           Layer.provide(catalogPools),
           Layer.provide(walkthroughExecutor),
           Layer.provide(alwaysHoldsLayer),
-          Layer.provide(LoopLabelWriter.none),
+          Layer.provide(LoopEffects.none),
         ),
       ),
     );
