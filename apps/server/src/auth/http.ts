@@ -272,8 +272,8 @@ const deviceOnly = Effect.map(accessEffect, (access) =>
   Option.isSome(access.token) &&
   access.token.value.kind === "device" &&
   !permits(access.permissions, "admin", InstanceScope.make())
-    ? access.token.value.id
-    : undefined,
+    ? Option.some(access.token.value.id)
+    : Option.none<TokenId>(),
 );
 
 const authHandlers = (services: AuthServices) => {
@@ -334,7 +334,7 @@ const authHandlers = (services: AuthServices) => {
       )
       .handle("consumeLink", ({ payload }) =>
         Effect.gen(function* () {
-          const issued = yield* auth.consumeLink(payload.token, payload.as);
+          const issued = yield* auth.consumeLink(payload.token, Option.fromUndefinedOr(payload.as));
           const bootstrap = (yield* store.members).length === 0;
           if (payload.as === "token")
             return { ok: true as const, bootstrap, token: Redacted.value(issued.secret) };
@@ -358,7 +358,7 @@ const authHandlers = (services: AuthServices) => {
             query.app_request === undefined
               ? Option.isSome(access) && Option.isNone(access.value.member)
               : (yield* app.lookup(query.app_request)).bootstrap;
-          const result = yield* auth.startWeb(bootstrap, query.app_request);
+          const result = yield* auth.startWeb(bootstrap, Option.fromUndefinedOr(query.app_request));
           return HttpServerResponse.redirect(result.url).pipe(
             HttpServerResponse.setCookieUnsafe(STATE_COOKIE, Redacted.value(result.state), {
               httpOnly: true,
@@ -375,33 +375,32 @@ const authHandlers = (services: AuthServices) => {
           if (request.cookies[STATE_COOKIE] !== query.state)
             return yield* apiError(SignInUnverified, {});
           const appRequest = yield* auth.appRequestForState(query.state);
-          if (appRequest !== undefined) {
+          if (Option.isSome(appRequest)) {
             // A setup-capable request can expire or be evicted during GitHub sign-in.
-            const pending = yield* app.lookup(appRequest).pipe(Effect.option);
+            const pending = yield* app.lookup(appRequest.value).pipe(Effect.option);
             if (Option.isNone(pending)) return expiredPage();
           }
           const firstSignIn = (yield* store.members).length === 0;
           const result = yield* auth.finishWeb(query.state, query.code).pipe(Effect.result);
           if (result._tag === "Failure") {
-            if (appRequest === undefined) return yield* result.failure;
+            if (Option.isNone(appRequest)) return yield* result.failure;
             yield* Effect.logWarning("GitHub app sign-in refused", { code: result.failure.code });
             return page(plainText(result.failure.message));
           }
           const issued = result.success;
           const signedIn = coreMessage("auth.app_signed_in", {}).message;
-          const response =
-            appRequest === undefined
-              ? callbackPage(
-                  auth.uiUrl,
-                  firstSignIn ? WebRoutes.setup({}) : WebRoutes.home(),
-                  signedIn,
-                )
-              : page(signedIn, {
-                  redirect: {
-                    url: authorizePath(appRequest),
-                    label: coreMessage("auth.app_continue", {}).message,
-                  },
-                });
+          const response = Option.isNone(appRequest)
+            ? callbackPage(
+                auth.uiUrl,
+                firstSignIn ? WebRoutes.setup({}) : WebRoutes.home(),
+                signedIn,
+              )
+            : page(signedIn, {
+                redirect: {
+                  url: authorizePath(appRequest.value),
+                  label: coreMessage("auth.app_continue", {}).message,
+                },
+              });
           return response.pipe(
             (response) => withSession(issued, auth.origin, response),
             HttpServerResponse.expireCookieUnsafe(STATE_COOKIE, { path: "/api/auth" }),
@@ -478,7 +477,7 @@ const authHandlers = (services: AuthServices) => {
           const tokens = yield* store.tokens(actor.id);
           const own = yield* deviceOnly;
           return tokens
-            .filter((token) => own === undefined || token.id === own)
+            .filter((token) => Option.isNone(own) || token.id === own.value)
             .map(
               ({
                 id,
@@ -561,7 +560,7 @@ const authHandlers = (services: AuthServices) => {
         Effect.gen(function* () {
           const actor = yield* memberOf("revokeToken");
           const own = yield* deviceOnly;
-          if (own !== undefined && params.id !== own)
+          if (Option.isSome(own) && params.id !== own.value)
             return yield* apiError(AccessDenied, {
               reason: "browser_session_required",
               permission: "read",

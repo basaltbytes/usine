@@ -29,7 +29,7 @@ export class InstanceLaunch extends Schema.Class<
   ...deploymentFields,
   /** The origin of `--origin`, which a record omits without one. */
   origin: Schema.OptionFromOptionalKey(ServerOrigin).pipe(
-    Schema.withConstructorDefault(Effect.succeed(Option.none<string>())),
+    Schema.withConstructorDefault(Effect.succeed(Option.none<ServerOrigin>())),
   ),
   /** Decodes as `Info` from a record that a `usine up` without `--log-level` wrote. */
   logLevel: UpLogLevel.pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_LOG_LEVEL))),

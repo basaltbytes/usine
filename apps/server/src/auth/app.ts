@@ -1,4 +1,4 @@
-import { AuthApi, type AppRequest } from "@usine/api/auth";
+import { AuthApi, AppRequestId, type AppRequest } from "@usine/api/auth";
 import { DESKTOP_APP_RETURN } from "@usine/api/desktop";
 import {
   AppRequestLimit,
@@ -33,11 +33,11 @@ interface Approval {
   readonly expires: number;
 }
 const routes = AuthApi.endpoints;
-export const authorizePath = (id: string) =>
+export const authorizePath = (id: AppRequestId) =>
   `${routes.authorize.path}?request=${encodeURIComponent(id)}`;
 const hidden = (key: string, value: string) =>
   `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`;
-const signInPage = (id: string, github: boolean, reason?: string) =>
+const signInPage = (id: AppRequestId, github: boolean, reason?: string) =>
   page(reason ?? coreMessage("auth.app_sign_in", {}).message, {
     body: `${github ? `<a href="${routes.github.path}?app_request=${encodeURIComponent(id)}">${escapeHtml(coreMessage("auth.app_github", {}).message)}</a>` : ""}
  <form method="post" action="${routes.authorizeSignIn.path}">${hidden("request", id)}
@@ -51,9 +51,9 @@ const destination = (url: string) =>
     : plainText(coreMessage("auth.app_loopback", { port: new URL(url).port || "80" }).message);
 
 export const appSignIn = (auth: Authentication["Service"]) => {
-  const requests = new Map<string, Pending>();
+  const requests = new Map<AppRequestId, Pending>();
   const approvals = new Map<TokenHash, Approval>();
-  const lookup = Effect.fn("AppSignIn.lookup")(function* (id: string) {
+  const lookup = Effect.fn("AppSignIn.lookup")(function* (id: AppRequestId) {
     const now = yield* Clock.currentTimeMillis;
     const entry = requests.get(id);
     if (entry === undefined || entry.expires <= now) {
@@ -83,13 +83,16 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     for (const [key, value] of approvals) if (value.expires <= now) approvals.delete(key);
     const oldest = requests.keys().next();
     const evicted = requests.size >= 64 && oldest.done !== true && requests.delete(oldest.value);
-    const id = Redacted.value(randomSecret());
+    const id = AppRequestId.make(Redacted.value(randomSecret()));
     requests.set(id, { details, bootstrap, expires: now + 600000 });
     yield* Effect.logInfo("Started browser sign-in for an app", { bootstrap, evicted });
     return { request: id };
   });
   const session = (request: Request) => auth.identify(secretOf(request)).pipe(Effect.option);
-  const authorize = Effect.fn("AppSignIn.authorize")(function* (id: string, request: Request) {
+  const authorize = Effect.fn("AppSignIn.authorize")(function* (
+    id: AppRequestId,
+    request: Request,
+  ) {
     const pending = yield* lookup(id).pipe(Effect.option);
     if (Option.isNone(pending)) return expiredPage();
     const github = yield* auth.githubAvailable;
@@ -149,7 +152,7 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     });
   });
   const signIn = Effect.fn("AppSignIn.signIn")(function* (
-    id: string,
+    id: AppRequestId,
     link: string,
     request: Request,
   ) {
@@ -161,7 +164,7 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     const token = URL.canParse(input)
       ? (new URLSearchParams(new URL(input).hash.slice(1)).get("link") ?? "")
       : input;
-    const result = yield* auth.consumeLink(token).pipe(Effect.result);
+    const result = yield* auth.consumeLink(token, Option.none()).pipe(Effect.result);
     if (result._tag === "Failure") {
       yield* Effect.logWarning("Sign-in request refused", {
         operation: "authentication.authorizeSignIn",
@@ -177,7 +180,7 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     );
   });
   const decide = Effect.fn("AppSignIn.decide")(function* (
-    id: string,
+    id: AppRequestId,
     csrf: string,
     decision: "approve" | "deny",
     request: Request,

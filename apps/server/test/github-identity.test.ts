@@ -322,6 +322,7 @@ describe("admitSoleMember", () => {
       const link = yield* authentication.link;
       const signedIn = yield* authentication.consumeLink(
         new URLSearchParams(new URL(link).hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       const access = yield* authentication.authenticate(Redacted.value(signedIn.secret));
       assert.equal(Option.getOrNull(access.member)?.login, "octocat");

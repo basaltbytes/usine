@@ -127,7 +127,9 @@ export const AppRequest = Schema.Struct({
   returnTo: Schema.String,
 });
 const html = Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/html" }));
-const requestId = Schema.Struct({ request: Schema.NonEmptyString });
+export const AppRequestId = Schema.NonEmptyString.pipe(Schema.brand("AppRequestId"));
+export type AppRequestId = typeof AppRequestId.Type;
+const requestId = Schema.Struct({ request: AppRequestId });
 /** The body of `pollDevice`: the ID of the challenge that `device` returned. */
 export const PollDevice = Schema.Struct({ id: Schema.NonEmptyString });
 /** The body of `addMember`: the GitHub login to enroll. */
@@ -396,7 +398,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
         "Requires a browser session and its CSRF token. Returns the decision to the client.",
       ),
     HttpApiEndpoint.get("github", "/api/auth/github", {
-      query: Schema.Struct({ app_request: Schema.optionalKey(Schema.String) }),
+      query: Schema.Struct({ app_request: Schema.optionalKey(AppRequestId) }),
       success: HttpApiSchema.Empty(302),
       error: [...gitHubSignInErrors, AppRequestUnknown],
     })

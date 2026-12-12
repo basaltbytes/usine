@@ -14,7 +14,8 @@ const origin = "https://usine.example";
 const verifier = "v".repeat(43);
 const fixture = Effect.fn("App.fixture")(function* (empty: boolean = false) {
   const services = yield* authFixture(empty ? [] : [alice]);
-  const clock = Context.make(Clock.Clock, yield* Clock.Clock);
+  const currentClock = yield* Clock.Clock;
+  const clock = Context.make(Clock.Clock, currentClock);
   const app = HttpRouter.toWebHandler(
     Layer.merge(authenticatedRoutes(services).routes, securityMiddleware(services.authentication)),
     { disableLogger: true },
@@ -269,7 +270,7 @@ it.effect.each(["correct", "swapped"])(
       const second = yield* create(other, {}, secondVerifier);
       const approve = Effect.fn("Test.approve")(function* (request: string, returnTo: string) {
         const consent = new URLSearchParams({ request, decision: "approve", csrf });
-        const html = yield* text(yield* send(authorize, consent, headers));
+        const html = yield* send(authorize, consent, headers).pipe(Effect.flatMap(text));
         assert.include(html, returnTo + "?request=" + request);
         const code = /code=([\w-]+)/u.exec(html)?.[1] ?? "";
         assert.isNotEmpty(code);
@@ -301,7 +302,7 @@ it.effect("evicts the oldest request and rejects expired codes and requests", ()
     assert.equal((yield* send(authorize + "?request=" + oldest)).status, 404);
     const request = yield* start;
     const consent = new URLSearchParams({ request, decision: "approve", csrf });
-    const html = yield* text(yield* send(authorize, consent, headers));
+    const html = yield* send(authorize, consent, headers).pipe(Effect.flatMap(text));
     const code = /code=([\w-]+)/u.exec(html)?.[1] ?? "";
     assert.isNotEmpty(code);
     yield* TestClock.adjust("60 seconds");
@@ -324,6 +325,7 @@ it.effect("refuses an expired setup request even when its GitHub state is still 
       cookie: cookie(start),
     });
     assert.equal(callback.status, 404);
-    assert.deepEqual(yield* services.store.members, []);
+    const members = yield* services.store.members;
+    assert.deepEqual(members, []);
   }).pipe(Effect.scoped),
 );

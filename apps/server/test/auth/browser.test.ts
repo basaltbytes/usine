@@ -1,3 +1,4 @@
+import { ServerOrigin } from "../../src/deployment.ts";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -18,7 +19,7 @@ it.live.each(["approve", "deny"])(
       const context = yield* Layer.build(NodeHttpServer.layerTest);
       const address = Context.get(context, HttpServer.HttpServer).address;
       assert(address._tag !== "UnixPathAddress");
-      const origin = `http://127.0.0.1:${address.port}`;
+      const origin = ServerOrigin.make(`http://127.0.0.1:${address.port}`);
       const services = yield* authFixture(
         [alice],
         alice,

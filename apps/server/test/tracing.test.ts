@@ -127,7 +127,7 @@ describe("tracingLayer", () => {
                   rejected.headers.get("location") ?? "",
                   "could%20not%20be%20verified",
                 );
-                const started = yield* services.authentication.startWeb(false);
+                const started = yield* services.authentication.startWeb(false, Option.none());
                 const state = Redacted.value(started.state);
                 secrets.push(state);
                 const accepted = yield* Effect.promise(() =>

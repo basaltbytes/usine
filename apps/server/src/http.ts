@@ -52,7 +52,7 @@ import { DocumentationApi } from "@usine/api";
 import { operatorOpenApi } from "@usine/api/openapi";
 import { operationPermissions } from "@usine/api/permissions";
 import { Setup } from "./setup/control.ts";
-import { securityMiddleware } from "./security.ts";
+import { allowedOrigins, securityMiddleware } from "./security.ts";
 import { installedApiVersion, versionRoutes } from "./versions.ts";
 import { ProjectId } from "@usine/core/project";
 import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
@@ -832,7 +832,7 @@ export const serverLayer = (
   const authenticated = authenticatedRoutes(auth);
   const routes = Layer.mergeAll(
     apiRoutes.pipe(Layer.provide(authenticated.guard.layer)),
-    mcpRoutes(auth.authentication.origins).pipe(
+    mcpRoutes(allowedOrigins(auth.authentication)).pipe(
       Layer.provide(authenticated.guard.layer),
       Layer.provide(NodeHttpServer.layerHttpServices),
     ),

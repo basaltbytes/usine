@@ -442,13 +442,15 @@ const upCommand = (
             Effect.mapError(() => usageError(`${key} must be an HTTP or HTTPS origin.`)),
           )
         : decodeUiOrigin(key, value).pipe(
-            Effect.mapError((error) =>
-              error.message.startsWith(key) && value.startsWith("http://")
-                ? usageError(
-                    error.message + "\nFor an encrypted network, use --allow-insecure-http.",
-                  )
-                : error,
-            ),
+            Effect.mapBoth({
+              onSuccess: (origin) => ServerOrigin.make(origin),
+              onFailure: (error) =>
+                error.message.startsWith(key) && value.startsWith("http://")
+                  ? usageError(
+                      error.message + "\nFor an encrypted network, use --allow-insecure-http.",
+                    )
+                  : error,
+            }),
           );
     const resolvedOrigin = yield* Option.match(origin, {
       onNone: () =>
@@ -666,8 +668,10 @@ export const parseCli = Effect.fn("Cli.parse")((
               : flag === "--browser"
                 ? "browser"
                 : "auto";
-        if (urls[0] !== undefined)
-          return SignInCommand.make({ action, origin: yield* decodeUiOrigin("--origin", urls[0]) });
+        if (urls[0] !== undefined) {
+          const origin = yield* decodeUiOrigin("--origin", urls[0]);
+          return SignInCommand.make({ action, origin: ServerOrigin.make(origin) });
+        }
         const options = yield* environmentUp(environment);
         return SignInCommand.make({
           action,

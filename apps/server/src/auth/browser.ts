@@ -9,7 +9,7 @@ import { openBrowser } from "../cli.ts";
 import { randomSecret, verifierChallenge } from "./crypto.ts";
 import { authorizePath } from "./app.ts";
 import { page } from "./page.ts";
-import { AuthApi } from "@usine/api/auth";
+import { AppRequestId, AuthApi } from "@usine/api/auth";
 
 export const browserSignIn = Effect.fn("Cli.browserSignIn")(function* <E, R>(
   origin: string,
@@ -33,7 +33,7 @@ export const browserSignIn = Effect.fn("Cli.browserSignIn")(function* <E, R>(
       challenge: verifierChallenge(verifier),
       returnTo: `http://127.0.0.1:${listener.address.port}/return`,
     },
-    Schema.Struct({ request: Schema.NonEmptyString }),
+    Schema.Struct({ request: AppRequestId }),
   );
   const result = yield* Deferred.make<Option.Option<string>>();
   yield* listener.serve(

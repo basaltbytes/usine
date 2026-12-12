@@ -1,3 +1,4 @@
+import { DEFAULT_HOST, ServerOrigin } from "../src/deployment.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { UiOrigin } from "@usine/config/factory";
 import { WebUiUrl } from "@usine/orchestrator/run-checks";
@@ -9,8 +10,8 @@ describe("serverOrigin", () => {
   it("uses the public API origin, else loopback on the server's port", () => {
     assert.strictEqual(
       serverOrigin({
-        origin: Option.some("https://usine.example"),
-        host: "127.0.0.1",
+        origin: Option.some(ServerOrigin.make("https://usine.example")),
+        host: DEFAULT_HOST,
         port: Port.make(4100),
         uiUrl: Option.none(),
         noWeb: false,
@@ -20,7 +21,7 @@ describe("serverOrigin", () => {
     assert.strictEqual(
       serverOrigin({
         origin: Option.none(),
-        host: "127.0.0.1",
+        host: DEFAULT_HOST,
         port: Port.make(4100),
         uiUrl: Option.none(),
         noWeb: false,
@@ -40,10 +41,10 @@ describe("provideWebUiUrl", () => {
       );
     }).pipe(
       provideWebUiUrl({
-        host: "127.0.0.1",
+        host: DEFAULT_HOST,
         port: Port.make(4100),
         noWeb: true,
-        origin: Option.some("https://usine.example.test"),
+        origin: Option.some(ServerOrigin.make("https://usine.example.test")),
         uiUrl: Option.some(UiOrigin.make("https://app.example.test")),
       }),
     ),
@@ -51,10 +52,10 @@ describe("provideWebUiUrl", () => {
   it.effect.each([
     {
       case: "the configured origin",
-      origin: Option.some(UiOrigin.make("https://usine.example")),
+      origin: Option.some(ServerOrigin.make("https://usine.example")),
       expected: "https://usine.example/",
     },
-    { case: "no origin", origin: Option.none<UiOrigin>(), expected: "http://127.0.0.1:4100/" },
+    { case: "no origin", origin: Option.none<ServerOrigin>(), expected: "http://127.0.0.1:4100/" },
   ])("gives check runs the web UI's origin with $case", ({ origin, expected }) =>
     Effect.gen(function* () {
       const provided = yield* WebUiUrl;
@@ -64,7 +65,7 @@ describe("provideWebUiUrl", () => {
       );
     }).pipe(
       provideWebUiUrl({
-        host: "127.0.0.1",
+        host: DEFAULT_HOST,
         uiUrl: Option.none(),
         noWeb: false,
         origin,

@@ -24,7 +24,7 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { afterEach } from "@effect/vitest";
-import { type UiOrigin } from "@usine/config/factory";
+import { type ServerOrigin } from "../../src/deployment.ts";
 import { LifecycleOptions, Port, SERVER_HOST, type UpLogLevel } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
 import { InstanceLaunch } from "../../src/instance/record.ts";
@@ -84,7 +84,7 @@ export const recordedOnly = Effect.die(new Error("usine restart used the fallbac
 export const fixtureLaunch = (
   script = FIXTURE,
   logLevel: UpLogLevel = "Info",
-  origin = Option.none<UiOrigin>(),
+  origin = Option.none<ServerOrigin>(),
 ) =>
   Effect.gen(function* () {
     return InstanceLaunch.make({
@@ -103,7 +103,7 @@ export const startFixture = (
   directory: InstanceDirectory,
   script = FIXTURE,
   logLevel: UpLogLevel = "Info",
-  origin = Option.none<UiOrigin>(),
+  origin = Option.none<ServerOrigin>(),
 ) =>
   Effect.gen(function* () {
     const launch = yield* fixtureLaunch(script, logLevel, origin);

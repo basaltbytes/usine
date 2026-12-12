@@ -429,7 +429,7 @@ const resolveWeb = Effect.fn("Server.resolveWeb")(function* (command: UpCommand,
 type Addresses = Pick<UpCommand, "origin" | "host" | "port" | "uiUrl" | "noWeb">;
 export const serverOrigin = (command: Addresses) =>
   Option.getOrElse(command.origin, () => localUrl(command));
-const webUi = (command: Addresses): Option.Option<string> =>
+const webUi = (command: Addresses): Authentication["Service"]["uiUrl"] =>
   Option.isSome(command.uiUrl) || command.noWeb
     ? command.uiUrl
     : Option.some(serverOrigin(command));

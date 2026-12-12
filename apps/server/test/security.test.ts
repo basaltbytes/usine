@@ -1,3 +1,4 @@
+import { ServerOrigin } from "../src/deployment.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeHttpPlatform, NodeHttpServer, NodeFileSystem, NodePath } from "@effect/platform-node";
 import { UiOrigin } from "@usine/config/factory";
@@ -221,7 +222,11 @@ it.live("does not trust forwarded headers or a caller origin to enable HSTS on l
     const app = HttpRouter.toWebHandler(
       Layer.merge(
         HttpRouter.add("GET", "/", HttpServerResponse.empty()),
-        securityMiddleware({ origin, origins: [origin, UiOrigin.make("https://client.example")] }),
+        securityMiddleware({
+          origin: ServerOrigin.make(origin),
+          uiUrl: Option.some(origin),
+          origins: [UiOrigin.make("https://client.example")],
+        }),
       ),
       { disableLogger: true },
     );
@@ -257,7 +262,11 @@ it.live(
         staticRoutes(fileURLToPath(new URL("../../web/dist", import.meta.url)), url),
         // The page reads the instance's versions before any other request.
         versionRoutes.pipe(Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
-        securityMiddleware({ origin: url, origins: [url] }),
+        securityMiddleware({
+          origin: ServerOrigin.make(url),
+          uiUrl: Option.some(url),
+          origins: [],
+        }),
       ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(context)), Layer.build);
       const browser = yield* Effect.acquireRelease(
         Effect.promise(() =>
@@ -323,6 +332,7 @@ it.live(
           const link = yield* services.authentication.link;
           const session = yield* services.authentication.consumeLink(
             new URLSearchParams(new URL(link).hash.slice(1)).get("link") ?? "",
+            Option.none(),
           );
           yield* Effect.promise(() =>
             page

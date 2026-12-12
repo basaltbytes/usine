@@ -16,7 +16,7 @@ import {
 import { join } from "node:path";
 import { RunId } from "@usine/core/run";
 import { assert, describe, it } from "@effect/vitest";
-import { UiOrigin } from "@usine/config/factory";
+import { ServerOrigin } from "../../src/deployment.ts";
 import { writeAdminToken } from "../../src/auth/local.ts";
 import { holdInstance } from "../../src/instance/lock.ts";
 import { ListeningPortsError } from "../../src/instance/ports.ts";
@@ -109,7 +109,7 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         directory,
         FIXTURE,
         "Debug",
-        Option.some(UiOrigin.make("https://usine-orchestrator.tail1234.ts.net")),
+        Option.some(ServerOrigin.make("https://usine-orchestrator.tail1234.ts.net")),
       );
 
       yield* restart(directory, options(20), recordedOnly).pipe(Effect.provide(services));

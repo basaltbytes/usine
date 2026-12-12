@@ -807,6 +807,7 @@ it.live(
       const link = new URL(currentLink);
       const session = yield* services.authentication.consumeLink(
         new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       for (const endpoint of endpoints) {
         const path = endpoint.path.replace(/:[^/]+/gu, "test");
@@ -936,6 +937,7 @@ it.live(
       const link = new URL(currentLink);
       const browser = yield* services.authentication.consumeLink(
         new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       const device = (operations: ReadonlyArray<OperationId>) =>
         services.authentication

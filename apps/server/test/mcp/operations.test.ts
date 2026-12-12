@@ -98,6 +98,7 @@ const withServer = <A, E>(
       const link = new URL(signIn);
       const browser = yield* auth.consumeLink(
         new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       const logs: Array<LogLine> = [];
       const collector = Logger.make<unknown, void>(({ message }) => {

@@ -652,6 +652,7 @@ it("keeps failed exchange recoverable, rejects unsafe requests, and restores leg
     const currentLink = yield* f.auth.authentication.link;
     const session = yield* f.auth.authentication.consumeLink(
       new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "",
+      Option.none(),
     );
     assert.equal(
       (yield* f.request(
@@ -691,7 +692,7 @@ it("drains the activation response before closing setup HTTP and preserves its a
     const f = yield* fixture;
     const currentLink = yield* f.auth.authentication.link;
     const token = new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "";
-    const session = yield* f.auth.authentication.consumeLink(token);
+    const session = yield* f.auth.authentication.consumeLink(token, Option.none());
     const ready = yield* Deferred.make<HttpClient.HttpClient>();
     const json4 = jsonKey({
       app_id: 123,
@@ -728,6 +729,7 @@ const setupSession = (f: Effect.Success<typeof fixture>) =>
     const link = yield* f.auth.authentication.link;
     return yield* f.auth.authentication.consumeLink(
       new URLSearchParams(new URL(link).hash.slice(1)).get("link") ?? "",
+      Option.none(),
     );
   });
 
@@ -1130,8 +1132,9 @@ it.each([true, false])(
       assert.equal(invalid.status, 400);
       const other = "http://127.0.0.1:8123/setup";
       const neighbor = yield* f.request("/api/setup/manifest", { name: "other", returnTo: other });
+      const otherBody = yield* bodyOf(neighbor);
       const first = yield* Schema.decodeUnknownEffect(Schema.Struct({ start: Schema.String }))(
-        yield* bodyOf(neighbor),
+        otherBody,
       );
       const begun = yield* f.request("/api/setup/manifest", { name: "usine", returnTo });
       assert.isNull(begun.headers.get("set-cookie"));
@@ -1168,7 +1171,8 @@ it.each([true, false])(
         undefined,
         {},
       );
-      assert.include(yield* Effect.promise(() => otherCallback.text()), other + "?result=failed");
+      const otherResult = yield* Effect.promise(() => otherCallback.text());
+      assert.include(otherResult, other + "?result=failed");
       const expired = yield* f.request(url.pathname + url.search);
       assert.equal(expired.status, 404);
     }).pipe(run, Effect.runPromise),

@@ -1,4 +1,5 @@
-import type { StartDevice } from "@usine/api/auth";
+import type { ServerOrigin } from "../deployment.ts";
+import type { AppRequestId, StartDevice } from "@usine/api/auth";
 import { MemberAccess } from "./access.ts";
 import {
   type AccessScope,
@@ -8,7 +9,7 @@ import {
 } from "@usine/core/access";
 import type { OperationName } from "@usine/core/plugin";
 import { WebRoutes } from "@usine/api/web";
-import type { UsineConfig } from "@usine/config/factory";
+import type { ClientOrigin, UiOrigin, UsineConfig } from "@usine/config/factory";
 import { OperatorLogin } from "@usine/core/operator";
 import { Clock, Context, Effect, Layer, Option, Redacted, Ref, type Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -97,7 +98,7 @@ export interface IssuedToken {
   readonly csrf: string;
 }
 interface WebState {
-  readonly appRequest: string | undefined;
+  readonly appRequest: Option.Option<AppRequestId>;
   readonly expires: number;
   readonly bootstrap: boolean;
 }
@@ -187,9 +188,9 @@ export class Authentication extends Context.Service<
       IssuedToken,
       NoPersonalIdentity | NotAMember | StoreFailed
     >;
-    readonly origin: string;
-    readonly uiUrl: Option.Option<string>;
-    readonly origins: ReadonlyArray<string>;
+    readonly origin: ServerOrigin;
+    readonly uiUrl: Option.Option<UiOrigin | ServerOrigin>;
+    readonly origins: ReadonlyArray<ClientOrigin>;
     readonly githubAvailable: Effect.Effect<boolean>;
     /**
      * Fails with `auth.personal_identity_only` for a member whom a personal identity keeps from
@@ -209,16 +210,16 @@ export class Authentication extends Context.Service<
     readonly link: Effect.Effect<string, SignInRateLimited | StoreFailed>;
     readonly consumeLink: (
       secret: string,
-      as?: "token",
+      as: Option.Option<"token">,
     ) => Effect.Effect<IssuedToken, SignInLinkInvalid | SignInRateLimited | EnrollmentRefusal>;
     readonly startWeb: (
       bootstrap: boolean,
-      appRequest?: string,
+      appRequest: Option.Option<AppRequestId>,
     ) => Effect.Effect<
       { readonly state: Redacted.Redacted<string>; readonly url: string },
       GitHubSignInRefusal
     >;
-    readonly appRequestForState: (state: string) => Effect.Effect<string | undefined>;
+    readonly appRequestForState: (state: string) => Effect.Effect<Option.Option<AppRequestId>>;
     readonly finishWeb: (
       state: string,
       code: string,
@@ -299,9 +300,9 @@ export class Authentication extends Context.Service<
 >()("@usine/server/auth/authentication") {}
 
 export const authenticationLayer = (options: {
-  readonly origin: string;
-  readonly uiUrl?: Option.Option<string>;
-  readonly origins: ReadonlyArray<string>;
+  readonly origin: ServerOrigin;
+  readonly uiUrl: Option.Option<UiOrigin | ServerOrigin>;
+  readonly origins: ReadonlyArray<ClientOrigin>;
   readonly localToken: Redacted.Redacted<string>;
   readonly trustedProxies: ReadonlyArray<IpNetwork.IpNetwork>;
 }) =>
@@ -340,7 +341,7 @@ export const authenticationLayer = (options: {
       const sole = yield* Ref.make(Option.none<GitHubUser>());
       const localHash = options.localToken.pipe(Redacted.value, secretHash);
       const csrf = (secret: string) => secretHash(`csrf:${secret}`);
-      const uiUrl = options.uiUrl ?? Option.some(options.origin);
+      const { uiUrl } = options;
       const callback = `${options.origin}/api/auth/callback`;
       const prune = (now: number) => {
         for (const [key, link] of links) if (link.expires <= now) links.delete(key);
@@ -689,7 +690,7 @@ export const authenticationLayer = (options: {
         }).pipe(Effect.withSpan("Authentication.soleMemberSession")),
         origin: options.origin,
         uiUrl,
-        origins: [...new Set([options.origin, ...Option.toArray(uiUrl), ...options.origins])],
+        origins: options.origins,
         githubAvailable: Effect.flatMap(Ref.get(sole), (only) =>
           Option.isSome(only) ? Effect.succeed(false) : github.available,
         ),
@@ -727,12 +728,12 @@ export const authenticationLayer = (options: {
             const member = members.find((entry) => entry.id === memberId);
             if (member === undefined)
               return yield* apiError(SignInLinkInvalid, { reason: "member_removed" });
-            return as === "token"
+            return Option.isSome(as)
               ? yield* issue(member, "device", TokenName.make("Sign-in link"))
               : yield* issue(member, "session", TokenName.make("Browser"));
           }
           if (members.length > 0) return yield* apiError(SetupCompleted, {});
-          if (as === "token") return yield* apiError(NotAMember, {});
+          if (Option.isSome(as)) return yield* apiError(NotAMember, {});
           const session = randomSecret();
           bootstrapSessions.set(
             session.pipe(Redacted.value, secretHash),
@@ -753,7 +754,10 @@ export const authenticationLayer = (options: {
           });
           return { state, url };
         }),
-        appRequestForState: (state) => Effect.sync(() => states.get(secretHash(state))?.appRequest),
+        appRequestForState: (state) =>
+          Effect.sync(
+            () => states.get(secretHash(state))?.appRequest ?? Option.none<AppRequestId>(),
+          ),
         finishWeb: Effect.fn("Authentication.finishWeb")(function* (state, code) {
           const hash = secretHash(state);
           const pending = states.get(hash);

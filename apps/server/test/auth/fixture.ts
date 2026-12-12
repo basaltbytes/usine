@@ -1,3 +1,4 @@
+import { ServerOrigin } from "../../src/deployment.ts";
 import { NodeCrypto } from "@effect/platform-node";
 import { MemberAccess } from "../../src/auth/access.ts";
 import { administratorPermissions, type PermissionGrant } from "@usine/core/access";
@@ -108,8 +109,8 @@ export const authFixture = (
     const github = Context.get(githubContext, GitHubSignIn);
     const context = yield* Layer.build(
       authenticationLayer({
-        origin,
-        uiUrl,
+        origin: ServerOrigin.make(origin),
+        uiUrl: Option.map(uiUrl, (url) => UiOrigin.make(url)),
         origins: [UiOrigin.make("https://client.example"), AppOrigin.make("myapp://client")],
         localToken: Redacted.make(localSecret),
         trustedProxies,

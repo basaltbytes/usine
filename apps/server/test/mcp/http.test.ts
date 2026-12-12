@@ -176,6 +176,7 @@ const makeFixture = () =>
     const link = new URL(currentLink);
     const browser = yield* auth.consumeLink(
       new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+      Option.none(),
     );
     const session = Redacted.value(browser.secret);
     const device = Effect.fn(function* (

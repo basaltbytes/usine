@@ -1,9 +1,10 @@
+import type { Authentication } from "./auth/authentication.ts";
 import { AppOrigin } from "@usine/config/factory";
 import { ApiVersionHeader } from "@usine/api/versions";
 import { DESKTOP_APP_ORIGIN } from "@usine/api/desktop";
 import { CrossSiteRequest } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 const METHODS = ["GET", "POST", "PUT", "DELETE"];
@@ -23,11 +24,16 @@ const SECURITY_HEADERS = {
   "x-frame-options": "DENY",
 };
 
-export const securityMiddleware = (options: {
-  readonly origin: string;
-  readonly origins: ReadonlyArray<string>;
-}) => {
-  const origins = new Set([options.origin, ...options.origins, DESKTOP_APP_ORIGIN]);
+type Origins = Pick<Authentication["Service"], "origin" | "uiUrl" | "origins">;
+
+export const allowedOrigins = ({ origin, uiUrl, origins }: Origins) => [
+  origin,
+  ...Option.toArray(uiUrl),
+  ...origins,
+];
+
+export const securityMiddleware = (options: Origins) => {
+  const origins = new Set<string>([...allowedOrigins(options), DESKTOP_APP_ORIGIN]);
   const headers = options.origin.startsWith("https:")
     ? { ...SECURITY_HEADERS, "strict-transport-security": "max-age=31536000" }
     : SECURITY_HEADERS;
