@@ -1,4 +1,4 @@
-import { localUrl } from "./deployment.ts";
+import { DEFAULT_HOST, Host, localUrl } from "./deployment.ts";
 // The Node process boundary uses native process handles and synchronous subprocess operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { spawn } from "node:child_process";
@@ -129,7 +129,7 @@ export class StartedInstance extends Schema.Class<
   Brand.Brand<"@usine/server/detach/StartedInstance">
 >("@usine/server/StartedInstance")({
   pid: ProcessId,
-  host: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("127.0.0.1"))),
+  host: Host.pipe(Schema.withConstructorDefault(Effect.succeed(DEFAULT_HOST))),
   port: Port,
   /** The service that started the process, whose manager captures its output. */
   unit: Schema.Option(ServiceUnit).pipe(

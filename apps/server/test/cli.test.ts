@@ -416,6 +416,10 @@ it.effect("checks site boundaries and requires HTTPS away from loopback", () =>
       const insecure = yield* parseCli([...host, "--allow-insecure-http"], noEnvironment);
       assert(insecure._tag === "UpCommand" && insecure.allowInsecureHttp);
     }
+    const scoped = yield* parseCli(["up", "--host", "fe80::1%eth0"], noEnvironment).pipe(
+      Effect.flip,
+    );
+    assert.include(scoped.message, "zone ID");
     const mixed = yield* parseCli(
       ["up", "--origin", "http://localhost:7331", "--ui-url", "https://localhost:5174"],
       noEnvironment,

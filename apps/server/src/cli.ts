@@ -434,7 +434,7 @@ const upCommand = (
       onSome: (value) => decodePort("--port", value),
     });
     if (!Schema.is(Host)(host))
-      return yield* usageError("--host must be an IP address or localhost.");
+      return yield* usageError("--host must be localhost or an IP address without a zone ID.");
     if (noWeb && Option.isSome(web)) return yield* usageError("Choose either --web or --no-web.");
     const decodeOrigin = (key: "--origin" | "USINE_ORIGIN", value: string) =>
       allowInsecureHttp

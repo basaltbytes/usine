@@ -1,4 +1,4 @@
-import { localUrl } from "../deployment.ts";
+import { DEFAULT_HOST, type Host, localUrl } from "../deployment.ts";
 import { InstanceDirectory } from "@usine/core/instance";
 import { readAdminToken } from "../auth/local.ts";
 import { RunId } from "@usine/core/run";
@@ -142,8 +142,8 @@ const getJson = <A, I>(
       Effect.orElseSucceed(() => Option.none()),
     );
     const host = Option.match(record, {
-      onSome: (r) => (r.launch.port === port ? r.launch.host : "127.0.0.1"),
-      onNone: () => "127.0.0.1",
+      onSome: (r) => (r.launch.port === port ? r.launch.host : DEFAULT_HOST),
+      onNone: () => DEFAULT_HOST,
     });
     const url = localUrl({ port, host }) + path;
     const read = Effect.gen(function* () {
@@ -261,7 +261,7 @@ export const gatewayTokenVariables = Effect.fn("Instance.gatewayTokenVariables")
  * Returns whether the `usine up` on `port` has started: `GET /api/version` returns HTTP 200. Until
  * then, its listener answers every request with HTTP 503.
  */
-export const hasStarted = (launch: { port: Port; host: string }) =>
+export const hasStarted = (launch: { port: Port; host: Host }) =>
   Effect.flatMap(HttpClient.HttpClient, (client) =>
     client.get(localUrl(launch) + "/api/version"),
   ).pipe(
