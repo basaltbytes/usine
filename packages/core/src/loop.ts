@@ -138,6 +138,30 @@ export const markedOutcome = (report: string): Option.Option<string> => {
   return header === null ? Option.none() : Option.some((header[1] ?? "").trim());
 };
 
+/** Returns unique issue numbers and preserves malformed markers for the failure report. */
+export const reportedIssues = (report: string): ReadonlyArray<number | string> => {
+  const issues = new Set<number | string>();
+  let fence = "";
+  for (const raw of report.split(/\r?\n/u)) {
+    const line = raw.trim();
+    if (fence !== "") {
+      if (line.startsWith(fence) && [...line].every((character) => character === fence[0]))
+        fence = "";
+      continue;
+    }
+    const opening = /^(`{3,}|~{3,})/u.exec(line);
+    if (opening !== null) {
+      fence = opening[0];
+      continue;
+    }
+    if (!line.startsWith("[usine:issue")) continue;
+    const match = /^\[usine:issue ([1-9]\d*)\]$/u.exec(line);
+    const number = Number(match?.[1]);
+    issues.add(Number.isSafeInteger(number) ? number : line);
+  }
+  return [...issues];
+};
+
 /** Returns the label change of `outcome`. */
 export const outcomeLabelChange = (outcome: LoopOutcome): LoopLabelChange =>
   LoopLabelChange.make({ add: outcome.add, remove: outcome.remove });

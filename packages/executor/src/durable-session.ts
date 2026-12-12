@@ -1,3 +1,4 @@
+import { reportedIssues } from "@usine/core/loop";
 import { keyedLockFor } from "./keyed-lock.ts";
 import type { ChildHost } from "@usine/agents/child-host";
 import type { AttemptId, StopReason } from "@usine/core/attempt";
@@ -75,6 +76,7 @@ export interface DurableCheckout {
    * the comments, and fails if they can't be read.
    */
   readonly harvest: (
+    issues: ReadonlyArray<number | string>,
     windows: AttemptWindowsRead<AttemptFailure>,
   ) => Effect.Effect<Harvest, AttemptFailure>;
   /** Reads validated documents through this checkout's command runner and container. */
@@ -384,14 +386,15 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
       // Reads the windows after GitHub lists the comments, because a later Attempt of the same Agent
       // can overlap this one and a cancel can close this window first (#429). A failed read fails
       // the Attempt.
-      const harvest = yield* checkout.harvest(io.windows);
-      const outputs = yield* checkout.readOutputs;
+      const harvest = yield* checkout.harvest(reportedIssues(report.message), io.windows);
+      // An output read failure must not turn a rejected issue report into a retryable failure.
+      const outputs = harvest.unverifiedIssues.length === 0 ? yield* checkout.readOutputs : [];
       const harvested = harvestedResult(report, harvest, outputs);
       if (Result.isFailure(harvested)) {
-        yield* Effect.logWarning(
-          "The parent's last turn answered the operator and the checkout holds no facts; the Attempt fails",
-          { attemptId },
-        );
+        yield* Effect.logWarning("The Attempt's final report failed verification", {
+          attemptId,
+          unverifiedIssues: harvest.unverifiedIssues,
+        });
         return yield* harvested.failure;
       }
       const result = harvested.success;

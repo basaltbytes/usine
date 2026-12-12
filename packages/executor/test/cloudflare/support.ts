@@ -24,7 +24,7 @@ import { layer as cloudflareLayer } from "../../src/cloudflare/cloudflare.ts";
 import type { CloudflareProviderKey } from "../../src/cloudflare/model.ts";
 import {
   CheckoutRequest,
-  CredentialProvider,
+  CodeHost,
   CredentialUnavailableError,
   hostLoginLockLayer,
 } from "../../src/executor.ts";
@@ -68,8 +68,10 @@ export const unreachableGitHub: ReturnType<typeof mintingProvider> = {
   minted: [],
   permissions: [],
   workers: [],
-  layer: Layer.succeed(CredentialProvider)({
-    issue: (repository) =>
+  layer: Layer.succeed(CodeHost)({
+    cloneUrl: (name) => `https://github.com/${name}.git`,
+    webUrl: (name) => `https://github.com/${name}`,
+    credential: (repository) =>
       Effect.fail(
         CredentialUnavailableError.make({
           repository,

@@ -1,13 +1,4 @@
-import {
-  type Brand,
-  DateTime,
-  Duration,
-  Effect,
-  Option,
-  type Predicate,
-  Result,
-  Schema,
-} from "effect";
+import { type Brand, DateTime, Duration, Effect, Option, Predicate, Result, Schema } from "effect";
 import { githubSignature } from "../agent/agent.ts";
 import { type AttemptWindow, AttemptWindows, windowHolds } from "../attempt/attempt.ts";
 import type { RunSpec } from "../attempt/channel.ts";
@@ -21,7 +12,7 @@ import {
   type UnverifiedHandoff,
   VerificationTimedOut,
 } from "../ci.ts";
-import { ItemNumber } from "../item.ts";
+import { PullRequestNumber } from "../item.ts";
 import {
   CommitSha,
   RepositoryName,
@@ -29,7 +20,14 @@ import {
   splitRepositoryName,
 } from "../repository.ts";
 import { retryTransient } from "../retry.ts";
-import { Comment, type CommentKind, Commit, PullRequest, type StepResultFact } from "./result.ts";
+import {
+  Comment,
+  type CommentKind,
+  Commit,
+  Issue,
+  PullRequest,
+  type StepResultFact,
+} from "./result.ts";
 
 /** The fields of `RunSpec` that harvesting reads. */
 export type HarvestSpec = Pick<
@@ -45,8 +43,21 @@ export type HarvestSpec = Pick<
   | "requiresCi"
 >;
 
+/** A reported number, or the exact line when the marker was malformed. */
+export interface UnverifiedIssue {
+  readonly number: number | string;
+  readonly check:
+    | "Malformed"
+    | "NotFound"
+    | "IsPullRequest"
+    | "OtherAuthor"
+    | "OutsideWindows"
+    | "ReadFailed";
+}
+
 /** The facts from a finished Attempt's checkout. */
 export interface Harvest {
+  readonly unverifiedIssues: ReadonlyArray<UnverifiedIssue>;
   readonly facts: ReadonlyArray<StepResultFact>;
   /** Why harvesting couldn't verify the pull request that CI waits on, or `None`. */
   readonly unverifiedHandoff: Option.Option<UnverifiedHandoff>;
@@ -106,7 +117,7 @@ const decodeCommit = Schema.decodeUnknownEffect(CommitSha);
 
 /** Decodes the Item `number` and `url` from a payload. Returns `None` for a schedule payload. */
 const decodePayloadItem = Schema.decodeUnknownOption(
-  Schema.Struct({ number: ItemNumber, url: Schema.URLFromString }),
+  Schema.Struct({ number: PullRequestNumber, url: Schema.URLFromString }),
 );
 
 /** The GraphQL query for the credential's login, used only if the `RunSpec` has no bot login. */
@@ -417,7 +428,7 @@ const readGitHub = <A, E extends ReadError, D>(
 const readPullRequest = <E extends ReadError>(
   spec: HarvestSpec,
   run: HarvestCommand<E>,
-  number: ItemNumber,
+  number: PullRequestNumber,
   refs: ReadonlyMap<string, CommitSha>,
 ) =>
   readGitHub(
@@ -532,7 +543,7 @@ const numberedPullRequests = Effect.fn("StepResult.numberedPullRequests")(functi
   spec: HarvestSpec,
   run: HarvestCommand<E>,
   head: CommitSha,
-  numbers: ReadonlyArray<ItemNumber>,
+  numbers: ReadonlyArray<PullRequestNumber>,
   refs: ReadonlyMap<string, CommitSha>,
 ) {
   yield* Effect.logInfo("Reading the pull requests whose origin head ref is the checkout's HEAD", {
@@ -555,7 +566,7 @@ const numberedPullRequests = Effect.fn("StepResult.numberedPullRequests")(functi
   if (foreign !== undefined) {
     return yield* Effect.fail(
       RepositoryMismatch.make({
-        pullRequest: ItemNumber.make(foreign.number),
+        pullRequest: PullRequestNumber.make(foreign.number),
         headRepository: headRepositoryOf(foreign),
       }),
     );
@@ -563,7 +574,7 @@ const numberedPullRequests = Effect.fn("StepResult.numberedPullRequests")(functi
   return yield* Effect.fail(PullRequestNotFound.make({ branch: Option.none(), head }));
 });
 
-const decodePullRef = Schema.decodeUnknownOption(ItemNumber);
+const decodePullRef = Schema.decodeUnknownOption(PullRequestNumber);
 
 /**
  * Returns the open pull requests at a detached checkout's HEAD: those of the origin branches at
@@ -699,7 +710,7 @@ interface Author {
 /** Returns the login of the Attempt's credential, as reported by GitHub. */
 const credentialLogin = Effect.fn("StepResult.credentialLogin")(function* <E>(
   spec: HarvestSpec,
-  item: ItemNumber,
+  item: PullRequestNumber,
   run: HarvestCommand<E>,
 ) {
   yield* Effect.logInfo(
@@ -729,7 +740,7 @@ interface Posted {
  * - `edited`: the number posted before preparation and edited since.
  */
 interface Listing {
-  readonly item: ItemNumber;
+  readonly item: PullRequestNumber;
   readonly author: Author;
   readonly since: string;
   readonly signed: ReadonlyArray<Posted>;
@@ -755,6 +766,15 @@ const listComments = Effect.fn("StepResult.listComments")(function* <E>(
     return Option.none<Listing>();
   }
   const { number, url } = item.value;
+  const path = url.pathname.toLowerCase();
+  const scope = `/${spec.repository.toLowerCase()}`;
+  if (path !== `${scope}/issues/${number}` && path !== `${scope}/pull/${number}`) {
+    yield* Effect.logDebug("Skipping comments on an item outside the work repository", {
+      item: url.href,
+      repository: spec.repository,
+    });
+    return Option.none<Listing>();
+  }
   if (Option.isNone(spec.preparedAt)) {
     yield* Effect.logInfo(
       "The Attempt was prepared before preparation times were recorded, so no comment is collected",
@@ -1009,6 +1029,109 @@ const windowsUnread = (spec: HarvestSpec, outcome: string) => (error: HarvestErr
     },
   );
 
+const decodeIssue = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      number: Issue.fields.number,
+      html_url: Issue.fields.url,
+      title: Issue.fields.title,
+      created_at: Issue.fields.at,
+      user: Author,
+      pull_request: Schema.optionalKey(Schema.Unknown),
+    }),
+  ),
+);
+
+const missingIssue = (error: ReadError) => /\b404\b|not found/iu.test(error.message);
+
+const harvestIssues = Effect.fn("StepResult.harvestIssues")(function* <E extends ReadError, W>(
+  spec: HarvestSpec,
+  run: HarvestCommand<E>,
+  windows: AttemptWindowsRead<W>,
+  markers: ReadonlyArray<number | string>,
+) {
+  yield* Effect.annotateCurrentSpan({
+    attemptId: spec.attemptId,
+    repository: spec.repository,
+    markers: markers.length,
+  });
+  const issues: Array<Issue> = [];
+  const unverifiedIssues: Array<UnverifiedIssue> = [];
+  const verify = Effect.fnUntraced(function* () {
+    const author = yield* Effect.cached(
+      Option.isSome(spec.botLogin)
+        ? Effect.succeed(spec.botLogin.value)
+        : readGitHub(
+            spec,
+            run,
+            ["api", "graphql", "-f", VIEWER_QUERY],
+            decodeViewer,
+            "the credential's login",
+            everyFailure,
+          ).pipe(Effect.map(({ data }) => data.viewer.login)),
+    );
+    for (const number of markers) {
+      if (Predicate.isString(number)) {
+        unverifiedIssues.push({ number, check: "Malformed" });
+        continue;
+      }
+      const read = yield* readGitHub(
+        spec,
+        run,
+        ["api", `repos/${spec.repository}/issues/${number}`],
+        decodeIssue,
+        `issue #${number}`,
+        (error) => !missingIssue(error),
+      ).pipe(Effect.result);
+      if (Result.isFailure(read)) {
+        unverifiedIssues.push({
+          number,
+          check: missingIssue(read.failure) ? "NotFound" : "ReadFailed",
+        });
+        continue;
+      }
+      const issue = read.success;
+      const at = issue.created_at;
+      if (issue.pull_request !== undefined)
+        unverifiedIssues.push({ number, check: "IsPullRequest" });
+      else if (
+        issue.number !== number ||
+        issue.html_url.pathname.toLowerCase() !==
+          `/${spec.repository.toLowerCase()}/issues/${number}`
+      )
+        unverifiedIssues.push({ number, check: "NotFound" });
+      else if (issue.user?.login !== (yield* author))
+        unverifiedIssues.push({ number, check: "OtherAuthor" });
+      else {
+        const { own, overlapping } = yield* windows;
+        if (
+          !Option.exists(own, (window) => windowHolds(window, at)) ||
+          overlapping.some((window) => windowHolds(window, at))
+        )
+          unverifiedIssues.push({ number, check: "OutsideWindows" });
+        else issues.push(Issue.make({ number, url: issue.html_url, title: issue.title, at }));
+      }
+    }
+  });
+  yield* verify().pipe(
+    Effect.timeout(DISCOVERY_BUDGET),
+    Effect.catch(() =>
+      Effect.gen(function* () {
+        for (const number of markers.slice(issues.length + unverifiedIssues.length))
+          unverifiedIssues.push({
+            number,
+            check: Predicate.isString(number) ? "Malformed" : "ReadFailed",
+          });
+        yield* Effect.logWarning("Issue verification could not finish", {
+          attemptId: spec.attemptId,
+          unverifiedIssues,
+        });
+      }),
+    ),
+  );
+  return { issues, unverifiedIssues };
+});
+
 /**
  * Returns the facts from a finished Attempt's checkout: new commits, the pull requests at the
  * final commit, and the comments and reviews attributed to the Attempt. A GitHub failure or
@@ -1021,15 +1144,28 @@ const windowsUnread = (spec: HarvestSpec, outcome: string) => (error: HarvestErr
 export const harvestFacts = Effect.fn("StepResult.harvest")(function* <
   E extends { readonly _tag: string; readonly message: string },
   W,
->(spec: HarvestSpec, run: HarvestCommand<E>, windows: AttemptWindowsRead<W>) {
+>(
+  spec: HarvestSpec,
+  run: HarvestCommand<E>,
+  windows: AttemptWindowsRead<W>,
+  markers: ReadonlyArray<number | string> = [],
+) {
   yield* Effect.annotateCurrentSpan({ attemptId: spec.attemptId, repository: spec.repository });
+  const { issues, unverifiedIssues } = yield* harvestIssues(spec, run, windows, markers);
+  if (unverifiedIssues.length > 0)
+    return {
+      facts: [],
+      unverifiedIssues,
+      unverifiedHandoff: Option.none<UnverifiedHandoff>(),
+    } satisfies Harvest;
   const commits = yield* harvestCommits(spec, run);
   const pullRequests = yield* harvestPullRequests(spec, run);
   const comments = yield* harvestComments(spec, run, windows).pipe(
     Effect.tapError(windowsUnread(spec, "the harvest fails")),
   );
   return {
-    facts: [...commits, ...Result.getOrElse(pullRequests, () => []), ...comments],
+    facts: [...commits, ...Result.getOrElse(pullRequests, () => []), ...comments, ...issues],
+    unverifiedIssues,
     unverifiedHandoff: Result.getFailure(pullRequests),
   } satisfies Harvest;
 });

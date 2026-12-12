@@ -1,3 +1,4 @@
+import { reportedIssues } from "../src/loop.ts";
 import { jsonKey } from "../src/json-key.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Fiber, Logger, Option, Schema } from "effect";
@@ -76,6 +77,7 @@ const harvest = (
   github: ReadonlyArray<readonly [string, Answer]> = [],
   harvested: HarvestSpec = spec,
   windows: AttemptWindowsRead<CommandFailed> = Effect.succeed(ALONE),
+  report = "",
 ) => {
   const commands: Array<string> = [];
   const warnings: Array<string> = [];
@@ -90,14 +92,17 @@ const harvest = (
   ]);
   return harvestFacts(
     harvested,
-    (command, args) => {
-      const line = [command, ...args].join(" ");
-      commands.push(line);
-      return answers.get(line) ?? Effect.die(`unexpected command ${line}`);
-    },
+    (command, args) =>
+      Effect.suspend(() => {
+        const line = [command, ...args].join(" ");
+        commands.push(line);
+        return answers.get(line) ?? Effect.die(`unexpected command ${line}`);
+      }),
     windows,
+    reportedIssues(report),
   ).pipe(
-    Effect.map(({ facts, unverifiedHandoff }) => ({
+    Effect.map(({ facts, unverifiedHandoff, unverifiedIssues }) => ({
+      unverifiedIssues,
       facts,
       unverifiedHandoff,
       commands,
@@ -905,6 +910,73 @@ describe("harvesting an Attempt's facts", () => {
       );
       assert.strictEqual(warnings.length, 1);
       assert.include(warnings[0], "Comment discovery failed");
+    }),
+  );
+});
+
+describe("issues reported by the attempt", () => {
+  const created = {
+    number: 7,
+    title: "Unexpected timeout",
+    html_url: "https://github.com/acme/demo/issues/7",
+    created_at: "2026-10-19T12:01:00Z",
+    user: { login: BOT },
+  };
+  const path = "gh api repos/acme/demo/issues/7";
+  const issue = (fields: Schema.JsonObject) => Effect.succeed([jsonKey({ ...created, ...fields })]);
+  const verify = (answer: Answer, report = "[usine:issue 7]") =>
+    harvest([], NEVER_ASKED, [[path, answer]], spec, Effect.succeed(ALONE), report);
+
+  it.effect("reads only named issues, ignoring duplicates and fenced markers", () =>
+    Effect.gen(function* () {
+      const report =
+        "[usine:outcome done]\n[usine:issue 7]\n [usine:issue 7] \n```text\n[usine:issue 8]\n```\n~~~\n[usine:issue 9]\n~~~";
+      const { facts, commands, unverifiedIssues } = yield* verify(issue({}), report);
+      assert.deepStrictEqual(
+        commands.filter((command) => command.startsWith("gh")),
+        [path],
+      );
+      assert.deepStrictEqual(unverifiedIssues, []);
+      const opened = facts.filter((fact) => fact._tag === "Issue");
+      assert.strictEqual(opened.length, 1);
+      assert.strictEqual(opened[0]?.number, 7);
+      assert.strictEqual(opened[0]?.title, created.title);
+    }),
+  );
+
+  for (const [check, answer] of [
+    ["OutsideWindows", issue({ created_at: "2026-10-18T12:01:00Z" })],
+    ["OtherAuthor", issue({ user: { login: "octocat" } })],
+    ["IsPullRequest", issue({ pull_request: {} })],
+    ["NotFound", Effect.fail(CommandFailed.make({ message: "HTTP 404" }))],
+  ] as const)
+    it.effect(`rejects ${check}`, () =>
+      Effect.gen(function* () {
+        const result = yield* verify(answer);
+        assert.deepStrictEqual(result.unverifiedIssues, [{ number: 7, check }]);
+        assert.deepStrictEqual(result.facts, []);
+      }),
+    );
+
+  it.effect("discards verified facts when another marker is malformed", () =>
+    Effect.gen(function* () {
+      const result = yield* verify(issue({}), "[usine:issue 7]\n[usine:issue abc]");
+      assert.deepStrictEqual(result.facts, []);
+      assert.deepStrictEqual(result.unverifiedIssues, [
+        { number: "[usine:issue abc]", check: "Malformed" },
+      ]);
+    }),
+  );
+
+  it.effect("returns ReadFailed after the issue reads exhaust their retries", () =>
+    Effect.gen(function* () {
+      const unavailable = Effect.fail(CommandFailed.make({ message: "HTTP 500" }));
+      const running = yield* verify(unavailable).pipe(Effect.forkChild);
+      yield* TestClock.adjust("5 seconds");
+      const result = yield* Fiber.join(running);
+      assert.deepStrictEqual(result.unverifiedIssues, [{ number: 7, check: "ReadFailed" }]);
+      assert.deepStrictEqual(result.facts, []);
+      assert.strictEqual(result.commands.filter((cmd) => cmd === path).length, 3);
     }),
   );
 });

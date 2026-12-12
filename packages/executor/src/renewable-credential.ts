@@ -3,7 +3,7 @@ import type { LoopPermissions } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { Clock, DateTime, Effect, Redacted, SynchronizedRef } from "effect";
 import type {
-  CredentialProvider,
+  CodeHost,
   CredentialUnavailableError,
   CredentialWorker,
   WorkerCredential,
@@ -28,7 +28,7 @@ interface RenewableCredential<A, E> {
  * writes before calling this, so the cleanup runs after renewal stops.
  */
 export const renewableCredential = Effect.fn("Executor.renewableCredential")(function* <A, E>(
-  issue: CredentialProvider["Service"]["issue"],
+  issue: CodeHost["Service"]["credential"],
   repository: RepositoryName,
   attemptId: AttemptId,
   permissions: LoopPermissions,

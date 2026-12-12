@@ -16,7 +16,7 @@ import { HOST_ENVIRONMENT_ALLOWLIST } from "../child-environment.ts";
 import { checkoutLifecycleFor } from "../checkout/checkout.ts";
 import {
   CheckoutRequest,
-  CredentialProvider,
+  CodeHost,
   Executor,
   fullPreflight,
   logPreflightFailure,
@@ -72,9 +72,7 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
     const { onHost, placeFor } = yield* localPlacesFor({
       workersRoot,
       credentialsRoot,
-      repositoryUrl:
-        options.repositoryUrl ??
-        ((repository: RepositoryName): string => `https://github.com/${repository}.git`),
+      repositoryUrl: options.repositoryUrl ?? (yield* CodeHost).cloneUrl,
       baseEnvironment,
     });
     const lifecycle = yield* checkoutLifecycleFor({
@@ -238,7 +236,7 @@ export const layer = (
   never,
   | AttemptRuntime
   | Harnesses
-  | CredentialProvider
+  | CodeHost
   | Digest.Digest
   | FileSystem.FileSystem
   | Path.Path

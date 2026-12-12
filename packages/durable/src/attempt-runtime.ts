@@ -1,12 +1,22 @@
+import { reportedIssues } from "@usine/core/loop";
 import { ChildHost } from "@usine/agents/child-host";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AttemptId } from "@usine/core/attempt";
 import { AgentFailure, AttemptFailure } from "@usine/core/attempt/failure";
-import type { Harvest } from "@usine/core/step/harvest";
+import type { Harvest, UnverifiedIssue } from "@usine/core/step/harvest";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
 import type { StepOutput } from "@usine/core/step/output";
 import { GatewayCredentialKind, MachineId, WorkerName } from "@usine/core/worker";
-import { type Brand, Context, type Duration, Effect, type Option, Result, Schema } from "effect";
+import {
+  Predicate,
+  type Brand,
+  Context,
+  type Duration,
+  Effect,
+  type Option,
+  Result,
+  Schema,
+} from "effect";
 
 /** The persisted part of an Attempt's request, without `host`, `machine`, and `environment`. */
 export class StoredRequest extends Schema.Class<
@@ -61,27 +71,51 @@ export class AttemptReport extends Schema.Class<
   ),
 }) {}
 
-/**
- * Returns the attempt's completion. Fails with `AgentFailure` if `answeredOperator` is true and
- * both the harvested facts and `outputs` are empty.
- */
+const issueLabel = (number: number | string) =>
+  Predicate.isNumber(number) ? `#${number}` : number;
+
+const issueChecks = {
+  Malformed: "the marker must contain a positive issue number",
+  NotFound: "GitHub found no such issue in the work repository",
+  IsPullRequest: "this number belongs to a pull request",
+  OtherAuthor: "another GitHub account created this issue",
+  OutsideWindows: "the creation time falls outside this attempt's own work windows",
+  ReadFailed: "usine couldn't read GitHub",
+} satisfies Record<UnverifiedIssue["check"], string>;
+
+const issueFailure = (report: AttemptReport, failures: ReadonlyArray<UnverifiedIssue>) => {
+  if (failures.some(({ check }) => check === "ReadFailed")) {
+    const announced = reportedIssues(report.message).map(issueLabel).join(", ");
+    return `usine couldn't read GitHub to verify the issues this report names: ${announced}. Check on GitHub whether they exist before you run the attempt again, because a new attempt can open them a second time.`;
+  }
+  return failures
+    .map(
+      ({ number, check }) =>
+        `Could not verify ${issueLabel(number)} because ${issueChecks[check]}.`,
+    )
+    .join(" ");
+};
+
+/** Fails without an automatic retry for unverified issues or an operator reply without work. */
 export const harvestedResult = (
   report: AttemptReport,
-  { facts, unverifiedHandoff }: Harvest,
+  { facts, unverifiedHandoff, unverifiedIssues }: Harvest,
   outputs: ReadonlyArray<StepOutput> = [],
 ): Result.Result<StepCompletion, AgentFailure> =>
-  report.answeredOperator && facts.length === 0 && outputs.length === 0
-    ? Result.fail(
-        AgentFailure.make({
-          message: `The attempt ended with an answer to the operator and produced no commit, pull request, comment, or step output. Answer: ${report.message}`,
-        }),
-      )
-    : Result.succeed(
-        StepCompletion.fromResult(
-          StepResult.make({ message: report.message, facts, unverifiedHandoff }),
-          outputs,
-        ),
-      );
+  unverifiedIssues.length > 0
+    ? Result.fail(AgentFailure.make({ message: issueFailure(report, unverifiedIssues) }))
+    : report.answeredOperator && facts.length === 0 && outputs.length === 0
+      ? Result.fail(
+          AgentFailure.make({
+            message: `The attempt ended with an answer to the operator and produced no commit, pull request, comment, or step output. Answer: ${report.message}`,
+          }),
+        )
+      : Result.succeed(
+          StepCompletion.fromResult(
+            StepResult.make({ message: report.message, facts, unverifiedHandoff }),
+            outputs,
+          ),
+        );
 
 /** A successful report with no stored harvested result. */
 export class ReportRecorded extends Schema.TaggedClass<
