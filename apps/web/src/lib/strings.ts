@@ -175,6 +175,7 @@ export const versionMismatchCopy = (
 export const reloadLabel = "Reload";
 
 export const effectMoments = {
+  tool: "when the agent called a tool",
   ci_green: "when CI passed",
   failed: "when the run failed",
   succeeded: "when the run succeeded",

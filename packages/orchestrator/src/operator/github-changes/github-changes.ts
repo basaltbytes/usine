@@ -1,4 +1,5 @@
-import { EffectAppliedView } from "@usine/api/run";
+import { ToolName } from "@usine/core/tool";
+import { EffectAppliedView, ToolActionView } from "@usine/api/run";
 import { GITHUB_LABELS } from "@usine/core/effect";
 import { LoopLabelChange } from "@usine/core/loop";
 import { jsonKey } from "@usine/core/json-key";
@@ -224,6 +225,19 @@ const makeRunGitHubChanges = Effect.gen(function* () {
           failure,
         } = row;
         const at = DateTime.formatIso(startedAt);
+        if (moment === "tool") {
+          all.push(
+            ToolActionView.make({
+              at,
+              applicationId,
+              tool: ToolName.make(effect),
+              args: row.argsJson,
+              state,
+              failure: state === "reverted" ? Option.getOrNull(failure) : failure,
+            }),
+          );
+          continue;
+        }
         if (effect === GITHUB_LABELS && state === "applied") {
           if (
             all.some(
