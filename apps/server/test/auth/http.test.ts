@@ -156,7 +156,7 @@ it.live("enrolls the first admin only after a setup link and a cookie-bound GitH
         cookie: cookie(started),
       }),
     );
-    assert.equal(completed.headers.get("location"), "/setup");
+    assert.equal(completed.headers.get("location"), "https://usine.example/setup");
 
     assert.equal((yield* services.store.members)[0]?.login, alice.login);
 
@@ -180,7 +180,7 @@ it.live("enrolls the first admin only after a setup link and a cookie-bound GitH
 it.live("issues a device token once, refuses non-members, and expires one-time links", () =>
   Effect.gen(function* () {
     const services = yield* authFixture();
-    const started = yield* services.authentication.startDevice(TokenName.make("Laptop"));
+    const started = yield* services.authentication.startDevice({ name: TokenName.make("Laptop") });
     yield* TestClock.adjust("2 seconds");
     const result = yield* services.authentication.pollDevice(Redacted.value(started.id));
     assert.isTrue(Option.isSome(result));
@@ -194,7 +194,9 @@ it.live("issues a device token once, refuses non-members, and expires one-time l
       "auth.sign_in_expired",
     );
     const outsiders = yield* authFixture([alice], bob);
-    const outsider = yield* outsiders.authentication.startDevice(TokenName.make("Laptop"));
+    const outsider = yield* outsiders.authentication.startDevice({
+      name: TokenName.make("Laptop"),
+    });
     yield* TestClock.adjust("2 seconds");
 
     assert.equal(
@@ -243,7 +245,7 @@ it.live("limits repeated sign-in requests and refuses cross-site link consumptio
     for (let count = 1; count < 60; count++) yield* services.authentication.link;
 
     assert.equal((yield* services.authentication.link.pipe(Effect.flip)).code, "auth.rate_limited");
-    const started = yield* services.authentication.startDevice(TokenName.make("Phone"));
+    const started = yield* services.authentication.startDevice({ name: TokenName.make("Phone") });
 
     assert.equal(
       (yield* services.authentication.pollDevice(Redacted.value(started.id)).pipe(Effect.flip))
@@ -510,7 +512,7 @@ it.live(
         ["alice", "bob", "carol"],
       );
       const info = yield* call("/api/auth/info");
-      assert.deepEqual(info.body, { github: false });
+      assert.deepEqual(info.body, { github: false, uiUrl: "https://usine.example" });
 
       const refusal = "This instance acts on GitHub as carol, so only carol can sign in.";
       // A refused member reads why, so the web UI can show it with a sign-out action.
@@ -545,7 +547,7 @@ it.live(
       const signIn = apiError(GitHubSignInOff, { login: "carol" });
       const webRefused = yield* auth.startWeb(false).pipe(Effect.flip);
       assert.deepEqual(webRefused, signIn);
-      const device = yield* auth.startDevice(TokenName.make("Laptop")).pipe(Effect.flip);
+      const device = yield* auth.startDevice({ name: TokenName.make("Laptop") }).pipe(Effect.flip);
       assert.deepEqual(device, signIn);
 
       const link = yield* auth.link;
@@ -576,7 +578,7 @@ it.live(
       const revoked = yield* call("/api/auth/session", "GET", asBobLaptop);
       assert.equal(revoked.status, 401);
       const reopened = yield* call("/api/auth/info");
-      assert.deepEqual(reopened.body, { github: true });
+      assert.deepEqual(reopened.body, { github: true, uiUrl: "https://usine.example" });
     }).pipe(Effect.scoped),
 );
 
@@ -638,7 +640,7 @@ it.live("keeps valid sign-ins available after invalid challenges exhaust their l
     const currentLink = yield* auth.link;
     const link = linkToken(currentLink);
     const web = yield* auth.startWeb(false);
-    const device = yield* auth.startDevice(TokenName.make("Phone"));
+    const device = yield* auth.startDevice({ name: TokenName.make("Phone") });
     for (let count = 0; count < 61; count++) {
       const limited = count < 60 ? undefined : "auth.rate_limited";
 
@@ -677,7 +679,7 @@ it.live("persists a GitHub login rename through web and device sign-in", () =>
               return yield* auth.finishWeb(Redacted.value(started.state), "fake");
             })
           : Effect.gen(function* () {
-              const started = yield* auth.startDevice(TokenName.make("Phone"));
+              const started = yield* auth.startDevice({ name: TokenName.make("Phone") });
               yield* TestClock.adjust("2 seconds");
               const issued = yield* auth.pollDevice(Redacted.value(started.id));
               assert.isTrue(Option.isSome(issued));

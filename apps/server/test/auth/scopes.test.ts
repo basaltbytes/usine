@@ -206,7 +206,7 @@ it.live("keeps device sign-in scopes at the current binding snapshot after a pro
     });
     let grants: ReadonlyArray<PermissionGrant> = binding.permissions;
     const { authentication: auth } = yield* authFixture([alice], alice, () => grants);
-    const started = yield* auth.startDevice(TokenName.make("Laptop"));
+    const started = yield* auth.startDevice({ name: TokenName.make("Laptop") });
     yield* TestClock.adjust("1 second");
     const issued = yield* auth.pollDevice(Redacted.value(started.id));
     assert.isTrue(Option.isSome(issued));

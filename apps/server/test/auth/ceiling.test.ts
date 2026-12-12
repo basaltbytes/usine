@@ -36,6 +36,7 @@ const fixture = Effect.gen(function* () {
     changed: Effect.never,
     chooseIdentity: () => Effect.die("unused"),
     begin: () => Effect.die("unused"),
+    prepared: () => Effect.succeedNone,
     exchange: () => Effect.die("unused"),
     replaceApp: Effect.die("unused"),
     restore: () => Effect.die("unused"),

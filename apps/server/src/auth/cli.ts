@@ -1,7 +1,10 @@
+import { AuthApi } from "@usine/api/auth";
+import { browserSignIn } from "./browser.ts";
+import { localUrl } from "../deployment.ts";
 import { instanceFiles, readRecord } from "../instance/record.ts";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { plainText } from "@usine/core/message";
-import { type Brand, Clock, Console, Effect, Option, Redacted, Schema } from "effect";
+import { type Brand, Clock, Config, Console, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { packageVersion, type SignInCommand } from "../cli.ts";
 import { ApiVersionHeader } from "@usine/api/versions";
@@ -34,7 +37,7 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
   command: SignInCommand,
 ) {
   const record =
-    command.action === "link"
+    command.action === "link" || command.local
       ? yield* readRecord(instanceFiles(directory)).pipe(
           Effect.mapError(() =>
             SignInError.make({
@@ -47,7 +50,7 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
       : Option.none();
   const origin = Option.match(record, {
     onNone: () => command.origin,
-    onSome: ({ launch }) => `http://127.0.0.1:${launch.port}`,
+    onSome: ({ launch }) => localUrl(launch),
   });
   const client = yield* HttpClient.HttpClient;
   const release = yield* packageVersion();
@@ -66,7 +69,10 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
             SignInError.make({
               reason: "refused",
               code: Option.fromUndefinedOr(code),
-              message: plainText(message),
+              message:
+                code === "auth.github_sign_in_off"
+                  ? plainText(message) + " Run usine sign-in --browser to use a sign-in link."
+                  : plainText(message),
             }),
           ),
         );
@@ -112,15 +118,63 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
   if (command.action === "link") {
     const token = yield* readAdminToken(directory);
     const { url } = yield* request(
-      "/api/auth/link",
+      AuthApi.endpoints.link.path,
       {},
       Schema.Struct({ url: Schema.String }),
       token,
     );
     return yield* Console.log(url);
   }
+  let browser = command.action === "browser";
+  if (command.action === "auto") {
+    const present = (key: string) =>
+      Config.option(Config.String(key)).pipe(Effect.orDie, Effect.map(Option.isSome));
+    const [ssh, tty, display, wayland] = yield* Effect.all([
+      present("SSH_CONNECTION"),
+      present("SSH_TTY"),
+      present("DISPLAY"),
+      present("WAYLAND_DISPLAY"),
+    ]);
+    browser = !ssh && !tty && (process.platform !== "linux" || display || wayland);
+    yield* Console.log(
+      browser
+        ? "Using browser sign-in. Use --code for code entry."
+        : "Using code entry. Use --browser for browser sign-in.",
+    );
+  }
+  if (browser) {
+    // The browser posts to the public origin even when the CLI can call the listener directly.
+    const publicOrigin = Option.getOrElse(
+      Option.flatMap(record, ({ launch }) => launch.origin),
+      () => origin,
+    );
+    const result = yield* browserSignIn(publicOrigin, request).pipe(
+      Effect.scoped,
+      Effect.mapError((error) =>
+        Schema.is(SignInError)(error)
+          ? error
+          : SignInError.make({
+              reason: "unreachable",
+              code: Option.none(),
+              message:
+                error._tag === "TimeoutError"
+                  ? "Browser sign-in expired. Run usine sign-in again."
+                  : "Could not listen for the browser return on 127.0.0.1.",
+            }),
+      ),
+    );
+    if (Option.isNone(result))
+      return yield* SignInError.make({
+        reason: "refused",
+        code: Option.none(),
+        message: "Sign-in was denied.",
+      });
+    return yield* Console.log(
+      `Instance token (shown once):\n${result.value}\nSend it as Authorization: Bearer <token>.`,
+    );
+  }
   const started = yield* request(
-    "/api/auth/device",
+    AuthApi.endpoints.device.path,
     { name: "usine CLI" },
     Schema.Struct({
       id: Schema.String,
@@ -135,7 +189,7 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
   while ((yield* Clock.currentTimeMillis) < deadline) {
     yield* Effect.sleep(`${interval} seconds`);
     const response = yield* request(
-      "/api/auth/device/poll",
+      AuthApi.endpoints.pollDevice.path,
       { id: started.id },
       Schema.Union([
         Schema.Struct({ pending: Schema.Literal(true) }),

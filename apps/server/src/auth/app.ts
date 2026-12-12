@@ -1,0 +1,216 @@
+import { AuthApi, type AppRequest } from "@usine/api/auth";
+import { DESKTOP_APP_RETURN } from "@usine/api/desktop";
+import {
+  AppRequestLimit,
+  AppCodeRefused,
+  AppRequestUnknown,
+  AppReturnRefused,
+  CrossSiteRequest,
+  ExpiryInPast,
+  Unauthenticated,
+} from "@usine/api/errors";
+import { apiError, coreMessage } from "@usine/api/messages";
+import { intersectPermissions } from "@usine/core/access";
+import { plainText } from "@usine/core/message";
+import { DateTime, Clock, Effect, Option, Redacted } from "effect";
+import { HttpServerResponse, type HttpServerRequest } from "effect/http";
+import type { Authentication } from "./authentication.ts";
+import type { Member, TokenHash } from "./model.ts";
+import { secretOf, withSession } from "./cookies.ts";
+import { randomSecret, secretHash, verifierChallenge } from "./crypto.ts";
+import { escapeHtml, expiredPage, page, validReturn } from "./page.ts";
+
+type Request = HttpServerRequest.HttpServerRequest;
+type Details = typeof AppRequest.Type;
+interface Pending {
+  readonly details: Details;
+  readonly bootstrap: boolean;
+  readonly expires: number;
+}
+interface Approval {
+  readonly member: Member;
+  readonly details: Details;
+  readonly expires: number;
+}
+const routes = AuthApi.endpoints;
+export const authorizePath = (id: string) =>
+  `${routes.authorize.path}?request=${encodeURIComponent(id)}`;
+const hidden = (key: string, value: string) =>
+  `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`;
+const signInPage = (id: string, github: boolean, reason?: string) =>
+  page(reason ?? coreMessage("auth.app_sign_in", {}).message, {
+    body: `${github ? `<a href="${routes.github.path}?app_request=${encodeURIComponent(id)}">${escapeHtml(coreMessage("auth.app_github", {}).message)}</a>` : ""}
+ <form method="post" action="${routes.authorizeSignIn.path}">${hidden("request", id)}
+ <label>${escapeHtml(coreMessage("auth.app_link", {}).message)}<input name="link" autocomplete="off" required></label>
+ <button>${escapeHtml(coreMessage("auth.app_continue", {}).message)}</button></form>`,
+  });
+
+const destination = (url: string) =>
+  url === DESKTOP_APP_RETURN
+    ? coreMessage("auth.app_desktop", {}).message
+    : plainText(coreMessage("auth.app_loopback", { port: new URL(url).port || "80" }).message);
+
+export const appSignIn = (auth: Authentication["Service"]) => {
+  const requests = new Map<string, Pending>();
+  const approvals = new Map<TokenHash, Approval>();
+  const lookup = Effect.fn("AppSignIn.lookup")(function* (id: string) {
+    const now = yield* Clock.currentTimeMillis;
+    const entry = requests.get(id);
+    if (entry === undefined || entry.expires <= now) {
+      requests.delete(id);
+      return yield* apiError(AppRequestUnknown, {});
+    }
+    return entry;
+  });
+  const create = Effect.fn("AppSignIn.create")(function* (details: Details, request: Request) {
+    yield* auth.limit("app-request").pipe(Effect.mapError(() => apiError(AppRequestLimit, {})));
+    if (!validReturn(details.returnTo, DESKTOP_APP_RETURN))
+      return yield* apiError(AppReturnRefused, {});
+    const access = yield* auth.authenticate(secretOf(request)).pipe(Effect.option);
+    const bootstrap = Option.exists(
+      access,
+      (a) =>
+        (a.credential === "local" || a.credential === "bootstrap") &&
+        (request.headers.authorization?.startsWith("Bearer ") === true ||
+          request.headers["x-usine-csrf"] === a.csrf),
+    );
+    const now = yield* Clock.currentTimeMillis;
+    if (details.expiresAt !== undefined && details.expiresAt <= now)
+      return yield* apiError(ExpiryInPast, {});
+    for (const [key, value] of requests) if (value.expires <= now) requests.delete(key);
+    for (const [key, value] of approvals) if (value.expires <= now) approvals.delete(key);
+    const oldest = requests.keys().next();
+    const evicted = requests.size >= 64 && oldest.done !== true && requests.delete(oldest.value);
+    const id = Redacted.value(randomSecret());
+    requests.set(id, { details, bootstrap, expires: now + 600000 });
+    yield* Effect.logInfo("Started browser sign-in for an app", { bootstrap, evicted });
+    return { request: id };
+  });
+  const session = (request: Request) => auth.identify(secretOf(request)).pipe(Effect.option);
+  const authorize = Effect.fn("AppSignIn.authorize")(function* (id: string, request: Request) {
+    const pending = yield* lookup(id).pipe(Effect.option);
+    if (Option.isNone(pending)) return expiredPage();
+    const github = yield* auth.githubAvailable;
+    const found = yield* session(request);
+    if (Option.isNone(found)) return signInPage(id, github);
+    const access = found.value;
+    if (Option.isNone(access.member)) return page(coreMessage("auth.app_setup", {}).message);
+    if (Option.isSome(access.refusal)) return page(plainText(access.refusal.value.message));
+    if (!Option.exists(access.token, (t) => t.kind === "session")) return signInPage(id, github);
+    const { name, returnTo, scopes, expiresAt } = pending.value.details;
+    const grants =
+      scopes === undefined ? access.permissions : intersectPermissions(access.permissions, scopes);
+    const details = coreMessage("auth.app_details", {
+      name,
+      origin: auth.origin,
+      login: access.member.value.login,
+      returnTo: destination(returnTo),
+      expiry:
+        expiresAt === undefined
+          ? coreMessage("auth.app_forever", {}).message
+          : Option.match(DateTime.make(expiresAt), {
+              onSome: DateTime.formatIso,
+              onNone: () => String(expiresAt),
+            }),
+    });
+    const permissions = coreMessage("auth.app_scopes", {
+      scopes:
+        grants
+          .map(
+            ({ permission, scope }) =>
+              `${permission} (${scope._tag === "Project" ? scope.project : scope._tag})`,
+          )
+          .join(", ") || "—",
+    });
+    return page(coreMessage("auth.app_confirm", {}).message, {
+      body: `<p>${escapeHtml(plainText(details.message))}</p><p>${escapeHtml(plainText(permissions.message))}</p>
+ <form method="post" action="${routes.decide.path}">${hidden("request", id)}${hidden("csrf", access.csrf)}
+ <button name="decision" value="approve">${escapeHtml(coreMessage("auth.app_approve", {}).message)}</button>
+ <button name="decision" value="deny">${escapeHtml(coreMessage("auth.app_deny", {}).message)}</button></form>`,
+    });
+  });
+  const signIn = Effect.fn("AppSignIn.signIn")(function* (
+    id: string,
+    link: string,
+    request: Request,
+  ) {
+    if (request.headers.origin !== auth.origin)
+      return yield* apiError(CrossSiteRequest, { reason: "origin" });
+    const pending = yield* lookup(id).pipe(Effect.option);
+    if (Option.isNone(pending)) return expiredPage();
+    const input = link.trim();
+    const token = URL.canParse(input)
+      ? (new URLSearchParams(new URL(input).hash.slice(1)).get("link") ?? "")
+      : input;
+    const result = yield* auth.consumeLink(token).pipe(Effect.result);
+    if (result._tag === "Failure") {
+      const github = yield* auth.githubAvailable;
+      return signInPage(id, github, plainText(result.failure.message));
+    }
+    return withSession(
+      result.success,
+      auth.origin,
+      HttpServerResponse.redirect(authorizePath(id), { status: 303 }),
+    );
+  });
+  const decide = Effect.fn("AppSignIn.decide")(function* (
+    id: string,
+    csrf: string,
+    decision: "approve" | "deny",
+    request: Request,
+  ) {
+    if (request.headers.origin !== auth.origin)
+      return yield* apiError(CrossSiteRequest, { reason: "origin" });
+    const found = yield* session(request);
+    if (
+      Option.isNone(found) ||
+      Option.isNone(found.value.member) ||
+      Option.isSome(found.value.refusal) ||
+      !Option.exists(found.value.token, (t) => t.kind === "session")
+    )
+      return yield* apiError(Unauthenticated, {});
+    if (csrf !== found.value.csrf) return yield* apiError(CrossSiteRequest, { reason: "csrf" });
+    const now = yield* Clock.currentTimeMillis;
+    const pending = requests.get(id);
+    requests.delete(id);
+    if (pending === undefined || pending.expires <= now) return expiredPage();
+    const { details } = pending;
+    const params = new URLSearchParams({ request: id });
+    if (decision === "approve") {
+      const code = Redacted.value(randomSecret());
+      const grants = found.value.permissions;
+      approvals.set(secretHash(code), {
+        member: found.value.member.value,
+        details: {
+          ...details,
+          scopes:
+            details.scopes === undefined ? grants : intersectPermissions(grants, details.scopes),
+        },
+        expires: now + 60000,
+      });
+      params.set("code", code);
+    } else params.set("error", "denied");
+    yield* Effect.logInfo("App sign-in decision", {
+      decision,
+      memberId: found.value.member.value.id,
+    });
+    return page(coreMessage("auth.app_return", {}).message, {
+      redirect: { url: `${details.returnTo}?${params}`, label: details.name },
+    });
+  });
+  const exchange = Effect.fn("AppSignIn.exchange")(function* (code: string, verifier: string) {
+    const now = yield* Clock.currentTimeMillis;
+    const key = secretHash(code);
+    const approved = approvals.get(key);
+    approvals.delete(key);
+    if (
+      approved === undefined ||
+      approved.expires <= now ||
+      verifierChallenge(verifier) !== approved.details.challenge
+    )
+      return yield* apiError(AppCodeRefused, {});
+    const issued = yield* auth.issueDevice(approved.member, approved.details);
+    return { token: Redacted.value(issued.secret) };
+  });
+  return { create, authorize, decide, signIn, exchange, lookup };
+};

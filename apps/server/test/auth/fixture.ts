@@ -3,7 +3,7 @@ import { MemberAccess } from "../../src/auth/access.ts";
 import { administratorPermissions, type PermissionGrant } from "@usine/core/access";
 import { UiOrigin } from "@usine/config/factory";
 import { localActor, OperatorLogin } from "@usine/core/operator";
-import { ConfigProvider, Context, Effect, Layer, Redacted } from "effect";
+import { ConfigProvider, Context, Effect, Layer, Option, Redacted } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import type { IpNetwork } from "effect/net";
 import { Authentication, authenticationLayer } from "../../src/auth/authentication.ts";
@@ -68,6 +68,8 @@ export const authFixture = (
   permissions: () => ReadonlyArray<PermissionGrant> = () => administratorPermissions,
   wrapStore: (store: AuthStore["Service"]) => AuthStore["Service"] = (store) => store,
   trustedProxies: ReadonlyArray<IpNetwork.IpNetwork> = [],
+  origin = "https://usine.example",
+  uiUrl = Option.some(origin),
 ) =>
   Effect.gen(function* () {
     const seen: Array<string> = [];
@@ -106,7 +108,8 @@ export const authFixture = (
     const github = Context.get(githubContext, GitHubSignIn);
     const context = yield* Layer.build(
       authenticationLayer({
-        origin: UiOrigin.make("https://usine.example"),
+        origin,
+        uiUrl,
         origins: [UiOrigin.make("https://client.example")],
         localToken: Redacted.make(localSecret),
         trustedProxies,

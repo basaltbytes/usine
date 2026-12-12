@@ -50,7 +50,7 @@ it.live("signs a browser in with a link and sets its session and CSRF cookies", 
 it.live("redirects a refused GitHub callback to the sign-in page with the reason", () =>
   Effect.gen(function* () {
     const { request } = yield* app;
-    const location = `/sign-in?error=${encodeURIComponent(
+    const location = `https://usine.example/sign-in?error=${encodeURIComponent(
       "GitHub sign-in could not be verified. Start sign-in again.",
     )}`;
     // A state that doesn't match the browser's cookie.
@@ -177,7 +177,7 @@ it.live("redirects an App creation callback without a code to setup with the rea
     assert.equal(response.status, 302);
     assert.equal(
       response.headers.get("location"),
-      `/setup?error=${encodeURIComponent("App creation could not be verified. Open setup and try again.")}`,
+      `https://usine.example/setup?error=${encodeURIComponent("App creation could not be verified. Open setup and try again.")}`,
     );
     assert.deepEqual(response.headers.getSetCookie(), [
       "usine_app_state=; Max-Age=0; Path=/api/setup; Expires=Thu, 01 Jan 1970 00:00:00 GMT",

@@ -1,3 +1,6 @@
+import { WebRoutes } from "@usine/api/web";
+import { appSignIn, authorizePath } from "./app.ts";
+import { page, callbackPage, expiredPage } from "./page.ts";
 import { jsonKey } from "@usine/core/json-key";
 import type { SqliteReader } from "@usine/engine/local-sqlite";
 import { ChangeAccess, PermissionsChanged } from "../changes/access.ts";
@@ -23,7 +26,7 @@ import {
   UnknownOperations,
 } from "@usine/api/errors";
 import { plainText } from "@usine/core/message";
-import { apiError } from "@usine/api/messages";
+import { apiError, coreMessage } from "@usine/api/messages";
 import { OperatorApi } from "@usine/api/operator";
 import { permits, InstanceScope, RequestPermissions } from "@usine/core/access";
 import { ActingMember, localActor } from "@usine/core/operator";
@@ -199,72 +202,83 @@ const refusalResponse = (error: GuardRefusal) =>
   }).pipe(Effect.orDie);
 
 /** Redirects a refused GitHub sign-in to the sign-in page, which shows `message`. */
-const signInRefused = (message: string) =>
-  HttpServerResponse.redirect(`/sign-in?error=${encodeURIComponent(plainText(message))}`);
+const signInRefused = (uiUrl: Option.Option<string>, message: string) =>
+  callbackPage(uiUrl, WebRoutes.signIn({ error: plainText(message) }), plainText(message));
 
 /**
  * Answers a request to `operation` whose parameters, query, or body don't decode: a GitHub
  * callback with the redirect of a refused callback, and any other request with `request.invalid`.
  */
 const undecodedRequest = (
+  uiUrl: Option.Option<string>,
   operation: string,
   invalid: RequestInvalid,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, RequestInvalid> => {
   if (operation === `${AuthApi.identifier}.callback`)
-    return Effect.succeed(signInRefused(apiError(SignInUnverified, {}).message));
+    return Effect.succeed(signInRefused(uiUrl, apiError(SignInUnverified, {}).message));
   if (operation === `${SetupApi.identifier}.callback`)
     return Effect.succeed(
-      Option.some(apiError(AppCreationUnverified, {}).message).pipe(appCreationRedirect),
+      appCreationRedirect(uiUrl, Option.some(apiError(AppCreationUnverified, {}).message)),
     );
   return Effect.fail(invalid);
 };
 
 /**
- * Implements `AuthenticationHttpPolicy`: reads every request body as JSON, whatever its content
- * type, logs each refusal, and answers a request that doesn't decode.
+ * Reads the two authorization forms as form data and other bodies as JSON. Logs refusals and
+ * answers requests that fail to decode.
  */
-const policy = Layer.succeed(AuthenticationHttpPolicy)((handler, { endpoint, group }) =>
-  Effect.gen(function* () {
-    const operation = `${group.identifier}.${endpoint.identifier}`;
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const decoded =
-      endpoint.payload.size === 0
-        ? handler
-        : handler.pipe(
-            Effect.provideService(
-              HttpServerRequest.HttpServerRequest,
-              request.modify({
-                headers: Headers.set(request.headers, "content-type", "application/json"),
-              }),
-            ),
-          );
-    return yield* decoded.pipe(
-      Effect.tapError((error) =>
-        Predicate.hasProperty(error, "code")
-          ? Effect.logWarning(
-              publicAuthPaths.has(endpoint.path)
-                ? "Sign-in request refused"
-                : "Authentication request refused",
-              { operation, code: String(error.code) },
-            )
-          : Effect.void,
-      ),
-      Effect.catchIf(
-        (error): error is typeof error & HttpApiError.HttpApiSchemaError =>
-          isRequestDecodingError(error),
-        (error) =>
-          Effect.logWarning("Request refused because it doesn't decode", {
-            operation,
-            part: error.kind,
-          }).pipe(Effect.andThen(undecodedRequest(operation, requestInvalid(error)))),
-      ),
-    );
-  }),
+const policy = (uiUrl: Option.Option<string>) =>
+  Layer.succeed(AuthenticationHttpPolicy)((handler, { endpoint, group }) =>
+    Effect.gen(function* () {
+      const operation = `${group.identifier}.${endpoint.identifier}`;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const decoded =
+        endpoint.payload.size === 0 || endpoint.payload.has("application/x-www-form-urlencoded")
+          ? handler
+          : handler.pipe(
+              Effect.provideService(
+                HttpServerRequest.HttpServerRequest,
+                request.modify({
+                  headers: Headers.set(request.headers, "content-type", "application/json"),
+                }),
+              ),
+            );
+      return yield* decoded.pipe(
+        Effect.tapError((error) =>
+          Predicate.hasProperty(error, "code")
+            ? Effect.logWarning(
+                publicAuthPaths.has(endpoint.path)
+                  ? "Sign-in request refused"
+                  : "Authentication request refused",
+                { operation, code: String(error.code) },
+              )
+            : Effect.void,
+        ),
+        Effect.catchIf(
+          (error): error is typeof error & HttpApiError.HttpApiSchemaError =>
+            isRequestDecodingError(error),
+          (error) =>
+            Effect.logWarning("Request refused because it doesn't decode", {
+              operation,
+              part: error.kind,
+            }).pipe(Effect.andThen(undecodedRequest(uiUrl, operation, requestInvalid(error)))),
+        ),
+      );
+    }),
+  );
+
+/** A non-admin device can only inspect and revoke its own token. */
+const deviceOnly = Effect.map(accessEffect, (access) =>
+  Option.isSome(access.token) &&
+  access.token.value.kind === "device" &&
+  !permits(access.permissions, "admin", InstanceScope.make())
+    ? access.token.value.id
+    : undefined,
 );
 
-/** Returns the handlers of the sign-in and member group. */
 const authHandlers = (services: AuthServices) => {
   const { authentication: auth, store, github } = services;
+  const app = appSignIn(auth);
   const secure = auth.origin.startsWith("https:");
   return HttpApiBuilder.group(AccountApi, "authentication", (routes) =>
     routes
@@ -277,7 +291,10 @@ const authHandlers = (services: AuthServices) => {
             })),
       )
       .handle("info", () =>
-        Effect.map(auth.githubAvailable, (available) => ({ github: available })),
+        Effect.map(auth.githubAvailable, (available) => ({
+          github: available,
+          uiUrl: Option.getOrNull(auth.uiUrl),
+        })),
       )
       .handle("session", () =>
         Effect.map(Effect.all([accessEffect, configuredProjects]), ([access, projects]) => ({
@@ -317,17 +334,31 @@ const authHandlers = (services: AuthServices) => {
       )
       .handle("consumeLink", ({ payload }) =>
         Effect.gen(function* () {
-          const issued = yield* auth.consumeLink(payload.token);
+          const issued = yield* auth.consumeLink(payload.token, payload.as);
           const bootstrap = (yield* store.members).length === 0;
+          if (payload.as === "token")
+            return { ok: true as const, bootstrap, token: Redacted.value(issued.secret) };
           yield* startSession(issued, auth.origin);
           return { ok: true as const, bootstrap };
         }),
       )
-      .handleRaw("github", ({ request }) =>
+      .handle("appRequest", ({ payload, request }) => app.create(payload, request))
+      .handle("appToken", ({ payload }) => app.exchange(payload.code, payload.verifier))
+      .handle("authorize", ({ query, request }) => app.authorize(query.request, request))
+      .handle("authorizeSignIn", ({ payload, request }) =>
+        app.signIn(payload.request, payload.link, request),
+      )
+      .handle("decide", ({ payload, request }) =>
+        app.decide(payload.request, payload.csrf, payload.decision, request),
+      )
+      .handleRaw("github", ({ request, query }) =>
         Effect.gen(function* () {
           const access = yield* auth.authenticate(secretOf(request)).pipe(Effect.option);
-          const bootstrap = Option.isSome(access) && Option.isNone(access.value.member);
-          const result = yield* auth.startWeb(bootstrap);
+          const bootstrap =
+            query.app_request === undefined
+              ? Option.isSome(access) && Option.isNone(access.value.member)
+              : (yield* app.lookup(query.app_request)).bootstrap;
+          const result = yield* auth.startWeb(bootstrap, query.app_request);
           return HttpServerResponse.redirect(result.url).pipe(
             HttpServerResponse.setCookieUnsafe(STATE_COOKIE, Redacted.value(result.state), {
               httpOnly: true,
@@ -343,22 +374,48 @@ const authHandlers = (services: AuthServices) => {
         Effect.gen(function* () {
           if (request.cookies[STATE_COOKIE] !== query.state)
             return yield* apiError(SignInUnverified, {});
+          const appRequest = yield* auth.appRequestForState(query.state);
+          if (appRequest !== undefined) {
+            // A setup-capable request can expire or be evicted during GitHub sign-in.
+            const pending = yield* app.lookup(appRequest).pipe(Effect.option);
+            if (Option.isNone(pending)) return expiredPage();
+          }
           const firstSignIn = (yield* store.members).length === 0;
-          const issued = yield* auth.finishWeb(query.state, query.code);
-          return HttpServerResponse.redirect(firstSignIn ? "/setup" : "/").pipe(
+          const result = yield* auth.finishWeb(query.state, query.code).pipe(Effect.result);
+          if (result._tag === "Failure") {
+            if (appRequest === undefined) return yield* result.failure;
+            yield* Effect.logWarning("GitHub app sign-in refused", { code: result.failure.code });
+            return page(plainText(result.failure.message));
+          }
+          const issued = result.success;
+          const signedIn = coreMessage("auth.app_signed_in", {}).message;
+          const response =
+            appRequest === undefined
+              ? callbackPage(
+                  auth.uiUrl,
+                  firstSignIn ? WebRoutes.setup({}) : WebRoutes.home(),
+                  signedIn,
+                )
+              : page(signedIn, {
+                  redirect: {
+                    url: authorizePath(appRequest),
+                    label: coreMessage("auth.app_continue", {}).message,
+                  },
+                });
+          return response.pipe(
             (response) => withSession(issued, auth.origin, response),
             HttpServerResponse.expireCookieUnsafe(STATE_COOKIE, { path: "/api/auth" }),
           );
         }).pipe(
           Effect.catch((error) =>
             Effect.logWarning("GitHub sign-in refused", { code: error.code }).pipe(
-              Effect.as(signInRefused(error.message)),
+              Effect.as(signInRefused(auth.uiUrl, error.message)),
             ),
           ),
         ),
       )
       .handle("device", ({ payload }) =>
-        Effect.map(auth.startDevice(payload.name), (started) => ({
+        Effect.map(auth.startDevice(payload), (started) => ({
           ...started,
           id: Redacted.value(started.id),
         })),
@@ -419,37 +476,40 @@ const authHandlers = (services: AuthServices) => {
         Effect.gen(function* () {
           const actor = yield* memberOf("tokens");
           const tokens = yield* store.tokens(actor.id);
-          return tokens.map(
-            ({
-              id,
-              name,
-              createdAt,
-              lastUsedAt,
-              kind,
-              scopes,
-              operations,
-              pluginOperations,
-              expiresAt,
-            }) => ({
-              id,
-              name,
-              createdAt,
-              lastUsedAt,
-              kind,
-              scopes,
-              pluginOperations,
-              ...Option.match(operations, {
-                onNone: () => ({}),
-                onSome: (allowed) => {
-                  const unknown = unknownOperations(allowed);
-                  return unknown.length === 0
-                    ? { operations: allowed }
-                    : { operations: allowed, unknownOperations: unknown };
-                },
+          const own = yield* deviceOnly;
+          return tokens
+            .filter((token) => own === undefined || token.id === own)
+            .map(
+              ({
+                id,
+                name,
+                createdAt,
+                lastUsedAt,
+                kind,
+                scopes,
+                operations,
+                pluginOperations,
+                expiresAt,
+              }) => ({
+                id,
+                name,
+                createdAt,
+                lastUsedAt,
+                kind,
+                scopes,
+                pluginOperations,
+                ...Option.match(operations, {
+                  onNone: () => ({}),
+                  onSome: (allowed) => {
+                    const unknown = unknownOperations(allowed);
+                    return unknown.length === 0
+                      ? { operations: allowed }
+                      : { operations: allowed, unknownOperations: unknown };
+                  },
+                }),
+                expiresAt: kind === "device" && expiresAt === NO_EXPIRY ? null : expiresAt,
               }),
-              expiresAt: kind === "device" && expiresAt === NO_EXPIRY ? null : expiresAt,
-            }),
-          );
+            );
         }),
       )
       .handle("createToken", ({ payload, request }) =>
@@ -500,6 +560,15 @@ const authHandlers = (services: AuthServices) => {
       .handle("revokeToken", ({ params }) =>
         Effect.gen(function* () {
           const actor = yield* memberOf("revokeToken");
+          const own = yield* deviceOnly;
+          if (own !== undefined && params.id !== own)
+            return yield* apiError(AccessDenied, {
+              reason: "browser_session_required",
+              permission: "read",
+              operation: "authentication.revokeToken",
+              scope: "any",
+              project: "",
+            });
           yield* store.revoke(actor.id, params.id);
           return acknowledged;
         }),
@@ -601,6 +670,8 @@ export const authenticatedRoutes = (services: AuthServices) => {
       }
       if (
         requirement === "tokens" &&
+        operation !== "authentication.tokens" &&
+        operation !== "authentication.revokeToken" &&
         Option.isSome(access.token) &&
         access.token.value.kind === "device" &&
         !permits(access.permissions, "admin", InstanceScope.make())
@@ -659,9 +730,9 @@ export const authenticatedRoutes = (services: AuthServices) => {
   );
   const routes = HttpApiBuilder.layer(AccountApi).pipe(
     Layer.provide(authHandlers(services)),
-    Layer.provide(setupHandlers(auth.origin)),
+    Layer.provide(setupHandlers(auth.origin, auth.uiUrl)),
     Layer.provide(providerHandlers),
-    Layer.provide(policy),
+    Layer.provide(policy(auth.uiUrl)),
     Layer.provide(NodeHttpServer.layerHttpServices),
     Layer.provide(guard.layer),
   );
