@@ -15,7 +15,7 @@ import {
 import { NodeServices } from "@effect/platform-node";
 import { harvestFacts } from "@usine/core/step/harvest";
 import { jsonKey } from "@usine/core/json-key";
-import { AttemptWindows } from "@usine/core/attempt";
+import { emptyAttemptWindows } from "@usine/core/attempt";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { assert, describe, it } from "@effect/vitest";
@@ -252,7 +252,7 @@ describe("Task view", () => {
                     ],
                   ]),
                 ]),
-          Effect.succeed(AttemptWindows.make({ own: Option.none(), overlapping: [] })),
+          Effect.succeed(emptyAttemptWindows),
         );
         assert.deepStrictEqual(
           facts.flatMap((fact) => (fact._tag === "Commit" ? [fact.sha] : [])).slice(0, 1),

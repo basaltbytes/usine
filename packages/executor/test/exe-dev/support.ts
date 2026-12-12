@@ -1,3 +1,4 @@
+import { singleAttemptWindows } from "../windows.ts";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto } from "@effect/platform-node";
@@ -5,7 +6,7 @@ import { type ChildProcess, ChildProcessSpawner, type CommandLine } from "effect
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
-import { AttemptTask, AttemptId, AttemptWindow, AttemptWindows } from "@usine/core/attempt";
+import { AttemptTask, AttemptId } from "@usine/core/attempt";
 import type * as AttemptChannel from "@usine/core/attempt/channel";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { SalvageRef } from "@usine/core/attempt/salvage";
@@ -22,7 +23,7 @@ import {
 import { CheckoutRequest, hostLoginLockLayer } from "../../src/executor.ts";
 import { layer as exeDevLayer } from "../../src/exe-dev/exe-dev.ts";
 import { GitHubIntegration, IntegrationName } from "../../src/exe-dev/model.ts";
-import { DateTime, Deferred, Effect, Layer, Option, Redacted, Ref, Sink, Stream } from "effect";
+import { Deferred, Effect, Layer, Option, Redacted, Ref, Sink, Stream } from "effect";
 
 import { claudeVersionOutput } from "../claude-code.ts";
 
@@ -37,18 +38,7 @@ export const ATTEMPT_ID = AttemptId.make("remote-run/execute/1");
  * any test time, and no other Attempt of its Agent, so the harvest keeps every signed comment.
  */
 export const aloneOnItem = (attemptId: AttemptId = ATTEMPT_ID) =>
-  Effect.succeed(
-    AttemptWindows.make({
-      own: Option.some(
-        AttemptWindow.make({
-          attemptId,
-          startedAt: DateTime.makeUnsafe(0),
-          endedAt: Option.none(),
-        }),
-      ),
-      overlapping: [],
-    }),
-  );
+  singleAttemptWindows(attemptId, Option.none());
 /** Returns a sink that stores every envelope, like the transcript, and reads them back. */
 export const recording = () => {
   const transcript: Array<[AttemptChannel.Direction, AttemptChannel.Envelope]> = [];

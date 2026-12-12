@@ -168,6 +168,11 @@ const finishHarvested = (
       );
       assert(started._tag === "AttemptStarted");
       const execution: StepExecution = started.execution;
+      const own = AttemptWindow.make({
+        attemptId: execution.attempt.id,
+        startedAt: DateTime.makeUnsafe(0),
+        endedAt: Option.none(),
+      });
       const commands: Array<string> = [];
       const infos: Array<unknown> = [];
       const warnings: Array<unknown> = [];
@@ -187,14 +192,9 @@ const finishHarvested = (
           scripted(checkout, commands),
           Effect.succeed(
             AttemptWindows.make({
-              own: Option.some(
-                AttemptWindow.make({
-                  attemptId: execution.attempt.id,
-                  startedAt: DateTime.makeUnsafe(0),
-                  endedAt: Option.none(),
-                }),
-              ),
+              own: Option.some(own),
               overlapping: [],
+              run: { attempts: [own], overlapping: [] },
             }),
           ),
           reportedIssues(message),

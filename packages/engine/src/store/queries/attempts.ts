@@ -6,11 +6,11 @@ import {
   type Attempt,
   AttemptId,
   AttemptNumber,
-  AttemptWindows,
+  attemptWindowsOf,
+  emptyAttemptWindows,
   type ContainerOutOfMemoryKills,
   totalOutOfMemoryKills,
   windowOf,
-  windowsOverlap,
 } from "@usine/core/attempt";
 import { AttemptFailed, type AttemptOutcome } from "@usine/core/attempt/outcome";
 import { AttemptSalvage, salvageRefFor } from "@usine/core/attempt/salvage";
@@ -137,10 +137,8 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
   });
 
   /**
-   * Returns the window of `attemptId` and the overlapping windows of the same Agent's other
-   * Attempts on the Item. An Attempt that ended before end times were recorded has no window: for
-   * `attemptId` the result is empty, and other such Attempts are left out. Dies if `attemptId`
-   * isn't recorded.
+   * Returns the windows for comment and issue attribution. Omits attempts that ended before
+   * end times were recorded. Dies if `attemptId` isn't recorded.
    */
   const attemptWindows = Effect.fn("RunStoreQueries.attemptWindows")(function* (
     attemptId: AttemptId,
@@ -159,13 +157,18 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
         "The Attempt ended before end times were recorded, so it has no window and none overlaps it",
         { attemptId },
       );
-      return AttemptWindows.make({ own: ownWindow, overlapping: [] });
+      return emptyAttemptWindows;
     }
     const item = database
       .select({ itemKey: triggerEvents.itemKey })
       .from(runs)
       .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))
       .where(eq(runs.runId, own.runId));
+    // An operator can change the agent when retrying a run.
+    const agents = database
+      .select({ agent: attempts.agent })
+      .from(attempts)
+      .where(eq(attempts.runId, own.runId));
     const others = yield* database
       .select(attemptSelection)
       .from(attempts)
@@ -174,19 +177,24 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
       .where(
         and(
           inArray(triggerEvents.itemKey, item),
-          eq(attempts.agent, own.agent),
+          inArray(attempts.agent, agents),
           ne(attempts.attemptId, attemptId),
         ),
       )
       .orderBy(attempts.startedAt)
       .execute()
       .pipe(Effect.flatMap(decodeAttemptRows));
-    return AttemptWindows.make({
-      own: ownWindow,
-      overlapping: others
-        .flatMap((row) => Option.toArray(windowOf(attemptFromRow(row))))
-        .filter((window) => windowsOverlap(ownWindow.value, window)),
-    });
+    const windows = others.flatMap((row) =>
+      Option.toArray(windowOf(attemptFromRow(row))).map((window) => ({
+        runId: row.runId,
+        agent: row.agent,
+        window,
+      })),
+    );
+    return attemptWindowsOf(
+      { runId: own.runId, agent: own.agent, window: ownWindow.value },
+      windows,
+    );
   });
 
   const addAttempt = Effect.fn("RunStoreQueries.addAttempt")(function* (attempt: Attempt) {
