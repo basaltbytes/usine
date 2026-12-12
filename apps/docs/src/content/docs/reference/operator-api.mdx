@@ -169,6 +169,7 @@ The `issues` array lists issues the agent opened and reported. Each entry includ
 - `GET /api/runs/:runId` returns the run summary, waits, attempts, duration, usage, and 1,500-character previews of the prompt, result, and newest report.
 - `GET /api/runs/:runId/transcript` returns paginated entries for one attempt (newest first, up to 20 KB per page, using `next.attempt`, `next.before`, and `next.offset`), including `OperatorMessageRead`, `BackgroundWorkUpdated`, and `SessionFinished` events.
 - `GET /api/runs/:runId/text/:part` paginates full text for `task`, `result`, `report`, or `event` (using `offset` and `nextOffset`).
+- `POST /api/runs/:runId/effects/:applicationId/retry` runs the **Send again** action from Needs attention. The equivalent operation is `usine.retry_effect` with `runId` and numeric `applicationId`. Both require `operate` on the run and reuse the saved arguments and delivery key. The server returns HTTP 409 `effect.not_retryable` with `applicationId` and `state` if the latest application has not failed, ran inline, or came from an agent. The run page retains the previous failure.
 - `POST /api/runs/:runId/retry-with-current-agent` retries a failed run using its effective prompt and the agent's current saved definition (when `agentDefinitionChanged` is true).
 
 ## Pull request changes

@@ -234,6 +234,34 @@ labels:
 
 `labels.outcomes` replaces `outcome_labels`. Stored loops with non-empty `outcome_labels` are quarantined on startup so other loops continue running (empty `outcome_labels: []` is stripped automatically). Rewrite quarantined loops in `<Project> > Loops` using `labels.outcomes`; see [Stored configuration](/reference/configuration/config/#stored-configuration).
 
+## Effects
+
+Use `effects` to change labels or notify a service when work reaches a particular moment. For example, a triage loop can report an outcome without changing any labels. Declare the endpoint in [Plugin settings](/reference/configuration/plugins/#outgoing-webhooks).
+
+```yaml
+outcomes:
+  real: { when: "The error is a defect in this repository." }
+  noise: { when: "There is nothing to fix." }
+effects:
+  - use: webhook.post
+    on: [outcome.real, blocked]
+    with:
+      endpoint: ops
+      body: { text: "{{ run.loop }} needs attention at {{ run.moment }}" }
+  - use: github.labels
+    on: [failed, canceled]
+    with: { remove: [agent-in-progress] }
+```
+
+Each entry selects one or more moments in `on`. The available moments are `start` for each attempt, `question`, `blocked`, `outcome` for any named outcome, `outcome.<name>` for one outcome, `ci_green`, and the four closing moments. A run closes as `succeeded`, `failed`, `canceled`, or `handed_off`. The last means CI failed and an admitted fix run took over. A run canceled before its first attempt has no effects.
+
+The `labels` block runs first. Entries in `effects` follow in file order on each of two paths.
+
+- On GitHub issue and pull request loops, `github.labels` takes `add` and `remove` lists. It changes the triggering item unless you set `target: pull_request` at `ci_green` on an issue loop. At a nonclosing moment, a refusal stops the remaining inline changes. A refused start prevents the agent from starting. A question or blocker still stands. An outcome can be picked again. CI retries on its next poll.
+- All closing changes and all webhook deliveries run after usine records the moment. Each runs independently. A refusal leaves the run unchanged. Open **Needs attention** and select **Send again** to retry a failed effect with its saved arguments. The run page shows each attempt to apply it.
+
+Use top-level `outcomes` or `labels.outcomes` exclusively. Both use the same markers and CI rules. Only pull request loops can combine outcomes with CI. A fix run inherits the inline changes saved on the CI wait. It runs only its own notifications.
+
 ## Priority
 
 Worker slots go first to reattaching attempts, then queued runs ordered by descending `priority`, later authored label lane, and oldest event. A CEL `priority` expression must return a safe integer (`-9007199254740991` to `9007199254740991`), defaulting to `0` on evaluation error:

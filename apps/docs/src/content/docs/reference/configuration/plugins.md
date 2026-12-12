@@ -3,7 +3,7 @@ title: Plugins
 description: The plugins table, the bundled github and schedule plugins, the GitHub plugin's settings, loading, compatibility, settings checks, preflight, webhooks, and trust.
 ---
 
-A plugin contributes the streams that loops trigger on, such as `github.issue` or `schedule`. It can also check its settings, run a preflight, and receive webhook deliveries from its tool. usine ships with the `github` and `schedule` plugins and loads other plugins from the instance folder. To install a plugin, see [Install a plugin](/guides/install-a-plugin/).
+A plugin contributes the streams that loops trigger on, such as `github.issue` or `schedule`. It can also check its settings, run a preflight, and receive webhook deliveries from its tool. usine ships with the `github`, `schedule`, and `webhook` plugins and loads other plugins from the instance folder. To install a plugin, see [Install a plugin](/guides/install-a-plugin/).
 
 ## Plugins table
 
@@ -11,7 +11,7 @@ A plugin contributes the streams that loops trigger on, such as `github.issue` o
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `package` | npm package name | none | Package installed in the instance folder that holds the plugin. Required for a plugin that doesn't ship with usine, and refused for `github` and `schedule`. |
+| `package` | npm package name | none | Package installed in the instance folder that holds the plugin. Required for a plugin that doesn't ship with usine, and refused for `github`, `schedule`, and `webhook`. |
 | `secrets` | map of secret ID to environment variable name | `{}` | Environment variable that holds each secret of the plugin. usine reads the value from the environment over the instance `.env`. Configuration holds the variable's name, never its value. |
 | Any other key | defined by the plugin | defined by the plugin | One of the plugin's settings, written directly under the plugin's name. |
 
@@ -53,12 +53,29 @@ A stream declares whether its observations come from a repository. The GitHub an
 
 ## Bundled plugins
 
-The `github` and `schedule` plugins ship with usine and are always loaded, whether or not `plugins` has an entry for them. You can't turn them off. An entry for a bundled plugin has no `package` and holds only its settings and secrets. Removing the entry puts its settings back to their defaults.
+The `github`, `schedule`, and `webhook` plugins ship with usine and are always loaded, whether or not `plugins` has an entry for them. You can't turn them off. An entry for a bundled plugin has no `package` and holds only its settings and secrets. Removing the entry puts its settings back to their defaults.
 
 | Plugin | Streams | Settings |
 | --- | --- | --- |
 | `github` | `github.issue`, `github.pr` | See [GitHub plugin](#github-plugin). |
 | `schedule` | `schedule` | None. |
+| `webhook` | None. | See [Outgoing webhooks](#outgoing-webhooks). |
+
+## Outgoing webhooks
+
+An instance administrator chooses the destinations of `webhook.post` in `usine.yaml`. Use HTTPS, or HTTP to a loopback address for local testing. To authenticate with a bearer token, map the secret ID to an environment variable and put the value in the instance environment or its `.env` file.
+
+```yaml
+plugins:
+  webhook:
+    secrets: { ops_token: NOTIFY_TOKEN }
+    endpoints:
+      ops: { url: https://hooks.example.com/usine, auth: { scheme: bearer, secret: ops_token } }
+```
+
+A [loop effect](/reference/configuration/loops/#effects) supplies `endpoint: ops` and optionally a JSON object in `body`. Each string value can interpolate CEL expressions over the recorded event, `repo`, and `run`. With no body, the POST contains `run`, `item` (the item reference or null), and `repository`. The run contains `id`, `loop`, `attempt`, `moment`, `outcome`, `pullRequest`, and `handoff`. Unavailable fields are null. At `handed_off`, the handoff contains `fixRun`, `fixLoop`, `head`, and `reason`.
+
+The server sends the instance ID in `Usine-Origin` and a stable delivery key in `Usine-Delivery`. Use both to discard repeats. Each request times out after 10 seconds. Network errors, HTTP 429, and HTTP 5xx cause up to three retries. Other 4xx responses fail immediately. After an interrupted delivery, check the receiver before resending from **Needs attention**.
 
 ## GitHub plugin
 

@@ -1,5 +1,7 @@
 # @usine/web
 
+The run transcript shows each loop effect alongside the attempt that triggered it. For a failed effect applied after commit, Needs attention offers **Send again** using the operation in the notice.
+
 The usine web UI, served by `@usine/server`. Internal; never published.
 
 Provider connections distinguishes subscription tokens that cannot refresh from logins with missing refresh metadata. In the subscription's info popover, Claude setup tokens show **Not included with token** for expiry and **Not applicable** for last refresh, with a reminder to replace the login before expiry. Reported OAuth dates show there; destinations that omit refresh capability retain **Not reported** for missing dates.
