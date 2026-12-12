@@ -627,6 +627,7 @@ export const effectMoments = snakeCase.table(
     ...momentFields(),
     recordedAt: text().notNull(),
     expandedAt: text(),
+    expansionFailure: text(),
   },
   (table) => [index("usine_effect_moments_due").on(table.expandedAt, table.momentId)],
 );

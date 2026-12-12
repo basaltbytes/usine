@@ -1,0 +1,1 @@
+ALTER TABLE `usine_effect_moments` ADD `expansion_failure` text;

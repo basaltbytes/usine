@@ -14,7 +14,7 @@ import { localSqliteLayer } from "../src/database/local-sqlite.ts";
 import { effectMoments, effectApplications } from "../src/database/schema.ts";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { rawItemRef } from "@usine/core/item";
+import { type ItemKey, rawItemRef } from "@usine/core/item";
 import { EffectKey, GITHUB_LABELS } from "@usine/core/effect";
 import { assert, it } from "@effect/vitest";
 import {
@@ -723,6 +723,16 @@ it.live(
     ),
 );
 
+const labels = (item: ItemKey, label: string) => ({
+  bound: BoundEffect.make({
+    effect: GITHUB_LABELS,
+    target: Option.some(rawItemRef(item)),
+    args: { add: [label] },
+  }),
+  idempotent: true,
+  refusal: Option.none<string>(),
+});
+
 it.live("finishes closing labels before a queued event starts a new run on the item", () =>
   withInstance((directory) =>
     Effect.gen(function* () {
@@ -738,17 +748,7 @@ it.live("finishes closing labels before a queued event starts a new run on the i
         declared: (run, { moment }, deferred) =>
           Effect.succeedSome(
             (moment === "start" && !deferred) || (moment === "succeeded" && deferred)
-              ? [
-                  {
-                    bound: BoundEffect.make({
-                      effect: GITHUB_LABELS,
-                      target: Option.some(rawItemRef(run.itemKey)),
-                      args: { add: [moment === "start" ? "in-progress" : "done"] },
-                    }),
-                    idempotent: true,
-                    refusal: Option.none(),
-                  },
-                ]
+              ? [labels(run.itemKey, moment === "start" ? "in-progress" : "done")]
               : [],
           ),
         apply: (_bound, { run, moment }) =>
@@ -822,4 +822,103 @@ it.live("orders closing changes across runs on the same item while another item 
       }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
     }),
   ),
+);
+
+it.live.each(["invalid delivery context", "expansion defect"] as const)(
+  "keeps later writes on the same item in order after an %s",
+  (fault) =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+          Effect.succeed(stepResult("First")),
+          Effect.succeed(stepResult("Second")),
+        ]);
+        const writes: Array<[RunId, string]> = [];
+        const host = Layer.succeed(LoopEffects)({
+          ...LoopEffects.empty,
+          declared: (run, { moment }, deferred) => {
+            if (moment === "succeeded" && deferred && fault === "expansion defect")
+              return Effect.die(new Error("template engine bug"));
+            return Effect.succeedSome(
+              moment === "start" && !deferred ? [labels(run.itemKey, "in-progress")] : [],
+            );
+          },
+          apply: (_bound, { run, moment }) =>
+            Effect.sync(() => {
+              writes.push([run.id, moment]);
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const database = yield* RunDatabase;
+          const engine = yield* RunEngine;
+          const first = yield* engine.submit(submission({ number: 1 }));
+          assert(first._tag === "Claimed");
+          const done = yield* waitFor(
+            engine,
+            first.runId,
+            ({ run }) => run.state._tag === "Succeeded",
+          );
+          const [attempt] = done.attempts;
+          assert(attempt !== undefined);
+          if (fault === "invalid delivery context") {
+            const closing = {
+              runId: first.runId,
+              attemptId: attempt.id,
+              moment: "succeeded",
+              loopName: done.run.loop,
+              repository: done.repository,
+              effect: GITHUB_LABELS,
+              argsJson: { add: ["done"] },
+              origin: "driver",
+              state: "pending",
+              startedAt: "2026-12-01T00:00:00.000Z",
+              deferred: true,
+            } as const;
+            yield* database
+              .insert(effectApplications)
+              .values([
+                {
+                  ...closing,
+                  applicationKey: EffectKey.make("old-closing"),
+                  contextJson: { instance: 42 },
+                },
+                { ...closing, applicationKey: EffectKey.make("next-closing") },
+              ])
+              .execute();
+          }
+          const second = yield* engine.submit(submission({ number: 2 }));
+          assert(second._tag === "Claimed");
+          yield* waitFor(engine, second.runId, ({ run }) => run.state._tag === "Succeeded");
+          if (fault === "invalid delivery context") {
+            assert.deepStrictEqual(writes, [
+              [first.runId, "start"],
+              [first.runId, "succeeded"],
+              [second.runId, "start"],
+            ]);
+            const [failure] = yield* (yield* EffectApplications).failures;
+            assert(failure !== undefined);
+            assert.strictEqual(failure.applicationKey, "old-closing");
+            assert.strictEqual(failure.state, "failed");
+            assert.include(failure.failure, "context");
+            const refused = yield* Effect.flip(
+              (yield* EffectRunner).retry(first.runId, failure.applicationId),
+            );
+            assert(refused._tag === "EffectRefusedError");
+            assert.strictEqual(refused.message, failure.failure);
+          } else {
+            assert.deepStrictEqual(writes, [
+              [first.runId, "start"],
+              [second.runId, "start"],
+            ]);
+            const rows = yield* database.select().from(effectMoments).execute();
+            const closed = rows.find(
+              (row) => row.runId === first.runId && row.moment === "succeeded",
+            );
+            assert(closed !== undefined);
+            assert.isNotNull(closed.expandedAt);
+            assert.include(closed.expansionFailure ?? "", "template engine bug");
+          }
+        }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
+      }),
+    ),
 );

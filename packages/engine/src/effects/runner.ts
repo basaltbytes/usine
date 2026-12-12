@@ -15,7 +15,7 @@ import {
 import { type ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { RunId } from "@usine/core/run";
-import { and, asc, desc, eq, getColumns, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, getColumns, inArray, isNull } from "drizzle-orm";
 import {
   Array as Arr,
   type Brand,
@@ -27,6 +27,7 @@ import {
   FiberMap,
   Layer,
   Option,
+  Predicate,
   RcMap,
   Result,
   Schema,
@@ -108,6 +109,7 @@ const asRefusal = Effect.mapError((error: EnginePersistenceError) =>
 );
 
 type ApplicationRow = typeof table.$inferSelect;
+type MomentRow = typeof moments.$inferSelect;
 export type AppliedEffects = Array<ApplicationRow>;
 const canResumeStart = (row: ApplicationRow, snapshot: RunSnapshot) =>
   row.moment === "start" &&
@@ -210,22 +212,35 @@ const makeRunner = Effect.gen(function* () {
   ) {
     const endedAt = yield* now;
     const state = Option.isSome(failure) ? "failed" : "applied";
-    yield* database.transaction((tx) =>
+    const changed = yield* database.transaction((tx) =>
       Effect.gen(function* () {
-        yield* tx
+        const [updated] = yield* tx
           .update(table)
           .set({ state, failure: Option.getOrNull(failure), endedAt })
-          .where(eq(table.applicationId, row.applicationId))
+          .where(
+            and(
+              eq(table.applicationId, row.applicationId),
+              inArray(table.state, ["pending", "applying"]),
+            ),
+          )
+          .returning({ id: table.applicationId })
           .execute();
+        if (updated === undefined) return false;
         if (row.reverts !== null && state === "applied")
           yield* tx
             .update(table)
             .set({ state: "reverted" })
             .where(eq(table.applicationId, row.reverts))
             .execute();
+        return true;
       }),
     );
-    yield* publish(row, state, failure);
+    if (changed) yield* publish(row, state, failure);
+    else
+      yield* Effect.logInfo("Skipped an already ended effect application", {
+        runId: row.runId,
+        applicationId: row.applicationId,
+      });
   }, storage);
   const readOutputs = Effect.fn("EffectRunner.outputs")(
     function* (run: TemplateRun) {
@@ -336,16 +351,18 @@ const makeRunner = Effect.gen(function* () {
         });
     }
   }, Effect.uninterruptible);
-  const contextFor = Effect.fn("EffectRunner.context")(function* (
-    row: typeof moments.$inferSelect | ApplicationRow,
-  ) {
-    const snapshot = yield* store.snapshot(row.runId);
+  const contextFor = Effect.fn("EffectRunner.context")(function* (row: MomentRow | ApplicationRow) {
+    const snapshot = yield* store
+      .snapshot(row.runId)
+      .pipe(retryingStore(row.runId, "load an effect's run"), storage);
     const run = templateRun(snapshot, row.attemptId);
     const outcome = Option.fromNullOr(row.outcome);
     const context: BindingContext =
       "contextJson" in row && row.contextJson !== null
         ? {
-            ...(yield* Schema.decodeUnknownEffect(RecordedContext)(row.contextJson)),
+            ...(yield* Schema.decodeUnknownEffect(RecordedContext)(row.contextJson).pipe(
+              Effect.mapError(() => refused("Could not decode the saved effect context")),
+            )),
             run: { id: row.runId, loop: row.loopName, attempt: row.attemptId },
             moment: row.moment,
             outcome,
@@ -353,45 +370,97 @@ const makeRunner = Effect.gen(function* () {
           }
         : yield* host.context(run, row.moment, outcome);
     return { run, context, snapshot };
-  }, storage);
-  const expand = Effect.fn("EffectRunner.expand")(function* (row: typeof moments.$inferSelect) {
-    const { run, context } = yield* contextFor(row);
-    const entries = yield* host.declared(run, context, true);
-    const pending = yield* Effect.forEach(
-      Option.getOrElse(entries, () => []),
-      (entry) => values(entry, context, row.moment === "ci_green" ? "ci" : "driver", true),
-    );
-    const expandedAt = yield* now;
-    const refusals = yield* database.transaction((tx) =>
-      Effect.gen(function* () {
-        const failed: Array<ApplicationRow> = [];
-        for (const data of pending) {
-          const [existing] = yield* tx
-            .select({ id: table.applicationId })
-            .from(table)
-            .where(eq(table.applicationKey, data.applicationKey))
-            .limit(1)
-            .execute();
-          if (existing !== undefined) continue;
-          const [inserted] = yield* tx.insert(table).values(data).returning().execute();
-          if (inserted?.state === "unbound") failed.push(inserted);
-        }
-        yield* tx
-          .update(moments)
-          .set({ expandedAt })
-          .where(eq(moments.momentId, row.momentId))
-          .execute();
-        return failed;
-      }),
-    );
-    for (const failure of refusals)
-      yield* publish(failure, "unbound", Option.fromNullOr(failure.failure));
-    yield* Effect.logInfo("Expanded effect moment", {
-      runId: run.id,
-      moment: row.moment,
-      count: pending.length,
+  });
+  const recordFailure = Effect.fn("EffectRunner.recordFailure")(function* (
+    row: MomentRow | ApplicationRow,
+    cause: Cause.Cause<unknown>,
+  ) {
+    const fields = { runId: row.runId, attemptId: row.attemptId, moment: row.moment };
+    yield* Effect.annotateCurrentSpan(fields);
+    const error = Cause.squash(cause);
+    if ("applicationId" in row) {
+      yield* Effect.logError("Could not process effect application", {
+        ...fields,
+        applicationId: row.applicationId,
+        effect: row.effect,
+        cause,
+      });
+      const reason = Schema.is(EffectRefusedError)(error)
+        ? error.message
+        : `Could not process the saved application of ${row.effect}`;
+      return yield* end(row, Option.some(reason)).pipe(
+        retryingStore(row.runId, "record a failed application"),
+      );
+    }
+    yield* Effect.logError("Could not expand effect moment", {
+      ...fields,
+      momentId: row.momentId,
+      cause,
     });
-  }, storage);
+    const expansionFailure =
+      Predicate.hasProperty(error, "message") &&
+      Predicate.isString(error.message) &&
+      error.message.length > 0
+        ? error.message
+        : "Could not expand the effect moment";
+    yield* database
+      .update(moments)
+      .set({ expandedAt: yield* now, expansionFailure })
+      .where(and(eq(moments.momentId, row.momentId), isNull(moments.expandedAt)))
+      .execute()
+      .pipe(storage, retryingStore(row.runId, "record a failed effect moment"));
+  });
+  const isolate = <E>(work: Effect.Effect<void, E>, row: MomentRow | ApplicationRow) =>
+    work.pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterrupts(cause),
+        (cause) => recordFailure(row, cause),
+      ),
+    );
+  const expand = Effect.fn("EffectRunner.expand")(
+    function* (row: MomentRow) {
+      const { run, context } = yield* contextFor(row);
+      const entries = yield* host.declared(run, context, true);
+      const pending = yield* Effect.forEach(
+        Option.getOrElse(entries, () => []),
+        (entry) => values(entry, context, row.moment === "ci_green" ? "ci" : "driver", true),
+      );
+      const expandedAt = yield* now;
+      const refusals = yield* database
+        .transaction((tx) =>
+          Effect.gen(function* () {
+            const failed: Array<ApplicationRow> = [];
+            for (const data of pending) {
+              const [existing] = yield* tx
+                .select({ id: table.applicationId })
+                .from(table)
+                .where(eq(table.applicationKey, data.applicationKey))
+                .limit(1)
+                .execute();
+              if (existing !== undefined) continue;
+              const [inserted] = yield* tx.insert(table).values(data).returning().execute();
+              if (inserted?.state === "unbound") failed.push(inserted);
+            }
+            yield* tx
+              .update(moments)
+              .set({ expandedAt })
+              .where(eq(moments.momentId, row.momentId))
+              .execute();
+            return failed;
+          }),
+        )
+        .pipe(storage, retryingStore(row.runId, "save the effects of a moment"));
+      for (const failure of refusals)
+        yield* publish(failure, "unbound", Option.fromNullOr(failure.failure));
+      yield* Effect.logInfo("Expanded effect moment", {
+        runId: run.id,
+        moment: row.moment,
+        count: pending.length,
+      });
+    },
+    isolate,
+    storage,
+  );
   const process = Effect.fn("EffectRunner.process")(
     function* (row: ApplicationRow) {
       if (row.state === "applying" && !row.idempotent)
@@ -416,6 +485,7 @@ const makeRunner = Effect.gen(function* () {
         .execute();
       if (claimed !== undefined) yield* deliver(claimed, run, context, Effect.interruptible);
     },
+    isolate,
     storage,
     Effect.uninterruptible,
   );

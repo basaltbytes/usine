@@ -61,13 +61,16 @@ export const engineLayer = (
   executor: Layer.Layer<StepExecutor>,
   condition: Layer.Layer<TriggerCondition> = conditionLayer(stillMatches),
   labels: Layer.Layer<LoopEffects> = LoopEffects.none,
-) =>
-  layer(directory).pipe(
+) => {
+  const database = localSqliteLayer(directory);
+  return layer(directory, database).pipe(
+    Layer.merge(database),
     Layer.provide(executor),
     Layer.provide(condition),
     Layer.provide(labels),
     Layer.provide(undeclaredPools),
   );
+};
 
 /** Returns a `StepExecutor` that leases Worker `local` as `kind` and runs the next of `plans`. */
 export const executorLayer = (
