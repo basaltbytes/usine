@@ -52,6 +52,41 @@ it("uses the configured origin, sends credentials and copies CSRF from the sessi
   );
 });
 
+it.each(["success", "csrf", "origin"])(
+  "refreshes a stale CSRF token once and only retries the refused write (%s)",
+  async (outcome) => {
+    vi.stubGlobal("location", { origin: "https://ui.example" });
+    vi.stubGlobal("document", {});
+    const writes: string[] = [];
+    let reads = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit) => {
+      if (input === "/usine-client.json") return Response.json({ api: "https://api.example" });
+      const request = new Request(input, init);
+      if (request.url === "https://api.example/api/auth/session") {
+        reads++;
+        const csrf = reads === 1 ? "old" : "new";
+        return new Response(adminSessionJson().replace('"csrf":""', `"csrf":"${csrf}"`), {
+          headers: { "content-type": "application/json" },
+        });
+      }
+      writes.push(request.headers.get("x-usine-csrf") ?? "");
+      if (writes.length === 2 && outcome === "success") return Response.json({ ok: true });
+      const reason = outcome === "origin" ? "origin" : "csrf";
+      return Response.json(
+        { code: "auth.cross_site_request", data: { reason }, message: "Refused" },
+        { status: 403 },
+      );
+    });
+    await loadClient();
+    await readSession();
+    const write = authApi((client) => client.signOut());
+    if (outcome === "success") await expect(write).resolves.toEqual({ ok: true });
+    else await expect(write).rejects.toThrow("Refused");
+    expect(reads).toBe(outcome === "origin" ? 1 : 2);
+    expect(writes).toEqual(outcome === "origin" ? ["old"] : ["old", "new"]);
+  },
+);
+
 it("resumes a silent connection from its last complete notice and stops after a 401", async () => {
   vi.stubGlobal("document", {});
   vi.useFakeTimers();

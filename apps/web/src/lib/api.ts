@@ -1,11 +1,11 @@
 import { clientConfig, clientFetch } from "./client";
 import { AuthApi } from "@usine/api/auth";
 import { UsineApi } from "@usine/api";
-import { apiErrors, isApiError, OperationRefused } from "@usine/api/errors";
+import { apiErrors, CrossSiteRequest, isApiError, OperationRefused } from "@usine/api/errors";
 import { ApiVersionHeader, type ApiVersions } from "@usine/api/versions";
 import { versionHandshake, webRelease } from "./version";
 import { plainText } from "@usine/core/message";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
@@ -25,6 +25,27 @@ export const redirectsToSignIn = (url: string) => {
 export const apiUrls = () =>
   HttpApiClient.urlBuilder(UsineApi, { baseUrl: clientConfig().baseUrl.origin });
 
+const crossSiteRequest = Schema.decodeUnknownOption(CrossSiteRequest);
+const sessionToken = Schema.decodeUnknownOption(Schema.Struct({ csrf: Schema.NonEmptyString }));
+
+const refreshCsrf = (client: HttpClient.HttpClient) =>
+  HttpClient.transform(client, (send, request) =>
+    Effect.gen(function* () {
+      const response = yield* send;
+      if (request.method === "GET" || response.status !== CrossSiteRequest.status) return response;
+      const refusal = yield* Effect.map(response.json, crossSiteRequest);
+      if (Option.isNone(refusal) || refusal.value.data.reason !== "csrf") return response;
+
+      const config = clientConfig();
+      const session = yield* client.get(config.baseUrl.origin + AuthApi.endpoints.session.path);
+      if (session.status !== 200) return session;
+      const token = yield* Effect.map(session.json, sessionToken);
+      if (Option.isNone(token)) return response;
+      config.credential.csrf = token.value.csrf;
+      return yield* client.execute(request);
+    }),
+  );
+
 const makeClient = () => {
   const config = clientConfig();
   return HttpApiClient.make(UsineApi, {
@@ -43,6 +64,7 @@ const makeClient = () => {
               config.onUnauthorized();
           }),
         ),
+        refreshCsrf,
       ),
   });
 };
