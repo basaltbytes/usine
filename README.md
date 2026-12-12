@@ -149,6 +149,7 @@ Packages are 0.x, and their APIs change between minor versions.
 ```sh
 pnpm install
 pnpm build
+pnpm gate     # run static checks and affected tests before pushing
 pnpm test
 pnpm check    # typecheck, and check the committed OpenAPI document
 pnpm lint
