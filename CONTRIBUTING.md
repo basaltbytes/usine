@@ -13,6 +13,10 @@ pnpm lint      # oxlint
 pnpm format    # oxfmt
 ```
 
+Run `pnpm gate` before you push. It runs lint, formatting checks, Knip, and type checks, fetches `origin/main`, and runs affected tests. Changes under `scripts/`, `tooling/`, `infra/`, `apps/docs/`, or `.github/` also run `pnpm test:scripts`. Use `pnpm gate --static` for the static checks alone. If a step fails, the gate prints the last 60 lines of output and the path to the full log in `node_modules/.cache/gate/`.
+
+In a Git work tree with `CI` unset, `pnpm install` sets `core.hooksPath` to `.githooks` for the repository. The pre-push hook runs `pnpm gate` and stops the push if a check fails.
+
 The root build, check, and test commands serialize Turborepo tasks to fit attempt containers with at least 6 GiB of memory. Web Vitest uses at most two workers.
 
 Tests import other workspace packages from their `dist`, and the `@usine/server` tests also run its own `dist/main.js`. turbo builds both before it tests. To test one package, run `pnpm turbo run test --filter <package>`; `pnpm --filter <package> test` skips the builds, so it fails or tests stale code until you run `pnpm build`.
