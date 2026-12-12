@@ -44,7 +44,8 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
               };
               const moved = LoopOutcome.make({ when: "The head moved.", charge });
               const passed = LoopOutcome.make({ when: "The review passed." });
-              for (let index = 1; index <= 3; index++) {
+              const allowed = charge ? 3 : 4;
+              for (let index = 1; index <= allowed; index++) {
                 const { result } = yield* claim(index);
                 assert(result._tag === "Claimed");
                 const started = yield* store.beginAttempt(
@@ -68,8 +69,12 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
                   index === 2 ? moved : passed,
                 );
               }
-              const fourth = yield* claim(4);
-              assert.strictEqual(fourth.result._tag, charge ? "CycleBlocked" : "Claimed");
+              const { result } = yield* claim(allowed + 1);
+              assert(result._tag === "CycleBlocked");
+              const [counts] = result.ask.counts;
+              assert.strictEqual(counts.admitted, 3);
+              assert.strictEqual(counts.completed, 3);
+              assert.strictEqual(counts.refunded, charge ? 0 : 1);
             }),
           ),
       );
