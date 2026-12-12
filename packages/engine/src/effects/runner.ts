@@ -15,7 +15,7 @@ import {
 import { type ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { RunId } from "@usine/core/run";
-import { and, asc, desc, eq, getColumns, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, ne, getColumns, inArray, isNull } from "drizzle-orm";
 import {
   Array as Arr,
   type Brand,
@@ -541,7 +541,7 @@ const makeRunner = Effect.gen(function* () {
     .select({ itemKey: itemsByRun.itemKey, application: table })
     .from(table)
     .innerJoin(itemsByRun, eq(itemsByRun.runId, table.runId))
-    .where(eq(table.state, "applying"))
+    .where(and(eq(table.state, "applying"), ne(table.moment, "tool")))
     .orderBy(asc(table.applicationId))
     .execute()
     .pipe(
