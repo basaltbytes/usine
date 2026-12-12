@@ -343,23 +343,26 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
           tools: [read, { use: act, with: { projects: [project] } }],
         });
       const invalid = (yield* bind(select("invalid"))).tools[1];
-      const [stale] = (yield* bind(
+      const [changedBounds, removedBounds] = (yield* bind(
         RunSpec.make({
           ...run,
-          tools: [{ use: act, with: { projects: ["api"], extra: true } }],
+          tools: [
+            { use: act, with: { projects: ["api"], extra: true } },
+            { use: read, with: { projects: ["api"] } },
+          ],
         }),
       )).tools;
-      assert(invalid !== undefined && stale !== undefined);
+      assert(invalid !== undefined);
       for (const input of [{ project: 1 }, { project: "api", extra: true }, {}] as const) {
         const answer = yield* invalid.call(input, Option.none());
         assert.isTrue(answer.isError);
         assert.notInclude(answer.text, "Project refused");
       }
-      const badBounds = yield* stale.call({ project: "api" }, Option.none());
-      assert.deepEqual(badBounds, {
-        isError: true,
-        text: "Invalid tool bounds",
-      });
+      for (const tool of [changedBounds, removedBounds]) {
+        assert(tool !== undefined);
+        const answer = yield* tool.call({ project: "api" }, Option.none());
+        assert.deepEqual(answer, { isError: true, text: "Invalid tool bounds" });
+      }
       assert.include((yield* invalid.call({ project: "api" }, Option.none())).text, "budget of 3");
       assert.deepEqual(recorded, []);
       const stored = yield* Schema.encodeEffect(RunSpec)(select("a"));
