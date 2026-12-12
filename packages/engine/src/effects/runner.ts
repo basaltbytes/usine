@@ -24,6 +24,7 @@ import {
   Effect,
   Layer,
   Option,
+  Ref,
   Result,
   Schema,
 } from "effect";
@@ -359,15 +360,25 @@ const makeRunner = Effect.gen(function* () {
       .execute();
     if (claimed !== undefined) yield* deliver(claimed, run, context);
   }, storage);
+  // Capture interrupted writes before the driver starts. The worker can run after a new
+  // attempt has already started writing.
+  const interruptedAtStartup = yield* database
+    .select()
+    .from(table)
+    .where(eq(table.state, "applying"))
+    .orderBy(asc(table.applicationId))
+    .execute()
+    .pipe(
+      Effect.catch((error) =>
+        Effect.logError("Could not read interrupted effect applications", { error }).pipe(
+          Effect.as([]),
+        ),
+      ),
+      Effect.flatMap(Ref.make),
+    );
   const drain = Effect.fn("EffectRunner.drain")(function* (recover: boolean) {
-    // Take the recovery snapshot before expanding a moment can wait for plugin startup.
     if (recover) {
-      const interruptedRows = yield* database
-        .select()
-        .from(table)
-        .where(eq(table.state, "applying"))
-        .orderBy(asc(table.applicationId))
-        .execute();
+      const interruptedRows = yield* Ref.getAndSet(interruptedAtStartup, []);
       for (const row of interruptedRows) {
         const newest = yield* latest(row.applicationKey);
         if (Option.exists(newest, (entry) => entry.applicationId === row.applicationId))

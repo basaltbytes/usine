@@ -12,7 +12,7 @@ import {
   EffectRefusedError,
   type EffectContext,
 } from "@usine/core/effect";
-import { Effect, Layer, Option, Ref } from "effect";
+import { Deferred, Effect, Layer, Option, Ref } from "effect";
 import {
   EffectApplications,
   EffectRunner,
@@ -29,6 +29,7 @@ import {
   waitFor,
   withInstance,
   polling,
+  progressTimeout,
 } from "./support.ts";
 
 const notification = (text: string) => ({
@@ -154,6 +155,42 @@ it.live("a re-finished attempt skips an applied key", () =>
           (yield* Effect.flip(runner.retry(run.id, history[0]?.applicationId ?? 0)))._tag,
           "EffectNotRetryable",
         );
+      }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
+    }),
+  ),
+);
+
+it.live("startup recovery leaves an in-flight effect from the current engine alone", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+        Effect.succeed(stepResult("Done")),
+      ]);
+      const writing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let calls = 0;
+      const host = Layer.succeed(LoopEffects)({
+        ...LoopEffects.empty,
+        declared: (_run, { moment }, deferred) =>
+          Effect.succeedSome(
+            moment === "start" && !deferred ? [{ ...notification("start"), idempotent: true }] : [],
+          ),
+        apply: () =>
+          Effect.gen(function* () {
+            calls += 1;
+            if (yield* Deferred.succeed(writing, undefined)) yield* Deferred.await(release);
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const runner = yield* EffectRunner;
+        const accepted = yield* engine.submit(submission({ number: 1 }));
+        assert(accepted._tag === "Claimed");
+        yield* Deferred.await(writing).pipe(Effect.timeout(progressTimeout));
+        yield* runner.drain(true);
+        yield* Deferred.succeed(release, undefined);
+        yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Succeeded");
+        assert.strictEqual(calls, 1);
       }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
     }),
   ),
