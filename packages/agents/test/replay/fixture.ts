@@ -40,7 +40,11 @@ export const scenarios: ReadonlyArray<SessionScenario> = [
   "steer",
   "queued-message",
   "interrupt-guidance",
+  "interrupt-during-send",
+  "cancelled-input",
+  "pause-idle",
   "hold-release",
+  "background-ends-while-waiting",
   "transport-loss",
   "early-exit",
 ];
@@ -53,6 +57,9 @@ export const piScenarios: ReadonlyArray<SessionScenario> = [
   "steer",
   "queued-message",
   "interrupt-guidance",
+  "interrupt-during-send",
+  "cancelled-input",
+  "pause-idle",
   "hold-release",
   "restart",
 ];
@@ -284,6 +291,8 @@ export const openFixture = (
             sshEnvironment: { ...environment, REPLAY_DROP: `${cwd}/drop` },
           })
         : LocalProcess.make();
+    const interruptAtTool =
+      scenario === "interrupt-guidance" || scenario === "interrupt-during-send";
     const boundary = yield* Deferred.make<void>();
     const started = yield* Deferred.make<void>();
     const released = yield* Deferred.make<void>();
@@ -294,7 +303,7 @@ export const openFixture = (
             tape,
             sdk,
             scenario === "early-exit" ? "early-exit" : "none",
-            scenario === "interrupt-guidance" ? { boundary, started, released } : undefined,
+            interruptAtTool ? { boundary, started, released } : undefined,
           )
         : Layer.succeed(ClaudeSdk)({ open: () => assert.fail("A Codex replay opens no Claude") }),
       Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect }),
@@ -528,12 +537,12 @@ export const openFixture = (
         drop: drop.pipe(Effect.orDie),
         // Release must precede this connection's clean exit, independently of later launches.
         sessionReleased:
-          provider === "claude" && scenario === "interrupt-guidance"
+          provider === "claude" && interruptAtTool
             ? Effect.sync(() => tape.outbound("claude:1/scenario", { method: "release" }))
             : Effect.void,
         releaseCommand: Effect.gen(function* () {
           // A recorded completion cannot overtake the operator's command release.
-          if (scenario === "interrupt-guidance")
+          if (interruptAtTool)
             tape.outbound(`${provider === "claude" ? "claude" : "process"}:1/scenario`, {
               method: "release-command",
             });
@@ -542,7 +551,7 @@ export const openFixture = (
         }).pipe(Effect.asVoid, Effect.orDie),
         boundary: Deferred.await(boundary).pipe(Effect.timeout("30 seconds"), Effect.orDie),
         toolReady: Effect.gen(function* () {
-          if (scenario !== "interrupt-guidance") return;
+          if (!interruptAtTool) return;
           if (provider === "claude") yield* Deferred.await(started);
           if (mode === "record") {
             while (!(yield* fs.exists(`${cwd}/started`))) yield* Effect.sleep("10 millis");
