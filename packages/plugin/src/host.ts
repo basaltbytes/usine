@@ -219,10 +219,7 @@ export const Egress = Schema.Union([HostPattern, SettingReference]);
 export type Egress = typeof Egress.Type;
 
 /** Each * selects the values of one table in the plugin's settings. */
-export const settingStrings = <Settings>(
-  settings: Settings,
-  path: string,
-): ReadonlyArray<string> => {
+const settingStrings = <Settings>(settings: Settings, path: string): ReadonlyArray<string> => {
   let values: ReadonlyArray<unknown> = [settings];
   for (const key of path.split(".")) {
     values = values.flatMap((value) =>
@@ -231,6 +228,20 @@ export const settingStrings = <Settings>(
   }
   return values.filter(Predicate.isString);
 };
+export const declaredSecretIds = <Settings>(
+  plugin: {
+    readonly secrets: ReadonlyArray<{ readonly id: SecretId }>;
+    readonly secretSettings?: ReadonlyArray<typeof SettingReference.Type>;
+  },
+  settings: Settings,
+) => {
+  const referenced = new Set(
+    (plugin.secretSettings ?? []).flatMap(({ setting }) => settingStrings(settings, setting)),
+  );
+  const declared = new Set([...plugin.secrets.map(({ id }) => id), ...referenced]);
+  return { declared, referenced: [...referenced] };
+};
+
 export const configuredHosts = <Settings>(entries: ReadonlyArray<Egress>, settings: Settings) =>
   entries.flatMap((entry) =>
     Predicate.isString(entry)

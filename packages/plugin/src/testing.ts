@@ -13,7 +13,7 @@ import {
   PluginSettings,
   restrictEgress,
   configuredHosts,
-  settingStrings,
+  declaredSecretIds,
   type SecretId,
   type SourceFailureReport,
 } from "./host.ts";
@@ -66,9 +66,7 @@ export const testHost = <Settings, Uses, Facts>(
     Effect.gen(function* () {
       const failures = yield* Ref.make<ReadonlyArray<ReadonlyArray<SourceFailureReport>>>([]);
       const cursors = yield* Ref.make<ReadonlyMap<CursorKey, Schema.Json>>(new Map());
-      const declared = new Set<string>(plugin.secrets.map(({ id }) => id));
-      for (const ref of plugin.secretSettings ?? [])
-        for (const id of settingStrings(options.settings, ref.setting)) declared.add(id);
+      const { declared } = declaredSecretIds(plugin, options.settings);
       const secrets = options.secrets ?? new Map<SecretId, string>();
       return Context.make(PluginSettings<Settings>(), options.settings).pipe(
         Context.add(PluginSecrets, {

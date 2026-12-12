@@ -14,8 +14,8 @@ import {
 import { PluginSettings, PluginHttp, PluginSecrets, SecretId } from "@usine/plugin/host";
 import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
-import { HttpClientRequest } from "effect/http";
+import { Effect, Layer, Option, Redacted, Schedule, Schema } from "effect";
+import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 const endpointUrl = Schema.String.check(
   Schema.makeFilter((value) => {
@@ -112,28 +112,46 @@ const handlers = Layer.effect(
         if (Option.isNone(token)) return yield* refuse(`Missing secret ${auth.secret}`);
         request = HttpClientRequest.bearerToken(request, Redacted.value(token.value));
       }
-      for (let retry = 0; ; retry++) {
-        const response = yield* http
-          .execute(request)
-          .pipe(Effect.timeout("10 seconds"), Effect.result);
-        const status = response._tag === "Success" ? response.success.status : 0;
-        if (status >= 200 && status < 300) {
-          yield* Effect.logInfo("Delivered webhook", { endpoint, key: context.key, status });
-          return;
-        }
-        if (retry === 3 || (status !== 0 && status !== 429 && status < 500))
-          return yield* refuse(
-            status === 0
+      const response = yield* http.execute(request).pipe(
+        Effect.timeout("10 seconds"),
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.retry(($) =>
+          $(Schedule.exponential("250 millis")).pipe(
+            Schedule.while(({ input }) => {
+              if (input._tag === "TimeoutError" || input.reason._tag === "TransportError")
+                return true;
+              const status = input.response?.status;
+              return status === 429 || (status !== undefined && status >= 500 && status < 600);
+            }),
+            Schedule.upTo({ times: 3 }),
+            Schedule.tap(({ input, attempt, duration }) =>
+              Effect.logInfo("Retrying webhook", {
+                endpoint,
+                key: context.key,
+                retry: attempt,
+                delay: duration,
+                reason:
+                  input._tag === "TimeoutError"
+                    ? input._tag
+                    : (input.response?.status ?? input.reason._tag),
+              }),
+            ),
+          ),
+        ),
+        Effect.mapError((error) => {
+          const status = error._tag === "HttpClientError" ? error.response?.status : undefined;
+          return refuse(
+            status === undefined
               ? `Could not reach webhook endpoint ${endpoint}`
               : `Webhook endpoint ${endpoint} returned HTTP ${status}`,
           );
-        yield* Effect.logWarning("Retrying webhook", {
-          endpoint,
-          key: context.key,
-          status,
-          retry: retry + 1,
-        });
-      }
+        }),
+      );
+      yield* Effect.logInfo("Delivered webhook", {
+        endpoint,
+        key: context.key,
+        status: response.status,
+      });
     });
     return new Map([[name, { ...plan, apply, revert: Option.none() }]]);
   }),

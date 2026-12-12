@@ -1,4 +1,4 @@
-import { settingStrings, type SettingReference } from "@usine/plugin/host";
+import { declaredSecretIds, type SettingReference } from "@usine/plugin/host";
 import { type ConfigProblem, ConfigFileError, InstancePath } from "@usine/core/configuration";
 
 type Problem = typeof ConfigProblem.Type;
@@ -191,11 +191,7 @@ export const pluginEntryProblems = (
       : [];
   if (Option.isNone(known)) return packageProblem;
   const plugin = known.value;
-  const declared = new Set<string>(plugin.secrets.map(({ id }) => id));
-  const referenced = (plugin.secretSettings ?? []).flatMap((ref) =>
-    settingStrings(entry.settings, ref.setting),
-  );
-  for (const id of referenced) declared.add(id);
+  const { declared, referenced } = declaredSecretIds(plugin, entry.settings);
   const unmapped = plugin.secrets
     .filter(({ id, required }) => required && !Object.hasOwn(entry.secrets, id))
     .map(({ id }) =>

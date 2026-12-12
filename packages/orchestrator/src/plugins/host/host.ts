@@ -14,7 +14,7 @@ import {
   PluginSettings,
   restrictEgress,
   configuredHosts,
-  settingStrings,
+  declaredSecretIds,
   type Egress,
   type SettingReference,
   type SecretId,
@@ -207,9 +207,7 @@ const pluginSecrets = <Settings>(
   plugin: HostedPlugin,
   values: ReadonlyMap<string, Redacted.Redacted>,
 ): PluginSecrets["Service"] => {
-  const declared = new Set<string>(plugin.secrets.map(({ id }) => id));
-  for (const ref of plugin.secretSettings ?? [])
-    for (const id of settingStrings(settings, ref.setting)) declared.add(id);
+  const { declared } = declaredSecretIds(plugin, settings);
   return {
     get: (id) =>
       declared.has(id)
