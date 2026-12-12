@@ -1,7 +1,4 @@
-import { Schema } from "effect";
-import { EffectFailureView } from "@usine/api/needs";
-import { GITHUB_LABELS } from "@usine/core/effect";
-import { LoopLabelChange } from "@usine/core/loop";
+import { effectFailureNeed } from "./effects.ts";
 import { EffectApplications } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { upgradeAttentionFor } from "../upgrade/projection.ts";
@@ -77,7 +74,6 @@ import {
   GitHubTokenFact,
   type NeedFact,
   RunFailureFact,
-  EffectFailureFact,
   UnconfiguredWorkerFact,
   UnconfirmedStopFact,
 } from "../needs/fact.ts";
@@ -470,45 +466,8 @@ const makeOverviewReader = Effect.gen(function* () {
       managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
     for (const row of yield* loopLabels.failures) {
-      if (!managed.has(canonicalRepositoryName(row.repository)) || row.failure === null) continue;
-      const {
-        applicationId,
-        runId,
-        loopName: loop,
-        repository,
-        effect,
-        moment,
-        outcome,
-        failure: message,
-      } = row;
-      const change =
-        effect === GITHUB_LABELS
-          ? Schema.decodeUnknownOption(LoopLabelChange)(row.argsJson)
-          : Option.none();
-      const fact = {
-        id: "effect:" + row.applicationKey,
-        applicationId,
-        runId,
-        loop,
-        repository,
-        retryable: row.deferred && row.origin !== "agent",
-        failure: EffectFailureView.make({ effect, moment, outcome, message }),
-      };
-      needsYou.push(
-        EffectFailureFact.make(
-          Option.isSome(change)
-            ? {
-                ...fact,
-                labelChangeFailure: LabelChangeFailureView.make({
-                  moment,
-                  message,
-                  added: change.value.add,
-                  removed: change.value.remove,
-                }),
-              }
-            : fact,
-        ),
-      );
+      if (!managed.has(canonicalRepositoryName(row.repository))) continue;
+      needsYou.push(effectFailureNeed(row));
     }
     const failedAttemptIds = managedRuns.flatMap(({ failureUnresolved, attempts }) => {
       const last = attempts.at(-1);

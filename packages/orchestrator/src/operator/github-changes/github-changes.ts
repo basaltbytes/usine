@@ -214,7 +214,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
       for (const row of applications) {
         if (row.attemptId !== id) continue;
         const {
-          startedAt: at,
+          startedAt,
           effect,
           moment,
           applicationId,
@@ -223,6 +223,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
           targetKey: target,
           failure,
         } = row;
+        const at = DateTime.formatIso(startedAt);
         if (effect === GITHUB_LABELS && state === "applied") {
           if (
             all.some(

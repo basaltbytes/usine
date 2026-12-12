@@ -12,7 +12,7 @@ import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Result } from "ef
 import { RunEngine } from "../src/engine/engine.ts";
 import { decideOutcome } from "../src/engine/outcome.ts";
 import { EffectApplications, LoopEffects } from "../src/effects/effects.ts";
-import { EffectRefusedError } from "@usine/core/effect";
+import { BoundEffect, EffectName, EffectRefusedError } from "@usine/core/effect";
 import { StepExecutor } from "../src/step-executor.ts";
 import {
   type AttemptPlan,
@@ -392,10 +392,39 @@ describe("Outcome labels of a success that the Run doesn't record", () => {
           Effect.succeed(stepResult("[usine:outcome head-moved]\nThe head moved.")),
         ]);
         // GitHub applies the outcome's labels, then the response doesn't arrive.
-        const writer = pausingWriter(
+        const sent: Array<string> = [];
+        const labels = pausingWriter(
           log,
           Deferred.succeed(writing, undefined).pipe(Effect.andThen(Effect.never)),
         );
+        const writer = Layer.effect(
+          LoopEffects,
+          Effect.map(LoopEffects, (inline) =>
+            LoopEffects.of({
+              ...inline,
+              declared: (run, context, deferred) =>
+                deferred
+                  ? Effect.succeedSome([
+                      {
+                        bound: BoundEffect.make({
+                          effect: EffectName.make("fixture.post"),
+                          args: {},
+                          target: Option.none(),
+                        }),
+                        refusal: Option.none(),
+                        idempotent: false,
+                      },
+                    ])
+                  : inline.declared(run, context, deferred),
+              apply: (bound, context, inverse) =>
+                bound.effect === "fixture.post"
+                  ? Effect.sync(() => {
+                      sent.push(context.moment);
+                    })
+                  : inline.apply(bound, context, inverse),
+            }),
+          ),
+        ).pipe(Layer.provide(labels));
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
           const claimed = yield* engine.submit(submission({ number: 5, item: githubItem(11) }));
@@ -405,6 +434,10 @@ describe("Outcome labels of a success that the Run doesn't record", () => {
 
           const canceled = yield* engine.inspect(claimed.runId);
           assert.strictEqual(canceled.run.state._tag, "Canceled");
+          yield* Effect.sync(() => sent.includes("canceled")).pipe(
+            Effect.repeat({ until: Boolean, schedule: polling }),
+          );
+          assert.deepStrictEqual(sent, ["start", "canceled"]);
           assert.deepStrictEqual(
             (yield* Ref.get(log)).map(({ add, remove }) => ({ add, remove })),
             [headMoved, headMovedReverted],

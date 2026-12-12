@@ -17,7 +17,7 @@ import {
 } from "@usine/core/ci";
 import { WorkerName } from "@usine/core/worker";
 import { BlockedFailure } from "@usine/core/attempt/failure";
-import { PullRequestNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import * as RunState from "@usine/core/run/state";
 import { CycleBudgets } from "../src/cycle-budget/cycle-budget.ts";
@@ -45,6 +45,7 @@ import {
   stillMatches,
   submission,
   polling,
+  progressTimeout,
   waitFor,
   withInstance,
   undeclaredPools,
@@ -945,6 +946,65 @@ it.live.each([
             yield* engine.drain;
           }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), condition))),
         );
+      }),
+    ),
+);
+
+it.live(
+  "keeps a pull request's inherited and declared change once and delivers ci_green on settlement",
+  () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const worker = yield* slottedExecutor([Effect.succeed(pushed)]);
+        const change = ciLabels({ item: 815, add: ["tested"], remove: [] });
+        const notified = yield* Deferred.make<EffectContext>();
+        const host = Layer.succeed(LoopEffects)({
+          ...LoopEffects.empty,
+          declared: (_run, { moment }, deferred) =>
+            Effect.succeedSome(
+              moment !== "ci_green"
+                ? []
+                : [
+                    {
+                      bound: deferred
+                        ? BoundEffect.make({
+                            effect: EffectName.make("fixture.post"),
+                            args: {},
+                            target: Option.none(),
+                          })
+                        : change,
+                      idempotent: !deferred,
+                      refusal: Option.none(),
+                    },
+                  ],
+            ),
+          apply: (_, context) => Deferred.succeed(notified, context).pipe(Effect.asVoid),
+        });
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const accepted = yield* engine.submit(
+            Submission.make({
+              ...required(),
+              itemKey: ItemKey.make(jsonKey(["github", "basaltbytes/usine", 815])),
+              ciOnGreen: [change],
+            }),
+          );
+          assert(accepted._tag === "Claimed");
+          const waiting = yield* waitFor(
+            engine,
+            accepted.runId,
+            ({ run }) => run.state._tag === "AwaitingCi",
+          );
+          assert(waiting.run.state._tag === "AwaitingCi");
+          assert.deepStrictEqual(waiting.run.state.handoff.onGreen, [change]);
+          const sent = yield* Deferred.isDone(notified);
+          assert.isFalse(sent);
+          yield* engine.settleCi(accepted.runId, head, CiPassed.make());
+          const context = yield* Deferred.await(notified).pipe(Effect.timeout(progressTimeout));
+          assert.strictEqual(context.moment, "ci_green");
+          assert.strictEqual(context.run.attempt, waiting.attempts[0]?.id);
+          assert.deepStrictEqual(context.pullRequest, Option.some(PullRequestNumber.make(815)));
+        }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
       }),
     ),
 );

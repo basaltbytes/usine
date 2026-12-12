@@ -109,6 +109,8 @@ describe("Stream name migration", () => {
           ],
         );
         assert.strictEqual((yield* applications.failed([attemptId])).length, 1);
+        const needs = yield* applications.failures;
+        assert.deepStrictEqual(needs, []);
         const reader = yield* ItemProjectionReader;
         const openAfter = yield* reader.unsettled(
           PluginName.make("github"),

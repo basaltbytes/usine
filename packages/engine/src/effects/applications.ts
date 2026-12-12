@@ -1,8 +1,16 @@
 import { alias } from "drizzle-orm/sqlite-core";
-import type { AttemptId } from "@usine/core/attempt";
-import { EffectKey, GITHUB_LABELS } from "@usine/core/effect";
-import type { ItemKey } from "@usine/core/item";
-import { LoopLabelChange } from "@usine/core/loop";
+import { AttemptId } from "@usine/core/attempt";
+import {
+  EffectKey,
+  EffectName,
+  EffectOrigin,
+  EffectMoment,
+  GITHUB_LABELS,
+} from "@usine/core/effect";
+import { ItemKey } from "@usine/core/item";
+import { RunId } from "@usine/core/run";
+import { RepositoryName } from "@usine/core/repository";
+import { LoopName, OutcomeName, LoopLabelChange } from "@usine/core/loop";
 import { and, asc, eq, gt, gte, inArray, ne, notExists } from "drizzle-orm";
 import { Array as Arr, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
@@ -11,16 +19,58 @@ import { EnginePersistenceError } from "../engine/error.ts";
 import { encodeDateTime } from "../store/codec.ts";
 import { LoopLabelRecord } from "./model.ts";
 
-export type Application = typeof table.$inferSelect;
-export const latestApplications = (rows: ReadonlyArray<Application>) => [
+const fields = {
+  applicationId: Schema.Int,
+  applicationKey: EffectKey,
+  runId: RunId,
+  attemptId: AttemptId,
+  loopName: LoopName,
+  repository: RepositoryName,
+  moment: EffectMoment,
+  outcome: Schema.NullOr(OutcomeName),
+  effect: EffectName,
+  origin: EffectOrigin,
+  targetKey: Schema.NullOr(ItemKey),
+  argsJson: Schema.Json,
+  reverts: Schema.NullOr(Schema.Int),
+  deferred: Schema.Boolean,
+  startedAt: Schema.DateTimeUtcFromString,
+};
+const Failed = Schema.Struct({
+  ...fields,
+  state: Schema.Literal("failed"),
+  failure: Schema.NonEmptyString,
+  endedAt: Schema.DateTimeUtcFromString,
+});
+const Application = Schema.Union([
+  Failed,
+  Schema.Struct({
+    ...fields,
+    state: Schema.Literals(["pending", "applying"]),
+    failure: Schema.NullOr(Schema.NonEmptyString),
+    endedAt: Schema.Null,
+  }),
+  Schema.Struct({
+    ...fields,
+    state: Schema.Literal("applied"),
+    failure: Schema.Null,
+    endedAt: Schema.DateTimeUtcFromString,
+  }),
+  Schema.Struct({
+    ...fields,
+    state: Schema.Literal("reverted"),
+    failure: Schema.NullOr(Schema.NonEmptyString),
+    endedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  }),
+]);
+export type Application = typeof Application.Type;
+const decodeApplications = Schema.decodeUnknownEffect(Schema.Array(Application));
+const latestApplications = (rows: ReadonlyArray<Application>) => [
   ...new Map(rows.map((row) => [row.applicationKey, row])).values(),
 ];
-export const labelRecord = Effect.fn("EffectApplications.labelRecord")(function* (
-  row: Application,
-) {
+const labelRecord = Effect.fn("EffectApplications.labelRecord")(function* (row: Application) {
   if (row.targetKey === null || row.effect !== GITHUB_LABELS) return Option.none<LoopLabelRecord>();
   const { add, remove } = yield* Schema.decodeUnknownEffect(LoopLabelChange)(row.argsJson);
-  const at = yield* Schema.decodeEffect(Schema.DateTimeUtcFromString)(row.startedAt);
   return Option.some(
     LoopLabelRecord.make({
       runId: row.runId,
@@ -29,7 +79,7 @@ export const labelRecord = Effect.fn("EffectApplications.labelRecord")(function*
       repository: row.repository,
       itemKey: row.targetKey,
       moment: row.moment,
-      at,
+      at: row.startedAt,
       added: row.reverts === null ? add : remove,
       removed: row.reverts === null ? remove : add,
       failure: Option.fromNullOr(row.failure),
@@ -50,7 +100,8 @@ const make = Effect.gen(function* () {
       .from(table)
       .where(inArray(table.attemptId, [...ids]))
       .orderBy(asc(table.applicationId))
-      .execute();
+      .execute()
+      .pipe(Effect.flatMap(decodeApplications));
   }, persist);
   const labels = (rows: ReadonlyArray<Application>) =>
     Effect.forEach(rows, labelRecord).pipe(Effect.map(Arr.getSomes));
@@ -64,6 +115,7 @@ const make = Effect.gen(function* () {
       .where(
         and(
           eq(table.state, "failed"),
+          eq(table.deferred, true),
           notExists(
             database
               .select({ id: newer.applicationId })
@@ -79,29 +131,11 @@ const make = Effect.gen(function* () {
       )
       .orderBy(asc(table.applicationId))
       .execute()
-      .pipe(persist, Effect.withSpan("EffectApplications.failures")),
-    record: Effect.fn("EffectApplications.record")(function* (change: LoopLabelRecord) {
-      const at = encodeDateTime(change.at);
-      yield* database
-        .insert(table)
-        .values({
-          runId: change.runId,
-          attemptId: change.attemptId,
-          loopName: change.loop,
-          repository: change.repository,
-          applicationKey: EffectKey.make(`import:${change.attemptId}:${change.moment}:${at}`),
-          origin: "driver",
-          effect: GITHUB_LABELS,
-          targetKey: change.itemKey,
-          moment: change.moment,
-          argsJson: { add: change.added, remove: change.removed },
-          state: Option.isSome(change.failure) ? "failed" : "applied",
-          failure: Option.getOrNull(change.failure),
-          startedAt: at,
-          endedAt: at,
-        })
-        .execute();
-    }, persist),
+      .pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Failed))),
+        persist,
+        Effect.withSpan("EffectApplications.failures"),
+      ),
     onItem: Effect.fn("EffectApplications.onItem")(function* (
       itemKey: ItemKey,
       since: DateTime.Utc,
@@ -119,14 +153,15 @@ const make = Effect.gen(function* () {
         )
         .orderBy(asc(table.startedAt), asc(table.applicationId))
         .execute();
-      return yield* labels(rows);
+      const applications = yield* decodeApplications(rows);
+      return yield* labels(applications);
     }, persist),
     failed: Effect.fn("EffectApplications.failed")(function* (ids: ReadonlyArray<AttemptId>) {
       const rows = yield* history(ids);
       return yield* labels(
         latestApplications(rows)
-          .filter((row) => row.state === "failed")
-          .sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
+          .filter((row) => row.state === "failed" && !row.deferred)
+          .sort((a, b) => DateTime.Order(a.startedAt, b.startedAt)),
       );
     }, persist),
   };
@@ -135,11 +170,10 @@ const make = Effect.gen(function* () {
 export class EffectApplications extends Context.Service<
   EffectApplications,
   {
-    readonly failures: Effect.Effect<ReadonlyArray<Application>, EnginePersistenceError>;
+    readonly failures: Effect.Effect<ReadonlyArray<typeof Failed.Type>, EnginePersistenceError>;
     readonly history: (
       attempts: ReadonlyArray<AttemptId>,
     ) => Effect.Effect<ReadonlyArray<Application>, EnginePersistenceError>;
-    readonly record: (change: LoopLabelRecord) => Effect.Effect<void, EnginePersistenceError>;
     readonly onItem: (
       item: ItemKey,
       since: DateTime.Utc,

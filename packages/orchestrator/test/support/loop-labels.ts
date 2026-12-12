@@ -15,7 +15,6 @@ import { Effect, Layer } from "effect";
 export const noEffectApplications = Layer.succeed(EffectApplications)({
   history: () => Effect.succeed([]),
   failures: Effect.succeed([]),
-  record: () => Effect.void,
   onItem: () => Effect.succeed([]),
   failed: () => Effect.succeed([]),
 });

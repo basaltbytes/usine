@@ -1,3 +1,11 @@
+import { QuestionFailure, BlockedFailure } from "@usine/core/attempt/failure";
+import { LoopOutcome, OutcomeName } from "@usine/core/loop";
+import { StepResult } from "@usine/core/step/result";
+import { Result } from "effect";
+import { SqlClient } from "effect/sql";
+import { RunStore } from "../src/store/store.ts";
+import { noGreenLabels } from "./store/fixtures.ts";
+import { withRunStore } from "./store/support.ts";
 import { committedBeforeCrash } from "./support.ts";
 import { RunDatabase } from "../src/database/database.ts";
 import { localSqliteLayer } from "../src/database/local-sqlite.ts";
@@ -95,6 +103,11 @@ it.live(
             failures.map((row) => row.applicationId),
             [first.applicationId],
           );
+          const wrongRun = yield* Effect.flip(
+            runner.retry(RunId.make("other-run"), first.applicationId),
+          );
+          assert(wrongRun._tag === "EffectNotRetryable");
+          assert.strictEqual(wrongRun.state, "missing");
           edited = true;
           yield* runner.retry(runId, first.applicationId);
           const refused = yield* Effect.flip(runner.retry(runId, first.applicationId));
@@ -275,4 +288,125 @@ it.live.each(["committed", "pending", "applying"] as const)(
         assert.deepStrictEqual(calls, stage === "applying" ? [] : ["canceled"]);
       }),
     ),
+);
+
+it.live.each(["question", "blocked", "report", "operator"] as const)(
+  "delivers start and the committed %s decision under the attempt that made it",
+  (decision) =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+          decision === "question"
+            ? QuestionFailure.make({ question: "Which version?" })
+            : decision === "blocked"
+              ? BlockedFailure.make({ message: "Build failed" })
+              : Effect.succeed(
+                  stepResult(decision === "report" ? "[usine:outcome done]" : "No marker"),
+                ),
+        ]);
+        const delivered: Array<EffectContext> = [];
+        const host = Layer.succeed(LoopEffects)({
+          ...LoopEffects.empty,
+          outcomes: () =>
+            Effect.succeedSome({
+              done: LoopOutcome.make({ when: "Completed" }),
+              skipped: LoopOutcome.make({ when: "Skipped" }),
+            }),
+          declared: (_run, { moment }, deferred) =>
+            Effect.succeedSome(deferred ? [notification(moment)] : []),
+          apply: (_bound, context) =>
+            Effect.sync(() => {
+              delivered.push(context);
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const accepted = yield* engine.submit(submission({ number: 1 }));
+          assert(accepted._tag === "Claimed");
+          const { runId } = accepted;
+          const finished = yield* waitFor(
+            engine,
+            runId,
+            ({ run }) => run.state._tag === (decision === "report" ? "Succeeded" : "Failed"),
+          );
+          const [attempt] = finished.attempts;
+          assert(attempt !== undefined);
+          if (decision === "operator")
+            yield* engine.pickOutcome(runId, attempt.id, OutcomeName.make("done"), Option.none());
+          const end = decision === "operator" || decision === "report" ? "succeeded" : "failed";
+          yield* Effect.sync(() => delivered.some(({ moment }) => moment === end)).pipe(
+            Effect.repeat({ until: Boolean, schedule: polling }),
+          );
+          assert.deepStrictEqual(
+            delivered.map(({ run, moment, outcome }) => [
+              run.attempt,
+              moment,
+              Option.getOrNull(outcome),
+            ]),
+            [
+              [attempt.id, "start", null],
+              ...(decision === "operator" ? [[attempt.id, "failed", null]] : []),
+              end === "succeeded" ? [attempt.id, "outcome", "done"] : [attempt.id, decision, null],
+              [attempt.id, end, null],
+            ],
+          );
+        }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
+      }),
+    ),
+);
+
+it.live("rolls back the outcome moment when saving the run fails", () =>
+  withRunStore(
+    Effect.gen(function* () {
+      const store = yield* RunStore;
+      const sql = yield* SqlClient.SqlClient;
+      const id = RunId.make("rollback");
+      yield* store.recordAndClaim(submission({ number: 1 }), id);
+      const started = yield* store.beginAttempt(
+        id,
+        WorkerName.make("local"),
+        "local",
+        Option.none(),
+      );
+      assert(started._tag === "AttemptStarted");
+      yield* sql`CREATE TRIGGER reject_finish BEFORE UPDATE ON usine_runs BEGIN SELECT RAISE(ABORT, 'unavailable'); END`;
+      const result = StepResult.make({
+        ...stepResult("done"),
+        outcome: Option.some(OutcomeName.make("done")),
+      });
+      const error = yield* Effect.flip(
+        store.finishAttempt(
+          started.execution.attempt,
+          Result.succeed(result),
+          "UnlessUnmatched",
+          noGreenLabels,
+        ),
+      );
+      assert.strictEqual(error._tag, "EnginePersistenceError");
+      const moments = yield* sql`SELECT moment FROM usine_effect_moments`;
+      assert.deepStrictEqual(
+        moments.map((row) => row.moment),
+        ["start"],
+      );
+    }),
+  ),
+);
+
+it.live("rejects a failed application without a refusal message at the storage boundary", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO usine_effect_applications
+        (application_key,run_id,attempt_id,loop_name,repository,effect,origin,moment,args_json,state,deferred,started_at,ended_at)
+        VALUES ('invalid','run','attempt','loop','example/repo','fixture.post','driver','start','{}','failed',1,
+          '2026-12-01T00:00:00.000Z','2026-12-01T00:00:00.000Z')`;
+      const records = yield* EffectApplications;
+      const error = yield* Effect.flip(records.failures);
+      assert.strictEqual(error._tag, "EnginePersistenceError");
+    }).pipe(
+      Effect.provide(
+        EffectApplications.layer.pipe(Layer.provideMerge(localSqliteLayer(directory))),
+      ),
+    ),
+  ),
 );

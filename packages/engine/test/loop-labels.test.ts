@@ -30,7 +30,7 @@ import {
 } from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
 import { runIdFor } from "../src/engine/submission.ts";
-import { EffectApplications, LoopEffects } from "../src/effects/effects.ts";
+import { EffectApplications, EffectRunner, LoopEffects } from "../src/effects/effects.ts";
 import { EffectRefusedError } from "@usine/core/effect";
 import { StepExecutor } from "../src/step-executor.ts";
 import { savedSettings, TriggerRecheck } from "../src/trigger-condition.ts";
@@ -358,6 +358,14 @@ describe("Label changes that a Loop declares", () => {
           assert.strictEqual(failure._tag, "InfraFailure");
           assert.include(failure.message, "Could not apply the loop's start labels");
           assert.include(failure.message, "GitHub returned 502");
+          const needs = yield* records.failures;
+          assert.deepStrictEqual(needs, []);
+          const [inline] = yield* records.history([refused.id]);
+          assert(inline?.state === "failed");
+          const runner = yield* EffectRunner;
+          const denied = yield* Effect.flip(runner.retry(claimed.runId, inline.applicationId));
+          assert(denied._tag === "EffectNotRetryable");
+          assert.strictEqual(denied.state, "failed");
           const failed = yield* records.failed([refused.id, started.id]);
           assert.deepStrictEqual(
             failed.map(({ attemptId, moment, failure }) => ({ attemptId, moment, failure })),

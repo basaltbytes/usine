@@ -2076,7 +2076,6 @@ describe("Operator", () => {
         Layer.succeed(EffectApplications)({
           history: () => Effect.succeed([]),
           failures: Effect.succeed([]),
-          record: () => Effect.void,
           onItem: () => Effect.succeed([]),
           failed: (attemptIds) =>
             Effect.succeed(found.filter(({ attemptId }) => attemptIds.includes(attemptId))),

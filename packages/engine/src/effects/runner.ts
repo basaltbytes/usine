@@ -36,7 +36,6 @@ import { EnginePersistenceError } from "../engine/error.ts";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import { StepOutputStore } from "../step-outputs/store.ts";
 import { RunStore } from "../store/store.ts";
-import type { Application } from "./applications.ts";
 import { LoopEffects, type PreparedEffect, type TemplateRun } from "./host.ts";
 
 export class EffectNotRetryable extends Schema.TaggedError<
@@ -99,7 +98,8 @@ const asRefusal = Effect.mapError((error: EnginePersistenceError) =>
   refused(`Could not ${error.operation}`),
 );
 
-export type AppliedEffects = Array<Application>;
+type ApplicationRow = typeof table.$inferSelect;
+export type AppliedEffects = Array<ApplicationRow>;
 const makeRunner = Effect.gen(function* () {
   const database = yield* RunDatabase;
   const bus = yield* ChangeBus;
@@ -168,7 +168,7 @@ const makeRunner = Effect.gen(function* () {
     return row;
   }, storage);
   const end = Effect.fn("EffectRunner.end")(function* (
-    row: Application,
+    row: ApplicationRow,
     failure: Option.Option<string>,
   ) {
     const endedAt = yield* now;
@@ -215,7 +215,7 @@ const makeRunner = Effect.gen(function* () {
     Effect.mapError(() => refused("Could not read the attempt's outputs")),
   );
   const deliver = Effect.fn("EffectRunner.deliver")(function* (
-    row: Application,
+    row: ApplicationRow,
     run: TemplateRun,
     context: BindingContext,
   ) {
@@ -298,7 +298,7 @@ const makeRunner = Effect.gen(function* () {
     }
   });
   const contextFor = Effect.fn("EffectRunner.context")(function* (
-    row: typeof moments.$inferSelect | Application,
+    row: typeof moments.$inferSelect | ApplicationRow,
   ) {
     const snapshot = yield* store.snapshot(row.runId);
     const run = templateRun(snapshot, row.attemptId);
@@ -341,13 +341,13 @@ const makeRunner = Effect.gen(function* () {
           .execute();
       }),
     );
-    yield* Effect.logDebug("Expanded effect moment", {
+    yield* Effect.logInfo("Expanded effect moment", {
       runId: run.id,
       moment: row.moment,
       count: pending.length,
     });
   }, storage);
-  const process = Effect.fn("EffectRunner.process")(function* (row: Application) {
+  const process = Effect.fn("EffectRunner.process")(function* (row: ApplicationRow) {
     if (row.state === "applying" && !row.idempotent)
       return yield* end(row, Option.some(interrupted));
     const { run, context } = yield* contextFor(row);

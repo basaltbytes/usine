@@ -7,7 +7,7 @@ import { DateTime, Effect, Option } from "effect";
 
 import { LoopLabelRecord, EffectApplications } from "../../src/effects/effects.ts";
 import { lifecycleSubmission } from "../store/fixtures.ts";
-import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
+import { type PersistenceAdapter, SeedLabelChange, withPersistence } from "./adapter.ts";
 
 const label = GitHubLabelName.make;
 
@@ -31,6 +31,7 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
         adapter,
         Effect.gen(function* () {
           const records = yield* EffectApplications;
+          const seed = yield* SeedLabelChange;
           const asked = LoopLabelRecord.make({
             ...started,
             moment: "question",
@@ -46,13 +47,11 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
             ...started,
             at: DateTime.subtract(started.at, { seconds: 1 }),
           });
-          yield* records.record(later);
-          yield* records.record(started);
-          yield* records.record(asked);
-          yield* records.record(earlier);
-          yield* records.record(
-            LoopLabelRecord.make({ ...started, itemKey: ItemKey.make("other-item") }),
-          );
+          yield* seed(later);
+          yield* seed(started);
+          yield* seed(asked);
+          yield* seed(earlier);
+          yield* seed(LoopLabelRecord.make({ ...started, itemKey: ItemKey.make("other-item") }));
           const fromStart = yield* records.onItem(started.itemKey, started.at);
           assert.deepStrictEqual(fromStart, [started, asked, later]);
           const fromEarlier = yield* records.onItem(started.itemKey, earlier.at);
@@ -71,6 +70,7 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
         adapter,
         Effect.gen(function* () {
           const records = yield* EffectApplications;
+          const seed = yield* SeedLabelChange;
           const refusedLater = LoopLabelRecord.make({
             ...started,
             attemptId: AttemptId.make("attempt-2"),
@@ -86,10 +86,10 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
             ...refusedFirst,
             attemptId: AttemptId.make("attempt-3"),
           });
-          yield* records.record(refusedLater);
-          yield* records.record(started);
-          yield* records.record(refusedFirst);
-          yield* records.record(otherAttempt);
+          yield* seed(refusedLater);
+          yield* seed(started);
+          yield* seed(refusedFirst);
+          yield* seed(otherAttempt);
           const failed = yield* records.failed([
             AttemptId.make("attempt-1"),
             AttemptId.make("attempt-2"),
