@@ -1,0 +1,11 @@
+{
+  "extends": "@usine/tsconfig/base.json",
+  "include": ["security.ts"],
+  "compilerOptions": {
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": ".",
+    "composite": false,
+    "incremental": false
+  }
+}

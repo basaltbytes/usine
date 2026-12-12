@@ -40,6 +40,7 @@ export const instanceCan = (access: Access): InstanceCan => {
     entryFor(who, `authentication.${operation}`, authPermissions[operation], instance, allowed);
   // A device token manages tokens only for an admin; any member manages them from a browser.
   const tokens = (operation: "tokens" | "createToken" | "setScopes" | "revokeToken"): Can =>
+    (operation === "createToken" || operation === "setScopes") &&
     Option.exists(access.token, ({ kind }) => kind === "device") &&
     !permits(access.permissions, "admin", instance)
       ? refused(coreMessage("auth.browser_session_required", {}))

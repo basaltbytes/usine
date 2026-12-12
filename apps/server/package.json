@@ -41,9 +41,11 @@
     "@usine/plugin": "workspace:*",
     "@usine/plugin-github": "workspace:*",
     "@usine/plugin-schedule": "workspace:*",
+    "@usine/web": "workspace:*",
     "effect": "catalog:",
     "import-meta-resolve": "4.2.0",
-    "semver": "7.8.6"
+    "semver": "7.8.6",
+    "tldts": "7.0.25"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
@@ -51,7 +53,6 @@
     "@types/semver": "7.7.1",
     "@usine/executor": "workspace:*",
     "@usine/tsconfig": "workspace:*",
-    "@usine/web": "workspace:*",
     "playwright": "1.65.2",
     "typescript": "catalog:",
     "vitest": "catalog:",

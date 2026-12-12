@@ -126,7 +126,15 @@
       "default": "./dist/permissions.js"
     },
     "./openapi.json": "./openapi.json",
-    "./messages/en.json": "./messages/en.json"
+    "./messages/en.json": "./messages/en.json",
+    "./web": {
+      "types": "./dist/web.d.ts",
+      "default": "./dist/web.js"
+    },
+    "./desktop": {
+      "types": "./dist/desktop.d.ts",
+      "default": "./dist/desktop.js"
+    }
   },
   "publishConfig": {
     "access": "public"

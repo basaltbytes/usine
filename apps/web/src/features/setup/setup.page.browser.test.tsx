@@ -1,6 +1,7 @@
 import { adminAccess } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { AccessContext } from "~/lib/permissions";
+import { adminSessionJson } from "~/lib/testing/access";
 import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -145,6 +146,8 @@ const instanceServer = async (request: Request): Promise<Response> => {
   const url = new URL(request.url);
   instance.requests.push(`${request.method} ${url.pathname}`);
   switch (`${request.method} ${url.pathname}`) {
+    case "GET /api/auth/session":
+      return new Response(adminSessionJson(), { headers: { "content-type": "application/json" } });
     case "GET /api/setup":
       return Response.json(Schema.encodeSync(SetupState)(instance.state));
     case "GET /api/setup/runtime":
@@ -347,7 +350,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       await page.getByRole("button", { name: "Check installation" }).click();
       await expect
         .element(page.getByRole("button", { name: "Sign in with GitHub" }))
-        .toHaveAttribute("href", "/api/auth/github");
+        .toHaveAttribute("href", `${location.origin}/api/auth/github`);
       expect(page.getByRole("heading", { name: "GitHub App access" }).elements()).toHaveLength(0);
       await capture("empty-registry");
       instance.state = { _tag: "Repositories", signIn: false, github: true, problems: [] };

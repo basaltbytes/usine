@@ -1,3 +1,4 @@
+import { DEFAULT_HOST, Host, localUrl } from "./deployment.ts";
 // The Node process boundary uses native process handles and synchronous subprocess operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { spawn } from "node:child_process";
@@ -16,7 +17,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { DEFAULT_LIFECYCLE_TIMEOUT_SECONDS, Port, SERVER_HOST, type UpCommand } from "./cli.ts";
+import { DEFAULT_LIFECYCLE_TIMEOUT_SECONDS, Port, type UpCommand } from "./cli.ts";
 import { InstanceInUseError } from "./instance/lock.ts";
 import { type InstanceLaunch, ProcessId, currentLaunch, instanceFiles } from "./instance/record.ts";
 import { hasStarted } from "./instance/operator-api.ts";
@@ -82,6 +83,11 @@ const launchArguments = (launch: InstanceLaunch): ReadonlyArray<string> => {
     "--log-level",
     launch.logLevel.toLowerCase(),
   ];
+  args.push("--host", launch.host);
+  if (launch.noWeb) args.push("--no-web");
+  if (launch.allowInsecureHttp) args.push("--allow-insecure-http");
+  if (Option.isSome(launch.web)) args.push("--web", launch.web.value);
+  if (Option.isSome(launch.uiUrl)) args.push("--ui-url", launch.uiUrl.value);
   if (Option.isSome(launch.origin)) args.push("--origin", launch.origin.value);
   if (launch.allowVolatileInstance) args.push("--allow-volatile-instance");
   return args;
@@ -123,6 +129,7 @@ export class StartedInstance extends Schema.Class<
   Brand.Brand<"@usine/server/detach/StartedInstance">
 >("@usine/server/StartedInstance")({
   pid: ProcessId,
+  host: Host.pipe(Schema.withConstructorDefault(Effect.succeed(DEFAULT_HOST))),
   port: Port,
   /** The service that started the process, whose manager captures its output. */
   unit: Schema.Option(ServiceUnit).pipe(
@@ -202,7 +209,7 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
   // new process has held the instance lock for a while.
   const listening = Effect.gen(function* () {
     while (true) {
-      if (yield* hasStarted(launch.port)) {
+      if (yield* hasStarted(launch)) {
         const state = yield* probeInstance(directory);
         const holder =
           state._tag === "Running"
@@ -211,7 +218,11 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
               ? state.pid
               : Option.none();
         if (Option.isSome(pid) && Option.contains(holder, pid.value)) {
-          const started = StartedInstance.make({ pid: pid.value, port: launch.port });
+          const started = StartedInstance.make({
+            pid: pid.value,
+            host: launch.host,
+            port: launch.port,
+          });
           return { _tag: "Listening", started } satisfies StartOutcome;
         }
       }
@@ -284,12 +295,12 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
 });
 
 /** Returns the line that names a started instance's address, PID, and output. */
-export const startedMessage = ({ pid, port, unit }: StartedInstance): string =>
+export const startedMessage = ({ pid, port, host, unit }: StartedInstance): string =>
   Option.match(unit, {
     onNone: () =>
-      `usine is running at http://${SERVER_HOST}:${port} (pid ${pid}), with its output in .usine/usine.log.`,
+      `usine is running at ${localUrl({ host, port })} (pid ${pid}), with its output in .usine/usine.log.`,
     onSome: (service) =>
-      `usine is running at http://${SERVER_HOST}:${port} (pid ${pid}) in ${service}, with its output at ${serviceOutput(service)}.`,
+      `usine is running at ${localUrl({ host, port })} (pid ${pid}) in ${service}, with its output at ${serviceOutput(service)}.`,
   });
 
 /**
@@ -368,11 +379,12 @@ export const startUnit = Effect.fn("Cli.startUnit")(function* (
       if (
         state._tag === "Running" &&
         state.record.pid !== previous &&
-        (yield* hasStarted(state.record.launch.port))
+        (yield* hasStarted(state.record.launch))
       ) {
         return StartedInstance.make({
           pid: state.record.pid,
           port: state.record.launch.port,
+          host: state.record.launch.host,
           unit: Option.some(unit),
         });
       }

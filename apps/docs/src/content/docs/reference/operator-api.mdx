@@ -314,3 +314,17 @@ The `views` group serves the pages of the web UI, one read per page, under `/api
 - `GET /api/views/configuration`: the full editor payload.
 - `GET /api/views/desk`: every entry of the desk, without the 20 KB cap.
 - `GET /api/views/projects/:project/pull-requests/:repository/:item/files`: every file of a pull request or commit range in one answer, with the query of the paged read and without `offset`, `total`, or `nextOffset`.
+
+## Sign in from a native client
+
+1. Generate a random verifier. Send its base64url-encoded SHA-256 digest as `challenge` with `name` and `returnTo` to `POST /api/auth/app/requests`. Use `usine-desktop://auth` or an HTTP URL with a literal loopback address, port and path, such as `http://127.0.0.1:8123/return`. The return URL can have up to 2,048 characters. Both this endpoint and `POST /api/auth/device` accept optional `scopes` and `expiresAt` in epoch milliseconds. You can request up to 64 scopes with project names of up to 256 characters. The instance accepts up to eight pending device sign-ins per client address and 64 in total. When either limit is reached, new device sign-ins receive HTTP 429 with `auth.device_request_limit`.
+2. Open `/api/auth/app/authorize?request=<id>` on the API origin using the returned `request`. Requests last ten minutes. The instance holds up to eight pending app requests per client address and 64 in total. When either limit is reached, new requests receive HTTP 429 with `auth.app_request_limit`. Existing requests remain valid until a decision, expiry, or server restart.
+3. Check that the returned `request` matches. On `error=denied`, stop. Otherwise, send `code` and `verifier` to `POST /api/auth/app/token` within 60 seconds. Store the returned token securely. Send it in the Authorization header, including when subscribing to `GET /api/changes`. Never include the token in the URL.
+
+With a sign-in link, send its fragment token and `"as":"token"` to `POST /api/auth/link/consume` for a bearer credential without cookies. A device token without admin access can use `GET /api/tokens` and `DELETE /api/tokens/:id` for its own entry.
+
+## Set up from a native client
+
+Use the local admin token for setup. Include `returnTo` in `POST /api/setup/manifest` and open the returned `start` URL in the browser. The desktop return is `usine-desktop://setup`. Loopback URLs follow the sign-in rules. The callback saves the App credentials and returns `result=created` or `result=failed` with an error. You can also read `GET /api/setup` to check progress. Only this flow can complete without a state cookie.
+
+To enroll the first member, send the admin or setup credential when creating the sign-in request. For a personal identity, send the admin token to `POST /api/setup/identity` and consume a fresh sign-in link as a token.

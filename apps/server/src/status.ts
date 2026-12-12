@@ -1,6 +1,7 @@
+import { localUrl } from "./deployment.ts";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
-import { type Port, SERVER_HOST, packageVersion } from "./cli.ts";
+import { type Port, packageVersion } from "./cli.ts";
 import {
   SERVER_PACKAGE,
   compareVersions,
@@ -191,7 +192,7 @@ const runningLines = Effect.fn("Cli.statusRunning")(function* (
       ? `usine is running in ${directory}.`
       : `usine is stopping in ${directory}. Its drain started at ${DateTime.formatIso(record.stoppingSince)} (${ago(record.stoppingSince, now)}).`,
     field("pid", String(record.pid)),
-    field("address", `http://${SERVER_HOST}:${record.launch.port}`),
+    field("address", localUrl(record.launch)),
     ...Option.toArray(Option.map(record.launch.origin, (origin) => field("origin", origin))),
     field(
       "engine",

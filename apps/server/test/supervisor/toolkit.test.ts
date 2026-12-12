@@ -38,6 +38,7 @@ const fixture = Effect.gen(function* () {
   const link = new URL(current);
   const browser = yield* services.authentication.consumeLink(
     new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+    Option.none(),
   );
   const session = Redacted.value(browser.secret);
   const token = Effect.fn(function* (

@@ -21,7 +21,7 @@ it("consumes a link opened while the sign-in page is already mounted and removes
   document.body.append(host);
   const root = createRoot(host);
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queries.setQueryData(signInQuery().queryKey, { github: false });
+  queries.setQueryData(signInQuery().queryKey, { github: false, uiUrl: null });
   try {
     flushSync(() =>
       root.render(
@@ -55,7 +55,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     await page.viewport(width, height);
     document.documentElement.classList.toggle("dark", theme === "dark");
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => Response.json({ github: true });
+    globalThis.fetch = async () => Response.json({ github: true, uiUrl: null });
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -73,7 +73,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       await expect.element(page.getByRole("heading", { name: "Sign in to usine" })).toBeVisible();
       await expect
         .element(page.getByRole("button", { name: "Continue with GitHub" }))
-        .toHaveAttribute("href", "/api/auth/github");
+        .toHaveAttribute("href", `${location.origin}/api/auth/github`);
       await document.fonts.ready;
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
       await commands.configurationEditorScreenshot(`779-sign-in-${device}-${theme}`);

@@ -290,7 +290,7 @@ it.live("requires admin access and CSRF for provider credentials and allows setu
           return app.handler(new Request(`https://usine.example${path}`, options));
         });
       assert.equal((yield* request({})).status, 401);
-      const web = yield* services.authentication.startWeb(false);
+      const web = yield* services.authentication.startWeb(false, Option.none());
       const member = yield* services.authentication.finishWeb(Redacted.value(web.state), "fake");
       assert.equal(
         (yield* request({ authorization: `Bearer ${Redacted.value(member.secret)}` })).status,
@@ -301,6 +301,7 @@ it.live("requires admin access and CSRF for provider credentials and allows setu
       const link = yield* services.authentication.link;
       const session = yield* services.authentication.consumeLink(
         new URLSearchParams(new URL(link).hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       const cookie = `usine_session=${Redacted.value(session.secret)}`;
       assert.equal((yield* request({ cookie }, "/api/providers/key", "PUT")).status, 403);
@@ -316,6 +317,7 @@ it.live("requires admin access and CSRF for provider credentials and allows setu
       const setupLink = yield* setup.authentication.link;
       const bootstrap = yield* setup.authentication.consumeLink(
         new URLSearchParams(new URL(setupLink).hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       const setupApp = HttpRouter.toWebHandler(
         authenticatedRoutes(setup).routes.pipe(

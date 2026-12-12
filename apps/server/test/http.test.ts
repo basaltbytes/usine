@@ -1,3 +1,9 @@
+import { webSecurityHeaders } from "@usine/web";
+import { browserPage } from "./support/browser.ts";
+import { fileURLToPath } from "node:url";
+import { verifierChallenge } from "../src/auth/crypto.ts";
+import { HttpServer } from "effect/http";
+import { startupListener } from "../src/listener.ts";
 import { testViewer } from "./support/viewer.ts";
 import { runCan, stateView } from "./support/can.ts";
 import { allowed, type Can, refused } from "@usine/core/can";
@@ -645,6 +651,7 @@ it.live(
         changed: Effect.never,
         chooseIdentity: () => Effect.die("unused"),
         begin: () => Effect.die("unused"),
+        prepared: () => Effect.succeedNone,
         exchange: () => Effect.die("unused"),
         replaceApp: Effect.die("unused"),
         restore: () => Effect.die("unused"),
@@ -696,6 +703,12 @@ it.live(
         "GET /api/auth/github",
         "GET /api/auth/callback",
         "GET /api/setup/callback",
+        "GET /api/setup/app/start",
+        "GET /api/auth/app/authorize",
+        "POST /api/auth/app/requests",
+        "POST /api/auth/app/authorize/sign-in",
+        "POST /api/auth/app/authorize",
+        "POST /api/auth/app/token",
         "POST /api/auth/device",
         "POST /api/auth/device/poll",
         "POST /api/auth/link/consume",
@@ -797,6 +810,7 @@ it.live(
       const link = new URL(currentLink);
       const session = yield* services.authentication.consumeLink(
         new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       for (const endpoint of endpoints) {
         const path = endpoint.path.replace(/:[^/]+/gu, "test");
@@ -926,6 +940,7 @@ it.live(
       const link = new URL(currentLink);
       const browser = yield* services.authentication.consumeLink(
         new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       const device = (operations: ReadonlyArray<OperationId>) =>
         services.authentication
@@ -1910,7 +1925,7 @@ describe("operator HTTP API", () => {
       const web = HttpRouter.toWebHandler(
         Layer.mergeAll(
           operatorRoutes,
-          staticRoutes(webRoot).pipe(Layer.provide(NodePath.layer)),
+          staticRoutes(webRoot, "https://usine.example").pipe(Layer.provide(NodePath.layer)),
         ).pipe(HttpRouter.provideRequest(Layer.mergeAll(backend, NodeHttpPlatform.layer))),
         { disableLogger: true },
       );
@@ -3128,3 +3143,123 @@ describe("what the operator HTTP API answers for the caller", () => {
     }),
   );
 });
+
+const testServer = Effect.gen(function* () {
+  const context = yield* Layer.build(NodeHttpServer.layerTest);
+  const server = Context.get(context, HttpServer.HttpServer);
+  const address = server.address;
+  if (address._tag === "UnixPathAddress") return yield* Effect.die("Expected TCP");
+  return { context, url: `http://localhost:${address.port}` };
+});
+
+it.live.each(["Approve", "Deny"])(
+  "signs in with a link and submits %s from the browser authorization page",
+  (decision) =>
+    Effect.gen(function* () {
+      const api = yield* testServer;
+      const services = yield* authFixture([alice], alice, undefined, undefined, [], api.url);
+      yield* Layer.merge(
+        authenticatedRoutes(services).routes,
+        securityMiddleware(services.authentication),
+      ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(api.context)), Layer.build);
+      const page = yield* browserPage;
+      const link = yield* services.authentication.link;
+      const verifier = "v".repeat(43);
+      const returnTo = "http://127.0.0.1:8123/return";
+      const created = yield* Effect.promise(() =>
+        page.request.post(api.url + "/api/auth/app/requests", {
+          data: { name: "test app", challenge: verifierChallenge(verifier), returnTo },
+        }),
+      );
+      const result = yield* Effect.promise(() => created.json());
+      const { request } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ request: Schema.String }),
+      )(result);
+      yield* Effect.promise(() =>
+        page.route(returnTo + "**", (route) => route.fulfill({ body: "Done" })),
+      );
+      const authorize = api.url + "/api/auth/app/authorize";
+      yield* Effect.promise(() => page.goto(authorize + "?request=" + request));
+      yield* Effect.promise(() => page.getByRole("textbox").fill(link));
+      const submit = (name: string, url: string) =>
+        Effect.promise(() =>
+          Promise.all([page.waitForResponse(url), page.getByRole("button", { name }).click()]),
+        );
+      const [signed] = yield* submit("Sign in", authorize + "/sign-in");
+      assert.equal(signed.status(), 303);
+      const [decided] = yield* submit(decision, authorize);
+      assert.equal(decided.status(), 200);
+      yield* Effect.promise(() => page.waitForURL(returnTo + "**"));
+      const params = new URL(page.url()).searchParams;
+      assert.equal(params.get("request"), request);
+      if (decision === "Deny") {
+        assert.equal(params.get("error"), "denied");
+        assert.isFalse(params.has("code"));
+        return;
+      }
+      const exchanged = yield* Effect.promise(() =>
+        page.request.post(api.url + "/api/auth/app/token", {
+          data: { code: params.get("code"), verifier },
+        }),
+      );
+      assert.equal(exchanged.status(), 200);
+      const issued = yield* Effect.promise(() => exchanged.json());
+      yield* Schema.decodeUnknownEffect(Schema.Struct({ token: Schema.NonEmptyString }))(issued);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  45000,
+);
+
+it.live(
+  "signs in, refreshes the overview and writes from a separate same-site static host",
+  () =>
+    Effect.gen(function* () {
+      const api = yield* testServer;
+      const ui = yield* testServer;
+      const services = yield* authFixture(
+        [alice],
+        alice,
+        () => administratorPermissions,
+        (store) => store,
+        [],
+        api.url,
+        Option.some(ui.url),
+      );
+      const context = yield* Layer.build(changeBusLayer);
+      const bus = Context.get(context, ChangeBus);
+      const listener = yield* startupListener("test").pipe(Effect.provideContext(api.context));
+      yield* Layer.build(
+        serverLayer(backend, undefined, listener, services).pipe(
+          Layer.provide(apiCatalogs),
+          Layer.provide(Layer.succeed(ChangeBus, bus)),
+        ),
+      );
+      yield* listener.started;
+      yield* staticRoutes(
+        fileURLToPath(new URL("../../web/dist", import.meta.url)),
+        api.url,
+        webSecurityHeaders(api.url),
+      ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(ui.context)), Layer.build);
+      const page = yield* browserPage;
+      const link = yield* services.authentication.link;
+      assert.isTrue(link.startsWith(ui.url + "/sign-in"));
+      const navigation = api.url + "/api/views/navigation";
+      const connected = page.waitForResponse(
+        (r) => r.url() === api.url + "/api/changes" && r.status() === 200,
+      );
+      yield* Effect.promise(() => page.goto(link));
+      yield* Effect.promise(() => connected);
+      const signOut = page.getByRole("button", { name: "Sign out" });
+      yield* Effect.promise(() => signOut.waitFor());
+      const refreshed = page.waitForResponse((r) => r.url() === navigation && r.status() === 200);
+      yield* bus.publish([
+        { audience: InstanceScope.make(), target: { kind: "navigation", id: "instance" } },
+      ]);
+      yield* Effect.promise(() => refreshed);
+      const signedOut = page.waitForResponse(api.url + "/api/auth/sign-out");
+      yield* Effect.promise(() => signOut.click());
+      const response = yield* Effect.promise(() => signedOut);
+      assert.equal(response.status(), 200);
+      assert.isNotEmpty(response.request().headers()["x-usine-csrf"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  45000,
+);

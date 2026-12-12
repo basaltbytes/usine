@@ -1,3 +1,4 @@
+import { UsineApi } from "@usine/api";
 import {
   PagedBoardView,
   ReadOnlyBoardLaneView,
@@ -132,11 +133,11 @@ export const overviewViewAnswer = (
   pathname: string,
 ): ViewAnswer | undefined => {
   switch (pathname) {
-    case "/api/views/navigation":
+    case UsineApi.groups.views.endpoints.navigation.path:
       return encodeNavigation(overview);
-    case "/api/views/attention":
+    case UsineApi.groups.views.endpoints.attention.path:
       return encodeAttention(overview);
-    case "/api/views/overview":
+    case UsineApi.groups.views.endpoints.overview.path:
       return encodeOverview(overview);
   }
   const match = /^\/api\/views\/projects\/([^/]+)(\/board)?$/u.exec(pathname);

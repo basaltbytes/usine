@@ -1,7 +1,8 @@
+import { ServerOrigin } from "../src/deployment.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeHttpPlatform, NodeHttpServer, NodeFileSystem, NodePath } from "@effect/platform-node";
 import { UiOrigin } from "@usine/config/factory";
-import { Context, Effect, Layer, Config, Option, FileSystem } from "effect";
+import { Context, Effect, Layer, Config, Option, FileSystem, Redacted } from "effect";
 import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
@@ -42,7 +43,9 @@ it.live(
           const app = HttpRouter.toWebHandler(
             Layer.mergeAll(
               routes,
-              staticRoutes(root).pipe(Layer.provide(NodePath.layer)),
+              staticRoutes(root, services.authentication.origin).pipe(
+                Layer.provide(NodePath.layer),
+              ),
               HttpRouter.add("POST", "/webhooks/github", HttpServerResponse.empty({ status: 401 })),
               HttpRouter.add("GET", "/defect", Effect.die("test defect")),
               securityMiddleware(services.authentication),
@@ -85,12 +88,14 @@ it.live(
               );
               assert.include(
                 response.headers.get("content-security-policy") ?? "",
-                "script-src 'self'",
+                path === "/" || path === "/assets/app.css"
+                  ? "script-src 'self'"
+                  : "default-src 'none'",
                 path,
               );
               assert.isNull(response.headers.get("access-control-allow-origin"));
             }
-            for (const origin of services.authentication.origins) {
+            for (const origin of [services.authentication.origin, "https://client.example"]) {
               const response = yield* Effect.promise(() =>
                 request("/api/auth/session", {
                   headers: { origin, authorization: `Bearer ${localSecret}` },
@@ -181,7 +186,7 @@ it.live(
               );
               assert.equal(
                 preflight.headers.get("access-control-allow-headers"),
-                "authorization, content-type, x-usine-csrf, if-none-match, last-event-id",
+                "authorization, content-type, x-usine-csrf, if-none-match, last-event-id, x-usine-api-version",
               );
               assert.equal(preflight.headers.get("x-frame-options"), "DENY");
             }
@@ -217,7 +222,11 @@ it.live("does not trust forwarded headers or a caller origin to enable HSTS on l
     const app = HttpRouter.toWebHandler(
       Layer.merge(
         HttpRouter.add("GET", "/", HttpServerResponse.empty()),
-        securityMiddleware({ origin, origins: [origin, UiOrigin.make("https://client.example")] }),
+        securityMiddleware({
+          origin: ServerOrigin.make(origin),
+          uiUrl: Option.some(origin),
+          origins: [UiOrigin.make("https://client.example")],
+        }),
       ),
       { disableLogger: true },
     );
@@ -250,10 +259,14 @@ it.live(
       const url = UiOrigin.make(`http://127.0.0.1:${server.address.port}`);
       yield* Layer.mergeAll(
         authenticatedRoutes(services).routes,
-        staticRoutes(fileURLToPath(new URL("../../web/dist", import.meta.url))),
+        staticRoutes(fileURLToPath(new URL("../../web/dist", import.meta.url)), url),
         // The page reads the instance's versions before any other request.
         versionRoutes.pipe(Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
-        securityMiddleware({ origin: url, origins: [url] }),
+        securityMiddleware({
+          origin: ServerOrigin.make(url),
+          uiUrl: Option.some(url),
+          origins: [],
+        }),
       ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(context)), Layer.build);
       const browser = yield* Effect.acquireRelease(
         Effect.promise(() =>
@@ -315,6 +328,16 @@ it.live(
                 body: "<main>GitHub App created</main>",
               }),
             ),
+          );
+          const link = yield* services.authentication.link;
+          const session = yield* services.authentication.consumeLink(
+            new URLSearchParams(new URL(link).hash.slice(1)).get("link") ?? "",
+            Option.none(),
+          );
+          yield* Effect.promise(() =>
+            page
+              .context()
+              .addCookies([{ url, name: "usine_session", value: Redacted.value(session.secret) }]),
           );
           yield* Effect.promise(() => page.goto(`${url}/setup`));
           const [request] = yield* Effect.promise(() =>

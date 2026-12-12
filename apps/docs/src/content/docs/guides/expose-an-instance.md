@@ -74,3 +74,14 @@ The bundled web UI uses `USINE_ORIGIN`. To allow another browser client, run `us
 Requests from an allowed origin receive matching CORS headers; unknown origins return HTTP 403 without CORS headers. Cross-site clients should authenticate with a device token rather than cookies.
 
 The server derives HTTPS and origin policy from `USINE_ORIGIN` rather than forwarded headers, reading `X-Forwarded-For` only from peers in `auth.trusted_proxies` for sign-in rate limiting. Network controls such as Cloudflare Access or Tailscale ACLs add an extra layer alongside usine authentication and role bindings.
+
+## Host the UI separately
+
+For example, serve the UI at `https://app.example.com` and the API at `https://usine.example.com`. The session cookie requires both addresses to share a site.
+
+1. Copy the contents of `dist` from the matching release of `@usine/web` to the static host. Serve `index.html` for client routes.
+2. Serve `{"api":"https://usine.example.com"}` as `/usine-client.json`. Set the response headers from `webSecurityHeaders("https://usine.example.com")`, exported by `@usine/web`, on the shell and assets.
+3. Start the server with `usine up --origin https://usine.example.com --ui-url https://app.example.com --no-web`. Keep OAuth callbacks and webhooks on the API origin.
+4. Run `usine sign-in-link` and open the link. Verify that Overview loads and you can sign out.
+
+Omit `--no-web` to serve the installed UI on the server as well. If you omit both `--ui-url` and the web files, the API reports `uiUrl: null`, check runs omit the Details link, and browser setup needs a UI. The server still hosts the authorization pages for native clients.

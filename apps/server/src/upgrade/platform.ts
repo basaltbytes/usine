@@ -1,3 +1,4 @@
+import { localUrl } from "../deployment.ts";
 import { ChildProcessSpawner } from "effect/process";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { ReleaseVersion, UpgradeRecord } from "@usine/core/upgrade";
@@ -171,6 +172,7 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
       service_manager: launchd ? "launchd" : "systemd",
       plist,
       port: String(record.launch.port),
+      api_url: localUrl(record.launch),
     })
       .map(([key, value]) => `${key}=${quote(value)}`)
       .join("\n");

@@ -37,6 +37,7 @@ const browserSession = Effect.fn(function* (
   const link = new URL(current);
   const session = yield* auth.consumeLink(
     new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+    Option.none(),
   );
   return Redacted.value(session.secret);
 });
@@ -61,6 +62,7 @@ it.live(
       const url = new URL(currentLink);
       const session = yield* auth.consumeLink(
         new URLSearchParams(url.hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       const secret = Redacted.value(session.secret);
       const refused = yield* auth
@@ -105,7 +107,7 @@ it.live(
       });
       let grants: ReadonlyArray<PermissionGrant> = [];
       const { authentication: auth, store } = yield* authFixture([alice], alice, () => grants);
-      const started = yield* auth.startWeb(false);
+      const started = yield* auth.startWeb(false, Option.none());
       const session = yield* auth.finishWeb(Redacted.value(started.state), "code");
       const secret = Redacted.value(session.secret);
       assert.isFalse(permits((yield* auth.authenticate(secret)).permissions, "operate", alpha));
@@ -187,6 +189,7 @@ it.live("removes access from an existing browser session when its binding is rem
     const link = new URL(currentLink);
     const session = yield* auth.consumeLink(
       new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+      Option.none(),
     );
     const secret = Redacted.value(session.secret);
     assert.isTrue(permits((yield* auth.authenticate(secret)).permissions, "operate", alpha));
@@ -206,7 +209,7 @@ it.live("keeps device sign-in scopes at the current binding snapshot after a pro
     });
     let grants: ReadonlyArray<PermissionGrant> = binding.permissions;
     const { authentication: auth } = yield* authFixture([alice], alice, () => grants);
-    const started = yield* auth.startDevice(TokenName.make("Laptop"));
+    const started = yield* auth.startDevice({ name: TokenName.make("Laptop") });
     yield* TestClock.adjust("1 second");
     const issued = yield* auth.pollDevice(Redacted.value(started.id));
     assert.isTrue(Option.isSome(issued));

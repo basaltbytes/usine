@@ -22,6 +22,11 @@ const exitWith = (message: string) =>
   );
 
 const cliEnvironment: Config.Config<CliEnvironment> = Config.all({
+  host: Config.option(Config.String("USINE_HOST")),
+  web: Config.option(Config.String("USINE_WEB")),
+  uiUrl: Config.option(Config.String("USINE_UI_URL")),
+  noWeb: Config.option(Config.String("USINE_NO_WEB")),
+  allowInsecureHttp: Config.option(Config.String("USINE_ALLOW_INSECURE_HTTP")),
   port: Config.option(Config.String("USINE_PORT")),
   origin: Config.option(Config.String("USINE_ORIGIN")),
   logLevel: Config.option(Config.String("USINE_LOG_LEVEL")),

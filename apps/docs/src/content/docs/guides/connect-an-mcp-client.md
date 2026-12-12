@@ -13,7 +13,7 @@ Connect a coding agent on your workstation (such as Claude Code or Codex) to an 
 
 ## Procedure
 
-1. Create a device token with `usine sign-in https://usine.example.com` (or select **Create token** on the **Tokens** page in the sidebar footer, which also works with a [personal identity](/guides/use-your-github-login/), where `usine sign-in` is off) and store it in a secret manager.
+1. Create a [device token](/guides/create-a-device-token/) with `usine sign-in https://usine.example.com` or select **Create token** on the **Tokens** page in the sidebar footer. Store the token in a secret manager.
 2. Open **Tokens**, select **Edit scopes** on the token, and restrict its access:
    - Keep only the project scopes the client needs (such as **Read** and **Operate** on one project).
    - Under **Operations**, list the comma-separated operation IDs the client may invoke (such as `operator.overview, operator.detail, operator.approve`; see the [Operator HTTP API](/reference/operator-api/) for all IDs).

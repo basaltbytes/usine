@@ -28,6 +28,12 @@ Open an authenticated browser session for an instance.
 
 Confirm that the sidebar lists the projects permitted by your role bindings (the first enrolled member receives instance `admin` access). Select **Sign out** in the sidebar footer to end the browser session.
 
+## Authorize an app or the CLI
+
+When an app or `usine sign-in --browser` opens a sign-in page, sign in with GitHub or paste a one-time link from `usine sign-in-link`. The instance serves this page even when it hosts the web UI separately or runs with `--no-web`.
+
+Check the app name, your account, the instance, the return destination, the permissions, and the token expiry. The app supplies its own name. Select **Approve** only if you started the request and recognize the destination. Otherwise, select **Deny**.
+
 ## Sign in with a personal identity
 
 When the instance acts on GitHub as your own account ([`github.identity: personal`](/guides/use-your-github-login/)), GitHub sign-in is off and the sign-in page shows only the `usine sign-in-link` instruction. Run `usine sign-in-link` in the instance folder and open the printed link: it signs you in as the GitHub account of the token, which usine enrolls as an instance admin at startup.

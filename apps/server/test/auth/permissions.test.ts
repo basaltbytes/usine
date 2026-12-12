@@ -1,6 +1,6 @@
 import { RoleBinding, ProjectScope, InstanceScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
-import { Effect, Layer, Redacted } from "effect";
+import { Option, Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { assert, it } from "@effect/vitest";
 import { AuthApi } from "@usine/api/auth";
@@ -26,6 +26,7 @@ it.live("applies the credential and role matrix to every auth and setup endpoint
       const link = new URL(currentLink);
       const issued = yield* services.authentication.consumeLink(
         new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+        Option.none(),
       );
       const endpoints = [
         ...Object.values(AuthApi.endpoints).map((endpoint) => ({

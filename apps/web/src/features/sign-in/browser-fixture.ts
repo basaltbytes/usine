@@ -1,6 +1,8 @@
 import type { Page } from "playwright";
 export const signInResponses = async ({ page }: { readonly page: Page }) => {
-  await page.route("**/api/auth/info", (route) => route.fulfill({ json: { github: false } }));
+  await page.route("**/api/auth/info", (route) =>
+    route.fulfill({ json: { github: false, uiUrl: null } }),
+  );
   await page.route("**/api/auth/link/consume", (route) =>
     route.fulfill({
       status: 401,

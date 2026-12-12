@@ -4,7 +4,20 @@ import { connectChanges } from "~/lib/changes";
 import { statisticsQuery } from "~/lib/statistics/queries";
 import { runStatisticsQuery } from "./queries";
 
+import type { ChangeStream } from "~/lib/stream";
+import { ChangeNotice } from "@usine/api/changes";
+import { Schema } from "effect";
 class Source extends EventTarget {
+  connect(on: Parameters<ChangeStream["connect"]>[0]) {
+    this.onopen = () => on.state("connected");
+    this.onerror = () => on.state("disconnected");
+    this.addEventListener("change", (event) => {
+      if (event instanceof MessageEvent)
+        on.notice(Schema.decodeSync(Schema.fromJsonString(ChangeNotice))(event.data));
+    });
+    return this.close;
+  }
+
   onopen: ((event: Event) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   close = () => {};
@@ -17,7 +30,7 @@ it("refreshes task and run statistics at each UTC midnight while connected", asy
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
   const source = new Source();
-  const disconnect = connectChanges(client, () => source);
+  const disconnect = connectChanges(client, source);
   source.onopen?.(new Event("open"));
   const observers = [statisticsQuery("30d"), runStatisticsQuery("30d")].map(
     ({ queryKey, meta }) =>
@@ -65,7 +78,7 @@ it("refreshes statistics again when a read started before UTC midnight finishes 
   vi.setSystemTime(new Date("2026-11-03T23:59:59.500Z"));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const source = new Source();
-  const disconnect = connectChanges(client, () => source);
+  const disconnect = connectChanges(client, source);
   source.onopen?.(new Event("open"));
   const { queryKey, meta } = statisticsQuery("7d");
   const observer = new QueryObserver(client, {

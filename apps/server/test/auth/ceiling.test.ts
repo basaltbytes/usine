@@ -24,6 +24,7 @@ const fixture = Effect.gen(function* () {
   const link = new URL(currentLink);
   const browser = yield* auth.consumeLink(
     new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+    Option.none(),
   );
   const session = Redacted.value(browser.secret);
   const busContext = yield* Layer.build(changeBusLayer);
@@ -36,6 +37,7 @@ const fixture = Effect.gen(function* () {
     changed: Effect.never,
     chooseIdentity: () => Effect.die("unused"),
     begin: () => Effect.die("unused"),
+    prepared: () => Effect.succeedNone,
     exchange: () => Effect.die("unused"),
     replaceApp: Effect.die("unused"),
     restore: () => Effect.die("unused"),

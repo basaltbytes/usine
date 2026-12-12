@@ -1,3 +1,4 @@
+import { webSecurityHeaders } from "@usine/web";
 import { GitHubFiles } from "@usine/github/files";
 import { GitHubBlobs } from "@usine/github/blobs";
 import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file-changes";
@@ -51,7 +52,7 @@ import { DocumentationApi } from "@usine/api";
 import { operatorOpenApi } from "@usine/api/openapi";
 import { operationPermissions } from "@usine/api/permissions";
 import { Setup } from "./setup/control.ts";
-import { securityMiddleware } from "./security.ts";
+import { allowedOrigins, securityMiddleware } from "./security.ts";
 import { installedApiVersion, versionRoutes } from "./versions.ts";
 import { ProjectId } from "@usine/core/project";
 import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
@@ -719,13 +720,25 @@ export const apiRoutes = Layer.mergeAll(HttpApiBuilder.layer(OperatorApi), docum
   Layer.provide(NodeHttpServer.layerHttpServices),
 );
 
-export const staticRoutes = (webRoot: string) =>
+export const staticRoutes = (webRoot: string, origin: string, headers = webSecurityHeaders()) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const path = yield* Path.Path;
       const assetsRoot = path.resolve(webRoot, "assets");
-      const applicationShell = encodedFile(path.resolve(webRoot, "index.html"));
+      const webFile = (file: string) =>
+        encodedFile(file).pipe(Effect.map(HttpServerResponse.setHeaders(headers)));
+      const applicationShell = webFile(path.resolve(webRoot, "index.html"));
       return HttpRouter.addAll([
+        HttpRouter.route(
+          "GET",
+          "/usine-client.json",
+          Effect.succeed(
+            HttpServerResponse.jsonUnsafe(
+              { api: origin },
+              { headers: { "cache-control": "no-store" } },
+            ),
+          ),
+        ),
         HttpRouter.route("GET", "/", applicationShell),
         HttpRouter.route("GET", "/assets/*", (request) =>
           Effect.gen(function* () {
@@ -734,7 +747,7 @@ export const staticRoutes = (webRoot: string) =>
             if (!asset.startsWith(`${assetsRoot}${path.sep}`)) {
               return HttpServerResponse.text("Not found", { status: 404 });
             }
-            return yield* encodedFile(asset).pipe(
+            return yield* webFile(asset).pipe(
               Effect.catch((error) =>
                 Effect.logDebug("Static asset could not be served", {
                   asset,
@@ -794,7 +807,7 @@ const requestBodyLimit = HttpRouter.middleware(
  */
 export const serverLayer = (
   operator: Layer.Layer<Operator>,
-  webRoot: string,
+  webRoot: string | undefined,
   listener: StartupListener,
   auth: AuthServices,
   services:
@@ -819,11 +832,11 @@ export const serverLayer = (
   const authenticated = authenticatedRoutes(auth);
   const routes = Layer.mergeAll(
     apiRoutes.pipe(Layer.provide(authenticated.guard.layer)),
-    mcpRoutes(auth.authentication.origins).pipe(
+    mcpRoutes(allowedOrigins(auth.authentication)).pipe(
       Layer.provide(authenticated.guard.layer),
       Layer.provide(NodeHttpServer.layerHttpServices),
     ),
-    staticRoutes(webRoot),
+    webRoot === undefined ? Layer.empty : staticRoutes(webRoot, auth.authentication.origin),
     authenticated.routes,
     webhooks,
     versionRoutes,

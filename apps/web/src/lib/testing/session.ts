@@ -1,4 +1,5 @@
-import { beforeEach } from "vitest";
+import { installClient } from "~/lib/client";
+import { beforeAll, beforeEach } from "vitest";
 import { commands } from "vitest/browser";
 
 declare module "vitest/browser" {
@@ -6,6 +7,8 @@ declare module "vitest/browser" {
     sessionPermissions: () => Promise<void>;
   }
 }
+
+beforeAll(() => installClient(globalThis.location.origin));
 
 beforeEach(() => {
   // Browser memory, such as board lane folds, would otherwise carry from one test to the next.
