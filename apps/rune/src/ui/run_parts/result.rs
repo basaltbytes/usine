@@ -46,8 +46,14 @@ fn parse_result_ci_wait(raw: &str) -> Option<ParsedCiWait> {
         .map(|arr| {
             arr.iter()
                 .filter_map(|entry| {
-                    let item = entry.get("item")?.as_u64()?;
-                    let add = entry
+                    let payload = entry
+                        .get("effect")
+                        .and_then(Value::as_str)
+                        .filter(|e| *e == "github.labels")
+                        .and_then(|_| entry.get("args"))
+                        .unwrap_or(entry);
+                    let item = payload.get("item")?.as_u64()?;
+                    let add = payload
                         .get("add")
                         .and_then(Value::as_array)
                         .map(|a| {
@@ -57,7 +63,7 @@ fn parse_result_ci_wait(raw: &str) -> Option<ParsedCiWait> {
                                 .collect()
                         })
                         .unwrap_or_default();
-                    let remove = entry
+                    let remove = payload
                         .get("remove")
                         .and_then(Value::as_array)
                         .map(|a| {

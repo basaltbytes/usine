@@ -767,6 +767,8 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
         fix_loop: "core/fix-ci".to_owned(),
         timeout_seconds: 600,
         on_green: Vec::new(),
+        loop_labels: None,
+        missing_labels_of: None,
     });
     let mut handed_off_run = make_run("run-prev-1", "acme/core#148", "core/implement", "HandedOff");
     handed_off_run.handoff = Some(HandedOffView {
