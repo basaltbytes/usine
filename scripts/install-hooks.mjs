@@ -1,8 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 
 if (process.env.CI === undefined) {
-  const workTree = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { encoding: "utf8" });
-  if (workTree.status === 0 && workTree.stdout.trim() === "true") {
+  const root = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  if (root.status === 0 && realpathSync(root.stdout.slice(0, -1)) === realpathSync(process.cwd())) {
     execFileSync("git", ["config", "core.hooksPath", ".githooks"]);
   }
 }
