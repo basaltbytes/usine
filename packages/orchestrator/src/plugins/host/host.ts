@@ -13,6 +13,10 @@ import {
   PluginSecrets,
   PluginSettings,
   restrictEgress,
+  configuredHosts,
+  settingStrings,
+  type Egress,
+  type SettingReference,
   type SecretId,
   type SourceFailureReport,
 } from "@usine/plugin/host";
@@ -135,7 +139,8 @@ export const secretValues = Effect.fn("PluginSecrets.values")(function* (
 export interface HostedPlugin {
   readonly name: PluginName;
   readonly secrets: ReadonlyArray<{ readonly id: SecretId }>;
-  readonly egress: Parameters<typeof restrictEgress>[1];
+  readonly egress: ReadonlyArray<Egress>;
+  readonly secretSettings?: ReadonlyArray<typeof SettingReference.Type>;
   readonly messages: ReadonlyArray<MessageEntry>;
   readonly operations: ReadonlyArray<OperationDescriptor>;
 }
@@ -197,11 +202,14 @@ export const pluginFailures = (
 });
 
 /** Returns the secrets of `plugin` whose values `values` holds, by ID. */
-const pluginSecrets = (
+const pluginSecrets = <Settings>(
+  settings: Settings,
   plugin: HostedPlugin,
   values: ReadonlyMap<string, Redacted.Redacted>,
 ): PluginSecrets["Service"] => {
   const declared = new Set<string>(plugin.secrets.map(({ id }) => id));
+  for (const ref of plugin.secretSettings ?? [])
+    for (const id of settingStrings(settings, ref.setting)) declared.add(id);
   return {
     get: (id) =>
       declared.has(id)
@@ -223,8 +231,8 @@ export const candidateContext = <Settings>(
   http: HttpClient.HttpClient,
 ): Context.Context<CandidateHost<Settings>> =>
   Context.make(PluginSettings<Settings>(), settings).pipe(
-    Context.add(PluginSecrets, pluginSecrets(plugin, secrets)),
-    Context.add(PluginHttp, restrictEgress(http, plugin.egress)),
+    Context.add(PluginSecrets, pluginSecrets(settings, plugin, secrets)),
+    Context.add(PluginHttp, restrictEgress(http, configuredHosts(plugin.egress, settings))),
   );
 
 /** What the host services of every plugin are built from. */

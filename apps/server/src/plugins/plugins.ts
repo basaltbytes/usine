@@ -10,7 +10,7 @@ import { Effect, FileSystem, Layer, Option } from "effect";
 import { CONTRACT_PACKAGE, type DeclaredPlugin, installedVersion, loadPlugins } from "./loader.ts";
 
 /** The packages of the plugins that ship with the server, which it always loads. */
-export const bundledPluginPackages = ["@usine/plugin-github", "@usine/plugin-schedule"] as const;
+export const bundledPluginPackages = ["@usine/plugin-github", "@usine/plugin-schedule", "@usine/plugin-webhook"] as const;
 
 /**
  * Reads the plugins that the stored `plugin` entities declare with the instance's `SqlClient`.

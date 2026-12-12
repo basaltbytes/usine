@@ -1,3 +1,4 @@
+import { settingStrings, type SettingReference } from "@usine/plugin/host";
 import { type ConfigProblem, ConfigFileError, InstancePath } from "@usine/core/configuration";
 
 type Problem = typeof ConfigProblem.Type;
@@ -109,6 +110,7 @@ export interface KnownPlugin {
   readonly name: PluginName;
   readonly settings: Schema.Codec<unknown, Schema.JsonObject>;
   readonly secrets: ReadonlyArray<SecretDeclaration>;
+  readonly secretSettings?: ReadonlyArray<typeof SettingReference.Type>;
   /** Whether the plugin ships with the server, so that its entry has no `package`. */
   readonly bundled: boolean;
 }
@@ -190,6 +192,10 @@ export const pluginEntryProblems = (
   if (Option.isNone(known)) return packageProblem;
   const plugin = known.value;
   const declared = new Set<string>(plugin.secrets.map(({ id }) => id));
+  const referenced = (plugin.secretSettings ?? []).flatMap((ref) =>
+    settingStrings(entry.settings, ref.setting),
+  );
+  for (const id of referenced) declared.add(id);
   const unmapped = plugin.secrets
     .filter(({ id, required }) => required && !Object.hasOwn(entry.secrets, id))
     .map(({ id }) =>
@@ -205,6 +211,9 @@ export const pluginEntryProblems = (
     ...packageProblem,
     ...settingsProblems(plugin.settings, entry.settings),
     ...unmapped,
+    ...referenced
+      .filter((id) => !Object.hasOwn(entry.secrets, id))
+      .map((id) => problem(["secrets", id], `Map the secret ${id} to an environment variable`)),
     ...undeclared,
   ];
 };

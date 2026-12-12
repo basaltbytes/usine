@@ -1,3 +1,5 @@
+import { EffectName, EffectMoment } from "@usine/core/effect";
+import { StreamName } from "@usine/core/plugin";
 import { FactoryEventKind } from "@usine/core/factory-event";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { Permission } from "@usine/core/access";
@@ -9,7 +11,7 @@ import {
   streamViewFields,
 } from "@usine/core/plugin";
 import { type Brand, Effect, JsonSchema, Result, Schema, Struct } from "effect";
-import { HostPattern } from "./host.ts";
+import { Egress, SettingReference } from "./host.ts";
 import type { MessageDeclaration } from "./message.ts";
 import type { OperationDescriptor } from "./operation.ts";
 import { type Plugin, SecretDeclaration } from "./plugin.ts";
@@ -50,7 +52,18 @@ export const PluginManifestJson = Schema.Struct({
   name: PluginName,
   settings: JsonSchemaJson,
   secrets: Schema.Array(SecretDeclaration),
-  egress: Schema.Array(HostPattern),
+  egress: Schema.Array(Egress),
+  secretSettings: SettingReference.pipe(Schema.Array, Schema.optionalKey),
+  effects: Schema.Struct({
+    name: EffectName,
+    args: JsonSchemaJson,
+    moments: Schema.Array(EffectMoment),
+    streams: Schema.Union([Schema.Literal("any"), Schema.Array(StreamName)]),
+    templated: Schema.Boolean,
+    idempotent: Schema.Boolean,
+    revertible: Schema.Boolean,
+    instructions: Schema.OptionFromNullOr(Schema.String),
+  }).pipe(Schema.Array, Schema.optionalKey),
   uses: Schema.Array(HostServiceName),
   streams: Schema.Array(StreamDescriptorJson),
   factoryEvents: Schema.Array(FactoryEventKind),
@@ -73,7 +86,7 @@ export class ManifestEncodingError extends Schema.TaggedError<
 const jsonSchemaOf = <T>(
   plugin: string,
   path: string,
-  schema: Schema.Codec<T, Schema.JsonObject>,
+  schema: Schema.Codec<T, Schema.Json>,
 ): Result.Result<JsonSchema.JsonSchema, ManifestEncodingError> =>
   Result.try({
     try: () => {
@@ -118,7 +131,17 @@ export const manifestJson = Effect.fn("manifestJson")(function* <Settings, Uses,
   plugin: Plugin<Settings, Uses, Facts>,
 ) {
   yield* Effect.annotateCurrentSpan({ plugin: plugin.name });
-  const manifest = Struct.omit(plugin, ["layer", "checkSettings"]);
+  const manifest = Struct.omit(plugin, ["layer", "checkSettings", "effectPlans"]);
+  const effects = yield* Effect.fromResult(
+    Result.all(
+      (plugin.effects ?? []).map((spec, index) =>
+        Result.map(jsonSchemaOf(plugin.name, `effects[${index}].args`, spec.args), (args) => ({
+          ...spec,
+          args,
+        })),
+      ),
+    ),
+  );
   const settings = yield* Effect.fromResult(jsonSchemaOf(plugin.name, "settings", plugin.settings));
   const streams = yield* Effect.fromResult(
     Result.all(plugin.streams.map((stream, index) => streamJson(plugin.name, index, stream))),
@@ -131,8 +154,15 @@ export const manifestJson = Effect.fn("manifestJson")(function* <Settings, Uses,
       plugin.operations.map((operation, index) => operationJson(plugin.name, index, operation)),
     ),
   );
+  const data = {
+    ...manifest,
+    settings,
+    streams,
+    messages,
+    operations,
+  };
   return yield* Schema.encodeUnknownEffect(PluginManifestJson)(
-    { ...manifest, settings, streams, messages, operations },
+    plugin.effects === undefined ? data : { ...data, effects },
     { onExcessProperty: "error" },
   ).pipe(
     Effect.mapError((error) =>

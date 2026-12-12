@@ -1,3 +1,6 @@
+import { EffectRegistry, type RegisteredEffects } from "@usine/config/effect";
+import { loopOutcomes } from "@usine/config/loop";
+import { LABEL_INSTRUCTIONS, GITHUB_LABELS } from "@usine/core/effect";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import { type ApprovalNotesFor, approvalFor } from "./approval.ts";
 import { labelsLane } from "./board/projection.ts";
@@ -247,9 +250,7 @@ export const CI_INSTRUCTIONS = Schema.NonEmptyString.make(
   "\n\nusine waits for CI on the pull request that you push to. Push your commits to the pull request's branch before you end, and don't wait for CI.",
 );
 
-/** The sentence that tells the agent that usine changes the item's labels. */
-export const LABEL_INSTRUCTIONS =
-  "\n\nusine moves the labels of this issue or pull request. Do not add or remove labels.";
+export { LABEL_INSTRUCTIONS } from "@usine/core/effect";
 
 /**
  * Who ends a run of a loop: `ci` on a loop with a CI policy, where an outcome applies only when
@@ -263,22 +264,27 @@ type RunEnding = "ci" | "report";
  * says that an outcome applies only when the agent pushes no commit. Returns `None` for one
  * outcome that the `report` ends a run with, which needs no marker.
  */
-const outcomeInstructions = (outcomes: LoopOutcomes, ending: RunEnding): Option.Option<string> => {
+const outcomeInstructions = (
+  outcomes: LoopOutcomes,
+  ending: RunEnding,
+  labels: boolean,
+): Option.Option<string> => {
   const lines = Object.entries(outcomes).map(
     ([name, { when }]) =>
       `- ${outcomeMarker(OutcomeName.make(name))}: ${when.trim().replace(/\s+/gu, " ")}`,
   );
+  const action = labels ? "applies the outcome's label changes" : "records the outcome";
   if (ending === "ci")
     return Option.some(
       Schema.NonEmptyString.make(
-        `\n\nIf you push no commit to the pull request, CI doesn't run again, so start your final report with the marker of the outcome that matches how your work ended. usine then applies the outcome's label changes. When you push a commit, CI decides and usine ignores the marker. A question or blocker marker takes precedence.\n${lines.join("\n")}`,
+        `\n\nIf you push no commit to the pull request, CI doesn't run again, so start your final report with the marker of the outcome that matches how your work ended. usine then ${action}. When you push a commit, CI decides and usine ignores the marker. A question or blocker marker takes precedence.\n${lines.join("\n")}`,
       ),
     );
   return lines.length < 2
     ? Option.none()
     : Option.some(
         Schema.NonEmptyString.make(
-          `\n\nStart your final report with the marker of the outcome that matches how your work ended. usine applies the outcome's label changes when the run succeeds. A question or blocker marker takes precedence.\n${lines.join("\n")}`,
+          `\n\nStart your final report with the marker of the outcome that matches how your work ended. usine ${action} when the run succeeds. A question or blocker marker takes precedence.\n${lines.join("\n")}`,
         ),
       );
 };
@@ -294,12 +300,29 @@ export const ISSUE_INSTRUCTIONS =
  */
 export const withGeneratedInstructions = (
   prompt: string,
-  loop: Pick<LoopFile, "ci" | "labels">,
+  loop: Pick<LoopFile, "ci" | "labels"> & Partial<Pick<LoopFile, "effects" | "outcomes">>,
+  registry: RegisteredEffects = EffectRegistry.defaultValue(),
 ) => {
-  const labels = Option.isSome(loop.labels) ? LABEL_INSTRUCTIONS : "";
-  const outcomes = Option.flatMap(
-    Option.flatMap(loop.labels, (declared) => declared.outcomes),
-    (declared) => outcomeInstructions(declared, Option.isSome(loop.ci) ? "ci" : "report"),
+  const names = new Set([
+    ...(Option.isSome(loop.labels) ? [GITHUB_LABELS] : []),
+    ...(loop.effects ?? []).map((entry) => entry.use),
+  ]);
+  const labels = [...names]
+    .map((name) =>
+      name === GITHUB_LABELS
+        ? LABEL_INSTRUCTIONS
+        : Option.getOrElse(
+            registry.specs.find((spec) => spec.name === name)?.instructions ?? Option.none(),
+            () => "",
+          ),
+    )
+    .join("");
+  const outcomes = Option.flatMap(loopOutcomes(loop), (declared) =>
+    outcomeInstructions(
+      declared,
+      Option.isSome(loop.ci) ? "ci" : "report",
+      Option.isNone(loop.outcomes ?? Option.none()),
+    ),
   );
   const instructions = Option.map(loop.ci, () => CI_INSTRUCTIONS);
   return {
@@ -433,6 +456,7 @@ export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function
     options.repository,
     options.payload,
   );
+  const registry = yield* EffectRegistry;
   return Submission.make({
     event: Event.make({
       id: EventId.make(options.dedupKey),
@@ -449,7 +473,7 @@ export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function
     lane: yield* eventLane(options),
     repository: options.repository.name,
     revision: options.revision,
-    ...withGeneratedInstructions(options.task, options.loop),
+    ...withGeneratedInstructions(options.task, options.loop, registry),
   });
 });
 

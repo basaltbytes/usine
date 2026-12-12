@@ -272,6 +272,7 @@ const checkPlugin = Effect.fn("PluginLoader.checkPlugin")(function* (
     name: plugin.name,
     settings: plugin.settings,
     secrets: plugin.secrets,
+    secretSettings: plugin.secretSettings ?? [],
     bundled: origin.bundled,
   };
   const problems = pluginEntryProblems(

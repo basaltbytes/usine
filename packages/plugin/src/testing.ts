@@ -12,6 +12,8 @@ import {
   PluginSecrets,
   PluginSettings,
   restrictEgress,
+  configuredHosts,
+  settingStrings,
   type SecretId,
   type SourceFailureReport,
 } from "./host.ts";
@@ -64,7 +66,9 @@ export const testHost = <Settings, Uses, Facts>(
     Effect.gen(function* () {
       const failures = yield* Ref.make<ReadonlyArray<ReadonlyArray<SourceFailureReport>>>([]);
       const cursors = yield* Ref.make<ReadonlyMap<CursorKey, Schema.Json>>(new Map());
-      const declared = new Set(plugin.secrets.map(({ id }) => id));
+      const declared = new Set<string>(plugin.secrets.map(({ id }) => id));
+      for (const ref of plugin.secretSettings ?? [])
+        for (const id of settingStrings(options.settings, ref.setting)) declared.add(id);
       const secrets = options.secrets ?? new Map<SecretId, string>();
       return Context.make(PluginSettings<Settings>(), options.settings).pipe(
         Context.add(PluginSecrets, {
@@ -75,7 +79,13 @@ export const testHost = <Settings, Uses, Facts>(
                   PluginError.make({ message: `The plugin doesn't declare the secret ${id}` }),
                 ),
         }),
-        Context.add(PluginHttp, restrictEgress(options.http ?? unanswered, plugin.egress)),
+        Context.add(
+          PluginHttp,
+          restrictEgress(
+            options.http ?? unanswered,
+            configuredHosts(plugin.egress, options.settings),
+          ),
+        ),
         Context.add(PluginCursors, {
           read: <T, E extends Schema.Json>(key: CursorKey, schema: Schema.Codec<T, E>) =>
             Ref.get(cursors).pipe(

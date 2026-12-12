@@ -1,7 +1,16 @@
 import type { CursorKey } from "@usine/core/cursor";
 import { type MessageEntry, renderTitledFromCatalog } from "@usine/core/message";
 import { SourceFailure } from "@usine/core/plugin";
-import { type Brand, Context, Effect, Option, type Redacted, Schema, Struct } from "effect";
+import {
+  type Brand,
+  Context,
+  Effect,
+  Option,
+  Predicate,
+  type Redacted,
+  Schema,
+  Struct,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import { PluginError } from "./error.ts";
 import type { OperationDescriptor } from "./operation.ts";
@@ -20,7 +29,7 @@ export const HostPattern = Schema.String.check(
 export type HostPattern = typeof HostPattern.Type;
 
 /** Whether `host` is one of `egress`; a `*.` pattern matches the hosts below it, not itself. */
-export const allowsHost = (egress: ReadonlyArray<HostPattern>, host: string): boolean => {
+export const allowsHost = (egress: ReadonlyArray<string>, host: string): boolean => {
   const name = host.toLowerCase();
   return egress.some((pattern) =>
     pattern.startsWith("*.") ? name.endsWith(pattern.slice(1)) : name === pattern,
@@ -41,7 +50,7 @@ const MAX_REDIRECTS = 10;
  */
 export const restrictEgress = (
   client: HttpClient.HttpClient,
-  egress: ReadonlyArray<HostPattern>,
+  egress: ReadonlyArray<string>,
 ): HttpClient.HttpClient =>
   HttpClient.make((request, url, _signal, fiber) =>
     allowsHost(egress, url.hostname)
@@ -204,3 +213,30 @@ export const checkRepairs = Effect.fn("checkRepairs")(function* (
     );
   }
 });
+
+export const SettingReference = Schema.Struct({ setting: Schema.NonEmptyString });
+export const Egress = Schema.Union([HostPattern, SettingReference]);
+export type Egress = typeof Egress.Type;
+
+/** Each * selects the values of one table in the plugin's settings. */
+export const settingStrings = <Settings>(
+  settings: Settings,
+  path: string,
+): ReadonlyArray<string> => {
+  let values: ReadonlyArray<unknown> = [settings];
+  for (const key of path.split(".")) {
+    values = values.flatMap((value) =>
+      Predicate.isObject(value) ? (key === "*" ? Object.values(value) : [value[key]]) : [],
+    );
+  }
+  return values.filter(Predicate.isString);
+};
+export const configuredHosts = <Settings>(entries: ReadonlyArray<Egress>, settings: Settings) =>
+  entries.flatMap((entry) =>
+    Predicate.isString(entry)
+      ? [entry]
+      : settingStrings(settings, entry.setting).flatMap((value) => {
+          const url = URL.parse(value);
+          return url === null ? [] : [url.hostname];
+        }),
+  );

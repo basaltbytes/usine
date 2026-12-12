@@ -1,7 +1,7 @@
 {
   "name": "@usine/core",
   "version": "0.10.0",
-  "description": "Domain model for usine: Event → Run → Step → Attempt, branded ids, the run state machine, and the typed attempt-failure taxonomy.",
+  "description": "Domain model for usine: Event \u2192 Run \u2192 Step \u2192 Attempt, branded ids, the run state machine, and the typed attempt-failure taxonomy.",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -238,6 +238,10 @@
     "./display": {
       "types": "./dist/display.d.ts",
       "default": "./dist/display.js"
+    },
+    "./effect": {
+      "types": "./dist/effect.d.ts",
+      "default": "./dist/effect.js"
     }
   },
   "publishConfig": {

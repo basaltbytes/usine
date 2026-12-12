@@ -1,3 +1,5 @@
+import { DeclaredEffect, GITHUB_LABELS } from "@usine/core/effect";
+import { LoopOutcome, OutcomeName } from "@usine/core/loop";
 import { CheckRunName } from "@usine/core/check-run";
 import { CiPolicy } from "@usine/core/ci";
 import { AgentName } from "@usine/core/agent";
@@ -93,9 +95,15 @@ export const labelChangeAt = (
 /** Returns each label that `labels` adds or removes, once, ignoring case, in declaration order. */
 export const declaredLabelNames = (
   labels: Option.Option<LoopLabels>,
+  effects: ReadonlyArray<DeclaredEffect> = [],
 ): ReadonlyArray<GitHubLabelName> => {
   const green = Option.flatMap(labels, ({ onGreen }) => onGreen);
   const changes = [
+    ...effects.flatMap((entry) =>
+      entry.use === GITHUB_LABELS
+        ? Option.toArray(Schema.decodeUnknownOption(LoopLabelChange)(entry.with))
+        : [],
+    ),
     ...(["start", "question", "blocked"] as const).flatMap((moment) =>
       Option.toArray(labelChangeAt(labels, moment)),
     ),
@@ -115,6 +123,63 @@ export const declaredLabelNames = (
       seen.add(key);
       return true;
     });
+};
+
+export const OutcomeDescriptions = Schema.Record(
+  Schema.String,
+  Schema.Struct({ when: LoopOutcome.fields.when }),
+).check(
+  Schema.makeFilter((values) => Object.keys(values).length > 0 || "Expected at least one outcome"),
+  Schema.makeFilter((values) => {
+    const invalid = Object.keys(values).find((key) => !Schema.is(OutcomeName)(key));
+    return (
+      invalid === undefined || { path: [invalid], issue: "Expected a kebab-case outcome name" }
+    );
+  }),
+);
+
+export const loopOutcomes = (
+  loop: Pick<LoopFile, "labels"> & Partial<Pick<LoopFile, "outcomes">>,
+): Option.Option<LoopOutcomes> =>
+  Option.orElse(
+    Option.flatMap(loop.labels, (labels) => labels.outcomes),
+    () =>
+      Option.map(loop.outcomes ?? Option.none(), (values) =>
+        Object.fromEntries(
+          Object.entries(values).map(([key, value]) => [key, LoopOutcome.make(value)]),
+        ),
+      ),
+  );
+
+export const labelEffects = (labels: Option.Option<LoopLabels>): ReadonlyArray<DeclaredEffect> => {
+  const entries: Array<DeclaredEffect> = [];
+  const append = (
+    moment: string,
+    change: Pick<LoopLabelChange, "add" | "remove">,
+    target = "item",
+  ) =>
+    entries.push(
+      DeclaredEffect.make({
+        use: GITHUB_LABELS,
+        on: [moment],
+        with: { add: change.add, remove: change.remove, target },
+      }),
+    );
+  for (const moment of ["start", "question", "blocked"] as const) {
+    const change = labelChangeAt(labels, moment);
+    if (Option.isSome(change)) append(moment, change.value);
+  }
+  if (Option.isSome(labels)) {
+    const { onGreen, outcomes } = labels.value;
+    if (Option.isSome(onGreen)) {
+      append("ci_green", onGreen.value);
+      if (Option.isSome(onGreen.value.pullRequest))
+        append("ci_green", onGreen.value.pullRequest.value, "pull_request");
+    }
+    if (Option.isSome(outcomes))
+      for (const [name, value] of Object.entries(outcomes.value)) append("outcome." + name, value);
+  }
+  return entries;
 };
 
 /** A registered repository name or the expression that selects one for each event. */
@@ -173,6 +238,13 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
      */
     labels: Schema.Option(LoopLabels).pipe(
       Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+      Schema.withConstructorDefault(Effect.succeedNone),
+    ),
+    effects: Schema.Array(DeclaredEffect).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed([])),
+      Schema.withConstructorDefault(Effect.succeed([])),
+    ),
+    outcomes: Schema.OptionFromOptionalKey(OutcomeDescriptions).pipe(
       Schema.withConstructorDefault(Effect.succeedNone),
     ),
     /** The repository access of the loop's attempts. */

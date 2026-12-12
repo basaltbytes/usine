@@ -1,3 +1,5 @@
+export { gitHubLabelHandler } from "./effects/labels.ts";
+import { labelSpec, labelPlan, labelHandlers } from "./effects/labels.ts";
 import { ItemRef } from "@usine/core/item";
 import { GitHubItemKey } from "@usine/github/item";
 import { HostServiceName } from "@usine/core/plugin";
@@ -186,8 +188,10 @@ export const gitHubPlugin = definePlugin<GitHubSettings, PluginGitHub, GitHubFac
   messages: gitHubMessages,
   webhook: Option.some(gitHubWebhook),
   operations: [],
+  effects: [labelSpec],
+  effectPlans: new Map([[labelSpec.name, labelPlan]]),
   checkSettings: Option.some(checkGitHubSettings),
-  layer: gitHubSource.pipe(Layer.merge(Operations.none)),
+  layer: Layer.mergeAll(gitHubSource, Operations.none, labelHandlers),
 });
 
 export default gitHubPlugin;

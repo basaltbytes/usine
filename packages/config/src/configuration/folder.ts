@@ -150,6 +150,17 @@ export class ConfigurationFolder extends Context.Service<
               );
               const references = referenceIndex(config.success, agents);
               for (const loop of loops) {
+                const invalid = parser.invalidEffects(
+                  loopPath(loop.name),
+                  loop,
+                  Object.fromEntries(
+                    Object.entries(config.success.plugins).map(([name, entry]) => [
+                      name,
+                      entry.settings,
+                    ]),
+                  ),
+                );
+                if (Option.isSome(invalid)) problems.push(invalid.value);
                 const failure = loopReferenceFailure(loopPath(loop.name), loop, references);
                 if (Option.isSome(failure)) problems.push(failure.value);
               }

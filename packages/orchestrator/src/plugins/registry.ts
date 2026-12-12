@@ -1,3 +1,4 @@
+import { EffectRegistry } from "@usine/config/effect";
 import { CORE_ENTRY_KEYS, type KnownPlugins, PluginCatalog } from "@usine/config/plugin";
 import { CORE_TRIGGER_KEYS, makeStreamCatalog, StreamCatalog } from "@usine/config/stream";
 import { coreNamespaces } from "@usine/api/messages";
@@ -122,6 +123,12 @@ const checkContributions = Effect.fn("PluginRegistry.checkContributions")(functi
     codes.add(message.code);
     yield* checkEntry(message).pipe(Effect.mapError((error) => refuse(plugin.name, error.message)));
   }
+  const names = new Set<string>();
+  for (const spec of plugin.effects ?? []) {
+    if (!spec.name.startsWith(prefix) || names.has(spec.name))
+      return yield* refuse(plugin.name, `Invalid or duplicate effect name ${spec.name}`);
+    names.add(spec.name);
+  }
   const operations = new Set<string>();
   for (const operation of plugin.operations) {
     if (!operation.name.startsWith(prefix)) {
@@ -223,8 +230,14 @@ const knownPlugins = (loads: ReadonlyArray<PluginLoad>): KnownPlugins => ({
       Option.filter(importedPlugin(load), ({ name }) => name === load.origin.name),
       {
         onNone: () => [],
-        onSome: ({ name, settings, secrets }) => [
-          { name, settings, secrets, bundled: load.origin.bundled },
+        onSome: ({ name, settings, secrets, secretSettings }) => [
+          {
+            name,
+            settings,
+            secrets,
+            secretSettings: secretSettings ?? [],
+            bundled: load.origin.bundled,
+          },
         ],
       },
     ),
@@ -254,7 +267,17 @@ const registryContext = Effect.fn("PluginRegistry.context")(function* (
     plugins,
     owner: (stream) => Option.fromUndefinedOr(owners.get(stream)),
     get: (name) => Option.fromUndefinedOr(plugins.find((plugin) => plugin.name === name)),
-  }).pipe(Context.add(StreamCatalog, catalog), Context.add(PluginCatalog, known));
+  }).pipe(
+    Context.add(StreamCatalog, catalog),
+    Context.add(PluginCatalog, known),
+    Context.add(EffectRegistry, {
+      specs: plugins.flatMap((plugin) => plugin.effects ?? []),
+      handler: (name) =>
+        Option.fromUndefinedOr(
+          plugins.find((plugin) => name.startsWith(plugin.name + "."))?.effectPlans?.get(name),
+        ),
+    }),
+  );
 });
 
 /** The plugins that the server loaded, checked at startup. */

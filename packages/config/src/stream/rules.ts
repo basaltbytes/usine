@@ -101,7 +101,7 @@ const triggerProblems = (trigger: Trigger, descriptor: StreamDescriptor) => {
  * and no pull request change in `on_green` on a pull request stream.
  */
 const loopKeyProblems = (
-  loop: Pick<LoopFile, "ci" | "check" | "labels" | "repository">,
+  loop: Pick<LoopFile, "ci" | "check" | "labels" | "repository" | "outcomes">,
   descriptor: StreamDescriptor,
   keys: LoopKeyNames,
 ): ReadonlyArray<Problem> => {
@@ -134,6 +134,18 @@ const loopKeyProblems = (
       path: ["check"],
       message: `Expected no check on ${withArticle(label)} loop: usine posts the check run on the head of the pull request that started a run`,
     });
+  if (Option.isSome(loop.outcomes)) {
+    if (Option.isSome(Option.flatMap(loop.labels, (labels) => labels.outcomes)))
+      problems.push({
+        path: ["outcomes"],
+        message: "Declare outcomes in only one of outcomes and labels.outcomes",
+      });
+    if (!descriptor.pullRequest && Option.isSome(loop.ci))
+      problems.push({
+        path: ["outcomes"],
+        message: "Only a pull request stream can use outcomes with CI",
+      });
+  }
   const onGreen = Option.flatMap(loop.labels, ({ onGreen }) => onGreen);
   if (lists("labels") && Option.isSome(onGreen) !== Option.isSome(loop.ci))
     problems.push({

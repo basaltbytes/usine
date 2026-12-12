@@ -1,3 +1,9 @@
+import {
+  EffectRegistry,
+  effectProblem,
+  type PluginSettingsTable,
+  type RegisteredEffects,
+} from "./effect.ts";
 import { CheckRunName } from "@usine/core/check-run";
 import { catalog } from "@usine/agents/harness";
 import { boardRepositories, loopProject, repositoryProject } from "./project/operations.ts";
@@ -148,6 +154,8 @@ class LoopFrontmatter extends Schema.Class<
     repository: Schema.OptionFromOptionalKey(WorkRepository),
     check: Schema.OptionFromOptionalKey(CheckRunName),
     labels: Schema.OptionFromOptionalKey(LoopLabelsFromYaml),
+    effects: LoopFile.fields.effects,
+    outcomes: LoopFile.fields.outcomes,
     priority: Schema.OptionFromOptionalKey(LoopPriority),
   }).check(
     disjointLabelChanges("labels", {
@@ -512,7 +520,7 @@ const agentName = (file: InstancePath): Effect.Effect<AgentName, ConfigFileError
     ),
   );
 
-const interpolations = (file: InstancePath, body: PromptTemplate) => {
+export const interpolations = (file: InstancePath, body: string) => {
   const expressions: Array<Interpolation> = [];
   const problems: Array<ConfigFileError> = [];
   let cursor = 0;
@@ -843,6 +851,7 @@ const LoopText = Schema.Struct({
 });
 
 const makeCheckLoopDraft = (
+  effects: RegisteredEffects,
   engine: ExpressionEngine["Service"],
   streams: StreamCatalog["Service"],
 ) =>
@@ -931,6 +940,23 @@ const makeCheckLoopDraft = (
       : Option.none();
     if (Option.isSome(checked) && Result.isFailure(checked.value))
       problems.push(checked.value.failure);
+    if (Result.isSuccess(parsed)) {
+      const plugins = Option.getOrUndefined(references)?.plugins;
+      problems.push(
+        ...Option.toArray(
+          effectProblem(
+            effects,
+            file,
+            parsed.success,
+            plugins === undefined
+              ? undefined
+              : Object.fromEntries(
+                  Object.entries(plugins).map(([name, value]) => [name, value.settings]),
+                ),
+          ),
+        ),
+      );
+    }
     const condition = Schema.decodeUnknownOption(
       Schema.Struct({ trigger: Schema.Struct({ if: authored ? ConditionFromYaml : Source }) }),
     )(value);
@@ -982,6 +1008,7 @@ const makeCheckLoopDraft = (
   });
 
 const makeParseLoopFile = (
+  effects: RegisteredEffects,
   engine: ExpressionEngine["Service"],
   streams: StreamCatalog["Service"],
 ) =>
@@ -989,6 +1016,8 @@ const makeParseLoopFile = (
     (file: InstancePath, source: string): Effect.Effect<LoopFile, ConfigFileError> =>
       Effect.gen(function* () {
         const draft = yield* parseLoopDraft(file, source);
+        const invalid = effectProblem(effects, file, draft);
+        if (Option.isSome(invalid)) return yield* invalid.value;
         const descriptor = yield* streamDescriptor(streams, file, draft.trigger.on);
         const loop = yield* Effect.fromResult(
           checkStream(file, draft, descriptor, AUTHORED_KEY_NAMES),
@@ -1058,7 +1087,7 @@ const makeConfigWarnings = (engine: ExpressionEngine["Service"]) =>
       for (const label of undeclared.values()) {
         warnings.push(UndeclaredTriggerLabelWarning.make({ loop: loop.name, label }));
       }
-      for (const label of declaredLabelNames(loop.labels)) {
+      for (const label of declaredLabelNames(loop.labels, loop.effects)) {
         if (!declared.has(canonicalLabelName(label))) {
           warnings.push(UndeclaredLabelChangeWarning.make({ loop: loop.name, label }));
         }
@@ -1121,6 +1150,11 @@ export class ConfigParser extends Context.Service<
      * Returns the problem of a loop `value`, in either form, whose `trigger.on` names no
      * registered stream, or `None`.
      */
+    readonly invalidEffects: (
+      file: InstancePath,
+      loop: LoopFile,
+      settings: PluginSettingsTable,
+    ) => Option.Option<ConfigFileError>;
     readonly unknownStream: (
       file: InstancePath,
       value: Schema.Json,
@@ -1158,7 +1192,8 @@ export class ConfigParser extends Context.Service<
       const engine = yield* ExpressionEngine;
       const streams = yield* StreamCatalog;
       const plugins = yield* PluginCatalog;
-      return makeConfigParser(engine, streams, plugins);
+      const effects = yield* EffectRegistry;
+      return makeConfigParser(engine, streams, plugins, effects);
     }),
   );
 }
@@ -1168,12 +1203,14 @@ export const makeConfigParser = (
   engine: ExpressionEngine["Service"],
   streams: StreamCatalog["Service"],
   plugins: KnownPlugins = PluginCatalog.defaultValue(),
+  effects: RegisteredEffects = EffectRegistry.defaultValue(),
 ): ConfigParser["Service"] => ({
   configWarnings: makeConfigWarnings(engine),
-  checkLoopDraft: makeCheckLoopDraft(engine, streams),
+  checkLoopDraft: makeCheckLoopDraft(effects, engine, streams),
   parseUsineYaml: makeParseUsineYaml(plugins),
   parseAgentFile,
-  parseLoopFile: makeParseLoopFile(engine, streams),
+  parseLoopFile: makeParseLoopFile(effects, engine, streams),
+  invalidEffects: (file, loop, settings) => effectProblem(effects, file, loop, settings),
   unknownStream: (file, value) =>
     Option.flatMap(
       Option.map(decodeStreamName(value), ({ trigger }) => trigger.on),

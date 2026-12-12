@@ -208,6 +208,7 @@
     "@usine/gateway": "workspace:*",
     "@usine/plugin-github": "workspace:*",
     "@usine/plugin-schedule": "workspace:*",
+    "@usine/plugin-webhook": "workspace:*",
     "@usine/tsconfig": "workspace:*",
     "effect": "catalog:",
     "typescript": "catalog:",
