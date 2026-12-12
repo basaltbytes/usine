@@ -149,7 +149,7 @@ const github = {
   polling: {
     labels: () =>
       Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
-    missingIssues: () => Effect.succeed([]),
+    checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
     changes: (_, cursor) =>
       Effect.gen(function* () {
         const updatedAt = yield* DateTime.now;

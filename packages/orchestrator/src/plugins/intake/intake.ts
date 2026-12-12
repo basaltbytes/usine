@@ -683,7 +683,8 @@ const makeIntakes = Effect.gen(function* () {
             message: `The observation of ${observation.item} on ${observation.stream} has no changedAt, which every item stream needs`,
           });
         }
-        if (plugin !== factorySource) yield* upsertProjection(observation, observation.changedAt.value);
+        if (plugin !== factorySource)
+          yield* upsertProjection(observation, observation.changedAt.value);
       }
       const empty: IntakeResult = { submissions: [], revokedRuns: 0, failures: [] };
       const repository = Option.flatMap(observation.repository, (name) =>

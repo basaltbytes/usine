@@ -148,7 +148,7 @@ const makeSource = Effect.gen(function* () {
       cursor = page.next;
     } while (cursor !== undefined);
     const unsettled = yield* intake.unsettled(stream, Option.none());
-    for (const item of unsettled.slice(0, 50)) {
+    for (const { itemKey: item } of unsettled.slice(0, 50)) {
       const id = idOf(item);
       if (Option.isSome(id)) yield* refresh(id.value);
     }
