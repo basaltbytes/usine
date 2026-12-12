@@ -174,11 +174,14 @@ export interface TriggerIntake {
     repository: Option.Option<RepositoryName>,
     item: ItemKey,
   ) => Effect.Effect<void, PluginError>;
-  /** The items of the stream in the repository that the core still holds as open. */
+  /** Keys and stored payloads of the stream's open items in this repository. */
   readonly unsettled: (
     stream: StreamName,
     repository: Option.Option<RepositoryName>,
-  ) => Effect.Effect<ReadonlyArray<ItemKey>, PluginError>;
+  ) => Effect.Effect<
+    ReadonlyArray<{ readonly itemKey: ItemKey; readonly payload: Schema.JsonObject }>,
+    PluginError
+  >;
   /**
    * The pending cycle-budget resets of the source's items that the core has finished its own work
    * on, such as admitting the CI fixes that a reset replayed. A reset that isn't returned yet is

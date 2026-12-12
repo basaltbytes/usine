@@ -85,8 +85,7 @@ Pass a `CoveredProject` and the attempt's loop permission level to `GitHubApp.wo
 - `itemLabels(repository, item)`: every current label on an issue or pull request through REST, with pagination and no snapshot or label-history reads.
 - `baseRefHead(repository, baseRefName, known)`: the head commit of a base branch, from one conditional Git refs REST request with the ETag of `known`. A 304 returns `known` and costs no rate limit; a missing branch fails with a 404 `GitHubApiError`.
 - `snapshot(repository, item)`: the issue or pull request payload through GraphQL, with its SHA-256 content hash. The stored payload keeps timestamps; the hash excludes timestamp fields at every level.
-- `checkOpenIssues(repository, numbers)` checks up to 50 issues per GraphQL request. It returns missing issue numbers and closed issues with their update times for a fresh snapshot.
-- `missingIssues(repository, numbers)`: the numbers the repo no longer has, deleted or transferred. It sends one GraphQL request per 50 numbers, with an aliased `issue(number:)` field each; an issue that returns null is missing.
+- `checkOpenIssues(repository, open)` compares issue numbers and stored update times with GitHub in batches of up to 50. It returns missing numbers in `missing` and issues that closed, have a newer update time, or lack a stored update time in `changed`.
 
 Snapshots expose `labelEvents[labelName]` for each current label with available history:
 `actor.login`, `actor.type` (such as `Bot` or `User`), and `createdAt`. App actors use

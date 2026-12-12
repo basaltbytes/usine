@@ -8,26 +8,27 @@ import { Array as Arr, DateTime, Duration, Effect, Option, Result, Schema } from
 import { type PollFailure, pollFailure, repositoryFailureLogFields } from "./cycle.ts";
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
+const decodeUpdatedAt = Schema.decodeUnknownOption(Schema.DateTimeUtcFromString);
 
 /** The cooldown after a successful open issue check of a repository. */
 export const OPEN_ISSUE_CHECK_INTERVAL = Duration.minutes(10);
 
 /** The result of one open issue check in a poll cycle. */
 interface OpenIssueCheck {
-  /** Issues that need a fresh snapshot because their projections still show them as open. */
-  readonly closed: ReadonlyArray<ChangedIssue>;
+  /** Issues whose stored snapshots are stale. */
+  readonly changed: ReadonlyArray<ChangedIssue>;
   readonly failures: ReadonlyArray<PollFailure>;
   readonly nextPollAt: Option.Option<DateTime.Utc>;
 }
 
 export const NO_OPEN_ISSUE_CHECK: OpenIssueCheck = {
-  closed: [],
+  changed: [],
   failures: [],
   nextPollAt: Option.none(),
 };
 
 /**
- * Marks missing issues as gone and returns closed issues for the cycle to observe.
+ * Marks missing issues as gone and returns changed issues for the cycle to observe.
  * Reports GitHub request failures without failing the cycle. Fails on persistence errors.
  */
 export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(function* (
@@ -37,10 +38,11 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
   yield* Effect.annotateCurrentSpan({ repository });
   const github = yield* PluginGitHub;
   const unsettled = yield* intake.unsettled(issueStreamName, Option.some(repository));
-  const open = Arr.filterMap(unsettled, (key) =>
-    Option.match(decodeItemKey(key), {
+  const open = Arr.filterMap(unsettled, ({ itemKey, payload }) =>
+    Option.match(decodeItemKey(itemKey), {
       onNone: () => Result.failVoid,
-      onSome: ([, , number]) => Result.succeed(number),
+      onSome: ([, , number]) =>
+        Result.succeed({ number, updatedAt: decodeUpdatedAt(payload.updatedAt) }),
     }),
   );
   if (open.length === 0) {
@@ -71,7 +73,7 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
       failures: [pollFailure(repository, error)],
     };
   }
-  const { missing, closed } = result.success;
+  const { missing, changed } = result.success;
   for (const number of missing) {
     yield* intake.gone(issueStreamName, Option.some(repository), gitHubItemKey(repository, number));
     yield* Effect.logInfo("GitHub no longer has an open issue; it leaves the open lanes", {
@@ -83,7 +85,7 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
     repository,
     openIssues: open.length,
     missingIssues: missing.length,
-    closedIssues: closed.length,
+    changedIssues: changed.length,
   });
-  return { ...NO_OPEN_ISSUE_CHECK, closed } satisfies OpenIssueCheck;
+  return { ...NO_OPEN_ISSUE_CHECK, changed } satisfies OpenIssueCheck;
 });

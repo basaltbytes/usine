@@ -62,6 +62,11 @@ import { retryUnfetchedItems, UnfetchedItem } from "./unfetched-items.ts";
 
 const ITEM_CONCURRENCY = 4;
 
+const cursorLogFields = (cursor: PollCursor) => ({
+  watermark: Option.getOrNull(Option.map(cursor.watermark, DateTime.formatIso)),
+  conditional: Option.isSome(cursor.entityTag),
+});
+
 const WatchKey = Schema.NonEmptyString.pipe(Schema.brand("GitHubPollWatchKey"));
 type WatchKey = typeof WatchKey.Type;
 
@@ -292,6 +297,7 @@ export class PollingTriggers extends Context.Service<
       const checkOpenIssuesWhenDue = Effect.fn("PollingTriggers.checkOpenIssuesWhenDue")(function* (
         watched: WatchedRepository,
         fetched: ReadonlyMap<number, ChangedItem>,
+        cursor: PollCursor,
       ) {
         yield* Effect.annotateCurrentSpan({ repository: watched.repository });
         const key = cursorKey(watched.repository);
@@ -309,18 +315,16 @@ export class PollingTriggers extends Context.Service<
           return { ...NO_OPEN_ISSUE_CHECK, repairs: [] };
         }
         const checked = yield* checkOpenIssues(watched.intake, watched.repository);
-        const missed = checked.closed.filter(({ number }) => !fetched.has(number));
+        const missed = checked.changed.filter(({ number }) => !fetched.has(number));
         if (missed.length > 0) {
-          yield* Effect.logInfo(
-            "Refreshing issues that GitHub closed since their last observation",
-            {
-              repository: watched.repository,
-              items: missed.map(({ number, updatedAt }) => ({
-                number,
-                updatedAt: DateTime.formatIso(updatedAt),
-              })),
-            },
-          );
+          yield* Effect.logInfo("Refreshing issues that changed since their last observation", {
+            repository: watched.repository,
+            ...cursorLogFields(cursor),
+            items: missed.map(({ number, updatedAt }) => ({
+              number,
+              updatedAt: DateTime.formatIso(updatedAt),
+            })),
+          });
         }
         const repairs = yield* Effect.forEach(
           missed,
@@ -417,10 +421,7 @@ export class PollingTriggers extends Context.Service<
           yield* Effect.logDebug("Refreshing detected Items and open pull requests", {
             repository: watched.repository,
             detection: detected._tag,
-            watermark: Option.getOrUndefined(
-              Option.map(stored.cursor.watermark, DateTime.formatIso),
-            ),
-            conditional: Option.isSome(stored.cursor.entityTag),
+            ...cursorLogFields(stored.cursor),
             openPullRequests: stored.openPullRequests.length,
             refreshedPullRequests: refresh.refreshed.length,
             items: items.size,
@@ -436,7 +437,7 @@ export class PollingTriggers extends Context.Service<
               }),
             { concurrency: ITEM_CONCURRENCY },
           );
-          const openIssueCheck = yield* checkOpenIssuesWhenDue(watched, items);
+          const openIssueCheck = yield* checkOpenIssuesWhenDue(watched, items, stored.cursor);
           yield* hints.defer(openIssueCheck.nextPollAt);
           evaluations.push(...openIssueCheck.repairs);
           const observed = evaluations.flatMap((evaluation) =>

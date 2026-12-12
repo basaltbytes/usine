@@ -14,7 +14,14 @@ import { ItemProjection } from "./model.ts";
 const ItemProjectionRow = Schema.Struct(ItemProjection.fields);
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(ItemProjectionRow));
-const decodeItemKeys = Schema.decodeUnknownEffect(Schema.Array(ItemProjection.fields.itemKey));
+const decodeUnsettled = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      itemKey: ItemProjection.fields.itemKey,
+      payload: ItemProjection.fields.payload,
+    }),
+  ),
+);
 const encodePayload = Schema.encodeEffect(Schema.JsonObject);
 const encodeGoneAt = Schema.encodeEffect(ItemProjectionRow.fields.goneAt);
 
@@ -89,7 +96,7 @@ const makeReader = Effect.gen(function* () {
     ) {
       yield* Effect.annotateCurrentSpan({ repository, source });
       const rows = yield* database
-        .select({ itemKey: itemProjections.itemKey })
+        .select({ itemKey: itemProjections.itemKey, payload: itemProjections.payloadJson })
         .from(itemProjections)
         .where(
           and(
@@ -104,7 +111,7 @@ const makeReader = Effect.gen(function* () {
         )
         .orderBy(asc(itemProjections.ordinal))
         .execute();
-      return yield* decodeItemKeys(rows.map(({ itemKey }) => itemKey));
+      return yield* decodeUnsettled(rows, { onExcessProperty: "error" });
     }, persistence("list unsettled item projections")),
   } as const;
 });
@@ -210,14 +217,17 @@ export class ItemProjectionReader extends Context.Service<
       options: ItemProjectionListOptions,
     ) => Effect.Effect<ReadonlyArray<ItemProjection>, EnginePersistenceError>;
     /**
-     * Returns the keys of the items of `source` in `repository` that are still open: not marked
-     * gone, without a settlement time. Lowest ordinal first, without a limit.
+     * Returns keys and stored payloads for items with no settlement time or gone marker,
+     * lowest ordinal first, without a limit.
      */
     readonly unsettled: (
       source: PluginName,
       stream: StreamName,
       repository: Option.Option<RepositoryName>,
-    ) => Effect.Effect<ReadonlyArray<ItemKey>, EnginePersistenceError>;
+    ) => Effect.Effect<
+      ReadonlyArray<Pick<ItemProjection, "itemKey" | "payload">>,
+      EnginePersistenceError
+    >;
   }
 >()("@usine/engine/item-projection/item-projection/ItemProjectionReader") {
   /** Reads item snapshots from the supplied runtime database. */

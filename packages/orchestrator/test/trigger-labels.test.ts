@@ -396,8 +396,7 @@ describe("poll watch key", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
-          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
-          missingIssues: () => Effect.succeed([]),
+          checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
           labels: () =>
             Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
           changes: (_repository, cursor) =>
@@ -471,8 +470,7 @@ describe("poll watch key", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
-          checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
-          missingIssues: () => Effect.succeed([]),
+          checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
           labels: () =>
             Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
           changes: (_repository, cursor) =>

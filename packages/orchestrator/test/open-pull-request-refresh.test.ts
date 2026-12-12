@@ -97,8 +97,7 @@ const fakeRepository = (
   const baseRefReads: Array<string> = [];
   const snapshots: Array<number> = [];
   const github: GitHubPolling["Service"] = {
-    checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
-    missingIssues: () => Effect.succeed([]),
+    checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
     labels: () =>
       Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
     changes: (_repository, cursor) =>

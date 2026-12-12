@@ -123,7 +123,10 @@ export interface SourceIntake {
   readonly unsettled: (
     stream: StreamName,
     repository: Option.Option<RepositoryName>,
-  ) => Effect.Effect<ReadonlyArray<ItemKey>, EnginePersistenceError>;
+  ) => Effect.Effect<
+    ReadonlyArray<Pick<ItemProjection, "itemKey" | "payload">>,
+    EnginePersistenceError
+  >;
   readonly resets: Effect.Effect<ReadonlyArray<PendingReset>, EnginePersistenceError>;
   readonly acknowledge: (
     resets: ReadonlyArray<PendingReset>,
@@ -490,6 +493,7 @@ const makeIntakes = Effect.gen(function* () {
 
     const upsertProjection = Effect.fn("TriggerIntake.upsertProjection")(function* (
       observation: Observation,
+      changedAt: DateTime.Utc,
     ) {
       const projection = ItemProjection.make({
         itemKey: observation.item,
@@ -498,7 +502,9 @@ const makeIntakes = Effect.gen(function* () {
         stream: observation.stream,
         ordinal: observation.ordinal,
         settledAt: observation.settledAt,
-        contentHash: ItemContentHash.make(jsonKey(observation.fingerprint)),
+        contentHash: ItemContentHash.make(
+          jsonKey([observation.fingerprint, DateTime.formatIso(changedAt)]),
+        ),
         payload: observation.payload,
       });
       yield* items.upsert(projection);
@@ -664,7 +670,7 @@ const makeIntakes = Effect.gen(function* () {
             message: `The observation of ${observation.item} on ${observation.stream} has no changedAt, which every item stream needs`,
           });
         }
-        yield* upsertProjection(observation);
+        yield* upsertProjection(observation, observation.changedAt.value);
       }
       const empty: IntakeResult = { submissions: [], revokedRuns: 0, failures: [] };
       const repository = Option.flatMap(observation.repository, (name) =>

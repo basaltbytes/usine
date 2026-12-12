@@ -626,8 +626,8 @@ describe("GitHubPolling", () => {
     }).pipe(Effect.provide(pollingLayer(client)));
   });
 
-  it.effect("distinguishes closed and missing issues across batches of 50", () => {
-    const PresenceRequest = Schema.Struct({
+  it.effect("finds newer, closed, and missing issues across batches of 50", () => {
+    const IssueStatusRequest = Schema.Struct({
       query: Schema.String,
       variables: Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Int])),
     });
@@ -640,7 +640,7 @@ describe("GitHubPolling", () => {
         assert.strictEqual(request.body._tag, "Uint8Array");
         if (request.body._tag !== "Uint8Array") return assert.fail("missing JSON body");
         const { query, variables } = yield* Schema.decodeEffect(
-          Schema.fromJsonString(PresenceRequest),
+          Schema.fromJsonString(IssueStatusRequest),
         )(new TextDecoder().decode(request.body.body));
         const numbers = yield* Effect.forEach(
           Object.entries(variables).filter(([name]) => /^n\d+$/u.test(name)),
@@ -682,10 +682,22 @@ describe("GitHubPolling", () => {
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
       const numbers = Array.from({ length: 60 }, (_, index) => GitHubItemNumber.make(index + 1));
-      const checked = yield* polling.checkOpenIssues(repository, numbers);
+      const projectedTimes = new Map([
+        [8, "2026-08-30T22:00:00Z"],
+        [12, "2026-08-30T20:00:00Z"],
+        [56, "2026-08-30T20:00:00Z"],
+      ]);
+      const open = numbers.map((number) => ({
+        number,
+        updatedAt:
+          number === 9
+            ? Option.none()
+            : Option.some(DateTime.makeUnsafe(projectedTimes.get(number) ?? updatedAt)),
+      }));
+      const checked = yield* polling.checkOpenIssues(repository, open);
       assert.deepStrictEqual(
-        checked.closed,
-        [28, 51].map((number) =>
+        checked.changed,
+        [9, 12, 28, 51, 56].map((number) =>
           ChangedIssue.make({ number, updatedAt: DateTime.makeUnsafe(updatedAt) }),
         ),
       );
@@ -698,8 +710,8 @@ describe("GitHubPolling", () => {
         [50, 10],
       );
       assert.deepStrictEqual(asked.flat(), numbers);
-      const nextMissingIssues = yield* polling.missingIssues(repository, []);
-      assert.deepStrictEqual(nextMissingIssues, []);
+      const empty = yield* polling.checkOpenIssues(repository, []);
+      assert.deepStrictEqual(empty, { missing: [], changed: [] });
       assert.strictEqual(asked.length, 2);
     }).pipe(Effect.provide(pollingLayer(client)));
   });
@@ -728,13 +740,19 @@ describe("GitHubPolling", () => {
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
       const pending = yield* polling
-        .missingIssues(repository, [GitHubItemNumber.make(28), GitHubItemNumber.make(29)])
+        .checkOpenIssues(
+          repository,
+          [28, 29].map((number) => ({
+            number: GitHubItemNumber.make(number),
+            updatedAt: Option.none(),
+          })),
+        )
         .pipe(Effect.result, Effect.forkChild);
       yield* TestClock.adjust("10 seconds");
       const result = yield* Fiber.join(pending);
       assert.strictEqual(result._tag, "Success");
       if (result._tag !== "Success") return;
-      assert.deepStrictEqual(result.success, [GitHubItemNumber.make(28)]);
+      assert.deepStrictEqual(result.success.missing, [GitHubItemNumber.make(28)]);
       assert.strictEqual(requests, 2);
     }).pipe(Effect.provide(pollingLayer(client)));
   });
@@ -757,7 +775,13 @@ describe("GitHubPolling", () => {
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
       const failure = yield* polling
-        .missingIssues(repository, [GitHubItemNumber.make(28), GitHubItemNumber.make(29)])
+        .checkOpenIssues(
+          repository,
+          [28, 29].map((number) => ({
+            number: GitHubItemNumber.make(number),
+            updatedAt: Option.none(),
+          })),
+        )
         .pipe(Effect.flip);
       assert.strictEqual(failure._tag, "InvalidGitHubResponseError");
       assert.strictEqual(requests, 1);

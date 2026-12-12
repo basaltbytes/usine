@@ -1,6 +1,8 @@
 ---
 "@usine/github": minor
 "@usine/orchestrator": patch
+"@usine/plugin": minor
+"@usine/engine": minor
 ---
 
-`GitHubPolling.checkOpenIssues` and the GitHub host service report closed and missing issues separately in one batched check. `missingIssues` continues to return only missing issue numbers.
+`ItemProjectionReader.unsettled` and `TriggerIntake.unsettled` return item keys and stored payloads together. `GitHubPolling.checkOpenIssues` compares the stored update times with GitHub and reports changed and missing issues separately in one batched check.

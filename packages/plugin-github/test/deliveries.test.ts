@@ -135,7 +135,6 @@ describe("Webhook delivery polling", () => {
     () => {
       let requests = 0;
       const polling: Partial<GitHubPolling["Service"]> = {
-        missingIssues: () => Effect.succeed([]),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
         changes: (_repository, cursor) =>

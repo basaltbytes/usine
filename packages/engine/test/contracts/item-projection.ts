@@ -175,8 +175,14 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
             Option.some(repository),
           );
           assert.deepStrictEqual(unsettledIssues, [
-            ItemKey.make(`github:${repository}:12`),
-            ItemKey.make(`github:${repository}:28`),
+            {
+              itemKey: ItemKey.make(`github:${repository}:12`),
+              payload: { number: 12, state: "OPEN" },
+            },
+            {
+              itemKey: ItemKey.make(`github:${repository}:28`),
+              payload: { number: 28, state: "OPEN" },
+            },
           ]);
         }).pipe(Effect.provide(fixture.open));
       }).pipe(Effect.scoped),

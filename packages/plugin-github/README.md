@@ -43,7 +43,9 @@ The core's CI reconcile has its own interval, `settings.ci_poll_interval`.
 
 Each cycle reads the source's subscriptions, creates the labels that the instance declares in each registered repository, reads the changed issues and pull requests, and hands each to the core's intake. Every registered repository is read, whether or not a loop subscribes to it, so the Board shows its items. A repository's cursor is kept in `PluginCursors` under `poll:<repository>`; it is read again from scratch when a loop starts watching the repository or its trigger changes. The cycle waits for `PluginGitHub.awaitBackoff`, the instance's one GitHub backoff, before each cycle and hint.
 
-On the first poll after startup and the first poll at least 10 minutes after each successful check, the source checks the issues that the board still shows as open. If GitHub reports a closed issue that polling missed, the source fetches its full snapshot and evaluates its loops. It marks deleted and transferred issues as gone.
+On the first poll after startup and the first poll at least 10 minutes after each successful check, the source checks the issues that the board still shows as open. If GitHub reports a closed issue or a newer update time, the source fetches the full snapshot and evaluates its loops. It marks deleted and transferred issues as gone.
+
+The check only covers issues the board shows as open. It cannot recover a missed reopen of a settled issue or a missed pull request change, such as a close without a merge.
 
 ## Webhooks
 

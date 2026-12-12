@@ -157,8 +157,7 @@ describe("Board self-writes", () => {
           const github: GitHubPolling["Service"] = {
             itemLabels: () => Effect.die("unused item labels"),
             baseRefHead: unmovedBaseRefHead,
-            checkOpenIssues: () => Effect.succeed({ missing: [], closed: [] }),
-            missingIssues: () => Effect.succeed([]),
+            checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
             changes: (_repository, cursor) =>
               Effect.gen(function* () {
                 changeRequests += 1;
