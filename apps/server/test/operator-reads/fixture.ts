@@ -1,4 +1,4 @@
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { ConfigurationStore } from "@usine/config/configuration";
@@ -738,7 +738,7 @@ export const checkReads = ({
             Effect.succeed(TriggerRecheck.Matches({ settings: savedSettings(submission) })),
         }),
       ),
-      Layer.provide(LoopLabelWriter.none),
+      Layer.provide(LoopEffects.none),
     );
     const observation = OperatorObservation.layer.pipe(
       Layer.provide(memoryWalkthroughReviewStoreLayer),

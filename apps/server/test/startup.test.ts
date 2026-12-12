@@ -1,5 +1,5 @@
 import { testViewer } from "./support/viewer.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { Event, EventId, DedupKey } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -78,7 +78,6 @@ it.live(
                 inherited: [],
                 inheritedMissing: Option.none(),
                 loop: Option.none(),
-                item: Option.none(),
               },
             );
           }
@@ -141,7 +140,7 @@ it.live(
               Effect.succeed(TriggerRecheck.Matches({ settings: savedSettings(submission) })),
           }),
         ),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(LoopEffects.none),
       );
       const listener = yield* startupListener("0.5.1-next.341");
       const client = yield* HttpClient.HttpClient;

@@ -12,6 +12,7 @@ import {
   GitHubAccessNeed,
   type KnownNeedView,
   RunFailureNeed,
+  EffectFailureNeed,
   UnconfiguredWorkerNeed,
 } from "@usine/api/needs";
 import type { Can } from "@usine/core/can";
@@ -166,6 +167,23 @@ export const withNeedActions = (
         notice: withActions(need.notice, [
           coreAction("usine.approve", { runId: need.runId }, through(need.can.approve, route), {}),
         ]),
+      });
+    case "EffectFailureNeed":
+      return EffectFailureNeed.make({
+        ...need,
+        notice: withActions(
+          need.notice,
+          need.retryable
+            ? [
+                coreAction(
+                  "usine.retry_effect",
+                  { runId: need.runId, applicationId: need.applicationId },
+                  through(need.can.retryEffect, route),
+                  {},
+                ),
+              ]
+            : [],
+        ),
       });
     case "RunFailureNeed": {
       const { runId, unfinishedCiAttemptId, outcomePick } = need;

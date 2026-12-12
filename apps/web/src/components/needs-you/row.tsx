@@ -39,6 +39,11 @@ export const needRow = (need: NeedView): NeedRow =>
       loop,
       description: approvalReason,
     }),
+    EffectFailureNeed: ({ loop, notice }) => ({
+      loop,
+      heading: notice.title,
+      description: notice.message,
+    }),
     RunFailureNeed: ({ loop, fixRun, labelChangeFailure, notice }) => ({
       loop,
       description: fixRun !== null || labelChangeFailure !== undefined ? notice.message : null,

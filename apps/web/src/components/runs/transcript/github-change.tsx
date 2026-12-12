@@ -1,7 +1,8 @@
+import { EffectMoment } from "@usine/core/effect";
 import { GithubLogoIcon } from "@phosphor-icons/react";
-import type { LoopLabelMoment } from "@usine/core/loop";
+
 import type { LabelView } from "@usine/api/board";
-import type { LoopLabelsChangedView, ReviewedView } from "@usine/api/run";
+import type { EffectAppliedView, LoopLabelsChangedView, ReviewedView } from "@usine/api/run";
 import { Match } from "effect";
 import { Fragment, type ReactNode } from "react";
 import { ItemMark } from "~/components/item/mark";
@@ -75,16 +76,27 @@ const Labels = ({ change }: LabelsProps) => {
 };
 
 const moments = {
+  ci_green: "when CI passed",
+  failed: "when the run failed",
+  succeeded: "when the run succeeded",
+  canceled: "when the run was canceled",
+  handed_off: "when the fix run took over",
   start: "when the attempt started",
   question: "after the agent's question",
   blocked: "after the agent's blocker",
   outcome: "for the run's outcome",
-} satisfies Record<LoopLabelMoment, string>;
+} satisfies Record<EffectMoment, string>;
 
-type LoopLabelsLineProps = { readonly change: LoopLabelsChangedView };
+type LoopLabelsLineProps = { readonly change: LoopLabelsChangedView | EffectAppliedView };
 
 /** Renders the labels that usine changed for the loop's `labels`, apart from the agent's changes. */
 export const LoopLabelsLine = ({ change }: LoopLabelsLineProps) => {
+  if (change._tag === "EffectApplied")
+    return (
+      <p>
+        {change.effect} · {moments[change.moment]} · {change.state} {change.target} {change.failure}
+      </p>
+    );
   const removed = change.removed.length > 0;
   return (
     <p className="text-xs leading-reader wrap-anywhere text-muted-foreground">

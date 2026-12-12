@@ -1,3 +1,4 @@
+import { EffectRunner, type EffectNotRetryable } from "@usine/engine/effects";
 import { CodeHost } from "@usine/executor";
 import { jsonKey } from "@usine/core/json-key";
 import {
@@ -187,6 +188,7 @@ export type BoardMoveError =
 export type OperatorError =
   | AccessDenied
   | MergeError
+  | EffectNotRetryable
   | CiNotPassedError
   | WorkerPreflightRejectedError
   | LoopNotFoundError
@@ -618,6 +620,7 @@ const makeOperator = Effect.gen(function* () {
   const backoff = yield* GitHubBackoff;
   const githubChanges = yield* RunGitHubChanges;
   const ci = yield* CiMonitor;
+  const runner = yield* EffectRunner;
   const pools = yield* BillingPools;
   const instances = yield* CurrentInstance;
   const scope = yield* Effect.scope;
@@ -743,6 +746,16 @@ const makeOperator = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ runId, attemptId });
     const actor = yield* requestActor(instance.config.operator);
     yield* runs.resolveFailure(runId, attemptId, actor);
+  });
+
+  const retryEffect = Effect.fn("Operator.retryEffect")(function* (
+    runId: RunId,
+    applicationId: number,
+  ) {
+    const instance = yield* instances.get;
+    yield* authorize(instance, "retryEffect", runId);
+    yield* Effect.annotateCurrentSpan({ runId, applicationId });
+    yield* runner.retry(runId, applicationId);
   });
 
   const applyCiLabels = Effect.fn("Operator.applyCiLabels")(function* (
@@ -1198,6 +1211,7 @@ const makeOperator = Effect.gen(function* () {
     retry,
     resolveFailure,
     applyCiLabels,
+    retryEffect,
     pickOutcome,
     editAndRetry,
     retryWithCurrentAgent,
@@ -1274,6 +1288,10 @@ const makeSetupOperator = (errorTag: string) =>
       resetCycleBudget: refuse("resetCycleBudget", (askId: CycleBudgetAskId) => ({ askId })),
       retry: refuse("retry", run),
       resolveFailure: refuse("resolveFailure", attempt),
+      retryEffect: refuse("retryEffect", (runId: RunId, applicationId: number) => ({
+        runId,
+        applicationId,
+      })),
       applyCiLabels: refuse("applyCiLabels", attempt),
       pickOutcome: refuse(
         "pickOutcome",
@@ -1372,6 +1390,10 @@ export class Operator extends Context.Service<
      * displayed failed Attempt. Fails with `CiNotPassedError` while CI on the head hasn't passed in
      * full or after its pull request closed without a merge.
      */
+    readonly retryEffect: (
+      runId: RunId,
+      applicationId: number,
+    ) => Effect.Effect<void, OperatorError>;
     readonly applyCiLabels: (
       runId: RunId,
       attemptId: AttemptId,

@@ -1,4 +1,9 @@
-import { LoopLabelRecords } from "@usine/engine/loop-labels";
+import { Schema } from "effect";
+import { latestApplications } from "@usine/engine/effects";
+import { EffectFailureView } from "@usine/api/needs";
+import { GITHUB_LABELS } from "@usine/core/effect";
+import { LoopLabelChange } from "@usine/core/loop";
+import { EffectApplications } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { upgradeAttentionFor } from "../upgrade/projection.ts";
 import { capacityAttentionFor } from "../capacity.ts";
@@ -73,6 +78,7 @@ import {
   GitHubTokenFact,
   type NeedFact,
   RunFailureFact,
+  EffectFailureFact,
   UnconfiguredWorkerFact,
   UnconfirmedStopFact,
 } from "../needs/fact.ts";
@@ -171,7 +177,7 @@ const makeOverviewReader = Effect.gen(function* () {
   const acknowledgements = yield* AttentionAcknowledgements;
   const budgets = yield* CycleBudgets;
   const reader = yield* RunReader;
-  const loopLabels = yield* LoopLabelRecords;
+  const loopLabels = yield* EffectApplications;
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
   const describeItem = yield* itemReferenceFor;
@@ -464,6 +470,50 @@ const makeOverviewReader = Effect.gen(function* () {
     const fixRuns = yield* reader.ciFixRuns(
       managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
+    const history = yield* loopLabels.history(
+      managedRuns.flatMap((run) => run.attempts.map((attempt) => attempt.id)),
+    );
+    for (const row of latestApplications(history)) {
+      if (row.state !== "failed" || row.failure === null) continue;
+      const {
+        applicationId,
+        runId,
+        loopName: loop,
+        repository,
+        effect,
+        moment,
+        outcome,
+        failure: message,
+      } = row;
+      const change =
+        effect === GITHUB_LABELS
+          ? Schema.decodeUnknownOption(LoopLabelChange)(row.argsJson)
+          : Option.none();
+      const fact = {
+        id: "effect:" + row.applicationKey,
+        applicationId,
+        runId,
+        loop,
+        repository,
+        retryable: row.deferred && row.origin !== "agent",
+        failure: EffectFailureView.make({ effect, moment, outcome, message }),
+      };
+      needsYou.push(
+        EffectFailureFact.make(
+          Option.isSome(change)
+            ? {
+                ...fact,
+                labelChangeFailure: LabelChangeFailureView.make({
+                  moment,
+                  message,
+                  added: change.value.add,
+                  removed: change.value.remove,
+                }),
+              }
+            : fact,
+        ),
+      );
+    }
     const failedAttemptIds = managedRuns.flatMap(({ failureUnresolved, attempts }) => {
       const last = attempts.at(-1);
       return failureUnresolved && last !== undefined ? [last.id] : [];

@@ -85,10 +85,14 @@ const changeRows = (
       });
       continue;
     }
-    if (change._tag === "LoopLabelsChanged") {
+    if (change._tag === "LoopLabelsChanged" || change._tag === "EffectApplied") {
       placed.push({
         slot,
-        row: { _tag: "LoopLabels", key: `loop-labels:${attemptId}:${change.at}`, change },
+        row: {
+          _tag: "LoopLabels",
+          key: `loop-labels:${attemptId}:${change.applicationId ?? change.at}`,
+          change,
+        },
       });
       continue;
     }

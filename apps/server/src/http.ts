@@ -455,6 +455,11 @@ const handlers = HttpApiBuilder.group(
           acknowledge,
         ),
       )
+      .handle("retryEffect", ({ params }) =>
+        fromOperator((operator) => operator.retryEffect(params.runId, params.applicationId)).pipe(
+          acknowledge,
+        ),
+      )
       .handle("applyCiLabels", ({ params, payload }) =>
         fromOperator((operator) => operator.applyCiLabels(params.runId, payload.attemptId)).pipe(
           acknowledge,

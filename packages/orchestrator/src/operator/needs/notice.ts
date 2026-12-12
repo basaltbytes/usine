@@ -304,6 +304,12 @@ export const needNotice = (
         itemAction(item?.url),
       );
     },
+    EffectFailureNeed: ({ failure }) =>
+      notice("usine.effect_failed", "error", {
+        effect: failure.effect,
+        moment: failure.moment,
+        message: failure.message,
+      }),
     RunFailureNeed: runFailureNotice,
     BoardProjectionNeed: ({ failure }) =>
       notice("usine.board_item_unavailable", "error", {

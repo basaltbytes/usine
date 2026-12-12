@@ -1,3 +1,4 @@
+import { EFFECT_MOMENTS } from "@usine/core/effect";
 import type { MessageEntry } from "@usine/core/message";
 import { LoopEvaluationStage } from "@usine/core/plugin";
 import { Schema } from "effect";
@@ -42,7 +43,7 @@ export const RunFailureData = Schema.Struct({
   fixRunShortId: Schema.String,
   /** The label change that GitHub refused, or `none`. */
   labelChange: Schema.Literals(["none", "add", "remove", "both"]),
-  labelMoment: Schema.Literals(["start", "question", "blocked", "outcome", "none"]),
+  labelMoment: Schema.Literals([...EFFECT_MOMENTS, "none"]),
   /** The labels, separated by commas. */
   labelsAdded: Schema.String,
   labelsRemoved: Schema.String,
@@ -126,6 +127,11 @@ export const needData = {
     window: Schema.Literals(["primary", "secondary"]),
     usedPercent: Schema.Int,
     resetsAt: Schema.String,
+  }),
+  "usine.effect_failed": Schema.Struct({
+    effect: Schema.String,
+    moment: Schema.String,
+    message: Schema.String,
   }),
   "usine.board_item_unavailable": Schema.Struct({
     repository: Schema.String,
@@ -274,6 +280,10 @@ export const needEntries: {
   "usine.pool_limit": {
     title: "{label}: rate window at {usedPercent}%",
     template: "{signedIn, select, true {{login}} other {Login unavailable}} · {window} window",
+  },
+  "usine.effect_failed": {
+    title: "{effect} failed",
+    template: "The {moment} effect failed. {message}",
   },
   "usine.board_item_unavailable": {
     title: "Item not shown on the board",

@@ -27,6 +27,7 @@ import {
   repositoryItemParams,
   pluginParams,
   runParams,
+  retryEffectParams,
   workerParams,
 } from "./requests.ts";
 import { WorkerPreflightView } from "../configuration/view.ts";
@@ -628,6 +629,16 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Acknowledges the supplied failed attempt only while it remains the current failure.",
         ),
+      HttpApiEndpoint.post("retryEffect", "/api/runs/:runId/effects/:applicationId/retry", {
+        error: actionErrors,
+        params: retryEffectParams,
+        success: acknowledged,
+      })
+        .annotate(OpenApi.Summary, "Retry a failed effect")
+        .annotate(
+          OpenApi.Description,
+          "Retries a failed effect after the run recorded its moment. The request keeps the original arguments and delivery key.",
+        ),
       HttpApiEndpoint.post("applyCiLabels", "/api/runs/:runId/apply-ci-labels", {
         error: actionErrors,
         params: runParams,
@@ -1152,5 +1163,6 @@ export {
   projectLoopParams,
   repositoryItemParams,
   runParams,
+  retryEffectParams,
   workerParams,
 } from "./requests.ts";

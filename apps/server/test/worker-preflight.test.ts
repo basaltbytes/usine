@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { GitHubMerges } from "@usine/github/merge";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubItemHistory } from "@usine/github/item-history";
@@ -174,7 +174,7 @@ it.live(
                 Effect.succeed(TriggerRecheck.Matches({ settings: savedSettings(submission) })),
             }),
           ),
-          Layer.provide(LoopLabelWriter.none),
+          Layer.provide(LoopEffects.none),
         );
         const observation = Layer.merge(OperatorObservation.layer, Operator.layer).pipe(
           Layer.provide(memoryWalkthroughReviewStoreLayer),

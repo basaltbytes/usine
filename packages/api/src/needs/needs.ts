@@ -1,3 +1,5 @@
+import { EffectName } from "@usine/core/effect";
+import { EffectMoment } from "@usine/core/effect";
 import { ConfigFileError } from "@usine/core/configuration";
 import { UpgradeWait } from "@usine/core/upgrade";
 import { BillingPool } from "@usine/core/agent/pool";
@@ -5,7 +7,7 @@ import { PoolLogin } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
 import { CheckRunName } from "@usine/core/check-run";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopLabelMoment, LoopName, OutcomeName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import { EventId } from "@usine/core/event";
@@ -132,7 +134,7 @@ export class LabelChangeFailureView extends Schema.Class<
   Brand.Brand<"@usine/api/needs/LabelChangeFailureView">
 >("@usine/orchestrator/LabelChangeFailureView")({
   /** When usine applied the change: at the start of the attempt, or on its question or blocker. */
-  moment: LoopLabelMoment,
+  moment: EffectMoment,
   /** The labels that the change adds. */
   added: Schema.Array(GitHubLabelName),
   /** The labels that the change removes. */
@@ -156,6 +158,31 @@ export class OutcomePickView extends Schema.Class<
  * A failed Run that needs an operator decision. After a `QuestionFailure` or `BlockedFailure`, the
  * Item's next state opens no Run of the Loop.
  */
+export class EffectFailureView extends Schema.Class<
+  EffectFailureView,
+  Brand.Brand<"EffectFailureView">
+>("EffectFailureView")({
+  effect: EffectName,
+  moment: EffectMoment,
+  outcome: Schema.NullOr(OutcomeName),
+  message: Schema.String,
+}) {}
+export class EffectFailureNeed extends Schema.TaggedClass<
+  EffectFailureNeed,
+  Brand.Brand<"EffectFailureNeed">
+>()("EffectFailureNeed", {
+  id: Schema.String,
+  runId: RunId,
+  repository: RepositoryName,
+  loop: LoopName,
+  applicationId: Schema.Int,
+  failure: EffectFailureView,
+  labelChangeFailure: Schema.optionalKey(LabelChangeFailureView),
+  retryable: Schema.Boolean,
+  ...completion,
+  can: Schema.Struct({ ...dismissal, retryEffect: Can }),
+}) {}
+
 export class RunFailureNeed extends Schema.TaggedClass<
   RunFailureNeed,
   Brand.Brand<"@usine/api/needs/RunFailureNeed">
@@ -516,6 +543,7 @@ export const KnownNeedView = Schema.Union([
   ApprovalNeed,
   BoardProjectionNeed,
   RunFailureNeed,
+  EffectFailureNeed,
   SourceFailureNeed,
   ConfigFileNeed,
   UnconfiguredWorkerNeed,

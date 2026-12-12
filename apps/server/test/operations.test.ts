@@ -1,3 +1,4 @@
+import { EffectNotRetryable } from "@usine/engine/effects";
 import { assert, describe, it } from "@effect/vitest";
 import { OperationId } from "@usine/api/auth";
 import { GitHubAccessView } from "@usine/api/github";
@@ -204,6 +205,13 @@ const fakeOperator = (state: OperatorState) => {
       act("retryWithCurrentAgent", `retry-current-agent:${id}`, blocked, undefined),
     resolveFailure: (id, attempt) =>
       act("resolveFailure", `resolve:${id}:${attempt}`, rejected("resolveFailure"), undefined),
+    retryEffect: (id, applicationId) =>
+      act(
+        "retryEffect",
+        `retry-effect:${id}:${applicationId}`,
+        EffectNotRetryable.make({ applicationId, state: "applied" }),
+        undefined,
+      ),
     applyCiLabels: (id, attempt) =>
       act("applyCiLabels", `ci-labels:${id}:${attempt}`, rejected("applyCiLabels"), undefined),
     pickOutcome: (id, attempt, outcome) =>
@@ -391,14 +399,17 @@ const withServer = <A, E>(
   }).pipe(Effect.scoped);
 
 /** The body of a call of `operation` through the operations route. */
-const operationCall = (parameters: Record<string, string>) => ({ parameters, repository: null });
+const operationCall = (parameters: Record<string, string | number>) => ({
+  parameters,
+  repository: null,
+});
 
 /** Each of the core's operations: its name, its parameters, and the typed endpoint that does it. */
 const rows: ReadonlyArray<{
   readonly operation: string;
   /** The operation's label, which its outcome names. */
   readonly label: string;
-  readonly parameters: Record<string, string>;
+  readonly parameters: Record<string, string | number>;
   readonly path: string;
   readonly payload: Schema.JsonObject;
   /** The outcome, when it isn't `operation.completed` with the label. */
@@ -431,6 +442,13 @@ const rows: ReadonlyArray<{
     parameters: { runId, attemptId },
     path: `/api/runs/${runId}/resolve-failure`,
     payload: { attemptId },
+  },
+  {
+    operation: "usine.retry_effect",
+    label: "Send again",
+    parameters: { runId, applicationId: 17 },
+    path: `/api/runs/${runId}/effects/17/retry`,
+    payload: {},
   },
   {
     operation: "usine.apply_ci_labels",
