@@ -44,15 +44,16 @@ const MAX_REDIRECTS = 10;
  * other request with a `TransportError` before it leaves the process.
  *
  * The returned client follows redirects itself, up to 10 per request, and checks the host of each
- * `Location` before it sends the next request, so a redirect can't carry the request's headers
+ * `Location` before it sends the next request. Callers can request manual redirects with
+ * `FetchHttpClient.RequestInit`. A redirect can't carry the request's headers
  * outside `egress`. It tells `fetch` not to follow redirects with `FetchHttpClient.RequestInit`;
  * `client` must not follow redirects in any other way.
  */
 export const restrictEgress = (
   client: HttpClient.HttpClient,
   egress: ReadonlyArray<string>,
-): HttpClient.HttpClient =>
-  HttpClient.make((request, url, _signal, fiber) =>
+): HttpClient.HttpClient => {
+  const restricted = HttpClient.make((request, url, _signal, fiber) =>
     allowsHost(egress, url.hostname)
       ? client.execute(request).pipe(
           Effect.provideService(FetchHttpClient.RequestInit, {
@@ -74,7 +75,14 @@ export const restrictEgress = (
             ),
           ),
         ),
-  ).pipe(HttpClient.followRedirects(MAX_REDIRECTS));
+  );
+  const following = restricted.pipe(HttpClient.followRedirects(MAX_REDIRECTS));
+  return HttpClient.make((request, _url, _signal, fiber) =>
+    Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit)?.redirect === "manual"
+      ? restricted.execute(request)
+      : following.execute(request),
+  );
+};
 
 /** The ID of a secret that a plugin declares, such as `token`. */
 export const SecretId = Schema.String.check(

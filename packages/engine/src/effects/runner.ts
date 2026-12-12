@@ -19,12 +19,15 @@ import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import {
   Array as Arr,
   type Brand,
+  Cause,
   Context,
   DateTime,
   Effect,
   Layer,
   Option,
-  Ref,
+  FiberMap,
+  RcMap,
+  Semaphore,
   Result,
   Schema,
 } from "effect";
@@ -88,7 +91,7 @@ const RecordedContext = Schema.Struct({
     }),
   ),
 });
-const interrupted = "usine stopped while applying this effect; it may have applied";
+const interrupted = "Delivery was interrupted and may have applied";
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 const refused = (message: string) => EffectRefusedError.make({ message });
 const storage = Effect.mapError((cause: unknown) =>
@@ -244,15 +247,35 @@ const makeRunner = Effect.gen(function* () {
       key: row.applicationKey,
       outputs: readOutputs(run),
     };
-    const result = yield* (
-      row.failure === null
-        ? host.apply(bound, request, row.reverts !== null)
-        : Effect.fail(refused(row.failure))
-    ).pipe(Effect.result);
-    yield* end(
-      row,
-      Option.map(Result.getFailure(result), (error) => error.message),
-    ).pipe(retryingStore(row.runId, "record the result of an effect"));
+    const finish = (failure: Option.Option<string>) =>
+      end(row, failure).pipe(retryingStore(row.runId, "record the result of an effect"));
+    const call = Effect.suspend(() => host.apply(bound, request, row.reverts !== null));
+    const result = yield* (row.reverts === null ? Effect.interruptible(call) : call).pipe(
+      Effect.onInterrupt(() =>
+        finish(Option.some(interrupted)).pipe(
+          Effect.catch((error) =>
+            Effect.logError("Could not record interrupted delivery", {
+              applicationId: row.applicationId,
+              error,
+            }),
+          ),
+        ),
+      ),
+      Effect.catchDefect((defect) =>
+        Effect.logError("Effect handler crashed", {
+          applicationId: row.applicationId,
+          runId: row.runId,
+          effect: row.effect,
+          defect,
+        }).pipe(Effect.andThen(Effect.fail(refused(`The handler for ${row.effect} crashed`)))),
+      ),
+      Effect.result,
+    );
+    yield* result.pipe(
+      Result.getFailure,
+      Option.map((error) => error.message),
+      finish,
+    );
     return result;
   });
   const apply = Effect.fn("EffectRunner.apply")(function* (
@@ -276,14 +299,16 @@ const makeRunner = Effect.gen(function* () {
           return yield* refused(interrupted);
         }
       }
-      const row = yield* insert(data).pipe(asRefusal);
-      if (Option.isSome(entry.refusal)) {
-        yield* publish(row, "unbound", entry.refusal);
-        return yield* refused(entry.refusal.value);
-      }
-      applied.push(row);
-      const result = yield* deliver(row, run, context).pipe(asRefusal);
-      if (Result.isFailure(result)) return yield* result.failure;
+      yield* Effect.gen(function* () {
+        const row = yield* insert(data).pipe(asRefusal);
+        if (Option.isSome(entry.refusal)) {
+          yield* publish(row, "unbound", entry.refusal);
+          return yield* refused(entry.refusal.value);
+        }
+        applied.push(row);
+        const result = yield* deliver(row, run, context).pipe(asRefusal);
+        if (Result.isFailure(result)) return yield* result.failure;
+      }).pipe(Effect.uninterruptible);
     }
     return applied;
   });
@@ -309,7 +334,7 @@ const makeRunner = Effect.gen(function* () {
           message: result.failure.message,
         });
     }
-  });
+  }, Effect.uninterruptible);
   const contextFor = Effect.fn("EffectRunner.context")(function* (
     row: typeof moments.$inferSelect | ApplicationRow,
   ) {
@@ -326,7 +351,7 @@ const makeRunner = Effect.gen(function* () {
             workRepository: row.repository,
           }
         : yield* host.context(run, row.moment, outcome);
-    return { run, context };
+    return { run, context, snapshot };
   }, storage);
   const expand = Effect.fn("EffectRunner.expand")(function* (row: typeof moments.$inferSelect) {
     const { run, context } = yield* contextFor(row);
@@ -366,19 +391,39 @@ const makeRunner = Effect.gen(function* () {
       count: pending.length,
     });
   }, storage);
-  const process = Effect.fn("EffectRunner.process")(function* (row: ApplicationRow) {
-    if (row.state === "applying" && !row.idempotent)
-      return yield* end(row, Option.some(interrupted));
-    const { run, context } = yield* contextFor(row);
-    const startedAt = yield* now;
-    const [claimed] = yield* database
-      .update(table)
-      .set({ state: "applying", startedAt })
-      .where(and(eq(table.applicationId, row.applicationId), eq(table.state, row.state)))
-      .returning()
-      .execute();
-    if (claimed !== undefined) yield* deliver(claimed, run, context);
-  }, storage);
+  const process = Effect.fn("EffectRunner.process")(
+    function* (row: ApplicationRow) {
+      if (row.state === "applying" && !row.idempotent)
+        return yield* end(row, Option.some(interrupted));
+      const { run, context, snapshot } = yield* contextFor(row);
+      // Outcome picks and CI writes resume through the operator or the next poll.
+      if (
+        !row.deferred &&
+        (row.moment !== "start" ||
+          snapshot.run.state._tag !== "Running" ||
+          snapshot.attempts.at(-1)?.id !== row.attemptId ||
+          row.reverts !== null)
+      ) {
+        yield* Effect.logInfo("Skipped interrupted inline effect", {
+          runId: row.runId,
+          attemptId: row.attemptId,
+          moment: row.moment,
+          state: snapshot.run.state._tag,
+        });
+        return yield* end(row, Option.some(interrupted));
+      }
+      const startedAt = yield* now;
+      const [claimed] = yield* database
+        .update(table)
+        .set({ state: "applying", startedAt })
+        .where(and(eq(table.applicationId, row.applicationId), eq(table.state, row.state)))
+        .returning()
+        .execute();
+      if (claimed !== undefined) yield* deliver(claimed, run, context);
+    },
+    storage,
+    Effect.uninterruptible,
+  );
   // Capture interrupted writes before the driver starts. The worker can run after a new
   // attempt has already started writing.
   const interruptedAtStartup = yield* database
@@ -393,48 +438,99 @@ const makeRunner = Effect.gen(function* () {
           Effect.as([]),
         ),
       ),
-      Effect.flatMap(Ref.make),
+      Effect.map((rows) => {
+        const byRun = new Map<RunId, Array<ApplicationRow>>();
+        for (const row of rows) {
+          const group = byRun.get(row.runId);
+          if (group === undefined) byRun.set(row.runId, [row]);
+          else group.push(row);
+        }
+        return byRun;
+      }),
     );
-  const drain = Effect.fn("EffectRunner.drain")(function* (recover: boolean) {
-    if (recover) {
-      const interruptedRows = yield* Ref.getAndSet(interruptedAtStartup, []);
-      for (const row of interruptedRows) {
-        const newest = yield* latest(row.applicationKey);
-        if (Option.exists(newest, (entry) => entry.applicationId === row.applicationId))
-          yield* process(row).pipe(
-            Effect.catch((error) =>
-              Effect.logError("Could not recover application", {
-                applicationId: row.applicationId,
-                error,
-              }),
-            ),
-          );
-      }
-    }
+  const locks = yield* RcMap.make({ lookup: (_runId: RunId) => Semaphore.make(1) });
+  const isolate = (
+    message: string,
+    fields: { applicationId: number } | { momentId: number } | { runId: RunId },
+  ) =>
+    Effect.catchCause((cause) =>
+      Cause.hasInterrupts(cause)
+        ? Effect.interrupt
+        : Effect.logError(message, { ...fields, cause }),
+    );
+  const drainRun = Effect.fn("EffectRunner.drainRun")(
+    function* (runId: RunId, before?: AttemptId) {
+      yield* Effect.annotateCurrentSpan({ runId });
+      const lock = yield* RcMap.get(locks, runId);
+      yield* lock.withPermit(
+        Effect.gen(function* () {
+          const recovery = interruptedAtStartup.get(runId) ?? [];
+          for (const row of recovery) {
+            const newest = yield* latest(row.applicationKey);
+            if (
+              Option.exists(
+                newest,
+                (entry) => entry.applicationId === row.applicationId && entry.state === "applying",
+              )
+            )
+              yield* process(row).pipe(
+                isolate("Could not recover application", { applicationId: row.applicationId }),
+              );
+          }
+          interruptedAtStartup.delete(runId);
+          const due = yield* database
+            .select()
+            .from(moments)
+            .where(and(eq(moments.runId, runId), isNull(moments.expandedAt)))
+            .orderBy(asc(moments.momentId))
+            .execute();
+          for (const row of due) {
+            if (row.attemptId === before) continue;
+            yield* expand(row).pipe(isolate("Could not expand moment", { momentId: row.momentId }));
+          }
+          const pending = yield* database
+            .select()
+            .from(table)
+            .where(
+              and(eq(table.runId, runId), eq(table.deferred, true), eq(table.state, "pending")),
+            )
+            .orderBy(asc(table.applicationId))
+            .execute();
+          for (const row of pending) {
+            if (row.attemptId === before) continue;
+            yield* process(row).pipe(
+              isolate("Could not process effect", { applicationId: row.applicationId }),
+            );
+          }
+        }),
+      );
+    },
+    Effect.scoped,
+    storage,
+  );
+  const workers = yield* FiberMap.make<RunId>();
+  const slots = yield* Semaphore.make(8);
+  const schedule = Effect.fn("EffectRunner.schedule")(function* () {
     const due = yield* database
-      .select()
+      .select({ runId: moments.runId })
       .from(moments)
       .where(isNull(moments.expandedAt))
       .orderBy(asc(moments.momentId))
       .limit(100)
       .execute();
-    for (const row of due)
-      yield* expand(row).pipe(
-        Effect.catch((error) =>
-          Effect.logError("Could not expand moment", { momentId: row.momentId, error }),
-        ),
-      );
     const pending = yield* database
-      .select()
+      .select({ runId: table.runId })
       .from(table)
       .where(and(eq(table.deferred, true), eq(table.state, "pending")))
-      .orderBy(asc(table.applicationId))
       .execute();
-    for (const row of pending)
-      yield* process(row).pipe(
-        Effect.catch((error) =>
-          Effect.logError("Could not process effect", { applicationId: row.applicationId, error }),
-        ),
+    const runs = new Set(interruptedAtStartup.keys());
+    for (const row of [...due, ...pending]) runs.add(row.runId);
+    for (const runId of runs)
+      yield* FiberMap.run(
+        workers,
+        runId,
+        slots.withPermit(drainRun(runId)).pipe(isolate("Could not process run effects", { runId })),
+        { onlyIfMissing: true },
       );
   }, storage);
   const retry = Effect.fn("EffectRunner.retry")(function* (runId: RunId, applicationId: number) {
@@ -448,6 +544,7 @@ const makeRunner = Effect.gen(function* () {
     if (selected === undefined)
       return yield* EffectNotRetryable.make({ applicationId, state: "missing" });
 
+    const { run, context } = yield* contextFor(selected);
     const startedAt = yield* now;
     const row = yield* database
       .transaction((tx) =>
@@ -495,9 +592,9 @@ const makeRunner = Effect.gen(function* () {
             : EnginePersistenceError.make({ operation: "retry effect", cause: error }),
         ),
       );
-    const { run, context } = yield* contextFor(row);
-    yield* deliver(row, run, context);
-  });
+    const result = yield* deliver(row, run, context);
+    if (Result.isFailure(result)) return yield* result.failure;
+  }, Effect.uninterruptible);
   const green = Effect.fn("EffectRunner.green")(function* (
     snapshot: RunSnapshot,
     bound: ReadonlyArray<BoundEffect>,
@@ -519,7 +616,7 @@ const makeRunner = Effect.gen(function* () {
       origin,
     );
   });
-  return { apply, revert, drain, retry, green };
+  return { apply, revert, schedule: schedule(), drainRun, retry, green };
 });
 
 export class EffectRunner extends Context.Service<
@@ -543,11 +640,15 @@ export class EffectRunner extends Context.Service<
       origin: "ci" | "operator",
       pr: PullRequestNumber,
     ) => Effect.Effect<void, EffectRefusedError>;
-    readonly drain: (recover: boolean) => Effect.Effect<void, EnginePersistenceError>;
+    readonly drainRun: (
+      runId: RunId,
+      before?: AttemptId,
+    ) => Effect.Effect<void, EnginePersistenceError>;
+    readonly schedule: Effect.Effect<void, EnginePersistenceError>;
     readonly retry: (
       run: RunId,
       id: number,
-    ) => Effect.Effect<void, EffectNotRetryable | EnginePersistenceError>;
+    ) => Effect.Effect<void, EffectNotRetryable | EffectRefusedError | EnginePersistenceError>;
   }
 >()("@usine/engine/effects/runner/EffectRunner") {
   static readonly layer = Layer.effect(EffectRunner, makeRunner);

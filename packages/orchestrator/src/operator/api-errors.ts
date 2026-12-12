@@ -5,6 +5,7 @@ import {
   CancellationUnconfirmed,
   CiNotPassed,
   EffectNotRetryable,
+  EffectDeliveryFailed,
   CodeHostItemNotFound,
   CodeHostRateLimited,
   CodeHostRequestFailed,
@@ -52,6 +53,7 @@ interface ApiErrorByTag {
   readonly LeftoversDiscardRejectedError: LeftoversDiscardRejected;
   readonly MergeRefusedError: ReturnType<typeof mergeRefusalError>;
   readonly GitHubMergeRefusedError: MergeRefusedByGitHub;
+  readonly EffectRefusedError: EffectDeliveryFailed;
   readonly EffectNotRetryable: EffectNotRetryable;
   readonly CiNotPassedError: CiNotPassed;
   readonly OutcomeLabelsRefusedError: OutcomeLabelsRefused;
@@ -126,6 +128,8 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
       return mergeRefusalError(error.refusal);
     case "GitHubMergeRefusedError":
       return apiError(MergeRefusedByGitHub, { status: error.status, detail: error.message });
+    case "EffectRefusedError":
+      return apiError(EffectDeliveryFailed, { detail: error.message });
     case "EffectNotRetryable":
       return apiError(EffectNotRetryable, {
         applicationId: error.applicationId,

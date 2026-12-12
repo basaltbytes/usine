@@ -127,6 +127,8 @@ const checkContributions = Effect.fn("PluginRegistry.checkContributions")(functi
   for (const spec of plugin.effects ?? []) {
     if (!spec.name.startsWith(prefix) || names.has(spec.name))
       return yield* refuse(plugin.name, `Invalid or duplicate effect name ${spec.name}`);
+    if (!Predicate.isFunction(spec.plan?.check) || !Predicate.isFunction(spec.plan?.bind))
+      return yield* refuse(plugin.name, `Missing plan for ${spec.name}`);
     names.add(spec.name);
   }
   const operations = new Set<string>();
@@ -272,10 +274,6 @@ const registryContext = Effect.fn("PluginRegistry.context")(function* (
     Context.add(PluginCatalog, known),
     Context.add(EffectRegistry, {
       specs: plugins.flatMap((plugin) => plugin.effects ?? []),
-      handler: (name) =>
-        Option.fromUndefinedOr(
-          plugins.find((plugin) => name.startsWith(plugin.name + "."))?.effectPlans?.get(name),
-        ),
     }),
   );
 });
@@ -294,11 +292,14 @@ export class PluginRegistry extends Context.Service<
    * Provides the registry of the plugins that `LoadedPlugins` holds as loaded, which the loader
    * admitted, with the catalogs of their streams and settings.
    */
-  static readonly loaded: Layer.Layer<PluginRegistry | StreamCatalog, never, LoadedPlugins> =
-    Layer.effectContext(
-      Effect.gen(function* () {
-        const { loads } = yield* LoadedPlugins;
-        return yield* registryContext(loadedPlugins(loads), knownPlugins(loads));
-      }),
-    );
+  static readonly loaded: Layer.Layer<
+    PluginRegistry | StreamCatalog | EffectRegistry,
+    never,
+    LoadedPlugins
+  > = Layer.effectContext(
+    Effect.gen(function* () {
+      const { loads } = yield* LoadedPlugins;
+      return yield* registryContext(loadedPlugins(loads), knownPlugins(loads));
+    }),
+  );
 }

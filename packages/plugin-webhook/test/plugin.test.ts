@@ -92,6 +92,8 @@ it.live("sends a handoff, retries a 500 three times with one delivery key and st
           method: req.method,
           body,
         });
+        if (requests.length === 7)
+          return HttpServerResponse.empty({ status: 302, headers: { location: "/elsewhere" } });
         return HttpServerResponse.empty({
           status: requests.length <= 4 ? 500 : requests.length === 5 ? 200 : 400,
         });
@@ -110,14 +112,17 @@ it.live("sends a handoff, retries a 500 three times with one delivery key and st
       assert.include(failure.message, "egress");
       const handler = (yield* EffectHandlers).get(EffectName.make("webhook.post"));
       assert(handler !== undefined);
-      const bound = handler.bind({ endpoint: "ops" }, context);
+      const plan = webhookPlugin.effects?.[0]?.plan;
+      assert(plan !== undefined);
+      const bound = plan.bind({ endpoint: "ops" }, context);
       assert(Result.isSuccess(bound));
       const send = handler.apply(bound.success, context);
       assert.include((yield* Effect.flip(send)).message, "500");
       assert.strictEqual(requests.length, 4);
       yield* send;
       assert.include((yield* Effect.flip(send)).message, "400");
-      assert.strictEqual(requests.length, 6);
+      assert.include((yield* Effect.flip(send)).message, "302");
+      assert.strictEqual(requests.length, 7);
       for (const request of requests) {
         assert.strictEqual(request.method, "POST");
         assert.strictEqual(request.key, context.key);
@@ -162,7 +167,9 @@ it.effect.each([
     yield* Effect.gen(function* () {
       const handler = (yield* EffectHandlers).get(EffectName.make("webhook.post"));
       assert(handler !== undefined);
-      const bound = handler.bind({ endpoint: "ops" }, context);
+      const plan = webhookPlugin.effects?.[0]?.plan;
+      assert(plan !== undefined);
+      const bound = plan.bind({ endpoint: "ops" }, context);
       assert(Result.isSuccess(bound));
       const delivery = yield* Effect.forkScoped(handler.apply(bound.success, context));
       yield* TestClock.adjust("11 seconds");

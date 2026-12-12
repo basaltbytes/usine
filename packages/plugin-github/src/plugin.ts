@@ -188,8 +188,7 @@ export const gitHubPlugin = definePlugin<GitHubSettings, PluginGitHub, GitHubFac
   messages: gitHubMessages,
   webhook: Option.some(gitHubWebhook),
   operations: [],
-  effects: [labelSpec],
-  effectPlans: new Map([[labelSpec.name, labelPlan]]),
+  effects: [{ ...labelSpec, plan: labelPlan }],
   checkSettings: Option.some(checkGitHubSettings),
   layer: Layer.mergeAll(gitHubSource, Operations.none, labelHandlers),
 });

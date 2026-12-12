@@ -12,6 +12,7 @@ import {
   ChangesNotFound,
   CiNotPassed,
   EffectNotRetryable,
+  EffectDeliveryFailed,
   CodeHostItemNotFound,
   CodeHostRateLimited,
   CodeHostRequestFailed,
@@ -217,6 +218,7 @@ export const errorEntries = {
     OutcomeLabelsRefused,
     'usine couldn\'t apply the labels of outcome {outcome}: "{detail}"',
   ),
+  "effect.delivery_failed": error(EffectDeliveryFailed, "The effect failed again. {detail}"),
   "effect.not_retryable": error(
     EffectNotRetryable,
     "Effect application {applicationId} cannot be retried in state {state}.",

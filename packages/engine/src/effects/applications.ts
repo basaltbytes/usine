@@ -8,7 +8,7 @@ import {
   EffectMoment,
   GITHUB_LABELS,
 } from "@usine/core/effect";
-import { ItemKey } from "@usine/core/item";
+import { ItemKey, ItemRef } from "@usine/core/item";
 import { RunId } from "@usine/core/run";
 import { RepositoryName } from "@usine/core/repository";
 import { LoopName, OutcomeName, LoopLabelChange } from "@usine/core/loop";
@@ -32,6 +32,7 @@ const fields = {
   effect: EffectName,
   origin: EffectOrigin,
   targetKey: Schema.OptionFromNullOr(ItemKey),
+  targetJson: Schema.OptionFromNullOr(ItemRef),
   argsJson: Schema.Json,
   reverts: Schema.OptionFromNullOr(Schema.Int),
   deferred: Schema.Boolean,

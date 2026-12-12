@@ -46,6 +46,7 @@ import {
   RETIRED_CI_ON_GREEN_MESSAGE,
   RETIRED_OUTCOME_LABELS_MESSAGE,
 } from "../src/parser.ts";
+import { EffectRegistry } from "../src/effect.ts";
 import { StreamCatalog } from "../src/stream/catalog.ts";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import { testParserLayer, testStreamCatalog, testStreams } from "./support/streams.ts";
@@ -1124,7 +1125,13 @@ it.live(
             sqliteConfigurationLayer.pipe(
               Layer.provide(
                 ConfigParser.layer.pipe(
-                  Layer.provide(Layer.mergeAll(MarcbachmannCelLayer, StreamCatalog.make(streams))),
+                  Layer.provide(
+                    Layer.mergeAll(
+                      MarcbachmannCelLayer,
+                      StreamCatalog.make(streams),
+                      Layer.succeed(EffectRegistry, { specs: [] }),
+                    ),
+                  ),
                 ),
               ),
               Layer.provide(sqlite),

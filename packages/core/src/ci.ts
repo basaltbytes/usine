@@ -53,9 +53,9 @@ export class CiPolicy extends Schema.Class<CiPolicy, Brand.Brand<"@usine/core/ci
 /**
  * Why a CI wait lacks the label changes of a Loop: `unconfigured` when the Loop wasn't configured
  * when the Attempt ended, and `unrecorded` for a wait that an earlier version recorded, which read
- * the Loop's `ci.on_green` only when CI passed.
+ * the Loop's `ci.on_green` only when CI passed. An `unbound` wait lacks an effect that couldn't bind.
  */
-export const CiMissingReason = Schema.Literals(["unconfigured", "unrecorded"]);
+export const CiMissingReason = Schema.Literals(["unconfigured", "unrecorded", "unbound"]);
 export type CiMissingReason = typeof CiMissingReason.Type;
 
 /**

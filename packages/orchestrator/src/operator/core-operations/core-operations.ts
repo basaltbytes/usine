@@ -181,6 +181,7 @@ export const coreOperations: ReadonlyArray<CoreOperation> = [
   coreOperation({
     name: "usine.retry_effect",
     endpoint: "retryEffect",
+    labelData: () => ({ labels: false }),
     parameters: Schema.Struct({
       runId: RunId,
       applicationId: Schema.Int.check(Schema.isGreaterThan(0)),

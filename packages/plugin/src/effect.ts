@@ -53,7 +53,11 @@ export interface EffectPlan<Args = unknown> {
     context: BindingContext,
   ): Result.Result<BoundEffect, { readonly reason: string }>;
 }
-export interface EffectHandler<Args = unknown> extends EffectPlan<Args> {
+export interface EffectDefinition<Args = unknown> extends EffectSpec<Args> {
+  readonly plan: EffectPlan<Args>;
+}
+
+export interface EffectHandler {
   readonly apply: (
     bound: BoundEffect,
     context: EffectContext,

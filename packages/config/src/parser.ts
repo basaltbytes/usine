@@ -1,6 +1,8 @@
 import {
   EffectRegistry,
   effectProblem,
+  effectEnvironment,
+  effectTemplates,
   type PluginSettingsTable,
   type RegisteredEffects,
 } from "./effect.ts";
@@ -520,7 +522,12 @@ const agentName = (file: InstancePath): Effect.Effect<AgentName, ConfigFileError
     ),
   );
 
-export const interpolations = (file: InstancePath, body: string) => {
+export const interpolations = (
+  file: InstancePath,
+  body: string,
+  path: ReadonlyArray<string | number> = ["body"],
+) => {
+  const subject = path[0] === "body" ? "prompt" : "effect template";
   const expressions: Array<Interpolation> = [];
   const problems: Array<ConfigFileError> = [];
   let cursor = 0;
@@ -529,14 +536,14 @@ export const interpolations = (file: InstancePath, body: string) => {
     if (start < 0) break;
     const end = body.indexOf("}}", start + 2);
     if (end < 0) {
-      const message = `The prompt has an unclosed {{ at character ${start}. Close it with }}.`;
+      const message = `The ${subject} has an unclosed {{ at character ${start}. Close it with }}.`;
       problems.push(
         ConfigFileError.make({
           file,
           stage: "expression",
           expression: Option.none(),
           message,
-          details: [{ path: ["body"], message }],
+          details: [{ path, message }],
         }),
       );
       break;
@@ -544,14 +551,14 @@ export const interpolations = (file: InstancePath, body: string) => {
     const parsed = Schema.decodeResult(Source)(body.slice(start + 2, end).trim());
     if (Result.isSuccess(parsed)) expressions.push({ source: parsed.success, start, end: end + 2 });
     else {
-      const message = `The prompt has an empty expression at character ${start}. Add an expression between {{ and }}.`;
+      const message = `The ${subject} has an empty expression at character ${start}. Add an expression between {{ and }}.`;
       problems.push(
         ConfigFileError.make({
           file,
           stage: "expression",
           expression: Option.none(),
           message,
-          details: [{ path: ["body"], message }],
+          details: [{ path, message }],
         }),
       );
     }
@@ -804,6 +811,8 @@ const checkExpressions = (
   priority: Option.Option<LoopPriority>,
   approval: Option.Option<LoopApproval>,
   repository: Option.Option<typeof WorkRepository.Type>,
+  effects: LoopFile["effects"],
+  registry: RegisteredEffects,
 ) =>
   Effect.gen(function* () {
     const failures: Array<ConfigFileError> = [];
@@ -834,6 +843,19 @@ const checkExpressions = (
       const checked = yield* engine.checkBoolean(approval.value, environment).pipe(Effect.result);
       if (Result.isFailure(checked))
         failures.push(expressionError(file, checked.failure, ["approval"]));
+    }
+    for (const [index, entry] of effects.entries()) {
+      if (registry.specs.find((spec) => spec.name === entry.use)?.templated !== true) continue;
+      const environment = effectEnvironment(descriptor.value.environment, entry.on);
+      for (const { text, path } of effectTemplates(entry.with, ["effects", index, "with"])) {
+        const { expressions, problems } = interpolations(file, text, path);
+        failures.push(...problems);
+        for (const { source } of expressions) {
+          const checked = yield* engine.checkScalar(source, environment).pipe(Effect.result);
+          if (Result.isFailure(checked))
+            failures.push(expressionError(file, checked.failure, path));
+        }
+      }
     }
     for (const { source } of prompt.expressions) {
       const checked = yield* engine.checkScalar(source, environment).pipe(Effect.result);
@@ -979,6 +1001,8 @@ const makeCheckLoopDraft = (
         Option.flatMap(priority, ({ priority }) => priority),
         Option.map(approval, ({ approval }) => approval),
         Result.isSuccess(parsed) ? parsed.success.repository : Option.none(),
+        Result.isSuccess(parsed) ? parsed.success.effects : [],
+        effects,
       )),
     );
     const agent = Schema.decodeUnknownOption(Schema.Struct({ agent: AgentName }))(value);
@@ -1031,6 +1055,8 @@ const makeParseLoopFile = (
           loop.priority,
           Option.some(loop.approval),
           loop.repository,
+          loop.effects,
+          effects,
         );
         if (Arr.isArrayNonEmpty(failures)) return yield* expressionFailures(file, failures);
         return loop;
@@ -1203,7 +1229,7 @@ export const makeConfigParser = (
   engine: ExpressionEngine["Service"],
   streams: StreamCatalog["Service"],
   plugins: KnownPlugins = PluginCatalog.defaultValue(),
-  effects: RegisteredEffects = EffectRegistry.defaultValue(),
+  effects: RegisteredEffects = { specs: [] },
 ): ConfigParser["Service"] => ({
   configWarnings: makeConfigWarnings(engine),
   checkLoopDraft: makeCheckLoopDraft(effects, engine, streams),

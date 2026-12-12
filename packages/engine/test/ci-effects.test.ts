@@ -1,4 +1,4 @@
-import { LoopEffects, EffectRunner } from "../src/effects/effects.ts";
+import { LoopEffects, EffectRunner, EffectApplications } from "../src/effects/effects.ts";
 import { BoundEffect, EffectName, type EffectContext } from "@usine/core/effect";
 import { ciLabels } from "./label-writer.ts";
 import { jsonKey } from "@usine/core/json-key";
@@ -119,7 +119,7 @@ it.live.each([1, 2])(
             assert.strictEqual((yield* (yield* CycleBudgets).asks).length, 1);
           }
           const runner = yield* EffectRunner;
-          yield* runner.drain(false);
+          yield* runner.drainRun(accepted.runId);
           const sourceEffects = closed.filter(({ run }) => run.id === accepted.runId);
           assert.deepStrictEqual(
             sourceEffects.map(({ moment }) => moment),
@@ -196,4 +196,53 @@ it.live(
         }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
       }),
     ),
+);
+
+it.live("records a refused CI binding once and keeps only bound changes on the wait", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const worker = yield* slottedExecutor([Effect.succeed(pushed)]);
+      const change = ciLabels({ item: 815, add: ["tested"], remove: [] });
+      const host = Layer.succeed(LoopEffects)({
+        ...LoopEffects.empty,
+        declared: (_run, { moment }, deferred) =>
+          Effect.succeedSome(
+            moment === "ci_green" && !deferred
+              ? [
+                  { bound: change, idempotent: true, refusal: Option.none() },
+                  {
+                    bound: BoundEffect.make({
+                      effect: EffectName.make("fixture.guard"),
+                      args: {},
+                      target: Option.none(),
+                    }),
+                    idempotent: true,
+                    refusal: Option.some("Invalid template"),
+                  },
+                ]
+              : [],
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const accepted = yield* engine.submit(required());
+        assert(accepted._tag === "Claimed");
+        const waiting = yield* waitFor(
+          engine,
+          accepted.runId,
+          ({ run }) => run.state._tag === "AwaitingCi",
+        );
+        assert(waiting.run.state._tag === "AwaitingCi");
+        assert.deepStrictEqual(waiting.run.state.handoff.onGreen, [change]);
+        assert.strictEqual(waiting.run.state.handoff.loopLabels, "unbound");
+        const rows = yield* (yield* EffectApplications).history(
+          waiting.attempts.map(({ id }) => id),
+        );
+        assert.deepStrictEqual(
+          rows.map(({ state, failure }) => [state, failure]),
+          [["unbound", "Invalid template"]],
+        );
+      }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
+    }),
+  ),
 );

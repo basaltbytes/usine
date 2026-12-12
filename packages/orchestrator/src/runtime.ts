@@ -21,6 +21,7 @@ import { harnessesLive } from "@usine/agents/harness/node";
 import { installHttpDispatcher } from "@usine/agents/http-dispatcher";
 import { NodeServices } from "@effect/platform-node";
 import { ConfigParser } from "@usine/config/parser";
+import type { EffectRegistry } from "@usine/config/effect";
 import type { StreamCatalog } from "@usine/config/stream";
 import type { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { layer as durableAttemptRuntimeLayer } from "@usine/durable/live";
@@ -148,6 +149,7 @@ export const engineItemChecksLayer = <E, R>(
   LoopEffects | TriggerCondition,
   E,
   | CurrentInstance
+  | EffectRegistry
   | StreamCatalog
   | TriggerSources
   | RunningSources

@@ -246,7 +246,6 @@ it("replaces a plugin's recorded instructions once when a queued CI fix is reche
         instructions: Option.some("\n\nReport failures."),
       },
     ] as const,
-    handler: () => Option.none(),
   };
   const first = withGeneratedInstructions(prompt, loop, registry);
   const recorded = recordedPrompt({ ...first, ciPolicy: ci });

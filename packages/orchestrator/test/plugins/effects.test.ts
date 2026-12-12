@@ -60,28 +60,22 @@ const spec = (name: EffectName): EffectSpec => ({
   instructions: Option.none(),
 });
 const handler = (effect: EffectName): EffectHandler => ({
-  check: () => [],
-  bind: () =>
-    Result.succeed(BoundEffect.make({ effect, target: Option.none(), args: { live: true } })),
   apply: () => Effect.void,
   revert: effect === guard ? Option.some(() => Effect.void) : Option.none(),
 });
 const fixture = (handlers: ReadonlyMap<EffectName, EffectHandler>) =>
   testPlugin("fixture", {
     streams: [],
-    effects: [spec(guard), spec(post)],
-    effectPlans: new Map(
-      [guard, post].map((effect) => [
-        effect,
-        {
-          check: () => [],
-          bind: () =>
-            Result.succeed(
-              BoundEffect.make({ effect, target: Option.none(), args: { live: false } }),
-            ),
-        },
-      ]),
-    ),
+    effects: [guard, post].map((effect) => ({
+      ...spec(effect),
+      plan: {
+        check: () => [],
+        bind: () =>
+          Result.succeed(
+            BoundEffect.make({ effect, target: Option.none(), args: { planned: true } }),
+          ),
+      },
+    })),
     layer: Layer.merge(Sources.none, effectHandlers(handlers)),
   });
 const polling = Schedule.spaced("10 millis").pipe(Schedule.upTo({ duration: "20 seconds" }));
@@ -206,6 +200,10 @@ it.live.each([
         const supervisor = yield* Effect.forkScoped((yield* PluginSupervisor).run);
         const running = yield* RunningSources;
         yield* running.effect(name, () => Effect.void);
+        if (moment === "question") {
+          const refusal = yield* Effect.flip(running.effect(name, () => Effect.die(new Error())));
+          assert.include(refusal.message, "fixture");
+        }
         const foreign = yield* Effect.flip(
           running.effect(EffectName.make("trigger.guard"), () => Effect.void),
         );
@@ -223,7 +221,7 @@ it.live.each([
         assert(Option.isSome(prepared));
         assert.strictEqual(prepared.value[0]?.bound.effect, name);
         if (moment !== "failed")
-          assert.deepStrictEqual(prepared.value[0]?.bound.args, { live: true });
+          assert.deepStrictEqual(prepared.value[0]?.bound.args, { planned: true });
         yield* Fiber.interrupt(supervisor);
         assert.isTrue(Option.isNone(running.running(plugin.name)));
         const engine = yield* RunEngine;
@@ -306,7 +304,7 @@ it.live.each([
           }
           assert.deepStrictEqual(
             failed.map((row) => row.argsJson),
-            [{ live: false }, { live: false }],
+            [{ planned: true }, { planned: true }],
           );
         }
       }).pipe(Effect.provide(runtime));

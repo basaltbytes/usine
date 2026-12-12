@@ -1,4 +1,4 @@
-import type { EffectSpec, EffectPlan, EffectName } from "./effect.ts";
+import type { EffectDefinition } from "./effect.ts";
 import type { FactoryEventKind } from "@usine/core/factory-event";
 import type { HostServiceName, PluginName } from "@usine/core/plugin";
 import { type Layer, type Option, Schema } from "effect";
@@ -30,7 +30,7 @@ export type PluginHandlers = Sources | Operations;
 
 /**
  * A plugin: its manifest, which is data that the server reads without running plugin code, and
- * its behaviour, `layer` and `checkSettings`. Every other field is the manifest.
+ * its behaviour, including the plan for each effect.
  */
 export interface Plugin<Settings = unknown, Uses = never, Facts = never> {
   /** Prefixes every name the plugin contributes. */
@@ -40,8 +40,7 @@ export interface Plugin<Settings = unknown, Uses = never, Facts = never> {
   /** The hosts that `PluginHttp` lets the plugin reach. */
   readonly egress: ReadonlyArray<Egress>;
   /** The optional host services that its layer needs, such as `github`. */
-  readonly effects?: ReadonlyArray<EffectSpec>;
-  readonly effectPlans?: ReadonlyMap<EffectName, EffectPlan>;
+  readonly effects?: ReadonlyArray<EffectDefinition>;
   readonly secretSettings?: ReadonlyArray<typeof SettingReference.Type>;
   readonly uses: ReadonlyArray<HostServiceName>;
   readonly streams: ReadonlyArray<StreamDescriptor>;

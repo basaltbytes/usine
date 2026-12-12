@@ -60,6 +60,7 @@ export class CiFixRecheck extends Context.Service<
   static readonly layer = Layer.effect(
     CiFixRecheck,
     Effect.gen(function* () {
+      const effects = yield* EffectRegistry;
       const github = yield* GitHubPolling;
       const expressions = yield* ExpressionEngine;
       const streams = yield* StreamCatalog;
@@ -99,7 +100,6 @@ export class CiFixRecheck extends Context.Service<
           submission.event.payload,
         );
         const recorded = recordedPrompt(submission);
-        const effects = yield* EffectRegistry;
         const generated = withGeneratedInstructions(
           recorded.prompt,
           resolved.success.loop,

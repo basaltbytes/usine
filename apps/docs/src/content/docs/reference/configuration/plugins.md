@@ -73,9 +73,9 @@ plugins:
       ops: { url: https://hooks.example.com/usine, auth: { scheme: bearer, secret: ops_token } }
 ```
 
-A [loop effect](/reference/configuration/loops/#effects) supplies `endpoint: ops` and optionally a JSON object in `body`. Each string value can interpolate CEL expressions over the recorded event, `repo`, and `run`. With no body, the POST contains `run`, `item` (the item reference or null), and `repository`. The run contains `id`, `loop`, `attempt`, `moment`, `outcome`, `pullRequest`, and `handoff`. Unavailable fields are null. At `handed_off`, the handoff contains `fixRun`, `fixLoop`, `head`, and `reason`.
+A [loop effect](/reference/configuration/loops/#effects) supplies `endpoint: ops` and optionally a JSON object in `body`. Each string value can interpolate CEL expressions over `item` (the recorded event payload), `repo`, and `run`. For example, `{{ item.title }}` reads the triggering issue’s title. Use `run.handoff` only in an effect whose sole moment is `handed_off`. usine checks expressions when you save the loop. With no body, the POST contains `run`, `item` (the item reference or null), and `repository`. The run contains `id`, `loop`, `attempt`, `moment`, `outcome`, `pullRequest`, and `handoff`. Unavailable fields are null. At `handed_off`, the handoff contains `fixRun`, `fixLoop`, `head`, and `reason`.
 
-The server sends the instance ID in `Usine-Origin` and a stable delivery key in `Usine-Delivery`. Use both to discard repeats. Each request times out after 10 seconds. Network errors, HTTP 429, and HTTP 5xx cause up to three retries after delays of 250 milliseconds, 500 milliseconds, and 1 second. Other 4xx responses fail immediately. After an interrupted delivery, check the receiver before resending from **Needs attention**.
+The server sends the instance ID in `Usine-Origin` and a stable delivery key in `Usine-Delivery`. Use both to discard repeats. Each request times out after 10 seconds. Network errors, HTTP 429, and HTTP 5xx cause up to three retries after delays of 250 milliseconds, 500 milliseconds, and 1 second. Other 4xx responses and all redirects fail immediately. Configure the final URL of the receiver. After an interrupted delivery, check the receiver before resending from **Needs attention**.
 
 ## GitHub plugin
 

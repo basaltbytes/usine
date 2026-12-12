@@ -239,7 +239,10 @@ const makeSources = Effect.gen(function* () {
       const failure = Cause.findErrorOption(exit.cause);
       if (Option.isSome(failure) && isAnswer(failure.value))
         return yield* Effect.fail(failure.value);
-      const message = reasonOf(exit.cause);
+      const message =
+        reasonOf(exit.cause) || `The ${plugin} plugin failed in its ${handler} handler`;
+      if (Cause.hasDies(exit.cause))
+        yield* Effect.logError("Plugin handler crashed", { plugin, handler, message });
       yield* reportHandlerFailure({ plugin, handler, reason: message });
       return yield* SourceHandlerError.make({
         plugin: Option.some(plugin),

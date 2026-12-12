@@ -1,3 +1,4 @@
+import type { EffectMoment } from "@usine/core/effect";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { StatisticsWindow } from "@usine/api/statistics";
 import type { StreamView } from "@usine/api/configuration";
@@ -172,3 +173,26 @@ export const versionMismatchCopy = (
 
 /** The button of the version-mismatch screen that loads the page that the instance serves. */
 export const reloadLabel = "Reload";
+
+export const effectMoments = {
+  ci_green: "when CI passed",
+  failed: "when the run failed",
+  succeeded: "when the run succeeded",
+  canceled: "when the run was canceled",
+  handed_off: "when the fix run took over",
+  start: "when the attempt started",
+  question: "after the agent's question",
+  blocked: "after the agent's blocker",
+  outcome: "for the run's outcome",
+} satisfies Record<EffectMoment, string>;
+
+const effectStates = new Map([
+  ["pending", "Waiting"],
+  ["applying", "Applying"],
+  ["applied", "Applied"],
+  ["reverted", "Reverted"],
+  ["failed", "Failed"],
+  ["unbound", "Could not prepare arguments"],
+]);
+
+export const effectStateLabel = (state: string) => effectStates.get(state) ?? "Unknown status";

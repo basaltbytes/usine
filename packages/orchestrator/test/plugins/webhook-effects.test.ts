@@ -68,7 +68,9 @@ it.effect(
           handoff: Option.none(),
           outputs: Effect.succeed([]),
         };
-        const bound = handler.bind({ endpoint: id }, context);
+        const plan = webhookPlugin.effects?.[0]?.plan;
+        assert(plan !== undefined);
+        const bound = plan.bind({ endpoint: id }, context);
         assert(Result.isSuccess(bound));
         const delivery = yield* Effect.forkScoped(handler.apply(bound.success, context));
         if (id === "desk") yield* TestClock.adjust("250 millis");

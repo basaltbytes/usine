@@ -960,7 +960,8 @@ const testLayer = (
     Layer.succeed(EffectRunner)({
       apply: () => Effect.die("unused"),
       green: () => Effect.die("unused"),
-      drain: () => Effect.die("unused"),
+      schedule: Effect.die("unused"),
+      drainRun: () => Effect.die("unused"),
       revert: () => Effect.die("unused"),
       retry: () => Effect.void,
     }),
@@ -2116,6 +2117,11 @@ describe("Operator", () => {
       const { need: applied, deliveries } = yield* overviewFor(failed);
       assert.strictEqual(deliveries.length, 1);
       assert.strictEqual(deliveries[0]?.labelChangeFailure?.message, "Closing change refused");
+      assert.include(
+        deliveries[0]?.notice.message ?? "",
+        "add ready-for-agent when the run failed",
+      );
+      assert.strictEqual(deliveries[0]?.notice.actions[0]?.label, "Retry label change");
       assert.isFalse("labelChangeFailure" in applied);
       assert.isFalse("effectFailures" in applied);
       assert.notInclude(attentionKey(applied).revision, "labelChangeFailure");
@@ -2124,7 +2130,7 @@ describe("Operator", () => {
       const { need: guarded } = yield* overviewFor(failed);
       assert.strictEqual(guarded.effectFailures?.[0].effect, "fixture.guard");
       assert.include(guarded.notice.message, "Which transport?");
-      assert.include(guarded.notice.message, "fixture.guard");
+      assert.include(guarded.notice.message, "fixture.guard after the question");
       assert.include(guarded.notice.message, "Guard stopped");
 
       yield* refuse("github.labels", "question", "Label does not exist");

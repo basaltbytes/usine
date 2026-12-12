@@ -1,3 +1,4 @@
+import { CiMissingLoopLabels } from "@usine/core/ci";
 import { PullRequestNumber } from "@usine/core/item";
 import { StepOutputContext, StepOutputStore } from "../step-outputs/store.ts";
 import { ChangeBus } from "@usine/core/changes";
@@ -491,11 +492,27 @@ export class RunDriver extends Context.Service<
                 Option.some(PullRequestNumber.make(pushed.number)),
               )
             : undefined;
+        const refusals = prepared?.entries.filter((entry) => Option.isSome(entry.refusal)) ?? [];
+        if (prepared !== undefined) {
+          for (const entry of refusals)
+            yield* runner.apply([entry], prepared.run, prepared.context, "driver").pipe(
+              Effect.catch(({ message }) =>
+                Effect.logWarning("Could not bind CI effect", {
+                  runId: attempt.runId,
+                  effect: entry.bound.effect,
+                  message,
+                }),
+              ),
+            );
+        }
         const greenLabels: CiGreenLabels = {
           inherited: submission.ciOnGreen,
-          inheritedMissing: submission.ciInheritedMissingLabels,
+          inheritedMissing:
+            refusals.length === 0
+              ? submission.ciInheritedMissingLabels
+              : Option.some(CiMissingLoopLabels.make({ loop: submission.loop, reason: "unbound" })),
           loop: Option.map(prepared?.declared ?? Option.none(), (effects) =>
-            effects.map((entry) => entry.bound),
+            effects.filter((entry) => Option.isNone(entry.refusal)).map((entry) => entry.bound),
           ),
         };
         return yield* loopEffects.finish(

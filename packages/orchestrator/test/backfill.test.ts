@@ -1,3 +1,4 @@
+import { EffectRegistry } from "@usine/config/effect";
 import { configurationCodeHost } from "../src/credentials.ts";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -165,7 +166,11 @@ const alertIntakes = TriggerIntakes.layer.pipe(
   Layer.provideMerge(sourceStateLayer),
   Layer.provide(configurationCodeHost),
   Layer.provide(
-    ConfigParser.layer.pipe(Layer.provideMerge(Layer.merge(MarcbachmannCelLayer, catalog))),
+    ConfigParser.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(MarcbachmannCelLayer, catalog, Layer.succeed(EffectRegistry, { specs: [] })),
+      ),
+    ),
   ),
 );
 

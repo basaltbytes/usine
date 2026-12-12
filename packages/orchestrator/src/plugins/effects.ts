@@ -45,7 +45,11 @@ export const effectDispatch = Effect.fn("PluginSupervisor.effectDispatch")(funct
     return yield* supervise(
       owner,
       Effect.suspend(() => call(handler)),
-    ).pipe(Effect.mapError(({ message }) => EffectRefusedError.make({ message })));
+    ).pipe(
+      Effect.mapError(({ message }) =>
+        EffectRefusedError.make({ message: message || `The ${owner} plugin refused ${name}` }),
+      ),
+    );
   });
   return { settled, effect };
 });

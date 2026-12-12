@@ -1,16 +1,8 @@
-import { EffectRegistry } from "@usine/config/effect";
+import { EffectRegistry, effectEnvironment } from "@usine/config/effect";
 import { labelEffects, loopOutcomes, loopPath } from "@usine/config/loop";
 import { interpolations } from "@usine/config/parser";
-import { loopEnvironment } from "@usine/config/payload-slices";
 import { StreamCatalog } from "@usine/config/stream";
 import { afterCommit, BoundEffect, EffectRefusedError, runValues } from "@usine/core/effect";
-import {
-  Environment,
-  ObjectType,
-  ObjectField,
-  TypeReference,
-  Variable,
-} from "@usine/core/expression";
 import type { InstanceId } from "@usine/core/instance";
 import { rawItemRef } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
@@ -22,37 +14,6 @@ import { Effect, Layer, Option, Result, Schema } from "effect";
 import { workContext } from "./credentials.ts";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { RunningSources, TriggerSources } from "./plugins/supervisor.ts";
-
-const field = (name: string, type = "string", nullable = false) =>
-  ObjectField.make({ name, type: TypeReference.make(type), nullable });
-const runEnvironment = (stream: Environment) => {
-  const base = loopEnvironment(stream);
-  return Environment.make({
-    types: [
-      ...base.types,
-      ObjectType.make({
-        name: "EffectHandoff",
-        fields: ["fixRun", "fixLoop", "head", "reason"].map((name) => field(name)),
-      }),
-      ObjectType.make({
-        name: "EffectRun",
-        fields: [
-          field("id"),
-          field("loop"),
-          field("attempt"),
-          field("moment"),
-          field("outcome", "string", true),
-          field("pullRequest", "int", true),
-          field("handoff", "EffectHandoff", true),
-        ],
-      }),
-    ],
-    variables: [
-      ...base.variables,
-      Variable.make({ name: "run", type: TypeReference.make("EffectRun") }),
-    ],
-  });
-};
 
 const renderJson = (
   value: Schema.Json,
@@ -119,7 +80,7 @@ export const loopEffectsLayer = (instance: InstanceId) =>
             const descriptor = streams.get(loop.trigger.on);
             if (Option.isNone(descriptor))
               return yield* EffectRefusedError.make({ message: "The stream is unavailable" });
-            const environment = runEnvironment(descriptor.value.environment);
+            const environment = effectEnvironment(descriptor.value.environment, [moment]);
             const repo = yield* workContext({ name: run.repository }).pipe(
               Effect.provideService(CodeHost, host),
             );
@@ -150,25 +111,22 @@ export const loopEffectsLayer = (instance: InstanceId) =>
             )
               continue;
             const spec = registry.specs.find((value) => value.name === entry.use);
-            if (spec === undefined || afterCommit(moment, spec.revertible) !== deferred) continue;
+            if (afterCommit(moment, spec?.revertible ?? true) !== deferred) continue;
             const binding = yield* Effect.gen(function* () {
+              if (spec === undefined)
+                return yield* EffectRefusedError.make({
+                  message: `No plugin provides ${entry.use}`,
+                });
               const args = spec.templated ? yield* renderJson(entry.with, render) : entry.with;
               const decoded = yield* Schema.decodeEffect(spec.args)(args, {
                 onExcessProperty: "error",
               }).pipe(
                 Effect.mapError((error) => EffectRefusedError.make({ message: error.message })),
               );
-              const plan = registry.handler(entry.use);
-              // A stopped plugin still needs a frozen payload for a later operator retry.
-              const owner = PluginName.make(entry.use.split(".")[0] ?? "");
-              if (Option.isSome(plan) && Option.isNone(supervisor.running(owner)))
-                return yield* Effect.try({
-                  try: () => plan.value.bind(decoded, context),
-                  catch: () => EffectRefusedError.make({ message: `Could not bind ${entry.use}` }),
-                });
-              return yield* supervisor.effect(entry.use, (handler) =>
-                Effect.sync(() => handler.bind(decoded, context)),
-              );
+              return yield* Effect.try({
+                try: () => spec.plan.bind(decoded, context),
+                catch: () => EffectRefusedError.make({ message: `Could not bind ${entry.use}` }),
+              });
             }).pipe(Effect.result);
             if (Result.isFailure(binding)) {
               prepared.push({
@@ -177,7 +135,7 @@ export const loopEffectsLayer = (instance: InstanceId) =>
                   target: context.item,
                   args: entry.with,
                 }),
-                idempotent: spec.idempotent,
+                idempotent: spec?.idempotent ?? false,
                 refusal: Option.some(binding.failure.message),
               });
               continue;
@@ -186,7 +144,7 @@ export const loopEffectsLayer = (instance: InstanceId) =>
             if (Result.isSuccess(bound))
               prepared.push({
                 bound: bound.success,
-                idempotent: spec.idempotent,
+                idempotent: spec?.idempotent ?? false,
                 refusal: Option.none(),
               });
             else

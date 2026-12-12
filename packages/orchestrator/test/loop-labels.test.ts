@@ -58,6 +58,7 @@ const loop = LoopFile.make({
       with: { add: ["needs-human"] },
     }),
     DeclaredEffect.make({ use: EffectName.make("github.labels"), on: ["ci_green"], with: {} }),
+    DeclaredEffect.make({ use: EffectName.make("removed.guard"), on: ["question"], with: {} }),
     DeclaredEffect.make({
       use: EffectName.make("webhook.post"),
       on: ["failed"],
@@ -216,6 +217,12 @@ it.effect(
     Effect.gen(function* () {
       const effects = yield* LoopEffects;
       const context = yield* effects.context(run, "blocked", Option.none());
+      const missing = yield* effects.declared(run, { ...context, moment: "question" }, false);
+      assert(Option.isSome(missing));
+      assert.deepStrictEqual(
+        missing.value[0]?.refusal,
+        Option.some("No plugin provides removed.guard"),
+      );
       const blocked = yield* effects.declared(run, context, false);
       assert(Option.isSome(blocked));
       assert.deepStrictEqual(blocked.value[0]?.bound.args, {

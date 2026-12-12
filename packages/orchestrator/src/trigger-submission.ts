@@ -1,4 +1,5 @@
-import { EffectRegistry, type RegisteredEffects } from "@usine/config/effect";
+import type { EffectSpec } from "@usine/plugin/effect";
+import { EffectRegistry } from "@usine/config/effect";
 import { loopOutcomes } from "@usine/config/loop";
 import { LABEL_INSTRUCTIONS, GITHUB_LABELS } from "@usine/core/effect";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
@@ -299,7 +300,9 @@ export const ISSUE_INSTRUCTIONS =
 export const withGeneratedInstructions = (
   prompt: string,
   loop: Pick<LoopFile, "ci" | "labels"> & Partial<Pick<LoopFile, "effects" | "outcomes">>,
-  registry: RegisteredEffects = EffectRegistry.defaultValue(),
+  registry: { readonly specs: ReadonlyArray<Pick<EffectSpec, "name" | "instructions">> } = {
+    specs: [],
+  },
 ) => {
   const names = new Set([
     ...(Option.isSome(loop.labels) ? [GITHUB_LABELS] : []),

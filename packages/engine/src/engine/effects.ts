@@ -85,6 +85,15 @@ export const effectsFor = (
     submission: Submission,
   ) {
     const prepared = yield* prepare("start", attempt, submission);
+    if (attempt.number > 1 && prepared.entries.length > 0)
+      yield* runner.drainRun(attempt.runId, attempt.id).pipe(
+        Effect.mapError((cause) =>
+          InfraFailure.make({
+            message: "Could not read the previous attempt's closing effects",
+            cause,
+          }),
+        ),
+      );
     yield* prepared.apply.pipe(
       Effect.mapError((error) =>
         InfraFailure.make({

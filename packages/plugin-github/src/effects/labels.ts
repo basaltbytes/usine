@@ -107,7 +107,7 @@ export const gitHubLabelHandler = (items: PluginGitHub["Service"]["items"]): Eff
         )
         .pipe(Effect.mapError((error) => EffectRefusedError.make({ message: error.message })));
     });
-  return { ...labelPlan, apply: write(false), revert: Option.some(write(true)) };
+  return { apply: write(false), revert: Option.some(write(true)) };
 };
 export const labelHandlers = Layer.effect(
   EffectHandlers,

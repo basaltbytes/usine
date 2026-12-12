@@ -171,7 +171,12 @@ export class OutcomeLabelsRefused extends ApiError<OutcomeLabelsRefused>()(
   { runId: RunId, outcome: OutcomeName, detail: Schema.String },
 ) {}
 
-/** CI on the recorded head hasn't passed in full; `detail` says what usine found. */
+export class EffectDeliveryFailed extends ApiError<EffectDeliveryFailed>()(
+  "effect.delivery_failed",
+  409,
+  { detail: Schema.NonEmptyString },
+) {}
+
 export class EffectNotRetryable extends ApiError<EffectNotRetryable>()(
   "effect.not_retryable",
   409,
@@ -586,6 +591,7 @@ export const operatorErrors = [
   OutcomeLabelsRefused,
   CiNotPassed,
   EffectNotRetryable,
+  EffectDeliveryFailed,
   AttemptNotFound,
   OutputNotFound,
   OutputPruned,

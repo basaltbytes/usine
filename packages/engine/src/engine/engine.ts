@@ -17,6 +17,7 @@ import { ApprovalSource } from "@usine/core/run/approval";
 import type { WorkerName } from "@usine/core/worker";
 import {
   Array as EffectArray,
+  Cause,
   Context,
   type Duration,
   Effect,
@@ -305,6 +306,7 @@ const makeRunEngine = Effect.gen(function* () {
     const run = templateRun(current, attemptId);
     const context = yield* labelWriter.context(run, "outcome", Option.some(outcome));
     const effects = yield* labelWriter.declared(run, context, false);
+    yield* runner.drainRun(runId);
     yield* runner
       .apply(
         Option.getOrElse(effects, () => []),
@@ -366,14 +368,13 @@ const makeRunEngine = Effect.gen(function* () {
   // Startup reconciliation runs here because this layer is memoized; `Layer.tap` would run it
   // once per service the engine is provided to.
   yield* driver.recoverWorkspaces;
-  const recover = runner
-    .drain(true)
-    .pipe(Effect.catch((error) => Effect.logError("Could not recover effects", { error })));
-  yield* Effect.sleep("1 second").pipe(
-    Effect.andThen(runner.drain(false)),
-    Effect.catch((error) => Effect.logError("Could not process effects", { error })),
+  yield* runner.schedule.pipe(
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterrupts(cause),
+      (cause) => Effect.logError("Could not schedule effects", { cause }),
+    ),
+    Effect.andThen(Effect.sleep("1 second")),
     Effect.forever,
-    (worker) => Effect.andThen(recover, worker),
     Effect.forkScoped,
   );
   yield* driver.reconcile;

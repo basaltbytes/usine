@@ -1,6 +1,6 @@
 # @usine/plugin
 
-A plugin lists `EffectSpec` entries in `effects` and provides `EffectHandlers` from `@usine/plugin/effect` in its layer. Set `revertible` exactly when the handler provides `revert`. The optional `effectPlans` map exposes pure argument checks and binding before the layer starts. An egress entry such as `{ setting: "endpoints.*.url" }` allows the hosts read from those settings.
+A plugin lists `EffectDefinition` entries in `effects` and provides `EffectHandlers` from `@usine/plugin/effect` in its layer. Set `revertible` exactly when the handler provides `revert`. Each definition pairs the manifest fields of `EffectSpec` with a required `plan`. Its pure `check` and `bind` functions work even while the layer is stopped. The live handler supplies `apply` and `revert`. An egress entry such as `{ setting: "endpoints.*.url" }` allows the hosts read from those settings.
 
 The plugin contract of [usine](https://github.com/basaltbytes/usine). A plugin has two parts. Its manifest is data: its name, the schema of its settings, its secrets, the hosts it may reach, the optional host services it uses, the streams of trigger events it declares, the catalog of the messages it emits, its webhook entry point, and the operations that a signed-in person can ask it to do. The server reads the manifest, sends it to a client, or stores it without running plugin code. Its behaviour is its layer, an Effect `Layer` that provides its handlers, built against the host services that the server lends it, and its settings check.
 

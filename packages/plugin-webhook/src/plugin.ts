@@ -15,11 +15,11 @@ import { PluginSettings, PluginHttp, PluginSecrets, SecretId } from "@usine/plug
 import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
 import { Effect, Layer, Option, Redacted, Result, Schedule, Schema } from "effect";
-import { HttpClientRequest, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 const endpointUrl = Schema.String.check(
   Schema.makeFilter((value) => {
-    const url = URL.parse(value);
+    const url = URL.canParse(value) ? new URL(value) : null;
     return (
       (url !== null &&
         url.username === "" &&
@@ -113,6 +113,7 @@ const handlers = Layer.effect(
         request = HttpClientRequest.bearerToken(request, Redacted.value(token.value));
       }
       const response = yield* http.execute(request).pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
         Effect.timeout("10 seconds"),
         Effect.flatMap(HttpClientResponse.filterStatusOk),
         Effect.retry(($) =>
@@ -153,7 +154,7 @@ const handlers = Layer.effect(
         status: response.status,
       });
     });
-    return new Map([[name, { ...plan, apply, revert: Option.none() }]]);
+    return new Map([[name, { apply, revert: Option.none() }]]);
   }),
 );
 export const webhookPlugin = definePlugin<typeof Settings.Type>({
@@ -162,8 +163,7 @@ export const webhookPlugin = definePlugin<typeof Settings.Type>({
   secrets: [],
   secretSettings: [{ setting: "endpoints.*.auth.secret" }],
   egress: [{ setting: "endpoints.*.url" }],
-  effects: [spec],
-  effectPlans: new Map([[name, plan]]),
+  effects: [{ ...spec, plan }],
   uses: [],
   streams: [],
   factoryEvents: [],

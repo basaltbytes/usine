@@ -131,12 +131,12 @@ export const manifestJson = Effect.fn("manifestJson")(function* <Settings, Uses,
   plugin: Plugin<Settings, Uses, Facts>,
 ) {
   yield* Effect.annotateCurrentSpan({ plugin: plugin.name });
-  const manifest = Struct.omit(plugin, ["layer", "checkSettings", "effectPlans"]);
+  const manifest = Struct.omit(plugin, ["layer", "checkSettings"]);
   const effects = yield* Effect.fromResult(
     Result.all(
       (plugin.effects ?? []).map((spec, index) =>
         Result.map(jsonSchemaOf(plugin.name, `effects[${index}].args`, spec.args), (args) => ({
-          ...spec,
+          ...Struct.omit(spec, ["plan"]),
           args,
         })),
       ),

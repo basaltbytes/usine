@@ -35,11 +35,29 @@ it.effect("validates selectors and plugin arguments at the declaration path", ()
         "effects: [{use: webhook.post, on: [failed], with: {endpoint: ops, url: 'https://other.invalid'}}]",
         ["effects", 0, "with", "url"],
       ],
+      ...["{{ item.titel }}", "unclosed {{", "{{ run.handoff.fixRun }}"].map(
+        (text) =>
+          [
+            `effects: [{use: webhook.post, on: [failed], with: {endpoint: ops, body: {messages: ['${text}']}}}]`,
+            ["effects", 0, "with", "body", "messages", 0],
+          ] as const,
+      ),
       ["outcomes: {real: {when: Yes}}\nlabels: {outcomes: {real: {when: Yes}}}", ["outcomes"]],
     ] as const) {
       const failure = yield* Effect.flip(parser.parseLoopFile(path, source(fields)));
+      const draft = yield* parser.checkLoopDraft(path, { text: source(fields) }, Option.none());
+      assert.deepInclude(
+        draft.problems.flatMap((problem) => problem.details?.map(({ path }) => path) ?? []),
+        expected,
+      );
       assert.deepStrictEqual(failure.details?.[0]?.path, expected, failure.message);
     }
+    yield* parser.parseLoopFile(
+      path,
+      source(
+        "effects: [{use: webhook.post, on: [handed_off], with: {endpoint: ops, body: {text: '{{ run.handoff.fixRun }} {{ item.title }}'}}}]",
+      ),
+    );
     const loop = yield* parser.parseLoopFile(
       path,
       source("effects: [{use: webhook.post, on: [failed], with: {endpoint: ops}}]"),

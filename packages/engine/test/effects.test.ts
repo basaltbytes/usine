@@ -21,7 +21,7 @@ import {
   EffectRefusedError,
   type EffectContext,
 } from "@usine/core/effect";
-import { Deferred, Effect, Layer, Option, Ref } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
 import {
   EffectApplications,
   EffectRunner,
@@ -61,6 +61,7 @@ it.live(
         ]);
         const sent: Array<EffectContext> = [];
         let edited = false;
+        const resending = yield* Deferred.make<void>();
         const host = Layer.succeed(LoopEffects)({
           ...LoopEffects.empty,
           declared: (_run, { moment }, deferred) =>
@@ -75,6 +76,12 @@ it.live(
               if (sent.length === 1)
                 return yield* EffectRefusedError.make({ message: "Plugin fixture is stopped" });
               if (edited) assert.deepStrictEqual(bound.args, { text: "first" });
+              if (sent.length === 3)
+                return yield* EffectRefusedError.make({ message: "Still stopped" });
+              if (sent.length === 4) {
+                yield* Deferred.succeed(resending, undefined);
+                return yield* Effect.never;
+              }
             }),
         });
         yield* Effect.gen(function* () {
@@ -110,6 +117,14 @@ it.live(
           assert(wrongRun._tag === "EffectNotRetryable");
           assert.strictEqual(wrongRun.state, "missing");
           edited = true;
+          const again = yield* Effect.flip(runner.retry(runId, first.applicationId));
+          assert(again._tag === "EffectRefusedError");
+          assert.strictEqual(again.message, "Still stopped");
+          const retry = yield* Effect.forkChild(runner.retry(runId, first.applicationId));
+          yield* Deferred.await(resending).pipe(Effect.timeout(progressTimeout));
+          yield* Fiber.interrupt(retry);
+          const [interrupted] = yield* records.failures;
+          assert.include(interrupted?.failure ?? "", "interrupted");
           yield* runner.retry(runId, first.applicationId);
           const refused = yield* Effect.flip(runner.retry(runId, first.applicationId));
           assert.strictEqual(refused._tag, "EffectNotRetryable");
@@ -118,13 +133,15 @@ it.live(
             [
               ["failed", "driver"],
               ["applied", "driver"],
+              ["failed", "operator"],
+              ["failed", "operator"],
               ["applied", "operator"],
             ],
           );
           const remaining = yield* records.failures;
           assert.deepStrictEqual(remaining, []);
-          assert.strictEqual(sent.length, 3);
-          assert.strictEqual(sent[2]?.key, first.applicationKey);
+          assert.strictEqual(sent.length, 5);
+          assert.strictEqual(sent[4]?.key, first.applicationKey);
           assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "Succeeded");
         }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
       }),
@@ -201,7 +218,7 @@ it.live("startup recovery leaves an in-flight effect from the current engine alo
         const accepted = yield* engine.submit(submission({ number: 1 }));
         assert(accepted._tag === "Claimed");
         yield* Deferred.await(writing).pipe(Effect.timeout(progressTimeout));
-        yield* runner.drain(true);
+        yield* runner.schedule;
         yield* Deferred.succeed(release, undefined);
         yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Succeeded");
         assert.strictEqual(calls, 1);
@@ -481,6 +498,142 @@ it.live("records binding refusals without delivering unbound arguments", () =>
             ["failed", "Invalid template"],
           ],
         );
+      }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
+    }),
+  ),
+);
+
+it.live("ends an interrupted start write and never replays it on a canceled run", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const writing = yield* Deferred.make<void>();
+      let calls = 0;
+      const host = Layer.succeed(LoopEffects)({
+        ...LoopEffects.empty,
+        declared: (_run, { moment }, deferred) =>
+          Effect.succeedSome(
+            moment === "start" && !deferred ? [{ ...notification("start"), idempotent: true }] : [],
+          ),
+        apply: () =>
+          Effect.gen(function* () {
+            calls++;
+            if (yield* Deferred.succeed(writing, undefined)) return yield* Effect.never;
+          }),
+      });
+      const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([]);
+      const runtime = engineLayer(directory, executorLayer(plans), undefined, host);
+      const attempt = yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const accepted = yield* engine.submit(submission({ number: 1 }));
+        assert(accepted._tag === "Claimed");
+        yield* Deferred.await(writing).pipe(Effect.timeout(progressTimeout));
+        yield* engine.cancel(accepted.runId);
+        const snapshot = yield* waitFor(
+          engine,
+          accepted.runId,
+          ({ run }) => run.state._tag === "Canceled",
+        );
+        const [attempt] = snapshot.attempts;
+        assert(attempt !== undefined);
+        const [row] = yield* (yield* EffectApplications).history([attempt.id]);
+        assert.strictEqual(row?.state, "failed");
+        return attempt.id;
+      }).pipe(Effect.provide(runtime));
+      // Simulate a crash before the interruption finalizer persisted its result.
+      yield* Effect.gen(function* () {
+        const db = yield* RunDatabase;
+        yield* db
+          .update(effectApplications)
+          .set({ state: "applying", failure: null, endedAt: null })
+          .execute();
+      }).pipe(Effect.provide(localSqliteLayer(directory)));
+      yield* Effect.gen(function* () {
+        const records = yield* EffectApplications;
+        const [row] = yield* records
+          .history([attempt])
+          .pipe(
+            Effect.repeat({ until: ([entry]) => entry?.state !== "applying", schedule: polling }),
+          );
+        assert.strictEqual(row?.state, "failed");
+        assert.strictEqual(calls, 1);
+      }).pipe(Effect.provide(runtime));
+    }),
+  ),
+);
+
+it.live(
+  "finishes closing changes before retry labels and delivers later effects after a defect",
+  () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+          QuestionFailure.make({ question: "Which version?" }),
+          Effect.succeed(stepResult("Done")),
+        ]);
+        const calls: Array<string> = [];
+        const host = Layer.succeed(LoopEffects)({
+          ...LoopEffects.empty,
+          declared: (_run, { moment }, deferred) =>
+            Effect.succeedSome(
+              (moment === "start" && !deferred) ||
+                (deferred && (moment === "failed" || moment === "succeeded"))
+                ? [{ ...notification(moment), idempotent: true }]
+                : [],
+            ),
+          apply: (_bound, { moment }) =>
+            Effect.gen(function* () {
+              calls.push(moment);
+              if (moment === "failed") return yield* Effect.die(new Error());
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const accepted = yield* engine.submit(submission({ number: 1 }));
+          assert(accepted._tag === "Claimed");
+          yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Failed");
+          yield* engine.retry(accepted.runId);
+          yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Succeeded");
+          yield* Effect.sync(() => calls.includes("succeeded")).pipe(
+            Effect.repeat({ until: Boolean, schedule: polling }),
+          );
+          assert.deepStrictEqual(calls, ["start", "failed", "start", "succeeded"]);
+          const failures = yield* (yield* EffectApplications).failures;
+          assert.strictEqual(failures[0]?.moment, "failed");
+          assert.include(failures[0]?.failure ?? "", "crashed");
+        }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
+      }),
+    ),
+);
+
+it.live("a slow delivery does not hold a later run's closing changes", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+        Effect.succeed(stepResult("First")),
+        Effect.succeed(stepResult("Second")),
+      ]);
+      const pending = yield* Deferred.make<void>();
+      const delivered = yield* Deferred.make<RunId>();
+      const release = yield* Deferred.make<void>();
+      const host = Layer.succeed(LoopEffects)({
+        ...LoopEffects.empty,
+        declared: (_run, { moment }, deferred) =>
+          Effect.succeedSome(moment === "succeeded" && deferred ? [notification("done")] : []),
+        apply: (_bound, { run }) =>
+          Effect.gen(function* () {
+            if (yield* Deferred.succeed(pending, undefined)) yield* Deferred.await(release);
+            else yield* Deferred.succeed(delivered, run.id);
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        yield* engine.submit(submission({ number: 1 }));
+        yield* Deferred.await(pending).pipe(Effect.timeout(progressTimeout));
+        const second = yield* engine.submit(submission({ number: 2, item: "item-2" }));
+        assert(second._tag === "Claimed");
+        const done = yield* Deferred.await(delivered).pipe(Effect.timeout(progressTimeout));
+        yield* Deferred.succeed(release, undefined);
+        assert.strictEqual(done, second.runId);
       }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
     }),
   ),

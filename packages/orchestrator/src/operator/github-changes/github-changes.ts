@@ -264,7 +264,17 @@ const makeRunGitHubChanges = Effect.gen(function* () {
             applicationId,
             state,
             origin,
-            target: Option.getOrNull(target),
+            target: row.targetJson.pipe(
+              Option.filter((item) => item.label !== item.key),
+              Option.map((item) => item.label),
+              Option.orElse(() =>
+                target.pipe(
+                  Option.flatMap(Schema.decodeOption(GitHubItemKey)),
+                  Option.map(([, repository, number]) => `${repository}#${number}`),
+                ),
+              ),
+              Option.getOrNull,
+            ),
             failure: state === "reverted" ? Option.getOrNull(failure) : failure,
           }),
         );

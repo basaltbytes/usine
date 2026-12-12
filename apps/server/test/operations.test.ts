@@ -1,3 +1,4 @@
+import { EffectRefusedError } from "@usine/core/effect";
 import { EffectNotRetryable } from "@usine/engine/effects";
 import { assert, describe, it } from "@effect/vitest";
 import { OperationId } from "@usine/api/auth";
@@ -209,7 +210,9 @@ const fakeOperator = (state: OperatorState) => {
       act(
         "retryEffect",
         `retry-effect:${id}:${applicationId}`,
-        EffectNotRetryable.make({ applicationId, state: "applied" }),
+        applicationId === 18
+          ? EffectRefusedError.make({ message: "Webhook returned 503" })
+          : EffectNotRetryable.make({ applicationId, state: "applied" }),
         undefined,
       ),
     applyCiLabels: (id, attempt) =>
@@ -547,6 +550,26 @@ describe("the operations route", () => {
       ),
     );
   }
+
+  it.live("reports a refused resend on both routes with the delivery reason", () =>
+    withServer({ running: false }, (post, state) =>
+      Effect.gen(function* () {
+        state.refusing = true;
+        const credential = credentialFor("usine.retry_effect");
+        const typed = yield* post(`/api/runs/${runId}/effects/18/retry`, {}, credential);
+        const operation = yield* post(
+          "/api/operations/usine.retry_effect",
+          operationCall({ runId, applicationId: 18 }),
+          credential,
+        );
+        for (const response of [typed, operation]) {
+          assert.strictEqual(response.status, 409, response.text);
+          assert.strictEqual(response.body.code, "effect.delivery_failed");
+          assert.deepStrictEqual(response.body.data, { detail: "Webhook returned 503" });
+        }
+      }),
+    ),
+  );
 
   it.live("refuses a run again that opened no run because the item's cycle budget is used up", () =>
     withServer({ running: false }, (post, state) =>

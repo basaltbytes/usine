@@ -1,19 +1,23 @@
-import { EffectMoment, type EffectName } from "@usine/core/effect";
-import type { EffectPlan, EffectSpec } from "@usine/plugin/effect";
+import { loopEnvironment } from "./payload-slices.ts";
+import {
+  Environment,
+  ObjectType,
+  ObjectField,
+  TypeReference,
+  Variable,
+} from "@usine/core/expression";
+import { EffectMoment } from "@usine/core/effect";
+import type { EffectDefinition } from "@usine/plugin/effect";
 import { Context, Option, Result, Schema } from "effect";
 import { ConfigFileError, type InstancePath } from "./file.ts";
 import { type LoopFile, loopOutcomes } from "./loop.ts";
 
 export interface RegisteredEffects {
-  readonly specs: ReadonlyArray<EffectSpec>;
-  readonly handler: (name: EffectName) => Option.Option<EffectPlan>;
+  readonly specs: ReadonlyArray<EffectDefinition>;
 }
-export const EffectRegistry: Context.Reference<RegisteredEffects> = Context.Reference(
+export class EffectRegistry extends Context.Service<EffectRegistry, RegisteredEffects>()(
   "@usine/config/effect/EffectRegistry",
-  {
-    defaultValue: (): RegisteredEffects => ({ specs: [], handler: () => Option.none() }),
-  },
-);
+) {}
 export type PluginSettingsTable = Readonly<Record<string, Schema.JsonObject>>;
 
 export const effectProblem = (
@@ -66,11 +70,9 @@ export const effectProblem = (
         problem(["with", ...detail.path], detail.message);
       continue;
     }
-    const plan = registry.handler(entry.use);
-    if (Option.isNone(plan)) continue;
     const plugin = entry.use.split(".")[0] ?? "";
     const checked = Result.try(() =>
-      plan.value.check(decoded.success, {
+      spec.plan.check(decoded.success, {
         stream: loop.trigger.on,
         moments,
         settings: settings === undefined ? Option.none() : Option.some(settings[plugin] ?? {}),
@@ -92,3 +94,51 @@ export const effectProblem = (
         }),
       );
 };
+
+const field = (name: string, type = "string", nullable = false) =>
+  ObjectField.make({ name, type: TypeReference.make(type), nullable });
+export const effectEnvironment = (stream: Environment, moments: ReadonlyArray<string>) => {
+  const base = loopEnvironment(stream);
+  return Environment.make({
+    types: [
+      ...base.types,
+      ObjectType.make({
+        name: "EffectHandoff",
+        fields: ["fixRun", "fixLoop", "head", "reason"].map((name) => field(name)),
+      }),
+      ObjectType.make({
+        name: "EffectRun",
+        fields: [
+          field("id"),
+          field("loop"),
+          field("attempt"),
+          field("moment"),
+          field("outcome", "string", true),
+          field("pullRequest", "int", true),
+          ...(moments.every((moment) => moment === "handed_off")
+            ? [field("handoff", "EffectHandoff")]
+            : []),
+        ],
+      }),
+    ],
+    variables: [
+      ...base.variables,
+      Variable.make({ name: "run", type: TypeReference.make("EffectRun") }),
+    ],
+  });
+};
+
+export function* effectTemplates(
+  value: Schema.Json,
+  path: ReadonlyArray<string | number>,
+): Generator<{
+  readonly path: ReadonlyArray<string | number>;
+  readonly text: string;
+}> {
+  if (Schema.is(Schema.String)(value) && value.includes("{{")) yield { path, text: value };
+  else if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) yield* effectTemplates(item, [...path, index]);
+  } else if (Schema.is(Schema.JsonObject)(value)) {
+    for (const [key, item] of Object.entries(value)) yield* effectTemplates(item, [...path, key]);
+  }
+}

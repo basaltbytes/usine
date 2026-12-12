@@ -91,6 +91,7 @@ import {
 } from "@usine/github/items";
 import { gitHubItemKey } from "@usine/github/item";
 import { itemApprovalNotes, payloadLabels } from "../item-labels.ts";
+import { EffectRegistry } from "@usine/config/effect";
 import { StreamCatalog } from "@usine/config/stream";
 import {
   failuresAfterRunRead,
@@ -123,12 +124,19 @@ const missingLabelsMessage = (wait: RunSnapshot, handoff: CiHandoff): Option.Opt
           `loop ${loop}${chain} wasn't configured when its attempt ended, so the wait has none of its labels.on_green changes`,
       ),
       Match.when(
+        "unbound",
+        () =>
+          `usine couldn't prepare every CI effect for loop ${loop}${chain} when its attempt ended`,
+      ),
+      Match.when(
         "unrecorded",
         () =>
           `an earlier version of usine recorded the CI wait of loop ${loop}${chain} and read its ci.on_green only when CI passed, and ci.on_green was removed`,
       ),
       Match.exhaustive,
     );
+    if (reason === "unbound")
+      return `CI passed on head ${head}, but ${why}. Check the attempt's effect history, apply the missing changes by hand, then mark the failure resolved.`;
     return `CI passed on head ${head}, and usine applied the ${handoff.onGreen.length} label changes that the CI wait recorded, but ${why}. Apply loop ${loop}'s labels to pull request #${pullRequest} or its issue by hand, then mark the failure resolved. Pull request: ${pullRequestUrl(wait.repository, pullRequest)}`;
   });
 };
@@ -255,6 +263,7 @@ export class CiMonitor extends Context.Service<
     Effect.gen(function* () {
       const engine = yield* RunEngine;
       const streams = yield* StreamCatalog;
+      const registry = yield* EffectRegistry;
       const codeHost = yield* CodeHost;
       const budgets = yield* CycleBudgets;
       const reader = yield* RunReader;
@@ -969,6 +978,7 @@ export class CiMonitor extends Context.Service<
             };
           },
           Effect.provideService(StreamCatalog, streams),
+          Effect.provideService(EffectRegistry, registry),
           Effect.provideService(CodeHost, codeHost),
         ),
       };

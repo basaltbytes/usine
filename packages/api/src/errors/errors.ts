@@ -32,6 +32,7 @@ export {
   ChangesNotFound,
   CiNotPassed,
   EffectNotRetryable,
+  EffectDeliveryFailed,
   CodeHostItemNotFound,
   CodeHostRateLimited,
   CodeHostRequestFailed,

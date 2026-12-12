@@ -423,6 +423,8 @@ const scenario = Effect.fn("test.ciScenario")(function* (
         Effect.gen(function* () {
           const items = yield* GitHubItemWriter;
           const handler = gitHubLabelHandler(items);
+          const plan = gitHubPlugin.effects?.[0]?.plan;
+          assert(plan !== undefined);
           return LoopEffects.of({
             ...LoopEffects.empty,
             declared: (run, context, deferred) =>
@@ -432,9 +434,9 @@ const scenario = Effect.fn("test.ciScenario")(function* (
                 if (change === undefined) return Option.none();
                 const ctx = { ...context, item: Option.some(rawItemRef(run.itemKey)) };
                 const entries = [
-                  Option.getSuccess(handler.bind({ ...change, target: "item" }, ctx)),
+                  Option.getSuccess(plan.bind({ ...change, target: "item" }, ctx)),
                   Option.flatMap(change.pullRequest, (value) =>
-                    Option.getSuccess(handler.bind({ ...value, target: "pull_request" }, ctx)),
+                    Option.getSuccess(plan.bind({ ...value, target: "pull_request" }, ctx)),
                   ),
                 ];
                 return Option.some(

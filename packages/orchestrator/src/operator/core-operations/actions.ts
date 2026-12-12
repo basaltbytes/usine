@@ -179,7 +179,7 @@ export const withNeedActions = (
                   "usine.retry_effect",
                   { runId: need.runId, applicationId: need.applicationId },
                   through(need.can.retryEffect, route),
-                  {},
+                  { labels: need.labelChangeFailure !== undefined },
                 ),
               ]
             : [],

@@ -175,7 +175,13 @@ const runFailureNotice = ({
       ...labelChange(labelChangeFailure),
       effectErrors: (effectFailures ?? [])
         .map(
-          ({ effect, moment, message }) => `${effect} failed at ${moment}. ${sentence(message)} `,
+          ({ effect, moment, message }) =>
+            renderCore("usine.effect_failed", {
+              ...labelChange(undefined),
+              effect,
+              moment,
+              message: sentence(message),
+            }).message + " ",
         )
         .join(""),
     },
@@ -310,8 +316,9 @@ export const needNotice = (
         itemAction(item?.url),
       );
     },
-    EffectFailureNeed: ({ failure }) =>
+    EffectFailureNeed: ({ failure, labelChangeFailure }) =>
       notice("usine.effect_failed", "error", {
+        ...labelChange(labelChangeFailure),
         effect: failure.effect,
         moment: failure.moment,
         message: failure.message,

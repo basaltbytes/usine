@@ -1,3 +1,4 @@
+import type { EffectRefusedError } from "@usine/core/effect";
 import { EffectRunner, type EffectNotRetryable } from "@usine/engine/effects";
 import { CodeHost } from "@usine/executor";
 import { jsonKey } from "@usine/core/json-key";
@@ -189,6 +190,7 @@ export type OperatorError =
   | AccessDenied
   | MergeError
   | EffectNotRetryable
+  | EffectRefusedError
   | CiNotPassedError
   | WorkerPreflightRejectedError
   | LoopNotFoundError
