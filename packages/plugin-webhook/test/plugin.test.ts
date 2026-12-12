@@ -10,7 +10,7 @@ import { type EffectContext, EffectHandlers, EffectKey, EffectName } from "@usin
 import { PluginHttp, SecretId } from "@usine/plugin/host";
 import { manifestJson } from "@usine/plugin/manifest";
 import { testLayer } from "@usine/plugin/testing";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { HttpServer, HttpServerRequest, HttpServerResponse, HttpClient } from "effect/http";
 import { webhookPlugin } from "../src/plugin.ts";
 
@@ -103,8 +103,8 @@ it.live("sends a handoff, retries a 500 three times with one delivery key and st
       const handler = (yield* EffectHandlers).get(EffectName.make("webhook.post"));
       assert(handler !== undefined);
       const bound = handler.bind({ endpoint: "ops" }, context);
-      assert(Option.isSome(bound));
-      const send = handler.apply(bound.value, context);
+      assert(Result.isSuccess(bound));
+      const send = handler.apply(bound.success, context);
       assert.include((yield* Effect.flip(send)).message, "500");
       assert.strictEqual(requests.length, 4);
       yield* send;

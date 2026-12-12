@@ -7,7 +7,7 @@ import type {
   EffectRefusedError,
 } from "@usine/core/effect";
 import type { StreamName } from "@usine/core/plugin";
-import { Context, type Effect, Layer, type Option, type Schema } from "effect";
+import { Context, type Effect, Layer, type Option, type Result, type Schema } from "effect";
 
 export {
   type BindingContext,
@@ -47,11 +47,11 @@ export interface EffectArgIssue {
 /** Pure operations available before the supervisor starts a plugin's layer. */
 export interface EffectPlan<Args = unknown> {
   check(args: Args, loop: EffectLoopFacts): ReadonlyArray<EffectArgIssue>;
+  /** A skipped binding explains why this moment needs no change. */
   bind(
     args: Args,
     context: BindingContext,
-    skip?: (reason: string) => Option.Option<never>,
-  ): Option.Option<BoundEffect>;
+  ): Result.Result<BoundEffect, { readonly reason: string }>;
 }
 export interface EffectHandler<Args = unknown> extends EffectPlan<Args> {
   readonly apply: (

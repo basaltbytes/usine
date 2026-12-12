@@ -17,7 +17,7 @@ import {
   type EffectSpec,
   EffectRefusedError,
 } from "@usine/plugin/effect";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Result, Schema } from "effect";
 
 const Arguments = Schema.Struct({
   ...LoopLabelChange.fields,
@@ -40,6 +40,7 @@ export const labelSpec: EffectSpec<typeof Arguments.Type> = {
   revertible: true,
   instructions: Option.some(LABEL_INSTRUCTIONS),
 };
+const skip = (reason: string) => Result.fail({ reason });
 const decodeItem = Schema.decodeOption(GitHubItemKey);
 export const labelPlan: EffectPlan<typeof Arguments.Type> = {
   check({ add, remove, target }, { stream, moments }) {
@@ -55,7 +56,7 @@ export const labelPlan: EffectPlan<typeof Arguments.Type> = {
       ? [{ path: ["remove"], message: "A label cannot be both added and removed" }]
       : [];
   },
-  bind({ add, remove, target }, context, skip = () => Option.none()) {
+  bind({ add, remove, target }, context) {
     if (add.length === 0 && remove.length === 0) return skip("No labels to add or remove");
     const ref =
       target === "item"
@@ -76,7 +77,7 @@ export const labelPlan: EffectPlan<typeof Arguments.Type> = {
       canonicalRepositoryName(context.workRepository) !== canonicalRepositoryName(repository)
     )
       return skip("The item is outside the work repository");
-    return Option.some(
+    return Result.succeed(
       BoundEffect.make({
         effect: GITHUB_LABELS,
         target: ref,

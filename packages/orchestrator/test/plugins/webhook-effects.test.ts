@@ -6,7 +6,7 @@ import { RunId } from "@usine/core/run";
 import { EffectHandlers, EffectName, EffectKey, type EffectContext } from "@usine/plugin/effect";
 import { PluginHttp, PluginSecrets, SecretId } from "@usine/plugin/host";
 import { webhookPlugin } from "@usine/plugin-webhook";
-import { Clock, Context, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, Context, Effect, Fiber, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { hostContext } from "../../src/plugins/host/host.ts";
@@ -69,8 +69,8 @@ it.effect(
           outputs: Effect.succeed([]),
         };
         const bound = handler.bind({ endpoint: id }, context);
-        assert(Option.isSome(bound));
-        const delivery = yield* Effect.forkScoped(handler.apply(bound.value, context));
+        assert(Result.isSuccess(bound));
+        const delivery = yield* Effect.forkScoped(handler.apply(bound.success, context));
         if (id === "desk") yield* TestClock.adjust("250 millis");
         yield* Fiber.join(delivery);
       }

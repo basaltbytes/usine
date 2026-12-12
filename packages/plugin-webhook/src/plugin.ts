@@ -14,7 +14,7 @@ import {
 import { PluginSettings, PluginHttp, PluginSecrets, SecretId } from "@usine/plugin/host";
 import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
-import { Effect, Layer, Option, Redacted, Schedule, Schema } from "effect";
+import { Effect, Layer, Option, Redacted, Result, Schedule, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 const endpointUrl = Schema.String.check(
@@ -67,7 +67,7 @@ const plan: EffectPlan<typeof Arguments.Type> = {
       : [{ path: ["endpoint"], message: `Unknown webhook endpoint ${endpoint}` }];
   },
   bind({ endpoint, body }, context) {
-    return Option.some(
+    return Result.succeed(
       BoundEffect.make({
         effect: name,
         target: Option.none(),

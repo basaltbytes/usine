@@ -432,9 +432,9 @@ const scenario = Effect.fn("test.ciScenario")(function* (
                 if (change === undefined) return Option.none();
                 const ctx = { ...context, item: Option.some(rawItemRef(run.itemKey)) };
                 const entries = [
-                  handler.bind({ ...change, target: "item" }, ctx),
+                  Option.getSuccess(handler.bind({ ...change, target: "item" }, ctx)),
                   Option.flatMap(change.pullRequest, (value) =>
-                    handler.bind({ ...value, target: "pull_request" }, ctx),
+                    Option.getSuccess(handler.bind({ ...value, target: "pull_request" }, ctx)),
                   ),
                 ];
                 return Option.some(

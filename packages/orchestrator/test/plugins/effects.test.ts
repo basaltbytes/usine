@@ -24,7 +24,17 @@ import {
   effectHandlers,
 } from "@usine/plugin/effect";
 import { Sources } from "@usine/plugin/source";
-import { DateTime, Effect, Fiber, FileSystem, Layer, Option, Schedule, Schema } from "effect";
+import {
+  DateTime,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+} from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { loopEffectsLayer } from "../../src/effects.ts";
 import { effectFailureNeed } from "../../src/operator/overview/effects.ts";
@@ -51,7 +61,7 @@ const spec = (name: EffectName): EffectSpec => ({
 const handler = (effect: EffectName): EffectHandler => ({
   check: () => [],
   bind: () =>
-    Option.some(BoundEffect.make({ effect, target: Option.none(), args: { live: true } })),
+    Result.succeed(BoundEffect.make({ effect, target: Option.none(), args: { live: true } })),
   apply: () => Effect.void,
   revert: effect === guard ? Option.some(() => Effect.void) : Option.none(),
 });
@@ -65,7 +75,9 @@ const fixture = (handlers: ReadonlyMap<EffectName, EffectHandler>) =>
         {
           check: () => [],
           bind: () =>
-            Option.some(BoundEffect.make({ effect, target: Option.none(), args: { live: false } })),
+            Result.succeed(
+              BoundEffect.make({ effect, target: Option.none(), args: { live: false } }),
+            ),
         },
       ]),
     ),
