@@ -341,7 +341,8 @@ jobs:
       - name: Check Rune pins and run app-audit
         run: |
           set -euo pipefail
-          rune_manifest=$(cargo metadata --manifest-path apps/rune/Cargo.toml --format-version 1 --offline \
+          host_triple=$(rustc -vV | sed -n 's/^host: //p')
+          rune_manifest=$(cargo metadata --manifest-path apps/rune/Cargo.toml --format-version 1 --filter-platform "$host_triple" --locked --offline \
             | jq -r '[.packages[] | select(.name == "rune") | .manifest_path][0] // empty')
           if [ -z "$rune_manifest" ]; then
             echo "::error::Could not locate the pinned Rune checkout from Cargo metadata." >&2
