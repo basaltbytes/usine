@@ -251,9 +251,13 @@ tool_budget: 500
 
 Use the dotted name in the prompt. The tool description starts with that name on every harness. A tool must support the loop’s trigger stream. List it only once. The plugin defines the restrictions you can set in `with` and enforces them on each call. A bare name supplies empty restrictions. If the tool requires a restriction, supply it explicitly. An unavailable definition or invalid restriction quarantines the loop.
 
-Each attempt takes its tool list and budget when it starts. All sessions that usine opens for the attempt share the budget, including after a restart. Each call counts, even if it fails. When the budget runs out, the agent receives an error and can finish with the information it has. A call times out after 30 seconds. usine truncates results larger than 24,000 bytes and adds a note. A successful action still counts as applied.
+Each attempt takes its tool list and budget when it starts. All sessions that usine opens for the attempt share the budget, including after a restart. Each call counts, even if it fails. When the budget runs out, the agent receives an error and can finish with the information it has. usine waits up to 60 seconds for the plugin to start. Once the handler starts, it has 30 seconds to answer. usine truncates results larger than 24,000 bytes and adds a note. A successful action still counts as applied.
 
-The plugin uses its credential on the server. Reads appear in the session transcript. Actions also appear with the run’s effects, including their arguments and status. A failed action appears in **Needs attention**. Check the external service before taking further action. An interrupted call might have succeeded there. usine does not retry or undo an agent’s action when the run fails.
+Plugin tool names must work on every harness. usine rejects a plugin at load time if a tool uses the group `mcp`, has the name `mcp` within its group, or starts with `mcp__` within its group.
+
+The plugin uses its credential on the server. Reads appear in the session transcript. Actions also appear with the run’s effects, including their arguments and status. usine checks the arguments and restrictions before recording an action. Invalid arguments or restrictions count toward the budget and return an error to the agent without creating an action record. If saving the result fails, usine returns the handler’s answer and retries the write while the server runs.
+
+A failed action appears in **Needs attention**. Check the external service before taking further action. An interrupted or timed-out call might have succeeded there. After a restart, the transcript shows the recovered result. The continuation prompt includes only the tool name and status. usine does not retry or undo an agent’s action when the run fails.
 
 ## Effects
 

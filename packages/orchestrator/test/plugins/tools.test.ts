@@ -237,7 +237,7 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
         Layer.effect(
           ToolHandlers,
           Effect.gen(function* () {
-            yield* Effect.sleep("1 second");
+            yield* Effect.sleep("35 seconds");
             const credential = yield* (yield* PluginSecrets).get(token);
             const handler: ToolHandler = {
               call: () =>
@@ -291,7 +291,6 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
       Layer.provide([storage, NodeCrypto.layer]),
     );
     yield* Effect.gen(function* () {
-      const supervisor = yield* Effect.forkScoped((yield* PluginSupervisor).run);
       const bind = yield* AttemptTools;
       const selection = RunSpec.make({
         ...run,
@@ -300,10 +299,19 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
       });
       const [otherTool, itemTool] = (yield* bind(selection)).tools;
       assert(otherTool !== undefined && itemTool !== undefined);
+      const unavailable = yield* otherTool
+        .call({ project: "api" }, Option.none())
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("60 seconds");
+      const stopped = yield* Fiber.join(unavailable);
+      assert.deepEqual(stopped, { text: "The other plugin isn't running", isError: true });
+      const startupFailures = yield* (yield* SourceFailures).current;
+      assert.deepEqual(startupFailures, []);
+      const supervisor = yield* Effect.forkScoped((yield* PluginSupervisor).run);
       const starting = yield* otherTool
         .call({ project: "api" }, Option.none())
         .pipe(Effect.forkChild);
-      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("35 seconds");
       const started = yield* Fiber.join(starting);
       assert.deepEqual(started, { text: "other", isError: false });
       const [notificationTool] = (yield* bind(
@@ -334,6 +342,26 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
           toolBudget: 3,
           tools: [read, { use: act, with: { projects: [project] } }],
         });
+      const invalid = (yield* bind(select("invalid"))).tools[1];
+      const [stale] = (yield* bind(
+        RunSpec.make({
+          ...run,
+          tools: [{ use: act, with: { projects: ["api"], extra: true } }],
+        }),
+      )).tools;
+      assert(invalid !== undefined && stale !== undefined);
+      for (const input of [{ project: 1 }, { project: "api", extra: true }, {}] as const) {
+        const answer = yield* invalid.call(input, Option.none());
+        assert.isTrue(answer.isError);
+        assert.notInclude(answer.text, "Project refused");
+      }
+      const badBounds = yield* stale.call({ project: "api" }, Option.none());
+      assert.deepEqual(badBounds, {
+        isError: true,
+        text: "Invalid tool bounds",
+      });
+      assert.include((yield* invalid.call({ project: "api" }, Option.none())).text, "budget of 3");
+      assert.deepEqual(recorded, []);
       const stored = yield* Schema.encodeEffect(RunSpec)(select("a"));
       const first = yield* bind(select("a"));
       const second = yield* bind(select("b"));
@@ -386,7 +414,22 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
       const slow = yield* unlimited.call({ project: "slow" }, Option.none()).pipe(Effect.forkChild);
       yield* Deferred.await(waiting);
       yield* TestClock.adjust("30 seconds");
-      assert.include((yield* Fiber.join(slow)).text, "timed out");
+      const timedOutRead = yield* Fiber.join(slow);
+      assert.deepEqual(timedOutRead, {
+        isError: true,
+        text: "test.read timed out after 30 seconds",
+      });
+      const acting = (yield* bind(select("slow"))).tools[1];
+      assert(acting !== undefined);
+      const slowAction = yield* acting
+        .call({ project: "slow" }, Option.some("timeout"))
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("30 seconds");
+      const timedOutAction = yield* Fiber.join(slowAction);
+      assert.deepEqual(timedOutAction, {
+        isError: true,
+        text: "test.act timed out after 30 seconds; it may have applied",
+      });
       const failures = yield* (yield* SourceFailures).current;
       assert.equal(failures[0]?.failure.code, "usine.plugin_handler_failed");
       assert.equal((yield* unlimited.call(input, Option.none())).text, "b");

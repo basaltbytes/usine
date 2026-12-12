@@ -101,7 +101,7 @@ it.live(
         ...pongLoop(StreamName.make("github.issue")),
         name: input.loop,
         tools: [read, act],
-        toolBudget: 4,
+        toolBudget: 6,
       });
       const base = yield* instanceWith([loop]);
       const plugins = yield* Schema.decodeEffect(PluginEntries)({
@@ -172,12 +172,18 @@ it.live(
         assert.deepEqual([reader.name, writer.name], [read, act]);
         const answer = yield* reader.call({}, Option.some("read"));
         assert.deepEqual(answer, { text: "ok", isError: false });
+        const invalid = yield* writer.call(null, Option.some("invalid"), "replayable");
+        assert.isTrue(invalid.isError);
+        const failures = yield* (yield* EffectApplications).failures;
+        assert.deepEqual(failures, []);
         const action = yield* writer.call({ project: "api" }, Option.some("same"), "replayable");
         assert.isFalse(action.isError);
         assert.include(action.text, "truncated");
         assert.isAtMost(new TextEncoder().encode(action.text).length, 24000);
         const duplicate = yield* writer.call({ project: "api" }, Option.some("same"), "replayable");
         assert.deepEqual(duplicate, action);
+        const replay = yield* writer.call(null, Option.some("same"), "replayable");
+        assert.deepEqual(replay, action);
         assert.equal(actions, 1);
         yield* writer.call({ project: "web" }, Option.some("interrupted"));
         const environmentText = yield* encode(child.request.environment);
@@ -214,7 +220,7 @@ it.live(
         const interrupted = yield* writer.recover("interrupted");
         assert.deepEqual(interrupted, { isError: true, text: INTERRUPTED_TOOL_ACTION });
         const past = yield* reader.call({}, Option.some("more"));
-        assert.include(past.text, "budget of 4");
+        assert.include(past.text, "budget of 6");
         const replay = yield* writer.call({ project: "api" }, Option.some("same"), "replayable");
         assert.deepEqual(replay, action);
         assert.equal(actions, 2);

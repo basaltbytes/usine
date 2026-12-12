@@ -2,11 +2,11 @@ import type { HostTool, HostToolResult } from "@usine/agents/runtime";
 import { ToolRegistry } from "@usine/config/tool";
 import type { RunSpec } from "@usine/core/attempt/channel";
 import { EffectKey } from "@usine/core/effect";
-import { INTERRUPTED_TOOL_ACTION, toolSelection } from "@usine/core/tool";
+import { INTERRUPTED_TOOL_ACTION, type ToolEntry, toolSelection } from "@usine/core/tool";
 import { ToolCalls } from "@usine/engine/effects";
 import { AttemptTools } from "@usine/executor";
 import { ToolCallId, ToolRefusedError, type ToolSpec, type ToolContext } from "@usine/plugin/tool";
-import { Effect, Layer, Option, Predicate, Schema } from "effect";
+import { Effect, Layer, Option, Predicate, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { itemRefFor } from "./plugins/source/item.ts";
 import { RunningSources } from "./plugins/supervisor.ts";
@@ -37,54 +37,52 @@ export const attemptToolsLayer = Layer.effect(
     const random = yield* SecureRandom.SecureRandom;
     const newId = random.uuidV4();
 
-    const invoke = Effect.fn("AttemptTools.invoke")(function* (
+    const prepare = Effect.fn("AttemptTools.prepare")(function* (
       spec: ToolSpec,
       input: Schema.Json,
-      bounds: Schema.JsonObject,
-      context: Omit<ToolContext, "bounds">,
+      entry: ToolEntry,
     ) {
-      yield* Effect.annotateCurrentSpan({
-        tool: spec.name,
-        callId: context.callId,
-        attemptId: context.run.attempt,
+      yield* Effect.annotateCurrentSpan({ tool: spec.name });
+      const args = yield* Schema.decodeUnknownEffect(spec.parameters)(input, {
+        onExcessProperty: "error",
       });
-      return yield* supervisor
-        .tool(spec.name, (handler) =>
-          Effect.gen(function* () {
-            const args = yield* Schema.decodeUnknownEffect(spec.parameters)(input, {
-              onExcessProperty: "error",
-            }).pipe(Effect.mapError((cause) => ToolRefusedError.make({ message: cause.message })));
-            const restrictions = Option.isSome(spec.bounds)
-              ? yield* Schema.decodeEffect(spec.bounds.value)(bounds, {
-                  onExcessProperty: "error",
-                }).pipe(
-                  Effect.asSome,
-                  Effect.mapError(() => ToolRefusedError.make({ message: "Invalid tool bounds" })),
-                )
-              : Option.none();
-            const result = yield* handler.call(args, { ...context, bounds: restrictions });
-            const json = yield* Schema.encodeEffect(spec.result)(result).pipe(Effect.orDie);
-            return Predicate.isString(json)
-              ? json
-              : yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))(json).pipe(
-                  Effect.orDie,
-                );
-          }),
-        )
-        .pipe(
-          Effect.match({
-            onSuccess: (text) => ({ isError: false, text }),
-            onFailure: (failure) => error(failure.message),
-          }),
-          Effect.map(limited),
-        );
+      const invalidBounds = ToolRefusedError.make({ message: "Invalid tool bounds" });
+      if (Option.isNone(spec.bounds) && !Predicate.isString(entry)) return yield* invalidBounds;
+      const bounds = Option.isSome(spec.bounds)
+        ? yield* Schema.decodeEffect(spec.bounds.value)(toolSelection(entry).with, {
+            onExcessProperty: "error",
+          }).pipe(
+            Effect.asSome,
+            Effect.mapError(() => invalidBounds),
+          )
+        : Option.none();
+      return (context: Omit<ToolContext, "bounds">) =>
+        supervisor
+          .tool(spec, (handler) =>
+            Effect.gen(function* () {
+              const result = yield* handler.call(args, { ...context, bounds });
+              const json = yield* Schema.encodeEffect(spec.result)(result).pipe(Effect.orDie);
+              return Predicate.isString(json)
+                ? json
+                : yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))(json).pipe(
+                    Effect.orDie,
+                  );
+            }),
+          )
+          .pipe(
+            Effect.match({
+              onSuccess: (text) => ({ isError: false, text }),
+              onFailure: (failure) => error(failure.message),
+            }),
+            Effect.map(limited),
+          );
     });
 
     return Effect.fn("AttemptTools.bind")(function* (spec: RunSpec) {
       const { attemptId, toolBudget, repository, toolStream } = spec;
       yield* Effect.annotateCurrentSpan({ attemptId, toolBudget });
       const tools = spec.tools.map((entry): HostTool => {
-        const { use: name, with: bounds } = toolSelection(entry);
+        const { use: name } = toolSelection(entry);
         const group = name.slice(0, name.indexOf("."));
         const tool = registry.find((value) => value.name === name);
         const stopped = `The ${group} plugin isn't running`;
@@ -98,38 +96,45 @@ export const attemptToolsLayer = Layer.effect(
             const callId = ToolCallId.make(id);
             const fields = { attemptId, tool: name, callId };
             yield* Effect.annotateCurrentSpan(fields);
-            const refuse = (reason: string) =>
+            const refuse = (reason: string, text = reason) =>
               Effect.logInfo("Refused plugin tool call", { ...fields, reason }).pipe(
-                Effect.as(error(reason)),
+                Effect.as(limited(error(text))),
               );
             const { runId, loopName, count, itemKey } = yield* calls.count(attemptId);
             const key = EffectKey.make(
               `tool:${attemptId}:${Option.getOrElse(harnessCallId, () => callId)}`,
             );
-            if (count > toolBudget || tool === undefined) {
+            const replayOrRefuse = Effect.fnUntraced(function* (reason: string, text = reason) {
               const prior = yield* calls.lookup(key);
-              if (Option.isSome(prior)) {
-                yield* Effect.logInfo("Replayed a recorded plugin tool call", {
-                  ...fields,
-                  key,
-                  reason: count > toolBudget ? "budget exhausted" : "plugin unavailable",
-                });
-                return prior.value;
-              }
-              if (count > toolBudget)
-                return yield* refuse(
-                  `This attempt has used its budget of ${toolBudget} tool calls. Finish with what you have.`,
-                );
-              return yield* refuse(stopped);
-            }
+              if (Option.isNone(prior)) return yield* refuse(reason, text);
+              yield* Effect.logInfo("Replayed a recorded plugin tool call", {
+                ...fields,
+                key,
+                reason,
+              });
+              return prior.value;
+            });
+            if (count > toolBudget)
+              return yield* replayOrRefuse(
+                "budget exhausted",
+                `This attempt has used its budget of ${toolBudget} tool calls. Finish with what you have.`,
+              );
+            if (tool === undefined) return yield* replayOrRefuse("plugin unavailable", stopped);
             if (tool.acts && delivery === "replayable" && Option.isNone(harnessCallId))
               return yield* refuse("An acting tool requires a tool use ID for replay");
+            const prepared = yield* prepare(tool, input, entry).pipe(Effect.result);
+            if (Result.isFailure(prepared)) {
+              const reason = Schema.is(ToolRefusedError)(prepared.failure)
+                ? "Invalid tool bounds"
+                : "Invalid tool arguments";
+              return yield* (tool.acts ? replayOrRefuse : refuse)(reason, prepared.failure.message);
+            }
             const payload = spec.payload;
             if (!Schema.is(Schema.JsonObject)(payload))
               return yield* refuse("The event payload is not an object");
             const item = Option.flatMap(toolStream, (stream) => itemRef(stream, itemKey, payload));
             const run = { id: runId, loop: loopName, attempt: attemptId };
-            const execute = invoke(tool, input, bounds, {
+            const execute = prepared.success({
               run,
               item,
               workRepository: repository,

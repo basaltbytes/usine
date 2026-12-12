@@ -1,6 +1,11 @@
 import { PluginName } from "@usine/core/plugin";
 import { type EffectName, type EffectHandler, EffectRefusedError } from "@usine/plugin/effect";
-import { type ToolName, type ToolHandler, ToolRefusedError } from "@usine/plugin/tool";
+import {
+  type ToolName,
+  type ToolSpec,
+  type ToolHandler,
+  ToolRefusedError,
+} from "@usine/plugin/tool";
 import { type Cause, Deferred, Duration, Effect, Option, Schema } from "effect";
 import type { AnyPlugin } from "./registry.ts";
 import type { RunningPlugin, SourceHandlerError } from "./supervisor.ts";
@@ -12,7 +17,7 @@ export interface PluginDispatch {
     call: (handler: EffectHandler) => Effect.Effect<A, EffectRefusedError>,
   ) => Effect.Effect<A, EffectRefusedError>;
   readonly tool: <A>(
-    name: ToolName,
+    spec: Pick<ToolSpec, "name" | "acts">,
     call: (handler: ToolHandler) => Effect.Effect<A, ToolRefusedError>,
   ) => Effect.Effect<A, ToolRefusedError>;
 }
@@ -89,17 +94,21 @@ export const pluginDispatch = Effect.fn("PluginSupervisor.dispatch")(function* (
     },
   );
 
-  const tool: PluginDispatch["tool"] = Effect.fn("PluginSupervisor.tool")(function* (name, call) {
+  const tool: PluginDispatch["tool"] = Effect.fn("PluginSupervisor.tool")(function* (
+    { name, acts },
+    call,
+  ) {
     const { owner, handler } = resolve(
       name,
       "tool",
       (plugin) => plugin.tools?.get(name),
       (message) => ToolRefusedError.make({ message }),
     );
+    const ready = yield* handler;
     return yield* supervise(
       owner,
       "tool",
-      Effect.flatMap(handler, call),
+      Effect.suspend(() => call(ready)),
       Schema.is(ToolRefusedError),
       Duration.seconds(30),
       () => `The ${owner} plugin failed in its tool handler`,
@@ -109,7 +118,7 @@ export const pluginDispatch = Effect.fn("PluginSupervisor.dispatch")(function* (
           ToolRefusedError.make({
             message:
               error.reason === "timeout"
-                ? `${name} timed out after 30 seconds`
+                ? `${name} timed out after 30 seconds${acts ? "; it may have applied" : ""}`
                 : `${name} failed internally`,
           }),
         ),
