@@ -253,7 +253,7 @@ export const outcomeResultFor = (labelWriter: LoopEffects["Service"]) =>
       result: Result.succeed(StepResult.make({ ...report, outcome: Option.some(name) })),
       picked: Option.some<PickedOutcome>({
         name,
-
+        declaration: decided.picked.success.outcome,
         outcomes: decided.outcomes,
       }),
     };

@@ -1,7 +1,7 @@
 import { EffectMoment } from "@usine/core/effect";
 import type { Attempt } from "@usine/core/attempt";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
-import { type OutcomeName } from "@usine/core/loop";
+import { type LoopOutcome, type OutcomeName } from "@usine/core/loop";
 import type { StepResult } from "@usine/core/step/result";
 import { Effect, Exit, Option, Result } from "effect";
 import type { EffectRunner, LoopEffects, TemplateRun } from "../effects/effects.ts";
@@ -30,6 +30,7 @@ const STOP_MOMENTS = {
 /** The Loop outcome that a successful report picked, with every outcome of the Loop. */
 export interface PickedOutcome {
   readonly name: OutcomeName;
+  readonly declaration: LoopOutcome;
 
   /** The Loop's outcomes, which the operator can pick from after a refusal. */
   readonly outcomes: readonly [OutcomeName, ...Array<OutcomeName>];

@@ -1,13 +1,20 @@
 import { jsonKey } from "@usine/core/json-key";
 import { itemTarget } from "../item-projection/target.ts";
 import { type RecordChange } from "../store/changes.ts";
-import { CycleBudgetAsk, CycleBudgetAskId, LoopCycleCount } from "@usine/core/cycle-budget";
+import {
+  CycleBudgetAsk,
+  CycleBudgetAskId,
+  LoopCycleCount,
+  CycleRefund,
+  OutcomeRefund,
+} from "@usine/core/cycle-budget";
+import type { OutcomeName } from "@usine/core/loop";
 import { ItemKey } from "@usine/core/item";
 import { EnginePersistenceError } from "../engine/error.ts";
 import { EventId } from "@usine/core/event";
 import * as RunState from "@usine/core/run/state";
 import { RunId } from "@usine/core/run";
-import { and, asc, eq, exists, isNotNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { jsonExtract } from "../database/dialect.ts";
 import type { RunDatabaseClient } from "../database/database.ts";
@@ -64,13 +71,15 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
         .from(attempts)
         .where(eq(attempts.runId, runs.runId)),
     );
+    const charged = isNull(cycleReservations.refundJson);
     const state = jsonExtract(runs.stateJson, "$._tag");
     const rows = yield* database
       .select({
         loop: cycleReservations.loop,
-        admitted: sql<number>`count(*)`.mapWith(Number),
+        refunded: sql<number>`count(${cycleReservations.refundJson})`.mapWith(Number),
+        admitted: sql<number>`count(*) - count(${cycleReservations.refundJson})`.mapWith(Number),
         completed:
-          sql<number>`sum(case when ${notInArray(state, [...RunState.OPEN_STATE_TAGS])} and ${started} then 1 else 0 end)`.mapWith(
+          sql<number>`sum(case when ${charged} and ${notInArray(state, [...RunState.OPEN_STATE_TAGS])} and ${started} then 1 else 0 end)`.mapWith(
             Number,
           ),
       })
@@ -223,6 +232,10 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
         itemKey: submission.itemKey,
         loop: submission.loop,
         generation: budget.value.generation,
+        refundJson: yield* Option.match(submission.ciRefund, {
+          onNone: () => Effect.succeed(null),
+          onSome: Schema.encodeEffect(CycleRefund),
+        }),
       })
       .onConflictDoNothing()
       .execute();
@@ -232,8 +245,27 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
       itemKey: submission.itemKey,
       loop: submission.loop,
       generation: budget.value.generation,
+      refund: Option.getOrNull(submission.ciRefund),
       counts: yield* counts(budget.value),
     });
+  });
+
+  const refundOutcome = Effect.fn("CycleBudget.refundOutcome")(function* (
+    runId: RunId,
+    outcome: OutcomeName,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId, outcome });
+    const refundJson = yield* Schema.encodeEffect(CycleRefund)(OutcomeRefund.make({ outcome }));
+    const rows = yield* database
+      .update(cycleReservations)
+      .set({ refundJson })
+      .where(and(eq(cycleReservations.runId, runId), isNull(cycleReservations.refundJson)))
+      .returning({ runId: cycleReservations.runId })
+      .execute();
+    yield* Effect.logInfo(
+      rows.length > 0 ? "Outcome refunded the run's cycle" : "Outcome has no charged reservation",
+      { runId, outcome },
+    );
   });
 
   const asks = Effect.fn("CycleBudget.asks")(function* () {
@@ -278,6 +310,7 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
   return {
     admit,
     reserve,
+    refundOutcome,
     get,
     asks,
     pendingResets,

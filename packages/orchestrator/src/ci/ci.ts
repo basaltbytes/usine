@@ -21,7 +21,7 @@ import {
 } from "@usine/core/ci";
 import type { AttemptId } from "@usine/core/attempt";
 import type { OperatorActor } from "@usine/core/operator";
-import type { CycleGeneration } from "@usine/core/cycle-budget";
+import { BaseBranchFailsRefund, type CycleGeneration } from "@usine/core/cycle-budget";
 import { RunId } from "@usine/core/run";
 import {
   canonicalRepositoryName,
@@ -63,6 +63,7 @@ import {
 } from "@usine/github/polling";
 import { type GitHubError, GitHubIdentity, isRefusal } from "@usine/github/identity";
 import {
+  Array as Arr,
   type Brand,
   Context,
   DateTime,
@@ -292,6 +293,47 @@ export class CiMonitor extends Context.Service<
               ).pipe(Effect.as(noWorkflowRuns)),
           ),
         );
+
+      const baseRefund = Effect.fn("CiMonitor.baseRefund")(function* (
+        repository: RepositoryName,
+        head: CommitSha,
+        base: CommitSha | undefined,
+        jobs: ReadonlyArray<string>,
+      ) {
+        yield* Effect.annotateCurrentSpan({ repository, head });
+        if (!Arr.isReadonlyArrayNonEmpty(jobs)) return Option.none<BaseBranchFailsRefund>();
+        if (base === undefined) {
+          yield* Effect.logWarning("CI fix charged because the base head is unavailable", {
+            repository,
+            head,
+          });
+          return Option.none<BaseBranchFailsRefund>();
+        }
+        const runs = yield* checks.checkConclusions(repository, base).pipe(
+          Effect.catchIf(isRefusal, (error) =>
+            Effect.logWarning("CI fix charged because the base checks are unreadable", {
+              repository,
+              head,
+              base,
+              ...repositoryFailureLogFields(error),
+            }).pipe(Effect.as([])),
+          ),
+        );
+        const failed = new Set(
+          runs.filter(({ conclusion }) => conclusion === "failure").map(({ name }) => name),
+        );
+        const refund = jobs.every((job) => failed.has(job));
+        yield* Effect.logInfo("Compared CI failures with the base head", {
+          repository,
+          head,
+          base,
+          jobs,
+          refund,
+        });
+        return refund
+          ? Option.some(BaseBranchFailsRefund.make({ base, checks: jobs }))
+          : Option.none<BaseBranchFailsRefund>();
+      });
 
       const refusal = ({ message }: { readonly message: string }) =>
         GitHubApiError.make({ operation: "update-item-labels", status: Option.none(), message });
@@ -707,6 +749,22 @@ export class CiMonitor extends Context.Service<
               : "after CI failed",
           );
         }
+        const ciRefund = yield* baseRefund(
+          wait.repository,
+          head,
+          observation.snapshot._tag === "PullRequestSnapshot"
+            ? observation.snapshot.payload.baseRefOid
+            : undefined,
+          Option.match(evidence, {
+            onNone: () => [],
+            onSome: ({ jobs }) => jobs,
+          }),
+        );
+        const baseNote = Option.match(ciRefund, {
+          onNone: () => "",
+          onSome: ({ base, checks }) =>
+            `\nThese checks also fail on the base branch at ${base}: ${checks.join(", ")}.`,
+        });
         const task = yield* parser.renderPrompt(fix.loop, {
           repo: yield* workContext(repository),
           item: observation.projection.payload,
@@ -741,13 +799,14 @@ export class CiMonitor extends Context.Service<
           revision: RepositoryRevision.make(head),
           receivedAt: now,
           task: AttemptTask.make(
-            `${task}\n\n${failure.reason} Head: ${head}.\nChecks: https://github.com/${wait.repository}/pull/${pullRequest}/checks\n\n${failure.details}`,
+            `${task}\n\n${failure.reason} Head: ${head}.\nChecks: https://github.com/${wait.repository}/pull/${pullRequest}/checks${baseNote}\n\n${failure.details}`,
           ),
         });
         const result = yield* engine.submit(
           Submission.make({
             ...submission,
             ciFailureHead: Option.some(head),
+            ciRefund,
             ciOnGreen: inherited,
             ciInheritedMissingLabels: inheritedMissing,
           }),

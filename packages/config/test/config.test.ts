@@ -1371,6 +1371,7 @@ workers:
           "    head-moved:",
           "      when: The pull request's head is no longer the commit you were asked to review.",
           "      add: [ready-for-review]",
+          "      charge: false",
           "",
         ].join("\n"),
       );
@@ -1385,6 +1386,8 @@ workers:
           remove: [GitHubLabelName.make("agent-review-findings")],
         }),
       );
+      expect(outcomes.value["passed"]?.charge).toBe(true);
+      expect(outcomes.value["head-moved"]?.charge).toBe(false);
       expect(outcomes.value["findings"]?.remove).toEqual([]);
       expect(declaredLabelNames(configured.labels)).toEqual([
         "ready-for-review",
@@ -1418,6 +1421,11 @@ workers:
           "labels:\n  outcomes:\n    passed:\n      when: Passed.\n      add: [a]\n      remove: [A]\n",
           'not both; "A" is in both',
           ["labels", "outcomes", "passed", "remove"],
+        ],
+        [
+          'labels:\n  outcomes:\n    passed:\n      when: Passed.\n      charge: "no"\n',
+          "boolean",
+          ["labels", "outcomes", "passed", "charge"],
         ],
         ["labels:\n  outcomes: {}\n", "at least one outcome", ["labels", "outcomes"]],
       ] as const) {

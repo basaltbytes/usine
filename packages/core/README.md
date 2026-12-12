@@ -73,7 +73,7 @@ The run state machine is `pending → waiting → queued → running → succeed
 - Run again opens a new run for the item state of a succeeded or canceled run. `RunAgain` (`/run/again`) records the original run and who asked.
 - Failure resolution applies only in the failed state; operator views also hide it once the latest failed attempt is resolved.
 
-An item-level `CycleBudgetAsk`, which can exist before another run opens, records the exhausted loop, its limit, and the participating loops' admitted and completed runs. Its `blocks` record the latest refused event per loop. `recordBlock` preserves repeated sightings, and `blockedLoop` identifies the most recently changed block. Older asks decode with empty `blocks` and use the exhausted loop as `blockedLoop`.
+An item-level `CycleBudgetAsk`, which can exist before another run opens, records the exhausted loop, its limit, and each participating loop's charged admissions, charged completions, and refunded runs. A `CycleRefund` identifies the outcome or the base commit and failing checks. Its `blocks` record the latest refused event per loop. `recordBlock` preserves repeated sightings, and `blockedLoop` identifies the most recently changed block. Older asks decode with empty `blocks` and use the exhausted loop as `blockedLoop`.
 
 ## Attempts
 

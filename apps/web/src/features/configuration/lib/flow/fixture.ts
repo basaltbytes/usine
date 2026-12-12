@@ -32,7 +32,7 @@ labels:
   outcomes:
     passed: { when: No finding blocks the merge., add: [ready-to-merge], remove: [agent-review-findings] }
     findings: { when: A finding blocks the merge., add: [agent-review-findings] }
-    head-moved: { when: The pull request has a newer head than the one reviewed., add: [ready-for-review] }
+    head-moved: { when: The pull request has a newer head than the one reviewed., charge: false, add: [ready-for-review] }
 ---
 Review the pull request.
 `,
@@ -157,6 +157,7 @@ const dogfoodLoopValues = {
           },
           "head-moved": {
             when: "The pull request has a newer head than the one reviewed.",
+            charge: false,
             add: ["ready-for-review"],
             remove: [],
           },

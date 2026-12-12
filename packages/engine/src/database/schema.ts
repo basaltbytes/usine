@@ -87,6 +87,7 @@ export const triggerEvents = snakeCase.table(
     // Events.
     ciInstructions: text(),
     ciFailureHead: text(),
+    ciRefundJson: text({ mode: "json" }).$type<unknown>(),
     ciOnGreenJson: text({ mode: "json" }).$type<Schema.Json>().notNull().default([]),
     // The Loop whose label changes the source CI wait of a CI fix lacked, and why, or null.
     ciInheritedMissingLabelsJson: text({ mode: "json" }).$type<Schema.Json>(),
@@ -191,6 +192,7 @@ export const cycleReservations = snakeCase.table(
       .references(() => itemCycleBudgets.itemKey),
     generation: integer().notNull(),
     loop: text().$type<LoopName>().notNull(),
+    refundJson: text({ mode: "json" }).$type<unknown>(),
   },
   (table) => [
     index("usine_cycle_reservations_item").on(table.itemKey, table.generation, table.loop),

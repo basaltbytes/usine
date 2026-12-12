@@ -85,7 +85,13 @@ export const needData = {
     itemLabel: Schema.String,
     repository: Schema.String,
     completedCycles: Schema.Int,
-    counts: Schema.Array(Schema.Struct({ loop: Schema.String, admitted: Schema.Int })),
+    counts: Schema.Array(
+      Schema.Struct({
+        loop: Schema.String,
+        admitted: Schema.Int,
+        refunded: Schema.optionalKey(Schema.Int),
+      }),
+    ),
     /** `loop: runs` for each loop, separated by semicolons. */
     runsByLoop: Schema.String,
   }),

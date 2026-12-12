@@ -308,6 +308,14 @@ export class GitHubChecks extends Context.Service<
       repository: RepositoryName,
       head: CommitSha,
     ) => Effect.Effect<CheckFailureEvidence, GitHubError>;
+    /** Reads only the latest check runs, including those still in progress, without job logs. */
+    readonly checkConclusions: (
+      repository: RepositoryName,
+      head: CommitSha,
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly name: string; readonly conclusion: string | null }>,
+      GitHubError
+    >;
     /** Reads the failed commit statuses on `head`, whether or not a check run failed. */
     readonly failedStatuses: (
       repository: RepositoryName,
@@ -814,6 +822,16 @@ export class GitHubChecks extends Context.Service<
             ),
             excerpt: excerpts.join("\n\n").slice(-12000),
           });
+        }),
+        checkConclusions: Effect.fn("GitHubChecks.checkConclusions")(function* (
+          repository: RepositoryName,
+          head: CommitSha,
+        ) {
+          yield* Effect.annotateCurrentSpan({ repository, head });
+          const { owner, name } = splitRepositoryName(repository);
+          const prefix = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+          const runs = yield* checkRuns(prefix, head, Checks);
+          return runs.map(({ name, conclusion }) => ({ name, conclusion }));
         }),
         failedStatuses: Effect.fn("GitHubChecks.failedStatuses")(function* (
           repository: RepositoryName,

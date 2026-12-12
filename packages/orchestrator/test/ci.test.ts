@@ -123,6 +123,7 @@ import { issueStream, pullRequestStream } from "./support/streams.ts";
 import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
+const base = CommitSha.make("d".repeat(40));
 const head = CommitSha.make("a".repeat(40));
 // The CI run on #1193 whose gate job failed because the jobs it needs stayed queued.
 const gateRunId = 43098104121;
@@ -275,6 +276,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   >(Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })));
   const unfinishedChecks = yield* Ref.make<ReadonlyArray<UnfinishedCheck>>([]);
   const failedChecks = yield* Ref.make<ReadonlyArray<FailedCheck>>([failedCheck("ci", gateJob)]);
+  const baseConclusion = yield* Ref.make<string | null>("success");
   const failedStatuses = yield* Ref.make<ReadonlyArray<string>>([]);
   // Runs while `failures` reads the failed checks, such as a rerun that concludes meanwhile.
   const duringFailures = yield* Ref.make<Effect.Effect<void>>(Effect.void);
@@ -351,6 +353,12 @@ const scenario = Effect.fn("test.ciScenario")(function* (
         ),
         Effect.tap(() => afterFailures.pipe(Ref.get, Effect.flatten)),
       ),
+    checkConclusions: (_repository, sha) => {
+      assert.strictEqual(sha, base);
+      return Ref.get(baseConclusion).pipe(
+        Effect.map((conclusion) => [{ name: "test (web)", conclusion }]),
+      );
+    },
     failedStatuses: () =>
       readOr(statusReadFailure, Ref.get(failedStatuses)).pipe(
         Effect.map((contexts) =>
@@ -406,6 +414,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
             isDraft: yield* Ref.get(snapshotIsDraft),
             merged: currentState === "MERGED",
             headRefOid: head,
+            baseRefOid: base,
             mergeable: state === "conflict" ? yield* Ref.get(mergeable) : "UNKNOWN",
             statusCheckRollup:
               state === "conflict" ? null : { state: state === "success" ? "SUCCESS" : "FAILURE" },
@@ -486,6 +495,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     workflowRuns,
     unfinishedChecks,
     failedChecks,
+    baseConclusion,
     failedStatuses,
     duringFailures,
     afterFailures,
@@ -2410,7 +2420,7 @@ it.live("a conflicting head without checks starts one fix before the CI deadline
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("red CI observed after the deadline starts one budgeted fix with failure diagnostics", () =>
+const redCiAfterDeadline = (conclusion: string | null) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -2424,6 +2434,8 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
           setup.observed,
           CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
         );
+        yield* Ref.set(setup.failedChecks, [failedCheck("test (web)")]);
+        yield* Ref.set(setup.baseConclusion, conclusion);
         yield* Effect.sleep("1100 millis");
 
         yield* monitor.reconcile(fixtureInstance, Option.none());
@@ -2437,7 +2449,11 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
           Effect.timeout("5 seconds"),
         );
         const tasks = yield* Ref.get(setup.tasks);
-        assert.include(tasks[1] ?? "", "ci");
+        assert.include(tasks[1] ?? "", "test (web)");
+        assert.strictEqual(
+          tasks[1]?.includes(`also fail on the base branch at ${base}: test (web)`),
+          conclusion === "failure",
+        );
         assert.include(tasks[1] ?? "", "TypeError: failing CI log");
         assert.strictEqual(tasks.length, 2);
         const settled = yield* engine.inspect(runId);
@@ -2473,13 +2489,21 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
           task: AttemptTask.make("Fix again"),
         });
 
-        assert.strictEqual((yield* engine.submit(another))._tag, "CycleBlocked");
-
-        assert.strictEqual((yield* (yield* CycleBudgets).asks).length, 1);
+        const submitted = yield* engine.submit(another);
+        assert.strictEqual(submitted._tag, conclusion === "failure" ? "Claimed" : "CycleBlocked");
+        assert.strictEqual(
+          (yield* (yield* CycleBudgets).asks).length,
+          conclusion === "failure" ? 0 : 1,
+        );
       }).pipe(Effect.provide(setup.runtime));
     }),
-  ).pipe(Effect.provide(NodeServices.layer)),
-);
+  ).pipe(Effect.provide(NodeServices.layer));
+
+for (const conclusion of ["failure", "success", null]) {
+  it.live(`red CI starts one fix with diagnostics when the base conclusion is ${conclusion}`, () =>
+    redCiAfterDeadline(conclusion),
+  );
+}
 
 it.live(
   "the loops' label changes for a passed CI survive an initial failure and successive CI fixes",

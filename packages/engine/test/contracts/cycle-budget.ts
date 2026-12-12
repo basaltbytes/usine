@@ -2,6 +2,7 @@ import { PluginName, StreamName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
 import { CycleBudgetAskId, CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
+import { LoopOutcome, OutcomeName } from "@usine/core/loop";
 import { ItemKey } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -20,6 +21,60 @@ import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
 
 export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} CycleBudgets contract`, () => {
+    for (const charge of [false, true]) {
+      it.effect(
+        `${charge ? "blocks" : "admits"} the fourth run when head-moved has charge ${charge}`,
+        () =>
+          withPersistence(
+            adapter,
+            Effect.gen(function* () {
+              const store = yield* RunStore;
+              const claim = (index: number) => {
+                const id = `cycle-${index}`;
+                const submission = Submission.make({
+                  ...lifecycleSubmission,
+                  cycleLimit: Option.some(CycleLimit.make(3)),
+                  event: Event.make({
+                    ...lifecycleSubmission.event,
+                    id: EventId.make(id),
+                    dedupKey: DedupKey.make(id),
+                  }),
+                });
+                return store.recordAndClaim(submission, RunId.make(id));
+              };
+              const moved = LoopOutcome.make({ when: "The head moved.", charge });
+              const passed = LoopOutcome.make({ when: "The review passed." });
+              for (let index = 1; index <= 3; index++) {
+                const { result } = yield* claim(index);
+                assert(result._tag === "Claimed");
+                const started = yield* store.beginAttempt(
+                  result.runId,
+                  WorkerName.make("local"),
+                  "local",
+                  Option.none(),
+                );
+                assert(started._tag === "AttemptStarted");
+                yield* store.finishAttempt(
+                  started.execution.attempt,
+                  Result.succeed(
+                    StepResult.make({
+                      message: "Done",
+                      facts: [],
+                      outcome: Option.some(OutcomeName.make(index === 2 ? "head-moved" : "passed")),
+                    }),
+                  ),
+                  "UnlessUnmatched",
+                  noGreenLabels,
+                  index === 2 ? moved : passed,
+                );
+              }
+              const fourth = yield* claim(4);
+              assert.strictEqual(fourth.result._tag, charge ? "CycleBlocked" : "Claimed");
+            }),
+          ),
+      );
+    }
+
     it.effect("rejects a replay with neither a budget owner nor an item projection", () =>
       withPersistence(
         adapter,

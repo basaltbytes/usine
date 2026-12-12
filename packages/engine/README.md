@@ -128,6 +128,8 @@ The [lifecycle decisions](src/engine/lifecycle.ts) decide attempt completion, in
 
 ## Cycle budgets
 
+A successful outcome with `charge: false` refunds the reservation in the success transaction, including when the operator picks the outcome. A CI fix carries its `ciRefund` through the event queue and records it when it reserves a cycle. Older reservations stay charged. Only charged admissions and completions count toward the limit.
+
 `CycleBudgets` (`/cycle-budget`) stores item-level exhaustion asks and idempotent reset events. `Submission.cycleLimit` defaults to three; schedule adapters pass `None`. Admission reserves the allowance in a transaction, or returns `CycleBlocked` if the item needs a reset. Retries don't count again, and canceled runs without attempts give their reservation back. On upgrade, existing history and queued events get the default budget.
 
 A later refused event updates the ask's latest block for that loop in the admission transaction. This changes its attention revision, so a dismissed entry appears again and identifies the blocked loop. Repeated sightings of each loop's recorded event preserve the revision. The ask ID, exhausted loop, counts, and reset identity stay unchanged.
