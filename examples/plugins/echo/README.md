@@ -11,7 +11,7 @@ The plugin contributes:
 - The operation `echo.ping_now` ("Ping now"), which needs the `operate` right on the instance and makes the source observe one ping.
 - A preflight that ends `Failed` while the variable that `webhook_secret` names isn't set, since no delivery can be verified. The plugin stays stopped until the preflight passes.
 
-The source observes each ping once for each repository that a loop on `echo.ping` selects.
+The source observes each ping once for each repository that a loop on `echo.ping` selects. It uses `sourceItemKey` from `@usine/plugin/source` to identify the ping. Its `describe` handler returns the label “Echo ping” without a link.
 
 ## Build
 
