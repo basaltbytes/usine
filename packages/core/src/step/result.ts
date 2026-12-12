@@ -1,4 +1,5 @@
 import { type Brand, Effect, Schema } from "effect";
+import { IssueNumber } from "../issue.ts";
 import { StepOutput, StepOutputRef } from "./output.ts";
 import { CommitSha } from "../repository.ts";
 import { AttemptId } from "../attempt/id.ts";
@@ -63,7 +64,7 @@ export class Comment extends Schema.TaggedClass<
 export class Issue extends Schema.TaggedClass<Issue, Brand.Brand<"@usine/core/step/result/Issue">>(
   "StepResult/Issue",
 )("Issue", {
-  number: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  number: IssueNumber,
   url: Schema.URLFromString,
   title: Schema.NonEmptyString,
   at: Schema.DateTimeUtcFromString,

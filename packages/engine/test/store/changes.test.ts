@@ -1,3 +1,4 @@
+import { RepositoryName } from "@usine/core/repository";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
@@ -127,7 +128,21 @@ it.effect(
             ),
           ).pipe(Effect.flip),
         );
-        yield* expectWrite(store.recordAndClaim(start, run), [{ kind: "run", id: run }]);
+        const source = RepositoryName.make("acme/source");
+        const writer = yield* ItemProjectionWriter;
+        yield* writer.upsert(
+          ItemProjection.make({
+            itemKey: start.itemKey,
+            repository: Option.some(source),
+            source: PluginName.make("github"),
+            stream: StreamName.make("github.issue"),
+            ordinal: 7,
+            contentHash: ItemContentHash.make("observed"),
+            payload: { number: 7 },
+          }),
+        );
+        const target = { kind: "item", id: start.itemKey, repository: source } as const;
+        yield* expectWrite(store.recordAndClaim(start, run), [{ kind: "run", id: run }, target]);
         yield* expectUnchanged(store.recordAndClaim(start, run));
         const started = yield* expectWrite(
           store.beginAttempt(run, WorkerName.make("local"), "local", Option.none()),
@@ -229,7 +244,7 @@ it.effect(
         });
         const blocked = yield* expectWrite(store.recordAndClaim(next, RunId.make("blocked")), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         assert(blocked.result._tag === "CycleBlocked");
         yield* expectUnchanged(store.recordAndClaim(next, RunId.make("blocked")));
@@ -244,16 +259,16 @@ it.effect(
         });
         yield* expectWrite(store.recordAndClaim(later, RunId.make("later-blocked")), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         yield* expectWrite(budgets.close(blocked.result.ask.id, "ItemClosed"), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         yield* expectUnchanged(budgets.close(blocked.result.ask.id, "ItemClosed"));
         const reopened = yield* expectWrite(store.recordAndClaim(next, RunId.make("blocked")), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         assert(reopened.result._tag === "CycleBlocked");
         const answer = Event.make({
@@ -263,7 +278,7 @@ it.effect(
         });
         yield* expectWrite(budgets.reset(reopened.result.ask.id, answer), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         yield* expectUnchanged(budgets.reset(reopened.result.ask.id, answer));
         const item = ItemProjection.make({
@@ -275,7 +290,6 @@ it.effect(
           contentHash: ItemContentHash.make("clean"),
           payload: { mergeable: "MERGEABLE", labels: [] },
         });
-        const writer = yield* ItemProjectionWriter;
         yield* expectWrite(writer.upsert(item), [
           { kind: "item", id: item.itemKey, repository: start.repository },
         ]);

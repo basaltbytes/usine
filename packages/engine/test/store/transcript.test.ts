@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -226,6 +227,7 @@ describe("Attempt transcripts", () => {
       });
       const directory = InstanceDirectory.make(currentDirectory);
       const submission = Submission.make({
+        source: Option.some(PluginName.make("github")),
         event: Event.make({
           id: EventId.make("protocol-v3-event"),
           dedupKey: DedupKey.make("protocol-v3/event/revision"),
@@ -298,6 +300,7 @@ describe("Attempt transcripts", () => {
       });
       const directory = InstanceDirectory.make(currentDirectory);
       const submission = Submission.make({
+        source: Option.some(PluginName.make("github")),
         event: Event.make({
           id: EventId.make("protocol-v4-event"),
           dedupKey: DedupKey.make("protocol-v4/event/revision"),

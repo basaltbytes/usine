@@ -1,3 +1,4 @@
+import { gitHubPluginName } from "@usine/github/items";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeServices } from "@effect/platform-node";
@@ -159,6 +160,7 @@ for (const scenario of [
       );
       const identity = "identity" in scenario ? scenario.identity : "app";
       const options = {
+        source: gitHubPluginName,
         loop,
         agent: agent.agent,
         repository: yield* Schema.decodeEffect(ManagedRepo)({ name: "acme/project" }),

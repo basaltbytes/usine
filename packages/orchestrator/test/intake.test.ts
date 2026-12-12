@@ -1,3 +1,4 @@
+import { Selector } from "@usine/config/selector";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
@@ -6,16 +7,16 @@ import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
-import { CycleGeneration } from "@usine/core/cycle-budget";
+import { CycleLimit, CycleGeneration } from "@usine/core/cycle-budget";
 import { Source } from "@usine/core/expression";
 import { ItemKey } from "@usine/core/item";
-import { CycleBudgetReset } from "@usine/engine/cycle-budget";
+import { CycleBudgets, CycleBudgetReset } from "@usine/engine/cycle-budget";
 import { LoopLabelChange, type LoopName, LoopName as LoopNameSchema } from "@usine/core/loop";
 import { PluginName, StreamName } from "@usine/core/plugin";
-import { RepositoryName } from "@usine/core/repository";
+import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
-import { Claimed, type Submission } from "@usine/engine/engine";
+import { Claimed, Submission } from "@usine/engine/engine";
 import type { ItemProjection } from "@usine/engine/item-projection";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
@@ -25,6 +26,7 @@ import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
 import { loopLabelWriterLayer } from "../src/loop-labels.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import {
+  submission,
   LIVE_TEST_TIMEOUT,
   withLocalEngine,
   waitFor,
@@ -37,7 +39,7 @@ import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
 import { observedGitHubItem } from "./support/observations.ts";
 import { gitHubPluginName } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
-import { issueStream } from "@usine/plugin-github";
+import { issueStream, pullRequestStream } from "@usine/plugin-github";
 import { schedulePlugin, scheduleStream } from "@usine/plugin-schedule";
 import {
   evaluationFailureKey,
@@ -173,6 +175,7 @@ describe("TriggerIntake", () => {
         const work = RepositoryName.make("acme/demo");
         const loop = LoopFile.make({
           ...issueLoop("implement", "true"),
+          trigger: Trigger.make({ on: pullRequestStream.name, if: Source.make("true") }),
           body: PromptTemplate.make("Work in {{ repo.url }}."),
           repository: Option.some(work),
           labels: Option.some(
@@ -227,7 +230,25 @@ describe("TriggerIntake", () => {
               instance,
             });
             const intake = intakes.make(gitHubPluginName, gitHubHandlers("app"), subscribed);
-            const result = yield* observeIssue(intake, 28, null);
+            const head = CommitSha.make("b".repeat(40));
+            const observation = yield* observedGitHubItem(
+              repository,
+              {
+                stream: pullRequestStream.name,
+                item: gitHubItemKey(repository, 28),
+                number: 28,
+                contentHash: "a".repeat(64),
+                payload: {
+                  ...issuePayload(28, null),
+                  headRefOid: head,
+                  merged: false,
+                  url: `https://github.com/${repository}/pull/28`,
+                },
+                revision: Option.some(head),
+              },
+              CycleGeneration.make(0),
+            );
+            const result = yield* intake.observe(observation);
             const claimed = result.submissions[0];
             assert(claimed?._tag === "Claimed");
             const finished = yield* waitFor(engine, claimed.runId, "Succeeded");
@@ -236,9 +257,7 @@ describe("TriggerIntake", () => {
             assert.deepStrictEqual(writer.numberIn(finished.itemKey, work), Option.none());
           }).pipe(
             Effect.provide([
-              intakeTestLayer({ budgets: emptyCycleBudgets, runs: engine }).pipe(
-                Layer.provide(credentials),
-              ),
+              intakeTestLayer({ budgets: emptyCycleBudgets, runs: engine, host: credentials }),
               labels,
             ]),
           ),
@@ -261,28 +280,32 @@ describe("TriggerIntake", () => {
           Option.some(work),
           Option.some({ expression: Source.make("'other/project'") }),
           Option.some({ expression: Source.make("'outside/project'") }),
+          Option.some({ expression: Source.make("'excluded/project'") }),
         ].map((setting, index) =>
           LoopFile.make({
             ...issueLoop(`develop-${index}`, "repo.name == 'BasaltBytes/Usine'"),
+            selector: Option.some(
+              Selector.make({ repos: Option.some([repository, work]), tags: Option.none() }),
+            ),
             repository: setting,
             body: PromptTemplate.make("Implement in {{ repo.name }}."),
             approval: Source.make("repo.name == 'other/project'"),
           }),
         );
-        const current = yield* subscriptions(loops);
+        const current = yield* subscriptions([]);
         const config = yield* Schema.decodeEffect(UsineConfig)({
           version: 1,
-          repos: [{ name: repository }, { name: work }],
+          repos: [{ name: repository }, { name: work }, { name: "excluded/project" }],
         });
         const subscribed = yield* intakes.reconcile(gitHubPluginName, gitHubSourceStreams, {
           ...current,
-          instance: LoadedInstance.make({ ...current.instance, config }),
+          instance: LoadedInstance.make({ ...current.instance, config, loops }),
         });
         const intake = intakes.make(gitHubPluginName, gitHubHandlers("app"), subscribed);
         const result = yield* observeIssue(intake, 28, null);
         assert.deepStrictEqual(
           result.failures.map(({ stage }) => stage),
-          ["repository"],
+          ["repository", "repository"],
         );
         assert.strictEqual(submitted.length, 2);
         for (const submission of submitted) {
@@ -445,6 +468,47 @@ describe("TriggerIntake", () => {
     );
   });
 
+  it.live(
+    "routes a reset from an exhausted budget only to the submitting plugin",
+    () =>
+      withLocalEngine({}, ({ engine }) =>
+        Effect.gen(function* () {
+          const budgets = yield* CycleBudgets;
+          const plugin = PluginName.make("test");
+          const itemKey = ItemKey.make("test:42");
+          const first = Submission.make({
+            ...submission(1),
+            itemKey,
+            source: Option.some(plugin),
+            cycleLimit: Option.some(CycleLimit.make(1)),
+          });
+          const claimed = yield* engine.submit(first);
+          assert(claimed._tag === "Claimed");
+          yield* waitFor(engine, claimed.runId, "Succeeded");
+          const blocked = yield* engine.submit(
+            Submission.make({ ...first, event: submission(2).event }),
+          );
+          assert(blocked._tag === "CycleBlocked");
+          yield* budgets.reset(blocked.ask.id, submission(3).event);
+          const pending = yield* budgets.pendingResets;
+          yield* budgets.markResetsSeen(pending);
+          yield* Effect.gen(function* () {
+            const intakes = yield* TriggerIntakes;
+            const current = { ...(yield* subscriptions([])), loops: [] };
+            const github = yield* intakes.make(gitHubPluginName, gitHubHandlers("app"), current)
+              .resets;
+            const owned = yield* intakes.make(plugin, scheduleHandlers, current).resets;
+            assert.deepStrictEqual(github, []);
+            assert.deepStrictEqual(
+              owned.map(({ item }) => item),
+              [itemKey],
+            );
+          }).pipe(Effect.provide(intakeTestLayer({ budgets, runs: engine })));
+        }),
+      ),
+    LIVE_TEST_TIMEOUT,
+  );
+
   it.effect(
     "records the status reports of each plugin, and gives resets only to the source of each item",
     () =>
@@ -605,6 +669,20 @@ describe("TriggerIntake", () => {
       assert.strictEqual(result.revokedRuns, 0);
     }).pipe(Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs })));
   });
+
+  it.effect("refuses a repository-scoped observation without a repository", () =>
+    Effect.gen(function* () {
+      const intake = yield* gitHubIntake([issueLoop("develop", "true")]);
+      const observation = yield* observedIssue(28, null);
+      const error = yield* intake
+        .observe({ ...observation, repository: Option.none() })
+        .pipe(Effect.flip);
+      assert.strictEqual(error._tag, "PluginError");
+      assert.include(error.message, "wrong repository scope");
+    }).pipe(
+      Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs: unusedRunEngine() })),
+    ),
+  );
 
   it.effect("refuses an observation on an unregistered stream", () =>
     Effect.gen(function* () {

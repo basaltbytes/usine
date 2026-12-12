@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
@@ -29,7 +30,7 @@ import { fixedConfigLayer } from "../support/current-instance.ts";
 import { testAppLayer } from "../support/github-app.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
-import { celWithSources } from "../support/sources.ts";
+import { schedulerTestLayer } from "../support/sources.ts";
 
 /**
  * Returns windows where `attemptId` is the only Attempt of its Agent on the Item, open since before
@@ -144,6 +145,7 @@ export const makeRemote = Effect.fn("test.makeRemote")(function* (root: string) 
 
 export const submission = (number: number, receivedAt = `2026-08-30T12:00:0${number}Z`) =>
   Submission.make({
+    source: Option.some(PluginName.make("github")),
     event: Event.make({
       id: EventId.make(`local-event-${number}`),
       dedupKey: DedupKey.make(`local/item-${number}/main`),
@@ -235,7 +237,7 @@ export const localRuntime = (
         Layer.provide(catalogPools),
         Layer.provide(
           stepExecutorLayer(configuration, []).pipe(
-            Layer.provide(celWithSources),
+            Layer.provide(schedulerTestLayer),
             Layer.provide(
               localExecutorLayer({
                 instanceDirectory: instance,

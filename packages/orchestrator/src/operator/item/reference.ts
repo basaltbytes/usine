@@ -6,7 +6,7 @@ import { TriggerSources } from "../../plugins/supervisor.ts";
 
 /** Describes the stored observation even if the source is no longer installed. */
 export const itemReferenceFor = Effect.gen(function* () {
-  const sources = yield* Effect.serviceOption(TriggerSources);
+  const sources = yield* TriggerSources;
   return Effect.fn("Operator.itemReference")(function* (
     reader: ItemProjectionReader["Service"],
     key: ItemKey,
@@ -21,7 +21,7 @@ export const itemReferenceFor = Effect.gen(function* () {
     const source = Option.getOrElse(
       Option.orElse(
         Option.map(projection, (item) => item.source),
-        () => Option.flatMap(sources, (service) => service.owner(stream)),
+        () => sources.owner(stream),
       ),
       () => PluginName.make("unknown"),
     );
@@ -29,9 +29,7 @@ export const itemReferenceFor = Effect.gen(function* () {
       Option.map(projection, (item) => item.payload),
       () => ({}),
     );
-    const described = Option.flatMap(sources, (service) =>
-      service.describe(source, stream, key, payload),
-    );
+    const described = sources.describe(source, stream, key, payload);
     return Option.getOrElse(described, () => rawItemRef(key, source, stream));
   });
 });

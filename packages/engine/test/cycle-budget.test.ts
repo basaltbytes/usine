@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -48,6 +49,7 @@ const event = (key: string) =>
   });
 const submission = (loop: string, round: number, item = "pr-72") =>
   Submission.make({
+    source: Option.some(PluginName.make("github")),
     event: event(`${item}/${loop}/${round}`),
     itemKey: ItemKey.make(item),
     loop: LoopName.make(loop),

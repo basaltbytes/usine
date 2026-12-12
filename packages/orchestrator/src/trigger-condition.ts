@@ -1,3 +1,4 @@
+import { CodeHost } from "@usine/executor";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -40,14 +41,21 @@ const logFields = (submission: Submission) => ({
 export const triggerConditionLayer: Layer.Layer<
   TriggerCondition,
   never,
-  CiFixRecheck | CurrentInstance | ExpressionEngine | StreamCatalog | TriggerSources
+  | CiFixRecheck
+  | CurrentInstance
+  | ExpressionEngine
+  | StreamCatalog
+  | TriggerSources
+  | ItemProjectionReader
+  | CodeHost
 > = Layer.effect(
   TriggerCondition,
   Effect.gen(function* () {
     const expressions = yield* ExpressionEngine;
     const streams = yield* StreamCatalog;
     const sources = yield* TriggerSources;
-    const projections = yield* Effect.serviceOption(ItemProjectionReader);
+    const projections = yield* ItemProjectionReader;
+    const host = yield* CodeHost;
     const ciFixes = yield* CiFixRecheck;
     const instances = yield* CurrentInstance;
 
@@ -103,18 +111,24 @@ export const triggerConditionLayer: Layer.Layer<
       const undetermined = TriggerRecheck.Undetermined({ settings });
       const stream = yield* descriptorOf(loop);
       if (stream.subject === "none") return matches;
-      const projection = Option.isSome(projections)
-        ? yield* projections.value.get(submission.itemKey).pipe(
-            Effect.tapError((error) =>
-              Effect.logWarning("Could not read the queued item projection", { ...fields, error }),
-            ),
-            Effect.orElseSucceed(() => Option.none()),
-          )
-        : Option.none();
-      const source = Option.getOrElse(
-        Option.flatMap(projection, (item) => item.repository),
-        () => repository.name,
-      );
+      const projection = yield* Effect.result(projections.get(submission.itemKey));
+      if (Result.isFailure(projection)) {
+        yield* Effect.logWarning("Could not read the queued item projection", {
+          ...fields,
+          error: projection.failure,
+        });
+        return undetermined;
+      }
+      const observed = Option.flatMap(projection.success, (item) => item.repository);
+      if (
+        stream.repository === "source" &&
+        Option.isNone(observed) &&
+        Option.isSome(loop.repository)
+      ) {
+        yield* Effect.logWarning("The queued item's source repository is unknown", fields);
+        return undetermined;
+      }
+      const source = Option.getOrElse(observed, () => repository.name);
       const read = yield* Effect.result(
         sources.current({
           stream: loop.trigger.on,
@@ -156,6 +170,7 @@ export const triggerConditionLayer: Layer.Layer<
       ).pipe(
         Effect.provideService(ExpressionEngine, expressions),
         Effect.provideService(StreamCatalog, streams),
+        Effect.provideService(CodeHost, host),
         Effect.result,
       );
       if (Result.isFailure(verdict)) {

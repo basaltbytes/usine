@@ -217,7 +217,7 @@ export const projectBoard = Effect.fn("Board.project")(
           (item) =>
             isGitHubStream(item.stream) && Option.contains(item.repository, repository.name),
         ),
-        (item) => projectedItem(item).pipe(Effect.result),
+        (item) => projectedItem(repository.name, item).pipe(Effect.result),
       );
       const items: Array<ProjectedItem> = [];
       const failures: Array<BoardProjectionError> = [];

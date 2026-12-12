@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Attempt } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
-import { ItemKey } from "@usine/core/item";
+import { IssueNumber, ItemKey } from "@usine/core/item";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -157,7 +157,7 @@ export const runReaderContract = (adapter: PersistenceAdapter) => {
             const reader = yield* RunReader;
             const ids: RunId[] = [];
             const opened = Issue.make({
-              number: 7,
+              number: IssueNumber.make(7),
               title: "Follow up",
               url: new URL("https://github.com/basaltbytes/usine/issues/7"),
               at: DateTime.makeUnsafe(0),

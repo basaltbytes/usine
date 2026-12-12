@@ -1,6 +1,7 @@
 import type { RepositoryName } from "@usine/core/repository";
 import { ChangeBus } from "@usine/core/changes";
-import { itemTarget, changeTransaction } from "../store/changes.ts";
+import { itemTarget } from "../item-projection/target.ts";
+import { changeTransaction } from "../store/changes.ts";
 import { CycleBudgetAsk, CycleBudgetAskId, CycleGeneration } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
 import { Event, type EventId } from "@usine/core/event";

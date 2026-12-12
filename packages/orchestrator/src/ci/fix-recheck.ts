@@ -1,3 +1,4 @@
+import { CodeHost } from "@usine/executor";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
@@ -60,6 +61,7 @@ export class CiFixRecheck extends Context.Service<
       const github = yield* GitHubPolling;
       const expressions = yield* ExpressionEngine;
       const streams = yield* StreamCatalog;
+      const codeHost = yield* CodeHost;
       const identity = yield* GitHubIdentity;
 
       /** Returns the CI fix's current Loop settings, or `None` if the Loop lost its Agent. */
@@ -199,6 +201,7 @@ export class CiFixRecheck extends Context.Service<
           );
         },
         Effect.provideService(StreamCatalog, streams),
+        Effect.provideService(CodeHost, codeHost),
       );
 
       return { recheck };

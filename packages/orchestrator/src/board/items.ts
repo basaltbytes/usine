@@ -1,3 +1,4 @@
+import type { RepositoryName } from "@usine/core/repository";
 import { GitHubLabelName } from "@usine/core/label";
 import { isSettledItemState, type LaneItemState, type SettledItemState } from "@usine/config/board";
 import { ItemKey } from "@usine/core/item";
@@ -30,22 +31,23 @@ export interface ProjectedItem {
 
 const labelsFrom = Schema.decodeUnknownEffect(Schema.Array(GitHubLabelName));
 
-const projectionError = (item: ItemProjection, message: string) =>
+const projectionError = (repository: RepositoryName, item: ItemProjection, message: string) =>
   BoardProjectionError.make({
-    repository: Option.getOrThrow(item.repository),
+    repository,
     itemKey: item.itemKey,
     message,
   });
 
 /** Returns the Board's view of one stored Item. An Item gone from GitHub counts as closed. */
 export const projectedItem = (
+  repository: RepositoryName,
   item: ItemProjection,
 ): Effect.Effect<ProjectedItem, BoardProjectionError> =>
   Effect.gen(function* () {
     const gone = Option.isSome(item.goneAt);
     if (item.stream === issueSource) {
       const payload = yield* Schema.decodeUnknownEffect(IssuePayload)(item.payload).pipe(
-        Effect.mapError((error) => projectionError(item, error.message)),
+        Effect.mapError((error) => projectionError(repository, item, error.message)),
       );
       return {
         itemKey: item.itemKey,
@@ -56,14 +58,14 @@ export const projectedItem = (
         state: payload.state === "OPEN" && !gone ? "issue-open" : "issue-closed",
         linkedPullRequests: payload.closedByPullRequestsReferences.nodes.map(({ url }) => url),
         labels: yield* labelsFrom(payload.labels.nodes.map(({ name }) => name)).pipe(
-          Effect.mapError((error) => projectionError(item, error.message)),
+          Effect.mapError((error) => projectionError(repository, item, error.message)),
         ),
         conflicting: false,
       };
     }
     if (item.stream === pullRequestSource) {
       const payload = yield* Schema.decodeUnknownEffect(PullRequestPayload)(item.payload).pipe(
-        Effect.mapError((error) => projectionError(item, error.message)),
+        Effect.mapError((error) => projectionError(repository, item, error.message)),
       );
       const state: LaneItemState = payload.merged
         ? "pr-merged"
@@ -79,12 +81,16 @@ export const projectedItem = (
         state,
         linkedPullRequests: [],
         labels: yield* labelsFrom(payload.labels.nodes.map(({ name }) => name)).pipe(
-          Effect.mapError((error) => projectionError(item, error.message)),
+          Effect.mapError((error) => projectionError(repository, item, error.message)),
         ),
         conflicting: state === "pr-open" && payload.mergeable === "CONFLICTING",
       };
     }
-    return yield* projectionError(item, `Unsupported item projection source: ${item.stream}`);
+    return yield* projectionError(
+      repository,
+      item,
+      `Unsupported item projection source: ${item.stream}`,
+    );
   });
 
 /**
@@ -101,7 +107,9 @@ export const settledItemState = Effect.fn("settledItemState")(function* (itemKey
     Option.isNone(stored.value.repository)
   )
     return Option.none<SettledItemState>();
-  const projected = yield* Effect.result(projectedItem(stored.value));
+  const projected = yield* Effect.result(
+    projectedItem(stored.value.repository.value, stored.value),
+  );
   if (Result.isFailure(projected)) {
     yield* Effect.logDebug("Stored Item payload doesn't decode; treating the Item as open", {
       itemKey,

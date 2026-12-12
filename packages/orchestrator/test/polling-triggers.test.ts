@@ -705,6 +705,7 @@ describe("TestPolling", () => {
           }),
       });
       const condition = triggerConditionLayer.pipe(
+        Layer.provide(itemProjectionReaderLayer),
         Layer.provide(CiFixRecheck.layer),
         Layer.provide(gitHubSourcesLayer),
         Layer.provide(appIdentityKind),

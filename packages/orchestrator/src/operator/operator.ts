@@ -1,3 +1,4 @@
+import { CodeHost } from "@usine/executor";
 import { jsonKey } from "@usine/core/json-key";
 import {
   AccessDenied,
@@ -304,7 +305,7 @@ const makeOperatorObservation = Effect.gen(function* () {
       });
       return yield* BoardItemNotFound.make({ repository, item: number });
     }
-    const projected = yield* Effect.result(projectedItem(stored.value));
+    const projected = yield* Effect.result(projectedItem(repository, stored.value));
     if (Result.isFailure(projected)) {
       yield* Effect.logError("Stored Item payload doesn't decode; the Item can't be read", {
         repository,
@@ -313,7 +314,7 @@ const makeOperatorObservation = Effect.gen(function* () {
       });
       return yield* BoardItemNotFound.make({ repository, item: number });
     }
-    const view = itemPage(stored.value, projected.success, cursor);
+    const view = itemPage(repository, stored.value, projected.success, cursor);
     yield* Effect.logDebug("Read an Item", {
       repository,
       item: number,
@@ -600,6 +601,7 @@ const makeDismissals = <E extends TargetErrors>(
 const makeOperator = Effect.gen(function* () {
   const expressions = yield* ExpressionEngine;
   const streams = yield* StreamCatalog;
+  const codeHost = yield* CodeHost;
   const subscriptions = yield* LoopSubscriptions;
   const workerStatus = yield* WorkerStatus;
   const budgets = yield* CycleBudgets;
@@ -883,6 +885,7 @@ const makeOperator = Effect.gen(function* () {
       return result;
     },
     Effect.provideService(StreamCatalog, streams),
+    Effect.provideService(CodeHost, codeHost),
   );
 
   const intervene = Effect.fn("Operator.intervene")(function* (

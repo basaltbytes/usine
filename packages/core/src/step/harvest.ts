@@ -12,7 +12,8 @@ import {
   type UnverifiedHandoff,
   VerificationTimedOut,
 } from "../ci.ts";
-import { PullRequestNumber } from "../item.ts";
+import type { IssueMarker } from "../loop.ts";
+import { type IssueNumber, PullRequestNumber } from "../item.ts";
 import {
   CommitSha,
   RepositoryName,
@@ -43,17 +44,17 @@ export type HarvestSpec = Pick<
   | "requiresCi"
 >;
 
-/** A reported number, or the exact line when the marker was malformed. */
-export interface UnverifiedIssue {
-  readonly number: number | string;
-  readonly check:
-    | "Malformed"
-    | "NotFound"
-    | "IsPullRequest"
-    | "OtherAuthor"
-    | "OutsideWindows"
-    | "ReadFailed";
-}
+export type UnverifiedIssue =
+  | { readonly check: "Malformed"; readonly line: string }
+  | {
+      readonly number: IssueNumber;
+      readonly check:
+        | "NotFound"
+        | "IsPullRequest"
+        | "OtherAuthor"
+        | "OutsideWindows"
+        | "ReadFailed";
+    };
 
 /** The facts from a finished Attempt's checkout. */
 export interface Harvest {
@@ -228,7 +229,7 @@ const harvestCommits = Effect.fn("StepResult.harvestCommits")(function* <E>(
   );
 });
 
-/** The time limit for each of pull request and comment discovery. */
+/** The time limit for each issue read, pull request discovery, and comment discovery. */
 const DISCOVERY_BUDGET = Duration.seconds(10);
 
 /**
@@ -769,7 +770,7 @@ const listComments = Effect.fn("StepResult.listComments")(function* <E>(
   const path = url.pathname.toLowerCase();
   const scope = `/${spec.repository.toLowerCase()}`;
   if (path !== `${scope}/issues/${number}` && path !== `${scope}/pull/${number}`) {
-    yield* Effect.logDebug("Skipping comments on an item outside the work repository", {
+    yield* Effect.logInfo("Skipping comments on an item outside the work repository", {
       item: url.href,
       repository: spec.repository,
     });
@@ -1048,7 +1049,7 @@ const harvestIssues = Effect.fn("StepResult.harvestIssues")(function* <E extends
   spec: HarvestSpec,
   run: HarvestCommand<E>,
   windows: AttemptWindowsRead<W>,
-  markers: ReadonlyArray<number | string>,
+  markers: ReadonlyArray<IssueMarker>,
 ) {
   yield* Effect.annotateCurrentSpan({
     attemptId: spec.attemptId,
@@ -1057,78 +1058,80 @@ const harvestIssues = Effect.fn("StepResult.harvestIssues")(function* <E extends
   });
   const issues: Array<Issue> = [];
   const unverifiedIssues: Array<UnverifiedIssue> = [];
-  const verify = Effect.fnUntraced(function* () {
-    const author = yield* Effect.cached(
-      Option.isSome(spec.botLogin)
-        ? Effect.succeed(spec.botLogin.value)
-        : readGitHub(
-            spec,
-            run,
-            ["api", "graphql", "-f", VIEWER_QUERY],
-            decodeViewer,
-            "the credential's login",
-            everyFailure,
-          ).pipe(Effect.map(({ data }) => data.viewer.login)),
-    );
-    for (const number of markers) {
-      if (Predicate.isString(number)) {
-        unverifiedIssues.push({ number, check: "Malformed" });
-        continue;
-      }
-      const read = yield* readGitHub(
-        spec,
-        run,
-        ["api", `repos/${spec.repository}/issues/${number}`],
-        decodeIssue,
-        `issue #${number}`,
-        (error) => !missingIssue(error),
-      ).pipe(Effect.result);
-      if (Result.isFailure(read)) {
-        unverifiedIssues.push({
-          number,
-          check: missingIssue(read.failure) ? "NotFound" : "ReadFailed",
-        });
-        continue;
-      }
-      const issue = read.success;
-      const at = issue.created_at;
-      if (issue.pull_request !== undefined)
-        unverifiedIssues.push({ number, check: "IsPullRequest" });
-      else if (
-        issue.number !== number ||
-        issue.html_url.pathname.toLowerCase() !==
-          `/${spec.repository.toLowerCase()}/issues/${number}`
-      )
-        unverifiedIssues.push({ number, check: "NotFound" });
-      else if (issue.user?.login !== (yield* author))
-        unverifiedIssues.push({ number, check: "OtherAuthor" });
-      else {
-        const { own, overlapping } = yield* windows;
-        if (
-          !Option.exists(own, (window) => windowHolds(window, at)) ||
-          overlapping.some((window) => windowHolds(window, at))
-        )
-          unverifiedIssues.push({ number, check: "OutsideWindows" });
-        else issues.push(Issue.make({ number, url: issue.html_url, title: issue.title, at }));
-      }
-    }
-  });
-  yield* verify().pipe(
-    Effect.timeout(DISCOVERY_BUDGET),
-    Effect.catch(() =>
-      Effect.gen(function* () {
-        for (const number of markers.slice(issues.length + unverifiedIssues.length))
-          unverifiedIssues.push({
-            number,
-            check: Predicate.isString(number) ? "Malformed" : "ReadFailed",
-          });
-        yield* Effect.logWarning("Issue verification could not finish", {
-          attemptId: spec.attemptId,
-          unverifiedIssues,
-        });
-      }),
-    ),
+  const author = yield* Effect.cached(
+    (Option.isSome(spec.botLogin)
+      ? Effect.succeed(spec.botLogin.value)
+      : readGitHub(
+          spec,
+          run,
+          ["api", "graphql", "-f", VIEWER_QUERY],
+          decodeViewer,
+          "the credential's login",
+          everyFailure,
+        ).pipe(Effect.map(({ data }) => data.viewer.login))
+    ).pipe(Effect.timeout(DISCOVERY_BUDGET), Effect.result),
   );
+  for (const marker of markers) {
+    if (marker._tag === "Malformed") {
+      unverifiedIssues.push({ line: marker.line, check: "Malformed" });
+      continue;
+    }
+    const { number } = marker;
+    const read = yield* readGitHub(
+      spec,
+      run,
+      ["api", `repos/${spec.repository}/issues/${number}`],
+      decodeIssue,
+      `issue #${number}`,
+      (error) => !missingIssue(error),
+    ).pipe(Effect.timeout(DISCOVERY_BUDGET), Effect.result);
+    if (Result.isFailure(read)) {
+      yield* Effect.logWarning("Could not read the reported issue", {
+        attemptId: spec.attemptId,
+        number,
+        error: read.failure,
+      });
+      unverifiedIssues.push({
+        number,
+        check: missingIssue(read.failure) ? "NotFound" : "ReadFailed",
+      });
+      continue;
+    }
+    const issue = read.success;
+    const at = issue.created_at;
+    if (issue.pull_request !== undefined) {
+      unverifiedIssues.push({ number, check: "IsPullRequest" });
+      continue;
+    }
+    if (
+      issue.number !== number ||
+      issue.html_url.pathname.toLowerCase() !== `/${spec.repository.toLowerCase()}/issues/${number}`
+    ) {
+      unverifiedIssues.push({ number, check: "NotFound" });
+      continue;
+    }
+    const login = yield* author;
+    if (Result.isFailure(login)) {
+      yield* Effect.logWarning("Could not read the issue author's expected login", {
+        attemptId: spec.attemptId,
+        number,
+        error: login.failure,
+      });
+      unverifiedIssues.push({ number, check: "ReadFailed" });
+      continue;
+    }
+    if (issue.user?.login !== login.success) {
+      unverifiedIssues.push({ number, check: "OtherAuthor" });
+      continue;
+    }
+    const { own, overlapping } = yield* windows;
+    if (
+      !Option.exists(own, (window) => windowHolds(window, at)) ||
+      overlapping.some((window) => windowHolds(window, at))
+    )
+      unverifiedIssues.push({ number, check: "OutsideWindows" });
+    else issues.push(Issue.make({ number, url: issue.html_url, title: issue.title, at }));
+  }
   return { issues, unverifiedIssues };
 });
 
@@ -1148,7 +1151,7 @@ export const harvestFacts = Effect.fn("StepResult.harvest")(function* <
   spec: HarvestSpec,
   run: HarvestCommand<E>,
   windows: AttemptWindowsRead<W>,
-  markers: ReadonlyArray<number | string> = [],
+  markers: ReadonlyArray<IssueMarker> = [],
 ) {
   yield* Effect.annotateCurrentSpan({ attemptId: spec.attemptId, repository: spec.repository });
   const { issues, unverifiedIssues } = yield* harvestIssues(spec, run, windows, markers);

@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -27,7 +28,7 @@ import { testAppLayer } from "../support/github-app.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { hostLoginLockLayer } from "@usine/executor";
 import { catalogPools } from "../support/pools.ts";
-import { celWithSources } from "../support/sources.ts";
+import { schedulerTestLayer } from "../support/sources.ts";
 
 const VmList = Schema.Struct({
   vms: Schema.Array(
@@ -118,7 +119,7 @@ describe("live exe.dev Worker", () => {
         database,
       ).pipe(
         Layer.provide(catalogPools),
-        Layer.provide(celWithSources),
+        Layer.provide(schedulerTestLayer),
         Layer.provide(alwaysHoldsLayer),
         Layer.provide(LoopLabelWriter.none),
         Layer.provide(durableAttemptRuntimeLayer.pipe(Layer.provide(database))),
@@ -135,6 +136,7 @@ describe("live exe.dev Worker", () => {
         const uuid2 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
         const accepted = yield* engine.submit(
           Submission.make({
+            source: Option.some(PluginName.make("github")),
             event: Event.make({
               id: EventId.make(`exe-dev-${uuid1}`),
               dedupKey: DedupKey.make(`exe-dev/${repository}/${uuid2}`),

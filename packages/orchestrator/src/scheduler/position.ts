@@ -1,4 +1,4 @@
-import { repositoryWebUrl } from "../credentials.ts";
+import type { CodeHost } from "@usine/executor";
 import { PriorityValue, evaluateLoopPriority } from "@usine/config/loop";
 import { boardRepositories } from "@usine/config/project";
 import { repositoryContext } from "@usine/config/payload-slices";
@@ -34,6 +34,7 @@ export const positionFor = (
   expressions: ExpressionEngine["Service"],
   streams: StreamCatalog["Service"],
   sources: TriggerSources["Service"],
+  host: CodeHost["Service"],
 ) =>
   Effect.fn("WorkerScheduler.position")(function* (runId: RunId, submission: Submission) {
     yield* Effect.annotateCurrentSpan({ runId, loop: submission.loop });
@@ -43,7 +44,7 @@ export const positionFor = (
       ({ name }) =>
         canonicalRepositoryName(name) === canonicalRepositoryName(submission.repository),
     );
-    const url = yield* repositoryWebUrl(submission.repository);
+    const url = host.webUrl(submission.repository);
     const priority =
       loop === undefined
         ? PriorityValue.make(0)

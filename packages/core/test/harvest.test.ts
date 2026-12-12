@@ -1,3 +1,4 @@
+import { IssueNumber } from "../src/issue.ts";
 import { reportedIssues } from "../src/loop.ts";
 import { jsonKey } from "../src/json-key.ts";
 import { assert, describe, it } from "@effect/vitest";
@@ -927,6 +928,92 @@ describe("issues reported by the attempt", () => {
   const verify = (answer: Answer, report = "[usine:issue 7]") =>
     harvest([], NEVER_ASKED, [[path, answer]], spec, Effect.succeed(ALONE), report);
 
+  it.effect("skips comments on a source issue outside the checkout repository", () =>
+    Effect.gen(function* () {
+      const result = yield* harvest([], NEVER_ASKED, [], {
+        ...spec,
+        payload: { number: 12, url: "https://github.com/acme/other/issues/12" },
+      });
+      assert.deepStrictEqual(
+        result.commands.filter((command) => command.startsWith("gh")),
+        [],
+      );
+      assert.include(
+        jsonKey(result.infos),
+        "Skipping comments on an item outside the work repository",
+      );
+    }),
+  );
+
+  it.effect("rejects a creation time shared with another attempt of this agent", () =>
+    Effect.gen(function* () {
+      const windows = AttemptWindows.make({
+        own: ALONE.own,
+        overlapping: [window(AttemptId.make("other"), "2026-10-19T12:00:30Z")],
+      });
+      const result = yield* harvest(
+        [],
+        NEVER_ASKED,
+        [[path, issue({})]],
+        spec,
+        Effect.succeed(windows),
+        "[usine:issue 7]",
+      );
+      assert.deepStrictEqual(result.unverifiedIssues, [
+        { number: IssueNumber.make(7), check: "OutsideWindows" },
+      ]);
+      assert.deepStrictEqual(result.facts, []);
+    }),
+  );
+
+  it.effect("propagates a failed attempt window read during verification", () =>
+    Effect.gen(function* () {
+      const error = CommandFailed.make({ message: "store offline" });
+      const failure = yield* harvest(
+        [],
+        NEVER_ASKED,
+        [[path, issue({})]],
+        spec,
+        Effect.fail(error),
+        "[usine:issue 7]",
+      ).pipe(Effect.flip);
+      assert.strictEqual(failure, error);
+    }),
+  );
+
+  it.effect("gives each issue its own timeout and identifies only the slow read", () =>
+    Effect.gen(function* () {
+      const running = yield* harvest(
+        [],
+        NEVER_ASKED,
+        [
+          [path, issue({}).pipe(Effect.delay("6 seconds"))],
+          [
+            "gh api repos/acme/demo/issues/8",
+            issue({ number: 8, html_url: "https://github.com/acme/demo/issues/8" }).pipe(
+              Effect.delay("6 seconds"),
+            ),
+          ],
+          [
+            "gh api repos/acme/demo/issues/9",
+            issue({ number: 9, html_url: "https://github.com/acme/demo/issues/9" }).pipe(
+              Effect.delay("11 seconds"),
+            ),
+          ],
+        ],
+        spec,
+        Effect.succeed(ALONE),
+        "[usine:issue 7]\n[usine:issue 8]\n[usine:issue 9]",
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("24 seconds");
+      const result = yield* Fiber.join(running);
+      assert.deepStrictEqual(result.unverifiedIssues, [
+        { number: IssueNumber.make(9), check: "ReadFailed" },
+      ]);
+      assert.deepStrictEqual(result.facts, []);
+    }),
+  );
+
   it.effect("reads only named issues, ignoring duplicates and fenced markers", () =>
     Effect.gen(function* () {
       const report =
@@ -944,16 +1031,22 @@ describe("issues reported by the attempt", () => {
     }),
   );
 
-  for (const [check, answer] of [
+  for (const [check, answer, reason] of [
     ["OutsideWindows", issue({ created_at: "2026-10-18T12:01:00Z" })],
     ["OtherAuthor", issue({ user: { login: "octocat" } })],
     ["IsPullRequest", issue({ pull_request: {} })],
-    ["NotFound", Effect.fail(CommandFailed.make({ message: "HTTP 404" }))],
+    ["NotFound", Effect.fail(CommandFailed.make({ message: "HTTP 404" })), "a missing issue"],
+    [
+      "NotFound",
+      issue({ html_url: "https://github.com/acme/other/issues/7" }),
+      "a transferred issue",
+    ],
+    ["NotFound", issue({ number: 8 }), "a different issue number"],
   ] as const)
-    it.effect(`rejects ${check}`, () =>
+    it.effect(`rejects ${reason ?? check}`, () =>
       Effect.gen(function* () {
         const result = yield* verify(answer);
-        assert.deepStrictEqual(result.unverifiedIssues, [{ number: 7, check }]);
+        assert.deepStrictEqual(result.unverifiedIssues, [{ number: IssueNumber.make(7), check }]);
         assert.deepStrictEqual(result.facts, []);
       }),
     );
@@ -963,7 +1056,7 @@ describe("issues reported by the attempt", () => {
       const result = yield* verify(issue({}), "[usine:issue 7]\n[usine:issue abc]");
       assert.deepStrictEqual(result.facts, []);
       assert.deepStrictEqual(result.unverifiedIssues, [
-        { number: "[usine:issue abc]", check: "Malformed" },
+        { line: "[usine:issue abc]", check: "Malformed" },
       ]);
     }),
   );
@@ -974,7 +1067,9 @@ describe("issues reported by the attempt", () => {
       const running = yield* verify(unavailable).pipe(Effect.forkChild);
       yield* TestClock.adjust("5 seconds");
       const result = yield* Fiber.join(running);
-      assert.deepStrictEqual(result.unverifiedIssues, [{ number: 7, check: "ReadFailed" }]);
+      assert.deepStrictEqual(result.unverifiedIssues, [
+        { number: IssueNumber.make(7), check: "ReadFailed" },
+      ]);
       assert.deepStrictEqual(result.facts, []);
       assert.strictEqual(result.commands.filter((cmd) => cmd === path).length, 3);
     }),

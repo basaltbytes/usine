@@ -23,6 +23,7 @@ const loop = LoopName.make("start-dev");
 const itemKey = ItemKey.make("basaltbytes/usine#1");
 
 const submission = Submission.make({
+  source: Option.some(PluginName.make("github")),
   event: Event.make({
     id: EventId.make("event-1"),
     dedupKey: DedupKey.make("dedup-1"),

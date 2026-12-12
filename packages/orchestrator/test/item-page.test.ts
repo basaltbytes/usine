@@ -41,7 +41,7 @@ const readAll = (item: ItemProjection) => {
   const pages: Array<ItemView> = [];
   let cursor: ItemEntryCursor | null = ItemEntryCursor.make({ entry: 0, offset: 0 });
   while (cursor !== null) {
-    const page: ItemView = itemPage(item, projected, cursor);
+    const page: ItemView = itemPage(repository, item, projected, cursor);
     pages.push(page);
     cursor = page.next;
   }
@@ -79,14 +79,24 @@ describe("item page", () => {
 
   it("reads a payload slice stored without comments, and an empty page past the end", () => {
     const item = stored({ body: null });
-    const page = itemPage(item, projected, ItemEntryCursor.make({ entry: 0, offset: 0 }));
+    const page = itemPage(
+      repository,
+      item,
+      projected,
+      ItemEntryCursor.make({ entry: 0, offset: 0 }),
+    );
     assert.deepStrictEqual(
       page.entries.map(({ kind, text, length }) => [kind, text, length]),
       [["body", "", 0]],
     );
     assert.isNull(page.author);
     assert.strictEqual(page.omitted, 0);
-    const past = itemPage(item, projected, ItemEntryCursor.make({ entry: 5, offset: 0 }));
+    const past = itemPage(
+      repository,
+      item,
+      projected,
+      ItemEntryCursor.make({ entry: 5, offset: 0 }),
+    );
     assert.deepStrictEqual(past.entries, []);
     assert.isNull(past.next);
   });

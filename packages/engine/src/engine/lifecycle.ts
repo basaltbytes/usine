@@ -20,7 +20,12 @@ import {
   greenLabelMutations,
   unverifiedHandoffFailure,
 } from "@usine/core/ci";
-import { AttemptFailure, AgentFailure, type InfraFailure } from "@usine/core/attempt/failure";
+import {
+  failureAfterIssues,
+  AttemptFailure,
+  AgentFailure,
+  type InfraFailure,
+} from "@usine/core/attempt/failure";
 import {
   AttemptAwaitingCi,
   AttemptCanceled,
@@ -266,14 +271,17 @@ export const finishAttempt = (
       state,
       attempt,
       // A result without a recorded reason was harvested before harvesting verified pull requests.
-      Option.match(completed.success.unverifiedHandoff, {
-        onSome: unverifiedHandoffFailure,
-        onNone: () =>
-          AgentFailure.make({
-            message:
-              "This loop requires CI, but the successful report has no pushed pull request head",
-          }),
-      }),
+      failureAfterIssues(
+        Option.match(completed.success.unverifiedHandoff, {
+          onSome: unverifiedHandoffFailure,
+          onNone: () =>
+            AgentFailure.make({
+              message:
+                "This loop requires CI, but the successful report has no pushed pull request head",
+            }),
+        }),
+        completed.success.facts.flatMap((fact) => (fact._tag === "Issue" ? [fact.number] : [])),
+      ),
     );
   const pullRequest = PullRequestNumber.make(pushed.number);
   return {

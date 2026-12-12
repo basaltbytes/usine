@@ -291,6 +291,7 @@ const pullRequestChanges = FileChanges.make({
 
 const started = (number: number) =>
   Submission.make({
+    source: Option.some(PluginName.make("github")),
     event: Event.make({
       id: EventId.make(`event-${number}`),
       dedupKey: DedupKey.make(`${firstLoop}/${number}`),

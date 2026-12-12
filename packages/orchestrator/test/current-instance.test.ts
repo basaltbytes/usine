@@ -46,7 +46,7 @@ import { reloadRefusal } from "../src/operator/http.ts";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
-import { celWithSources } from "./support/sources.ts";
+import { schedulerTestLayer } from "./support/sources.ts";
 
 const usineYaml = (maxConcurrentAttempts = 1) => `version: 2
 repos:
@@ -146,7 +146,11 @@ const startWorkers = (preflighted: Array<string>) =>
       stepExecutorLayer(
         config,
         agents.map(({ agent }) => agent.brain),
-      ).pipe(Layer.provide(celWithSources), Layer.provide(executor), Layer.provide(testAppLayer)),
+      ).pipe(
+        Layer.provide(schedulerTestLayer),
+        Layer.provide(executor),
+        Layer.provide(testAppLayer),
+      ),
     );
   });
 
@@ -421,7 +425,7 @@ it.live(
       });
       const root = InstanceDirectory.make(directory);
       yield* writeInstanceFiles(root, initialFiles);
-      const parser = ConfigParser.layer.pipe(Layer.provide(celWithSources));
+      const parser = ConfigParser.layer.pipe(Layer.provide(schedulerTestLayer));
       const loaded = yield* InstanceFolder.use((folder) => folder.load(root)).pipe(
         Effect.provide(InstanceFolder.layer.pipe(Layer.provide(parser))),
       );

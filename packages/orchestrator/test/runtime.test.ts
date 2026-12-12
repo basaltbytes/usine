@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { jsonKey } from "@usine/core/json-key";
 // This synchronous Node crypto boundary requires native key operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -229,6 +230,7 @@ Work on #{{ item.number }}.
     assert(developer !== undefined, "the instance has an Agent");
     const submitted = yield* Context.get(context, RunEngine).submit(
       Submission.make({
+        source: Option.some(PluginName.make("github")),
         event: Event.make({
           id: EventId.make("event-1"),
           dedupKey: DedupKey.make("dedup-1"),

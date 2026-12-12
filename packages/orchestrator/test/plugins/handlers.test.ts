@@ -1,3 +1,4 @@
+import { CodeHost } from "@usine/executor";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
@@ -154,6 +155,7 @@ const agent = Agent.make({
 
 const ticketSubmission = (payload: Schema.Json) =>
   Submission.make({
+    source: Option.some(ticketPlugin.name),
     event: Event.make({
       id: EventId.make("ticket-1"),
       dedupKey: DedupKey.make("ticket-1"),
@@ -195,7 +197,8 @@ describe("WorkerScheduler.position", () => {
           const expressions = yield* ExpressionEngine;
           const streams = yield* StreamCatalog;
           const sources = yield* TriggerSources;
-          const position = positionFor(instances, expressions, streams, sources);
+          const codeHost = yield* CodeHost;
+          const position = positionFor(instances, expressions, streams, sources, codeHost);
           const early = yield* position(RunId.make("run-0"), ticketSubmission({ tags: ["ready"] }));
           assert.deepStrictEqual(early.position.lane, Option.none());
           assert.deepStrictEqual(early.awaits, Option.some(ticketPlugin.name));

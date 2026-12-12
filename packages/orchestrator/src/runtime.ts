@@ -1,3 +1,4 @@
+import type { CodeHost } from "@usine/executor";
 import { loopLabelWriterLayer } from "./loop-labels.ts";
 import { GitHubFiles } from "@usine/github/files";
 import { GitHubBlobs } from "@usine/github/blobs";
@@ -48,7 +49,7 @@ import { GitHubPolling } from "@usine/github/polling";
 import { Effect, Layer, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
-import { gitHubCodeHostLayer } from "./credentials.ts";
+import { configurationCodeHost, gitHubCodeHostLayer } from "./credentials.ts";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { GitHubAccess } from "./github-access/github-access.ts";
 import { externalHttpClientLayer } from "./http-client.ts";
@@ -125,6 +126,7 @@ export const operatorObservationLayer = (
         localObservationLayer(instanceDirectory, database),
         sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
         idleTriggersLayer,
+        configurationCodeHost,
         MarcbachmannCelLayer,
         configurationPluginRegistry,
         WorkerStatus.idle,
@@ -143,7 +145,7 @@ export const engineItemChecksLayer = <E, R>(
 ): Layer.Layer<
   LoopLabelWriter | TriggerCondition,
   E,
-  CurrentInstance | StreamCatalog | TriggerSources | R
+  CurrentInstance | StreamCatalog | TriggerSources | ItemProjectionReader | CodeHost | R
 > =>
   Layer.mergeAll(
     loopLabelWriterLayer,

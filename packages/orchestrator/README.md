@@ -264,7 +264,7 @@ The SSH and Cloudflare compositions persist each attempt's worker configuration 
 
 ## Compositions
 
-`/local` composes the scheduler with the Node local executor and the engine's local SQLite adapter. It needs a caller-owned `CodeHost`: `gitHubCredentialLayer`, which issues the `repositoryToken` of `GitHubIdentity` from `@usine/github/identity` and refuses every credential while the identity is a personal identity, or another provider that mints one repo credential per attempt.
+`/local` composes the scheduler with the Node local executor and the engine's local SQLite adapter. It needs a caller-owned `CodeHost`. The `gitHubCodeHostLayer` uses `GitHubIdentity.repositoryToken` from `@usine/github/identity` and limits personal identities to local workers. Other providers can mint one repository credential per attempt.
 
 ```ts
 import { layer as localLayer } from "@usine/orchestrator/local"

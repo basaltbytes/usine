@@ -39,7 +39,14 @@ import {
   StartedByInfraRetry,
   StartedByRetry,
 } from "@usine/core/attempt/start";
-import { ItemRef, rawItemRef, ItemKey, PullRequestNumber, sourceItemKey } from "@usine/core/item";
+import {
+  IssueNumber,
+  ItemRef,
+  rawItemRef,
+  ItemKey,
+  PullRequestNumber,
+  sourceItemKey,
+} from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -363,7 +370,7 @@ describe("Run header", () => {
       run({
         issues: [
           Issue.make({
-            number: 79,
+            number: IssueNumber.make(79),
             url,
             title: "Check the export",
             at: DateTime.makeUnsafe("2026-09-01T12:05:00Z"),

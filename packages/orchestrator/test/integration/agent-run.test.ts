@@ -1,3 +1,4 @@
+import { itemProjectionReaderLayer } from "../support/polling.ts";
 import { gitHubHostOverStore } from "../support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
@@ -215,6 +216,7 @@ const runtimeLayer = (
     Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const triggerCondition = triggerConditionLayer.pipe(
+    Layer.provide(itemProjectionReaderLayer),
     Layer.provide(CiFixRecheck.layer),
     Layer.provide(gitHubSourcesLayer),
     Layer.provide(polling),
@@ -233,9 +235,10 @@ const runtimeLayer = (
     database,
   ).pipe(
     Layer.provide(catalogPools),
+    Layer.provide(credentials),
+    Layer.provide(itemProjectionReaderLayer),
     Layer.provide(celWithStreams),
     Layer.provide(gitHubSourcesLayer.pipe(Layer.provide(polling))),
-    Layer.provide(credentials),
     Layer.provide(app),
     Layer.provide(triggerCondition),
     Layer.provide(LoopLabelWriter.none),

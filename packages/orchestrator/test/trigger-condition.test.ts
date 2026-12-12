@@ -1,3 +1,10 @@
+import {
+  ItemProjectionReader,
+  ItemContentHash,
+  ItemProjection,
+} from "@usine/engine/item-projection";
+import { itemProjectionReaderLayer } from "./support/polling.ts";
+import { configurationCodeHost } from "../src/credentials.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
@@ -13,7 +20,7 @@ import { ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
-import { Submission } from "@usine/engine/engine";
+import { EnginePersistenceError, Submission } from "@usine/engine/engine";
 import { savedSettings, TriggerCondition } from "@usine/engine/trigger-condition";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubApiError } from "@usine/github/github-app";
@@ -94,6 +101,7 @@ const instance = Effect.gen(function* () {
 
 const submissionFor = (loop: LoopName, itemKey: string) =>
   Submission.make({
+    source: Option.some(PluginName.make("github")),
     event: Event.make({
       id: EventId.make(`event-${loop}`),
       dedupKey: DedupKey.make(`dedup-${loop}`),
@@ -115,8 +123,10 @@ const layerWith = (
   current: Layer.Layer<CurrentInstance, Schema.SchemaError> = Layer.unwrap(
     Effect.map(instance, fixedInstanceLayer),
   ),
+  projections = itemProjectionReaderLayer,
 ) =>
   triggerConditionLayer.pipe(
+    Layer.provide(projections),
     Layer.provide(CiFixRecheck.layer),
     Layer.provide(gitHubSourcesLayer),
     Layer.provide(Layer.succeed(GitHubPolling, github)),
@@ -179,6 +189,74 @@ const labelledIssueGitHub: GitHubPolling["Service"] = {
 };
 
 describe("TriggerCondition", () => {
+  it.effect("rechecks the source issue and defers the event if its projection cannot be read", () =>
+    Effect.gen(function* () {
+      const work = RepositoryName.make("acme/demo");
+      const source = RepositoryName.make("basaltbytes/usine");
+      const queued = Submission.make({
+        ...submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]'),
+        repository: work,
+      });
+      const fixture = yield* instance;
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 1,
+        repos: [{ name: work }, { name: source }],
+      });
+      const current = fixedInstanceLayer(
+        LoadedInstance.make({
+          ...fixture,
+          config,
+          loops: [LoopFile.make({ ...issueLoop, repository: Option.some(work) })],
+        }),
+      );
+      const projection = ItemProjection.make({
+        itemKey: queued.itemKey,
+        repository: Option.some(source),
+        source: PluginName.make("github"),
+        stream: issueStream.name,
+        ordinal: 28,
+        contentHash: ItemContentHash.make("observed"),
+        payload: {},
+      });
+      const reads: Array<RepositoryName> = [];
+      const github = {
+        ...openIssueGitHub,
+        snapshot: (repository: RepositoryName) =>
+          Effect.sync(() => {
+            reads.push(repository);
+            return openIssue([]);
+          }),
+      };
+      const recheck = (get: ItemProjectionReader["Service"]["get"]) =>
+        TriggerCondition.use((condition) => condition.recheck(queued)).pipe(
+          Effect.provide(
+            layerWith(
+              github,
+              current,
+              Layer.effect(
+                ItemProjectionReader,
+                ItemProjectionReader.useSync((reader) => ({ ...reader, get })),
+              ).pipe(Layer.provide(itemProjectionReaderLayer)),
+            ),
+          ),
+        );
+      const matched = yield* recheck(() => Effect.succeedSome(projection));
+      assert.strictEqual(matched._tag, "Matches");
+      const unavailable = yield* recheck(() =>
+        Effect.fail(
+          EnginePersistenceError.make({
+            operation: "read projection",
+            cause: new Error("offline"),
+          }),
+        ),
+      );
+      assert.strictEqual(unavailable._tag, "Undetermined");
+      const missing = yield* recheck(() => Effect.succeedNone);
+      assert.strictEqual(missing._tag, "Undetermined");
+      assert.deepStrictEqual(reads, [source]);
+    }),
+  );
+
   it.effect("reports the recheck undetermined when the fresh snapshot cannot be fetched", () =>
     Effect.gen(function* () {
       const condition = yield* TriggerCondition;
@@ -382,6 +460,8 @@ describe("TriggerCondition", () => {
         const loop = LoopFile.make({ ...pongLoop(stream.name), agent: agent.name });
         const loaded = LoadedInstance.make({ ...fixtureInstance, loops: [loop] });
         const layer = triggerConditionLayer.pipe(
+          Layer.provide(itemProjectionReaderLayer),
+          Layer.provide(configurationCodeHost),
           Layer.provideMerge(attachedSourcesLayer([hanging], [{ plugin: hanging, source }])),
           Layer.provide(Layer.succeed(CiFixRecheck)({ recheck: () => Effect.die("unused") })),
           Layer.provide(

@@ -1,3 +1,4 @@
+import { CodeHost } from "@usine/executor";
 import { resolveWorkRepository } from "../../../trigger-submission.ts";
 import { workContext } from "../../../credentials.ts";
 import { LoopName } from "@usine/core/loop";
@@ -40,6 +41,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
   const items = yield* ItemProjectionReader;
   const expressions = yield* ExpressionEngine;
   const streams = yield* StreamCatalog;
+  const codeHost = yield* CodeHost;
 
   const candidate = (input: LoopPreviewRequest) =>
     Effect.gen(function* () {
@@ -175,7 +177,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
                 return Effect.succeed(PriorityValue.make(0));
               }),
             );
-            const projected = yield* projectedItem(item).pipe(Effect.result);
+            const projected = yield* projectedItem(repository.name, item).pipe(Effect.result);
             if (Result.isSuccess(projected) && matched.length < 20)
               matched.push(
                 LoopPreviewItem.make({
@@ -227,6 +229,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
     },
     Effect.provideService(ExpressionEngine, expressions),
     Effect.provideService(StreamCatalog, streams),
+    Effect.provideService(CodeHost, codeHost),
     Effect.catchTag("EnginePersistenceError", (cause) =>
       Effect.fail(ConfigurationStoreError.make({ operation: "preview loop", cause })),
     ),

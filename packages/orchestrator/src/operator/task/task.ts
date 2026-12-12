@@ -190,7 +190,7 @@ const makeTaskReader = Effect.gen(function* () {
     const memberKeys = new Set(task.items.map(({ itemKey }) => itemKey));
     const projected = yield* Effect.forEach(
       stored.filter(({ itemKey }) => memberKeys.has(itemKey)),
-      (item) => projectedItem(item).pipe(Effect.result),
+      (item) => projectedItem(managed.name, item).pipe(Effect.result),
     );
     const details = new Map<ItemKey, TaskItemView>();
     const storedByKey = new Map(stored.map((item) => [item.itemKey, item]));

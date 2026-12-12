@@ -1,3 +1,4 @@
+import type { RepositoryName } from "@usine/core/repository";
 import type { ItemProjection } from "@usine/engine/item-projection";
 import { Option, Schema } from "effect";
 import type { ProjectedItem } from "../../board/items.ts";
@@ -117,6 +118,7 @@ const entriesOf = (text: ItemText) => {
  * `next` points into it.
  */
 export const itemPage = (
+  repository: RepositoryName,
   stored: ItemProjection,
   projected: ProjectedItem,
   cursor: ItemEntryCursor,
@@ -129,7 +131,7 @@ export const itemPage = (
   const view = (page: ReadonlyArray<ItemEntryView>, next: ItemEntryCursor | null) =>
     ItemView.make({
       itemKey: projected.itemKey,
-      repository: Option.getOrThrow(stored.repository),
+      repository,
       kind: projected.kind,
       number: projected.number,
       title: projected.title,

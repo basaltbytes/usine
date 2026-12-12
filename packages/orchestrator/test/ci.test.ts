@@ -1,3 +1,5 @@
+import { itemProjectionReaderLayer } from "./support/polling.ts";
+import { gitHubPluginName } from "@usine/github/items";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
@@ -426,6 +428,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     ),
     Layer.provide(
       triggerConditionLayer.pipe(
+        Layer.provide(itemProjectionReaderLayer),
         Layer.provide(CiFixRecheck.layer),
         Layer.provide(sources),
         Layer.provide(polling),
@@ -484,6 +487,7 @@ const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
   const expressions = yield* ExpressionEngine;
 
   const submission = yield* triggerSubmission(expressions, {
+    source: gitHubPluginName,
     loop: triggered,
     agent: agent.agent,
     dedupKey: DedupKey.make("ci-development"),
@@ -2427,6 +2431,7 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
         const expressions = yield* ExpressionEngine;
 
         const another = yield* triggerSubmission(expressions, {
+          source: gitHubPluginName,
           loop: LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) }),
           agent: agent.agent,
           dedupKey: DedupKey.make("another-fix"),
@@ -3803,6 +3808,7 @@ it.live.each([
         const expressions = yield* ExpressionEngine;
 
         const existing = yield* triggerSubmission(expressions, {
+          source: gitHubPluginName,
           loop,
           agent: agent.agent,
           dedupKey: DedupKey.make("existing-fix"),

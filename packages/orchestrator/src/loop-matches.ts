@@ -1,3 +1,4 @@
+import { CodeHost } from "@usine/executor";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
@@ -38,6 +39,7 @@ export class LoopMatches extends Context.Service<
     Effect.gen(function* () {
       const expressions = yield* ExpressionEngine;
       const streams = yield* StreamCatalog;
+      const codeHost = yield* CodeHost;
 
       const matching = Effect.fn("LoopMatches.matching")(
         function* (
@@ -115,6 +117,7 @@ export class LoopMatches extends Context.Service<
         },
         Effect.provideService(ExpressionEngine, expressions),
         Effect.provideService(StreamCatalog, streams),
+        Effect.provideService(CodeHost, codeHost),
       );
 
       return { matching };

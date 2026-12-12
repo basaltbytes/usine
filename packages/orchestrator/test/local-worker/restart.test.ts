@@ -53,7 +53,7 @@ import {
   waitForStarted,
 } from "./support.ts";
 import { catalogPools } from "../support/pools.ts";
-import { celWithSources } from "../support/sources.ts";
+import { schedulerTestLayer } from "../support/sources.ts";
 
 /**
  * Returns the local composition over the event-driven coordinator with stub children. The
@@ -85,8 +85,8 @@ const durableRuntime = (
     ).pipe(
       Layer.provide(catalogPools),
       Layer.provide(harnessesLive),
-      Layer.provide(celWithSources),
       Layer.provide(credentials),
+      Layer.provide(schedulerTestLayer),
       Layer.provideMerge(durable),
       Layer.provide(hostLoginLockLayer),
       Layer.provide(alwaysHoldsLayer),

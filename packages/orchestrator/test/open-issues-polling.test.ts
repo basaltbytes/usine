@@ -295,6 +295,7 @@ describe("TestPolling open-issue check", () => {
         const items: ItemProjectionReader["Service"] = {
           get: () => Effect.succeedNone,
           list: () => Effect.die("the poll does not list projections"),
+          target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.succeed([gitHubItemKey(repository, 28)]),
         };
 

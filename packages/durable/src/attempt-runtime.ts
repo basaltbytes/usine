@@ -1,4 +1,4 @@
-import { reportedIssues } from "@usine/core/loop";
+import { issueLabel, reportedIssues } from "@usine/core/loop";
 import { ChildHost } from "@usine/agents/child-host";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AttemptId } from "@usine/core/attempt";
@@ -7,16 +7,7 @@ import type { Harvest, UnverifiedIssue } from "@usine/core/step/harvest";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
 import type { StepOutput } from "@usine/core/step/output";
 import { GatewayCredentialKind, MachineId, WorkerName } from "@usine/core/worker";
-import {
-  Predicate,
-  type Brand,
-  Context,
-  type Duration,
-  Effect,
-  type Option,
-  Result,
-  Schema,
-} from "effect";
+import { type Brand, Context, type Duration, Effect, type Option, Result, Schema } from "effect";
 
 /** The persisted part of an Attempt's request, without `host`, `machine`, and `environment`. */
 export class StoredRequest extends Schema.Class<
@@ -71,9 +62,6 @@ export class AttemptReport extends Schema.Class<
   ),
 }) {}
 
-const issueLabel = (number: number | string) =>
-  Predicate.isNumber(number) ? `#${number}` : number;
-
 const issueChecks = {
   Malformed: "the marker must contain a positive issue number",
   NotFound: "GitHub found no such issue in the work repository",
@@ -90,8 +78,8 @@ const issueFailure = (report: AttemptReport, failures: ReadonlyArray<UnverifiedI
   }
   return failures
     .map(
-      ({ number, check }) =>
-        `Could not verify ${issueLabel(number)} because ${issueChecks[check]}.`,
+      (failure) =>
+        `Could not verify ${failure.check === "Malformed" ? failure.line : `#${failure.number}`} because ${issueChecks[failure.check]}.`,
     )
     .join(" ");
 };

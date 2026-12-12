@@ -1,3 +1,4 @@
+import type { ItemProjectionReader } from "@usine/engine/item-projection";
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { gitHubHostOverStore } from "./support/polling.ts";
@@ -141,7 +142,7 @@ const storedIssue = (number: number) =>
     payload: issuePayload(number),
   });
 
-const resetProjections = {
+const resetProjections: ItemProjectionReader["Service"] = {
   get: (key: ItemKey) =>
     Effect.succeed(
       Option.map(Schema.decodeOption(GitHubItemKey)(key), ([, repo, number]) =>
@@ -153,6 +154,7 @@ const resetProjections = {
       ),
     ),
   list: () => Effect.succeed([]),
+  target: (id) => Effect.succeed({ kind: "item", id }),
   unsettled: () => Effect.succeed([]),
 };
 
@@ -336,6 +338,7 @@ describe("cycle reset polling", () => {
               itemKey === storedIssue(72).itemKey ? Option.some(storedIssue(72)) : Option.none(),
             ),
           list: () => Effect.succeed([]),
+          target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.succeed([]),
         }),
       ),
@@ -558,6 +561,7 @@ describe("cycle reset polling", () => {
               itemKey === storedIssue(72).itemKey ? Option.some(storedIssue(72)) : Option.none(),
             ),
           list: () => Effect.succeed([]),
+          target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.succeed([]),
         }),
       ),

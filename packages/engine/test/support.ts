@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -165,6 +166,7 @@ export const submission = (options: {
 }) => {
   const second = String(options.number).padStart(2, "0");
   return Submission.make({
+    source: Option.some(PluginName.make("github")),
     event: Event.make({
       id: EventId.make(`event-${options.number}`),
       dedupKey: DedupKey.make(`loop/item/revision-${options.number}`),

@@ -1,15 +1,15 @@
 import { assert, it } from "@effect/vitest";
-import { AttemptWindows } from "@usine/core/attempt";
+import { AttemptWindow, AttemptWindows } from "@usine/core/attempt";
 import { CiPolicy } from "@usine/core/ci";
 import { Event } from "@usine/core/event";
 import { jsonKey } from "@usine/core/json-key";
-import { LoopName } from "@usine/core/loop";
+import { reportedIssues, LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { harvestFacts } from "@usine/core/step/harvest";
 import { StepResult } from "@usine/core/step/result";
-import { WorkerName } from "@usine/core/worker";
-import { Effect, Fiber, Logger, Option, Result, Schema } from "effect";
+import { BotLogin, WorkerName } from "@usine/core/worker";
+import { DateTime, Effect, Fiber, Logger, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { Submission } from "../src/engine/submission.ts";
 import type { StepExecution } from "../src/step-executor.ts";
@@ -179,12 +179,24 @@ const finishHarvested = (
             baseCommit: BASE,
             payload: execution.event.payload,
             preparedAt: Option.none(),
-            botLogin: Option.none(),
+            botLogin: Option.some(BotLogin.make("usine-test[bot]")),
             agent: execution.agent,
             requiresCi: execution.requiresCi,
           },
           scripted(checkout, commands),
-          Effect.succeed(AttemptWindows.make({ own: Option.none(), overlapping: [] })),
+          Effect.succeed(
+            AttemptWindows.make({
+              own: Option.some(
+                AttemptWindow.make({
+                  attemptId: execution.attempt.id,
+                  startedAt: DateTime.makeUnsafe(0),
+                  endedAt: Option.none(),
+                }),
+              ),
+              overlapping: [],
+            }),
+          ),
+          reportedIssues(message),
         ),
       ).pipe(
         Effect.provide(
@@ -220,6 +232,36 @@ const finishHarvested = (
 
 const tries = (commands: ReadonlyArray<string>, command: string) =>
   commands.filter((run) => run === command).length;
+
+it.live("a failed CI handoff read cannot retry an attempt that opened an issue", () =>
+  Effect.gen(function* () {
+    const finished = yield* finishHarvested("[usine:issue 7]", {
+      branch: BRANCH,
+      origin: Effect.fail(GitFailed.make({ message: "git: Could not resolve host" })),
+      github: [
+        [
+          "gh api repos/basaltbytes/usine/issues/7",
+          [
+            Effect.succeed([
+              jsonKey({
+                number: 7,
+                html_url: "https://github.com/basaltbytes/usine/issues/7",
+                title: "Follow up",
+                created_at: "2026-10-19T12:01:00Z",
+                user: { login: "usine-test[bot]" },
+              }),
+            ]),
+          ],
+        ],
+      ],
+    });
+    assert.strictEqual(finished.decision._tag, "RunFailed");
+    assert(Option.isSome(finished.failure));
+    assert.strictEqual(finished.failure.value._tag, "AgentFailure");
+    assert.include(finished.failure.value.message, "Could not resolve host");
+    assert.include(finished.failure.value.message, "#7");
+  }),
+);
 
 it.live("a plain success retries the attempt as an InfraFailure when origin can't be read", () =>
   Effect.gen(function* () {

@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentName } from "@usine/core/agent";
 import { AgentSessionId, ParentSession, TextOutput } from "@usine/core/agent/session";
@@ -791,6 +792,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
         });
         const submission = Submission.make({
           event,
+          source: Option.some(PluginName.make("github")),
           itemKey: ItemKey.make("store-item"),
           loop: LoopName.make("store-loop"),
           step: StepName.make("store-step"),
@@ -870,6 +872,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
       Effect.gen(function* () {
         const fixture = yield* adapter.fixture;
         const submission = Submission.make({
+          source: Option.some(PluginName.make("github")),
           event: Event.make({
             id: EventId.make("closed-event"),
             dedupKey: DedupKey.make("closed/event/revision"),

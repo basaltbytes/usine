@@ -1,4 +1,5 @@
 import { type Brand, Effect, Schema } from "effect";
+import type { IssueNumber } from "../issue.ts";
 import { AgentName } from "../agent/agent.ts";
 import { Harness, ModelId } from "../agent/brain.ts";
 import { ChildSessionBudget, ChildSessionCount } from "../agent/session.ts";
@@ -166,3 +167,14 @@ export type AttemptFailure = typeof AttemptFailure.Type;
 export const isAutoRetryableFailure = Schema.is(
   Schema.Union([InfraFailure, ProviderCapacityFailure]),
 );
+
+/** A new attempt could open the reported issues a second time. */
+export const failureAfterIssues = (
+  failure: AttemptFailure,
+  issues: ReadonlyArray<IssueNumber>,
+): AttemptFailure =>
+  issues.length === 0 || (!isAutoRetryableFailure(failure) && failure._tag !== "AgentFailure")
+    ? failure
+    : AgentFailure.make({
+        message: `${failure.message} The attempt reported ${issues.map((number) => `#${number}`).join(", ")}. Check those issues on GitHub before retrying to avoid duplicates.`,
+      });

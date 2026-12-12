@@ -5,7 +5,7 @@ import type { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { GitHubPolling } from "@usine/github/polling";
 import type { TriggerSource } from "@usine/plugin/source";
 import { Effect, Layer, Option, Stream } from "effect";
-import { TestPolling } from "./polling.ts";
+import { itemProjectionReaderLayer, TestPolling } from "./polling.ts";
 import { GitHubBackoff } from "../../src/github-client/backoff.ts";
 import { GitHubTokenRecord, type TokenUnavailability } from "../../src/github-client/token.ts";
 import { RunningSources, TriggerSources } from "../../src/plugins/supervisor.ts";
@@ -222,3 +222,5 @@ export const gitHubSourcesLayer = Layer.unwrap(
  * with the GitHub source's handlers, which a Run's position and a Task's lanes read.
  */
 export const celWithSources = Layer.merge(celWithStreams, bundledSourcesLayer);
+
+export const schedulerTestLayer = Layer.merge(celWithSources, itemProjectionReaderLayer);

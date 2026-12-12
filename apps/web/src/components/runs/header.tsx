@@ -148,7 +148,7 @@ export const RunHeader = ({
               <CiWaitLine run={run} />
             )}
           </span>
-          {Option.isNone(item) && run.item.source !== "schedule" && <SourceItem item={run.item} />}
+          {Option.isNone(item) && <SourceItem item={run.item} />}
           <PullRequestMarks pullRequests={Option.toArray(items.pullRequest)} />
           {run.issues.map((issue) => (
             <OpenedIssue key={issue.number} issue={issue} />

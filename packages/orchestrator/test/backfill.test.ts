@@ -1,3 +1,4 @@
+import { configurationCodeHost } from "../src/credentials.ts";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentFile } from "@usine/config/agent";
@@ -193,6 +194,7 @@ const withIntake = <A, E, R>(
       Layer.provide(NodeServices.layer),
     );
     const dependencies = Layer.mergeAll(
+      configurationCodeHost,
       Layer.succeed(CycleBudgets)(emptyCycleBudgets),
       Layer.succeed(RunEngine)(runs),
       Layer.succeed(ItemProjectionWriter)({
@@ -202,6 +204,7 @@ const withIntake = <A, E, R>(
       Layer.succeed(ItemProjectionReader)({
         get: () => Effect.succeedNone,
         list: () => Effect.succeed([]),
+        target: (id) => Effect.succeed({ kind: "item", id }),
         unsettled: () => Effect.succeed([]),
       }),
       repositoryLabelProjectionReaderLayer,

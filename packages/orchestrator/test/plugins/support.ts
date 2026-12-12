@@ -1,3 +1,4 @@
+import { configurationCodeHost } from "../../src/credentials.ts";
 import { rawItemRef } from "@usine/core/item";
 import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
@@ -228,6 +229,7 @@ export const supervisedRuntime = (
         Layer.succeed(ItemProjectionReader)({
           get: () => Effect.succeedNone,
           list: () => Effect.succeed([]),
+          target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.succeed([]),
         }),
         repositoryLabelProjectionReaderLayer,
@@ -240,6 +242,7 @@ export const supervisedRuntime = (
     Layer.provideMerge(TriggerSources.layer),
     Layer.provideMerge(PluginSettingsChecks.layer),
     Layer.provideMerge(intakes),
+    Layer.provideMerge(configurationCodeHost),
     Layer.provideMerge(registry),
     Layer.provide(
       Layer.mergeAll(

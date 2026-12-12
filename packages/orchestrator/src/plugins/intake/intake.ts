@@ -288,9 +288,9 @@ const makeIntakes = Effect.gen(function* () {
   const reported = yield* Ref.make<ReadonlyMap<PluginName, ReadonlyMap<string, ReportedFailure>>>(
     new Map(),
   );
-  const host = yield* Effect.serviceOption(CodeHost);
+  const host = yield* CodeHost;
   const services = Context.make(StreamCatalog, catalog).pipe(
-    (context) => (Option.isSome(host) ? Context.add(context, CodeHost, host.value) : context),
+    Context.add(CodeHost, host),
     Context.add(ExpressionEngine, expressions),
     Context.add(RepositoryLabelProjectionReader, repositoryLabels),
   );
@@ -590,6 +590,7 @@ const makeIntakes = Effect.gen(function* () {
           ? Option.getOrElse(observation.revision, () => DEFAULT_BRANCH_REVISION)
           : DEFAULT_BRANCH_REVISION;
       const submission = yield* triggerSubmission(expressions, {
+        source: plugin,
         agent,
         loop,
         dedupKey: observationDedupKey(loop.name, observation),

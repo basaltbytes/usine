@@ -221,6 +221,7 @@ export const submissionFromRow = (row: EventRouteRow): Submission =>
   Submission.make({
     event: eventFromRow(row),
     itemKey: row.itemKey,
+    source: Option.none(),
     loop: row.loop,
     step: row.step,
     approval: row.approval,

@@ -1,3 +1,4 @@
+import { CodeHost } from "@usine/executor";
 import { workContext } from "../credentials.ts";
 import { ConfigParser } from "@usine/config/parser";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -231,6 +232,7 @@ export class CiMonitor extends Context.Service<
     Effect.gen(function* () {
       const engine = yield* RunEngine;
       const streams = yield* StreamCatalog;
+      const codeHost = yield* CodeHost;
       const budgets = yield* CycleBudgets;
       const reader = yield* RunReader;
       const checks = yield* GitHubChecks;
@@ -689,6 +691,7 @@ export class CiMonitor extends Context.Service<
           payloadLabels(fix.loop.trigger.on, observation.projection.payload),
         );
         const submission = yield* triggerSubmission(expressions, {
+          source: observation.projection.source,
           ...fix,
           stream: fixStream,
           labels,
@@ -944,6 +947,7 @@ export class CiMonitor extends Context.Service<
             };
           },
           Effect.provideService(StreamCatalog, streams),
+          Effect.provideService(CodeHost, codeHost),
         ),
       };
     }),

@@ -109,6 +109,7 @@ export const itemProjectionWriterLayer = Layer.succeed(ItemProjectionWriter)({
 const noItemProjections: ItemProjectionReader["Service"] = {
   get: () => Effect.succeedNone,
   list: () => Effect.succeed([]),
+  target: (id) => Effect.succeed({ kind: "item", id }),
   unsettled: () => Effect.succeed([]),
 };
 

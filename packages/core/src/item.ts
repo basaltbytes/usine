@@ -1,4 +1,5 @@
 import { type Brand, Schema, Option } from "effect";
+export { IssueNumber } from "./issue.ts";
 import { jsonKey } from "./json-key.ts";
 import { PluginName, StreamName } from "./plugin.ts";
 

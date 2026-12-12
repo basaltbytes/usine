@@ -1,7 +1,7 @@
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
-import { ItemRef, type ItemKey } from "@usine/core/item";
+import { describeWith, type SourceDescriptions } from "./source/descriptions.ts";
 import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { CursorStore } from "@usine/engine/cursor";
 import { LoopControl } from "@usine/engine/loop-control";
@@ -527,11 +527,9 @@ const makeSources = Effect.gen(function* () {
       refreshStream,
       delivered,
       current,
-      describe: (source, stream, key, payload) =>
-        Option.map(
-          Option.flatMap(runningPlugin(source), (plugin) => plugin.source),
-          (handler) => handler.describe(key, stream, payload),
-        ),
+      describe: describeWith((source) =>
+        Option.flatMap(runningPlugin(source), (plugin) => plugin.source),
+      ),
       labels,
       approval,
       handlers,
@@ -838,7 +836,7 @@ const makeSupervisor = Effect.gen(function* () {
  */
 export class TriggerSources extends Context.Service<
   TriggerSources,
-  {
+  SourceDescriptions & {
     /** The plugin that declares `stream`. */
     readonly owner: (stream: StreamName) => Option.Option<PluginName>;
     /**
@@ -864,13 +862,6 @@ export class TriggerSources extends Context.Service<
       plugin: PluginName,
       delivery: WebhookDelivery,
     ) => Effect.Effect<void, DeliveryRefused | SourceHandlerError>;
-    /** Describes the stored observation when its source is loaded. */
-    readonly describe: (
-      source: PluginName,
-      stream: StreamName,
-      key: ItemKey,
-      payload: Schema.Json,
-    ) => Option.Option<ItemRef>;
     /** Reads an item's current state from the source of its stream, within five seconds. */
     readonly current: (item: ObservedItem) => Effect.Effect<CurrentItem, SourceHandlerError>;
     /** Reads an item's labels with the `labels` handler of the source of `stream`. */

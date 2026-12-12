@@ -1948,6 +1948,25 @@ Triage.`,
     }).pipe(Effect.provide(testParserLayer)),
   );
 
+  it.effect("requires a work repository on streams without repository scope", () =>
+    Effect.gen(function* () {
+      const [issue] = testStreams;
+      assert(issue !== undefined);
+      const catalog = yield* makeStreamCatalog([
+        { ...issue, name: StreamName.make("test.ticket"), repository: "none" },
+      ]);
+      const parser = makeConfigParser(makeExpressionEngine(), catalog);
+      const failure = yield* parser
+        .parseLoopFile(
+          InstancePath.make("loops/develop.md"),
+          "---\ntrigger: { on: test.ticket, if: 'true' }\nagent: developer\n---\nDevelop.",
+        )
+        .pipe(Effect.flip);
+      expect(failure.message).toContain("A loop on test.ticket must set repository");
+      expect(failure.details?.map(({ path }) => path)).toEqual([["repository"]]);
+    }),
+  );
+
   it.effect("rejects a CI policy on a stream that doesn't list ci", () =>
     Effect.gen(function* () {
       const [issue] = testStreams;

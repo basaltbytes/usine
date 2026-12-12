@@ -10,6 +10,7 @@ import { Agent, AgentName } from "@usine/core/agent";
 import { AttemptTask } from "@usine/core/attempt";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleGeneration, type CycleLimit } from "@usine/core/cycle-budget";
+import type { PluginName } from "@usine/core/plugin";
 import { ItemKey } from "@usine/core/item";
 import type { GitHubLabelName } from "@usine/core/label";
 import { LoopName, type LoopOutcomes, OutcomeName, outcomeMarker } from "@usine/core/loop";
@@ -185,6 +186,7 @@ export const readBoardLanes = Effect.fn("TriggerRouting.readBoardLanes")(functio
 });
 
 interface TriggerSubmissionOptions extends ResolvedLoop {
+  readonly source: PluginName;
   readonly dedupKey: DedupKey;
   readonly cycleGeneration: CycleGeneration;
   readonly itemKey: ItemKey;
@@ -439,6 +441,7 @@ export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function
       receivedAt: options.receivedAt,
     }),
     itemKey: options.itemKey,
+    source: Option.some(options.source),
     cycleGeneration: options.cycleGeneration,
     loop: options.loop.name,
     step: options.loop.step,

@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
 import { CycleBudgetAskId, CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
@@ -25,6 +26,8 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           const budgets = yield* CycleBudgets;
           const first = Submission.make({
             ...lifecycleSubmission,
+            source: Option.some(PluginName.make("test")),
+            itemKey: ItemKey.make("test:42"),
             cycleLimit: Option.some(CycleLimit.make(1)),
           });
           const other = Submission.make({
@@ -92,6 +95,7 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           const [unseen] = yield* budgets.pendingResets;
           assert(unseen !== undefined);
           assert.strictEqual(unseen.ciSeen, false);
+          assert.strictEqual(unseen.source, "test");
           // Marking another generation of the item leaves the reset unseen.
           yield* budgets.markResetsSeen([
             CycleBudgetReset.make({ ...unseen, generation: CycleGeneration.make(0) }),

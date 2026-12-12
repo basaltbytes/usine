@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
@@ -100,6 +101,7 @@ describe("Run evidence reader", () => {
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
         const submission = {
+          source: Option.some(PluginName.make("github")),
           loop: LoopName.make("develop"),
           step: StepName.make("run"),
           approval: "none" as const,

@@ -1,4 +1,5 @@
-import { ChangeBus, type ScopedChange } from "@usine/core/changes";
+import { itemTarget, projectionTarget } from "./target.ts";
+import { ChangeBus, type ChangeTarget, type ScopedChange } from "@usine/core/changes";
 import type { PluginName, StreamName } from "@usine/core/plugin";
 import type { ItemKey } from "@usine/core/item";
 import type { RepositoryName } from "@usine/core/repository";
@@ -43,6 +44,7 @@ const projectionSelection = {
 const makeReader = Effect.gen(function* () {
   const database = yield* RunDatabase;
   return {
+    target: (id: ItemKey) => itemTarget(database, id).pipe(persistence("read item target")),
     get: Effect.fn("ItemProjectionReader.get")(function* (itemKey: ItemKey) {
       yield* Effect.annotateCurrentSpan({ itemKey });
       const rows = yield* database
@@ -97,10 +99,10 @@ const makeReader = Effect.gen(function* () {
   } as const;
 });
 
-const projectionChange = (id: ItemKey, repository: RepositoryName | null): ScopedChange =>
-  repository === null
-    ? { audience: { _tag: "Readers" }, target: { kind: "item", id } }
-    : { audience: { _tag: "Repository", repository }, target: { kind: "item", id, repository } };
+const projectionChange = (id: ItemKey, repository: RepositoryName | null): ScopedChange => ({
+  audience: repository === null ? { _tag: "Readers" } : { _tag: "Repository", repository },
+  target: projectionTarget(id, repository),
+});
 
 const makeWriter = Effect.gen(function* () {
   const database = yield* RunDatabase;
@@ -187,6 +189,7 @@ const makeWriter = Effect.gen(function* () {
 export class ItemProjectionReader extends Context.Service<
   ItemProjectionReader,
   {
+    readonly target: (id: ItemKey) => Effect.Effect<ChangeTarget, EnginePersistenceError>;
     /** Returns the stored projection of the Item `itemKey`, or `None` if no trigger observed it. */
     readonly get: (
       itemKey: ItemKey,

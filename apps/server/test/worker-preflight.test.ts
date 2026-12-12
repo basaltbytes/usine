@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { GitHubMerges } from "@usine/github/merge";
 import { GitHubItemWriter } from "@usine/github/item-writer";
@@ -72,6 +73,7 @@ const instance = Effect.gen(function* () {
   });
 });
 const submission = Submission.make({
+  source: Option.some(PluginName.make("github")),
   event: Event.make({
     id: EventId.make("preflight-event"),
     dedupKey: DedupKey.make("preflight-event"),

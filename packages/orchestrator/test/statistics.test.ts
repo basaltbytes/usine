@@ -983,6 +983,7 @@ describe("OperatorStatistics", () => {
         });
         const items = Layer.succeed(ItemProjectionReader)({
           get: () => Effect.die("unused"),
+          target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.die("unused"),
           list: () =>
             Effect.sync(() => {

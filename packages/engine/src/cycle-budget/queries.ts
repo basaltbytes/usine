@@ -1,8 +1,9 @@
 import { jsonKey } from "@usine/core/json-key";
-import { itemTarget, type RecordChange } from "../store/changes.ts";
+import { itemTarget } from "../item-projection/target.ts";
+import { type RecordChange } from "../store/changes.ts";
 import { CycleBudgetAsk, CycleBudgetAskId, LoopCycleCount } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
-import { PluginName } from "@usine/core/plugin";
+import { EnginePersistenceError } from "../engine/error.ts";
 import { EventId } from "@usine/core/event";
 import * as RunState from "@usine/core/run/state";
 import { RunId } from "@usine/core/run";
@@ -130,19 +131,34 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
       return Option.some(ask);
     }
     if (Option.isNone(submission.cycleLimit)) return Option.none<CycleBudgetAsk>();
-    const [projection] = yield* database
-      .select({ source: itemProjections.source })
-      .from(itemProjections)
-      .where(eq(itemProjections.itemKey, submission.itemKey))
-      .execute();
-    yield* database
-      .insert(itemCycleBudgets)
-      .values({
-        itemKey: submission.itemKey,
-        source: projection?.source ?? PluginName.make("github"),
-      })
-      .onConflictDoNothing()
-      .execute();
+    if (Option.isNone(current)) {
+      let source = Option.getOrUndefined(submission.source);
+      if (source === undefined) {
+        const [projection] = yield* database
+          .select({ source: itemProjections.source })
+          .from(itemProjections)
+          .where(eq(itemProjections.itemKey, submission.itemKey))
+          .execute();
+        if (projection === undefined) {
+          yield* Effect.logWarning("Cannot determine the cycle budget's source", {
+            itemKey: submission.itemKey,
+          });
+          return yield* EnginePersistenceError.make({
+            operation: "resolve cycle budget source",
+            cause: new Error(`No source or projection for ${submission.itemKey}`),
+          });
+        }
+        source = projection.source;
+      }
+      yield* database
+        .insert(itemCycleBudgets)
+        .values({
+          itemKey: submission.itemKey,
+          source,
+        })
+        .onConflictDoNothing()
+        .execute();
+    }
     const budget = yield* get(submission.itemKey);
     if (Option.isNone(budget))
       return yield* Effect.die(new Error("Cycle budget missing after insertion"));

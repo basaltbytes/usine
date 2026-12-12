@@ -1,3 +1,4 @@
+import type { CodeHost } from "@usine/executor";
 import { workContext } from "../../credentials.ts";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
@@ -54,7 +55,11 @@ export const evaluateTrigger = <E>(
   repository: Pick<ManagedRepo, "name"> | undefined,
   payload: Schema.JsonObject,
   labels: LabelsReader<E>,
-): Effect.Effect<TriggerVerdict, ExpressionError | E, ExpressionEngine | StreamCatalog> =>
+): Effect.Effect<
+  TriggerVerdict,
+  ExpressionError | E,
+  ExpressionEngine | StreamCatalog | CodeHost
+> =>
   Effect.gen(function* () {
     const matched = yield* labelMatch(loop, payload, labels);
     if (matched !== "matched") return matched;
@@ -84,7 +89,7 @@ export const evaluateTriggerOnEach = (
 ): Effect.Effect<
   ReadonlyArray<Result.Result<boolean, ExpressionEvaluationError | InvalidItemLabelsError>>,
   ExpressionCheckError,
-  ExpressionEngine | StreamCatalog
+  ExpressionEngine | StreamCatalog | CodeHost
 > =>
   Effect.gen(function* () {
     const matches = yield* Effect.forEach(payloads, (payload) =>

@@ -2,21 +2,31 @@ import { repositoryContext } from "@usine/config/payload-slices";
 import type { RepositoryName } from "@usine/core/repository";
 import { CodeHost, CredentialUnavailableError, WorkerCredential } from "@usine/executor";
 import { type GitHubError, GitHubIdentity, isRefusal } from "@usine/github/identity";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import { GitHubAccess, unreachableMessage } from "./github-access/github-access.ts";
 
 const gitHubWebUrl = (repository: RepositoryName) => `https://github.com/${repository}`;
 
-/** Read-only configuration tools also render prompts without a worker credential layer. */
-export const repositoryWebUrl = (repository: RepositoryName) =>
-  Effect.serviceOption(CodeHost).pipe(
-    Effect.map(
-      Option.match({
-        onSome: (host) => host.webUrl(repository),
-        onNone: () => gitHubWebUrl(repository),
+const gitHubUrls = {
+  webUrl: gitHubWebUrl,
+  cloneUrl: (repository: RepositoryName) => `${gitHubWebUrl(repository)}.git`,
+};
+
+export const configurationCodeHost = Layer.succeed(CodeHost)({
+  ...gitHubUrls,
+  credential: (repository) =>
+    Effect.fail(
+      CredentialUnavailableError.make({
+        repository,
+        reason: "refused",
+        message: "Configuration tools cannot issue worker credentials",
+        cause: new Error("Read-only configuration"),
       }),
     ),
-  );
+});
+
+export const repositoryWebUrl = (repository: RepositoryName) =>
+  CodeHost.useSync((host) => host.webUrl(repository));
 
 /** Returns the repository variable for a loop expression. */
 export const workContext = (repository: { readonly name: RepositoryName }) =>
@@ -49,8 +59,7 @@ export const gitHubCodeHostLayer: Layer.Layer<CodeHost, never, GitHubIdentity> =
     // Only an App identity has the access monitor.
     const access = yield* Effect.serviceOption(GitHubAccess);
     return CodeHost.of({
-      webUrl: gitHubWebUrl,
-      cloneUrl: (repository) => `${gitHubWebUrl(repository)}.git`,
+      ...gitHubUrls,
       credential: Effect.fn("GitHubCodeHost.credential")(
         function* (repository, attemptId, permissions, worker) {
           const fields = { repository, attemptId, permissions, worker: worker.name };

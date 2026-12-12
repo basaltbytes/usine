@@ -1,8 +1,9 @@
+import { IssueNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { LocalProcess } from "@usine/agents/child-host";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { RunawayFailure, isAutoRetryableFailure } from "@usine/core/attempt/failure";
+import { InfraFailure, RunawayFailure, isAutoRetryableFailure } from "@usine/core/attempt/failure";
 import { PullRequest } from "@usine/core/step/result";
 import { CommitSha } from "@usine/core/repository";
 import { AttemptRuntime } from "@usine/durable/attempt-runtime";
@@ -57,11 +58,14 @@ describe("durable session settlement", () => {
             readOutputs: Effect.die("A rejected report cannot produce outputs"),
             harvest: (numbers) =>
               Effect.sync(() => {
-                assert.deepStrictEqual(numbers, [7, 9]);
+                assert.deepStrictEqual(numbers, [
+                  { _tag: "Reported", number: IssueNumber.make(7) },
+                  { _tag: "Reported", number: IssueNumber.make(9) },
+                ]);
                 return {
                   facts: [],
                   unverifiedHandoff: Option.none(),
-                  unverifiedIssues: [{ number: 7, check: "ReadFailed" as const }],
+                  unverifiedIssues: [{ number: IssueNumber.make(7), check: "ReadFailed" as const }],
                 };
               }),
           })
@@ -70,6 +74,27 @@ describe("durable session settlement", () => {
         assert.isFalse(isAutoRetryableFailure(failure));
         assert.include(failure.message, "#7, #9");
       }).pipe(Effect.scoped, Effect.provide(layer())),
+  );
+
+  it.live("does not retry the agent after an output read fails following issue verification", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(childReplies("[usine:issue 7]"));
+      const session = yield* durableSessionFor({ interruptGrace: "1 second" });
+      const failure = yield* session
+        .launch(workspace, recording().sink, {
+          ...checkout,
+          harvest: () =>
+            Effect.succeed({ facts: [], unverifiedHandoff: Option.none(), unverifiedIssues: [] }),
+          readOutputs: Effect.fail(
+            InfraFailure.make({ message: "outputs unavailable", cause: new Error("offline") }),
+          ),
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(failure._tag, "AgentFailure");
+      assert.isFalse(isAutoRetryableFailure(failure));
+      assert.include(failure.message, "outputs unavailable");
+      assert.include(failure.message, "#7");
+    }).pipe(Effect.scoped, Effect.provide(layer())),
   );
 
   it.live("harvests the checkout of a report that ends with the old CI handoff as text", () =>

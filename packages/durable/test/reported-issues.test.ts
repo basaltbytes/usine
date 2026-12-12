@@ -1,3 +1,4 @@
+import { IssueNumber } from "@usine/core/item";
 import { assert, it } from "@effect/vitest";
 import { isAutoRetryableFailure } from "@usine/core/attempt/failure";
 import { Option, Result } from "effect";
@@ -9,7 +10,7 @@ it("makes unreadable issues a non-retryable agent failure and warns about every 
   const completion = harvestedResult(report, {
     facts: [],
     unverifiedHandoff: Option.none(),
-    unverifiedIssues: [{ number: 7, check: "ReadFailed" }],
+    unverifiedIssues: [{ number: IssueNumber.make(7), check: "ReadFailed" }],
   });
   assert(Result.isFailure(completion));
   assert.strictEqual(completion.failure._tag, "AgentFailure");
@@ -23,8 +24,8 @@ it("reports each failed check instead of completing the step", () => {
     facts: [],
     unverifiedHandoff: Option.none(),
     unverifiedIssues: [
-      { number: 7, check: "OutsideWindows" },
-      { number: 9, check: "OtherAuthor" },
+      { number: IssueNumber.make(7), check: "OutsideWindows" },
+      { number: IssueNumber.make(9), check: "OtherAuthor" },
     ],
   });
   assert(Result.isFailure(completion));

@@ -91,7 +91,7 @@ import {
   workerCredential,
 } from "./support.ts";
 import { catalogPools } from "../support/pools.ts";
-import { celWithSources } from "../support/sources.ts";
+import { schedulerTestLayer } from "../support/sources.ts";
 
 const GITHUB_GH = fileURLToPath(new URL("../fixtures/github.mjs", import.meta.url));
 const REVIEW_URL = "https://github.com/acme/demo/pull/71#pullrequestreview-81";
@@ -244,7 +244,7 @@ const withGitHubEngine = <A, E, R>(
       Layer.provide(catalogPools),
       Layer.provide(
         stepExecutorLayer(decodedValue2, []).pipe(
-          Layer.provide(celWithSources),
+          Layer.provide(schedulerTestLayer),
           Layer.provide(executor),
           Layer.provide(fixedConfigLayer(decodedValue3)),
           Layer.provide(testAppLayer),
@@ -295,6 +295,33 @@ describe("local worker", () => {
               origin,
               Option.some({ runId: accepted.runId, itemKey: input.itemKey }),
             );
+          }),
+      ),
+    LIVE_TEST_TIMEOUT,
+  );
+
+  it.live(
+    "fails once and names verified issues when Git cannot harvest the checkout",
+    () =>
+      withGitHubEngine(
+        ({ request }) =>
+          run("git", ["update-ref", "-d", "HEAD"], request.cwd).pipe(
+            Effect.as("[usine:issue 7]"),
+            Effect.provide(NodeServices.layer),
+            Effect.orDie,
+          ),
+        "answers",
+        ({ engine }) =>
+          Effect.gen(function* () {
+            const accepted = yield* engine.submit(submission(1));
+            assert(accepted._tag === "Claimed");
+            const snapshot = yield* waitFor(engine, accepted.runId, "Failed");
+            assert.strictEqual(snapshot.attempts.length, 1);
+            const [failure] = attemptFailures(snapshot.attempts);
+            assert.strictEqual(failure?.[0], "AgentFailure");
+            assert.include(failure?.[1] ?? "", "#7");
+            assert.include(failure?.[1] ?? "", "harvest");
+            assert.isTrue(Option.isNone(snapshot.step.result));
           }),
       ),
     LIVE_TEST_TIMEOUT,
@@ -514,7 +541,7 @@ describe("local worker", () => {
           }),
         });
         const runtime = stepExecutorLayer(budgetConfig, []).pipe(
-          Layer.provide(celWithSources),
+          Layer.provide(schedulerTestLayer),
           Layer.provide(executor),
           Layer.provide(fixedConfigLayer(budgetConfig)),
           Layer.provide(testAppLayer),
@@ -863,8 +890,8 @@ describe("local worker", () => {
         }).pipe(
           Layer.provide(catalogPools),
           Layer.provide(harnessesLive),
-          Layer.provide(celWithSources),
           Layer.provide(credentialLayer),
+          Layer.provide(schedulerTestLayer),
           Layer.provide(stubAttemptRuntime(new StubStorage())),
           Layer.provide(hostLoginLockLayer),
           Layer.provide(alwaysHoldsLayer),
@@ -1159,7 +1186,7 @@ describe("local worker", () => {
           }).pipe(
             Effect.provide(
               stepExecutorLayer(single, []).pipe(
-                Layer.provide(celWithSources),
+                Layer.provide(schedulerTestLayer),
                 Layer.provide(executor),
                 Layer.provide(fixedConfigLayer(single)),
                 Layer.provide(app),
