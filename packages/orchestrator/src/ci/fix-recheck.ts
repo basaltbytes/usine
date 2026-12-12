@@ -16,6 +16,7 @@ import { needsCiFix } from "@usine/github/items";
 import { itemApprovalNotes } from "../item-labels.ts";
 import { repositoryFailureLogFields } from "../repository-failure.ts";
 import {
+  LABEL_INSTRUCTIONS,
   loopSettings,
   recordedPrompt,
   resolveTriggerLoop,
@@ -99,6 +100,11 @@ export class CiFixRecheck extends Context.Service<
         );
         const recorded = recordedPrompt(submission);
         const effects = yield* EffectRegistry;
+        const generated = withGeneratedInstructions(
+          recorded.prompt,
+          resolved.success.loop,
+          effects,
+        );
         yield* Effect.logInfo("Queued CI fix takes its Loop's current settings", {
           ...ciFixLogFields(submission),
           approval: settings.approval,
@@ -108,7 +114,11 @@ export class CiFixRecheck extends Context.Service<
           removedCiInstructions: recorded.removed,
           removedLabelInstructions: recorded.removedLabelInstructions,
           ciInstructions: Option.isSome(settings.ciPolicy) ? "appended" : "none",
-          labelInstructions: Option.isSome(resolved.success.loop.labels) ? "appended" : "none",
+          labelInstructions: Option.exists(generated.effectInstructions, (text) =>
+            text.includes(LABEL_INSTRUCTIONS),
+          )
+            ? "appended"
+            : "none",
         });
         if (recorded.removed === "none" && Option.isSome(submission.ciPolicy)) {
           yield* Effect.logWarning(
@@ -121,7 +131,7 @@ export class CiFixRecheck extends Context.Service<
         }
         return Option.some<AdmissionSettings>({
           ...settings,
-          ...withGeneratedInstructions(recorded.prompt, resolved.success.loop, effects),
+          ...generated,
         });
       });
 

@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { DeclaredEffect, EffectName, GITHUB_LABELS } from "@usine/core/effect";
 import { LoopLabels } from "@usine/config/loop";
 import { GitHubLabelName } from "@usine/core/label";
 import { AttemptTask } from "@usine/core/attempt";
@@ -212,5 +213,44 @@ it("lists even one outcome of a loop with a CI policy, for an attempt that pushe
     generated.outcomeInstructions.value.endsWith(
       "- [usine:outcome nothing-to-fix]: CI has nothing to fix.",
     ),
+  );
+});
+
+it("replaces a plugin's recorded instructions once when a queued CI fix is rechecked", () => {
+  const name = EffectName.make("fixture.post");
+  const post = DeclaredEffect.make({ use: name, on: ["failed"], with: {} });
+  const labels = DeclaredEffect.make({
+    use: GITHUB_LABELS,
+    on: ["start"],
+    with: { add: ["active"] },
+  });
+  const loop = { ci, labels: Option.none(), effects: [labels, post, post] };
+  const registry = {
+    specs: [
+      {
+        name,
+        args: Schema.Json,
+        moments: ["failed"],
+        streams: "any",
+        templated: false,
+        revertible: false,
+        idempotent: false,
+        instructions: Option.some("\n\nReport failures."),
+      },
+    ] as const,
+    handler: () => Option.none(),
+  };
+  const first = withGeneratedInstructions(prompt, loop, registry);
+  const recorded = recordedPrompt({ ...first, ciPolicy: ci });
+  assert.strictEqual(recorded.prompt, prompt);
+  assert.isTrue(recorded.removedLabelInstructions);
+  assert.strictEqual(
+    first.task,
+    `${prompt}${LABEL_INSTRUCTIONS}\n\nReport failures.${CI_INSTRUCTIONS}${ISSUE_INSTRUCTIONS}`,
+  );
+  assert.strictEqual(withGeneratedInstructions(recorded.prompt, loop, registry).task, first.task);
+  assert.strictEqual(
+    withCiInstructions(recorded.prompt, ci).task,
+    withCiInstructions(prompt, ci).task,
   );
 });

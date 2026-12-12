@@ -88,6 +88,7 @@ export const triggerEvents = snakeCase.table(
     // instructions, or null when the Loop declares fewer than two outcomes and no CI policy, and
     // for older Events.
     outcomeInstructions: text(),
+    effectInstructions: text(),
     // The name of the check run that usine posts on the pull request's head for the Run, from the
     // Loop at match time, or null.
     checkName: text().$type<CheckRunName>(),

@@ -9,6 +9,7 @@ const ADMISSION_SETTING_KEYS = [
   "ciInstructions",
   "check",
   "outcomeInstructions",
+  "effectInstructions",
   "cycleLimit",
   "agent",
   "task",

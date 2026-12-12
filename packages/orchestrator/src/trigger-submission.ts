@@ -293,10 +293,8 @@ export const ISSUE_INSTRUCTIONS =
   "\n\nIf you open a GitHub issue during this run, add a line [usine:issue <number>] to your final report for each issue you opened.";
 
 /**
- * Returns `prompt` followed by the instructions that usine generates for `loop`: the label sentence
- * when the loop declares `labels`, the outcome list when it declares two or more outcomes or any
- * outcome with a `ci` policy, then the CI instructions and the issue reporting sentence. Also returns the
- * outcome list and the CI instructions.
+ * Appends each effect's instructions once, followed by outcome, CI and issue instructions.
+ * Records the generated text so a CI recheck can replace it after the loop or plugin changes.
  */
 export const withGeneratedInstructions = (
   prompt: string,
@@ -307,7 +305,7 @@ export const withGeneratedInstructions = (
     ...(Option.isSome(loop.labels) ? [GITHUB_LABELS] : []),
     ...(loop.effects ?? []).map((entry) => entry.use),
   ]);
-  const labels = [...names]
+  const effectInstructions = [...names]
     .map((name) =>
       name === GITHUB_LABELS
         ? LABEL_INSTRUCTIONS
@@ -327,8 +325,9 @@ export const withGeneratedInstructions = (
   const instructions = Option.map(loop.ci, () => CI_INSTRUCTIONS);
   return {
     task: AttemptTask.make(
-      `${prompt}${labels}${Option.getOrElse(outcomes, () => "")}${Option.getOrElse(instructions, () => "")}${ISSUE_INSTRUCTIONS}`,
+      `${prompt}${effectInstructions}${Option.getOrElse(outcomes, () => "")}${Option.getOrElse(instructions, () => "")}${ISSUE_INSTRUCTIONS}`,
     ),
+    effectInstructions: Option.filter(Option.some(effectInstructions), (text) => text.length > 0),
     outcomeInstructions: outcomes,
     ciInstructions: instructions,
   };
@@ -346,16 +345,12 @@ interface RecordedSuffix {
 }
 
 /**
- * Returns the prompt of a recorded Submission: its task without the instructions that usine
- * generated. It removes the CI instructions recorded with it; for an Event recorded before the
- * instructions were stored, the ones that the Event's CI policy generates now, if the task ends
- * with them. Then it removes the outcome list recorded with it and the label sentence, each if the
- * rest ends with it. `removed` states which CI instructions it removed, and
- * `removedLabelInstructions` whether it removed the label sentence; with neither, the task is
- * returned unchanged apart from the outcome list.
+ * Removes the recorded instruction suffixes. Older submissions use the current CI wording
+ * and the fixed label sentence when they have no separately recorded text.
  */
 export const recordedPrompt = (
-  submission: Pick<Submission, "task" | "ciInstructions" | "ciPolicy" | "outcomeInstructions">,
+  submission: Pick<Submission, "task" | "ciInstructions" | "ciPolicy" | "outcomeInstructions"> &
+    Partial<Pick<Submission, "effectInstructions">>,
 ): {
   readonly prompt: string;
   readonly removed: RemovedCiInstructions;
@@ -386,11 +381,15 @@ export const recordedPrompt = (
     Option.filter(submission.outcomeInstructions, (outcomes) => prompt.endsWith(outcomes)),
     { onNone: () => prompt, onSome: (outcomes) => prompt.slice(0, -outcomes.length) },
   );
-  return withoutOutcomes.endsWith(LABEL_INSTRUCTIONS)
+  const effects = Option.getOrElse(
+    submission.effectInstructions ?? Option.none(),
+    () => LABEL_INSTRUCTIONS,
+  );
+  return withoutOutcomes.endsWith(effects)
     ? {
-        prompt: withoutOutcomes.slice(0, -LABEL_INSTRUCTIONS.length),
+        prompt: withoutOutcomes.slice(0, -effects.length),
         removed,
-        removedLabelInstructions: true,
+        removedLabelInstructions: effects.includes(LABEL_INSTRUCTIONS),
       }
     : { prompt: withoutOutcomes, removed, removedLabelInstructions: false };
 };

@@ -87,6 +87,11 @@ export class Submission extends Schema.Class<
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /** The exact plugin instructions before the outcome list, including any label sentence. */
+  effectInstructions: Schema.Option(Schema.NonEmptyString).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /**
    * The name of the check run that usine posts on the head of the pull request that started the
    * Run, from the Loop at match time, or `None`.
@@ -115,8 +120,8 @@ export class Submission extends Schema.Class<
   /** The repository revision to resolve when preparing an attempt checkout. */
   revision: RepositoryRevision,
   /**
-   * The rendered loop task for the run, before any edit-and-retry amendment. It ends with
-   * `outcomeInstructions` and then `ciInstructions` when they are recorded.
+   * The rendered loop task before any edit-and-retry amendment, including the generated
+   * effect, outcome, CI and issue instructions.
    */
   task: AttemptTask,
   /** The agent definition saved at match time for the run. */
