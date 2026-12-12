@@ -1,5 +1,7 @@
 # @usine/engine
 
+`@usine/engine/factory-events` reads the outbox in sequence order. Closing a run writes its event in the same transaction. The need watcher records openings and closures by need ID and revision. A daily sweep removes events older than 30 days.
+
 The durable run engine for [usine](https://github.com/basaltbytes/usine). It turns a synthetic event into a run with one named step and a durable attempt history. [Run lifecycle](https://github.com/basaltbytes/usine/blob/main/docs/architecture/run-lifecycle.mdx) covers these rules in depth.
 
 The default adapter stores the event ledger and run records in `<instance>/.usine/runtime.sqlite`. A run's id is a hash of its event's dedup key, so submitting the same key again joins the original run, also after a restart.

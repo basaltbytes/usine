@@ -39,10 +39,10 @@ Run the repository checks and push before finishing. Do not merge.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `on` | `github.issue`, `github.pr`, or `schedule` | required | Stream evaluated by the trigger. usine also reads the earlier names `issue` and `pr`, and writes the new name the next time it saves the loop. |
+| `on` | Plugin stream, `usine.run`, or `usine.need` | required | Stream evaluated by the trigger. usine also reads the earlier names `issue` and `pr`, and writes the new name the next time it saves the loop. |
 | `label` | label name or list | omitted | Match items that have at least one listed label (not allowed on `schedule`). |
 | `without` | list of label names | omitted | Skip items that have any listed label (not allowed on `schedule`). |
-| `if` | boolean CEL expression | required unless `label` is set | Condition evaluated against `item` and `repo`. |
+| `if` | boolean CEL expression | required unless `label` is set | Condition evaluated against the stream variables and `repo`. |
 | `backfill` | boolean | the stream's default: `true` for `github.issue` and `github.pr` | Whether the loop also handles the items that last changed before it became subscribed (not allowed on `schedule`). See [Backfill](#backfill). |
 | `cron` | five-field cron string | required for `schedule` | Recurring schedule (accepted only with `on: schedule`). |
 | `tz` | IANA time zone | `UTC` | Time zone for `cron`. |
@@ -342,3 +342,24 @@ usine appends instructions telling the agent to push to the pull request branch 
 ### Retired CI handoff and CI labels
 
 CI handoff markers and `ci.on_green` are retired. Handoff markers in reports are treated as plain text, and loops with `ci.on_green` (or `ci` without `labels.on_green`) are quarantined until rewritten with `labels.on_green` (see [Stored configuration](/reference/configuration/config/#stored-configuration)). In-flight CI waits from older versions apply their recorded changes and prompt in **Needs attention** (`Labels not applied`) for any missing loop labels.
+
+## Factory streams
+
+The core reserves the `usine.` prefix. Both streams require an `if` condition and default to `backfill: false`.
+
+- `usine.run` uses the closed run's repository. Expressions can read `run`, `repository`, and `subject`. The state is `Succeeded`, `Failed`, `Canceled`, or `HandedOff`. For a handoff, `run.handoff.fixRun` identifies the CI fix run.
+- `usine.need` requires a work `repository`. Expressions can read `kind`, `need`, `run` (a run ID or null), and `subject`. The stream covers the instance before member filters. Each revision can open one run. If the need closes while queued, usine skips the event.
+
+Set `backfill: true` to include retained run closures or still-open needs, including needs present when watching began. The outbox retains events for 30 days.
+
+```yaml
+trigger: { on: usine.run, if: 'run.state == "Failed"' }
+```
+
+A failure in this loop has depth 2, beyond its default `depth` of 1. A separate loop can handle that failure once.
+
+```yaml
+trigger: { on: usine.run, depth: 2, if: 'run.loop == "main/diagnose" && run.state == "Failed"' }
+```
+
+A plugin observation has depth 0. Each run closure or need adds one to the originating event's depth. A need without a run has depth 1. A CI fix inherits the original depth. The instance setting `max_factory_depth` limits the trigger's depth. The loop's cycle budget still applies.

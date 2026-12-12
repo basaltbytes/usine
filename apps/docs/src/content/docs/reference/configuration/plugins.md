@@ -198,3 +198,55 @@ Each plugin that declares a webhook receives deliveries at `POST /webhooks/<plug
 ## Trust
 
 Plugin code runs in the usine server process, with the orchestrator's authority: it can read every environment variable, `.usine/github-app.json`, and `.usine/runtime.sqlite`, and reach any host. What a plugin declares, such as its secrets, egress hosts, and host services, is wiring and audit, not containment. usine bounds each call into a plugin with a time limit and turns its failures into needs, but it can't stop code that blocks the process or ends it. Install a plugin only when you trust its author as much as usine.
+
+## Sentry
+
+Install `@usine/plugin-sentry` in the instance directory. Add a token with `event:read` to the server environment. Include `event:write` if an agent can archive or resolve issues.
+
+```yaml title="usine.yaml"
+plugins:
+  sentry:
+    package: "@usine/plugin-sentry"
+    secrets: { token: SENTRY_AUTH_TOKEN, client_secret: SENTRY_CLIENT_SECRET }
+    organization: acme
+    projects: [api, web]
+    poll_minutes: 5
+    base_url: https://sentry.io
+```
+
+Use slugs for the organization and projects. The sample shows the defaults for `poll_minutes` and `base_url`. For self-hosted Sentry, set `base_url` to the server the plugin can reach. If the token cannot read a project, check the project slug and token permissions. An instance admin can select **Check again now** after repairing access. Write permissions are checked when the agent calls an acting tool.
+
+For faster reads, configure the **issue** webhook of a Sentry Internal Integration at `https://<instance>/webhooks/sentry`. Map its Client Secret to `client_secret`. Each signed delivery queues an issue read. Without this secret, the route returns 503 and polling still works.
+
+```markdown title="projects/main/loops/triage-sentry.md"
+---
+trigger:
+  on: sentry.issue
+  if: 'item.status == "unresolved" && item.level in ["error", "fatal"] && item.project.slug == "api"'
+repository: acme/api
+agent: triager
+tools:
+  - sentry.get_issue
+  - sentry.get_event
+  - use: sentry.archive
+    with: { projects: [api] }
+outcomes:
+  real: { when: "You opened a GitHub issue for a defect" }
+  noise: { when: "No change is needed" }
+---
+
+Read the latest event for {{ item.shortId }} with sentry.get_event.
+Check the code and open issues. For a new defect, open a GitHub issue
+with the relevant frames, {{ item.url }} and the ready-for-agent label.
+Report the issue number. Archive noise and explain why in the report.
+```
+
+The `sentry.issue` stream requires `repository` and `if`. Set `backfill: true` in the trigger to include existing unresolved issues once. Otherwise the loop handles new issues, regressions and escalations after it starts. Each observed transition to `regressed` or `escalating` opens another episode. Changes to `count`, `userCount` or `lastSeen` within one episode don't trigger a second run. A transition between two reads can go unseen.
+
+The read tools are `sentry.get_issue`, `sentry.list_events` and `sentry.get_event`. The acting tools are `sentry.resolve` and `sentry.archive`. Archive accepts `until: escalating` (default) or `forever`. Each tool defaults to the run's issue and accepts an issue `id` within the configured projects. Use `with.projects` to narrow access per tool. The token stays on the server.
+
+## Instance-wide listeners
+
+Check **Instance > Plugins** before enabling a listener. A plugin that declares `run.closed`, `need.opened`, or `need.closed` receives those events for every project, including needs hidden from individual members. No loop needs to name the plugin. A newly installed listener starts with the next event. A stopped listener resumes from its last acknowledgment within the 30-day retention period.
+
+The server retries a failed or timed-out delivery after 1 second, 5 seconds, 30 seconds, 2 minutes and 10 minutes. Each call has 30 seconds to finish. After six failures, the server reports the skipped event in **Needs attention** and continues with the next event.
