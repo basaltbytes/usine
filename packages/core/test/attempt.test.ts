@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, DateTime, Duration, Option, Schema } from "effect";
+import { AgentName } from "../src/agent/agent.ts";
 import { BrainSpec, Harness, ModelId } from "../src/agent/brain.ts";
 import { ChildSessionBudget, ChildSessionCount } from "../src/agent/session.ts";
 import {
@@ -10,6 +11,7 @@ import {
   OutOfMemoryKills,
   AttemptNumber,
   AttemptWindow,
+  attemptWindowsOf,
   capacityBackoff,
   type CapacityRefusals,
   capacityRefusals,
@@ -31,6 +33,7 @@ import {
 } from "../src/attempt/failure.ts";
 import { AttemptFailed } from "../src/attempt/outcome.ts";
 import { SalvageRetained } from "../src/attempt/salvage.ts";
+import { RunId } from "../src/run/run.ts";
 import { Running } from "../src/run/state.ts";
 import {
   ContainerId,
@@ -324,6 +327,20 @@ describe("Attempt windows", () => {
       startedAt: DateTime.makeUnsafe(startedAt),
       endedAt: endedAt === null ? Option.none() : Option.some(DateTime.makeUnsafe(endedAt)),
     });
+
+  it("counts a same-second retry as a comment overlap but excludes only other runs for issues", () => {
+    const runId = RunId.make("fix");
+    const agent = AgentName.make("developer");
+    const first = window("fix/1", "2026-10-21T11:00:00Z", "2026-10-21T12:00:00.400Z");
+    const retry = window("fix/2", "2026-10-21T12:00:00.700Z", null);
+    const other = window("triage/1", "2026-10-21T11:05:00Z", "2026-10-21T11:10:00Z");
+    const windows = attemptWindowsOf({ runId, agent, window: retry }, [
+      { runId, agent, window: first },
+      { runId: RunId.make("triage"), agent, window: other },
+    ]);
+    expect(windows.overlapping).toStrictEqual([first]);
+    expect(windows.run).toStrictEqual({ attempts: [first, retry], overlapping: [other] });
+  });
 
   // GitHub timestamps a comment posted at 12:00:00.600 as 12:00:00, which is inside both windows.
   it("overlap when one ends in the second the other starts, and never once it ended a second before", () => {

@@ -19,7 +19,7 @@ import type { Authentication } from "./authentication.ts";
 import type { Member, TokenHash } from "./model.ts";
 import { secretOf, withSession } from "./cookies.ts";
 import { randomSecret, secretHash, verifierChallenge } from "./crypto.ts";
-import { escapeHtml, expiredPage, page, validReturn } from "./page.ts";
+import { escapeHtml, expiredPage, formPage, page, validReturn } from "./page.ts";
 
 type Request = HttpServerRequest.HttpServerRequest;
 type Details = typeof AppRequest.Type;
@@ -50,13 +50,14 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     reason = coreMessage("auth.app_sign_in", {}).message,
   ) {
     const github = yield* auth.githubAvailable;
-    return page(reason, {
-      formAction: "self",
-      body: `${github ? `<a href="${routes.github.path}?app_request=${encodeURIComponent(id)}">${escapeHtml(coreMessage("auth.app_github", {}).message)}</a>` : ""}
+    return formPage(
+      "sign-in",
+      reason,
+      `${github ? `<a href="${routes.github.path}?app_request=${encodeURIComponent(id)}">${escapeHtml(coreMessage("auth.app_github", {}).message)}</a>` : ""}
  <form method="post" action="${routes.authorizeSignIn.path}">${hidden("request", id)}
  <label>${escapeHtml(coreMessage("auth.app_link", {}).message)}<input name="link" autocomplete="off" required></label>
  <button>${escapeHtml(coreMessage("auth.app_continue", {}).message)}</button></form>`,
-    });
+    );
   });
   const requests = new Map<AppRequestId, Pending>();
   const approvals = new Map<TokenHash, Approval>();
@@ -158,13 +159,14 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     const rows = details.map(
       ([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`,
     );
-    return page(coreMessage("auth.app_confirm", {}).message, {
-      formAction: "self",
-      body: `<dl>${rows.join("")}</dl>
+    return formPage(
+      "approval",
+      coreMessage("auth.app_confirm", {}).message,
+      `<dl>${rows.join("")}</dl>
  <form method="post" action="${routes.decide.path}">${hidden("request", id)}${hidden("csrf", access.csrf)}
  <button name="decision" value="approve">${escapeHtml(coreMessage("auth.app_approve", {}).message)}</button>
  <button name="decision" value="deny">${escapeHtml(coreMessage("auth.app_deny", {}).message)}</button></form>`,
-    });
+    );
   });
   const signIn = Effect.fn("AppSignIn.signIn")(function* (
     id: AppRequestId,

@@ -10,7 +10,7 @@ The journal stores tool selections and the budget in `RunSpec`. The server binds
 
 ## Issue verification
 
-`harvestedResult` rejects a report with any unverified issue as an `AgentFailure`. A GitHub read failure also requires operator action. Automatically repeating the attempt could open duplicate issues.
+`harvestedResult` rejects a report with any unverified issue as an `AgentFailure`. The `OutsideWindows` message covers issues created outside the run's attempts or during an overlapping attempt by the same agent on the same item in another run. A GitHub read failure also requires operator action. Automatically repeating the attempt could open duplicate issues.
 
 ## Entry points
 

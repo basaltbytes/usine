@@ -1,3 +1,4 @@
+import { singleAttemptWindows } from "../windows.ts";
 import { catalog } from "@usine/agents/harness";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
@@ -13,7 +14,7 @@ import { CODEX_CLI_VERSION } from "@usine/agents/preflight";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
-import { AttemptTask, AttemptId, AttemptWindow, AttemptWindows } from "@usine/core/attempt";
+import { AttemptTask, AttemptId } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { InstanceId } from "@usine/core/instance";
 import { SalvageRef } from "@usine/core/attempt/salvage";
@@ -85,18 +86,7 @@ const ATTEMPT_ID = AttemptId.make("remote-run/execute/1");
  * any test time, and no other Attempt of its Agent, so the harvest keeps every signed comment.
  */
 export const aloneOnItem = (attemptId: AttemptId = ATTEMPT_ID) =>
-  Effect.succeed(
-    AttemptWindows.make({
-      own: Option.some(
-        AttemptWindow.make({
-          attemptId,
-          startedAt: DateTime.makeUnsafe(0),
-          endedAt: Option.none(),
-        }),
-      ),
-      overlapping: [],
-    }),
-  );
+  singleAttemptWindows(attemptId, Option.none());
 export const WORKER = WorkerName.make("eu-one");
 export const DESTINATION = SshDestination.make("usine@203.0.113.7");
 const REPOSITORY = RepositoryName.make("acme/demo");
