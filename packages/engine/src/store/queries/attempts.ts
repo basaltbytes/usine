@@ -6,11 +6,11 @@ import {
   type Attempt,
   AttemptId,
   AttemptNumber,
-  AttemptWindows,
+  attemptWindowsOf,
+  emptyAttemptWindows,
   type ContainerOutOfMemoryKills,
   totalOutOfMemoryKills,
   windowOf,
-  windowsOverlap,
 } from "@usine/core/attempt";
 import { AttemptFailed, type AttemptOutcome } from "@usine/core/attempt/outcome";
 import { AttemptSalvage, salvageRefFor } from "@usine/core/attempt/salvage";
@@ -157,7 +157,7 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
         "The Attempt ended before end times were recorded, so it has no window and none overlaps it",
         { attemptId },
       );
-      return AttemptWindows.make({ own: ownWindow, overlapping: [] });
+      return emptyAttemptWindows;
     }
     const item = database
       .select({ itemKey: triggerEvents.itemKey })
@@ -191,30 +191,10 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
         window,
       })),
     );
-    const run = [
-      ...windows.filter(({ runId }) => runId === own.runId),
-      { agent: own.agent, window: ownWindow.value },
-    ];
-    return AttemptWindows.make({
-      own: ownWindow,
-      overlapping: windows
-        .filter(
-          ({ agent, window }) => agent === own.agent && windowsOverlap(ownWindow.value, window),
-        )
-        .map(({ window }) => window),
-      run: Option.some({
-        attempts: run.map(({ window }) => window),
-        overlapping: windows
-          .filter(
-            ({ runId, agent, window }) =>
-              runId !== own.runId &&
-              run.some(
-                (attempt) => attempt.agent === agent && windowsOverlap(attempt.window, window),
-              ),
-          )
-          .map(({ window }) => window),
-      }),
-    });
+    return attemptWindowsOf(
+      { runId: own.runId, agent: own.agent, window: ownWindow.value },
+      windows,
+    );
   });
 
   const addAttempt = Effect.fn("RunStoreQueries.addAttempt")(function* (attempt: Attempt) {

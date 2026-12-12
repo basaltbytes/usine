@@ -1,6 +1,11 @@
 import { type Brand, DateTime, Duration, Effect, Option, Predicate, Result, Schema } from "effect";
 import { githubSignature } from "../agent/agent.ts";
-import { type AttemptWindow, AttemptWindows, windowHolds } from "../attempt/attempt.ts";
+import {
+  type AttemptWindow,
+  type AttemptWindows,
+  emptyAttemptWindows,
+  windowHolds,
+} from "../attempt/attempt.ts";
 import type { RunSpec } from "../attempt/channel.ts";
 import {
   BranchNotAtHead,
@@ -932,7 +937,7 @@ const attributeComments = Effect.fn("StepResult.attributeComments")(function* <W
   // Read after the listing so the result includes every Attempt that could have posted a comment.
   const { own, overlapping } =
     listing.signed.length === 0
-      ? AttemptWindows.make({ own: Option.none(), overlapping: [] })
+      ? emptyAttemptWindows
       : yield* windows.pipe(
           Effect.mapError((cause) =>
             HarvestError.make({
@@ -1136,17 +1141,28 @@ const harvestIssues = Effect.fn("StepResult.harvestIssues")(function* <E extends
       unverifiedIssues.push({ number, check: "OtherAuthor" });
       continue;
     }
-    const { own, overlapping, run: history } = yield* windows;
-    const runWindows = Option.getOrElse(history, () => ({
-      attempts: Option.toArray(own),
-      overlapping,
-    }));
-    if (
-      !runWindows.attempts.some((window) => windowHolds(window, at)) ||
-      runWindows.overlapping.some((window) => windowHolds(window, at))
-    )
+    const { run: history } = yield* windows;
+    const fields = { attemptId: spec.attemptId, number, at: DateTime.formatIso(at) };
+    const match = history.attempts.find((window) => windowHolds(window, at));
+    if (match === undefined) {
+      yield* Effect.logInfo("Rejected an issue created outside the run's attempt windows", fields);
       unverifiedIssues.push({ number, check: "OutsideWindows" });
-    else issues.push(Issue.make({ number, url: issue.html_url, title: issue.title, at }));
+      continue;
+    }
+    const overlap = history.overlapping.find((window) => windowHolds(window, at));
+    if (overlap !== undefined) {
+      yield* Effect.logInfo("Rejected an issue created during an overlapping run", {
+        ...fields,
+        overlappingAttemptId: overlap.attemptId,
+      });
+      unverifiedIssues.push({ number, check: "OutsideWindows" });
+      continue;
+    }
+    yield* Effect.logInfo("Verified an issue created during the run", {
+      ...fields,
+      matchingAttemptId: match.attemptId,
+    });
+    issues.push(Issue.make({ number, url: issue.html_url, title: issue.title, at }));
   }
   return { issues, unverifiedIssues };
 });

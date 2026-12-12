@@ -307,16 +307,47 @@ export class AttemptWindows extends Schema.Class<
   own: Schema.Option(AttemptWindow),
   /** Other attempts by the same agent on the same item whose windows overlap this one. */
   overlapping: Schema.Array(AttemptWindow),
-  /** Issue verification uses the attempt's own windows when no run history is supplied. */
-  run: Schema.OptionFromOptionalKey(
-    Schema.Struct({
-      /** The individual attempt windows, excluding gaps between attempts. */
-      attempts: Schema.Array(AttemptWindow),
-      /** Attempts of other runs by the same agent on the item that overlap a run window. */
-      overlapping: Schema.Array(AttemptWindow),
-    }),
-  ).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+  run: closedStruct({
+    /** The individual attempt windows, excluding gaps between attempts. */
+    attempts: Schema.Array(AttemptWindow),
+    /** Attempts of other runs by the same agent on the item that overlap a run window. */
+    overlapping: Schema.Array(AttemptWindow),
+  }),
 }) {}
+
+export const emptyAttemptWindows = AttemptWindows.make({
+  own: Option.none(),
+  overlapping: [],
+  run: { attempts: [], overlapping: [] },
+});
+
+interface RunAttemptWindow {
+  readonly runId: RunId;
+  readonly agent: AgentName;
+  readonly window: AttemptWindow;
+}
+
+/** Derives comment and issue attribution windows from attempts on the same item. */
+export const attemptWindowsOf = (
+  own: RunAttemptWindow,
+  others: ReadonlyArray<RunAttemptWindow>,
+): AttemptWindows => {
+  const run = [...others.filter(({ runId }) => runId === own.runId), own];
+  const overlaps = (left: RunAttemptWindow, right: RunAttemptWindow) =>
+    left.agent === right.agent && windowsOverlap(left.window, right.window);
+  return AttemptWindows.make({
+    own: Option.some(own.window),
+    overlapping: others.filter((other) => overlaps(own, other)).map(({ window }) => window),
+    run: {
+      attempts: run.map(({ window }) => window),
+      overlapping: others
+        .filter(
+          (other) => other.runId !== own.runId && run.some((attempt) => overlaps(attempt, other)),
+        )
+        .map(({ window }) => window),
+    },
+  });
+};
 
 /** Returns the capacity refusal that ended `attempt`, or `None`. */
 export const capacityRefusal = (

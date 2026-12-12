@@ -1,4 +1,6 @@
 import { assert, it } from "@effect/vitest";
+import { Agent, AgentName } from "@usine/core/agent";
+import { AttemptContext } from "@usine/core/attempt";
 import { AgentFailure } from "@usine/core/attempt/failure";
 import { IssueNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
@@ -10,7 +12,7 @@ import { StepResult } from "@usine/core/step/result";
 import { BotLogin, WorkerName } from "@usine/core/worker";
 import { DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { plainRetry } from "../src/engine/retry.ts";
+import { plainRetry, RetryRequest } from "../src/engine/retry.ts";
 import { Submission } from "../src/engine/submission.ts";
 import type { StepExecution } from "../src/step-executor.ts";
 import { RunStore } from "../src/store/store.ts";
@@ -56,14 +58,32 @@ const report = (execution: StepExecution, message: string, createdAt: DateTime.U
   });
 
 it.effect.each([
-  { expected: "records an issue opened during the first attempt", when: "first" },
-  { expected: "records an issue when both attempts share a second", when: "boundary" },
+  { retry: "plain", when: "first", expected: "records an issue opened during the first attempt" },
+  { retry: "plain", when: "current", expected: "records an issue it opened itself" },
   {
-    expected: "rejects an issue opened while another run overlapped the first attempt",
-    when: "overlap",
+    retry: "plain",
+    when: "boundary",
+    expected: "records an issue when both attempts share a second",
   },
-  { expected: "rejects an issue opened between attempts", when: "gap" },
-] as const)("a retry after failed verification $expected", ({ when }) =>
+  {
+    retry: "plain",
+    when: "overlap",
+    expected: "rejects an issue opened while another run overlapped the first attempt",
+  },
+  { retry: "plain", when: "gap", expected: "rejects an issue opened between attempts" },
+  { retry: "amended", when: "first", expected: "records an issue opened by the original agent" },
+  {
+    retry: "amended",
+    when: "overlap",
+    expected: "rejects an issue opened during the original agent's overlapping run",
+  },
+  {
+    retry: "amended",
+    when: "current",
+    expected:
+      "keeps its own issue and comment window while the original agent works on another run",
+  },
+] as const)("a $retry retry after failed verification $expected", ({ when, retry }) =>
   withRunStore(
     Effect.gen(function* () {
       const store = yield* RunStore;
@@ -75,7 +95,7 @@ it.effect.each([
       assert(first._tag === "AttemptStarted");
       yield* TestClock.adjust("1 second");
       const opened = yield* DateTime.now;
-      if (when === "overlap") {
+      const overlapWithOriginalAgent = Effect.gen(function* () {
         const other = RunId.make("triage");
         yield* store.recordAndClaim(
           Submission.make({ ...submission({ number: 2 }), loop: LoopName.make("triage") }),
@@ -84,7 +104,8 @@ it.effect.each([
         const concurrent = yield* begin(other);
         assert(concurrent._tag === "AttemptStarted");
         yield* store.cancel(other);
-      }
+      });
+      if (when === "overlap") yield* overlapWithOriginalAgent;
       const wrong = yield* report(first.execution, "[usine:issue 8]", opened);
       assert.deepStrictEqual(wrong.unverifiedIssues, [
         { number: IssueNumber.make(8), check: "NotFound" },
@@ -98,11 +119,24 @@ it.effect.each([
       assert.strictEqual(failed._tag, "RunFailed");
 
       if (when !== "boundary") yield* TestClock.adjust("1 second");
-      const createdAt = when === "gap" ? yield* DateTime.now : opened;
+      const gap = yield* DateTime.now;
       if (when !== "boundary") yield* TestClock.adjust("1 second");
-      yield* store.retry(runId, plainRetry, Option.none());
+      const { task, agent } = first.execution;
+      const otherAgent = Agent.make({ ...agent, name: AgentName.make("reviewer") });
+      const request =
+        retry === "plain"
+          ? plainRetry
+          : RetryRequest.make({
+              requestedBy: Option.none(),
+              amendment: Option.some(AttemptContext.make({ task, agent: otherAgent })),
+            });
+      yield* store.retry(runId, request, Option.none());
       const second = yield* begin(runId);
       assert(second._tag === "AttemptStarted");
+      if (retry === "amended") {
+        assert.strictEqual(second.execution.agent.name, otherAgent.name);
+        if (when === "current") yield* overlapWithOriginalAgent;
+      }
       const { own, overlapping } = yield* store.attemptWindows(second.execution.attempt.id);
       assert(Option.isSome(own));
       assert.deepStrictEqual(own.value.startedAt, second.execution.attempt.startedAt);
@@ -111,6 +145,8 @@ it.effect.each([
         when === "boundary" ? [first.execution.attempt.id] : [],
       );
 
+      const createdAt =
+        when === "current" ? second.execution.attempt.startedAt : when === "gap" ? gap : opened;
       const message = "[usine:issue 7]";
       const harvest = yield* report(second.execution, message, createdAt);
       if (when === "gap" || when === "overlap") {
@@ -132,7 +168,7 @@ it.effect.each([
       const [issue] = step.result.value.facts;
       assert(issue?._tag === "Issue");
       assert.strictEqual(issue.number, 7);
-      assert.deepStrictEqual(issue.at, opened);
+      assert.deepStrictEqual(issue.at, createdAt);
     }),
   ),
 );

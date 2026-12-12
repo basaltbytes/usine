@@ -139,10 +139,10 @@ const makeRunStore = Effect.gen(function* () {
       recorded: Option.isSome(windows.own),
       ended: Option.exists(windows.own, ({ endedAt }) => Option.isSome(endedAt)),
       overlapping: windows.overlapping.map((window) => window.attemptId),
-      run: Option.map(windows.run, ({ attempts, overlapping }) => ({
-        attempts: attempts.map((window) => window.attemptId),
-        overlapping: overlapping.map((window) => window.attemptId),
-      })),
+      run: {
+        attempts: windows.run.attempts.map((window) => window.attemptId),
+        overlapping: windows.run.overlapping.map((window) => window.attemptId),
+      },
     });
     return windows;
   }, persistence("read attempt windows"));

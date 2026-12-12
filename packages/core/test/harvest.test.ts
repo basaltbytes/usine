@@ -2,13 +2,14 @@ import { jsonKey } from "../src/json-key.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Fiber, Logger, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { AttemptId, type AttemptWindow, AttemptWindows } from "../src/attempt/attempt.ts";
+import { AttemptId, type AttemptWindow } from "../src/attempt/attempt.ts";
 import { CommitSha } from "../src/repository.ts";
 import { HarvestError, type HarvestSpec, harvestPostedComments } from "../src/step/harvest.ts";
 import type { StepResultFact } from "../src/step/result.ts";
 import { OperatorLogin } from "../src/operator.ts";
 import {
-  ALONE,
+  ownWindow,
+  singleAttemptRun,
   type Answer,
   BASE,
   BOT,
@@ -493,9 +494,7 @@ describe("harvesting an Attempt's facts", () => {
           NEVER_ASKED,
           listed(SINCE),
           { ...itemRun("pull/71"), attemptId: fix },
-          Effect.succeed(
-            AttemptWindows.make({ own: Option.some(fixWindow), overlapping: [docsWindow] }),
-          ),
+          Effect.succeed(singleAttemptRun(fixWindow, [docsWindow])),
         );
         const documented = yield* harvest(
           [],
@@ -507,10 +506,9 @@ describe("harvesting an Attempt's facts", () => {
             preparedAt: Option.some(DateTime.makeUnsafe("2026-10-19T12:05:01.250Z")),
           },
           Effect.succeed(
-            AttemptWindows.make({
-              own: Option.some(docsWindow),
-              overlapping: [window(fix, "2026-10-19T12:00:00.100Z", "2026-10-19T12:10:00.000Z")],
-            }),
+            singleAttemptRun(docsWindow, [
+              window(fix, "2026-10-19T12:00:00.100Z", "2026-10-19T12:10:00.000Z"),
+            ]),
           ),
         );
 
@@ -575,7 +573,7 @@ describe("harvesting an Attempt's facts", () => {
             ],
           ],
           itemRun("pull/71"),
-          Effect.sync(() => AttemptWindows.make({ own: ALONE.own, overlapping: [...open] })),
+          Effect.sync(() => singleAttemptRun(ownWindow, [...open])),
         );
         assert.deepStrictEqual(comments(facts), []);
         assert.deepInclude(infos, [
@@ -636,7 +634,7 @@ describe("harvesting an Attempt's facts", () => {
           itemRun("pull/71"),
           (command, args) =>
             answers.get([command, ...args].join(" ")) ?? Effect.die("unexpected command"),
-          Effect.succeed(AttemptWindows.make({ own: Option.some(canceled), overlapping: [] })),
+          Effect.succeed(singleAttemptRun(canceled, [])),
         ).pipe(
           Effect.provide(
             Logger.layer([
