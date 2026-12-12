@@ -107,6 +107,8 @@ repository: { expression: "item.title.startsWith('Web') ? 'acme/web' : 'acme/bac
 
 usine evaluates the expression after the trigger matches. If the result doesn't name a repository the loop selects in its project, **Needs attention** shows a repository error and no run opens. A stream without a source repository requires `repository`. A loop with `check` must omit it.
 
+A schedule loop with `repository` must match exactly one repository in its project. If it matches more than one, usine rejects the save, including changes to the project's repositories. Narrow the loop's `selector` to one repository or omit `repository` to run in each matching repository on every tick.
+
 When the work repository differs from the source repository, the run starts at the default branch's `HEAD`. The attempt uses the work repository's credentials. Start labels still apply to the source item. When CI passes, usine skips item labels for an item outside the work repository. Pull request labels still apply to the run's pull request.
 
 ## Approval

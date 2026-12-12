@@ -26,6 +26,8 @@ A loop lists plugin tools by name or as `{ use, with }`. `ConfigParser` checks e
 
 A loop's optional `repository` holds a registered name or `{ expression: <CEL> }`. The parser checks the expression in the trigger stream's environment. Streams without repository scope require this field. Loops that post a `check` must omit it.
 
+`commit` rejects a schedule loop that sets `repository` and matches more than one repository in its project. It checks the loop's selector against the proposed configuration, including changes to project membership.
+
 ## Labels and lanes
 
 A project declares the labels that its loops and lanes use, in `Project.labels`. usine creates a project's missing labels in the project's repositories and never edits or deletes labels. Two projects can declare the same name, and a repository in no project gets none (`labelsForRepository` in `/project`):
