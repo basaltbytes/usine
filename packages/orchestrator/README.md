@@ -521,3 +521,5 @@ A loop with named outcomes in `labels.outcomes` gets one line per outcome at the
 Task statistics include `memoryKills`, `memoryKillAttempts`, and `repeatedMemoryKillAttempts` across attempts of tasks merged in the selected window. Successful attempts contribute when they recorded memory kills. Attempt views expose available kernel task names and host PIDs through `outOfMemory.processes`, at most `MAX_KILLED_PROCESSES` of them.
 
 SSH worker configuration resolves boxd API and tailnet credentials from named variables. Operator machine views expose boxd region, captured size, snapshot, isolation, and egress allowlist settings with credential variable names only.
+
+`WebUiUrl` in `@usine/orchestrator/run-checks` supplies the public web address for GitHub check runs. The Details link opens the task’s walkthrough tab. A server without a UI omits the link.

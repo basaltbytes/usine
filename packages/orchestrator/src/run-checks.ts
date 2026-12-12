@@ -1,8 +1,9 @@
+import { WebRoutes } from "@usine/api/web";
 import type { CheckRunName, CheckRunState } from "@usine/core/check-run";
 import { ChangeBus } from "@usine/core/changes";
 import { GitHubItemKey, type ItemNumber } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
-import { qualifyingProject, repositoryProjectSlug } from "@usine/core/project";
+import { ProjectId, qualifyingProject, repositoryProjectSlug } from "@usine/core/project";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import type { RunState } from "@usine/core/run/state";
@@ -28,8 +29,8 @@ import {
  * The origin of the instance's web UI, which a check run's Details link opens. `None` posts check
  * runs without a link.
  */
-export const InstanceOrigin = Context.Reference<Option.Option<URL>>(
-  "@usine/orchestrator/run-checks/InstanceOrigin",
+export const WebUiUrl = Context.Reference<Option.Option<URL>>(
+  "@usine/orchestrator/run-checks/WebUiUrl",
   { defaultValue: () => Option.none() },
 );
 
@@ -98,10 +99,13 @@ export const taskPageUrl = (
   const project = Option.getOrElse(qualifyingProject(loop), () =>
     repositoryProjectSlug(repository),
   );
-  const url = new URL(`/projects/${encodeURIComponent(project)}/tasks/${item}`, origin);
-  url.searchParams.set("repository", repository);
-  url.searchParams.set("tab", "walkthrough");
-  return url;
+  return new URL(
+    WebRoutes.taskPage(
+      { project: ProjectId.make(project), repository, number: item },
+      "walkthrough",
+    ),
+    origin,
+  );
 };
 
 /**
@@ -139,7 +143,7 @@ export class RunChecks extends Context.Service<
       const outputs = yield* StepOutputStore;
       const identity = yield* GitHubIdentity;
       const writer = yield* GitHubCheckWriter;
-      const origin = yield* InstanceOrigin;
+      const origin = yield* WebUiUrl;
 
       /** Returns whether a succeeded Attempt of a Run of `loop` stored an output for `head`. */
       const hasOutput = Effect.fn("RunChecks.hasOutput")(function* (

@@ -12,6 +12,7 @@ import {
   AppCredentialsInvalid,
   AppCredentialsUnusable,
   AppCredentialsUnwritable,
+  AppReturnRefused,
   AppExists,
   AppInEnvironment,
   AppSetAsideFailed,
@@ -128,6 +129,7 @@ export type SetupIdentityOutcome = typeof SetupIdentityOutcome.Type;
 
 /** The body of `manifest`: the name of the GitHub App to create, and the organization to own it. */
 export const ManifestRequest = Schema.Struct({
+  returnTo: Schema.optionalKey(Schema.String),
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(34)),
   organization: Schema.OptionFromOptionalKey(OperatorLogin),
 });
@@ -187,23 +189,38 @@ export const SetupApi = HttpApiGroup.make("setup")
       ),
     HttpApiEndpoint.post("manifest", "/api/setup/manifest", {
       payload: ManifestRequest,
-      success: Schema.Struct({ action: Schema.String, manifest: Schema.String }),
-      error: [SetupUnavailable, AppExists, SignInRateLimited, ProgressUnwritable],
+      success: Schema.Struct({
+        action: Schema.String,
+        manifest: Schema.String,
+        start: Schema.optionalKey(Schema.String),
+      }),
+      error: [SetupUnavailable, AppExists, AppReturnRefused, SignInRateLimited, ProgressUnwritable],
     })
       .annotate(OpenApi.Summary, "Prepare GitHub App creation")
       .annotate(
         OpenApi.Description,
-        "Returns a GitHub form action and manifest, and sets a ten-minute state cookie. POST the manifest to the returned action in the same browser.",
+        "Returns a GitHub form action and manifest with a ten-minute state cookie. With returnTo, open the returned start URL in a browser. This flow sets no cookie.",
       ),
+    HttpApiEndpoint.get("appStart", "/api/setup/app/start", {
+      query: Schema.Struct({ state: Schema.String }),
+      success: Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/html" })),
+      error: [SetupUnavailable],
+    })
+      .annotate(StaleOn, "never")
+      .annotate(OpenApi.Summary, "Continue GitHub App creation")
+      .annotate(OpenApi.Description, "Shows the prepared GitHub manifest form for an app return."),
     HttpApiEndpoint.get("callback", "/api/setup/callback", {
       query: Schema.Struct({ state: Schema.String, code: Schema.String }),
-      success: HttpApiSchema.Empty(302),
+      success: [
+        HttpApiSchema.Empty(302),
+        Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/html" })),
+      ],
     })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Complete GitHub App creation")
       .annotate(
         OpenApi.Description,
-        "Verifies the single-use state and browser cookie, exchanges GitHub's code, and saves credentials. Redirects to setup on success or failure.",
+        "Verifies the single-use state, exchanges GitHub's code and saves credentials. A state prepared without returnTo requires a matching browser cookie. With returnTo the result page sends the browser back to the client.",
       ),
     HttpApiEndpoint.post("restore", "/api/setup/restore", {
       payload: RestoreRequest,

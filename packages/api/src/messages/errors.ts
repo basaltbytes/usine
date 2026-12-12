@@ -85,6 +85,10 @@ import {
   WalkthroughStampMismatch,
   WorkerPreflightRejected,
   UnknownOperations,
+  AppRequestUnknown,
+  AppReturnRefused,
+  AppCodeRefused,
+  AppRequestLimit,
   SignInUnverified,
   SignInExpired,
   SignInLinkInvalid,
@@ -410,6 +414,19 @@ export const errorEntries = {
     UnknownOperations,
     "{count, plural, one {The operation {operations} doesn't exist.} other {These operations don't exist: {operations}.}}",
   ),
+  "auth.app_request_unknown": error(
+    AppRequestUnknown,
+    "This request expired. Start again from the app.",
+  ),
+  "auth.app_return_refused": error(
+    AppReturnRefused,
+    "Use the desktop app return address or an HTTP loopback address with a port.",
+  ),
+  "auth.app_code_refused": error(
+    AppCodeRefused,
+    "The authorization code or verifier is invalid. Start again from the app.",
+  ),
+  "auth.app_request_limit": error(AppRequestLimit, "Too many sign-in requests. Try again later."),
   "auth.sign_in_unverified": error(
     SignInUnverified,
     "GitHub sign-in could not be verified. Start sign-in again.",
