@@ -218,7 +218,7 @@ auth:
   origins: [https://client.example.com]
 ```
 
-The canonical origin (`--origin` / `USINE_ORIGIN`) is always allowed. Entries require `https://` except on loopback (with explicit ports); wildcards and `null` are rejected. See [Expose an instance over HTTPS](/guides/expose-an-instance/).
+The server origin and `--ui-url` are always allowed. Browser origins require HTTPS except on loopback. For a native client, specify a lowercase app origin such as `myapp://client`. The desktop origin `usine-desktop://app` is always allowed. App origins require Bearer authentication and receive no credentialed CORS header. Wildcards and `null` are rejected. See [Expose an instance over HTTPS](/guides/expose-an-instance/).
 
 ## Trusted proxies
 

@@ -9,8 +9,13 @@ The `@usine/server` package provides the `usine` CLI. Run commands from the inst
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `-p`, `--port` | integer, 1–65535 | `USINE_PORT`, then `7331` | HTTP port on `127.0.0.1`. |
-| `--origin` | HTTP or HTTPS origin | `USINE_ORIGIN`, then loopback | Canonical browser address without a path, query, or fragment. |
+| `-p`, `--port` | integer, 1–65535 | `USINE_PORT`, then `7331` | HTTP port. |
+| `--host` | IP address or localhost | `USINE_HOST`, then `127.0.0.1` | Listen address. Local commands use loopback for wildcard addresses. |
+| `--allow-insecure-http` | flag | `USINE_ALLOW_INSECURE_HTTP=1` enables it | Allow HTTP off loopback on a network that encrypts traffic. |
+| `--ui-url` | same-site origin | `USINE_UI_URL`, then the server origin if serving the UI | Public address for sign-in, setup and task links. |
+| `--no-web` | flag | `USINE_NO_WEB=1` enables it | Disable the static UI. |
+| `--web` | directory | `USINE_WEB`, then the installed web package | Serve a build whose `build.json` version matches the server. Mutually exclusive with `--no-web`. |
+| `--origin` | HTTP or HTTPS origin | `USINE_ORIGIN`, then loopback | Public API address without a path, query, or fragment. |
 | `--log-level` | `trace`, `debug`, `info`, `warn`, or `error` | `USINE_LOG_LEVEL`, then `info` | Minimum log level (case-insensitive). |
 | `--allow-volatile-instance` | flag | off | Permit an instance folder under temporary storage. |
 | `--detach` | flag | off | Start a detached process logging to `.usine/usine.log`. |
@@ -19,6 +24,10 @@ The `@usine/server` package provides the `usine` CLI. Run commands from the inst
 usine up
 usine up --detach --origin https://usine.example.com
 ```
+
+The server speaks HTTP. When listening off loopback, set an HTTPS `--origin` and terminate TLS at a reverse proxy. Use the insecure override only when the network already encrypts the connection. The server warns at each insecure start. Restart preserves the launch options.
+
+The public UI must use the same scheme and host or registrable domain as the API. Ports can differ. See [Host the UI separately](/guides/expose-an-instance/#host-the-ui-separately).
 
 Startup acquires the instance lock, opens the HTTP listener, applies database migrations, loads stored configuration, reads the credentials of the [GitHub identity](/reference/configuration/settings/#github-identity) and the workers, checks workers, and reconciles retained attempts (removing finished checkouts once salvage is pushed and leaving active or retained checkouts tracked). Empty configuration tables import bootstrap files from the folder (see [Import and export format](/reference/configuration/import-export/)) or initialize empty setup configuration; subsequent starts read the database.
 
@@ -207,7 +216,9 @@ The backup file contains the old App's private key and secrets. Delete it after 
 
 | Argument | Type | Default | Description |
 | --- | --- | --- | --- |
-| `<origin>` | instance origin | `USINE_ORIGIN`, then `http://127.0.0.1:<port>` | Instance that issues the device token after GitHub Device Flow authorization (unavailable with a personal identity). |
+| `<origin>` | instance origin | `USINE_ORIGIN`, then `http://127.0.0.1:<port>` | Instance that issues the device token. |
+| `--browser` | flag | selected on a graphical desktop | Open the authorization page and wait up to ten minutes for a loopback return. |
+| `--code` | flag | selected over SSH or on Linux without a display | Use GitHub device authorization. Requires a GitHub App. |
 
 ```sh
 usine sign-in https://usine.example.com
@@ -225,7 +236,7 @@ Prints the issued bearer token once. See [Create a device token](/guides/create-
 usine sign-in-link
 ```
 
-Requires a regular `.usine/admin-token` file owned by the current user with mode `0600`. With a [personal identity](/guides/use-your-github-login/), the link is the only way to sign in, and it signs in as the GitHub account of the token. See [Access](/reference/access/).
+When the instance has no UI URL, the command prints the bare token. Paste it into the browser authorization page. Requires a regular `.usine/admin-token` file owned by the current user with mode `0600`. With a [personal identity](/guides/use-your-github-login/), the link is the only way to sign in, and it signs in as the GitHub account of the token. See [Access](/reference/access/).
 
 ## usine mcp
 
