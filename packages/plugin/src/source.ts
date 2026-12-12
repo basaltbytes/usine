@@ -25,6 +25,8 @@ import {
 import type { PluginError } from "./error.ts";
 import type { DeliveryRefused, WebhookDelivery } from "./webhook.ts";
 
+export { LoopName } from "@usine/core/loop";
+export { CycleGeneration } from "@usine/core/cycle-budget";
 export type { RevokeScope } from "@usine/core/run/submission";
 export { ItemKey, ItemRef, sourceItemKey } from "@usine/core/item";
 export { RepositoryName } from "@usine/core/repository";

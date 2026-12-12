@@ -3,7 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import type { Client } from "./client.ts";
 import { IssueId, Slug, stream } from "./model.ts";
 
-const Bounds = Schema.Struct({ projects: Schema.optionalKey(Schema.NonEmptyArray(Slug)) });
+const Bounds = Schema.Struct({ projects: Slug.pipe(Schema.NonEmptyArray, Schema.optionalKey) });
 const issue = Schema.Struct({ id: Schema.optionalKey(IssueId) });
 const event = Schema.Struct({
   ...issue.fields,

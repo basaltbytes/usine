@@ -1,5 +1,5 @@
 import { PluginHttp, PluginSecrets, PluginSettings } from "@usine/plugin/host";
-import { type Brand, Clock, Effect, Option, Schema } from "effect";
+import { type Brand, Context, Layer, Clock, Effect, Option, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 import { Issue, type Settings, token } from "./model.ts";
 
@@ -20,7 +20,7 @@ const nextCursor = (link: string | undefined) => {
     .find((part) => part.includes('rel="next"') && part.includes('results="true"'));
   return next?.match(/cursor="([^"]+)"/u)?.[1];
 };
-export const makeClient = Effect.gen(function* () {
+const makeClient = Effect.gen(function* () {
   const settings = yield* PluginSettings<Settings>();
   const http = yield* PluginHttp;
   const secrets = yield* PluginSecrets;
@@ -86,3 +86,8 @@ export const makeClient = Effect.gen(function* () {
   return { settings, read, page, probe, request };
 });
 export type Client = Effect.Success<typeof makeClient>;
+export class SentryClient extends Context.Service<SentryClient, Client>()(
+  "@usine/plugin-sentry/client/SentryClient",
+) {
+  static readonly layer = Layer.effect(SentryClient, makeClient);
+}

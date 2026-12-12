@@ -25,7 +25,7 @@ export type SecretDeclaration = typeof SecretDeclaration.Type;
 
 /**
  * The required handler services. The layer can also provide ToolHandlers, EffectHandlers,
- * FactoryEventListener, and Preflight. These references have defaults for plugins without those extensions.
+ * FactoryEventListener, and Preflight. The supervisor checks for a listener when the manifest lists events.
  */
 export type PluginHandlers = Sources | Operations;
 

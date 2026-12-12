@@ -5,6 +5,7 @@ import type { OperationName, OperationScope } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import { type Brand, Context, type Effect, Layer, type Option, Schema } from "effect";
 
+export { OperatorLogin } from "@usine/core/operator";
 export { OperationName, OperationScope } from "@usine/core/plugin";
 
 /**

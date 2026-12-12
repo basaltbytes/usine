@@ -122,12 +122,12 @@ export class PluginHttp extends Context.Service<PluginHttp, HttpClient.HttpClien
   "@usine/plugin/host/PluginHttp",
 ) {}
 
+export { CursorKey } from "@usine/core/cursor";
+
 /**
  * The plugin's durable cursors, stored under `plugin:<name>:`. A stored value that no longer
  * decodes with `schema` reads as `None`.
  */
-export { CursorKey } from "@usine/core/cursor";
-
 export class PluginCursors extends Context.Service<
   PluginCursors,
   {

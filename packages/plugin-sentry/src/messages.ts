@@ -2,7 +2,7 @@ import { SourceFailureReport } from "@usine/plugin/host";
 import { MessageCode, MessageTemplate, type MessageDeclaration } from "@usine/plugin/message";
 import { OperationName } from "@usine/plugin/operation";
 import { Effect, Option, Schema } from "effect";
-import { makeClient, type SentryError } from "./client.ts";
+import { SentryClient, type Client, type SentryError } from "./client.ts";
 import type { Settings } from "./model.ts";
 
 const message = (
@@ -16,7 +16,7 @@ const message = (
   template: MessageTemplate.make(text),
   data,
 });
-export const projectUnreadable = message(
+const projectUnreadable = message(
   "project_unreadable",
   "Can't read {project}",
   "Sentry doesn't show the project {project} of {organization} to this token: the project doesn't exist, or the token can't read it.",
@@ -73,9 +73,7 @@ export const failure = (settings: Settings, { status }: SentryError) => {
       : [operation],
   });
 };
-export const projects = Effect.fn("Sentry.checkProjects")(function* (
-  client: Effect.Success<typeof makeClient>,
-) {
+const projects = Effect.fn("Sentry.checkProjects")(function* (client: Client) {
   const { organization, projects } = client.settings;
   return yield* Effect.forEach(
     projects,
@@ -98,12 +96,15 @@ export const projects = Effect.fn("Sentry.checkProjects")(function* (
     { concurrency: 4 },
   ).pipe(Effect.map((results) => results.flat()));
 });
-export const checkSettings = makeClient.pipe(
+export const checkSettings = SentryClient.pipe(
+  // A candidate settings check runs before the plugin layer exists.
+  // @effect-diagnostics-next-line strictEffectProvide:off
+  Effect.provide(SentryClient.layer),
   Effect.flatMap(projects),
   Effect.timeoutOption("8 seconds"),
   Effect.map(Option.getOrElse(() => [])),
 );
-export const projectFailures = (client: Effect.Success<typeof makeClient>) =>
+export const projectFailures = (client: Client) =>
   projects(client).pipe(
     Effect.map((problems) =>
       problems.map(({ code, data }) =>

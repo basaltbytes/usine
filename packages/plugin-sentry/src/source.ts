@@ -9,8 +9,8 @@ import {
   type SubscribedLoop,
 } from "@usine/plugin/source";
 import { DeliveryRefused } from "@usine/plugin/webhook";
-import { DateTime, Effect, Option, Queue, Ref, Schema, Semaphore } from "effect";
-import type { Client } from "./client.ts";
+import { Context, Layer, DateTime, Effect, Option, Queue, Ref, Schema, Semaphore } from "effect";
+import { SentryClient } from "./client.ts";
 import { failure, projectFailures } from "./messages.ts";
 import { IssueId, Issue, payloadOf, sentry, stream } from "./model.ts";
 
@@ -30,7 +30,8 @@ const decodeKey = Schema.decodeOption(
 const catchupKey = (loop: SubscribedLoop) => CursorKey.make("backfill:" + loop.name);
 const subscription = (loop: SubscribedLoop) => DateTime.formatIso(loop.since);
 
-export const makeSource = Effect.fn("Sentry.source")(function* (client: Client) {
+const makeSource = Effect.gen(function* () {
+  const client = yield* SentryClient;
   const cursors = yield* PluginCursors;
   const failures = yield* PluginFailures;
   const hints = yield* Queue.sliding<string>(1024);
@@ -82,7 +83,7 @@ export const makeSource = Effect.fn("Sentry.source")(function* (client: Client) 
     if (loops.length === 0) {
       yield* Effect.logDebug("No Sentry subscriptions");
       yield* cursors.remove(active);
-      return;
+      return false;
     }
     const watching = yield* cursors.read(active, Schema.Boolean);
     const baseline = Option.isNone(watching);
@@ -131,7 +132,7 @@ export const makeSource = Effect.fn("Sentry.source")(function* (client: Client) 
       yield* observe(issue.value);
     });
     for (const id of new Set(ids)) yield* refresh(id);
-    if (!full && ids.length > 0) return;
+    if (!full && ids.length > 0) return false;
     const saved = yield* cursors.read(watermark, Schema.Finite);
     const last = Option.getOrElse(saved, () => 0);
     let highest = last;
@@ -156,11 +157,12 @@ export const makeSource = Effect.fn("Sentry.source")(function* (client: Client) 
       yield* cursors.write(catchupKey(loop), Schema.String, subscription(loop));
     yield* cursors.write(active, Schema.Boolean, true);
     yield* Effect.logDebug("Sentry read complete", { organization, highest, baseline });
+    return true;
   });
-  const read = (context: SourceContext, ids: ReadonlyArray<string>) =>
+  const read = (context: SourceContext, ids: ReadonlyArray<string>, checked = false) =>
     cycle(context, ids).pipe(
       Effect.matchEffect({
-        onSuccess: () => (ids.length === 0 ? failures.replace([]) : Effect.void),
+        onSuccess: (complete) => (complete || checked ? failures.replace([]) : Effect.void),
         onFailure: Effect.fn("Sentry.report")(function* (error) {
           yield* Effect.logWarning("Sentry read failed", { message: error.message });
           if (error._tag === "PluginError") return yield* error;
@@ -247,7 +249,16 @@ export const makeSource = Effect.fn("Sentry.source")(function* (client: Client) 
     source,
     recheck: Effect.flatMap(
       Ref.get(running),
-      Option.match({ onNone: () => failures.replace([]), onSome: (context) => read(context, []) }),
+      Option.match({
+        onNone: () => failures.replace([]),
+        onSome: (context) => read(context, [], true),
+      }),
     ),
   };
 });
+export class SentrySource extends Context.Service<
+  SentrySource,
+  Effect.Success<typeof makeSource>
+>()("@usine/plugin-sentry/source/SentrySource") {
+  static readonly layer = Layer.effect(SentrySource, makeSource);
+}

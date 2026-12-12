@@ -7,16 +7,16 @@ import { Sources } from "@usine/plugin/source";
 import { ToolHandlers } from "@usine/plugin/tool";
 import { MAX_WEBHOOK_BODY } from "@usine/plugin/webhook";
 import { Context, Effect, Layer, Option, Schema } from "effect";
-import { makeClient } from "./client.ts";
+import { SentryClient } from "./client.ts";
 import { checkSettings, failed, failure, label, messages, passed, recheck } from "./messages.ts";
 import { clientSecret, descriptor, sentry, Settings, token } from "./model.ts";
-import { makeSource } from "./source.ts";
+import { SentrySource } from "./source.ts";
 import { handlers, tools } from "./tools.ts";
 
 const layer = Layer.effectContext(
   Effect.gen(function* () {
-    const client = yield* makeClient;
-    const polling = yield* makeSource(client);
+    const client = yield* SentryClient;
+    const polling = yield* SentrySource;
     const failures = yield* PluginFailures;
     const check: Effect.Effect<PluginPreflight> = client.probe().pipe(
       Effect.matchEffect({
@@ -108,5 +108,5 @@ export default definePlugin<Settings>({
     },
   ],
   checkSettings: Option.some(checkSettings),
-  layer,
+  layer: layer.pipe(Layer.provide(SentrySource.layer), Layer.provide(SentryClient.layer)),
 });
