@@ -6,7 +6,14 @@ import { AppReturnRefused, AppCreationUnverified, SetupUnavailable } from "@usin
 import { WebRoutes } from "@usine/api/web";
 import { SetupApi } from "@usine/api/setup";
 import { DESKTOP_APP_SETUP_RETURN } from "@usine/api/desktop";
-import { callbackPage, escapeHtml, expiredPage, page, validReturn } from "../auth/page.ts";
+import {
+  callbackPage,
+  escapeHtml,
+  expiredPage,
+  formPage,
+  page,
+  validReturn,
+} from "../auth/page.ts";
 import { apiError, coreMessage } from "@usine/api/messages";
 import { plainText } from "@usine/core/message";
 import { RequestCredentialKind, RequestMember } from "../auth/request.ts";
@@ -114,10 +121,11 @@ export const setupHandlers = (origin: string, uiUrl: Option.Option<string>) =>
             return expiredPage();
           }
           const { name, action, manifest } = found.value;
-          return page(plainText(coreMessage("auth.app_manifest", { name, origin }).message), {
-            formAction: "github",
-            body: `<form method="post" action="${escapeHtml(action)}"><input type="hidden" name="manifest" value="${escapeHtml(manifest)}"><button>${escapeHtml(coreMessage("auth.app_create", {}).message)}</button></form>`,
-          });
+          return formPage(
+            "github-app-manifest",
+            plainText(coreMessage("auth.app_manifest", { name, origin }).message),
+            `<form method="post" action="${escapeHtml(action)}"><input type="hidden" name="manifest" value="${escapeHtml(manifest)}"><button>${escapeHtml(coreMessage("auth.app_create", {}).message)}</button></form>`,
+          );
         }),
       )
       .handleRaw("callback", ({ query, request }) =>
