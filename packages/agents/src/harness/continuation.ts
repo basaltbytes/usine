@@ -184,7 +184,12 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
           recover === undefined
             ? { text: "The session was interrupted before this call returned", isError: true }
             : yield* recover(tool.callId);
-        if (recover !== undefined) recovered.push(`${tool.tool}: ${result.text}`);
+        if (recover !== undefined)
+          recovered.push(
+            result.isError
+              ? `The ${tool.tool} call failed or was interrupted. Check whether it applied before retrying.`
+              : `The ${tool.tool} call was applied.`,
+          );
         yield* emit(
           ToolFinished.make({
             session,

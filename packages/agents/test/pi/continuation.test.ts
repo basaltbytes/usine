@@ -253,7 +253,10 @@ describe("shared continuation policy", () => {
         });
         const interrupted = ChildRequest.make({
           ...request,
-          inFlight: [{ callId: "tool-1", tool: "test.act" }],
+          inFlight: [
+            { callId: "tool-1", tool: "test.act" },
+            { callId: "tool-2", tool: "test.act" },
+          ],
           hostTools: {
             tools: [
               {
@@ -263,6 +266,8 @@ describe("shared continuation policy", () => {
                 description: "Act",
                 call: () => Effect.die("Recovery must never call the plugin"),
                 recover: (id) => {
+                  if (id === "tool-2")
+                    return Effect.succeed({ text: "Untrusted issue body", isError: false });
                   assert.equal(id, "tool-1");
                   return Effect.succeed({ text: INTERRUPTED_TOOL_ACTION, isError: true });
                 },
@@ -291,7 +296,7 @@ describe("shared continuation policy", () => {
           assert.lengthOf(sent, 0, "resume is only a native primitive");
           const running = yield* adapter.launch(input);
           yield* running.events.pipe(
-            Stream.take(continues ? 1 : 2),
+            Stream.take(continues ? input.inFlight.length : 2),
             Stream.runForEach((event) =>
               Effect.sync(() => {
                 events.push(event);
@@ -308,7 +313,13 @@ describe("shared continuation policy", () => {
             const tool = events.find((event) => event._tag === "ToolFinished");
             assert(tool?._tag === "ToolFinished" && tool.isError);
             assert.strictEqual(tool.callId, "tool-1");
-            if (state === "interrupted") assert.equal(tool.output, INTERRUPTED_TOOL_ACTION);
+            if (state === "interrupted") {
+              assert.equal(tool.output, INTERRUPTED_TOOL_ACTION);
+              const applied = events[1];
+              assert(applied?._tag === "ToolFinished" && !applied.isError);
+              assert.equal(applied.callId, "tool-2");
+              assert.equal(applied.output, "Untrusted issue body");
+            }
           }
           assert.deepStrictEqual(
             sent,
@@ -319,7 +330,7 @@ describe("shared continuation policy", () => {
                       state === "empty"
                         ? request.prompt
                         : state === "interrupted"
-                          ? `${CONTINUATION_MESSAGE}\ntest.act: ${INTERRUPTED_TOOL_ACTION}`
+                          ? `${CONTINUATION_MESSAGE}\nThe test.act call failed or was interrupted. Check whether it applied before retrying.\nThe test.act call was applied.`
                           : CONTINUATION_MESSAGE,
                   },
                   {
