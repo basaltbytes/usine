@@ -1,5 +1,5 @@
 import { expect, it, vi, afterEach } from "vitest";
-import { loadClient, apiUrls } from "./client";
+import { loadClient, apiUrls, clientConfig } from "./client";
 import { readSession, authApi } from "./api";
 import { adminSessionJson } from "~/lib/testing/access";
 import { changeStream } from "./stream";
@@ -10,10 +10,13 @@ afterEach(() => {
 });
 
 it("stops at the settings file if the API is missing or malformed", async () => {
+  vi.stubGlobal("document", {});
+  expect(clientConfig).toThrow("/usine-client.json");
   const fetch = vi.fn(async () => Response.json({ api: "relative" }));
   vi.stubGlobal("fetch", fetch);
   await expect(loadClient()).rejects.toThrow("/usine-client.json");
   expect(fetch).toHaveBeenCalledTimes(1);
+  expect(clientConfig).toThrow("/usine-client.json");
 });
 
 it("uses the configured origin, sends credentials and copies CSRF from the session body", async () => {
@@ -37,12 +40,20 @@ it("uses the configured origin, sends credentials and copies CSRF from the sessi
     ["https://api.example", "include"],
   ]);
   expect(requests[1]?.headers.get("x-usine-csrf")).toBe("from-body");
+  const first = globalThis.document;
+  vi.stubGlobal("document", {});
+  expect(clientConfig).toThrow("/usine-client.json");
+  await loadClient();
+  await authApi((client) => client.signOut());
+  expect(requests[2]?.headers.get("x-usine-csrf")).toBe("");
+  vi.stubGlobal("document", first);
   expect(apiUrls().authentication.github({ query: {} })).toBe(
     "https://api.example/api/auth/github",
   );
 });
 
 it("resumes a silent connection from its last complete notice and stops after a 401", async () => {
+  vi.stubGlobal("document", {});
   vi.useFakeTimers();
   const replace = vi.fn();
   vi.stubGlobal("location", { origin: "https://ui.example", replace });

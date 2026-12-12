@@ -9,8 +9,6 @@ import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
-let csrf = "";
-
 /**
  * Whether a 401 answer to the absolute `url` sends the browser to sign-in: for the session read and
  * for every path outside the authentication group. Sign-in steps, such as consuming a link, answer 401 with a
@@ -24,25 +22,27 @@ export const redirectsToSignIn = (url: string) => {
   );
 };
 
-const makeClient = () =>
-  HttpApiClient.make(UsineApi, {
-    baseUrl: clientConfig().baseUrl.origin,
+const makeClient = () => {
+  const config = clientConfig();
+  return HttpApiClient.make(UsineApi, {
+    baseUrl: config.baseUrl.origin,
     transformClient: (client) =>
       client.pipe(
         HttpClient.mapRequest((request) =>
           HttpClientRequest.setHeaders(request, {
-            "x-usine-csrf": csrf,
+            "x-usine-csrf": config.credential.csrf,
             [ApiVersionHeader]: webRelease,
           }),
         ),
         HttpClient.tap((response) =>
           Effect.sync(() => {
             if (response.status === 401 && redirectsToSignIn(response.request.url))
-              clientConfig().onUnauthorized();
+              config.onUnauthorized();
           }),
         ),
       ),
   });
+};
 
 type Clients = Effect.Success<ReturnType<typeof makeClient>>;
 /** The operator group of the operator API client. */
@@ -137,8 +137,9 @@ export const authApi = <A, E>(
 ): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.authentication)));
 
 export const readSession = async () => {
+  const config = clientConfig();
   const session = await authApi((client) => client.session());
-  csrf = session.csrf;
+  config.credential.csrf = session.csrf;
   return session;
 };
 

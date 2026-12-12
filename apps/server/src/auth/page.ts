@@ -19,28 +19,27 @@ export const validReturn = (value: string, desktop: string) => {
   return port !== undefined && Number(port) > 0 && URL.canParse(value);
 };
 
-export const page = (
-  sentence: string,
-  options: {
-    status?: number;
-    body?: string;
-    github?: boolean;
-    redirect?: { url: string; label: string };
-  } = {},
-) => {
+type Content =
+  | { readonly status: 200 | 404 }
+  | { readonly body: string; readonly formAction: "self" | "github" }
+  | { readonly redirect: { readonly url: string; readonly label: string } };
+
+export const page = (sentence: string, content: Content = { status: 200 }) => {
+  const formAction =
+    "formAction" in content && content.formAction === "github" ? "https://github.com" : "'self'";
   const nonce = Redacted.value(randomSecret());
   const text = escapeHtml(sentence);
-  const target = options.redirect;
+  const target = "redirect" in content ? content.redirect : undefined;
   const url = target === undefined ? "" : escapeHtml(target.url);
   const refresh = target === undefined ? "" : `<meta http-equiv="refresh" content="0;url=${url}">`;
   const link = target === undefined ? "" : `<a href="${url}">${escapeHtml(target.label)}</a>`;
   return HttpServerResponse.text(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${refresh}<title>usine</title><style nonce="${nonce}">body{font:1rem/1.6 system-ui;max-width:36rem;margin:10vh auto;padding:1rem;overflow-wrap:anywhere}h1{font-size:1.4rem}button,input{font:inherit;margin:1rem .5rem 0 0;padding:.4rem}input{display:block;width:90%}</style></head><body><main><h1>${text}</h1>${options.body ?? ""}${link}</main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${refresh}<title>usine</title><style nonce="${nonce}">body{font:1rem/1.6 system-ui;max-width:36rem;margin:10vh auto;padding:1rem;overflow-wrap:anywhere}h1{font-size:1.4rem}button,input{font:inherit;margin:1rem .5rem 0 0;padding:.4rem}input{display:block;width:90%}</style></head><body><main><h1>${text}</h1>${"body" in content ? content.body : ""}${link}</main></body></html>`,
     {
       contentType: "text/html; charset=utf-8",
-      status: options.status ?? 200,
+      status: "status" in content ? content.status : 200,
       headers: {
-        "content-security-policy": `default-src 'none'; style-src 'nonce-${nonce}'; form-action ${options.github === true ? "https://github.com" : "'self'"}; base-uri 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; style-src 'nonce-${nonce}'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'`,
         "cache-control": "no-store",
         "referrer-policy": "no-referrer",
         "x-content-type-options": "nosniff",

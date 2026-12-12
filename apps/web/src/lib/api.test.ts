@@ -1,3 +1,4 @@
+import { installClient } from "./client";
 import { isApiError } from "@usine/api/errors";
 import { ItemNumber } from "@usine/core/item";
 import { expect, it, vi } from "vitest";
@@ -8,7 +9,8 @@ const answer401 = (redirects: Array<string>) => {
     origin: "http://localhost",
     replace: (path: string) => redirects.push(path),
   });
-  vi.stubGlobal("document", { cookie: "" });
+  vi.stubGlobal("document", {});
+  installClient("http://localhost");
   vi.stubGlobal("fetch", async () =>
     Response.json(
       { code: "auth.unauthenticated", data: {}, message: "Sign in to continue." },
@@ -43,7 +45,8 @@ it("keeps the sign-in page when a sign-in step is refused", async () => {
 
 it("rejects an API error with its code, its data, and the plain text of its message", async () => {
   vi.stubGlobal("location", { origin: "http://localhost" });
-  vi.stubGlobal("document", { cookie: "" });
+  vi.stubGlobal("document", {});
+  installClient("http://localhost");
   vi.stubGlobal("fetch", async () =>
     Response.json(
       {

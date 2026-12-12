@@ -37,20 +37,25 @@ export const authorizePath = (id: AppRequestId) =>
   `${routes.authorize.path}?request=${encodeURIComponent(id)}`;
 const hidden = (key: string, value: string) =>
   `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`;
-const signInPage = (id: AppRequestId, github: boolean, reason?: string) =>
-  page(reason ?? coreMessage("auth.app_sign_in", {}).message, {
-    body: `${github ? `<a href="${routes.github.path}?app_request=${encodeURIComponent(id)}">${escapeHtml(coreMessage("auth.app_github", {}).message)}</a>` : ""}
- <form method="post" action="${routes.authorizeSignIn.path}">${hidden("request", id)}
- <label>${escapeHtml(coreMessage("auth.app_link", {}).message)}<input name="link" autocomplete="off" required></label>
- <button>${escapeHtml(coreMessage("auth.app_continue", {}).message)}</button></form>`,
-  });
-
 const destination = (url: string) =>
   url === DESKTOP_APP_RETURN
     ? coreMessage("auth.app_desktop", {}).message
     : plainText(coreMessage("auth.app_loopback", { port: new URL(url).port || "80" }).message);
 
 export const appSignIn = (auth: Authentication["Service"]) => {
+  const signInPage = Effect.fn("AppSignIn.signInPage")(function* (
+    id: AppRequestId,
+    reason = coreMessage("auth.app_sign_in", {}).message,
+  ) {
+    const github = yield* auth.githubAvailable;
+    return page(reason, {
+      formAction: "self",
+      body: `${github ? `<a href="${routes.github.path}?app_request=${encodeURIComponent(id)}">${escapeHtml(coreMessage("auth.app_github", {}).message)}</a>` : ""}
+ <form method="post" action="${routes.authorizeSignIn.path}">${hidden("request", id)}
+ <label>${escapeHtml(coreMessage("auth.app_link", {}).message)}<input name="link" autocomplete="off" required></label>
+ <button>${escapeHtml(coreMessage("auth.app_continue", {}).message)}</button></form>`,
+    });
+  });
   const requests = new Map<AppRequestId, Pending>();
   const approvals = new Map<TokenHash, Approval>();
   const lookup = Effect.fn("AppSignIn.lookup")(function* (id: AppRequestId) {
@@ -95,11 +100,10 @@ export const appSignIn = (auth: Authentication["Service"]) => {
   ) {
     const pending = yield* lookup(id).pipe(Effect.option);
     if (Option.isNone(pending)) return expiredPage();
-    const github = yield* auth.githubAvailable;
     const found = yield* session(request);
     if (Option.isNone(found)) {
       yield* Effect.logInfo("App authorization needs a browser session");
-      return signInPage(id, github);
+      return yield* signInPage(id);
     }
     const access = found.value;
     if (Option.isNone(access.member)) {
@@ -117,7 +121,7 @@ export const appSignIn = (auth: Authentication["Service"]) => {
       yield* Effect.logWarning("App authorization requires a browser session", {
         credential: access.credential,
       });
-      return signInPage(id, github);
+      return yield* signInPage(id);
     }
     const { name, returnTo, scopes, expiresAt } = pending.value.details;
     const grants =
@@ -145,6 +149,7 @@ export const appSignIn = (auth: Authentication["Service"]) => {
           .join(", ") || "—",
     });
     return page(coreMessage("auth.app_confirm", {}).message, {
+      formAction: "self",
       body: `<p>${escapeHtml(plainText(details.message))}</p><p>${escapeHtml(plainText(permissions.message))}</p>
  <form method="post" action="${routes.decide.path}">${hidden("request", id)}${hidden("csrf", access.csrf)}
  <button name="decision" value="approve">${escapeHtml(coreMessage("auth.app_approve", {}).message)}</button>
@@ -170,8 +175,7 @@ export const appSignIn = (auth: Authentication["Service"]) => {
         operation: "authentication.authorizeSignIn",
         code: result.failure.code,
       });
-      const github = yield* auth.githubAvailable;
-      return signInPage(id, github, plainText(result.failure.message));
+      return yield* signInPage(id, plainText(result.failure.message));
     }
     return withSession(
       result.success,

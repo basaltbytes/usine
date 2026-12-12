@@ -1,3 +1,4 @@
+import { webSecurityHeaders } from "@usine/web";
 import { chromium } from "playwright";
 import { fileURLToPath } from "node:url";
 import { Config } from "effect";
@@ -3176,7 +3177,7 @@ it.live(
       yield* staticRoutes(
         fileURLToPath(new URL("../../web/dist", import.meta.url)),
         api.url,
-        true,
+        webSecurityHeaders(api.url),
       ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(ui.context)), Layer.build);
       const path = yield* Config.option(Config.String("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"));
       const browser = yield* Effect.acquireRelease(

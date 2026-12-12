@@ -5,17 +5,31 @@ import { HttpApiClient } from "effect/http-api";
 
 export interface ClientConfig {
   readonly baseUrl: URL;
-  readonly credential: { readonly _tag: "Cookie" };
+  readonly credential: { readonly _tag: "Cookie"; csrf: string };
   readonly webOrigins: ReadonlyArray<string>;
   readonly onUnauthorized: () => void;
 }
 
-const browserConfig = (origin: string): ClientConfig => ({
-  baseUrl: new URL(origin),
-  credential: { _tag: "Cookie" },
-  webOrigins: [globalThis.location.origin],
-  onUnauthorized: () => globalThis.location.replace(WebRoutes.signIn({})),
-});
+const pageClient = Symbol("usine.client");
+type ClientDocument = Document & { readonly [pageClient]?: ClientConfig };
+
+/** Installs the client once for the lifetime of this page. */
+export const installClient = (origin: string) => {
+  const client: ClientConfig = {
+    baseUrl: new URL(origin),
+    credential: { _tag: "Cookie", csrf: "" },
+    webOrigins: [globalThis.location.origin],
+    onUnauthorized: () => globalThis.location.replace(WebRoutes.signIn({})),
+  };
+  Object.defineProperty(globalThis.document, pageClient, { value: client });
+};
+
+export const clientConfig = (): ClientConfig => {
+  const page: ClientDocument = globalThis.document;
+  const client = page?.[pageClient];
+  if (client === undefined) throw new Error("Load /usine-client.json before using the client.");
+  return client;
+};
 
 const settings = Schema.Struct({
   api: Schema.String.check(
@@ -24,8 +38,6 @@ const settings = Schema.Struct({
     ),
   ),
 });
-let configured: ClientConfig | undefined;
-export const clientConfig = () => configured ?? browserConfig(globalThis.location.origin);
 export const apiUrls = () =>
   HttpApiClient.urlBuilder(UsineApi, { baseUrl: clientConfig().baseUrl.href.replace(/\/$/u, "") });
 export const clientFetch: typeof fetch = (input, init) => {
@@ -38,17 +50,13 @@ export const clientFetch: typeof fetch = (input, init) => {
 /** Resolves before the version check or router can make requests. */
 export const loadClient = async () => {
   const path = "/usine-client.json";
+  let origin: string;
   try {
     const response = await fetch(path, { credentials: "include", cache: "no-store" });
-    if (response.ok) {
-      const result = Schema.decodeUnknownOption(settings)(await response.json());
-      if (result._tag === "Some") {
-        configured = browserConfig(result.value.api);
-        return;
-      }
-    }
-  } catch {
-    // A missing file and invalid JSON have the same remedy.
+    if (!response.ok) throw new Error(response.statusText);
+    origin = Schema.decodeUnknownSync(settings)(await response.json()).api;
+  } catch (cause) {
+    throw new Error(`Cannot load ${path}. Check that it contains a valid API origin.`, { cause });
   }
-  throw new Error(`Cannot load ${path}. Check that it contains a valid API origin.`);
+  installClient(origin);
 };

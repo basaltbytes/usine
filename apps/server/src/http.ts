@@ -716,17 +716,13 @@ export const apiRoutes = Layer.mergeAll(HttpApiBuilder.layer(OperatorApi), docum
   Layer.provide(NodeHttpServer.layerHttpServices),
 );
 
-export const staticRoutes = (webRoot: string, origin: string, separate = false) =>
+export const staticRoutes = (webRoot: string, origin: string, headers = webSecurityHeaders()) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const path = yield* Path.Path;
       const assetsRoot = path.resolve(webRoot, "assets");
       const webFile = (file: string) =>
-        encodedFile(file).pipe(
-          Effect.map(
-            HttpServerResponse.setHeaders(webSecurityHeaders(separate ? origin : undefined)),
-          ),
-        );
+        encodedFile(file).pipe(Effect.map(HttpServerResponse.setHeaders(headers)));
       const applicationShell = webFile(path.resolve(webRoot, "index.html"));
       return HttpRouter.addAll([
         HttpRouter.route(

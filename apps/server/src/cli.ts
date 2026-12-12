@@ -267,11 +267,11 @@ export class ProviderCommand extends Schema.TaggedClass<
 }) {}
 
 export interface CliEnvironment {
-  readonly host?: Option.Option<string>;
-  readonly web?: Option.Option<string>;
-  readonly uiUrl?: Option.Option<string>;
-  readonly noWeb?: Option.Option<string>;
-  readonly allowInsecureHttp?: Option.Option<string>;
+  readonly host: Option.Option<string>;
+  readonly web: Option.Option<string>;
+  readonly uiUrl: Option.Option<string>;
+  readonly noWeb: Option.Option<string>;
+  readonly allowInsecureHttp: Option.Option<string>;
 
   readonly port: Option.Option<string>;
   readonly origin: Option.Option<string>;
@@ -378,11 +378,11 @@ const upCommand = (
     let logLevel: Option.Option<string> = Option.none();
     let allowVolatileInstance = Option.exists(environment.allowVolatileInstance, (v) => v === "1");
     let detach = false;
-    let host = Option.getOrElse(environment.host ?? Option.none(), () => DEFAULT_HOST);
-    let web = environment.web ?? Option.none<string>();
-    let ui = environment.uiUrl ?? Option.none<string>();
-    let noWeb = Option.contains(environment.noWeb ?? Option.none(), "1");
-    let allowInsecureHttp = Option.contains(environment.allowInsecureHttp ?? Option.none(), "1");
+    let host = Option.getOrElse(environment.host, () => DEFAULT_HOST);
+    let web = environment.web;
+    let ui = environment.uiUrl;
+    let noWeb = Option.contains(environment.noWeb, "1");
+    let allowInsecureHttp = Option.contains(environment.allowInsecureHttp, "1");
     for (let index = 0; index < args.length; index += 1) {
       const arg = args[index];
       if (arg === "--port" || arg === "-p") {

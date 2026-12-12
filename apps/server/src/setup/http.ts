@@ -115,7 +115,7 @@ export const setupHandlers = (origin: string, uiUrl: Option.Option<string>) =>
           }
           const { name, action, manifest } = found.value;
           return page(plainText(coreMessage("auth.app_manifest", { name, origin }).message), {
-            github: true,
+            formAction: "github",
             body: `<form method="post" action="${escapeHtml(action)}"><input type="hidden" name="manifest" value="${escapeHtml(manifest)}"><button>${escapeHtml(coreMessage("auth.app_create", {}).message)}</button></form>`,
           });
         }),

@@ -34,6 +34,11 @@ import { replaceGitHubApp } from "../src/replace-github-app.ts";
 import { ReplaceAppError } from "../src/setup/replace-app.ts";
 
 const noEnvironment = {
+  host: Option.none<string>(),
+  web: Option.none<string>(),
+  uiUrl: Option.none<string>(),
+  noWeb: Option.none<string>(),
+  allowInsecureHttp: Option.none<string>(),
   port: Option.none<string>(),
   origin: Option.none<string>(),
   logLevel: Option.none<string>(),
