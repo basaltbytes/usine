@@ -3,7 +3,12 @@ import { byId, known, withoutCan } from "./support/can.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { noEffectApplications } from "./support/loop-labels.ts";
-import { LoopLabelRecord, EffectApplications } from "@usine/engine/effects";
+import { Context, FileSystem } from "effect";
+import { SqlClient } from "effect/sql";
+import { InstanceDirectory } from "@usine/core/instance";
+import { localSqliteLayer } from "@usine/engine/local-sqlite";
+import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
+import { EffectApplications } from "@usine/engine/effects";
 import { catalog } from "@usine/agents/harness";
 import { BillingPool, BillingPools } from "@usine/core/agent/pool";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -2034,7 +2039,7 @@ describe("Operator", () => {
     }),
   );
 
-  it.effect("names the label change that GitHub refused after a question in Needs attention", () =>
+  it.effect("shows inline refusals on the question and a refused closing label only once", () =>
     Effect.gen(function* () {
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
@@ -2059,33 +2064,30 @@ describe("Operator", () => {
           }),
         ],
       });
-      const refused = (attemptId: AttemptId, moment: "start" | "question" = "question") =>
-        LoopLabelRecord.make({
-          runId: failed.run.id,
-          attemptId,
-          loop: loopName,
-          repository,
-          itemKey: failed.itemKey,
-          moment,
-          at: DateTime.makeUnsafe("2026-12-03T10:00:00Z"),
-          added: [GitHubLabelName.make("ready-for-agent")],
-          removed: [],
-          failure: Option.some("Label does not exist"),
-        });
-      const records = (found: ReadonlyArray<LoopLabelRecord>) =>
-        Layer.succeed(EffectApplications)({
-          history: () => Effect.succeed([]),
-          failures: Effect.succeed([]),
-          onItem: () => Effect.succeed([]),
-          failed: (attemptIds) =>
-            Effect.succeed(found.filter(({ attemptId }) => attemptIds.includes(attemptId))),
-        });
-      const needFor = (found: ReadonlyArray<LoopLabelRecord>, current: RunSnapshot = failed) =>
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
+      const database = localSqliteLayer(InstanceDirectory.make(directory));
+      const services = yield* Layer.build(
+        EffectApplications.layer.pipe(Layer.provideMerge(database)),
+      );
+      const sql = Context.get(services, SqlClient.SqlClient);
+      const records = Layer.succeed(EffectApplications, Context.get(services, EffectApplications));
+      const refuse = (effect: string, moment: string, message: string) =>
+        sql`INSERT INTO usine_effect_applications
+          (application_key,run_id,attempt_id,loop_name,repository,effect,origin,moment,target_key,
+            args_json,state,deferred,started_at,ended_at,failure)
+          VALUES (${effect + moment},${failed.run.id},${original.id},${loopName},${repository},
+            ${effect},'driver',${moment},${failed.itemKey},'{"add":["ready-for-agent"],"remove":[]}',
+            'failed',${moment === "failed" ? 1 : 0},'2026-12-03T10:00:00Z','2026-12-03T10:00:00Z',${message})`;
+      const overviewFor = (current: RunSnapshot) =>
         Effect.gen(function* () {
           const overview = yield* (yield* Operator).overview;
           const need = overview.needsYou.find((entry) => entry._tag === "RunFailureNeed");
           assert(need?._tag === "RunFailureNeed");
-          return need;
+          return {
+            need,
+            deliveries: overview.needsYou.filter((entry) => entry._tag === "EffectFailureNeed"),
+          };
         }).pipe(
           Effect.provide(
             testLayer(
@@ -2105,12 +2107,28 @@ describe("Operator", () => {
               undefined,
               new Map(),
               undefined,
-              records(found),
+              records,
             ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
 
-      const need = yield* needFor([refused(original.id)]);
+      yield* refuse("github.labels", "failed", "Closing change refused");
+      const { need: applied, deliveries } = yield* overviewFor(failed);
+      assert.strictEqual(deliveries.length, 1);
+      assert.strictEqual(deliveries[0]?.labelChangeFailure?.message, "Closing change refused");
+      assert.isFalse("labelChangeFailure" in applied);
+      assert.isFalse("effectFailures" in applied);
+      assert.notInclude(attentionKey(applied).revision, "labelChangeFailure");
+
+      yield* refuse("fixture.guard", "question", "Guard stopped");
+      const { need: guarded } = yield* overviewFor(failed);
+      assert.strictEqual(guarded.effectFailures?.[0].effect, "fixture.guard");
+      assert.include(guarded.notice.message, "Which transport?");
+      assert.include(guarded.notice.message, "fixture.guard");
+      assert.include(guarded.notice.message, "Guard stopped");
+
+      yield* refuse("github.labels", "question", "Label does not exist");
+      const { need } = yield* overviewFor(failed);
       assert.deepStrictEqual(
         need.labelChangeFailure,
         LabelChangeFailureView.make({
@@ -2120,12 +2138,7 @@ describe("Operator", () => {
           message: "Label does not exist",
         }),
       );
-      const applied = yield* needFor([]);
-      // A failure whose changes applied keeps the attention revision it had before the key existed.
-      assert.isFalse("labelChangeFailure" in applied);
-      assert.notInclude(attentionKey(applied).revision, "labelChangeFailure");
-
-      // A refused start change of an earlier, retried Attempt isn't the last Attempt's failure.
+      // Refusals on an earlier attempt do not belong on the latest failure.
       const [asked] = failed.attempts;
       assert(asked !== undefined);
       const retried = Attempt.make({
@@ -2150,9 +2163,10 @@ describe("Operator", () => {
           }),
         ],
       });
-      const later = yield* needFor([refused(retried.id, "start")], retriedFirst);
+      const { need: later } = yield* overviewFor(retriedFirst);
       assert.isFalse("labelChangeFailure" in later);
-    }),
+      assert.isFalse("effectFailures" in later);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect(

@@ -1,4 +1,4 @@
-import { effectFailureNeed } from "./effects.ts";
+import { effectFailureNeed, inlineFailures } from "./effects.ts";
 import { EffectApplications } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { upgradeAttentionFor } from "../upgrade/projection.ts";
@@ -65,7 +65,7 @@ import { GitHubTokenRecord, type TokenUnavailability } from "../../github-client
 import type { PluginName } from "@usine/core/plugin";
 import { CORE_SOURCE, CiReconciler } from "../../ci/reconciler.ts";
 import { PluginRegistry } from "../../plugins/registry.ts";
-import { OutcomePickView, LabelChangeFailureView } from "@usine/api/needs";
+import { OutcomePickView } from "@usine/api/needs";
 import {
   ApprovalFact,
   BoardProjectionFact,
@@ -172,7 +172,7 @@ const makeOverviewReader = Effect.gen(function* () {
   const acknowledgements = yield* AttentionAcknowledgements;
   const budgets = yield* CycleBudgets;
   const reader = yield* RunReader;
-  const loopLabels = yield* EffectApplications;
+  const applications = yield* EffectApplications;
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
   const describeItem = yield* itemReferenceFor;
@@ -465,7 +465,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const fixRuns = yield* reader.ciFixRuns(
       managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
-    for (const row of yield* loopLabels.failures) {
+    for (const row of yield* applications.failures) {
       if (!managed.has(canonicalRepositoryName(row.repository))) continue;
       needsYou.push(effectFailureNeed(row));
     }
@@ -473,22 +473,8 @@ const makeOverviewReader = Effect.gen(function* () {
       const last = attempts.at(-1);
       return failureUnresolved && last !== undefined ? [last.id] : [];
     });
-    // Oldest first, so the newest refused change of each Attempt wins.
-    const refusedLabels = new Map(
-      (yield* loopLabels.failed(failedAttemptIds)).flatMap(
-        ({ attemptId, moment, added, removed, failure }) =>
-          Option.toArray(
-            Option.map(
-              failure,
-              (message) =>
-                [
-                  attemptId,
-                  LabelChangeFailureView.make({ moment, added, removed, message }),
-                ] as const,
-            ),
-          ),
-      ),
-    );
+    const inline = yield* applications.failed(failedAttemptIds);
+    const refusals = EffectArray.groupBy(inline, ({ attemptId }) => attemptId);
     for (const run of managedRuns) {
       if (run.state._tag === "Waiting") {
         needsYou.push(
@@ -525,21 +511,19 @@ const makeOverviewReader = Effect.gen(function* () {
           runId: run.id,
           loop: run.loop,
           failure: attempt.outcome.failure,
+          ...inlineFailures(refusals[attempt.id] ?? []),
           fixRun: fixRuns.get(run.id) ?? null,
         };
         // The keys stay absent for other failures, so their attention revisions don't change.
         const withCi = run.can.applyCiLabels.allowed
           ? { ...failed, unfinishedCiAttemptId: attempt.id }
           : failed;
-        const labelChangeFailure = refusedLabels.get(attempt.id);
-        const withLabels =
-          labelChangeFailure === undefined ? withCi : { ...withCi, labelChangeFailure };
         needsYou.push(
           RunFailureFact.make(
             run.pickableOutcomes === undefined
-              ? withLabels
+              ? withCi
               : {
-                  ...withLabels,
+                  ...withCi,
                   outcomePick: OutcomePickView.make({
                     attemptId: attempt.id,
                     outcomes: run.pickableOutcomes,

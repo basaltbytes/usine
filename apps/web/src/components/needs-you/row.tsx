@@ -44,9 +44,12 @@ export const needRow = (need: NeedView): NeedRow =>
       heading: notice.title,
       description: notice.message,
     }),
-    RunFailureNeed: ({ loop, fixRun, labelChangeFailure, notice }) => ({
+    RunFailureNeed: ({ loop, fixRun, labelChangeFailure, effectFailures, notice }) => ({
       loop,
-      description: fixRun !== null || labelChangeFailure !== undefined ? notice.message : null,
+      description:
+        fixRun !== null || labelChangeFailure !== undefined || effectFailures !== undefined
+          ? notice.message
+          : null,
     }),
     UnconfirmedStopNeed: ({ loop }) => ({ loop }),
     CycleBudgetNeed: ({ ask, itemLabel }) => ({ heading: itemLabel, loop: ask.blockedLoop }),

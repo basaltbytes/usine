@@ -27,12 +27,12 @@ const fields = {
   loopName: LoopName,
   repository: RepositoryName,
   moment: EffectMoment,
-  outcome: Schema.NullOr(OutcomeName),
+  outcome: Schema.OptionFromNullOr(OutcomeName),
   effect: EffectName,
   origin: EffectOrigin,
-  targetKey: Schema.NullOr(ItemKey),
+  targetKey: Schema.OptionFromNullOr(ItemKey),
   argsJson: Schema.Json,
-  reverts: Schema.NullOr(Schema.Int),
+  reverts: Schema.OptionFromNullOr(Schema.Int),
   deferred: Schema.Boolean,
   startedAt: Schema.DateTimeUtcFromString,
 };
@@ -42,12 +42,13 @@ const Failed = Schema.Struct({
   failure: Schema.NonEmptyString,
   endedAt: Schema.DateTimeUtcFromString,
 });
+export type FailedApplication = typeof Failed.Type;
 const Application = Schema.Union([
   Failed,
   Schema.Struct({
     ...fields,
     state: Schema.Literals(["pending", "applying"]),
-    failure: Schema.NullOr(Schema.NonEmptyString),
+    failure: Schema.Null,
     endedAt: Schema.Null,
   }),
   Schema.Struct({
@@ -59,7 +60,7 @@ const Application = Schema.Union([
   Schema.Struct({
     ...fields,
     state: Schema.Literal("reverted"),
-    failure: Schema.NullOr(Schema.NonEmptyString),
+    failure: Schema.OptionFromNullOr(Schema.NonEmptyString),
     endedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   }),
 ]);
@@ -69,7 +70,8 @@ const latestApplications = (rows: ReadonlyArray<Application>) => [
   ...new Map(rows.map((row) => [row.applicationKey, row])).values(),
 ];
 const labelRecord = Effect.fn("EffectApplications.labelRecord")(function* (row: Application) {
-  if (row.targetKey === null || row.effect !== GITHUB_LABELS) return Option.none<LoopLabelRecord>();
+  if (Option.isNone(row.targetKey) || row.effect !== GITHUB_LABELS)
+    return Option.none<LoopLabelRecord>();
   const { add, remove } = yield* Schema.decodeUnknownEffect(LoopLabelChange)(row.argsJson);
   return Option.some(
     LoopLabelRecord.make({
@@ -77,12 +79,12 @@ const labelRecord = Effect.fn("EffectApplications.labelRecord")(function* (row: 
       attemptId: row.attemptId,
       loop: row.loopName,
       repository: row.repository,
-      itemKey: row.targetKey,
+      itemKey: row.targetKey.value,
       moment: row.moment,
       at: row.startedAt,
-      added: row.reverts === null ? add : remove,
-      removed: row.reverts === null ? remove : add,
-      failure: Option.fromNullOr(row.failure),
+      added: Option.isNone(row.reverts) ? add : remove,
+      removed: Option.isNone(row.reverts) ? remove : add,
+      failure: row.state === "reverted" ? row.failure : Option.fromNullOr(row.failure),
     }),
   );
 });
@@ -158,19 +160,18 @@ const make = Effect.gen(function* () {
     }, persist),
     failed: Effect.fn("EffectApplications.failed")(function* (ids: ReadonlyArray<AttemptId>) {
       const rows = yield* history(ids);
-      return yield* labels(
-        latestApplications(rows)
-          .filter((row) => row.state === "failed" && !row.deferred)
-          .sort((a, b) => DateTime.Order(a.startedAt, b.startedAt)),
-      );
-    }, persist),
+      return latestApplications(rows)
+        .filter((row) => row.state === "failed")
+        .filter((row) => !row.deferred)
+        .sort((a, b) => DateTime.Order(a.startedAt, b.startedAt));
+    }),
   };
 });
 
 export class EffectApplications extends Context.Service<
   EffectApplications,
   {
-    readonly failures: Effect.Effect<ReadonlyArray<typeof Failed.Type>, EnginePersistenceError>;
+    readonly failures: Effect.Effect<ReadonlyArray<FailedApplication>, EnginePersistenceError>;
     readonly history: (
       attempts: ReadonlyArray<AttemptId>,
     ) => Effect.Effect<ReadonlyArray<Application>, EnginePersistenceError>;
@@ -180,7 +181,7 @@ export class EffectApplications extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<LoopLabelRecord>, EnginePersistenceError>;
     readonly failed: (
       ids: ReadonlyArray<AttemptId>,
-    ) => Effect.Effect<ReadonlyArray<LoopLabelRecord>, EnginePersistenceError>;
+    ) => Effect.Effect<ReadonlyArray<FailedApplication>, EnginePersistenceError>;
   }
 >()("@usine/engine/effects/applications/EffectApplications") {
   static readonly layer = Layer.effect(EffectApplications, make);

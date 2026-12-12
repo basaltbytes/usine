@@ -212,6 +212,8 @@ export class RunFailureNeed extends Schema.TaggedClass<
    * question or blocker. Absent when every change applied.
    */
   labelChangeFailure: Schema.optionalKey(LabelChangeFailureView),
+  /** Refusals of other inline effects on the unresolved attempt, in application order. */
+  effectFailures: EffectFailureView.pipe(Schema.NonEmptyArray, Schema.optionalKey),
   /**
    * The failed Attempt that reported success without an outcome that usine could apply, and the
    * Loop's outcomes that the operator can pick to close the Run as succeeded. Absent for other

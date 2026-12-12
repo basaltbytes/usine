@@ -94,9 +94,15 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
             AttemptId.make("attempt-1"),
             AttemptId.make("attempt-2"),
           ]);
-          assert.deepStrictEqual(failed, [refusedFirst, refusedLater]);
+          assert.deepStrictEqual(
+            failed.map(({ attemptId, moment, failure }) => [attemptId, moment, failure]),
+            [
+              [refusedFirst.attemptId, "start", "GitHub returned 502"],
+              [refusedLater.attemptId, "question", "Label not found"],
+            ],
+          );
           const second = yield* records.failed([AttemptId.make("attempt-2")]);
-          assert.deepStrictEqual(second, [refusedLater]);
+          assert.deepStrictEqual(second, failed.slice(1));
           const none = yield* records.failed([]);
           assert.deepStrictEqual(none, []);
         }),

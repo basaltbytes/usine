@@ -319,7 +319,7 @@ describe("Outcomes that a Loop declares", () => {
         const refused = yield* records.failed([attempt.id]);
         assert.deepStrictEqual(
           refused.map(({ moment, failure }) => ({ moment, failure })),
-          [{ moment: "outcome" as const, failure: Option.some("GitHub returned 502") }],
+          [{ moment: "outcome" as const, failure: "GitHub returned 502" }],
         );
         yield* engine.pickOutcome(
           claimed.runId,

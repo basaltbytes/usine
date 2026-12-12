@@ -149,8 +149,10 @@ const makeRunner = Effect.gen(function* () {
       deferred,
       idempotent,
       startedAt,
-      state: deferred ? ("pending" as const) : ("applying" as const),
-      failure: Option.getOrNull(refusal),
+      ...Option.match(refusal, {
+        onSome: (failure) => ({ state: "failed" as const, failure, endedAt: startedAt }),
+        onNone: () => ({ state: deferred ? ("pending" as const) : ("applying" as const) }),
+      }),
     };
   }, storage);
   const latest = (key: EffectKey) =>
@@ -167,6 +169,26 @@ const makeRunner = Effect.gen(function* () {
     if (row === undefined) return yield* Effect.fail("No application ID");
     return row;
   }, storage);
+  const publish = Effect.fn("EffectRunner.publish")(function* (
+    row: ApplicationRow,
+    state: "failed" | "applied",
+    failure: Option.Option<string>,
+  ) {
+    const audience = { _tag: "Repository", repository: row.repository } as const;
+    yield* bus.publish([
+      { audience, target: { kind: "run", id: row.runId } },
+      { audience, target: { kind: "attempt", id: row.attemptId } },
+      { audience, target: { kind: "attention", id: row.applicationKey } },
+    ]);
+    yield* Effect.logInfo("Effect application ended", {
+      key: row.applicationKey,
+      runId: row.runId,
+      effect: row.effect,
+      moment: row.moment,
+      state,
+      failure,
+    });
+  });
   const end = Effect.fn("EffectRunner.end")(function* (
     row: ApplicationRow,
     failure: Option.Option<string>,
@@ -188,20 +210,7 @@ const makeRunner = Effect.gen(function* () {
             .execute();
       }),
     );
-    const audience = { _tag: "Repository", repository: row.repository } as const;
-    yield* bus.publish([
-      { audience, target: { kind: "run", id: row.runId } },
-      { audience, target: { kind: "attempt", id: row.attemptId } },
-      { audience, target: { kind: "attention", id: row.applicationKey } },
-    ]);
-    yield* Effect.logInfo("Effect application ended", {
-      key: row.applicationKey,
-      runId: row.runId,
-      effect: row.effect,
-      moment: row.moment,
-      state,
-      failure,
-    });
+    yield* publish(row, state, failure);
   }, storage);
   const readOutputs = Effect.fn("EffectRunner.outputs")(
     function* (run: TemplateRun) {
@@ -268,6 +277,10 @@ const makeRunner = Effect.gen(function* () {
         }
       }
       const row = yield* insert(data).pipe(asRefusal);
+      if (Option.isSome(entry.refusal)) {
+        yield* publish(row, "failed", entry.refusal);
+        return yield* refused(entry.refusal.value);
+      }
       applied.push(row);
       const result = yield* deliver(row, run, context).pipe(asRefusal);
       if (Result.isFailure(result)) return yield* result.failure;
@@ -323,8 +336,9 @@ const makeRunner = Effect.gen(function* () {
       (entry) => values(entry, context, row.moment === "ci_green" ? "ci" : "driver", true),
     );
     const expandedAt = yield* now;
-    yield* database.transaction((tx) =>
+    const refusals = yield* database.transaction((tx) =>
       Effect.gen(function* () {
+        const failed: Array<ApplicationRow> = [];
         for (const data of pending) {
           const [existing] = yield* tx
             .select({ id: table.applicationId })
@@ -332,15 +346,20 @@ const makeRunner = Effect.gen(function* () {
             .where(eq(table.applicationKey, data.applicationKey))
             .limit(1)
             .execute();
-          if (existing === undefined) yield* tx.insert(table).values(data).execute();
+          if (existing !== undefined) continue;
+          const [inserted] = yield* tx.insert(table).values(data).returning().execute();
+          if (inserted?.state === "failed") failed.push(inserted);
         }
         yield* tx
           .update(moments)
           .set({ expandedAt })
           .where(eq(moments.momentId, row.momentId))
           .execute();
+        return failed;
       }),
     );
+    for (const failure of refusals)
+      yield* publish(failure, "failed", Option.fromNullOr(failure.failure));
     yield* Effect.logInfo("Expanded effect moment", {
       runId: run.id,
       moment: row.moment,

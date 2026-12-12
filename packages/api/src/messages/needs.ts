@@ -19,7 +19,7 @@ const RunStateTag = Schema.Literals([
   "Failed",
 ]);
 
-/** The data of a failed run's notice: its loop, the failure, the fix run, and a refused label change. */
+/** The data of a failed run's notice: its loop, the failure, the fix run, and refused inline effects. */
 export const RunFailureData = Schema.Struct({
   loop: Schema.String,
   repository: Schema.String,
@@ -49,6 +49,7 @@ export const RunFailureData = Schema.Struct({
   labelsRemoved: Schema.String,
   /** GitHub's answer, without a final period. */
   labelError: Schema.String,
+  effectErrors: Schema.String,
 });
 
 const fixRunPart =
@@ -233,15 +234,15 @@ export const needEntries: {
   "run.failed": {
     title:
       "{failure, select, ConfigurationFailure {{loop}: {harnessLabel} refused agent {agent}} GitHubPushFailure {{loop}: github refused push} InfraFailure {{loop}: infrastructure failure} ProviderCapacityFailure {{loop}: provider at capacity} DefectFailure {{loop}: executor defect} AgentFailure {{loop}: agent failure} MissingLabelsFailure {{loop}: labels not applied} RunawayFailure {{loop}: runaway guard} ChildSessionBudgetFailure {{loop}: child session budget exhausted} other {{loop}: failed}}",
-    template: `${fixRunPart}${labelPart}{failure, select, ConfigurationFailure {Agent {agent} ({harnessLabel} · {model}): {detail} Edit agent {agent} and select Retry with current agent, or update {harnessLabel} on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.} RunawayFailure {{ceiling, select, wall_clock {Time limit reached: settings.max_attempt_minutes.} other {Token limit reached: settings.max_attempt_tokens.}}} ChildSessionBudgetFailure {Child session budget of {maxChildren} used; child {attemptedChildren} did not start.} other {{detail}}}`,
+    template: `${fixRunPart}${labelPart}{effectErrors}{failure, select, ConfigurationFailure {Agent {agent} ({harnessLabel} · {model}): {detail} Edit agent {agent} and select Retry with current agent, or update {harnessLabel} on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.} RunawayFailure {{ceiling, select, wall_clock {Time limit reached: settings.max_attempt_minutes.} other {Token limit reached: settings.max_attempt_tokens.}}} ChildSessionBudgetFailure {Child session budget of {maxChildren} used; child {attemptedChildren} did not start.} other {{detail}}}`,
   },
   "run.question": {
     title: "Question from {loop}",
-    template: `${fixRunPart}${labelPart}{detail}`,
+    template: `${fixRunPart}${labelPart}{effectErrors}{detail}`,
   },
   "run.blocked": {
     title: "{loop}: blocked",
-    template: `${fixRunPart}${labelPart}{detail}`,
+    template: `${fixRunPart}${labelPart}{effectErrors}{detail}`,
   },
   "run.approval_needed": {
     title: "{loop}: approval needed",

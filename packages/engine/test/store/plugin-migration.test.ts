@@ -99,12 +99,12 @@ describe("Stream name migration", () => {
             targetKey,
           ]),
           [
-            ["applied", null, { add: ["started"], remove: ["ready"] }, "item"],
+            ["applied", null, { add: ["started"], remove: ["ready"] }, Option.some("item")],
             [
               "failed",
               "GitHub refused the change",
               { add: ["started"], remove: ["ready"] },
-              "item",
+              Option.some("item"),
             ],
           ],
         );

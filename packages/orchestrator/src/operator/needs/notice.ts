@@ -156,6 +156,7 @@ const runFailureNotice = ({
   failure,
   fixRun,
   labelChangeFailure,
+  effectFailures,
 }: RunFailureFact): Notice =>
   notice(
     failure._tag === "QuestionFailure"
@@ -172,6 +173,11 @@ const runFailureNotice = ({
       ...failureFields(failure),
       ...fixRunState(fixRun),
       ...labelChange(labelChangeFailure),
+      effectErrors: (effectFailures ?? [])
+        .map(
+          ({ effect, moment, message }) => `${effect} failed at ${moment}. ${sentence(message)} `,
+        )
+        .join(""),
     },
   );
 

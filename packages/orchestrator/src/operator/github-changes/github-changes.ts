@@ -231,7 +231,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
                 change._tag === "LoopLabelsChanged" &&
                 change.at === at &&
                 change.moment === moment &&
-                target === snapshot.itemKey,
+                Option.contains(target, snapshot.itemKey),
             )
           )
             continue;
@@ -245,10 +245,14 @@ const makeRunGitHubChanges = Effect.gen(function* () {
               moment,
               applicationId,
 
-              added: (row.reverts === null ? add : remove).map(label),
-              removed: (row.reverts === null ? remove : add).map(label),
+              added: (Option.isNone(row.reverts) ? add : remove).map(label),
+              removed: (Option.isNone(row.reverts) ? remove : add).map(label),
             };
-            all.push(LoopLabelsChangedView.make(target === null ? change : { ...change, target }));
+            all.push(
+              LoopLabelsChangedView.make(
+                Option.isNone(target) ? change : { ...change, target: target.value },
+              ),
+            );
             continue;
           }
         }
@@ -260,8 +264,8 @@ const makeRunGitHubChanges = Effect.gen(function* () {
             applicationId,
             state,
             origin,
-            target,
-            failure,
+            target: Option.getOrNull(target),
+            failure: state === "reverted" ? Option.getOrNull(failure) : failure,
           }),
         );
       }

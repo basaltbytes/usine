@@ -255,9 +255,11 @@ effects:
 
 Each entry selects one or more moments in `on`. The available moments are `start` for each attempt, `question`, `blocked`, `outcome` for any named outcome, `outcome.<name>` for one outcome, `ci_green`, and the four closing moments. A run closes as `succeeded`, `failed`, `canceled`, or `handed_off`. The last means CI failed and an admitted fix run took over. A run canceled before its first attempt has no effects.
 
+**Needs attention** shows refused inline effects with the unresolved run failure, including the effect name and the reason the plugin refused it. For label changes, it shows the labels GitHub refused.
+
 The `labels` block runs first. Entries in `effects` follow in file order on each of two paths.
 
-- On GitHub issue and pull request loops, `github.labels` takes `add` and `remove` lists. It changes the triggering item unless you set `target: pull_request` at `ci_green` on an issue loop. At a nonclosing moment, a refusal stops the remaining inline changes. A refused start prevents the agent from starting. **Needs attention** shows inline label refusals with the unresolved run failure. A question or blocker still stands. An outcome can be picked again. CI retries on its next poll.
+- On GitHub issue and pull request loops, `github.labels` takes `add` and `remove` lists. It changes the triggering item unless you set `target: pull_request` at `ci_green` on an issue loop. At a nonclosing moment, a refusal stops the remaining inline changes. A refused start prevents the agent from starting. A question or blocker still stands. An outcome can be picked again. CI retries on its next poll.
 - All closing changes and all webhook deliveries run after usine records the moment. Each runs independently. A refusal leaves the run unchanged. Open **Needs attention** and select **Send again** to retry a failed effect with its saved arguments. The run page shows each attempt to apply it.
 
 Use top-level `outcomes` or `labels.outcomes` exclusively. Both use the same markers and CI rules. Only pull request loops can combine outcomes with CI. A fix run inherits the inline changes saved on the CI wait. It runs only its own notifications.

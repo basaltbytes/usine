@@ -373,7 +373,7 @@ describe("Label changes that a Loop declares", () => {
               {
                 attemptId: refused.id,
                 moment: "start",
-                failure: Option.some("GitHub returned 502"),
+                failure: "GitHub returned 502",
               },
             ],
           );
@@ -437,7 +437,7 @@ describe("Label changes that a Loop declares", () => {
             .pipe(Effect.repeat({ until: (found) => found.length > 0, schedule: polling }));
           assert.deepStrictEqual(
             refused.map(({ moment, failure }) => ({ moment, failure })),
-            [{ moment: "question", failure: Option.some("Label not found") }],
+            [{ moment: "question", failure: "Label not found" }],
           );
         }).pipe(
           Effect.provide(
@@ -612,7 +612,7 @@ describe("Label changes that a Loop declares", () => {
             const refused = yield* records.failed(failed.attempts.map(({ id }) => id));
             assert.deepStrictEqual(
               refused.map(({ moment, failure }) => ({ moment, failure })),
-              [{ moment: "question", failure: Option.some("GitHub returned 502") }],
+              [{ moment: "question", failure: "GitHub returned 502" }],
             );
 
             const relabeled = yield* engine.submit(submission({ number: 25, item }));

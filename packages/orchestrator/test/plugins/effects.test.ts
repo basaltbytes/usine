@@ -2,7 +2,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { LoopFile } from "@usine/config/loop";
 import { AttemptId, AttemptTask } from "@usine/core/attempt";
-import { AgentFailure } from "@usine/core/attempt/failure";
+import { AgentFailure, QuestionFailure } from "@usine/core/attempt/failure";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { ItemKey } from "@usine/core/item";
@@ -37,7 +37,7 @@ import {
 } from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { loopEffectsLayer } from "../../src/effects.ts";
-import { effectFailureNeed } from "../../src/operator/overview/effects.ts";
+import { effectFailureNeed, inlineFailures } from "../../src/operator/overview/effects.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor, RunningSources } from "../../src/plugins/supervisor.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
@@ -51,7 +51,7 @@ const post = EffectName.make("fixture.post");
 const spec = (name: EffectName): EffectSpec => ({
   name,
   args: Schema.JsonObject,
-  moments: ["start", "failed"],
+  moments: ["start", "question", "failed"],
   streams: "any",
   templated: false,
   revertible: name === guard,
@@ -124,9 +124,13 @@ it.live.each([
   }).pipe(Effect.scoped),
 );
 
-it.live.each([guard, post])(
+it.live.each([
+  [guard, "start"],
+  [guard, "question"],
+  [post, "start"],
+] as const)(
   "dispatches %s to its live handler and preserves the run policy after shutdown",
-  (name) =>
+  ([name, moment]) =>
     Effect.gen(function* () {
       const stream = StreamName.make("trigger.ping");
       const loop = LoopFile.make({
@@ -134,7 +138,7 @@ it.live.each([guard, post])(
         effects: [
           DeclaredEffect.make({
             use: name,
-            on: name === guard ? ["start"] : ["start", "failed"],
+            on: name === guard ? [moment] : ["start", "failed"],
             with: {},
           }),
         ],
@@ -185,7 +189,11 @@ it.live.each([guard, post])(
         execute: () =>
           Effect.suspend(() => {
             starts++;
-            return Effect.fail(AgentFailure.make({ message: "Agent result" }));
+            return Effect.fail(
+              moment === "question"
+                ? QuestionFailure.make({ question: "Which transport?" })
+                : AgentFailure.make({ message: "Agent result" }),
+            );
           }),
       });
       const runtime = engineLayer(InstanceDirectory.make(directory)).pipe(
@@ -208,7 +216,7 @@ it.live.each([guard, post])(
           pullRequest: Option.none(),
           handoff: Option.none(),
         };
-        const context = yield* effects.context(run, "start", Option.none());
+        const context = yield* effects.context(run, moment, Option.none());
         const prepared = yield* effects.declared(run, context, name === post);
         assert(Option.isSome(prepared));
         assert.strictEqual(prepared.value[0]?.bound.effect, name);
@@ -225,7 +233,28 @@ it.live.each([guard, post])(
           );
         assert.strictEqual(snapshot.run.state._tag, "Failed");
         const records = yield* EffectApplications;
-        if (name === guard) {
+        if (moment === "question") {
+          assert.strictEqual(starts, 1);
+          const [attempt] = snapshot.attempts;
+          assert(
+            attempt !== undefined &&
+              Option.isSome(attempt.outcome) &&
+              attempt.outcome.value._tag === "Failed",
+          );
+          assert.deepStrictEqual(
+            attempt.outcome.value.failure,
+            QuestionFailure.make({ question: "Which transport?" }),
+          );
+          const rows = yield* records.failed([attempt.id]);
+          const fields = inlineFailures(rows);
+          const refusal = fields.effectFailures?.[0];
+          assert(refusal !== undefined);
+          assert.strictEqual(refusal.effect, guard);
+          assert.strictEqual(refusal.moment, "question");
+          assert.include(refusal.message, "fixture plugin isn't running");
+          const standalone = yield* records.failures;
+          assert.deepStrictEqual(standalone, []);
+        } else if (name === guard) {
           assert.strictEqual(starts, 0);
           assert.strictEqual(snapshot.attempts.length, 3);
           for (const { outcome } of snapshot.attempts) {

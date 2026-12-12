@@ -1,3 +1,4 @@
+import { AttemptId } from "@usine/core/attempt";
 import { QuestionFailure, BlockedFailure } from "@usine/core/attempt/failure";
 import { LoopOutcome, OutcomeName } from "@usine/core/loop";
 import { StepResult } from "@usine/core/step/result";
@@ -279,8 +280,8 @@ it.live.each(["committed", "pending", "applying"] as const)(
           const [row] = rows;
           assert(row !== undefined);
           if (stage === "applying") {
-            assert.strictEqual(row.state, "failed");
-            assert.include(row.failure ?? "", "may have applied");
+            assert(row.state === "failed");
+            assert.include(row.failure, "may have applied");
           } else assert.strictEqual(row.state, "applied");
         }).pipe(Effect.provide(runtime));
         yield* check;
@@ -408,5 +409,68 @@ it.live("rejects a failed application without a refusal message at the storage b
         EffectApplications.layer.pipe(Layer.provideMerge(localSqliteLayer(directory))),
       ),
     ),
+  ),
+);
+
+it.live.each(["pending", "applying"] as const)(
+  "rejects a %s application with a failure at the storage boundary",
+  (state) =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO usine_effect_applications
+          (application_key,run_id,attempt_id,loop_name,repository,effect,origin,moment,args_json,state,deferred,started_at,failure)
+          VALUES ('invalid','run','attempt','loop','example/repo','fixture.post','driver','start','{}',${state},1,
+            '2026-12-01T00:00:00.000Z','refused')`;
+        const records = yield* EffectApplications;
+        const error = yield* Effect.flip(records.history([AttemptId.make("attempt")]));
+        assert.strictEqual(error._tag, "EnginePersistenceError");
+      }).pipe(
+        Effect.provide(
+          EffectApplications.layer.pipe(Layer.provideMerge(localSqliteLayer(directory))),
+        ),
+      ),
+    ),
+);
+
+it.live("records binding refusals without delivering unbound arguments", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+        Effect.fail(QuestionFailure.make({ question: "Which transport?" })),
+      ]);
+      const host = Layer.succeed(LoopEffects)({
+        ...LoopEffects.empty,
+        declared: (_run, { moment }, deferred) =>
+          Effect.succeedSome(
+            (moment === "question" && !deferred) || (moment === "failed" && deferred)
+              ? [{ ...notification("unbound"), refusal: Option.some("Invalid template") }]
+              : [],
+          ),
+        apply: () => Effect.die("Delivered an unbound effect"),
+      });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const records = yield* EffectApplications;
+        const accepted = yield* engine.submit(submission({ number: 1 }));
+        assert(accepted._tag === "Claimed");
+        const snapshot = yield* waitFor(
+          engine,
+          accepted.runId,
+          ({ run }) => run.state._tag === "Failed",
+        );
+        const deferred = yield* records.failures.pipe(
+          Effect.repeat({ until: (rows) => rows.length > 0, schedule: polling }),
+        );
+        const inline = yield* records.failed(snapshot.attempts.map(({ id }) => id));
+        assert.deepStrictEqual(
+          [...inline, ...deferred].map(({ moment, failure }) => [moment, failure]),
+          [
+            ["question", "Invalid template"],
+            ["failed", "Invalid template"],
+          ],
+        );
+      }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
+    }),
   ),
 );
