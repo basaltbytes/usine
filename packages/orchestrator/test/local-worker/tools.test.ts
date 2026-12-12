@@ -185,7 +185,8 @@ it.live(
         const past = yield* reader.call({}, Option.some("more"));
         assert.include(past.text, "budget of 3");
         const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-        assert.notInclude(yield* encode(child.request.environment), secret);
+        const environmentText = yield* encode(child.request.environment);
+        assert.notInclude(environmentText, secret);
         const files = yield* fs.readDirectory(child.request.cwd, { recursive: true });
         for (const file of files) {
           const path = child.request.cwd + "/" + file;
@@ -201,7 +202,8 @@ it.live(
         const transcript = yield* runs.transcript(
           TranscriptAllQuery.make({ attemptId: attempt.id }),
         );
-        assert.notInclude(yield* encode(transcript), secret);
+        const transcriptText = yield* encode(transcript);
+        assert.notInclude(transcriptText, secret);
         const rows = yield* (yield* EffectApplications).history([attempt.id]);
         assert.equal(rows.length, 1);
         const view = yield* (yield* RunGitHubChanges).read([], accepted.runId);
