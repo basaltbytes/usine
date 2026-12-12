@@ -1,7 +1,7 @@
 import { NodeCrypto } from "@effect/platform-node";
 import { MemberAccess } from "../../src/auth/access.ts";
 import { administratorPermissions, type PermissionGrant } from "@usine/core/access";
-import { UiOrigin } from "@usine/config/factory";
+import { AppOrigin, UiOrigin } from "@usine/config/factory";
 import { localActor, OperatorLogin } from "@usine/core/operator";
 import { ConfigProvider, Context, Effect, Layer, Option, Redacted } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -110,7 +110,7 @@ export const authFixture = (
       authenticationLayer({
         origin,
         uiUrl,
-        origins: [UiOrigin.make("https://client.example")],
+        origins: [UiOrigin.make("https://client.example"), AppOrigin.make("myapp://client")],
         localToken: Redacted.make(localSecret),
         trustedProxies,
       }).pipe(

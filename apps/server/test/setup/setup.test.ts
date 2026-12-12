@@ -449,6 +449,8 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
         }),
       ),
     )(begun.manifest).pipe(Effect.orDie);
+    const start = yield* f.request("/api/setup/app/start?state=" + begun.state, undefined, {});
+    assert.equal(start.status, 404);
     const manifest = json1;
     assert.deepEqual(manifest.default_permissions, {
       ...REQUIRED_REPOSITORY_PERMISSIONS,
@@ -1126,6 +1128,11 @@ it.each([true, false])(
         returnTo: "https://evil.example/",
       });
       assert.equal(invalid.status, 400);
+      const other = "http://127.0.0.1:8123/setup";
+      const neighbor = yield* f.request("/api/setup/manifest", { name: "other", returnTo: other });
+      const first = yield* Schema.decodeUnknownEffect(Schema.Struct({ start: Schema.String }))(
+        yield* bodyOf(neighbor),
+      );
       const begun = yield* f.request("/api/setup/manifest", { name: "usine", returnTo });
       assert.isNull(begun.headers.get("set-cookie"));
       const body = yield* bodyOf(begun);
@@ -1156,6 +1163,12 @@ it.each([true, false])(
       );
       const saved = yield* f.fs.exists(f.directory + "/" + GITHUB_APP_SECRETS_PATH);
       assert.equal(saved, success);
+      const otherCallback = yield* f.request(
+        "/api/setup/callback" + new URL(first.start).search + "&code=other",
+        undefined,
+        {},
+      );
+      assert.include(yield* Effect.promise(() => otherCallback.text()), other + "?result=failed");
       const expired = yield* f.request(url.pathname + url.search);
       assert.equal(expired.status, 404);
     }).pipe(run, Effect.runPromise),

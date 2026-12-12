@@ -400,11 +400,22 @@ describe("usine CLI", () => {
 
 it.effect("checks site boundaries and requires HTTPS away from loopback", () =>
   Effect.gen(function* () {
-    const host = ["up", "--host", "0.0.0.0", "--origin", "http://10.0.0.5:7331"];
-    const refused = yield* parseCli(host, noEnvironment).pipe(Effect.flip);
-    assert.include(refused.message, "--allow-insecure-http");
-    const insecure = yield* parseCli([...host, "--allow-insecure-http"], noEnvironment);
-    assert(insecure._tag === "UpCommand" && insecure.allowInsecureHttp);
+    for (const args of [
+      [],
+      ["--origin", "http://127.0.0.1:7331"],
+      ["--origin", "http://10.0.0.5:7331"],
+    ]) {
+      const host = ["up", "--host", "0.0.0.0", ...args];
+      const refused = yield* parseCli(host, noEnvironment).pipe(Effect.flip);
+      assert.include(refused.message, "--allow-insecure-http");
+      const insecure = yield* parseCli([...host, "--allow-insecure-http"], noEnvironment);
+      assert(insecure._tag === "UpCommand" && insecure.allowInsecureHttp);
+    }
+    const mixed = yield* parseCli(
+      ["up", "--origin", "http://localhost:7331", "--ui-url", "https://localhost:5174"],
+      noEnvironment,
+    ).pipe(Effect.flip);
+    assert.include(mixed.message, "session cookie");
     const args = ["up", "--no-web", "--origin", "https://usine.example.test", "--ui-url"];
     const ok = yield* parseCli([...args, "https://app.example.test"], noEnvironment);
     assert(ok._tag === "UpCommand" && ok.noWeb);

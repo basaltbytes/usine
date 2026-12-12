@@ -94,7 +94,7 @@ it.live(
               );
               assert.isNull(response.headers.get("access-control-allow-origin"));
             }
-            for (const origin of services.authentication.origins) {
+            for (const origin of [services.authentication.origin, "https://client.example"]) {
               const response = yield* Effect.promise(() =>
                 request("/api/auth/session", {
                   headers: { origin, authorization: `Bearer ${localSecret}` },

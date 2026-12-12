@@ -11,9 +11,9 @@ import { GitHubUser } from "../../src/auth/model.ts";
 import { alice, authFixture } from "./fixture.ts";
 import { cookie } from "./requests.ts";
 
-it.live(
-  "signs a CLI in with a bare link through a personal instance without the UI",
-  () =>
+it.live.each(["approve", "deny"])(
+  "returns the browser decision to the CLI on a personal instance without the UI (%s)",
+  (decision) =>
     Effect.gen(function* () {
       const context = yield* Layer.build(NodeHttpServer.layerTest);
       const address = Context.get(context, HttpServer.HttpServer).address;
@@ -77,7 +77,7 @@ it.live(
       const answer = yield* webRequest(origin + "/api/auth/app/authorize", {
         method: "POST",
         headers,
-        body: new URLSearchParams({ request, csrf, decision: "approve" }),
+        body: new URLSearchParams({ request, csrf, decision }),
       });
       const body = yield* Effect.promise(() => answer.text());
       const target = new URL((/href="([^"]+)"/u.exec(body)?.[1] ?? "").replaceAll("&amp;", "&"));
@@ -86,6 +86,14 @@ it.live(
       assert.equal(wrong.status, 400);
       const complete = yield* webRequest(target);
       assert.equal(complete.status, 200);
+      if (decision === "deny") {
+        assert.equal(target.searchParams.get("error"), "denied");
+        assert.isFalse(target.searchParams.has("code"));
+        const refused = yield* Fiber.join(cli).pipe(Effect.flip);
+        assert.equal(refused.message, "Sign-in was denied.");
+        assert.notInclude(lines.join(" "), "Instance token");
+        return;
+      }
       yield* Fiber.join(cli);
       const token = /shown once\):\n(\S+)/u.exec(lines.join("\n"))?.[1] ?? "";
       const access = yield* auth.authenticate(token);

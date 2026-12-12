@@ -1,10 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
-import { TokenName } from "../../src/auth/model.ts";
 import { assert, it } from "@effect/vitest";
-import { Clock, Effect, Layer, Option, Schema, Redacted } from "effect";
+import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { appSignIn } from "../../src/auth/app.ts";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpRouter } from "effect/http";
 import { DESKTOP_APP_RETURN, DESKTOP_APP_ORIGIN } from "@usine/api/desktop";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { verifierChallenge } from "../../src/auth/crypto.ts";
@@ -16,6 +14,7 @@ const origin = "https://usine.example";
 const verifier = "v".repeat(43);
 const fixture = Effect.fn("App.fixture")(function* (empty: boolean = false) {
   const services = yield* authFixture(empty ? [] : [alice]);
+  const clock = Context.make(Clock.Clock, yield* Clock.Clock);
   const app = HttpRouter.toWebHandler(
     Layer.merge(authenticatedRoutes(services).routes, securityMiddleware(services.authentication)),
     { disableLogger: true },
@@ -36,29 +35,40 @@ const fixture = Effect.fn("App.fixture")(function* (empty: boolean = false) {
             : { "content-type": "application/json", ...headers },
       };
       if (body !== undefined) options.body = body instanceof URLSearchParams ? body : jsonKey(body);
-      return app.handler(new Request(origin + path, options));
+      return app.handler(new Request(origin + path, options), clock);
     });
-  const start = (returnTo: string, headers: Record<string, string> = {}) =>
+  const start = (returnTo: string, headers: Record<string, string> = {}, proof = verifier) =>
     send(
       "/api/auth/app/requests",
       {
         returnTo,
         name: "<script>alert(1)</script>",
-        challenge: verifierChallenge(verifier),
+        challenge: verifierChallenge(proof),
         scopes: [{ permission: "read", scope: { _tag: "Instance" } }],
       },
       headers,
     );
-  const create = (returnTo: string, headers?: Record<string, string>) =>
-    start(returnTo, headers).pipe(
+  const create = (returnTo: string, headers?: Record<string, string>, proof = verifier) =>
+    start(returnTo, headers, proof).pipe(
       Effect.flatMap((response) => Effect.promise(() => response.json())),
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ request: Schema.String }))),
       Effect.map(({ request }) => request),
     );
-  return { services, send, start, create };
+  const signIn = Effect.gen(function* () {
+    const link = yield* services.authentication.link;
+    const signed = yield* send("/api/auth/link/consume", { token: linkToken(link) });
+    const headers = { origin, cookie: cookie(signed) };
+    const session = yield* send("/api/auth/session", undefined, headers);
+    const { csrf } = yield* read(session, Schema.Struct({ csrf: Schema.String }));
+    return { headers, csrf };
+  });
+  return { services, send, start, create, signIn };
 });
 
+const read = <A, I>(response: Response, schema: Schema.Codec<A, I>) =>
+  Effect.promise(() => response.json()).pipe(Effect.flatMap(Schema.decodeUnknownEffect(schema)));
 const text = (response: Response) => Effect.promise(() => response.text());
+const exchangePath = "/api/auth/app/token";
 const authorize = "/api/auth/app/authorize";
 it.live.each([DESKTOP_APP_RETURN, "http://127.0.0.1:8123/return", "http://[::1]:9090/cb"])(
   "signs in, approves and redeems once at %s",
@@ -96,9 +106,10 @@ it.live.each([DESKTOP_APP_RETURN, "http://127.0.0.1:8123/return", "http://[::1]:
       assert.equal(wrong.status, 403);
       const approved = yield* send(authorize, consent, headers);
       const answer = yield* text(approved);
+      assert.equal((yield* send(authorize, consent, headers)).status, 404);
       assert.include(answer, returnTo + "?request=" + request);
       const code = /code=([\w-]+)/u.exec(answer)?.[1] ?? "";
-      const exchange = send("/api/auth/app/token", { code, verifier });
+      const exchange = send(exchangePath, { code, verifier });
       const response = yield* exchange;
       assert.equal(response.status, 200);
       const replay = yield* exchange;
@@ -126,9 +137,9 @@ it.live.each([DESKTOP_APP_RETURN, "http://127.0.0.1:8123/return", "http://[::1]:
     }).pipe(Effect.scoped),
 );
 
-it.live("refuses other destinations and ignores cookies from the desktop origin", () =>
+it.live("refuses other destinations", () =>
   Effect.gen(function* () {
-    const { services, send, start } = yield* fixture();
+    const { start } = yield* fixture();
     for (const url of [
       "https://evil.example/",
       "http://localhost:9/",
@@ -138,39 +149,47 @@ it.live("refuses other destinations and ignores cookies from the desktop origin"
       const response = yield* start(url);
       assert.equal(response.status, 400);
     }
-    const headers = { origin: DESKTOP_APP_ORIGIN };
-    const preflight = yield* send(
-      "/api/auth/session",
-      undefined,
-      {
-        ...headers,
-        "access-control-request-method": "GET",
-        "access-control-request-headers": "authorization",
-      },
-      "OPTIONS",
-    );
-    assert.equal(preflight.status, 204);
-    assert.isNull(preflight.headers.get("access-control-allow-credentials"));
-    const link = yield* services.authentication.link;
-    const signed = yield* send("/api/auth/link/consume", { token: linkToken(link) });
-    const refused = yield* send("/api/auth/session", undefined, {
-      ...headers,
-      cookie: cookie(signed),
-    });
-    assert.equal(refused.status, 401);
-    const ok = yield* send("/api/auth/session", undefined, {
-      ...headers,
-      authorization: "Bearer " + localSecret,
-    });
-    assert.equal(ok.status, 200);
   }).pipe(Effect.scoped),
+);
+
+it.live.each([DESKTOP_APP_ORIGIN, "myapp://client"])(
+  "accepts only bearer credentials from %s",
+  (appOrigin) =>
+    Effect.gen(function* () {
+      const { services, send } = yield* fixture();
+      const headers = { origin: appOrigin };
+      const preflight = yield* send(
+        "/api/auth/session",
+        undefined,
+        {
+          ...headers,
+          "access-control-request-method": "GET",
+          "access-control-request-headers": "authorization",
+        },
+        "OPTIONS",
+      );
+      assert.equal(preflight.status, 204);
+      assert.isNull(preflight.headers.get("access-control-allow-credentials"));
+      const link = yield* services.authentication.link;
+      const signed = yield* send("/api/auth/link/consume", { token: linkToken(link) });
+      const refused = yield* send("/api/auth/session", undefined, {
+        ...headers,
+        cookie: cookie(signed),
+      });
+      assert.equal(refused.status, 401);
+      const ok = yield* send("/api/auth/session", undefined, {
+        ...headers,
+        authorization: "Bearer " + localSecret,
+      });
+      assert.equal(ok.status, 200);
+    }).pipe(Effect.scoped),
 );
 
 it.live(
   "requires setup authority on the app request for first enrollment and refreshes after GitHub",
   () =>
     Effect.gen(function* () {
-      const { send, create, services } = yield* fixture(true);
+      const { send, create, services, signIn } = yield* fixture(true);
       const setupLink = yield* services.authentication.link;
       const refused = yield* send("/api/auth/link/consume", {
         token: linkToken(setupLink),
@@ -178,11 +197,13 @@ it.live(
       });
       assert.equal(refused.status, 403);
       assert.isNull(refused.headers.get("set-cookie"));
-      for (const admin of [false, true]) {
-        const id = yield* create(
-          DESKTOP_APP_RETURN,
-          admin ? { authorization: "Bearer " + localSecret } : {},
-        );
+      const { headers, csrf } = yield* signIn;
+      for (const [credentials, admin] of [
+        [{}, false],
+        [headers, false],
+        [{ ...headers, "x-usine-csrf": csrf }, true],
+      ] as const) {
+        const id = yield* create(DESKTOP_APP_RETURN, credentials);
         const start = yield* send("/api/auth/github?app_request=" + id);
         const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
         const callback = yield* send("/api/auth/callback?state=" + state + "&code=ok", undefined, {
@@ -199,68 +220,110 @@ it.live(
     }).pipe(Effect.scoped),
 );
 
-it.effect("expires a narrowed device token", () =>
+it.effect("enforces device scopes and expiry and refuses device cookies for approval", () =>
   Effect.gen(function* () {
-    const { authentication } = yield* authFixture();
-    const now = yield* Clock.currentTimeMillis;
-    const name = TokenName.make("terminal");
-    const flow = yield* authentication.startDevice({
-      name,
-      scopes: [],
-      expiresAt: now + 3000,
-    });
+    const { send, create } = yield* fixture();
+    const expiresAt = (yield* Clock.currentTimeMillis) + 3000;
+    const scopes = [{ permission: "read", scope: { _tag: "Instance" } }];
+    const flow = yield* send("/api/auth/device", { name: "terminal", scopes, expiresAt });
+    const { id } = yield* read(flow, Schema.Struct({ id: Schema.String }));
     yield* TestClock.adjust("1 second");
-    const token = yield* authentication.pollDevice(Redacted.value(flow.id));
-    assert(Option.isSome(token));
-    const secret = Redacted.value(token.value.secret);
-    const access = yield* authentication.authenticate(secret);
-    assert.deepEqual(access.permissions, []);
+    const polled = yield* send("/api/auth/device/poll", { id });
+    const { token } = yield* read(polled, Schema.Struct({ token: Schema.String }));
+    const bearer = { authorization: "Bearer " + token };
+    const session = yield* send("/api/auth/session", undefined, bearer);
+    const can = Schema.Struct({ allowed: Schema.Boolean });
+    const access = yield* read(
+      session,
+      Schema.Struct({
+        permissions: Schema.Array(Schema.Json),
+        csrf: Schema.String,
+        can: Schema.Struct({ tokens: can, revokeToken: can, createToken: can, setScopes: can }),
+      }),
+    );
+    assert.deepEqual(access.permissions, scopes);
+    assert.deepEqual(access.can, {
+      tokens: { allowed: true },
+      revokeToken: { allowed: true },
+      createToken: { allowed: false },
+      setScopes: { allowed: false },
+    });
+    const request = yield* create(DESKTOP_APP_RETURN);
+    const consent = new URLSearchParams({ request, decision: "approve", csrf: access.csrf });
+    const refused = yield* send(authorize, consent, { origin, cookie: "usine_session=" + token });
+    assert.equal(refused.status, 401);
     yield* TestClock.adjust("2 seconds");
-    const expired = yield* authentication.authenticate(secret).pipe(Effect.flip);
-    assert.equal(expired.code, "auth.unauthenticated");
+    assert.equal((yield* send("/api/auth/session", undefined, bearer)).status, 401);
   }).pipe(Effect.scoped),
 );
 
-it.effect(
-  "evicts the oldest request and rejects expired requests, expired codes and incorrect verifiers",
-  () =>
+it.effect.each(["correct", "swapped"])(
+  "pairs concurrent approvals with their own return and verifier (%s)",
+  (pairing) =>
     Effect.gen(function* () {
-      const { authentication } = yield* authFixture();
-      const flow = appSignIn(authentication);
-      const link = yield* authentication.link;
-      const session = yield* authentication.consumeLink(linkToken(link));
-      const request = HttpServerRequest.fromWeb(
-        new Request(origin + authorize, {
-          method: "POST",
-          headers: { origin, cookie: `usine_session=${Redacted.value(session.secret)}` },
-        }),
-      );
-      const start = flow.create(
-        {
-          returnTo: DESKTOP_APP_RETURN,
-          name: TokenName.make("desktop"),
-          challenge: verifierChallenge(verifier),
-        },
-        request,
-      );
-      const oldest = yield* start;
-      yield* Effect.forEach(Array.from({ length: 64 }), () => start, { discard: true });
-      const first = yield* flow.authorize(oldest.request, request);
-      assert.equal(first.status, 404);
-      for (const wrong of [true, false]) {
-        const current = yield* start;
-        const response = yield* flow.decide(current.request, session.csrf, "approve", request);
-        const page = HttpServerResponse.toWeb(response);
-        const body = yield* text(page);
-        const code = /code=([\w-]+)/u.exec(body)?.[1] ?? "";
+      const { create, send, signIn } = yield* fixture();
+      const { headers, csrf } = yield* signIn;
+      const other = "http://127.0.0.1:8123/return";
+      const secondVerifier = "w".repeat(43);
+      const first = yield* create(DESKTOP_APP_RETURN);
+      const second = yield* create(other, {}, secondVerifier);
+      const approve = Effect.fn("Test.approve")(function* (request: string, returnTo: string) {
+        const consent = new URLSearchParams({ request, decision: "approve", csrf });
+        const html = yield* text(yield* send(authorize, consent, headers));
+        assert.include(html, returnTo + "?request=" + request);
+        const code = /code=([\w-]+)/u.exec(html)?.[1] ?? "";
         assert.isNotEmpty(code);
-        if (!wrong) yield* TestClock.adjust("60 seconds");
-        const invalid = yield* flow.exchange(code, wrong ? "another" : verifier).pipe(Effect.flip);
-        assert.equal(invalid.code, "auth.app_code_refused");
-      }
-      const pending = yield* start;
-      yield* TestClock.adjust("11 minutes");
-      const expired = yield* flow.authorize(pending.request, request);
-      assert.equal(expired.status, 404);
+        return code;
+      });
+      const secondCode = yield* approve(second, other);
+      const firstCode = yield* approve(first, DESKTOP_APP_RETURN);
+      const swapped = pairing === "swapped";
+      const a = yield* send(exchangePath, {
+        code: firstCode,
+        verifier: swapped ? secondVerifier : verifier,
+      });
+      const b = yield* send(exchangePath, {
+        code: secondCode,
+        verifier: swapped ? verifier : secondVerifier,
+      });
+      assert.equal(a.status, swapped ? 401 : 200);
+      assert.equal(b.status, swapped ? 401 : 200);
     }).pipe(Effect.scoped),
+);
+
+it.effect("evicts the oldest request and rejects expired codes and requests", () =>
+  Effect.gen(function* () {
+    const { create, send, signIn } = yield* fixture();
+    const { headers, csrf } = yield* signIn;
+    const start = create(DESKTOP_APP_RETURN);
+    const oldest = yield* start;
+    yield* Effect.forEach(Array.from({ length: 64 }), () => start, { discard: true });
+    assert.equal((yield* send(authorize + "?request=" + oldest)).status, 404);
+    const request = yield* start;
+    const consent = new URLSearchParams({ request, decision: "approve", csrf });
+    const html = yield* text(yield* send(authorize, consent, headers));
+    const code = /code=([\w-]+)/u.exec(html)?.[1] ?? "";
+    assert.isNotEmpty(code);
+    yield* TestClock.adjust("60 seconds");
+    assert.equal((yield* send(exchangePath, { code, verifier })).status, 401);
+    const pending = yield* start;
+    yield* TestClock.adjust("10 minutes");
+    assert.equal((yield* send(authorize + "?request=" + pending)).status, 404);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("refuses an expired setup request even when its GitHub state is still valid", () =>
+  Effect.gen(function* () {
+    const { create, send, services } = yield* fixture(true);
+    const id = yield* create(DESKTOP_APP_RETURN, { authorization: "Bearer " + localSecret });
+    yield* TestClock.adjust("1 minute");
+    const start = yield* send("/api/auth/github?app_request=" + id);
+    const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
+    yield* TestClock.adjust("9 minutes");
+    const callback = yield* send("/api/auth/callback?state=" + state + "&code=ok", undefined, {
+      cookie: cookie(start),
+    });
+    assert.equal(callback.status, 404);
+    assert.deepEqual(yield* services.store.members, []);
+  }).pipe(Effect.scoped),
 );
