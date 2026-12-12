@@ -1,0 +1,42 @@
+# @usine/plugin-github
+
+## 0.1.0
+
+### Minor Changes
+
+- 249ba15: Loops can declare named outcomes without labels and use `github.labels` or `webhook.post` at nine moments, including the four ways a run closes. An instance administrator configures webhook endpoints and secrets. Needs attention offers **Send again** for failed webhook deliveries and **Retry label change** for failed closing labels. Each retry uses the original arguments and delivery key. If usine cannot prepare a moment’s effects, **Loop effects skipped** shows why.
+  
+  The engine replaces its label-specific port with `LoopEffects`, `EffectRunner`, and `EffectApplications` from `@usine/engine/effects`. CI waits store bound effects. Existing label declarations, saved CI waits, and label history carry forward.
+- 586f618: The `github` plugin reads `poll_interval` and `webhooks` from its entry under `plugins.github`, and its webhook secret from `plugins.github.secrets.webhook_secret`. In `endpoint` mode, it sets the App's webhook URL to `webhooks.public_url` when it starts, and reports `github.webhook_silent` when no verified delivery arrives in ten minutes, with one log line for the silence. Outside `endpoint` mode, the server answers `POST /webhooks/github` with 404 before it reads the secret or the body. Its settings check refuses webhooks with a personal identity, which the core no longer checks, and `endpoint` mode unless `secrets.webhook_secret` names a variable that is set. The check runs at each start too, so an `endpoint` entry whose variable is unset at a start keeps the plugin stopped, with no polling, until the variable is set and the instance restarts.
+- c095ea5: The `github` plugin moves to its own package, `@usine/plugin-github`, which depends on `@usine/plugin`, `@usine/core` and `@usine/github` only and reaches GitHub through the `github` host service. Its root entry exports the plugin as default, with its stream descriptors, settings schema and settings check. The orchestrator registers the `github` and `schedule` plugins in its composition root: `@usine/orchestrator/shipped-plugins` replaces `@usine/orchestrator/plugins/bundled` and exports `shippedPlugins`, `shippedStreams`, `shippedStreamCatalog` and `configuredPluginSettings`, and `@usine/orchestrator/polling-triggers` is removed. A plugin's layer and its settings check run with their host services and the optional services that their manifest lists only, and no service of the core.
+- 7555b53: Loops can select a work repository by name or expression. Sources own their item keys and describe the items shown on run pages. The SQLite upgrade preserves existing item history, pending resets, and step outputs. `CodeHost` supplies repository URLs and attempt credentials. Agents report issues they open with `[usine:issue <number>]`. usine verifies the issues and links them to the originating run and item. If verification fails, the attempt stops without an automatic retry to avoid opening duplicates.
+
+### Patch Changes
+
+- Updated dependencies [ef995b1]
+- Updated dependencies [905f42e]
+- Updated dependencies [5cf410b]
+- Updated dependencies [c095ea5]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [b26993c]
+- Updated dependencies [c095ea5]
+- Updated dependencies [c095ea5]
+- Updated dependencies [c095ea5]
+- Updated dependencies [249ba15]
+- Updated dependencies [905f42e]
+- Updated dependencies [b26993c]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [94fdae5]
+- Updated dependencies [586f618]
+- Updated dependencies [586f618]
+- Updated dependencies [5cf410b]
+- Updated dependencies [586f618]
+- Updated dependencies [c095ea5]
+- Updated dependencies [94fdae5]
+- Updated dependencies [7555b53]
+- Updated dependencies [b26993c]
+  - @usine/core@0.11.0
+  - @usine/github@0.9.0
+  - @usine/plugin@0.1.0

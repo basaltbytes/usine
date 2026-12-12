@@ -1,5 +1,28 @@
 # @usine/cloudflare
 
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies [ef995b1]
+- Updated dependencies [905f42e]
+- Updated dependencies [5cf410b]
+- Updated dependencies [14edee7]
+- Updated dependencies [d4f63fe]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [b26993c]
+- Updated dependencies [3609688]
+- Updated dependencies [249ba15]
+- Updated dependencies [905f42e]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [586f618]
+- Updated dependencies [7555b53]
+- Updated dependencies [b26993c]
+  - @usine/core@0.11.0
+  - @usine/agents@0.8.3
+
 ## 0.3.2
 
 ### Patch Changes

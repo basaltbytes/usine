@@ -1,5 +1,51 @@
 # @usine/config
 
+## 0.10.0
+
+### Minor Changes
+
+- 905f42e: The configuration editor asks the server to read, check, and write its drafts. `POST /api/configuration/entities/:kind/:identifier/draft` reads a draft as text or form JSON without storing it and returns it in both forms with the problems of its schema, and `GET /api/configuration/templates/:kind/:identifier` returns the draft that a new entity starts from. `GET /api/configuration/capabilities` adds the entity kinds that have a form, the worker kinds, and the providers that take an API key. `GET /api/configuration/revisions/:number` returns each change's text, and its `project` query parameter keeps the changes to that project. In the web UI, a save is one request whose refusal shows each problem at its field, and every form shows the problems of its draft as the person types. `@usine/config` adds `formatConfigurationForm`, `checkConfigurationDraft`, and `parseConfigurationDraft`, and `@usine/api/configuration` adds `ConfigurationDraft`, `ConfigurationDraftView`, `ConfigurationCapabilitiesView`, `ConfigurationRevisionDetailView`, and `FlowLoopJson`.
+- 94fdae5: A loop's trigger is one generic `Trigger` class in the new `@usine/config/stream` subpath: `on` is a `StreamName`, `if`, `label`, `without` and `backfill` are the core's keys, and every other key is a setting of the stream, kept in `settings` and spread into the trigger in the encoded form. `IssueTrigger`, `PullRequestTrigger`, `ScheduleTrigger`, `Stream`, `triggerLabels`, `Cron`, `TimeZone`, `environmentFor` and the GitHub and schedule environments are removed, with the `@usine/config/trigger` subpath. `ConfigParser.layer` now requires `StreamCatalog`, and `makeConfigParser` takes the catalog: parsing checks a loop against the descriptor of its stream, decodes its settings with the descriptor's schema, and fails a loop on an unregistered stream at `trigger.on`, which the configuration store quarantines. `parseLoopDraft` and `LoopFile` check only the structure. The old stream names `issue` and `pr` decode as `github.issue` and `github.pr` (`STREAM_ALIASES`), and encoding writes the new names. `evaluateLoopPriority` takes the loop's CEL environment, which `loopEnvironment` in `@usine/config/payload-slices` builds from a stream's environment.
+- b3cdd02: Serve the web UI from a matching package or a separate same-site host, or run the API alone. Configure the listen address and public UI URL at launch. Native clients can complete setup and sign in through browser approval with a verified return. Device tokens support narrower permissions, expiry and self-revocation. The API exports web routes and desktop addresses, configuration accepts app origins, and check runs use the public UI URL when available.
+- 249ba15: Loops can declare named outcomes without labels and use `github.labels` or `webhook.post` at nine moments, including the four ways a run closes. An instance administrator configures webhook endpoints and secrets. Needs attention offers **Send again** for failed webhook deliveries and **Retry label change** for failed closing labels. Each retry uses the original arguments and delivery key. If usine cannot prepare a moment’s effects, **Loop effects skipped** shows why.
+  
+  The engine replaces its label-specific port with `LoopEffects`, `EffectRunner`, and `EffectApplications` from `@usine/engine/effects`. CI waits store bound effects. Existing label declarations, saved CI waits, and label history carry forward.
+- 586f618: A configuration declares and configures plugins in `plugins:`, a table keyed by plugin name. An entry holds `package`, the npm package installed in the instance folder (none for a plugin that ships with the server), `secrets`, which maps each secret ID to the environment variable that holds it, and the plugin's settings directly under its name. Each entry is a configuration entity of the new kind `plugin`, which round-trips through export and import. `@usine/config/plugin` exports `PluginEntry`, `PluginEntries`, `PluginCatalog`, and `pluginEntryProblems`: the parser decodes an entry's settings with the schema of a plugin whose manifest the server holds, and refuses an unknown setting, a missing required secret, or an undeclared one at its path under `plugins.<name>`. It keeps the entry of any other plugin as written, without a `package` for a plugin that ships with the server: `KnownPlugins.bundled` names those plugins whether or not they loaded. A loop on a stream of a plugin that isn't loaded is quarantined, not refused, when the configuration has an entry for the plugin or the plugin ships with the server; `ConfigParser.unloadedStream` takes the declared plugin names. `settings.poll_interval` becomes `settings.ci_poll_interval`, how often the CI fiber reconciles, and `plugins.github.poll_interval`. The top-level `webhooks` becomes `plugins.github.webhooks`. The stored configuration is upgraded once, with both intervals set to the old value and the webhook secret mapped to `USINE_GITHUB_WEBHOOK_SECRET` in `endpoint` mode, even when the upgraded configuration has another problem. Both old keys are refused with a message that names their new places, and the history that still holds them replays. `ConfigProblem` gains an optional `code` and `data`.
+- 7555b53: Loops can select a work repository by name or expression. Sources own their item keys and describe the items shown on run pages. The SQLite upgrade preserves existing item history, pending resets, and step outputs. `CodeHost` supplies repository URLs and attempt credentials. Agents report issues they open with `[usine:issue <number>]`. usine verifies the issues and links them to the originating run and item. If verification fails, the attempt stops without an automatic retry to avoid opening duplicates.
+
+### Patch Changes
+
+- ef995b1: The HTTP contract that clients use is in the new package `@usine/api`, published at its own version, 0.1.0, which depends only on `@usine/core` and `effect`. `UsineApi` at its root is the whole instance API; `@usine/api/operator`, `/auth`, `/setup`, `/providers` and `/changes` hold the groups, and `/overview`, `/board`, `/task`, `/run`, `/transcript`, `/desk`, `/needs`, `/configuration`, `/statistics`, `/conversation`, `/workers`, `/upgrade` and `/github` hold the view schemas. `@usine/orchestrator/operator` no longer re-exports the view schemas, and `@usine/orchestrator/operator/http` keeps only server helpers. `@usine/core` adds `attention`, `checks`, `configuration`, `expression`, `trigger`, `files`, `pull-request` and `run/submission`, and takes the schemas that views embed from `@usine/config`, `@usine/engine`, `@usine/executor`, `@usine/agents`, `@usine/expression` and `@usine/github`, which re-export them. `ProviderStatus` and `ProviderLoginView` move from `@usine/gateway` to `@usine/api/providers`. The server answers the sign-in, setup and provider endpoints from their declared groups, so each answer is encoded with its declared schema. The wire JSON, cookies, redirects and the OpenAPI document are unchanged, with two differences in status on those endpoints: a request body over 4 MiB gets HTTP 413 with an empty body instead of HTTP 400 with an `AuthenticationError` body, and a body that doesn't decode gets HTTP 400 before the HTTP 409 and HTTP 503 checks, such as adding a member while the instance acts as a personal identity, or a setup or provider request while the server has no setup or provider service.
+- 94fdae5: Schemas that a plugin names are now declared in `@usine/core` and re-exported from their former subpaths, so imports don't change: `Source` and `Environment` with its parts from `@usine/expression/expression-engine`, the submission results and `RevokeScope` from `@usine/engine/engine`, `CursorKey` from `@usine/engine/cursor`, `DeclaredLabel` and `GitHubLabelColor` from `@usine/config/label`, and `RepositoryLabel`, `RepositoryLabelName`, and `RepositoryLabelColor` from `@usine/github/polling`. `@usine/expression` now depends on `@usine/core`.
+- Updated dependencies [ef995b1]
+- Updated dependencies [905f42e]
+- Updated dependencies [5cf410b]
+- Updated dependencies [c095ea5]
+- Updated dependencies [14edee7]
+- Updated dependencies [d4f63fe]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [b26993c]
+- Updated dependencies [c095ea5]
+- Updated dependencies [3609688]
+- Updated dependencies [249ba15]
+- Updated dependencies [905f42e]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [94fdae5]
+- Updated dependencies [586f618]
+- Updated dependencies [586f618]
+- Updated dependencies [5cf410b]
+- Updated dependencies [586f618]
+- Updated dependencies [c095ea5]
+- Updated dependencies [94fdae5]
+- Updated dependencies [7555b53]
+- Updated dependencies [b26993c]
+  - @usine/core@0.11.0
+  - @usine/agents@0.8.3
+  - @usine/expression@0.7.1
+  - @usine/plugin@0.1.0
+
 ## 0.9.0
 
 ### Minor Changes
