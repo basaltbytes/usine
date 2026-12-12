@@ -74,6 +74,17 @@ const serverFetch = async (input: RequestInfo | URL) => {
   );
   server.requests.push(url.pathname);
   switch (url.pathname) {
+    case "/api/changes":
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            new ChangeStream().addEventListener("change", (e) => {
+              if (e instanceof MessageEvent)
+                controller.enqueue(new TextEncoder().encode(`event: change\ndata: ${e.data}\n\n`));
+            });
+          },
+        }),
+      );
     case "/api/views/navigation":
     case "/api/views/attention":
       return Response.json(overviewViewAnswer(overviewWith(server.webPages), url.pathname));
@@ -110,7 +121,7 @@ describe("each page that the essential pages hide", () => {
     server.requests = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = serverFetch;
-    vi.stubGlobal("EventSource", ChangeStream);
+
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
@@ -352,7 +363,7 @@ it("shows Page not shown at a hidden URL and the page once the setting changes",
   server.webPages = "essential";
   const originalFetch = globalThis.fetch;
   globalThis.fetch = serverFetch;
-  vi.stubGlobal("EventSource", ChangeStream);
+
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });

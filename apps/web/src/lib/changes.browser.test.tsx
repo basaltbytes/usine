@@ -5,7 +5,20 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { connectChanges, connectionQuery } from "./changes";
 
+import type { ChangeStream } from "~/lib/stream";
+import { ChangeNotice } from "@usine/api/changes";
+import { Schema } from "effect";
 class Source extends EventTarget {
+  connect(on: Parameters<ChangeStream["connect"]>[0]) {
+    this.onopen = () => on.state("connected");
+    this.onerror = () => on.state("disconnected");
+    this.addEventListener("change", (event) => {
+      if (event instanceof MessageEvent)
+        on.notice(Schema.decodeSync(Schema.fromJsonString(ChangeNotice))(event.data));
+    });
+    return this.close;
+  }
+
   onopen: ((event: Event) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   close = () => {};
@@ -62,7 +75,7 @@ beforeEach(() => {
       </QueryClientProvider>,
     ),
   );
-  disconnect = connectChanges(client, () => source);
+  disconnect = connectChanges(client, source);
 });
 afterEach(() => {
   disconnect();

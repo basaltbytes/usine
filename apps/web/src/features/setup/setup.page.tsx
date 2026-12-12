@@ -1,3 +1,4 @@
+import { apiUrls } from "~/lib/client";
 import { ProviderConnections } from "~/components/providers/connections";
 import { CheckCircleIcon } from "@phosphor-icons/react";
 import type { AccessProblem, AccessProblemEntry } from "@usine/api/github";
@@ -139,7 +140,10 @@ export const SetupPage = ({ error }: SetupPageProps) => {
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">{signInHelp}</p>
               {state.github ? (
-                <Button nativeButton={false} render={<a href="/api/auth/github" />}>
+                <Button
+                  nativeButton={false}
+                  render={<a href={apiUrls().authentication.github({ query: {} })} />}
+                >
                   {signInLabel}
                 </Button>
               ) : (

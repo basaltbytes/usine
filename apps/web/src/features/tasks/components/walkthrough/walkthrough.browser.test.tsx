@@ -457,8 +457,8 @@ it("shows no Walkthrough tab and opens on Result for a task without one", async 
     .element(outputsSection.getByRole("button", { name: "Open the start-dev run" }))
     .toBeVisible();
   await expect
-    .element(outputsSection.getByRole("link", { name: "Download coverage as JSON" }))
-    .toHaveAttribute("href", "/api/runs/run-dev/outputs/coverage");
+    .element(outputsSection.getByRole("button", { name: "Download coverage as JSON" }))
+    .toBeVisible();
   expect(outputRequests).toEqual([]);
 });
 
@@ -480,7 +480,7 @@ it("shows when output retention removed a walkthrough, and doesn't read it", asy
   const outputsSection = page.getByRole("region", { name: /^Outputs/u });
   await expect.element(outputsSection).toMatchTextContent(`Removed ${timestampLabel(prunedAt)}`);
   await expect
-    .element(outputsSection.getByRole("link", { name: "Download coverage as JSON" }))
+    .element(outputsSection.getByRole("button", { name: "Download coverage as JSON" }))
     .not.toBeInTheDocument();
   expect(outputRequests).toEqual([]);
 });

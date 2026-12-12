@@ -1,4 +1,5 @@
-import { csrfToken } from "./auth";
+import { clientConfig, clientFetch } from "./client";
+import { AuthApi } from "@usine/api/auth";
 import { UsineApi } from "@usine/api";
 import { apiErrors, isApiError, OperationRefused } from "@usine/api/errors";
 import { ApiVersionHeader, type ApiVersions } from "@usine/api/versions";
@@ -8,31 +9,36 @@ import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
+let csrf = "";
+
 /**
  * Whether a 401 answer to the absolute `url` sends the browser to sign-in: for the session read and
- * for every path outside `/api/auth/`. Sign-in steps, such as consuming a link, answer 401 with a
+ * for every path outside the authentication group. Sign-in steps, such as consuming a link, answer 401 with a
  * reason that the sign-in page shows.
  */
 export const redirectsToSignIn = (url: string) => {
   const path = new URL(url).pathname;
-  return path === "/api/auth/session" || !path.startsWith("/api/auth/");
+  const { session, info } = AuthApi.endpoints;
+  return (
+    path === session.path || !path.startsWith(info.path.slice(0, info.path.lastIndexOf("/") + 1))
+  );
 };
 
 const makeClient = () =>
   HttpApiClient.make(UsineApi, {
-    baseUrl: globalThis.location.origin,
+    baseUrl: clientConfig().baseUrl.origin,
     transformClient: (client) =>
       client.pipe(
         HttpClient.mapRequest((request) =>
           HttpClientRequest.setHeaders(request, {
-            "x-usine-csrf": csrfToken(),
+            "x-usine-csrf": csrf,
             [ApiVersionHeader]: webRelease,
           }),
         ),
         HttpClient.tap((response) =>
           Effect.sync(() => {
             if (response.status === 401 && redirectsToSignIn(response.request.url))
-              window.location.replace("/sign-in");
+              clientConfig().onUnauthorized();
           }),
         ),
       ),
@@ -81,7 +87,7 @@ const run = <A, E>(
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       // The default keeps the first `fetch` that it sees; this one reads `globalThis.fetch` on each
       // request, so a page that replaces it, such as a test, sees every request.
-      Effect.provideService(FetchHttpClient.Fetch, (input, init) => globalThis.fetch(input, init)),
+      Effect.provideService(FetchHttpClient.Fetch, clientFetch),
       Effect.provide(FetchHttpClient.layer),
     ),
     signal === undefined ? undefined : { signal },
@@ -129,6 +135,12 @@ export const walkthroughApi = <A, E>(
 export const authApi = <A, E>(
   request: (client: Clients["authentication"]) => Effect.Effect<A, E>,
 ): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.authentication)));
+
+export const readSession = async () => {
+  const session = await authApi((client) => client.session());
+  csrf = session.csrf;
+  return session;
+};
 
 /** Runs a request of the setup group, as `api` does. */
 export const setupApi = <A, E>(

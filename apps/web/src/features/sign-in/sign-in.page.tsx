@@ -1,3 +1,4 @@
+import { apiUrls } from "~/lib/client";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -45,7 +46,10 @@ export const SignInPage = ({ error }: SignInPageProps) => {
         ) : (
           <>
             {data.github && (
-              <Button nativeButton={false} render={<a href="/api/auth/github" />}>
+              <Button
+                nativeButton={false}
+                render={<a href={apiUrls().authentication.github({ query: {} })} />}
+              >
                 {githubSignIn}
               </Button>
             )}

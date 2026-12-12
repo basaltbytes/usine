@@ -7,7 +7,7 @@ import {
 import { UsineApi } from "@usine/api";
 import { ChangeNotice, isStaleAfter, type ReadKey, staleness } from "@usine/api/changes";
 import type { ProjectId } from "@usine/core/project";
-import { Schema } from "effect";
+import { changeStream, type ChangeStream } from "./stream";
 
 /**
  * The contract read of a query: its operation, as a key of the contract's staleness table, and
@@ -85,18 +85,8 @@ export const refreshReads = (client: QueryClient) =>
     },
   });
 
-type ChangeSource = Pick<EventTarget, "addEventListener"> & {
-  onopen: ((event: Event) => void) | null;
-  onerror: ((event: Event) => void) | null;
-  close: () => void;
-};
-
 /** Opens the app's one subscription and refreshes active reads every minute during disconnection. */
-export const connectChanges = (
-  client: QueryClient,
-  createSource: () => ChangeSource = () => new EventSource("/api/changes"),
-) => {
-  const source = createSource();
+export const connectChanges = (client: QueryClient, stream: ChangeStream = changeStream) => {
   let fallback: ReturnType<typeof setInterval> | undefined;
   let active = true;
   const scheduleRollover = (): ReturnType<typeof setTimeout> => {
@@ -120,7 +110,6 @@ export const connectChanges = (
       if (fallback !== undefined) clearInterval(fallback);
       fallback = undefined;
     } else if (fallback === undefined) {
-      void client.invalidateQueries({ queryKey: ["auth-session"] });
       fallback = setInterval(() => {
         void client.invalidateQueries({
           predicate: (query) => query.isActive() && query.meta?.refreshLabel !== undefined,
@@ -128,23 +117,16 @@ export const connectChanges = (
       }, 60_000);
     }
   };
-  source.onopen = () => state("connected");
-  source.onerror = () => state("disconnected");
-  source.addEventListener("change", (event) => {
-    if (!active || !(event instanceof MessageEvent)) return;
-    const notice = Schema.decodeUnknownExit(Schema.fromJsonString(ChangeNotice))(event.data);
-    if (notice._tag === "Failure") {
-      source.close();
-      state("disconnected");
-      return;
-    }
-    void invalidateChanges(client, notice.value);
-  });
-  // A stream that cannot connect still has the same slow recovery path.
   state("disconnected");
+  const close = stream.connect({
+    state,
+    notice: (notice) => {
+      if (active) void invalidateChanges(client, notice);
+    },
+  });
   return () => {
     active = false;
-    source.close();
+    close();
     if (fallback !== undefined) clearInterval(fallback);
     clearTimeout(rollover);
   };
