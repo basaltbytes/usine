@@ -501,6 +501,13 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   };
 });
 
+// A handoff commits as soon as the engine claims the fix. Its worker starts asynchronously.
+const waitForFixTask = (setup: CiScenario) =>
+  Ref.get(setup.tasks).pipe(
+    Effect.repeat({ until: (tasks) => tasks.length >= 2, schedule: Schedule.spaced("10 millis") }),
+    Effect.timeout("25 seconds"),
+  );
+
 // Opens a Run of `triggered` for the Item numbered `item` and waits until it waits for CI.
 const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
   triggered: LoopFile,
@@ -1694,6 +1701,7 @@ it.live(
           const source = yield* engine.inspect(runId);
           assert(source.run.state._tag === "HandedOff");
           assert.include(source.run.state.reason, "CI failed: ci, build (amd64).");
+          yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -1738,6 +1746,7 @@ it.live(
           assert.include(source.run.state.reason, "CI failed: external-ci.");
           const fix = yield* engine.inspect(source.run.state.fixRunId);
           assert.include(fix.task, "external-ci\nBuild failed");
+          yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -1781,6 +1790,7 @@ it.live(
           const source = yield* engine.inspect(runId);
           assert(source.run.state._tag === "HandedOff");
           assert.include(source.run.state.reason, "CI failed: ci, deploy-preview.");
+          yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -1872,6 +1882,7 @@ it.live(
           const source = yield* engine.inspect(runId);
           assert(source.run.state._tag === "HandedOff");
           assert.include(source.run.state.reason, "CI failed: external-ci.");
+          yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -2000,6 +2011,7 @@ it.live.each([
 
           const source = yield* engine.inspect(runId);
           assert.strictEqual(source.run.state._tag, outcome);
+          if (outcome === "HandedOff") yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, outcome === "HandedOff" ? 2 : 1);
         }).pipe(Effect.provide(setup.runtime));
       }),
