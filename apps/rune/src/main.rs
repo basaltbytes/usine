@@ -13,7 +13,8 @@ use tracing_subscriber::EnvFilter;
 
 use usine_rune::state::{AppState, scenes};
 use usine_rune::ui;
-use usine_rune_core::commands::{BackendEvent, EventSink};
+use usine_rune_core::auth_flow::DESKTOP_URL_SCHEME;
+use usine_rune_core::commands::{AppCommand, BackendEvent, EventSink};
 use usine_rune_core::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, display_origin_host, resolve_instance_dir,
 };
@@ -79,8 +80,69 @@ fn resolve_initial_instance_dir(options: &LaunchOptions) -> PathBuf {
     resolve_instance_dir(options, &persisted, &paths)
 }
 
+fn handle_open_url(state: &mut AppState, url: &str, tx: &mut Tx) {
+    rune_notify::bring_to_front();
+    state.handle_incoming_url(url, tx);
+}
+
+fn register_desktop_url_scheme(
+    app_handle: &AppHandle<AppState>,
+    cmd_tx: tokio::sync::mpsc::UnboundedSender<AppCommand>,
+) {
+    let reg = app_handle.register_url_scheme(DESKTOP_URL_SCHEME);
+    let thread_tx = cmd_tx.clone();
+    let spawned = std::thread::Builder::new()
+        .name("usine-url-scheme".to_owned())
+        .spawn(move || {
+            let registered = match tokio::runtime::Builder::new_current_thread().build() {
+                Ok(rt) => match rt.block_on(reg) {
+                    Ok(()) => {
+                        info!(
+                            scheme = DESKTOP_URL_SCHEME,
+                            registered = true,
+                            "Registered desktop URL scheme"
+                        );
+                        true
+                    }
+                    Err(err) => {
+                        info!(
+                            scheme = DESKTOP_URL_SCHEME,
+                            registered = false,
+                            reason = %err,
+                            "Desktop URL scheme registration unavailable; falling back to loopback"
+                        );
+                        false
+                    }
+                },
+                Err(err) => {
+                    warn!(
+                        error = %err,
+                        "Could not start runtime for desktop URL scheme registration"
+                    );
+                    false
+                }
+            };
+            if let Err(err) = thread_tx.send(AppCommand::SetUrlSchemeRegistered(registered)) {
+                warn!(
+                    error = %err,
+                    "Failed to send URL scheme registration status to backend runtime"
+                );
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(error = %err, "Could not spawn desktop URL scheme registration thread");
+        if let Err(send_err) = cmd_tx.send(AppCommand::SetUrlSchemeRegistered(false)) {
+            warn!(
+                error = %send_err,
+                "Failed to report fallback URL scheme status to backend runtime"
+            );
+        }
+    }
+}
+
 fn handle_quit_cleanup(_state: &mut AppState, cleanup: QuitCleanup, _tx: &mut Tx) {
     let Some(runtime) = take_active_runtime() else {
+        rune::release_instance();
         cleanup.finish();
         return;
     };
@@ -97,6 +159,7 @@ fn handle_quit_cleanup(_state: &mut AppState, cleanup: QuitCleanup, _tx: &mut Tx
             if let Some(rt) = active {
                 rt.shutdown_and_wait();
             }
+            rune::release_instance();
             cleanup.finish();
         });
     if let Err(err) = spawned {
@@ -108,6 +171,7 @@ fn handle_quit_cleanup(_state: &mut AppState, cleanup: QuitCleanup, _tx: &mut Tx
         if let Some(rt) = active {
             rt.shutdown_and_wait();
         }
+        rune::release_instance();
     }
 }
 
@@ -119,6 +183,7 @@ impl Drop for RuntimeShutdownGuard {
             info!("Cleaning up managed local usine server via shutdown guard");
             runtime.shutdown_and_wait();
         }
+        rune::release_instance();
     }
 }
 
@@ -191,6 +256,10 @@ fn main() -> ExitCode {
 
     let gui_launch = is_gui_launch(&raw_args);
     if gui_launch {
+        rune::url_schemes([DESKTOP_URL_SCHEME]);
+        if !rune::single_instance("dev.usine.desktop") {
+            return ExitCode::SUCCESS;
+        }
         rune::prewarm_gpu();
         drop(rune_notify::register(&rune_notify::Identity::new(
             "dev.usine.desktop",
@@ -253,6 +322,7 @@ fn main() -> ExitCode {
         state
     })
         .on_key_up_capture(ui::on_key_up)
+        .on_open_url(handle_open_url)
         .ambient_fps(30.0)
         .unfocused_fps(12.0)
         .chrome(chrome)
@@ -278,10 +348,13 @@ fn main() -> ExitCode {
             });
             let runtime = start_runtime(launch_options.clone(), sink);
             let cmd_tx = runtime.sender();
+            if gui_launch {
+                register_desktop_url_scheme(&app_handle, cmd_tx.clone());
+            }
             store_active_runtime(runtime);
             app_handle.update(move |state, tx| {
                 tx.instant();
-                state.cmd_tx = Some(cmd_tx);
+                state.set_cmd_tx(cmd_tx);
             });
         })
         .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup)

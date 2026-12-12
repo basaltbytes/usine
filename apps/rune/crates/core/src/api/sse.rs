@@ -31,6 +31,29 @@ pub enum SseFrame {
     Comment(String),
 }
 
+/// Configuration for the reconnecting SSE change stream (`GET /api/changes`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SseConfig {
+    /// Optional `x-usine-api-version` header override. When `None`, the client's configured
+    /// `client_version` is used.
+    pub client_version: Option<String>,
+}
+
+/// Lifecycle, notice, and terminal error events emitted by [`run_change_stream_with_events`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChangeStreamEvent {
+    Connected(bool),
+    Notice(ChangeNotice),
+    Unauthorized {
+        message: String,
+    },
+    VersionMismatch {
+        server: String,
+        client: String,
+        message: String,
+    },
+}
+
 /// Incremental UTF-8 SSE parser safe across arbitrary TCP chunk boundaries.
 #[derive(Default)]
 pub struct SseParser {
@@ -135,44 +158,94 @@ fn next_backoff(current: Duration) -> Duration {
     current.saturating_mul(2).min(MAX_BACKOFF)
 }
 
-/// Runs the reconnecting SSE change stream until `shutdown` transitions to `true`.
+/// Runs the reconnecting SSE change stream until `shutdown` transitions to `true` or the server
+/// returns a terminal `401` (unauthorized) or `426` (`api.version_mismatch`).
 pub async fn run_change_stream<F, S>(
     client: Arc<UsineClient>,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: watch::Receiver<bool>,
     mut on_notice: F,
     mut on_connection: S,
 ) where
     F: FnMut(ChangeNotice) + Send,
     S: FnMut(bool) + Send,
 {
+    run_change_stream_with_events(client, SseConfig::default(), shutdown, move |event| {
+        match event {
+            ChangeStreamEvent::Connected(connected) => on_connection(connected),
+            ChangeStreamEvent::Notice(notice) => on_notice(notice),
+            ChangeStreamEvent::Unauthorized { .. } | ChangeStreamEvent::VersionMismatch { .. } => {}
+        }
+    })
+    .await;
+}
+
+/// Runs the reconnecting SSE change stream and reports notices, connection toggles, and terminal
+/// `401 Unauthorized` / `426 api.version_mismatch` outcomes via `on_event`.
+pub async fn run_change_stream_with_events<F>(
+    client: Arc<UsineClient>,
+    config: SseConfig,
+    mut shutdown: watch::Receiver<bool>,
+    mut on_event: F,
+) where
+    F: FnMut(ChangeStreamEvent) + Send,
+{
     let mut last_event_id: Option<String> = None;
     let mut backoff = INITIAL_BACKOFF;
     let mut is_connected = false;
 
-    let set_connected = |connected: bool, current: &mut bool, cb: &mut S| {
+    let set_connected = |connected: bool, current: &mut bool, cb: &mut F| {
         if *current != connected {
             *current = connected;
-            cb(connected);
+            cb(ChangeStreamEvent::Connected(connected));
         }
     };
 
     loop {
         if *shutdown.borrow() {
-            set_connected(false, &mut is_connected, &mut on_connection);
+            set_connected(false, &mut is_connected, &mut on_event);
             debug!("SSE change stream stopping on shutdown");
             return;
         }
 
-        let connect_fut = client.open_changes_stream(last_event_id.as_deref());
+        let version_override = config.client_version.as_deref();
+        let had_local_member = client.is_local_admin_mode() && client.member_login().is_some();
+        let connect_fut =
+            client.open_changes_stream_with_version(last_event_id.as_deref(), version_override);
         let response = tokio::select! {
             res = connect_fut => res,
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {
-                    set_connected(false, &mut is_connected, &mut on_connection);
+                    set_connected(false, &mut is_connected, &mut on_event);
                     return;
                 }
                 continue;
             }
+        };
+
+        let response = match response {
+            Err(ApiError::Http { status: 401, .. }) if had_local_member => {
+                debug!("SSE /api/changes returned 401 for upgraded local member; refreshing session");
+                client.clear_member_session();
+                if let Err(err) = client.upgrade_to_member_session().await {
+                    debug!(
+                        error = %err,
+                        "Re-upgrading local member session for SSE failed; retrying with admin token"
+                    );
+                }
+                let retry_fut = client
+                    .open_changes_stream_with_version(last_event_id.as_deref(), version_override);
+                tokio::select! {
+                    res = retry_fut => res,
+                    changed = shutdown.changed() => {
+                        if changed.is_err() || *shutdown.borrow() {
+                            set_connected(false, &mut is_connected, &mut on_event);
+                            return;
+                        }
+                        continue;
+                    }
+                }
+            }
+            other => other,
         };
 
         match response {
@@ -181,7 +254,7 @@ pub async fn run_change_stream<F, S>(
                     resume = last_event_id.as_deref().unwrap_or("initial"),
                     "Connected to SSE /api/changes"
                 );
-                set_connected(true, &mut is_connected, &mut on_connection);
+                set_connected(true, &mut is_connected, &mut on_event);
                 backoff = INITIAL_BACKOFF;
 
                 let mut parser = SseParser::new();
@@ -192,7 +265,7 @@ pub async fn run_change_stream<F, S>(
                         item = tokio::time::timeout(READ_IDLE_TIMEOUT, stream.next()) => item,
                         changed = shutdown.changed() => {
                             if changed.is_err() || *shutdown.borrow() {
-                                set_connected(false, &mut is_connected, &mut on_connection);
+                                set_connected(false, &mut is_connected, &mut on_event);
                                 debug!("SSE change stream closed cleanly on shutdown");
                                 return;
                             }
@@ -216,7 +289,7 @@ pub async fn run_change_stream<F, S>(
                                                 if last_event_id.is_none() {
                                                     last_event_id = Some(notice.revision.to_string());
                                                 }
-                                                on_notice(notice);
+                                                on_event(ChangeStreamEvent::Notice(notice));
                                             }
                                             Ok(None) => {
                                                 debug!(event = ?event.event, "Ignoring non-change SSE event");
@@ -247,10 +320,38 @@ pub async fn run_change_stream<F, S>(
                     }
                 }
 
-                set_connected(false, &mut is_connected, &mut on_connection);
+                set_connected(false, &mut is_connected, &mut on_event);
+            }
+            Err(ApiError::Http {
+                status: 401,
+                message,
+                ..
+            }) => {
+                set_connected(false, &mut is_connected, &mut on_event);
+                warn!(message = %message, "SSE /api/changes returned 401; stopping reconnects");
+                on_event(ChangeStreamEvent::Unauthorized { message });
+                return;
+            }
+            Err(ApiError::VersionMismatch {
+                server,
+                client: client_ver,
+                message,
+            }) => {
+                set_connected(false, &mut is_connected, &mut on_event);
+                warn!(
+                    server = %server,
+                    client = %client_ver,
+                    "SSE /api/changes returned 426 version mismatch; stopping reconnects"
+                );
+                on_event(ChangeStreamEvent::VersionMismatch {
+                    server,
+                    client: client_ver,
+                    message,
+                });
+                return;
             }
             Err(err) => {
-                set_connected(false, &mut is_connected, &mut on_connection);
+                set_connected(false, &mut is_connected, &mut on_event);
                 warn!(
                     error = %err,
                     retry_ms = backoff.as_millis() as u64,
@@ -446,5 +547,135 @@ mod tests {
         let conn_states = states.lock().expect("lock").clone();
         assert!(conn_states.contains(&true));
         assert_eq!(conn_states.last(), Some(&false));
+    }
+
+    #[tokio::test]
+    async fn stops_reconnecting_on_401_and_sends_version_header() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let seen_versions: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_clone = Arc::clone(&seen_versions);
+
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]);
+                let ver = head.lines().find_map(|line| {
+                    let (k, v) = line.split_once(':')?;
+                    k.eq_ignore_ascii_case("x-usine-api-version")
+                        .then(|| v.trim().to_owned())
+                });
+                seen_clone.lock().expect("lock").push(ver);
+                let body = r#"{"code":"auth.unauthenticated","data":{},"message":"Token revoked"}"#;
+                let resp = format!(
+                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                if socket.write_all(resp.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let client = Arc::new(
+            UsineClient::new_remote(format!("http://127.0.0.1:{port}"), "revoked-tok")
+                .expect("client")
+                .with_client_version(Some("0.14.0".to_owned())),
+        );
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let events: Arc<Mutex<Vec<ChangeStreamEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let events_clone = Arc::clone(&events);
+
+        let task = tokio::spawn(run_change_stream_with_events(
+            client,
+            SseConfig::default(),
+            shutdown_rx,
+            move |ev| {
+                events_clone.lock().expect("lock").push(ev);
+            },
+        ));
+
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("stream exits immediately on 401")
+            .expect("task join");
+
+        let versions = seen_versions.lock().expect("lock").clone();
+        assert_eq!(versions, vec![Some("0.14.0".to_owned())]);
+
+        let recorded = events.lock().expect("lock").clone();
+        assert_eq!(
+            recorded,
+            vec![ChangeStreamEvent::Unauthorized {
+                message: "Token revoked".to_owned(),
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn stops_reconnecting_on_426_version_mismatch_with_config_override() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let seen_versions: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_clone = Arc::clone(&seen_versions);
+
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]);
+                let ver = head.lines().find_map(|line| {
+                    let (k, v) = line.split_once(':')?;
+                    k.eq_ignore_ascii_case("x-usine-api-version")
+                        .then(|| v.trim().to_owned())
+                });
+                seen_clone.lock().expect("lock").push(ver);
+                let body = r#"{"code":"api.version_mismatch","data":{"server":"0.15.0","client":"0.14.0"},"message":"Version mismatch"}"#;
+                let resp = format!(
+                    "HTTP/1.1 426 Upgrade Required\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                if socket.write_all(resp.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let client = Arc::new(
+            UsineClient::new_remote(format!("http://127.0.0.1:{port}"), "tok").expect("client"),
+        );
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let events: Arc<Mutex<Vec<ChangeStreamEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let events_clone = Arc::clone(&events);
+
+        let task = tokio::spawn(run_change_stream_with_events(
+            client,
+            SseConfig {
+                client_version: Some("0.14.0".to_owned()),
+            },
+            shutdown_rx,
+            move |ev| {
+                events_clone.lock().expect("lock").push(ev);
+            },
+        ));
+
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("stream exits immediately on 426")
+            .expect("task join");
+
+        let versions = seen_versions.lock().expect("lock").clone();
+        assert_eq!(versions, vec![Some("0.14.0".to_owned())]);
+
+        let recorded = events.lock().expect("lock").clone();
+        assert_eq!(
+            recorded,
+            vec![ChangeStreamEvent::VersionMismatch {
+                server: "0.15.0".to_owned(),
+                client: "0.14.0".to_owned(),
+                message: "Version mismatch".to_owned(),
+            }]
+        );
     }
 }

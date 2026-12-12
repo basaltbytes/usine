@@ -1,26 +1,68 @@
 //! Background Tokio runtime controller and headless live smoke test.
 
 mod actor;
+mod browser_auth;
+mod connections;
 mod fetch;
 mod invalidation;
 mod lifecycle;
 mod mutations;
 mod refresh;
+mod setup_flow;
 mod smoke;
+#[cfg(test)]
+mod wave_b1_tests;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 use crate::commands::{AppCommand, EventSink};
-use crate::config::LaunchOptions;
+use crate::config::{DesktopPaths, LaunchOptions};
+use crate::keychain::{OsKeychainStore, SecretStore};
 use crate::server::terminate_pid_sync;
+use crate::version_gate::CLIENT_VERSION;
 
 pub use fetch::is_valid_github_owner;
 pub use smoke::{SmokeTestSummary, run_smoke_test};
+
+const DEFAULT_SETUP_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+pub(crate) struct ActorStartConfig {
+    pub options: LaunchOptions,
+    pub sink: Arc<dyn EventSink>,
+    pub secret_store: Arc<dyn SecretStore>,
+    pub paths_override: Option<DesktopPaths>,
+    pub client_version: String,
+    pub supported_api_major: Option<u64>,
+    pub setup_poll_interval: Duration,
+    #[cfg(test)]
+    pub preconnected_local: Option<(String, String)>,
+}
+
+impl ActorStartConfig {
+    pub(crate) fn new(
+        options: LaunchOptions,
+        sink: Arc<dyn EventSink>,
+        secret_store: Arc<dyn SecretStore>,
+    ) -> Self {
+        Self {
+            options,
+            sink,
+            secret_store,
+            paths_override: None,
+            client_version: CLIENT_VERSION.to_owned(),
+            supported_api_major: None,
+            setup_poll_interval: DEFAULT_SETUP_POLL_INTERVAL,
+            #[cfg(test)]
+            preconnected_local: None,
+        }
+    }
+}
 
 /// Handle to the background Tokio runtime thread managing the local `@usine/server`,
 /// HTTP client, and SSE change stream.
@@ -78,8 +120,21 @@ impl Drop for RuntimeHandle {
     }
 }
 
-/// Starts the background Tokio runtime on a dedicated OS thread so the GUI main thread stays free.
+/// Starts the background Tokio runtime on a dedicated OS thread using the platform OS keychain.
 pub fn start_runtime(options: LaunchOptions, sink: Arc<dyn EventSink>) -> RuntimeHandle {
+    start_runtime_with_store(options, sink, Arc::new(OsKeychainStore::probe()))
+}
+
+/// Starts the background Tokio runtime on a dedicated OS thread with an injected [`SecretStore`].
+pub fn start_runtime_with_store(
+    options: LaunchOptions,
+    sink: Arc<dyn EventSink>,
+    secret_store: Arc<dyn SecretStore>,
+) -> RuntimeHandle {
+    start_runtime_with_config(ActorStartConfig::new(options, sink, secret_store))
+}
+
+pub(crate) fn start_runtime_with_config(config: ActorStartConfig) -> RuntimeHandle {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let active_pid = Arc::new(AtomicU32::new(0));
     let pid_for_thread = Arc::clone(&active_pid);
@@ -98,7 +153,7 @@ pub fn start_runtime(options: LaunchOptions, sink: Arc<dyn EventSink>) -> Runtim
                     return;
                 }
             };
-            rt.block_on(actor::run_actor(options, sink, cmd_rx, pid_for_thread));
+            rt.block_on(actor::run_actor(config, cmd_rx, pid_for_thread));
         });
 
     let join_handle = match thread {

@@ -20,6 +20,7 @@ use usine_rune_core::commands::{
     PermissionAnswer,
 };
 use usine_rune_core::conversations::PendingMessage;
+use usine_rune_core::version_gate::VersionGateState;
 
 use crate::state::{AppState, ConversationPanelView, OwnerAvatarEntry, Route, scenes};
 use crate::ui::{on_key, view};
@@ -59,7 +60,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 30, "expected exactly 30 headless scenes");
+    assert_eq!(list.len(), 33, "expected exactly 33 headless scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -2538,4 +2539,152 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.entity_editor.dirty);
     assert_eq!(rt.state.route, Route::Overview);
+}
+
+#[test]
+fn desktop_connection_browser_sign_in_and_version_gate_scenes_audit() {
+    // 1. "connections" scene: modal, no-keychain notice, active device token, list, and form.
+    let (conn_rt, _rx) = build_scene_runtime("connections");
+    assert!(
+        conn_rt.find("connections-modal-dialog").is_some(),
+        "connections scene must mount connections-modal dialog surface"
+    );
+    assert!(
+        conn_rt.find("connections-no-keychain-notice").is_some(),
+        "connections scene must mount connections-no-keychain-notice"
+    );
+    assert!(
+        conn_rt.find("connections-active-token").is_some(),
+        "connections scene must mount connections-active-token"
+    );
+    assert!(
+        conn_rt.find("connections-list").is_some(),
+        "connections scene must mount connections-list"
+    );
+    assert!(
+        conn_rt.find("connections-add-remote-form").is_some(),
+        "connections scene must mount connections-add-remote-form"
+    );
+    let conn_texts = collect_visible_text(&conn_rt);
+    assert!(
+        conn_texts
+            .iter()
+            .any(|t| t.contains("usine desktop on macbook")),
+        "connections scene must display the active device token name"
+    );
+    assert!(
+        conn_texts.iter().any(|t| t.starts_with("Expires ")),
+        "connections scene must display the active device token expiry"
+    );
+    assert!(
+        conn_texts
+            .iter()
+            .any(|t| t == "https://usine.example.com"),
+        "connections scene must list the remote origin URL"
+    );
+
+    // 2. "browser-sign-in" scene: waiting state, Open again + Cancel, no-keychain notice, zero inputs.
+    let (auth_rt, _rx) = build_scene_runtime("browser-sign-in");
+    assert!(
+        auth_rt.find("browser-auth-waiting").is_some(),
+        "browser-sign-in scene must mount browser-auth-waiting"
+    );
+    assert!(
+        auth_rt.find("browser-auth-open-again-btn").is_some(),
+        "browser-sign-in scene must mount Open again button"
+    );
+    assert!(
+        auth_rt.find("browser-auth-cancel-btn").is_some(),
+        "browser-sign-in scene must mount Cancel button"
+    );
+    assert!(
+        auth_rt.find("sign-in-no-keychain-notice").is_some(),
+        "browser-sign-in scene must mount sign-in-no-keychain-notice"
+    );
+    let auth_texts = collect_visible_text(&auth_rt);
+    assert!(auth_texts.iter().any(|t| t == "Waiting for the browser"));
+    assert!(auth_texts.iter().any(|t| t == "Open again"));
+    assert!(auth_texts.iter().any(|t| t == "Cancel"));
+    let auth_a11y = auth_rt.accessibility_json().to_string();
+    assert!(
+        !auth_a11y.contains("\"text-input\"") && !auth_a11y.contains("\"password-input\""),
+        "browser-sign-in scene must never render code-entry or pasted-link text inputs"
+    );
+
+    // 3. "version-mismatch" scene: blocking screen with both versions, Switch connection…, no Reload.
+    let (ver_rt, _rx) = build_scene_runtime("version-mismatch");
+    assert!(
+        ver_rt.find("version-gate-screen").is_some(),
+        "version-mismatch scene must mount version-gate-screen"
+    );
+    assert!(
+        ver_rt.find("version-gate-switch-connection").is_some(),
+        "version-mismatch scene must mount version-gate-switch-connection"
+    );
+    let ver_texts = collect_visible_text(&ver_rt);
+    assert!(
+        ver_texts.iter().any(|t| t.contains("0.10.0")),
+        "version-mismatch scene must display client version 0.10.0"
+    );
+    assert!(
+        ver_texts.iter().any(|t| t.contains("0.11.0")),
+        "version-mismatch scene must display server version 0.11.0"
+    );
+    assert!(
+        ver_texts.iter().any(|t| t == "Switch connection…"),
+        "version-mismatch scene must display Switch connection… button"
+    );
+    assert!(
+        !ver_texts.iter().any(|t| t.eq_ignore_ascii_case("reload")),
+        "version-mismatch scene must never render a Reload button; got: {ver_texts:?}"
+    );
+    let has_reload_btn = ver_rt.elements().into_iter().any(|el| {
+        el.label
+            .as_deref()
+            .is_some_and(|l| l.eq_ignore_ascii_case("reload"))
+            || el
+                .text
+                .as_deref()
+                .is_some_and(|t| t.eq_ignore_ascii_case("reload"))
+    });
+    assert!(
+        !has_reload_btn,
+        "version-mismatch scene must have zero elements labeled Reload"
+    );
+
+    // 4. VersionGateState::OneMajorBehind renders non-blocking banner in the main workspace.
+    let (mut banner_rt, _rx) = build_scene_runtime("overview");
+    assert!(
+        banner_rt.find("version-compatibility-banner").is_none(),
+        "compatible overview must not show version-compatibility-banner"
+    );
+    banner_rt.state.version_gate = VersionGateState::OneMajorBehind {
+        server: "1.9.0".to_owned(),
+        client: "2.0.0".to_owned(),
+        server_major: 1,
+        supported_major: 2,
+    };
+    banner_rt.invalidate();
+    banner_rt.settle_all();
+    banner_rt.frame(1.0 / 60.0);
+
+    assert!(
+        banner_rt.find("version-compatibility-banner").is_some(),
+        "OneMajorBehind must render version-compatibility-banner in the main workspace"
+    );
+    assert!(
+        banner_rt.find("version-gate-screen").is_none(),
+        "OneMajorBehind must not mount the blocking version-gate-screen"
+    );
+    assert!(
+        banner_rt.find("nav-overview").is_some(),
+        "OneMajorBehind must keep main workspace navigation accessible"
+    );
+    let banner_texts = collect_visible_text(&banner_rt);
+    assert!(
+        banner_texts
+            .iter()
+            .any(|t| t.contains("1.9.0") && t.contains("API v1")),
+        "OneMajorBehind banner must explain the server version and API major"
+    );
 }

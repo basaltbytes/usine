@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use tracing::{debug, info};
 
-/// Minimal provider-free starter `usine.yaml` for a new local instance (`web_pages: all`).
+/// Minimal provider-free starter `usine.yaml` for a new local instance.
+///
+/// Omits `settings.web_pages` so `@usine/server` applies its own default.
 pub const STARTER_YAML: &str = "\
 version: 2
-settings:
-  web_pages: all
 repos: []
 ";
 
@@ -51,7 +51,7 @@ pub fn ensure_essential_instance(dir: &Path) -> Result<BootstrapResult, Bootstra
     })?;
 
     let config_path = dir.join("usine.yaml");
-    let created_config = create_file_if_missing(&config_path, ESSENTIAL_STARTER_YAML.as_bytes())?;
+    let created_config = create_file_if_missing(&config_path, STARTER_YAML.as_bytes())?;
 
     let agents_dir = dir.join("agents");
     let agents_existed = agents_dir.is_dir();
@@ -126,10 +126,10 @@ mod tests {
         assert!(first.created_agents_dir);
         assert!(first.created_gitignore);
 
-        assert_eq!(
-            fs::read_to_string(dir.join("usine.yaml")).expect("read yaml"),
-            ESSENTIAL_STARTER_YAML
-        );
+        let written_yaml = fs::read_to_string(dir.join("usine.yaml")).expect("read yaml");
+        assert_eq!(written_yaml, STARTER_YAML);
+        assert_eq!(written_yaml, "version: 2\nrepos: []\n");
+        assert!(!written_yaml.contains("web_pages"));
         assert!(dir.join("agents").is_dir());
         assert_eq!(
             fs::read_to_string(dir.join(".gitignore")).expect("read gitignore"),

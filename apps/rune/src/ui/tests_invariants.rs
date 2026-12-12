@@ -1,4 +1,4 @@
-//! Runtime invariant suites: strict `PaintKeep` parity across all 30 debug scenes,
+//! Runtime invariant suites: strict `PaintKeep` parity across all 33 debug scenes,
 //! `rune::motion_gate` regression checks across critical UI transitions, and
 //! `Runtime::accessibility_json` semantic audits.
 
@@ -40,9 +40,9 @@ fn build_invariant_runtime(
 }
 
 #[test]
-fn all_30_debug_scenes_satisfy_strict_paint_keep_and_live_only_invariants() {
+fn all_33_debug_scenes_satisfy_strict_paint_keep_and_live_only_invariants() {
     let list = scenes();
-    assert_eq!(list.len(), 30, "expected exactly 30 registered debug scenes");
+    assert_eq!(list.len(), 33, "expected exactly 33 registered debug scenes");
 
     for &(name, _) in list {
         let (mut rt, _rx) = build_invariant_runtime(name, true);
@@ -163,6 +163,9 @@ fn accessibility_json_core_scenes_have_well_formed_named_interactive_controls() 
         "plugins",
         "access",
         "tokens",
+        "connections",
+        "browser-sign-in",
+        "version-mismatch",
     ];
     for required in core_scenes {
         assert!(

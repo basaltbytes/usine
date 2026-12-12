@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::api::client::ApiError;
 use crate::api::types::{
-    ApiVersions, AuthSessionResponse, ConfigProblem, ConfigurationCapabilitiesView,
+    ApiVersions, AuthInfoView, AuthSessionResponse, ConfigProblem, ConfigurationCapabilitiesView,
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationReplacement,
     ConfigurationRevisionPage, ConfigurationRevisionView, ConfigurationView, ConfigurationWrite,
     ConfigurationWriteProgress, ConversationAnchorPayload, ConversationEventEntry,
@@ -17,12 +17,64 @@ use crate::api::types::{
     LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView, PluginPreflightView,
     PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView, ReloadPreflightCause,
     RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
-    RunSummaryView, SetTokenScopesRequest, SetupStateView, StandingGrantView, StandingGrantsView,
-    StatisticsView, StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView,
-    UpgradeView, WorkerPreflightView, WorkersResponse,
+    RunSummaryView, SetTokenScopesRequest, SetupIdentityOutcome, SetupStateView, StandingGrantView,
+    StandingGrantsView, StatisticsView, StatisticsWindow, SupervisorActionsView, TaskRunsPageView,
+    TaskView, UpgradeView, WorkerPreflightView, WorkersResponse,
 };
+use crate::config::SavedConnection;
 use crate::flow::{EntitySave, EntitySaveResult};
+use crate::keychain::KeychainStatus;
+use crate::version_gate::VersionGateState;
 use crate::walkthrough::WalkthroughReviewState;
+
+/// Alias for [`InstanceTokenView`] used by desktop connection token metadata events.
+pub type TokenView = InstanceTokenView;
+
+/// Progress state of an interactive browser PKCE sign-in flow (`#1645`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum BrowserAuthState {
+    #[default]
+    Idle,
+    Starting {
+        connection_id: String,
+        origin: String,
+    },
+    Waiting {
+        connection_id: String,
+        origin: String,
+        request_id: String,
+        authorize_url: String,
+        enrolling_first_member: bool,
+        expires_at_ms: i64,
+    },
+    Exchanging {
+        connection_id: String,
+        origin: String,
+    },
+    Failed {
+        connection_id: String,
+        origin: String,
+        message: String,
+    },
+}
+
+/// Progress state of cookie-free local GitHub App manifest creation (`POST /api/setup/manifest`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SetupManifestState {
+    #[default]
+    Idle,
+    Submitting,
+    Waiting {
+        start_url: String,
+        expires_at_ms: i64,
+    },
+    Expired {
+        message: String,
+    },
+    Failed {
+        message: String,
+    },
+}
 
 /// Explicit lifecycle state machine of the managed local `@usine/server` process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -660,6 +712,36 @@ pub enum AppCommand {
     SignOut {
         revoke_remote: bool,
     },
+    SetUrlSchemeRegistered(bool),
+    HandleIncomingUrl(String),
+    AddLocalConnection {
+        instance_dir: PathBuf,
+        name: Option<String>,
+    },
+    AddRemoteConnection {
+        origin: String,
+        name: Option<String>,
+    },
+    SelectConnection {
+        id: String,
+    },
+    RenameConnection {
+        id: String,
+        name: String,
+    },
+    RemoveConnection {
+        id: String,
+    },
+    StartRemoteBrowserSignIn {
+        connection_id: String,
+    },
+    StartSetupMemberSignIn,
+    CancelBrowserSignIn,
+    StartSetupManifest {
+        name: String,
+        organization: Option<String>,
+    },
+    CancelSetupManifest,
     Shutdown,
 }
 
@@ -991,6 +1073,17 @@ pub enum BackendEvent {
         error: Option<String>,
         disconnected: bool,
     },
+    ConnectionsUpdated {
+        connections: Vec<SavedConnection>,
+        active_connection_id: Option<String>,
+        keychain_status: KeychainStatus,
+    },
+    AuthInfoLoaded(AuthInfoView),
+    VersionGateChanged(VersionGateState),
+    BrowserAuthStateChanged(BrowserAuthState),
+    CurrentDeviceTokenLoaded(Option<TokenView>),
+    SetupManifestStateChanged(SetupManifestState),
+    SetupIdentityOutcomeLoaded(SetupIdentityOutcome),
     VersionsLoaded(ApiVersions),
     OperationResult {
         operation: String,
@@ -1490,6 +1583,48 @@ impl std::fmt::Debug for AppCommand {
                 .debug_struct("SignOut")
                 .field("revoke_remote", revoke_remote)
                 .finish(),
+            Self::SetUrlSchemeRegistered(registered) => f
+                .debug_tuple("SetUrlSchemeRegistered")
+                .field(registered)
+                .finish(),
+            Self::HandleIncomingUrl(_) => {
+                f.debug_tuple("HandleIncomingUrl").field(&"[REDACTED]").finish()
+            }
+            Self::AddLocalConnection { instance_dir, name } => f
+                .debug_struct("AddLocalConnection")
+                .field("instance_dir", instance_dir)
+                .field("name", name)
+                .finish(),
+            Self::AddRemoteConnection { origin, name } => f
+                .debug_struct("AddRemoteConnection")
+                .field("origin", origin)
+                .field("name", name)
+                .finish(),
+            Self::SelectConnection { id } => f
+                .debug_struct("SelectConnection")
+                .field("id", id)
+                .finish(),
+            Self::RenameConnection { id, name } => f
+                .debug_struct("RenameConnection")
+                .field("id", id)
+                .field("name", name)
+                .finish(),
+            Self::RemoveConnection { id } => f
+                .debug_struct("RemoveConnection")
+                .field("id", id)
+                .finish(),
+            Self::StartRemoteBrowserSignIn { connection_id } => f
+                .debug_struct("StartRemoteBrowserSignIn")
+                .field("connection_id", connection_id)
+                .finish(),
+            Self::StartSetupMemberSignIn => f.write_str("StartSetupMemberSignIn"),
+            Self::CancelBrowserSignIn => f.write_str("CancelBrowserSignIn"),
+            Self::StartSetupManifest { name, organization } => f
+                .debug_struct("StartSetupManifest")
+                .field("name", name)
+                .field("organization", organization)
+                .finish(),
+            Self::CancelSetupManifest => f.write_str("CancelSetupManifest"),
             Self::Shutdown => f.write_str("Shutdown"),
         }
     }

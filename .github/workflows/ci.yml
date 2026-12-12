@@ -310,9 +310,61 @@ jobs:
       - run: pnpm turbo run build --filter=@usine/server
       - run: pnpm --filter @usine/server exec vitest run --project=latency
 
+  rune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Linux libraries and Vulkan lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            mesa-vulkan-drivers \
+            libvulkan1 \
+            libxkbcommon-dev \
+            libwayland-dev \
+            ripgrep
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/rune -> target"
+      - name: Run Clippy
+        run: cargo clippy --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
+      - name: Run tests
+        run: cargo test --manifest-path apps/rune/Cargo.toml --workspace
+      - name: Check Rune pins and run app-audit
+        run: |
+          set -euo pipefail
+          rune_manifest=$(cargo metadata --manifest-path apps/rune/Cargo.toml --format-version 1 --offline \
+            | jq -r '[.packages[] | select(.name == "rune") | .manifest_path][0] // empty')
+          if [ -z "$rune_manifest" ]; then
+            echo "::error::Could not locate the pinned Rune checkout from Cargo metadata." >&2
+            exit 1
+          fi
+          rune_dir=$(dirname "$(dirname "$(dirname "$rune_manifest")")")
+          if [ ! -f "$rune_dir/scripts/check_rune_pins.py" ]; then
+            echo "::error::Missing $rune_dir/scripts/check_rune_pins.py." >&2
+            exit 1
+          fi
+          if [ ! -f "$rune_dir/scripts/app-audit" ]; then
+            echo "::error::Missing $rune_dir/scripts/app-audit." >&2
+            exit 1
+          fi
+          python3 "$rune_dir/scripts/check_rune_pins.py" \
+            --rune-manifest "$rune_dir/Cargo.toml" \
+            --manifest apps/rune/Cargo.toml \
+            --lock apps/rune/Cargo.lock
+          bash "$rune_dir/scripts/app-audit" --strict apps/rune
+
   ci:
     if: always()
-    needs: [static, test, packed, latency]
+    needs: [static, test, packed, latency, rune]
     runs-on: ubuntu-latest
     steps:
       - name: Require successful jobs

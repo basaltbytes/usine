@@ -25,6 +25,8 @@ pub use run::*;
 pub use setup::*;
 pub use statistics::*;
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -45,16 +47,58 @@ pub struct ApiErrorBody {
     pub message: Option<String>,
 }
 
+/// Sign-in availability and optional public web UI origin returned by `GET /api/auth/info`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthInfoView {
+    pub github: bool,
+    #[serde(default)]
+    pub ui_url: Option<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AuthLinkResponse {
     pub url: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+/// Response returned by `POST /api/auth/link/consume`.
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ConsumeLinkResponse {
     pub ok: bool,
     #[serde(default)]
     pub bootstrap: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+impl fmt::Debug for ConsumeLinkResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConsumeLinkResponse")
+            .field("ok", &self.ok)
+            .field("bootstrap", &self.bootstrap)
+            .field("token", &self.token.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
+}
+
+/// Response returned by `POST /api/auth/app/requests`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct AppAuthRequestResponse {
+    pub request: String,
+}
+
+/// Response returned by `POST /api/auth/app/token`.
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct AppAuthTokenResponse {
+    pub token: String,
+}
+
+impl fmt::Debug for AppAuthTokenResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppAuthTokenResponse")
+            .field("token", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// Access scope attached to a [`PermissionGrant`] or [`RoleBindingView`].
@@ -139,7 +183,7 @@ pub struct AuthMember {
     pub login: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ChangeNotice {
     pub revision: u64,
     pub reset: bool,

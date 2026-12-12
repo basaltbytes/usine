@@ -1,14 +1,19 @@
 //! Top-level asynchronous `BackendEvent` reducer dispatching domain events onto `AppState`.
 
 use rune::Tx;
-use usine_rune_core::api::types::{FactoryOverview, ProjectView};
-use usine_rune_core::commands::{AppCommand, BackendEvent, ServerPhase};
+use tokio::sync::mpsc::UnboundedSender;
+use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
+use usine_rune_core::commands::{
+    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, SetupManifestState,
+};
+use usine_rune_core::config::SavedConnection;
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
 use super::{AppState, BoardMovePhase, OwnerAvatarEntry, Route};
 
 const MAX_LOG_LINES: usize = 400;
+const MAX_PENDING_INCOMING_URLS: usize = 16;
 
 impl AppState {
     /// Applies an asynchronous `BackendEvent` emitted by the Tokio actor.
@@ -602,6 +607,78 @@ impl AppState {
                     self.push_toast(format!("Sign out: {err}"), true);
                 }
             }
+            BackendEvent::ConnectionsUpdated {
+                connections,
+                active_connection_id,
+                keychain_status,
+            } => {
+                let grew = connections.len() > self.connections.len();
+                self.connections = connections;
+                self.active_connection_id = active_connection_id;
+                self.keychain_status = keychain_status;
+                if grew && self.add_remote_error.is_some() {
+                    self.add_remote_error = None;
+                }
+            }
+            BackendEvent::AuthInfoLoaded(info) => {
+                self.auth_info = Some(info);
+            }
+            BackendEvent::VersionGateChanged(gate) => {
+                let blocks = gate.blocks_connection();
+                self.version_gate = gate;
+                if blocks {
+                    tx.instant();
+                }
+            }
+            BackendEvent::BrowserAuthStateChanged(state) => {
+                match &state {
+                    BrowserAuthState::Waiting { authorize_url, .. }
+                        if self.last_opened_auth_url.as_deref()
+                            != Some(authorize_url.as_str()) =>
+                    {
+                        let url = authorize_url.clone();
+                        self.last_opened_auth_url = Some(url.clone());
+                        self.open_browser_flow_url(&url, "sign-in page", tx);
+                    }
+                    BrowserAuthState::Idle | BrowserAuthState::Failed { .. } => {
+                        self.last_opened_auth_url = None;
+                    }
+                    BrowserAuthState::Starting { .. }
+                    | BrowserAuthState::Waiting { .. }
+                    | BrowserAuthState::Exchanging { .. } => {}
+                }
+                self.browser_auth = state;
+            }
+            BackendEvent::CurrentDeviceTokenLoaded(token) => {
+                self.current_device_token = token;
+            }
+            BackendEvent::SetupManifestStateChanged(state) => {
+                match &state {
+                    SetupManifestState::Waiting { start_url, .. }
+                        if self.last_opened_setup_url.as_deref() != Some(start_url.as_str()) =>
+                    {
+                        let url = start_url.clone();
+                        self.last_opened_setup_url = Some(url.clone());
+                        self.open_browser_flow_url(&url, "GitHub App setup page", tx);
+                    }
+                    SetupManifestState::Waiting { .. } => {}
+                    SetupManifestState::Idle
+                    | SetupManifestState::Submitting
+                    | SetupManifestState::Expired { .. }
+                    | SetupManifestState::Failed { .. } => {
+                        self.last_opened_setup_url = None;
+                    }
+                }
+                self.setup_manifest = state;
+            }
+            BackendEvent::SetupIdentityOutcomeLoaded(outcome) => match outcome {
+                SetupIdentityOutcome::Saved => {
+                    self.setup_identity_refusal = None;
+                }
+                SetupIdentityOutcome::AccessRefused { repositories } => {
+                    self.setup_identity_refusal = Some(repositories);
+                }
+            },
             BackendEvent::VersionsLoaded(versions) => {
                 self.server_versions = Some(versions);
             }
@@ -628,6 +705,50 @@ impl AppState {
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
         arm_wake_if_needed(self, tx);
+    }
+
+    /// Attaches the background command channel and flushes any launch-time incoming URLs.
+    pub fn set_cmd_tx(&mut self, cmd_tx: UnboundedSender<AppCommand>) {
+        self.cmd_tx = Some(cmd_tx);
+        for url in std::mem::take(&mut self.pending_incoming_urls) {
+            self.send(AppCommand::HandleIncomingUrl(url));
+        }
+    }
+
+    /// Forwards an incoming `usine-desktop://` callback URL to the background runtime actor,
+    /// buffering it if the actor channel has not attached yet.
+    pub fn handle_incoming_url(&mut self, url: &str, _tx: &mut Tx) {
+        if url.trim().is_empty() {
+            return;
+        }
+        if self.cmd_tx.is_some() {
+            self.send(AppCommand::HandleIncomingUrl(url.to_owned()));
+        } else if self.pending_incoming_urls.len() < MAX_PENDING_INCOMING_URLS {
+            self.pending_incoming_urls.push(url.to_owned());
+        }
+    }
+
+    /// Returns the currently active saved connection entry, if any.
+    pub fn active_connection(&self) -> Option<&SavedConnection> {
+        let id = self.active_connection_id.as_deref()?;
+        self.connections.iter().find(|conn| conn.id == id)
+    }
+
+    /// Returns the connected instance's public web UI origin from `GET /api/auth/info`, if any.
+    pub fn ui_url(&self) -> Option<&str> {
+        self.auth_info.as_ref().and_then(|i| i.ui_url.as_deref())
+    }
+
+    fn open_browser_flow_url(&mut self, url: &str, label: &str, tx: &mut Tx) {
+        if !crate::ui::components::is_http_or_https_url(url) {
+            tracing::warn!(label, "Refused to open non-HTTP(S) browser flow URL");
+            self.push_toast_tx(format!("Refused to open invalid {label} link"), true, tx);
+            return;
+        }
+        if let Err(err) = tx.open_url(url) {
+            tracing::warn!(error = %err, label, "Could not open browser flow URL");
+            self.push_toast_tx(format!("Could not open {label}: {err}"), true, tx);
+        }
     }
 
     fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
