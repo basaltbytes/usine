@@ -1,11 +1,17 @@
 import {
+  ToolHandlers,
+  type ToolHandler,
+  type ToolName,
+  ToolRefusedError,
+} from "@usine/plugin/tool";
+import {
   EffectHandlers,
   type EffectHandler,
   type EffectName,
   EffectRefusedError,
 } from "@usine/plugin/effect";
 import { type EffectDispatch, effectDispatch } from "./effects.ts";
-import { unservedOperations, unservedStreams, unservedEffects } from "./handlers.ts";
+import { unservedOperations, unservedStreams, unservedEffects, unservedTools } from "./handlers.ts";
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
@@ -84,6 +90,7 @@ export const SourceHandler = Schema.Literals([
   "refresh",
   "delivered",
   "effect",
+  "tool",
 ]);
 
 export type SourceHandler = typeof SourceHandler.Type;
@@ -158,6 +165,7 @@ const undeclaredService = (
 /** The handlers of a running plugin: its source, its operations, and its preflight. */
 export interface RunningPlugin {
   readonly plugin: AnyPlugin;
+  readonly tools?: ReadonlyMap<ToolName, ToolHandler>;
   readonly effects?: ReadonlyMap<EffectName, EffectHandler>;
   readonly source: Option.Option<TriggerSource>;
   readonly operations: ReadonlyMap<OperationName, OperationHandler>;
@@ -240,7 +248,8 @@ const makeSources = Effect.gen(function* () {
       if (Option.isSome(failure) && isAnswer(failure.value))
         return yield* Effect.fail(failure.value);
       const message =
-        reasonOf(exit.cause) || `The ${plugin} plugin failed in its ${handler} handler`;
+        (handler === "tool" ? "" : reasonOf(exit.cause)) ||
+        `The ${plugin} plugin failed in its ${handler} handler`;
       if (Cause.hasDies(exit.cause))
         yield* Effect.logError("Plugin handler crashed", { plugin, handler, message });
       yield* reportHandlerFailure({ plugin, handler, reason: message });
@@ -497,6 +506,34 @@ const makeSources = Effect.gen(function* () {
         attach,
         running: runningPlugin,
         ...dispatch,
+        tool: Effect.fn("PluginSupervisor.tool")(function* <A>(
+          name: ToolName,
+          call: (handler: ToolHandler) => Effect.Effect<A, ToolRefusedError>,
+        ) {
+          const owner = PluginName.make(name.split(".")[0] ?? "");
+          yield* Effect.annotateCurrentSpan({ plugin: owner, tool: name });
+          const handler = Option.getOrUndefined(runningPlugin(owner))?.tools?.get(name);
+          if (handler === undefined)
+            return yield* ToolRefusedError.make({ message: `The ${owner} plugin isn't running` });
+          return yield* supervised(
+            owner,
+            "tool",
+            Effect.suspend(() => call(handler)),
+            Schema.is(ToolRefusedError),
+            Duration.seconds(30),
+          ).pipe(
+            Effect.mapError((error) =>
+              error._tag === "ToolRefusedError"
+                ? error
+                : ToolRefusedError.make({
+                    message:
+                      error.reason === "timeout"
+                        ? `${name} timed out after 30 seconds`
+                        : `${name} failed internally`,
+                  }),
+            ),
+          );
+        }),
       }),
     ),
   );
@@ -612,8 +649,10 @@ const makeSupervisor = Effect.gen(function* () {
       }
       const source = Context.get(exit.value, Sources).source;
       const operations = Context.get(exit.value, Operations).handlers;
+      const tools = Context.get(exit.value, ToolHandlers);
       const effects = Context.get(exit.value, EffectHandlers);
       const unserved = unservedEffects(plugin, effects).pipe(
+        Option.orElse(() => unservedTools(plugin, tools)),
         Option.orElse(() => unservedStreams(plugin, source)),
         Option.orElse(() => unservedOperations(plugin, operations)),
       );
@@ -624,7 +663,7 @@ const makeSupervisor = Effect.gen(function* () {
         if (Option.isSome(failed)) return failed.value;
       }
       const preflightFailed = yield* preflights.whileRunning(plugin, entry);
-      yield* attach({ plugin, source, operations, preflight, effects });
+      yield* attach({ plugin, source, operations, preflight, effects, tools });
       yield* settled(plugin.name);
       yield* failures.clear(plugin.name, [STOPPED_KEY]);
       yield* Effect.logInfo("Plugin started", {
@@ -923,6 +962,10 @@ export class TriggerSources extends Context.Service<
 export class RunningSources extends Context.Service<
   RunningSources,
   EffectDispatch & {
+    readonly tool: <A>(
+      name: ToolName,
+      call: (handler: ToolHandler) => Effect.Effect<A, ToolRefusedError>,
+    ) => Effect.Effect<A, ToolRefusedError>;
     /** Attaches a plugin's handlers until the current scope closes. */
     readonly attach: (handlers: RunningPlugin) => Effect.Effect<void, never, Scope.Scope>;
     /** The handlers of `plugin`, while it runs. */

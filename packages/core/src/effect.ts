@@ -7,7 +7,7 @@ import type { RepositoryName, CommitSha } from "./repository.ts";
 import type { RunId } from "./run/id.ts";
 import type { StepOutput } from "./step/output.ts";
 
-export const EffectName = Schema.String.check(Schema.isPattern(/^[a-z0-9-]+\.[a-z0-9-]+$/u)).pipe(
+export const EffectName = Schema.String.check(Schema.isPattern(/^[a-z0-9-]+\.[a-z0-9_-]+$/u)).pipe(
   Schema.brand("EffectName"),
 );
 export type EffectName = typeof EffectName.Type;
@@ -15,7 +15,7 @@ export const GITHUB_LABELS = EffectName.make("github.labels");
 export const LABEL_INSTRUCTIONS =
   "\n\nusine moves the labels of this issue or pull request. Do not add or remove labels.";
 export const CLOSING_MOMENTS = ["succeeded", "failed", "canceled", "handed_off"] as const;
-export const EFFECT_MOMENTS = [
+export const LOOP_MOMENTS = [
   "start",
   "question",
   "blocked",
@@ -23,12 +23,13 @@ export const EFFECT_MOMENTS = [
   "ci_green",
   ...CLOSING_MOMENTS,
 ] as const;
+export const EFFECT_MOMENTS = [...LOOP_MOMENTS, "tool"] as const;
 export const EffectMoment = Schema.Literals(EFFECT_MOMENTS);
 export type EffectMoment = typeof EffectMoment.Type;
 export const afterCommit = (moment: EffectMoment, revertible: boolean) =>
   !revertible || CLOSING_MOMENTS.some((value) => value === moment);
 export const MomentSelector = Schema.Union([
-  EffectMoment,
+  Schema.Literals(LOOP_MOMENTS),
   Schema.String.check(Schema.isPattern(/^outcome\.[a-z0-9]+(?:-[a-z0-9]+)*$/u)),
 ]);
 export class DeclaredEffect extends Schema.Class<DeclaredEffect, Brand.Brand<"DeclaredEffect">>(

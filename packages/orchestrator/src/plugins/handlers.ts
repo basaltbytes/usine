@@ -1,3 +1,4 @@
+import type { ToolHandler, ToolName } from "@usine/plugin/tool";
 import type { EffectHandler, EffectName } from "@usine/plugin/effect";
 import type { OperationName, OperationHandler } from "@usine/plugin/operation";
 import type { TriggerSource } from "@usine/plugin/source";
@@ -70,4 +71,13 @@ export const unservedEffects = (
   for (const name of handlers.keys())
     if (!specs.some((spec) => spec.name === name)) return Option.some(`Undeclared effect ${name}`);
   return Option.none();
+};
+
+export const unservedTools = (plugin: AnyPlugin, handlers: ReadonlyMap<ToolName, ToolHandler>) => {
+  const specs = plugin.tools ?? [];
+  for (const { name } of specs)
+    if (!handlers.has(name)) return Option.some(`Missing handler for ${name}`);
+  for (const name of handlers.keys())
+    if (!specs.some((spec) => spec.name === name)) return Option.some(`Undeclared tool ${name}`);
+  return Option.none<string>();
 };
