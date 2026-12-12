@@ -17,6 +17,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { packPackages, publishedPackages, repository, run } from "./packed-workspace.mjs";
+import { assertPackageRepository } from "./release/next.mjs";
 
 const scratch = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "usine-packed-install-")));
 const tarballs = join(scratch, "tarballs");
@@ -31,13 +32,19 @@ mkdirSync(tarballs, { recursive: true });
 mkdirSync(project, { recursive: true });
 console.log(`Scratch directory: ${scratch}`);
 
-const packed = [...packPackages(publishedPackages(), tarballs).values()];
+const published = publishedPackages();
+const packed = [...packPackages(published, tarballs).values()];
 
 writeFileSync(
   join(project, "package.json"),
   JSON.stringify({ name: "usine-packed-install", private: true, type: "module" }),
 );
 run("npm", ["install", "--no-audit", "--no-fund", ...packed], project);
+
+for (const { name, path } of published) {
+  const file = join(project, "node_modules", name, "package.json");
+  assertPackageRepository(JSON.parse(readFileSync(file, "utf8")), relative(repository, path));
+}
 
 const scope = join(project, "node_modules", "@usine");
 const specifiers = readdirSync(scope).flatMap((name) => {
