@@ -2121,8 +2121,6 @@ it.live("keeps credential writes within the caller's grants, operation ceiling a
     );
     assert.isAtLeast(endpoints.length, 3);
 
-    const services = yield* authFixture();
-    const auth = authenticatedRoutes(services);
     const recheck = OperationName.make("tool.recheck");
     const declared = Layer.mock(PluginOperations)({
       loaded: [
@@ -2140,34 +2138,17 @@ it.live("keeps credential writes within the caller's grants, operation ceiling a
         },
       ],
     });
-    const guarded = HttpRouter.toWebHandler(
-      Layer.merge(auth.routes, operatorRoutes.pipe(Layer.provide(auth.guard.layer))).pipe(
-        HttpRouter.provideRequest(Layer.merge(backend, declared)),
-      ),
-      { disableLogger: true },
-    );
-    yield* Effect.addFinalizer(() => Effect.promise(() => guarded.dispose()));
-    const currentLink = yield* services.authentication.link;
-    const link = new URL(currentLink);
-    const browser = yield* services.authentication.consumeLink(
-      new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
-      Option.none(),
-    );
+    const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
+    const reader = [PermissionGrant.make({ permission: "read", scope: alpha })];
+    const maintainer = RoleBinding.make({
+      name: "alice-alpha",
+      member: alice.id,
+      role: "maintainer",
+      scope: alpha,
+    }).permissions;
     const expiresAt = (yield* Clock.currentTimeMillis) + 3_600_000;
-    const reader = [PermissionGrant.make({ permission: "read", scope: InstanceScope.make() })];
     const operations = endpoints.map(({ operation }) => operation);
-    const issue = (name: string, scopes: ReadonlyArray<PermissionGrant>, ceiling = operations) =>
-      services.authentication
-        .createToken(Redacted.value(browser.secret), {
-          name: TokenName.make(name),
-          scopes,
-          operations: Option.some(ceiling),
-          expiresAt: Option.some(expiresAt),
-        })
-        .pipe(Effect.map(({ secret }) => Redacted.value(secret)));
-    const sibling = yield* issue("Sibling", reader);
     const outside = OperationId.make("operator.overview");
-    const widerSibling = yield* issue("Wider sibling", reader, [outside]);
     const wider = {
       scopes: administratorPermissions,
       permissions: administratorPermissions,
@@ -2175,9 +2156,45 @@ it.live("keeps credential writes within the caller's grants, operation ceiling a
       pluginOperations: [recheck],
       expiresAt: expiresAt + 1,
     };
-    // Only admin devices reach the token handlers. Keep the ceiling and expiry on both callers.
-    for (const grants of [reader, administratorPermissions]) {
-      const caller = yield* issue("Caller", grants);
+    for (const { caller, grants } of [
+      { caller: "read-only device", grants: reader },
+      { caller: "admin device", grants: administratorPermissions },
+      { caller: "maintainer session", grants: maintainer },
+    ]) {
+      const session = caller === "maintainer session";
+      const services = yield* authFixture([alice], alice, () =>
+        session ? grants : administratorPermissions,
+      );
+      const auth = authenticatedRoutes(services);
+      const guarded = HttpRouter.toWebHandler(
+        Layer.merge(auth.routes, operatorRoutes.pipe(Layer.provide(auth.guard.layer))).pipe(
+          HttpRouter.provideRequest(Layer.merge(backend, declared)),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => guarded.dispose()));
+      const currentLink = yield* services.authentication.link;
+      const link = new URL(currentLink);
+      const browser = yield* services.authentication.consumeLink(
+        new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+        Option.none(),
+      );
+      const issue = (name: string, scopes: ReadonlyArray<PermissionGrant>, ceiling = operations) =>
+        services.authentication
+          .createToken(Redacted.value(browser.secret), {
+            name: TokenName.make(name),
+            scopes,
+            operations: Option.some(ceiling),
+            expiresAt: Option.some(expiresAt),
+          })
+          .pipe(Effect.map(({ secret }) => Redacted.value(secret)));
+      const sibling = yield* issue("Sibling", reader);
+      const headers: Record<string, string> = session
+        ? {
+            cookie: `usine_session=${Redacted.value(browser.secret)}`,
+            "x-usine-csrf": browser.csrf,
+          }
+        : { authorization: `Bearer ${yield* issue("Caller", grants)}` };
       for (const { endpoint, operation, keys, fields } of endpoints) {
         const within = {
           name: "Child",
@@ -2193,21 +2210,23 @@ it.live("keeps credential writes within the caller's grants, operation ceiling a
         // Exceed one limit at a time so a refusal can't hide a missing check on another field.
         const probes = [
           { limit: "within limits", body: payload, target: sibling },
-          ...fields.map((field) => ({
-            limit: field,
-            body: { ...payload, [field]: wider[field] },
-            target: sibling,
-          })),
+          ...fields
+            .filter((field) => !session || field === "scopes" || field === "permissions")
+            .map((field) => ({
+              limit: field,
+              body: { ...payload, [field]: wider[field] },
+              target: sibling,
+            })),
         ];
         // Omitting operations keeps the sibling's ceiling. A grant must still fit the caller.
-        if (endpoint.identifier === "setScopes")
+        if (!session && endpoint.identifier === "setScopes")
           probes.push({
             limit: "kept operations",
             body: { scopes: administratorPermissions },
-            target: widerSibling,
+            target: yield* issue("Wider sibling", reader, [outside]),
           });
         for (const { limit, body, target } of probes) {
-          const label = `${operation} (${grants[0]?.permission}, ${limit})`;
+          const label = `${operation} (${caller}, ${limit})`;
           const current = yield* services.authentication.authenticate(target);
           assert(Option.isSome(current.token));
           const path = endpoint.path.replace(/:id\b/gu, current.token.value.id);
@@ -2215,13 +2234,13 @@ it.live("keeps credential writes within the caller's grants, operation ceiling a
             guarded.handler(
               new Request(`https://usine.example${path}`, {
                 method: endpoint.method,
-                headers: { authorization: `Bearer ${caller}`, "content-type": "application/json" },
+                headers: { ...headers, "content-type": "application/json" },
                 body: jsonKey(body),
               }),
             ),
           );
           if (response.status === 403) {
-            if (limit === "within limits" && grants === administratorPermissions)
+            if (limit === "within limits" && caller !== "read-only device")
               assert.fail(`${label} refused an allowed request`);
             continue;
           }
@@ -2253,6 +2272,7 @@ it.live("keeps credential writes within the caller's grants, operation ceiling a
             token.scopes.every(({ permission, scope }) => permits(grants, permission, scope)),
             label,
           );
+          if (session) continue;
           assert(
             Option.exists(token.operations, (ids) => ids.every((id) => operations.includes(id))),
             label,
