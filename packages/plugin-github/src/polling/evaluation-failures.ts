@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { LoopEvaluationFailure } from "@usine/plugin/source";
 import {
   ChangedIssue,
@@ -18,7 +18,7 @@ export class FailingItem extends Schema.Class<
   Brand.Brand<"@usine/plugin-github/polling/evaluation-failures/FailingItem">
 >("@usine/plugin-github/FailingItem")({
   stream: Schema.Literals(["issue", "pr"]),
-  number: ItemNumber,
+  number: GitHubItemNumber,
   updatedAt: Schema.DateTimeUtcFromString,
   contentHash: ContentHash,
   failures: Schema.NonEmptyArray(LoopEvaluationFailure),
@@ -44,7 +44,7 @@ export const failingItem = (
     : Option.some(
         FailingItem.make({
           stream: item._tag === "ChangedIssue" ? "issue" : "pr",
-          number: ItemNumber.make(item.number),
+          number: GitHubItemNumber.make(item.number),
           updatedAt: item.updatedAt,
           contentHash,
           failures: [first, ...rest],

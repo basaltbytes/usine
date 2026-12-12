@@ -1,4 +1,5 @@
-import { GitHubItemKey } from "@usine/core/item";
+import { ItemRef } from "@usine/core/item";
+import { GitHubItemKey } from "@usine/github/item";
 import { HostServiceName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import { gitHubPluginName, payloadLabels, pullRequestStreamName } from "@usine/github/items";
@@ -107,6 +108,18 @@ const gitHubSource = Layer.effect(
     return {
       source: Option.some({
         streams: gitHubSourceStreams,
+        describe: (key, stream) => {
+          const item = decodeItemKey(key);
+          const base = { key, stream, source: gitHubPluginName };
+          if (Option.isNone(item)) return ItemRef.make({ ...base, label: key, url: Option.none() });
+          const [, repo, number] = item.value;
+          const path = stream === pullRequestStreamName ? "pull" : "issues";
+          return ItemRef.make({
+            ...base,
+            label: `${repo}#${number}`,
+            url: Option.some(new URL(`https://github.com/${repo}/${path}/${number}`)),
+          });
+        },
         run: (context) => {
           const tracked = remember(context);
           return Ref.set(running, Option.some(tracked)).pipe(

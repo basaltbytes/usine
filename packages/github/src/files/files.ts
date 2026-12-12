@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "../item.ts";
 import { CommitSha, RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import { Cache, Clock, Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -38,7 +38,7 @@ export class GitHubFiles extends Context.Service<
   {
     readonly read: (
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
       selection: FileChangesQuery,
     ) => Effect.Effect<
       FileChanges,
@@ -187,7 +187,7 @@ export class GitHubFiles extends Context.Service<
       return {
         read: Effect.fn("GitHubFiles.read")(function* (
           repository: RepositoryName,
-          item: ItemNumber,
+          item: GitHubItemNumber,
           selection: FileChangesQuery,
         ) {
           yield* Effect.annotateCurrentSpan({

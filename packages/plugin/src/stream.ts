@@ -1,8 +1,14 @@
 import type { Environment } from "@usine/core/expression";
-import type { StreamName } from "@usine/core/plugin";
 import type { Schema } from "effect";
 
-import type { SettingField, StreamCondition, StreamSubject, LoopKey } from "@usine/core/plugin";
+import type {
+  StreamName,
+  StreamRepository,
+  SettingField,
+  StreamCondition,
+  StreamSubject,
+  LoopKey,
+} from "@usine/core/plugin";
 export { SettingField, StreamCondition, StreamSubject, LoopKey } from "@usine/core/plugin";
 export {
   Environment,
@@ -26,6 +32,7 @@ export interface StreamDescriptor<Settings = unknown> {
   /** The CEL environment of a loop's `if` and prompt; the core adds `repo`. */
   readonly environment: Environment;
   readonly condition: StreamCondition;
+  readonly repository: StreamRepository;
   readonly subject: StreamSubject;
   /** Whether items carry labels; the source then provides the `labels` handler. */
   readonly labels: boolean;

@@ -74,6 +74,7 @@ describe("manifestJson", () => {
             variables: [{ name: "item", type: "Ping" }],
           },
           condition: "required",
+          repository: "source",
           subject: "none",
           labels: false,
           pullRequest: false,

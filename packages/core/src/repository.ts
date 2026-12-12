@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { nonBlankString } from "./checks.ts";
 
-/** A GitHub `owner/name` in the casing from config; compare with `canonicalRepositoryName`. */
+/** The registry name of a work repository in the casing from config; compare with `canonicalRepositoryName`. */
 export const RepositoryName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u, {
     message: "Expected a full GitHub repo name (owner/name)",

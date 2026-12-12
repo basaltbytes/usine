@@ -1,9 +1,9 @@
 import type { RepositoryName } from "@usine/core/repository";
 import { isServerError } from "@usine/github/github-app";
-import { gitHubItemKey } from "@usine/github/items";
+import { gitHubItemKey } from "@usine/github/item";
 import type { ChangedItem, GitHubItemNotFoundError } from "@usine/github/polling";
 import type { TriggerIntake } from "@usine/plugin/source";
-import { Effect } from "effect";
+import { Option, Effect } from "effect";
 import { failingItem } from "./evaluation-failures.ts";
 import { changedItemStream, observeChangedItem } from "./repository-sync.ts";
 import { deferItem } from "./unfetched-items.ts";
@@ -28,7 +28,11 @@ const dropMissingItem = Effect.fn("PollingTriggers.dropMissingItem")(function* (
   error: GitHubItemNotFoundError,
 ) {
   yield* Effect.annotateCurrentSpan({ repository, item: item.number });
-  yield* intake.gone(changedItemStream(item), repository, gitHubItemKey(repository, item.number));
+  yield* intake.gone(
+    changedItemStream(item),
+    Option.some(repository),
+    gitHubItemKey(repository, item.number),
+  );
   yield* Effect.logWarning(
     "GitHub no longer has an Item the poll cursor kept; it is dropped from the cursor",
     {

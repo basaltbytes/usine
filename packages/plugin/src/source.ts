@@ -1,6 +1,6 @@
 import type { CycleGeneration } from "@usine/core/cycle-budget";
 import { Source } from "@usine/core/expression";
-import type { ItemKey } from "@usine/core/item";
+import type { ItemKey, ItemRef } from "@usine/core/item";
 import type {
   DeclaredLabel,
   GitHubLabelName,
@@ -8,7 +8,7 @@ import type {
   RepositoryLabel,
 } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
-import type { StreamName } from "@usine/core/plugin";
+import { type StreamName, LoopEvaluationStage } from "@usine/core/plugin";
 import type { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import type { RevokeScope, SubmissionResult } from "@usine/core/run/submission";
 import {
@@ -112,7 +112,7 @@ export class LoopEvaluationFailure extends Schema.Class<
 >("@usine/plugin/LoopEvaluationFailure")({
   loop: LoopName,
   /** The failed part: the Item's labels, the trigger's `if:`, or a prompt interpolation. */
-  stage: Schema.Literals(["labels", "if", "prompt"]),
+  stage: LoopEvaluationStage,
   expression: Schema.OptionFromNullOr(Source),
   errorTag: Schema.NonEmptyString,
   message: Schema.String,
@@ -129,7 +129,7 @@ export interface IntakeResult {
 /** A pending cycle-budget reset of one of the source's items, to read again. */
 export interface PendingReset {
   readonly item: ItemKey;
-  readonly repository: RepositoryName;
+  readonly repository: Option.Option<RepositoryName>;
   readonly generation: CycleGeneration;
   /** The stream and payload the core stored for the item, or `None` if it never stored one. */
   readonly stored: Option.Option<{
@@ -141,7 +141,9 @@ export interface PendingReset {
 /** One state of an item, or one tick, that a source hands to the core. */
 export interface Observation {
   readonly stream: StreamName;
-  readonly repository: RepositoryName;
+  readonly repository: Option.Option<RepositoryName>;
+  readonly ordinal: number;
+  readonly settledAt: Option.Option<DateTime.Utc>;
   readonly item: ItemKey;
   /** The generation that `TriggerIntake.generation` gave before the source fetched the item. */
   readonly cycleGeneration: CycleGeneration;
@@ -169,13 +171,13 @@ export interface TriggerIntake {
   /** Reports that an item no longer exists in its tool. */
   readonly gone: (
     stream: StreamName,
-    repository: RepositoryName,
+    repository: Option.Option<RepositoryName>,
     item: ItemKey,
   ) => Effect.Effect<void, PluginError>;
   /** The items of the stream in the repository that the core still holds as open. */
   readonly unsettled: (
     stream: StreamName,
-    repository: RepositoryName,
+    repository: Option.Option<RepositoryName>,
   ) => Effect.Effect<ReadonlyArray<ItemKey>, PluginError>;
   /**
    * The pending cycle-budget resets of the source's items that the core has finished its own work
@@ -211,6 +213,8 @@ export interface SourceContext {
 
 /** The producer of a plugin's events, and the handlers the core calls about its items. */
 export interface TriggerSource {
+  /** Describes an item using only its key and the last stored observation. */
+  readonly describe: (key: ItemKey, stream: StreamName, payload: Schema.Json) => ItemRef;
   /** The streams it produces, which its plugin declares. */
   readonly streams: ReadonlyArray<StreamName>;
   /** Reads the tool and hands observations to the intake, until interrupted. */

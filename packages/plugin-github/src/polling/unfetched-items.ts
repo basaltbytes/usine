@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import type { RepositoryName } from "@usine/core/repository";
 import type { GitHubServerError } from "@usine/github/github-app";
 import type { ChangedItem } from "@usine/github/polling";
@@ -15,7 +15,7 @@ export class UnfetchedItem extends Schema.Class<
   Brand.Brand<"@usine/plugin-github/polling/unfetched-items/UnfetchedItem">
 >("@usine/plugin-github/UnfetchedItem")({
   stream: FailingItem.fields.stream,
-  number: ItemNumber,
+  number: GitHubItemNumber,
   updatedAt: Schema.DateTimeUtcFromString,
 }) {}
 
@@ -48,7 +48,7 @@ export const deferItem = Effect.fn("PollingTriggers.deferItem")(function* (
     failure: pollFailure(repository, error, ` (item ${item.number})`),
     unfetched: UnfetchedItem.make({
       stream: item._tag === "ChangedIssue" ? "issue" : "pr",
-      number: ItemNumber.make(item.number),
+      number: GitHubItemNumber.make(item.number),
       updatedAt: item.updatedAt,
     }),
   } satisfies Unfetched;

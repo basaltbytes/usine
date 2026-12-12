@@ -1,6 +1,6 @@
 import { LabelTimeline, readLabelEvents } from "./label-events.ts";
 import { canonicalContent } from "./content.ts";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "../item.ts";
 import { CommitSha, RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import { Array as Arr, Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Digest } from "effect/crypto";
@@ -221,7 +221,7 @@ export class GitHubPolling extends Context.Service<
     /** Returns every current label on an issue or pull request through the REST API. */
     readonly itemLabels: (
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
     ) => Effect.Effect<ReadonlyArray<RepositoryLabel>, GitHubError>;
     /**
      * Returns the head commit of branch `baseRefName`. Sends the ETag of `known`, a head read
@@ -252,8 +252,8 @@ export class GitHubPolling extends Context.Service<
      */
     readonly missingIssues: (
       repository: RepositoryName,
-      numbers: ReadonlyArray<ItemNumber>,
-    ) => Effect.Effect<ReadonlyArray<ItemNumber>, GitHubError>;
+      numbers: ReadonlyArray<GitHubItemNumber>,
+    ) => Effect.Effect<ReadonlyArray<GitHubItemNumber>, GitHubError>;
   }
 >()("@usine/github/polling/polling/GitHubPolling") {
   /**
@@ -360,7 +360,7 @@ export class GitHubPolling extends Context.Service<
 
       const itemLabels = Effect.fn("GitHubPolling.itemLabels")(function* (
         repository: RepositoryName,
-        item: ItemNumber,
+        item: GitHubItemNumber,
       ) {
         yield* Effect.annotateCurrentSpan({ repository, item });
         return yield* allLabels("fetch-item-labels", itemLabelsUrl(repository, item));
@@ -625,7 +625,7 @@ export class GitHubPolling extends Context.Service<
 
       const missingIssues = Effect.fn("GitHubPolling.missingIssues")(function* (
         repository: RepositoryName,
-        numbers: ReadonlyArray<ItemNumber>,
+        numbers: ReadonlyArray<GitHubItemNumber>,
       ) {
         yield* Effect.annotateCurrentSpan({ repository, issues: numbers.length });
         const { name, owner } = splitRepositoryName(repository);

@@ -95,6 +95,10 @@
       "types": "./dist/rest.d.ts",
       "default": "./dist/rest.js"
     },
+    "./item": {
+      "types": "./dist/item.d.ts",
+      "default": "./dist/item.js"
+    },
     "./items": {
       "types": "./dist/items.d.ts",
       "default": "./dist/items.js"

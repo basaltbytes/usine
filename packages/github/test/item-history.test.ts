@@ -1,7 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName, githubSignature } from "@usine/core/agent";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "../src/item.ts";
 import { OperatorLogin } from "@usine/core/operator";
 import { BotLogin } from "@usine/core/worker";
 import { RepositoryName } from "@usine/core/repository";
@@ -170,7 +170,7 @@ describe("GitHubItemHistory", () => {
         const history = yield* GitHubItemHistory;
         const changes = yield* history.writerChanges(
           repository,
-          ItemNumber.make(247),
+          GitHubItemNumber.make(247),
           DateTime.makeUnsafe("2026-10-15T19:30:39Z"),
           BotLogin.make(`${login}[bot]`),
         );
@@ -227,7 +227,7 @@ describe("GitHubItemHistory", () => {
     const history = yield* GitHubItemHistory;
     return yield* history.writerChanges(
       repository,
-      ItemNumber.make(247),
+      GitHubItemNumber.make(247),
       DateTime.makeUnsafe("2026-10-15T19:30:39Z"),
       BotLogin.make("usine-phildl[bot]"),
     );
@@ -329,7 +329,7 @@ describe("GitHubItemHistory", () => {
         const history = yield* GitHubItemHistory;
         const changes = yield* history.writerChanges(
           repository,
-          ItemNumber.make(247),
+          GitHubItemNumber.make(247),
           DateTime.makeUnsafe("2026-10-15T19:30:39Z"),
           OperatorLogin.make("octocat"),
         );
@@ -372,7 +372,7 @@ describe("GitHubItemHistory", () => {
       const failure = yield* history
         .writerChanges(
           repository,
-          ItemNumber.make(999),
+          GitHubItemNumber.make(999),
           DateTime.makeUnsafe("2026-10-15T19:30:39Z"),
           BotLogin.make("usine-phildl[bot]"),
         )
