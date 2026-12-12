@@ -309,6 +309,7 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
             loop,
             admitted: CycleCount.make(3),
             completed: CycleCount.make(3),
+            refunded: CycleCount.make(2),
           }),
         ],
       }),
@@ -475,6 +476,11 @@ describe("needNotice", () => {
         assert.strictEqual(title, Option.getOrUndefined(rendered.success.title), code);
       }
     }
+  });
+
+  it("shows charged and refunded runs separately for each loop in a budget notice", () => {
+    const budget = complete(everyKind()).find((need) => need._tag === "CycleBudgetNeed");
+    assert.include(budget?.notice.message ?? "", `${loop}: 3 charged, 2 refunded`);
   });
 
   it("refuses an action with the reason that the catalog renders from its code and data", () => {

@@ -1,3 +1,6 @@
+import type { ReadyOverview } from "@usine/api/overview";
+import type { AttentionAcknowledgements } from "@usine/engine/attention";
+import { appendProjectNeeds } from "../attention.ts";
 import type { RunSummaryView } from "@usine/api/run";
 import type { AgentSessionId, AnswerWaiting, BackgroundWork } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
@@ -11,7 +14,7 @@ import { BackgroundWaitFact } from "./fact.ts";
 const BACKGROUND_WAIT_MINUTES = 15;
 
 /** Pairs waiting answers with the latest work snapshot, which can precede the answer. */
-export const backgroundWaitsFor = (reader: Pick<RunReader["Service"], "transcript">) =>
+const backgroundWaitsFor = (reader: Pick<RunReader["Service"], "transcript">) =>
   Effect.gen(function* () {
     const bus = yield* ChangeBus;
     const reminders = yield* FiberMap.make<string>();
@@ -84,5 +87,30 @@ export const backgroundWaitsFor = (reader: Pick<RunReader["Service"], "transcrip
         );
       }
       return needs;
+    });
+  });
+
+export const backgroundWaitAttentionFor = (
+  reader: Pick<RunReader["Service"], "transcript">,
+  acknowledgements: Pick<AttentionAcknowledgements["Service"], "list">,
+) =>
+  Effect.gen(function* () {
+    const waits = yield* backgroundWaitsFor(reader);
+    return Effect.fn("Operator.backgroundWaitAttention")(function* (
+      overview: ReadyOverview,
+      running: ReadonlyArray<RunSummaryView>,
+    ) {
+      const attempts = running.flatMap((run) =>
+        run.attempts.filter((attempt) => attempt.outcome === null).map(({ id }) => ({ run, id })),
+      );
+      const needs = yield* Effect.forEach(attempts, ({ run, id }) => waits(run, id), {
+        concurrency: 4,
+      });
+      const facts = needs.flat();
+      yield* Effect.logDebug("Refreshed background wait attention", {
+        attempts: attempts.length,
+        backgroundWaits: facts.length,
+      });
+      return yield* appendProjectNeeds(overview, facts, acknowledgements);
     });
   });

@@ -38,6 +38,7 @@ export const BackgroundWaitAsk = ({ need, dismiss }: BackgroundWaitAskProps) => 
   return (
     <NeedItem
       need={need}
+      description="wrap"
       dismiss={dismiss}
       open={() => openRun(runId)}
       error={mutation.error?.message ?? null}

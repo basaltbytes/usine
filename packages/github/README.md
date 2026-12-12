@@ -174,7 +174,7 @@ Run `pnpm --filter @usine/github check` after building dependencies to check Typ
 
 ## CI failure evidence
 
-`GitHubChecks.checkConclusions(repository, head)` lists the latest check names and conclusions on a commit, excluding usine's own checks. A running check has a null conclusion.
+`GitHubChecks.failedCheckNames(repository, head)` returns the names of the latest check runs with conclusion `failure` on a commit. It excludes running checks and usine's own checks.
 
 `GitHubChecks.workflowRuns(repository, head)` returns a `HeadWorkflowRunState`. Its `failed` field holds a `FailedWorkflowRun` with the ID, workflow name, conclusion, and link of each workflow run on the head that concluded `failure` or `cancelled`. Its `running` field holds a `RunningWorkflowRun` with the ID, workflow name, status, and link of each workflow run on the head that hasn't concluded, which can last after its last created job finished or stay queued when Actions stalls. On both, `jobs` holds a `WorkflowJob` for each job of the run's latest attempt, with its job ID, name, status, and conclusion; `failed` reports whether that conclusion is a failure. A run whose jobs Actions never created has no jobs. The adapter doesn't decide whether a run ran in full; `CiMonitor` does. It considers only the latest run of each workflow and event, so a run that a newer run of the same workflow replaced doesn't count. Reading workflow runs on a private repository requires **Actions: read-only**.
 

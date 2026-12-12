@@ -1,3 +1,4 @@
+import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { EffectRunner } from "@usine/engine/effects";
 import { byId, known, withoutCan } from "./support/can.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
@@ -274,7 +275,7 @@ import {
   sourceReportsLayer,
 } from "./support/sources.ts";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
-import { personalRuns, runStateCan, type Viewer } from "../src/operator/can.ts";
+import { personalOverview, personalRuns, runStateCan, type Viewer } from "../src/operator/can.ts";
 import { Message, MessageCode, MessageTemplate } from "@usine/core/message";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { noCycleBudgets } from "./support/polling.ts";
@@ -1428,6 +1429,14 @@ describe("Operator", () => {
         yield* now.pipe(DateTime.toEpochMillis, TestClock.setTime);
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
+          const bus = yield* ChangeBus;
+          const reminders = bus.open.pipe(
+            Effect.map(({ history }) =>
+              history.flatMap(({ changes }) =>
+                changes.filter(({ target }) => target.kind === "attention"),
+              ),
+            ),
+          );
           const waits = Effect.map(operator.overview, (view) =>
             view.needsYou.filter((need) => need._tag === "BackgroundWaitNeed"),
           );
@@ -1451,8 +1460,17 @@ describe("Operator", () => {
           yield* TestClock.adjust("14 minutes");
           const early = yield* waits;
           assert.deepStrictEqual(early, []);
+          const before = yield* reminders;
+          assert.deepStrictEqual(before, []);
           report("Waiting for CI");
           yield* TestClock.adjust("1 minute");
+          const published = yield* reminders;
+          assert.deepStrictEqual(published, [
+            {
+              audience: { _tag: "Repository", repository },
+              target: { kind: "attention", id: "instance" },
+            },
+          ]);
           const pending = yield* waits;
           assert.lengthOf(pending, 1);
           const need = pending[0];
@@ -1470,6 +1488,42 @@ describe("Operator", () => {
             [["command", "Waiting for CI"]],
           );
           assert.include(need.notice.message, "Waiting for CI");
+          const viewer = {
+            instance: yield* projectLoopsInstance,
+            grants: [
+              PermissionGrant.make({
+                permission: "read",
+                scope: ProjectScope.make({ project: ProjectId.make("alpha") }),
+              }),
+            ],
+            member: true,
+            admits: () => true,
+            lists: () => true,
+            pluginOperations: new Map(),
+          };
+          const view = yield* operator.overview;
+          const memberNeed = personalOverview(viewer, view).needsYou.find(
+            (entry) => entry._tag === "BackgroundWaitNeed",
+          );
+          assert(memberNeed?._tag === "BackgroundWaitNeed");
+          assert.isFalse(memberNeed.can.intervene.allowed);
+          const operatorNeed = personalOverview(
+            { ...viewer, grants: alphaOperator },
+            view,
+          ).needsYou.find((entry) => entry._tag === "BackgroundWaitNeed");
+          assert(operatorNeed?._tag === "BackgroundWaitNeed");
+          assert.isTrue(operatorNeed.can.intervene.allowed);
+
+          append(
+            AttemptChannel.SessionEvent.make({
+              event: BackgroundWorkUpdated.make({ session: child, work: Option.some([]) }),
+            }),
+          );
+          const empty = yield* waits;
+          assert.deepStrictEqual(empty, []);
+          report("Checking again");
+          const resumed = yield* waits;
+          assert.lengthOf(resumed, 1);
           append(
             AttemptChannel.SessionEvent.make({ event: SessionFinished.make({ session: child }) }),
           );
@@ -1490,7 +1544,7 @@ describe("Operator", () => {
             ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
-      }),
+      }).pipe(Effect.provide(changeBusLayer)),
   );
 
   it.effect(

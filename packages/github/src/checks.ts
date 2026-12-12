@@ -1,3 +1,4 @@
+import { ObservedCheckName } from "@usine/core/check-run";
 import { GitHubItemNumber } from "./item.ts";
 import { CommitSha, RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import {
@@ -57,7 +58,7 @@ export class FailedCheck extends Schema.Class<
   FailedCheck,
   Brand.Brand<"@usine/github/checks/FailedCheck">
 >("FailedCheck")({
-  name: Schema.NonEmptyString,
+  name: ObservedCheckName,
   /** The Actions job behind a check run, or `None` for a commit status or another app's check. */
   actionsJob: Schema.Option(ActionsJobRef).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
@@ -81,7 +82,7 @@ export class CheckFailureEvidence extends Schema.Class<
   excerpt: Schema.String.check(Schema.isMaxLength(12000)),
 }) {
   /** The names of the failed checks. */
-  get jobs(): ReadonlyArray<string> {
+  get jobs(): ReadonlyArray<ObservedCheckName> {
     return this.checks.map(({ name }) => name);
   }
 }
@@ -193,7 +194,7 @@ const Checks = Schema.Struct({
   total_count: Schema.Int,
   check_runs: Schema.Array(
     Schema.Struct({
-      name: Schema.NonEmptyString,
+      name: ObservedCheckName,
       app: Schema.optionalKey(CheckRunApp),
       conclusion: Schema.NullOr(Schema.String),
       details_url: Schema.NullOr(Schema.String),
@@ -207,7 +208,7 @@ const Checks = Schema.Struct({
 const Statuses = Schema.Struct({
   statuses: Schema.Array(
     Schema.Struct({
-      context: Schema.NonEmptyString,
+      context: ObservedCheckName,
       state: Schema.String,
       description: Schema.NullOr(Schema.String),
     }),
@@ -308,14 +309,11 @@ export class GitHubChecks extends Context.Service<
       repository: RepositoryName,
       head: CommitSha,
     ) => Effect.Effect<CheckFailureEvidence, GitHubError>;
-    /** Reads only the latest check runs, including those still in progress, without job logs. */
-    readonly checkConclusions: (
+    /** Names of latest check runs with conclusion `failure`, without reading job logs. */
+    readonly failedCheckNames: (
       repository: RepositoryName,
       head: CommitSha,
-    ) => Effect.Effect<
-      ReadonlyArray<{ readonly name: string; readonly conclusion: string | null }>,
-      GitHubError
-    >;
+    ) => Effect.Effect<ReadonlySet<ObservedCheckName>, GitHubError>;
     /** Reads the failed commit statuses on `head`, whether or not a check run failed. */
     readonly failedStatuses: (
       repository: RepositoryName,
@@ -823,7 +821,7 @@ export class GitHubChecks extends Context.Service<
             excerpt: excerpts.join("\n\n").slice(-12000),
           });
         }),
-        checkConclusions: Effect.fn("GitHubChecks.checkConclusions")(function* (
+        failedCheckNames: Effect.fn("GitHubChecks.failedCheckNames")(function* (
           repository: RepositoryName,
           head: CommitSha,
         ) {
@@ -831,7 +829,9 @@ export class GitHubChecks extends Context.Service<
           const { owner, name } = splitRepositoryName(repository);
           const prefix = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
           const runs = yield* checkRuns(prefix, head, Checks);
-          return runs.map(({ name, conclusion }) => ({ name, conclusion }));
+          return new Set(
+            runs.filter(({ conclusion }) => conclusion === "failure").map(({ name }) => name),
+          );
         }),
         failedStatuses: Effect.fn("GitHubChecks.failedStatuses")(function* (
           repository: RepositoryName,

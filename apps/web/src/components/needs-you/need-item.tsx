@@ -28,13 +28,23 @@ type NeedItemProps = {
   readonly need: NeedView;
   readonly item?: TitledItem | undefined;
   readonly open?: (() => void) | undefined;
+  readonly description?: "truncate" | "wrap";
   readonly actions?: ReactNode;
   readonly dismiss?: ReactNode;
   readonly menu?: ReactNode;
   readonly error?: string | null;
 };
 
-export const NeedItem = ({ need, item, open, actions, dismiss, menu, error }: NeedItemProps) => {
+export const NeedItem = ({
+  need,
+  item,
+  open,
+  actions,
+  dismiss,
+  menu,
+  error,
+  description = "truncate",
+}: NeedItemProps) => {
   const overview = useOverview();
   const now = useNow(15_000);
   const { repository, runId } = needContext(need);
@@ -110,7 +120,7 @@ export const NeedItem = ({ need, item, open, actions, dismiss, menu, error }: Ne
       </div>
       <p
         className={
-          need._tag === "BackgroundWaitNeed"
+          description === "wrap"
             ? "text-xs text-muted-foreground wrap-anywhere"
             : "truncate text-xs text-muted-foreground"
         }

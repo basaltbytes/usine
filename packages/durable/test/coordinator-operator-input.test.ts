@@ -283,6 +283,46 @@ describe("event-driven coordinator operator input", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("keeps the child's pause in the journal while forwarding ReturnAnswer", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("input/return-answer");
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const applying = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const backend = afterApplying((applied, _session, action) =>
+        action._tag === "ReturnAnswer"
+          ? Deferred.succeed(applying, undefined).pipe(
+              Effect.andThen(Deferred.await(resume)),
+              Effect.as(applied),
+            )
+          : Effect.succeed(applied),
+      );
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
+      yield* process.execute(request, recording.sink);
+      const child = yield* process.nextChild;
+      const sessionId = child.request.session.id;
+      yield* process.attempts.intervene(
+        attemptId,
+        toChild(sessionId, AttemptChannel.Interrupt.make()),
+      );
+      const returning = yield* Effect.forkChild(
+        process.attempts.intervene(attemptId, toParent(AttemptChannel.ReturnAnswer.make())),
+      );
+      yield* Deferred.await(applying);
+      // Read before the child's receipt can correct the coordinator's durable state.
+      const during = yield* stored(database, attemptId);
+      yield* Deferred.succeed(resume, undefined);
+      yield* Fiber.join(returning);
+      yield* process.stop;
+      assert.deepStrictEqual(
+        Option.map(during, ({ supervision }) => supervision),
+        Option.some([Supervision.make({ sessionId, held: false, paused: true })]),
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.live("pauses a child on an interrupt, and resumes it with a steer", () =>
     Effect.gen(function* () {
       const database = yield* temporaryDatabase;

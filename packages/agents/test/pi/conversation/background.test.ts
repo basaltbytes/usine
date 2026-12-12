@@ -59,6 +59,35 @@ describe("background work", () => {
     }),
   );
 
+  it.effect.each(["Hold", "pause"] as const)(
+    "ReturnAnswer ends the wait but keeps the answer under a %s",
+    (supervision) =>
+      Effect.gen(function* () {
+        const session = yield* conversation(child(`return-answer-${supervision}`), {
+          held: supervision === "Hold",
+        });
+        yield* session.reportBackground(Option.some([ciWatch]));
+        yield* session.finish("Watching CI");
+        if (supervision === "pause") yield* session.intervene(Interrupt.make(), noDelivery);
+        const state = yield* session.intervene(ReturnAnswer.make(), noDelivery);
+        assert.strictEqual(state.held, supervision === "Hold");
+        assert.strictEqual(state.paused, supervision === "pause");
+        const emitted = yield* session.emitted;
+        assert.include(emitted, "AnswerWaitEnded");
+        assert.isUndefined(session.result.pollUnsafe());
+        const stopped = yield* session.stopped;
+        assert.isFalse(stopped);
+        yield* session.intervene(Release.make(), noDelivery);
+        if (supervision === "pause") {
+          assert.isUndefined(session.result.pollUnsafe());
+        } else {
+          assert.strictEqual((yield* Fiber.join(session.result)).message, "Watching CI");
+          const events = yield* session.events;
+          assert.deepStrictEqual(limitsPassed(events), [true]);
+        }
+      }),
+  );
+
   it.effect.each([
     { limit: Option.none<number>(), label: "no limit", returnsAfter: BACKGROUND_TURN_GRACE },
     {

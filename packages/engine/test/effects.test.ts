@@ -2,7 +2,6 @@ import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { AttemptId } from "@usine/core/attempt";
 import { QuestionFailure, BlockedFailure } from "@usine/core/attempt/failure";
 import { LoopOutcome, OutcomeName } from "@usine/core/loop";
-import { StepResult } from "@usine/core/step/result";
 import { Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { StepExecutor } from "../src/step-executor.ts";
@@ -391,16 +390,20 @@ it.live("rolls back the outcome moment when saving the run fails", () =>
       );
       assert(started._tag === "AttemptStarted");
       yield* sql`CREATE TRIGGER reject_finish BEFORE UPDATE ON usine_runs BEGIN SELECT RAISE(ABORT, 'unavailable'); END`;
-      const result = StepResult.make({
-        ...stepResult("done"),
-        outcome: Option.some(OutcomeName.make("done")),
-      });
+      const name = OutcomeName.make("done");
       const error = yield* Effect.flip(
         store.finishAttempt(
           started.execution.attempt,
-          Result.succeed(result),
+          Result.succeed(stepResult("done")),
           "UnlessUnmatched",
-          noGreenLabels,
+          {
+            ...noGreenLabels,
+            picked: Option.some({
+              name,
+              declaration: LoopOutcome.make({ when: "Completed" }),
+              outcomes: [name],
+            }),
+          },
         ),
       );
       assert.strictEqual(error._tag, "EnginePersistenceError");

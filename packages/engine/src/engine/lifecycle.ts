@@ -1,6 +1,6 @@
 import type { BoundEffect } from "@usine/core/effect";
 import { type Agent, sameAgent } from "@usine/core/agent";
-import type { OutcomeName } from "@usine/core/loop";
+import type { LoopOutcome, OutcomeName } from "@usine/core/loop";
 import type { CommitSha } from "@usine/core/repository";
 import { PullRequestNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
@@ -187,6 +187,21 @@ export interface CiGreenLabels {
   readonly inherited: ReadonlyArray<BoundEffect>;
   readonly inheritedMissing: Option.Option<CiMissingLoopLabels>;
   readonly loop: Option.Option<ReadonlyArray<BoundEffect>>;
+}
+
+/** The Loop outcome that a successful report picked, with every outcome of the Loop. */
+export interface PickedOutcome {
+  readonly name: OutcomeName;
+  readonly declaration: LoopOutcome;
+
+  /** The Loop's outcomes, which the operator can pick from after a refusal. */
+  readonly outcomes: readonly [OutcomeName, ...Array<OutcomeName>];
+}
+
+/** The loop effects to record when an attempt succeeds or starts a CI wait. */
+export interface AttemptEffects {
+  readonly greenLabels: CiGreenLabels;
+  readonly picked: Option.Option<PickedOutcome>;
 }
 
 /**

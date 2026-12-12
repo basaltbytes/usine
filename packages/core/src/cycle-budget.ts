@@ -1,3 +1,4 @@
+import { ObservedCheckName } from "./check-run.ts";
 import { closedStruct } from "./closed-struct.ts";
 import { EventId } from "./event.ts";
 import { ItemKey } from "./item.ts";
@@ -17,7 +18,7 @@ export class BaseBranchFailsRefund extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/cycle-budget/BaseBranchFailsRefund">
 >("CycleBudget/BaseBranchFailsRefund")("BaseBranchFailsRefund", {
   base: CommitSha,
-  checks: Schema.NonEmptyArray(Schema.NonEmptyString),
+  checks: Schema.NonEmptyArray(ObservedCheckName),
 }) {}
 
 /** Why a reservation is excluded from the cycle budget. */

@@ -1,3 +1,4 @@
+import { ObservedCheckName } from "@usine/core/check-run";
 import { gitHubLabelHandler } from "@usine/plugin-github";
 import { GITHUB_LABELS } from "@usine/core/effect";
 import { rawItemRef } from "@usine/core/item";
@@ -131,7 +132,10 @@ const gateJob = ActionsJobRef.make({ runId: gateRunId, jobId: 9001 });
 const job = (id: number, name: string, status: string, conclusion?: string) =>
   WorkflowJob.make({ id, name, status, conclusion: Option.fromUndefinedOr(conclusion) });
 const failedCheck = (name: string, actionsJob?: ActionsJobRef) =>
-  FailedCheck.make({ name, actionsJob: Option.fromNullishOr(actionsJob) });
+  FailedCheck.make({
+    name: ObservedCheckName.make(name),
+    actionsJob: Option.fromNullishOr(actionsJob),
+  });
 const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
@@ -276,7 +280,10 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   >(Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })));
   const unfinishedChecks = yield* Ref.make<ReadonlyArray<UnfinishedCheck>>([]);
   const failedChecks = yield* Ref.make<ReadonlyArray<FailedCheck>>([failedCheck("ci", gateJob)]);
-  const baseConclusion = yield* Ref.make<string | null>("success");
+  const baseHead = yield* Ref.make(Option.some(base));
+  const baseFailures = yield* Ref.make<
+    Effect.Effect<ReadonlySet<ObservedCheckName>, GitHubApiError>
+  >(Effect.succeed(new Set<ObservedCheckName>()));
   const failedStatuses = yield* Ref.make<ReadonlyArray<string>>([]);
   // Runs while `failures` reads the failed checks, such as a rerun that concludes meanwhile.
   const duringFailures = yield* Ref.make<Effect.Effect<void>>(Effect.void);
@@ -353,11 +360,9 @@ const scenario = Effect.fn("test.ciScenario")(function* (
         ),
         Effect.tap(() => afterFailures.pipe(Ref.get, Effect.flatten)),
       ),
-    checkConclusions: (_repository, sha) => {
+    failedCheckNames: (_repository, sha) => {
       assert.strictEqual(sha, base);
-      return Ref.get(baseConclusion).pipe(
-        Effect.map((conclusion) => [{ name: "test (web)", conclusion }]),
-      );
+      return Ref.get(baseFailures).pipe(Effect.flatten);
     },
     failedStatuses: () =>
       readOr(statusReadFailure, Ref.get(failedStatuses)).pipe(
@@ -407,6 +412,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
             item: 815,
             message: "Pull request no longer exists",
           });
+        const currentBase = yield* Ref.get(baseHead);
         return PullRequestSnapshot.make({
           payload: PullRequestPayload.make({
             ...fixturePayload,
@@ -414,7 +420,10 @@ const scenario = Effect.fn("test.ciScenario")(function* (
             isDraft: yield* Ref.get(snapshotIsDraft),
             merged: currentState === "MERGED",
             headRefOid: head,
-            baseRefOid: base,
+            ...Option.match(currentBase, {
+              onNone: () => ({}),
+              onSome: (baseRefOid) => ({ baseRefOid }),
+            }),
             mergeable: state === "conflict" ? yield* Ref.get(mergeable) : "UNKNOWN",
             statusCheckRollup:
               state === "conflict" ? null : { state: state === "success" ? "SUCCESS" : "FAILURE" },
@@ -495,7 +504,8 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     workflowRuns,
     unfinishedChecks,
     failedChecks,
-    baseConclusion,
+    baseHead,
+    baseFailures,
     failedStatuses,
     duringFailures,
     afterFailures,
@@ -2420,88 +2430,139 @@ it.live("a conflicting head without checks starts one fix before the CI deadline
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-const redCiAfterDeadline = (conclusion: string | null) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
-      const fixturePayload = yield* payload;
-      const setup = yield* scenario(1);
-      yield* Effect.gen(function* () {
-        const monitor = yield* CiMonitor;
-        const engine = yield* RunEngine;
-        const runId = yield* openWait(setup.timeoutSeconds);
-        yield* Ref.set(
-          setup.observed,
-          CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
-        );
-        yield* Ref.set(setup.failedChecks, [failedCheck("test (web)")]);
-        yield* Ref.set(setup.baseConclusion, conclusion);
-        yield* Effect.sleep("1100 millis");
-
-        yield* monitor.reconcile(fixtureInstance, Option.none());
-
-        yield* monitor.reconcile(fixtureInstance, Option.none());
-        yield* Ref.get(setup.tasks).pipe(
-          Effect.repeat({
-            until: (all) => all.length === 2,
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
-        const tasks = yield* Ref.get(setup.tasks);
-        assert.include(tasks[1] ?? "", "test (web)");
-        assert.strictEqual(
-          tasks[1]?.includes(`also fail on the base branch at ${base}: test (web)`),
-          conclusion === "failure",
-        );
-        assert.include(tasks[1] ?? "", "TypeError: failing CI log");
-        assert.strictEqual(tasks.length, 2);
-        const settled = yield* engine.inspect(runId);
-        assert(settled.run.state._tag === "HandedOff");
-        assert.strictEqual(settled.run.state.head, head);
-        assert.strictEqual(settled.run.state.fixLoop, loop.name);
-        const fix = yield* engine.inspect(settled.run.state.fixRunId);
-        assert.strictEqual(fix.run.loop, loop.name);
-        // The fix is triggered from the lane of the pull request as the failed CI left it.
-        assert.deepStrictEqual(fix.lane, Option.some("In review"));
-        const projected = runView(settled, new Set(), declaredWorkers([]));
-        assert.strictEqual(runNeedsAttention(projected, false), false);
-
-        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
-        yield* engine.drain;
-        const expressions = yield* ExpressionEngine;
-
-        const another = yield* triggerSubmission(expressions, {
-          source: gitHubPluginName,
-          loop: LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) }),
-          agent: agent.agent,
-          dedupKey: DedupKey.make("another-fix"),
-          cycleGeneration: CycleGeneration.make(0),
-          itemKey: gitHubItemKey(repository, 815),
-          lanes: Option.none(),
-          labels: Option.none(),
-          stream: { labels: true, subject: "item" },
-          approvalNotes: noApprovalNotes,
-          payload: fixturePayload,
-          receivedAt: yield* DateTime.now,
-          repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
-          revision: RepositoryRevision.make(head),
-          task: AttemptTask.make("Fix again"),
+for (const { scenarioName, headFailures, baseResult, refunded, warning } of [
+  {
+    scenarioName: "every failed check also fails on the base",
+    headFailures: ["test (web)"],
+    baseResult: "failure",
+    refunded: true,
+  },
+  {
+    scenarioName: "the base has no failed checks",
+    headFailures: ["test (web)"],
+    baseResult: "clear",
+    refunded: false,
+  },
+  {
+    scenarioName: "only one of two failed checks fails on the base",
+    headFailures: ["test (web)", "lint"],
+    baseResult: "failure",
+    refunded: false,
+  },
+  {
+    scenarioName: "GitHub refuses the base checks",
+    headFailures: ["test (web)"],
+    baseResult: "refused",
+    refunded: false,
+    warning: "base checks are unreadable",
+  },
+  {
+    scenarioName: "the base head is unavailable",
+    headFailures: ["test (web)"],
+    baseResult: "missing",
+    refunded: false,
+    warning: "base head is unavailable",
+  },
+]) {
+  it.live(`red CI starts one ${refunded ? "refunded" : "charged"} fix when ${scenarioName}`, () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const fixturePayload = yield* payload;
+        const setup = yield* scenario(1);
+        const warnings: Array<string> = [];
+        const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+          if (logLevel === "Warn") warnings.push(jsonKey(message));
         });
+        yield* Effect.gen(function* () {
+          const monitor = yield* CiMonitor;
+          const engine = yield* RunEngine;
+          const runId = yield* openWait(setup.timeoutSeconds);
+          yield* Ref.set(
+            setup.observed,
+            CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
+          );
+          yield* Ref.set(
+            setup.failedChecks,
+            headFailures.map((name) => failedCheck(name)),
+          );
+          if (baseResult === "missing") yield* Ref.set(setup.baseHead, Option.none());
+          if (baseResult === "refused")
+            yield* Ref.set(
+              setup.baseFailures,
+              Effect.fail(
+                GitHubApiError.make({
+                  operation: "read-ci-checks",
+                  status: Option.some(403),
+                  message: "Forbidden",
+                }),
+              ),
+            );
+          if (baseResult === "failure")
+            yield* Ref.set(
+              setup.baseFailures,
+              Effect.succeed(new Set([ObservedCheckName.make("test (web)")])),
+            );
+          yield* Effect.sleep("1100 millis");
 
-        const submitted = yield* engine.submit(another);
-        assert.strictEqual(submitted._tag, conclusion === "failure" ? "Claimed" : "CycleBlocked");
-        assert.strictEqual(
-          (yield* (yield* CycleBudgets).asks).length,
-          conclusion === "failure" ? 0 : 1,
-        );
-      }).pipe(Effect.provide(setup.runtime));
-    }),
-  ).pipe(Effect.provide(NodeServices.layer));
+          yield* monitor.reconcile(fixtureInstance, Option.none());
 
-for (const conclusion of ["failure", "success", null]) {
-  it.live(`red CI starts one fix with diagnostics when the base conclusion is ${conclusion}`, () =>
-    redCiAfterDeadline(conclusion),
+          yield* monitor.reconcile(fixtureInstance, Option.none());
+          yield* Ref.get(setup.tasks).pipe(
+            Effect.repeat({
+              until: (all) => all.length === 2,
+              schedule: Schedule.spaced("10 millis"),
+            }),
+            Effect.timeout("5 seconds"),
+          );
+          if (warning !== undefined) assert.include(warnings.join("\n"), warning);
+          const tasks = yield* Ref.get(setup.tasks);
+          assert.include(tasks[1] ?? "", "test (web)");
+          assert.strictEqual(
+            tasks[1]?.includes(`also fail on the base branch at ${base}: test (web)`),
+            refunded,
+          );
+          assert.include(tasks[1] ?? "", "TypeError: failing CI log");
+          assert.strictEqual(tasks.length, 2);
+          const settled = yield* engine.inspect(runId);
+          assert(settled.run.state._tag === "HandedOff");
+          assert.strictEqual(settled.run.state.head, head);
+          assert.strictEqual(settled.run.state.fixLoop, loop.name);
+          const fix = yield* engine.inspect(settled.run.state.fixRunId);
+          assert.strictEqual(fix.run.loop, loop.name);
+          // The fix is triggered from the lane of the pull request as the failed CI left it.
+          assert.deepStrictEqual(fix.lane, Option.some("In review"));
+          const projected = runView(settled, new Set(), declaredWorkers([]));
+          assert.strictEqual(runNeedsAttention(projected, false), false);
+
+          assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+          yield* engine.drain;
+          const expressions = yield* ExpressionEngine;
+
+          const another = yield* triggerSubmission(expressions, {
+            source: gitHubPluginName,
+            loop: LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) }),
+            agent: agent.agent,
+            dedupKey: DedupKey.make("another-fix"),
+            cycleGeneration: CycleGeneration.make(0),
+            itemKey: gitHubItemKey(repository, 815),
+            lanes: Option.none(),
+            labels: Option.none(),
+            stream: { labels: true, subject: "item" },
+            approvalNotes: noApprovalNotes,
+            payload: fixturePayload,
+            receivedAt: yield* DateTime.now,
+            repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
+            revision: RepositoryRevision.make(head),
+            task: AttemptTask.make("Fix again"),
+          });
+
+          const submitted = yield* engine.submit(another);
+          assert.strictEqual(submitted._tag, refunded ? "Claimed" : "CycleBlocked");
+          assert.strictEqual((yield* (yield* CycleBudgets).asks).length, refunded ? 0 : 1);
+        }).pipe(Effect.provide(Layer.merge(setup.runtime, Logger.layer([logger]))));
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   );
 }
 

@@ -781,7 +781,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
           }),
         );
 
-        const refresh = yield* workerAttentionFor(
+        const refresh = workerAttentionFor(
           { transcript: unused },
           { list: Effect.succeed([]) },
           status,

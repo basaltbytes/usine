@@ -1,8 +1,8 @@
 import { EffectMoment } from "@usine/core/effect";
 import type { Attempt } from "@usine/core/attempt";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
-import { type LoopOutcome, type OutcomeName } from "@usine/core/loop";
-import type { StepResult } from "@usine/core/step/result";
+import type { OutcomeName } from "@usine/core/loop";
+import { StepResult } from "@usine/core/step/result";
 import { Effect, Exit, Option, Result } from "effect";
 import type { EffectRunner, LoopEffects, TemplateRun } from "../effects/effects.ts";
 import type { AppliedEffects } from "../effects/runner.ts";
@@ -10,6 +10,7 @@ import type { RunStore } from "../store/store.ts";
 import type { RunStoreError } from "./error.ts";
 import {
   type AttemptResult,
+  type PickedOutcome,
   discardedSuccess,
   type FinishDecision,
   type OperatorStop,
@@ -26,15 +27,6 @@ const STOP_MOMENTS = {
   question: "question",
   blocker: "blocked",
 } as const satisfies Record<OperatorStop, EffectMoment>;
-
-/** The Loop outcome that a successful report picked, with every outcome of the Loop. */
-export interface PickedOutcome {
-  readonly name: OutcomeName;
-  readonly declaration: LoopOutcome;
-
-  /** The Loop's outcomes, which the operator can pick from after a refusal. */
-  readonly outcomes: readonly [OutcomeName, ...Array<OutcomeName>];
-}
 
 /**
  * Records the result of an Attempt and returns the decision. `suppression` is the rule for a
@@ -219,7 +211,7 @@ export const effectsFor = (
               failure: AgentFailure.make({
                 message: `usine couldn't apply the labels of outcome ${picked.name}: ${applied.failure.message}`,
               }),
-              result,
+              result: StepResult.make({ ...result, outcome: Option.some(picked.name) }),
               outcomes: picked.outcomes,
             }),
           ),

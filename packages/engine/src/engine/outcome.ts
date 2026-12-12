@@ -9,11 +9,10 @@ import {
   outcomeNames,
 } from "@usine/core/loop";
 import { CommitSha } from "@usine/core/repository";
-import { type StepCompletion, StepResult } from "@usine/core/step/result";
+import type { StepCompletion, StepResult } from "@usine/core/step/result";
 import { Array as Arr, Data, Effect, Option, Result, Schema } from "effect";
 import type { LoopEffects } from "../effects/effects.ts";
-import { type AttemptResult, RejectedCompletion } from "./lifecycle.ts";
-import type { PickedOutcome } from "./effects.ts";
+import { type AttemptResult, type PickedOutcome, RejectedCompletion } from "./lifecycle.ts";
 import type { Submission } from "./submission.ts";
 
 /** The outcome of a Loop that a successful report ends with, and how usine read it. */
@@ -250,7 +249,7 @@ export const outcomeResultFor = (labelWriter: LoopEffects["Service"]) =>
       by,
     });
     return {
-      result: Result.succeed(StepResult.make({ ...report, outcome: Option.some(name) })),
+      result,
       picked: Option.some<PickedOutcome>({
         name,
         declaration: decided.picked.success.outcome,

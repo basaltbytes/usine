@@ -1,4 +1,3 @@
-import type { LoopOutcome } from "@usine/core/loop";
 import { ChangeBus } from "@usine/core/changes";
 import { Attempt, AttemptId } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
@@ -7,7 +6,7 @@ import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { type WorkerKind, WorkerName } from "@usine/core/worker";
 import { StepResult } from "@usine/core/step/result";
-import { type Brand, DateTime, Effect, Match, Option, Schema } from "effect";
+import { type Brand, DateTime, Effect, Match, Option, Result, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import {
   beginAttempt as decideBeginAttempt,
@@ -18,7 +17,7 @@ import {
   type StopSuppression,
   type FinishDecision,
   type AttemptResult,
-  type CiGreenLabels,
+  type AttemptEffects,
 } from "../engine/lifecycle.ts";
 import { RunSnapshot } from "../run-reader/model.ts";
 import { StepExecution } from "../step-executor.ts";
@@ -311,8 +310,7 @@ export const attemptOperations = Effect.gen(function* () {
     attempt: Attempt,
     result: AttemptResult,
     suppression: StopSuppression,
-    greenLabels: CiGreenLabels,
-    declaration?: LoopOutcome,
+    { greenLabels, picked }: AttemptEffects,
   ) {
     yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id });
     return yield* inTransaction((tx) =>
@@ -321,17 +319,19 @@ export const attemptOperations = Effect.gen(function* () {
         const decision = yield* decideFinishAttempt(
           current,
           attempt.id,
-          result,
+          Result.map(result, (report) =>
+            StepResult.make({ ...report, outcome: Option.map(picked, ({ name }) => name) }),
+          ),
           current.ciPolicy,
           greenLabels,
         );
         const stop = operatorStop(decision, result);
         if (Option.isSome(stop))
           yield* tx.recordMoment(attempt.runId, stop.value === "question" ? "question" : "blocked");
-        if (decision._tag === "RunSucceeded" && Option.isSome(decision.result.outcome)) {
-          yield* tx.recordMoment(attempt.runId, "outcome", decision.result.outcome);
-          if (declaration?.charge === false)
-            yield* tx.cycles.refundOutcome(attempt.runId, decision.result.outcome.value);
+        if (decision._tag === "RunSucceeded" && Option.isSome(picked)) {
+          const { name, declaration } = picked.value;
+          yield* tx.recordMoment(attempt.runId, "outcome", Option.some(name));
+          if (!declaration.charge) yield* tx.cycles.refundOutcome(attempt.runId, name);
         }
         yield* applyFinish(tx, attempt.runId, decision);
         if (Option.isSome(stop)) yield* suppressForOperator(tx, current, stop.value, suppression);
