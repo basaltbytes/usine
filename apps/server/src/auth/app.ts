@@ -13,6 +13,7 @@ import { intersectPermissions } from "@usine/core/access";
 import { plainText } from "@usine/core/message";
 import { DateTime, Clock, Effect, Option, Redacted } from "effect";
 import { HttpServerResponse, type HttpServerRequest } from "effect/http";
+import { MAX_PENDING_SIGN_INS, type SignInClient } from "./limit.ts";
 import { checkExpiry } from "./tokens/tokens.ts";
 import type { Authentication } from "./authentication.ts";
 import type { Member, TokenHash } from "./model.ts";
@@ -22,7 +23,9 @@ import { escapeHtml, expiredPage, page, validReturn } from "./page.ts";
 
 type Request = HttpServerRequest.HttpServerRequest;
 type Details = typeof AppRequest.Type;
+const MAX_PENDING_PER_CLIENT = 8;
 interface Pending {
+  readonly client: SignInClient;
   readonly details: Details;
   readonly bootstrap: boolean;
   readonly expires: number;
@@ -71,7 +74,9 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     return entry;
   });
   const create = Effect.fn("AppSignIn.create")(function* (details: Details, request: Request) {
-    yield* auth.limit("app-request").pipe(Effect.mapError(() => apiError(AppRequestLimit, {})));
+    const client = yield* auth
+      .limit("app-request")
+      .pipe(Effect.mapError(() => apiError(AppRequestLimit, {})));
     if (!validReturn(details.returnTo, DESKTOP_APP_RETURN))
       return yield* apiError(AppReturnRefused, {});
     const access = yield* auth.authenticate(secretOf(request)).pipe(Effect.option);
@@ -86,11 +91,19 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     const now = yield* Clock.currentTimeMillis;
     for (const [key, value] of requests) if (value.expires <= now) requests.delete(key);
     for (const [key, value] of approvals) if (value.expires <= now) approvals.delete(key);
-    const oldest = requests.keys().next();
-    const evicted = requests.size >= 64 && oldest.done !== true && requests.delete(oldest.value);
+    const pending = Array.from(requests.values()).filter((entry) => entry.client === client).length;
+    if (pending >= MAX_PENDING_PER_CLIENT || requests.size >= MAX_PENDING_SIGN_INS) {
+      yield* Effect.logWarning("Pending app sign-in limit reached", {
+        client,
+        pending,
+        total: requests.size,
+        bootstrap,
+      });
+      return yield* apiError(AppRequestLimit, {});
+    }
     const id = AppRequestId.make(Redacted.value(randomSecret()));
-    requests.set(id, { details, bootstrap, expires: now + 600000 });
-    yield* Effect.logInfo("Started browser sign-in for an app", { bootstrap, evicted });
+    requests.set(id, { client, details, bootstrap, expires: now + 600_000 });
+    yield* Effect.logInfo("Started browser sign-in for an app", { bootstrap, client });
     return { request: id };
   });
   const session = (request: Request) => auth.identify(secretOf(request)).pipe(Effect.option);

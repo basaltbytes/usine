@@ -1,8 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
-import { Clock, Context, Effect, Layer, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 import { DESKTOP_APP_RETURN, DESKTOP_APP_ORIGIN } from "@usine/api/desktop";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { verifierChallenge } from "../../src/auth/crypto.ts";
@@ -16,8 +16,19 @@ const fixture = Effect.fn("App.fixture")(function* (empty: boolean = false) {
   const services = yield* authFixture(empty ? [] : [alice]);
   const currentClock = yield* Clock.Clock;
   const clock = Context.make(Clock.Clock, currentClock);
+  const peer = HttpRouter.middleware(
+    (handler) =>
+      Effect.updateService(handler, HttpServerRequest.HttpServerRequest, (request) =>
+        request.modify({ remoteAddress: Option.some(request.headers["test-peer"] ?? "127.0.0.1") }),
+      ),
+    { global: true },
+  );
   const app = HttpRouter.toWebHandler(
-    Layer.merge(authenticatedRoutes(services).routes, securityMiddleware(services.authentication)),
+    Layer.mergeAll(
+      authenticatedRoutes(services).routes,
+      securityMiddleware(services.authentication),
+      peer,
+    ),
     { disableLogger: true },
   );
   yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
@@ -347,14 +358,89 @@ it.effect.each(["correct", "swapped"])(
     }).pipe(Effect.scoped),
 );
 
-it.effect("evicts the oldest request and rejects expired codes and requests", () =>
+it.effect("bounds the return URL and scopes retained for app and device sign-in", () =>
+  Effect.gen(function* () {
+    const { send, start, services } = yield* fixture();
+    const url = "http://127.0.0.1:8123/";
+    assert.equal((yield* start(url.padEnd(2048, "a"))).status, 200);
+    assert.equal((yield* start(url.padEnd(2049, "a"))).status, 400);
+    for (const scopes of [
+      Array.from({ length: 65 }, () => ({ permission: "read", scope: { _tag: "Instance" } })),
+      [{ permission: "read", scope: { _tag: "Project", project: "a".repeat(257) } }],
+    ]) {
+      const device = yield* send("/api/auth/device", { name: "test", scopes });
+      const app = yield* send("/api/auth/app/requests", {
+        name: "test",
+        returnTo: DESKTOP_APP_RETURN,
+        challenge: verifierChallenge(verifier),
+        scopes,
+      });
+      assert.equal(device.status, 400);
+      assert.equal(app.status, 400);
+    }
+    assert.isEmpty(services.seen);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("refuses a 65th pending device sign-in until a slot opens", () =>
+  Effect.gen(function* () {
+    const { send, services } = yield* fixture();
+    const begin = send("/api/auth/device", { name: "test" });
+    const started = yield* begin;
+    const first = yield* read(started, Schema.Struct({ id: Schema.String }));
+    yield* TestClock.adjust("1 minute");
+    for (let i = 1; i < 64; i++) {
+      if (i === 32) yield* TestClock.adjust("1 minute");
+      assert.equal((yield* begin).status, 200);
+    }
+    const refused = yield* begin;
+    assert.equal(refused.status, 429);
+    assert.lengthOf(services.seen, 64);
+    assert.equal((yield* send("/api/auth/device/poll", { id: first.id })).status, 200);
+    assert.equal((yield* begin).status, 200);
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "limits pending requests per address and globally without evicting setup or other clients",
+  () =>
+    Effect.gen(function* () {
+      const { send, create, start } = yield* fixture(true);
+      const peer = (i: number) => ({ "test-peer": "192.0.2." + i });
+      const setup = yield* create(DESKTOP_APP_RETURN, {
+        ...peer(1),
+        authorization: "Bearer " + localSecret,
+      });
+      const other = yield* create(DESKTOP_APP_RETURN, peer(1));
+      const fill = (address: number, count: number) =>
+        Effect.forEach(
+          Array.from({ length: count }),
+          () => create(DESKTOP_APP_RETURN, peer(address)),
+          { discard: true },
+        );
+      const limited = Effect.fn("Test.limited")(function* (address: number) {
+        const response = yield* start(DESKTOP_APP_RETURN, peer(address));
+        assert.equal(response.status, 429);
+        const { code } = yield* read(response, Schema.Struct({ code: Schema.String }));
+        assert.equal(code, "auth.app_request_limit");
+      });
+      yield* fill(2, 8);
+      yield* limited(2);
+      yield* fill(1, 6);
+      for (let address = 3; address <= 8; address++) yield* fill(address, 8);
+      yield* limited(9);
+      for (const id of [setup, other])
+        assert.equal((yield* send(authorize + "?request=" + id)).status, 200);
+      yield* TestClock.adjust("10 minutes");
+      yield* create(DESKTOP_APP_RETURN, peer(2));
+    }).pipe(Effect.scoped),
+);
+
+it.effect("rejects expired codes and requests", () =>
   Effect.gen(function* () {
     const { create, send, signIn } = yield* fixture();
     const { headers, csrf } = yield* signIn;
     const start = create(DESKTOP_APP_RETURN);
-    const oldest = yield* start;
-    yield* Effect.forEach(Array.from({ length: 64 }), () => start, { discard: true });
-    assert.equal((yield* send(authorize + "?request=" + oldest)).status, 404);
     const request = yield* start;
     const consent = new URLSearchParams({ request, decision: "approve", csrf });
     const html = yield* send(authorize, consent, headers).pipe(Effect.flatMap(text));

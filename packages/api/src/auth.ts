@@ -115,16 +115,22 @@ export const ConsumeLink = Schema.Struct({
   as: Schema.optionalKey(Schema.Literal("token")),
   token: Schema.NonEmptyString,
 });
+export const AppReturnUrl = Schema.String.check(Schema.isMaxLength(2048));
+const requestedScope = PermissionGrant.check(
+  Schema.makeFilter(({ scope }) => scope._tag !== "Project" || scope.project.length <= 256, {
+    message: "Project names in requested scopes can have at most 256 characters.",
+  }),
+);
 /** The body of `device`: the name of the device token to create. */
 export const StartDevice = Schema.Struct({
   name: TokenName,
-  scopes: PermissionGrant.pipe(Schema.Array, Schema.optionalKey),
+  scopes: Schema.optionalKey(Schema.Array(requestedScope).check(Schema.isMaxLength(64))),
   expiresAt: Schema.optionalKey(Schema.Finite),
 });
 export const AppRequest = Schema.Struct({
   ...StartDevice.fields,
   challenge: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{43}$/u)),
-  returnTo: Schema.String,
+  returnTo: AppReturnUrl,
 });
 const html = Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/html" }));
 export const AppRequestId = Schema.NonEmptyString.pipe(Schema.brand("AppRequestId"));

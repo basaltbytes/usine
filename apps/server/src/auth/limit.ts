@@ -1,6 +1,6 @@
 import { SignInRateLimited } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 import type { IpNetwork } from "effect/net";
 import { type ClientAddress, clientAddress } from "./client.ts";
@@ -9,6 +9,9 @@ interface LimitWindow {
   readonly until: number;
   readonly count: number;
 }
+const SignInClient = Schema.String.pipe(Schema.brand("SignInClient"));
+export type SignInClient = typeof SignInClient.Type;
+export const MAX_PENDING_SIGN_INS = 64;
 const LIMIT_WINDOW = 60_000;
 const CLIENT_LIMIT = 60;
 const INSTANCE_LIMIT = 600;
@@ -45,7 +48,7 @@ export const signInLimiter = (
       }),
       onSome: (current) => clientAddress(current, trustedProxies),
     });
-    const client = resolved.address;
+    const client = SignInClient.make(resolved.address);
     const source = resolved.source === "connection" ? resolved.reason : resolved.source;
     yield* Effect.annotateCurrentSpan({ endpoint, client, source });
     if (resolved.source === "connection" && resolved.forwardedFor !== undefined) {
@@ -85,5 +88,6 @@ export const signInLimiter = (
     }
     clientLimits.set(clientKey, { ...clientWindow, count: clientWindow.count + 1 });
     instanceLimits.set(endpoint, { ...instanceWindow, count: instanceWindow.count + 1 });
+    return client;
   });
 };

@@ -5,7 +5,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { WorkerKind, WorkerName, WriterLogin } from "@usine/core/worker";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
-import { AuthenticationHttpPolicy } from "./auth.ts";
+import { AppReturnUrl, AuthenticationHttpPolicy } from "./auth.ts";
 import {
   AccessCheckFailed,
   AppCheckFailed,
@@ -129,7 +129,7 @@ export type SetupIdentityOutcome = typeof SetupIdentityOutcome.Type;
 
 /** The body of `manifest`: the name of the GitHub App to create, and the organization to own it. */
 export const ManifestRequest = Schema.Struct({
-  returnTo: Schema.optionalKey(Schema.String),
+  returnTo: Schema.optionalKey(AppReturnUrl),
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(34)),
   organization: Schema.OptionFromOptionalKey(OperatorLogin),
 });

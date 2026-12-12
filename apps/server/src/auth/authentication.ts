@@ -15,7 +15,12 @@ import { Clock, Context, Effect, Layer, Option, Redacted, Ref, type Scope } from
 import { SecureRandom } from "effect/crypto";
 import { type PostingCredential, turnGrants } from "@usine/core/conversation";
 import type { IpNetwork } from "effect/net";
-import { type SignInEndpoint, signInLimiter } from "./limit.ts";
+import {
+  MAX_PENDING_SIGN_INS,
+  type SignInClient,
+  type SignInEndpoint,
+  signInLimiter,
+} from "./limit.ts";
 import { GitHubSignIn } from "./github.ts";
 import {
   AccessDenied,
@@ -257,7 +262,7 @@ export class Authentication extends Context.Service<
       | GitHubAuthorizationRefused
       | EnrollmentRefusal
     >;
-    readonly limit: (endpoint: SignInEndpoint) => Effect.Effect<void, SignInRateLimited>;
+    readonly limit: (endpoint: SignInEndpoint) => Effect.Effect<SignInClient, SignInRateLimited>;
     readonly signOut: (secret: string) => Effect.Effect<void, Unauthenticated | CredentialRefusal>;
     /**
      * Returns the current access of the credential with which `member` posted a message: the
@@ -319,7 +324,31 @@ export const authenticationLayer = (options: {
       >();
       const bootstrapSessions = new Map<TokenHash, number>();
       const states = new Map<TokenHash, WebState>();
-      const devices = new Map<TokenHash, DeviceState>();
+      const devices = new Map<TokenHash, DeviceState | "busy">();
+      const reserveDevice = Effect.gen(function* () {
+        if (devices.size >= MAX_PENDING_SIGN_INS) {
+          yield* Effect.logWarning("Pending device sign-in limit reached", {
+            pending: devices.size,
+          });
+          return yield* apiError(SignInRateLimited, {});
+        }
+      });
+      const withDeviceSlot = <A, E, E2>(
+        hash: TokenHash,
+        check: Effect.Effect<void, E2>,
+        use: Effect.Effect<A, E>,
+      ) =>
+        Effect.acquireUseRelease(
+          Effect.gen(function* () {
+            yield* check;
+            devices.set(hash, "busy");
+          }),
+          () => use,
+          () =>
+            Effect.sync(() => {
+              if (devices.get(hash) === "busy") devices.delete(hash);
+            }),
+        );
       const turnCredentials = new Map<
         TokenHash,
         {
@@ -349,7 +378,7 @@ export const authenticationLayer = (options: {
           if (expires <= now) bootstrapSessions.delete(key);
         for (const [key, value] of states) if (value.expires <= now) states.delete(key);
         for (const [key, value] of devices)
-          if (value.expires <= now) {
+          if (value !== "busy" && value.expires <= now) {
             Redacted.wipeUnsafe(value.code);
             devices.delete(key);
           }
@@ -776,57 +805,74 @@ export const authenticationLayer = (options: {
           yield* checkExpiry(Option.fromUndefinedOr(options.expiresAt));
           yield* limit("device");
           yield* refuseGitHubSignIn();
-          const response = yield* github.device;
           const id = randomSecret();
-          const now = yield* Clock.currentTimeMillis;
-          devices.set(id.pipe(Redacted.value, secretHash), {
-            expires: now + response.expires_in * 1000,
-            code: response.device_code,
-            options,
-            nextPoll: now + response.interval * 1000,
-            interval: response.interval,
-          });
-          return {
-            id,
-            userCode: response.user_code,
-            verificationUri: response.verification_uri,
-            interval: response.interval,
-          };
+          const hash = id.pipe(Redacted.value, secretHash);
+          return yield* withDeviceSlot(
+            hash,
+            reserveDevice,
+            Effect.gen(function* () {
+              const response = yield* github.device;
+              const now = yield* Clock.currentTimeMillis;
+              devices.set(hash, {
+                expires: now + response.expires_in * 1000,
+                code: response.device_code,
+                options,
+                nextPoll: now + response.interval * 1000,
+                interval: response.interval,
+              });
+              return {
+                id,
+                userCode: response.user_code,
+                verificationUri: response.verification_uri,
+                interval: response.interval,
+              };
+            }),
+          );
         }),
         pollDevice: Effect.fn("Authentication.pollDevice")(function* (id) {
           const hash = secretHash(id);
+          const now = yield* Clock.currentTimeMillis;
           const state = devices.get(hash);
-          if (state === undefined || state.expires <= (yield* Clock.currentTimeMillis)) {
+          if (state === undefined || state === "busy" || state.expires <= now) {
             yield* limit("invalid-device-poll");
             return yield* apiError(SignInExpired, { flow: "device" });
           }
-          const now = yield* Clock.currentTimeMillis;
           if (state.nextPoll > now) return yield* apiError(PollTooSoon, {});
           yield* limit("device-poll");
-          devices.delete(hash);
-          yield* refuseGitHubSignIn().pipe(
-            Effect.tapError(() => Effect.sync(() => Redacted.wipeUnsafe(state.code))),
+          const claim = Effect.suspend(() =>
+            devices.get(hash) === state
+              ? Effect.void
+              : Effect.fail(apiError(SignInExpired, { flow: "device" })),
           );
-          const user = yield* github.poll(state.code).pipe(
-            Effect.tapError((error) => {
-              if (error.code === "auth.poll_too_soon")
-                devices.set(hash, {
-                  ...state,
-                  interval: state.interval + 5,
-                  nextPoll: now + (state.interval + 5) * 1000,
-                });
-              else Redacted.wipeUnsafe(state.code);
-              return Effect.void;
+          return yield* withDeviceSlot(
+            hash,
+            claim,
+            Effect.gen(function* () {
+              yield* refuseGitHubSignIn().pipe(
+                Effect.tapError(() => Effect.sync(() => Redacted.wipeUnsafe(state.code))),
+              );
+              const user = yield* github.poll(state.code).pipe(
+                Effect.tapError((error) => {
+                  if (error.code === "auth.poll_too_soon")
+                    devices.set(hash, {
+                      ...state,
+                      interval: state.interval + 5,
+                      nextPoll: now + (state.interval + 5) * 1000,
+                    });
+                  else Redacted.wipeUnsafe(state.code);
+                  return Effect.void;
+                }),
+              );
+              if (Option.isNone(user)) {
+                devices.set(hash, { ...state, nextPoll: now + state.interval * 1000 });
+                return Option.none();
+              }
+              Redacted.wipeUnsafe(state.code);
+              const member = yield* memberFor(user.value, false);
+              const token = yield* issueDevice(member, state.options);
+              return Option.some(token);
             }),
           );
-          if (Option.isNone(user)) {
-            devices.set(hash, { ...state, nextPoll: now + state.interval * 1000 });
-            return Option.none();
-          }
-          Redacted.wipeUnsafe(state.code);
-          const member = yield* memberFor(user.value, false);
-          const token = yield* issueDevice(member, state.options);
-          return Option.some(token);
         }),
         postingAccess,
         turnCredential: (member, scope, credential) =>
