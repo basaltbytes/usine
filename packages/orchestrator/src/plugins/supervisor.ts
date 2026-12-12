@@ -4,6 +4,8 @@ import {
   type EffectName,
   EffectRefusedError,
 } from "@usine/plugin/effect";
+import { type EffectDispatch, effectDispatch } from "./effects.ts";
+import { unservedOperations, unservedStreams, unservedEffects } from "./handlers.ts";
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
@@ -31,7 +33,6 @@ import {
   Cause,
   Clock,
   Context,
-  Deferred,
   Duration,
   Effect,
   Exit,
@@ -154,59 +155,6 @@ const undeclaredService = (
 ): Option.Option<HostServiceEntry> =>
   Option.fromUndefinedOr(unlisted.find(({ tag }) => missingService(cause, tag.key)));
 
-/**
- * Returns why `source` can't serve `plugin`'s streams, if it can't: a declared stream that it
- * doesn't serve, a stream that the plugin doesn't declare, an item stream without `current`, or a
- * stream with labels without `labels`.
- */
-const unservedStreams = (
-  plugin: AnyPlugin,
-  source: Option.Option<TriggerSource>,
-): Option.Option<string> => {
-  const served = new Set<string>(
-    Option.match(source, { onNone: () => [], onSome: (value) => value.streams }),
-  );
-  for (const stream of plugin.streams) {
-    if (!served.has(stream.name)) {
-      return Option.some(`it declares the stream ${stream.name}, which no source serves`);
-    }
-    if (Option.isSome(source) && stream.subject === "item" && Option.isNone(source.value.current)) {
-      return Option.some(
-        `its source has no current handler, which the item stream ${stream.name} needs`,
-      );
-    }
-    if (Option.isSome(source) && stream.labels && Option.isNone(source.value.labels)) {
-      return Option.some(`its source has no labels handler, which the stream ${stream.name} needs`);
-    }
-  }
-  const declared = new Set<string>(plugin.streams.map(({ name }) => name));
-  const undeclared = [...served].find((stream) => !declared.has(stream));
-  return undeclared === undefined
-    ? Option.none()
-    : Option.some(`its source serves ${undeclared}, which its manifest doesn't declare`);
-};
-
-/**
- * Returns why `handlers` can't serve `plugin`'s operations, if they can't: a declared operation
- * without a handler, or a handler of an operation that the plugin doesn't declare.
- */
-const unservedOperations = (
-  plugin: AnyPlugin,
-  handlers: ReadonlyMap<OperationName, OperationHandler>,
-): Option.Option<string> => {
-  const missing = plugin.operations.find(({ name }) => !handlers.has(name));
-  if (missing !== undefined) {
-    return Option.some(
-      `it declares the operation ${missing.name}, which its layer has no handler for`,
-    );
-  }
-  const declared = new Set<string>(plugin.operations.map(({ name }) => name));
-  const undeclared = [...handlers.keys()].find((name) => !declared.has(name));
-  return undeclared === undefined
-    ? Option.none()
-    : Option.some(`its layer has a handler for ${undeclared}, which its manifest doesn't declare`);
-};
-
 /** The handlers of a running plugin: its source, its operations, and its preflight. */
 export interface RunningPlugin {
   readonly plugin: AnyPlugin;
@@ -238,17 +186,6 @@ const makeSources = Effect.gen(function* () {
   const running = yield* SubscriptionRef.make<ReadonlyMap<PluginName, RunningPlugin>>(new Map());
   const runningPlugin = (plugin: PluginName) =>
     Option.fromUndefinedOr(SubscriptionRef.getUnsafe(running).get(plugin));
-  const starts = new Map<PluginName, Deferred.Deferred<void>>();
-  for (const plugin of registry.plugins) {
-    const ready = yield* Deferred.make<void>();
-    starts.set(plugin.name, ready);
-  }
-  const settled = (name: PluginName) => {
-    const started = starts.get(name);
-    return started === undefined
-      ? Effect.void
-      : Deferred.succeed(started, undefined).pipe(Effect.asVoid);
-  };
   const handlerOutcomes = yield* Queue.unbounded<HandlerOutcome>();
   const trackApproval = trackHandler(handlerOutcomes, "approval");
 
@@ -524,6 +461,9 @@ const makeSources = Effect.gen(function* () {
         }),
     ).pipe(Effect.asVoid);
 
+  const dispatch = yield* effectDispatch(registry.plugins, runningPlugin, (owner, call) =>
+    supervised(owner, "effect", call, Schema.is(EffectRefusedError), Duration.seconds(45)),
+  );
   return Context.make(
     TriggerSources,
     TriggerSources.of({
@@ -553,26 +493,7 @@ const makeSources = Effect.gen(function* () {
       RunningSources.of({
         attach,
         running: runningPlugin,
-        settled,
-        effect: Effect.fn("PluginSupervisor.effect")(function* <A>(
-          name: EffectName,
-          call: (handler: EffectHandler) => Effect.Effect<A, EffectRefusedError>,
-        ) {
-          const owner = PluginName.make(name.split(".")[0] ?? "");
-          const ready = starts.get(owner);
-          if (ready !== undefined)
-            yield* Deferred.await(ready).pipe(Effect.timeoutOption("60 seconds"));
-          const handler = Option.getOrUndefined(runningPlugin(owner))?.effects?.get(name);
-          if (handler === undefined)
-            return yield* EffectRefusedError.make({ message: `The ${owner} plugin isn't running` });
-          return yield* supervised(
-            owner,
-            "effect",
-            Effect.suspend(() => call(handler)),
-            Schema.is(EffectRefusedError),
-            Duration.seconds(45),
-          ).pipe(Effect.mapError((error) => EffectRefusedError.make({ message: error.message })));
-        }),
+        ...dispatch,
       }),
     ),
   );
@@ -689,19 +610,9 @@ const makeSupervisor = Effect.gen(function* () {
       const source = Context.get(exit.value, Sources).source;
       const operations = Context.get(exit.value, Operations).handlers;
       const effects = Context.get(exit.value, EffectHandlers);
-      for (const spec of plugin.effects ?? []) {
-        const handler = effects.get(spec.name);
-        if (handler === undefined || Option.isSome(handler.revert) !== spec.revertible)
-          return {
-            _tag: "Refused",
-            reason: `Missing handler or inconsistent revert for ${spec.name}`,
-          } as const;
-      }
-      for (const name of effects.keys())
-        if (!(plugin.effects ?? []).some((spec) => spec.name === name))
-          return { _tag: "Refused", reason: `Undeclared effect ${name}` } as const;
-      const unserved = Option.orElse(unservedStreams(plugin, source), () =>
-        unservedOperations(plugin, operations),
+      const unserved = unservedEffects(plugin, effects).pipe(
+        Option.orElse(() => unservedStreams(plugin, source)),
+        Option.orElse(() => unservedOperations(plugin, operations)),
       );
       if (Option.isSome(unserved)) return { _tag: "Refused", reason: unserved.value } as const;
       const preflight = Context.get(exit.value, Preflight).check;
@@ -1008,15 +919,10 @@ export class TriggerSources extends Context.Service<
  */
 export class RunningSources extends Context.Service<
   RunningSources,
-  {
+  EffectDispatch & {
     /** Attaches a plugin's handlers until the current scope closes. */
     readonly attach: (handlers: RunningPlugin) => Effect.Effect<void, never, Scope.Scope>;
     /** The handlers of `plugin`, while it runs. */
-    readonly settled: (name: PluginName) => Effect.Effect<void>;
-    readonly effect: <A>(
-      name: EffectName,
-      call: (handler: EffectHandler) => Effect.Effect<A, EffectRefusedError>,
-    ) => Effect.Effect<A, EffectRefusedError>;
     readonly running: (plugin: PluginName) => Option.Option<RunningPlugin>;
   }
 >()("@usine/orchestrator/plugins/supervisor/RunningSources") {}
