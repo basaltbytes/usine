@@ -12,6 +12,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { packPackages, publishedPackages, repository, run } from "./packed-workspace.mjs";
@@ -74,6 +76,35 @@ const scaffoldRelease = JSON.parse(
 const serverRelease = JSON.parse(
   readFileSync(join(project, "node_modules", "@usine", "server", "package.json"), "utf8"),
 );
+const webRelease = JSON.parse(readFileSync(join(scope, "web", "package.json"), "utf8"));
+if (
+  webRelease.version !== serverRelease.version ||
+  serverRelease.dependencies["@usine/web"] !== serverRelease.version ||
+  serverRelease.optionalDependencies?.["@usine/web"] !== undefined ||
+  webRelease.dependencies !== undefined
+) {
+  throw new Error("The server must pin the dependency-free web package at its own version.");
+}
+const probe = createServer();
+probe.listen(0, "127.0.0.1");
+await once(probe, "listening");
+const { port } = probe.address();
+probe.close();
+await once(probe, "close");
+const cli = join(project, "node_modules", ".bin", "usine");
+run(cli, ["up", "--allow-volatile-instance", "--detach", "--port", String(port)], project);
+try {
+  const response = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(10000) });
+  if (
+    response.status !== 200 ||
+    !response.headers.get("content-type")?.startsWith("text/html") ||
+    !(await response.text()).includes('id="root"')
+  ) {
+    throw new Error("The installed server did not serve the web application.");
+  }
+} finally {
+  run(cli, ["stop"], project);
+}
 const scaffoldPinned = scaffoldRelease.serverVersion === serverRelease.version;
 if (!scaffoldPinned) console.error("The scaffold does not pin the packed server version.");
 const essentialTemplateFiles = [
