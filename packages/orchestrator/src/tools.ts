@@ -88,6 +88,10 @@ export const attemptToolsLayer = Layer.effect(
         const group = name.slice(0, name.indexOf("."));
         const tool = registry.find((value) => value.name === name);
         const stopped = `The ${group} plugin isn't running`;
+        const missing = (reason: string, text: string) =>
+          Effect.logInfo("Refused plugin tool call", { attemptId, tool: name, reason }).pipe(
+            Effect.as(error(text)),
+          );
         const call: HostTool["call"] = Effect.fn("AttemptTools.call")(
           function* (input, harnessCallId, delivery) {
             const id = yield* newId;
@@ -141,21 +145,15 @@ export const attemptToolsLayer = Layer.effect(
           },
           (effect) =>
             effect.pipe(
-              Effect.catch((cause) => {
-                if (cause._tag !== "EnginePersistenceError") {
-                  const reason =
-                    cause._tag === "AttemptNotFoundError" ? "Unknown attempt" : "Unknown run";
-                  return Effect.logInfo("Refused plugin tool call", {
+              Effect.catchTags({
+                AttemptNotFoundError: (cause) => missing(cause._tag, "Unknown attempt"),
+                RunNotFoundError: (cause) => missing(cause._tag, "Unknown run"),
+                EnginePersistenceError: (cause) =>
+                  Effect.logError("Could not record plugin tool call", {
                     attemptId,
                     tool: name,
-                    reason: cause._tag,
-                  }).pipe(Effect.as(error(reason)));
-                }
-                return Effect.logError("Could not record plugin tool call", {
-                  attemptId,
-                  tool: name,
-                  cause,
-                }).pipe(Effect.as(error("Could not record this tool call")));
+                    cause,
+                  }).pipe(Effect.as(error("Could not record this tool call"))),
               }),
               Effect.tap((result) =>
                 Effect.logInfo("Plugin tool call finished", {

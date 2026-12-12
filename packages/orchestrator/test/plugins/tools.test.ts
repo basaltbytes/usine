@@ -6,12 +6,13 @@ import { PluginEntries } from "@usine/config/plugin";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AttemptId, AttemptTask } from "@usine/core/attempt";
 import { RunSpec } from "@usine/core/attempt/channel";
-import { ItemKey, rawItemRef } from "@usine/core/item";
+import { ItemKey, ItemRef } from "@usine/core/item";
 import { PluginName } from "@usine/core/plugin";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { ToolCalls } from "@usine/engine/effects";
+import { AttemptNotFoundError, ToolCalls } from "@usine/engine/effects";
+import { EnginePersistenceError, RunNotFoundError } from "@usine/engine/engine";
 import { AttemptTools } from "@usine/executor";
 import { manifestJson } from "@usine/plugin/manifest";
 import { PluginSecrets, SecretId } from "@usine/plugin/host";
@@ -117,9 +118,49 @@ const run = RunSpec.make({
   botLogin: Option.none(),
 });
 
+it.effect("distinguishes missing attempts and runs from tool storage failures", () =>
+  Effect.gen(function* () {
+    const plugin = testPlugin("test", { tools: [spec] });
+    const instance = yield* instanceWith([]);
+    const { layer } = supervisedRuntime([plugin], instance);
+    const call = Effect.gen(function* () {
+      const bind = yield* AttemptTools;
+      const [tool] = (yield* bind(RunSpec.make({ ...run, tools: [read] }))).tools;
+      assert(tool !== undefined);
+      return yield* tool.call({ project: "api" }, Option.none());
+    });
+    for (const [failure, text, logsError] of [
+      [AttemptNotFoundError.make({ attemptId: run.attemptId }), "Unknown attempt", false],
+      [RunNotFoundError.make({ runId: RunId.make("missing") }), "Unknown run", false],
+      [
+        EnginePersistenceError.make({ operation: "record a plugin tool call", cause: "locked" }),
+        "Could not record this tool call",
+        true,
+      ],
+    ] as const) {
+      const storage = Layer.succeed(ToolCalls)({
+        count: () => Effect.fail(failure),
+        record: (_, invoke) => invoke,
+        lookup: () => Effect.succeedNone,
+      });
+      const levels: string[] = [];
+      const logger = Logger.make<unknown, void>(({ logLevel }) => {
+        levels.push(logLevel);
+      });
+      const answer = yield* call.pipe(
+        Effect.withLogger(logger),
+        Effect.provide(attemptToolsLayer.pipe(Layer.provide([layer, storage, NodeCrypto.layer]))),
+      );
+      assert.deepEqual(answer, { text, isError: true });
+      assert.equal(levels.includes("Error"), logsError);
+    }
+  }),
+);
+
 it.effect("binds tools per attempt and supervises plugin calls with the server credential", () =>
   Effect.gen(function* () {
     const waiting = yield* Deferred.make<void>();
+    const items: Array<Option.Option<ItemRef>> = [];
     const plugin = testPlugin("test", {
       streams: [],
       tools,
@@ -136,10 +177,7 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
                   assert(Option.isSome(credential));
                   assert.equal(Redacted.value(credential.value), secret);
                   assert.deepEqual(context.payload, { event: "ping" });
-                  if (project === "item") {
-                    assert(Option.isSome(context.item));
-                    return context.item.value.key;
-                  }
+                  if (project === "item") items.push(context.item);
                   if (
                     Option.isSome(context.bounds) &&
                     !context.bounds.value.projects.includes(project)
@@ -162,19 +200,27 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
       ),
     });
     const stream = pingStream("other.ping");
+    const notification = pingStream("other.notification");
     const otherRead = ToolName.make("other.read");
     const otherSecret = "other-fixture-secret";
     const source = PluginName.make("other");
     const other = testPlugin(source, {
-      streams: [{ ...stream, subject: "item" }],
+      streams: [{ ...stream, subject: "item" }, notification],
       tools: [{ ...spec, name: otherRead }],
       secrets: [{ id: token, description: "Other token", required: true }],
       layer: Layer.merge(
         Layer.succeed(Sources, {
           source: Option.some(
-            testSource([stream.name], undefined, {
+            testSource([stream.name, notification.name], undefined, {
               current: Option.some(() => Effect.never),
-              describe: (key) => rawItemRef(key, source, stream.name),
+              describe: (key, name) =>
+                ItemRef.make({
+                  key,
+                  source,
+                  stream: name,
+                  label: "Other issue",
+                  url: Option.none(),
+                }),
             }),
           ),
         }),
@@ -250,8 +296,25 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
       yield* TestClock.adjust("1 second");
       const started = yield* Fiber.join(starting);
       assert.deepEqual(started, { text: "other", isError: false });
-      const item = yield* itemTool.call({ project: "item" }, Option.none());
-      assert.deepEqual(item, { text: "key", isError: false });
+      const [notificationTool] = (yield* bind(
+        RunSpec.make({
+          ...run,
+          attemptId: AttemptId.make("notification"),
+          tools: [read],
+          toolStream: Option.some(notification.name),
+        }),
+      )).tools;
+      assert(notificationTool !== undefined);
+      for (const tool of [itemTool, notificationTool]) {
+        const answer = yield* tool.call({ project: "item" }, Option.none());
+        assert.deepEqual(answer, { text: "item", isError: false });
+      }
+      const [item, absent] = items;
+      assert(item !== undefined && Option.isSome(item));
+      assert.equal(item.value.key, "key");
+      assert.equal(item.value.source, "other");
+      assert.equal(item.value.label, "Other issue");
+      assert.deepEqual(absent, Option.none());
       const empty = yield* bind(run);
       assert.deepEqual(empty.tools, []);
       const select = (project: string) =>
