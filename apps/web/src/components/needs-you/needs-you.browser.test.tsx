@@ -18,7 +18,7 @@ import {
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { WorkerName } from "@usine/core/worker";
 import { AgentName } from "@usine/core/agent";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { rawItemRef, ItemKey, PullRequestNumber } from "@usine/core/item";
 import { EventId } from "@usine/core/event";
 import {
   CycleBudgetAsk,
@@ -87,6 +87,7 @@ const loop = LoopName.make("start-dev");
 const approvalReason =
   "Approval required: condition evaluated to true. Label ready-for-agent was set by usine-phildl (Bot)";
 const waiting = RunView.make({
+  item: rawItemRef(ItemKey.make("github:approval/project:367")),
   agentBrain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),
@@ -134,7 +135,7 @@ const approvalOf = (id: RunId, number: number, title: string) =>
     item: BoardItemLink.make({
       itemKey: ItemKey.make(`github:approval/project:${number}`),
       kind: "issue",
-      number: ItemNumber.make(number),
+      number: PullRequestNumber.make(number),
       title,
       url: `https://github.com/approval/project/issues/${number}`,
       state: "issue-open",

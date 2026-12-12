@@ -1,10 +1,10 @@
+import { PluginName } from "@usine/core/plugin";
 import { ConfigurationEntityId, ConfigurationEntityKey } from "@usine/core/configuration";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { GitHubItemKey, ItemNumber } from "@usine/core/item";
+import { sourceItemKey, PullRequestNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { TaskItemView, TaskView } from "@usine/api/task";
 import { ChangeNotice } from "@usine/api/changes";
-import { Schema } from "effect";
 import { assert, expect, it, vi } from "vitest";
 import { fullTask, quietTask, taskRepository } from "~/lib/tasks/fixture";
 import { projectTasksQuery, taskHistoryQuery, taskQuery } from "~/lib/tasks/queries";
@@ -80,7 +80,10 @@ it("uses each query's declared dependencies even when its cache key changes", as
       expected: ["run", "github", "statistics", "runStatistics"],
     },
     { changes: [{ kind: "run", id: "other" }], expected: ["statistics", "runStatistics"] },
-    { changes: [{ kind: "item", id: task.current }], expected: ["detail", "history", "runs"] },
+    {
+      changes: [{ kind: "item", id: task.current, repository: task.repository }],
+      expected: ["detail", "history", "runs"],
+    },
     { changes: [{ kind: "item", id: "invalid" }], expected: [] },
     { changes: [{ kind: "attempt", id: "other" }], expected: [] },
     {
@@ -245,11 +248,14 @@ it("refreshes task reads in the changed item's repository without refreshing oth
   const details = taskQuery(RepositoryName.make("BasaltBytes/Usine"), task.number);
   const history = taskHistoryQuery(task.repository, task.number);
   const other = taskQuery(unrelated.repository, unrelated.number);
-  const pending = taskQuery(taskRepository, ItemNumber.make(999));
+  const pending = taskQuery(taskRepository, PullRequestNumber.make(999));
   const foreignRepository = RepositoryName.make("another/repository");
   const foreignItem = TaskItemView.make({
     ...unrelated.items[0],
-    itemKey: Schema.encodeSync(GitHubItemKey)(["github", foreignRepository, unrelated.number]),
+    itemKey: sourceItemKey(PluginName.make("github"), [
+      foreignRepository.toLowerCase(),
+      unrelated.number,
+    ]),
     url: `https://github.com/${foreignRepository}/issues/${unrelated.number}`,
   });
   const foreignTask = TaskView.make({
@@ -271,7 +277,7 @@ it("refreshes task reads in the changed item's repository without refreshing oth
         ChangeNotice.make({
           revision: 1,
           reset: false,
-          changes: [{ kind: "item", id: item.itemKey }],
+          changes: [{ kind: "item", id: item.itemKey, repository: task.repository }],
         }),
       );
       expect(client.getQueryState(details.queryKey)?.isInvalidated).toBe(true);
@@ -313,7 +319,7 @@ it("refreshes a PR-only task and its history when an issue outside its cached me
       ChangeNotice.make({
         revision: 1,
         reset: false,
-        changes: [{ kind: "item", id: issue.itemKey }],
+        changes: [{ kind: "item", id: issue.itemKey, repository: standalone.repository }],
       }),
     );
     expect(client.getQueryState(details.queryKey)?.isInvalidated).toBe(true);

@@ -12,7 +12,7 @@ import {
   StateLaneSource,
 } from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import {
   BoardItemLink,
@@ -79,7 +79,7 @@ const overview = (
                 const link = BoardItemLink.make({
                   itemKey: ItemKey.make(`${projectRepository}:${index + 1}`),
                   kind: "issue",
-                  number: ItemNumber.make(index + 1),
+                  number: PullRequestNumber.make(index + 1),
                   title: `Task ${index + 1}${index === 1 ? revision : ""}`,
                   url: `https://github.com/${projectRepository}/issues/${index + 1}`,
                   state: "issue-open",

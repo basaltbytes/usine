@@ -1,3 +1,4 @@
+import { rawItemRef } from "@usine/core/item";
 import { adminAccess } from "~/lib/testing/access";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
@@ -344,6 +345,7 @@ const runDroppedAgain = async () => {
   const run = runOf("run-dropped");
   const detail = RunDetailView.make({
     run: RunView.make({
+      item: rawItemRef(run.itemKey),
       ...run,
       task: "Work on #18.",
       resultMessage: null,

@@ -126,3 +126,5 @@ export const mergedTitle = "Merged";
 export const mergedWith = (method: MergeMethod) => `with ${mergeMethodWord[method]} at`;
 export const mergedBy = (actor: string) => `by ${actor}`;
 export const mergedHead = "Merged head";
+
+export const openedByRun = (id: string) => `Opened by run ${id}`;

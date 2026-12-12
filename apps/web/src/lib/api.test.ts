@@ -1,5 +1,5 @@
 import { isApiError } from "@usine/api/errors";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { expect, it, vi } from "vitest";
 import { authApi, redirectsToSignIn, viewsApi } from "./api";
 
@@ -55,7 +55,7 @@ it("rejects an API error with its code, its data, and the plain text of its mess
   try {
     const error = await viewsApi((client) =>
       client.taskPage({
-        params: { owner: "acme", repository: "my_repo", item: ItemNumber.make(7) },
+        params: { owner: "acme", repository: "my_repo", item: PullRequestNumber.make(7) },
       }),
     ).catch((cause: unknown) => cause);
     expect(error).toBeInstanceOf(Error);

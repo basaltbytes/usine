@@ -17,7 +17,7 @@ import {
   type AgentSession,
   type AgentSessionEvent,
 } from "@usine/core/agent/session";
-import { ItemKey } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -555,6 +555,7 @@ it("renders a held child from session state when its activity is outside the loa
     salvage: null,
   });
   const run = RunView.make({
+    item: rawItemRef(ItemKey.make("item")),
     agentBrain: brain,
     id: RunId.make("run-31"),
     itemKey: ItemKey.make("item"),

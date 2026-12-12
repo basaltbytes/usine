@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { runCan } from "~/lib/testing/run-can";
 import { BillingPool } from "@usine/core/agent/pool";
 import { completion } from "~/lib/needs-you/fixture";
@@ -13,7 +14,7 @@ import {
   CycleLimit,
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
-import { ItemNumber, GitHubItemKey } from "@usine/core/item";
+import { PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -85,7 +86,6 @@ import {
   WorkerQueueWaitView,
   WorkerUtilizationView,
 } from "@usine/api/statistics";
-import { Schema } from "effect";
 
 const deskRepository = RepositoryName.make("basaltbytes/usine");
 
@@ -99,9 +99,12 @@ const links = new Map<string, BoardItemLink>();
 
 const link = (number: number, title: string) => {
   const item = BoardItemLink.make({
-    itemKey: Schema.encodeSync(GitHubItemKey)(["github", deskRepository, ItemNumber.make(number)]),
+    itemKey: sourceItemKey(PluginName.make("github"), [
+      deskRepository.toLowerCase(),
+      PullRequestNumber.make(number),
+    ]),
     kind: "issue",
-    number: ItemNumber.make(number),
+    number: PullRequestNumber.make(number),
     title,
     url: `https://github.com/${deskRepository}/issues/${number}`,
     state: "issue-open",
@@ -532,7 +535,7 @@ const tasksDone = (
   merges.map(([day, hours], index) =>
     TaskDoneView.make({
       repository: deskRepository,
-      number: ItemNumber.make(500 + index),
+      number: PullRequestNumber.make(500 + index),
       mergedAt: new Date(from + day * DAY + 12 * HOUR).toISOString(),
       durationMillis: Math.round(hours * HOUR),
     }),

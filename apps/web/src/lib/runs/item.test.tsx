@@ -1,3 +1,5 @@
+import { Issue } from "@usine/core/step/result";
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { adminAccess } from "~/lib/testing/access";
 import { navigationView } from "~/lib/testing/views";
 import { runCan } from "~/lib/testing/run-can";
@@ -37,7 +39,7 @@ import {
   StartedByInfraRetry,
   StartedByRetry,
 } from "@usine/core/attempt/start";
-import { ItemKey, ItemNumber, GitHubItemKey } from "@usine/core/item";
+import { ItemRef, rawItemRef, ItemKey, PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -89,7 +91,10 @@ import { WithRouter } from "~/lib/testing/memory-router";
 import { runState } from "~/lib/testing/run-state";
 
 const repository = RepositoryName.make("basaltbytes/usine");
-const itemKey = Schema.encodeSync(GitHubItemKey)(["github", repository, ItemNumber.make(33)]);
+const itemKey = sourceItemKey(PluginName.make("github"), [
+  repository.toLowerCase(),
+  PullRequestNumber.make(33),
+]);
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5"),
@@ -113,6 +118,13 @@ const attempt = (outcome: AttemptView["outcome"], salvage: AttemptView["salvage"
   });
 const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
   RunView.make({
+    item: ItemRef.make({
+      key: itemKey,
+      source: PluginName.make("github"),
+      stream: StreamName.make("github.issue"),
+      label: "basaltbytes/usine#33",
+      url: Option.some(new URL("https://github.com/basaltbytes/usine/issues/33")),
+    }),
     agentBrain: brain,
     id: RunId.make("run-33"),
     itemKey,
@@ -155,9 +167,12 @@ const member = (
   title = "Board lanes",
 ) =>
   BoardItemLink.make({
-    itemKey: Schema.encodeSync(GitHubItemKey)(["github", repository, ItemNumber.make(number)]),
+    itemKey: sourceItemKey(PluginName.make("github"), [
+      repository.toLowerCase(),
+      PullRequestNumber.make(number),
+    ]),
     kind,
-    number: ItemNumber.make(number),
+    number: PullRequestNumber.make(number),
     title,
     url: `https://github.com/basaltbytes/usine/${kind === "pr" ? "pull" : "issues"}/${number}`,
     state,
@@ -342,8 +357,30 @@ describe("Run header", () => {
     assert.strictEqual(links(markup, "https://github.com/basaltbytes/usine/pull/33"), 1);
   });
 
+  it("links each issue opened during the run", () => {
+    const url = new URL("https://github.com/basaltbytes/usine/issues/79");
+    const markup = header(
+      run({
+        issues: [
+          Issue.make({
+            number: 79,
+            url,
+            title: "Check the export",
+            at: DateTime.makeUnsafe("2026-09-01T12:05:00Z"),
+          }),
+        ],
+      }),
+    );
+    assert.include(markup, "Check the export");
+    assert.strictEqual(links(markup, url.href), 1);
+  });
+
   it("names a schedule Run by its Loop, without an Item link", () => {
-    const scheduled = run({ itemKey: ItemKey.make('["github","basaltbytes/usine"]') });
+    const key = ItemKey.make('["schedule","basaltbytes/usine"]');
+    const scheduled = run({
+      itemKey: key,
+      item: rawItemRef(key, PluginName.make("schedule"), StreamName.make("schedule")),
+    });
     const markup = header(scheduled);
     assert.notInclude(markup, "/issues/");
     assert.strictEqual(titleText(markup), "start-dev on basaltbytes/usine");

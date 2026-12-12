@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import { OperatorLogin } from "@usine/core/operator";
@@ -70,7 +70,7 @@ it("merges an open pull request at the head the page shows, after a confirmation
       ),
       merges: [
         TaskMergeView.make({
-          pullRequest: ItemNumber.make(42),
+          pullRequest: PullRequestNumber.make(42),
           method: "squash",
           head: prHead,
           commit: CommitSha.make("f".repeat(40)),
@@ -112,7 +112,7 @@ it("closes the confirmation when the head moves, and says so", async () => {
   const pushed = CommitSha.make("e".repeat(40));
   const task = taskWithChanges();
   app.queryClient.setQueryData(
-    taskQuery(taskRepository, ItemNumber.make(40)).queryKey,
+    taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
     taskPageView(
       TaskView.make({
         ...task,

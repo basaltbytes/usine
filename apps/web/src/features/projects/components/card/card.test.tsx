@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { adminAccess } from "~/lib/testing/access";
 import { coreAction } from "~/lib/display/fixture";
 import { runCan } from "~/lib/testing/run-can";
@@ -10,7 +11,7 @@ import { RunLine } from "./run-line";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptNumber, AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
-import { ItemKey, ItemNumber, GitHubItemKey } from "@usine/core/item";
+import { ItemKey, PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { Message, MessageCode } from "@usine/core/message";
 import { RunId } from "@usine/core/run";
@@ -54,7 +55,6 @@ import {
 } from "@usine/api/desk";
 import { LoopView, ProjectBoardView, ProjectView } from "@usine/api/overview";
 import { projectBoardView } from "~/lib/testing/views";
-import { Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
 import { ProjectBoard } from "~/features/projects/board.page";
@@ -104,12 +104,18 @@ const attempt = (number: number, message: string | null) =>
   });
 
 const repository = RepositoryName.make("basaltbytes/usine");
-const itemKey = Schema.encodeSync(GitHubItemKey)(["github", repository, ItemNumber.make(33)]);
+const itemKey = sourceItemKey(PluginName.make("github"), [
+  repository.toLowerCase(),
+  PullRequestNumber.make(33),
+]);
 const issueLink = (number: number, title: string) =>
   BoardItemLink.make({
-    itemKey: Schema.encodeSync(GitHubItemKey)(["github", repository, ItemNumber.make(number)]),
+    itemKey: sourceItemKey(PluginName.make("github"), [
+      repository.toLowerCase(),
+      PullRequestNumber.make(number),
+    ]),
     kind: "issue",
-    number: ItemNumber.make(number),
+    number: PullRequestNumber.make(number),
     title,
     url: `https://github.com/basaltbytes/usine/issues/${number}`,
     state: "issue-open",
@@ -153,7 +159,7 @@ const itemWithRun = (
     repository,
     itemKey,
     kind: "issue",
-    number: ItemNumber.make(33),
+    number: PullRequestNumber.make(33),
     title: "Board lanes",
     url: "https://github.com/basaltbytes/usine/issues/33",
     items,
@@ -775,7 +781,7 @@ it("links the waiting board run to its pushed pull request checks", () => {
     state: runState("AwaitingCi"),
     closedAt: null,
     ciWait: CiHandoff.make({
-      pullRequest: ItemNumber.make(815),
+      pullRequest: PullRequestNumber.make(815),
       head: CommitSha.make("a".repeat(40)),
       fixLoop: LoopName.make("fix"),
       timeoutSeconds: 3600,

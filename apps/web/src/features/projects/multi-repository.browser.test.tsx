@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { ItemKey } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
 import { AttemptTask } from "@usine/core/attempt";
 import { AttemptView, RunDetailView, RunSummaryView, RunView } from "@usine/api/run";
 import {
@@ -207,6 +207,7 @@ it("says a run belongs to another project instead of calling the URL project mis
     runDetailQuery(client, run.id).queryKey,
     RunDetailView.make({
       run: RunView.make({
+        item: rawItemRef(run.itemKey),
         ...run,
         task: "Implement the issue.",
         resultMessage: null,

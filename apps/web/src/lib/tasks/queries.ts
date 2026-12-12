@@ -1,5 +1,5 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import type { ItemNumber } from "@usine/core/item";
+import type { PullRequestNumber } from "@usine/core/item";
 import type { ProjectId } from "@usine/core/project";
 import { type RepositoryName, splitRepositoryName } from "@usine/core/repository";
 
@@ -19,7 +19,7 @@ export const projectTasksQuery = (project: ProjectId) =>
     },
   });
 
-export const taskQuery = (repository: RepositoryName, number: ItemNumber) => {
+export const taskQuery = (repository: RepositoryName, number: PullRequestNumber) => {
   const { owner, name } = splitRepositoryName(repository);
   return queryOptions({
     queryKey: ["task", repository, number] as const,
@@ -34,7 +34,7 @@ export const taskQuery = (repository: RepositoryName, number: ItemNumber) => {
 };
 
 /** Loads the complete run menu only when its history submenu opens. */
-export const taskHistoryQuery = (repository: RepositoryName, number: ItemNumber) => {
+export const taskHistoryQuery = (repository: RepositoryName, number: PullRequestNumber) => {
   const { owner, name } = splitRepositoryName(repository);
   return queryOptions({
     staleTime: 30_000,
@@ -51,7 +51,7 @@ export const taskHistoryQuery = (repository: RepositoryName, number: ItemNumber)
 };
 
 /** Reads an issue or pull request as polling last stored it, with the first page of its entries. */
-export const itemQuery = (repository: RepositoryName, number: ItemNumber) => {
+export const itemQuery = (repository: RepositoryName, number: PullRequestNumber) => {
   const { owner, name } = splitRepositoryName(repository);
   return queryOptions({
     queryKey: ["item", repository, number] as const,

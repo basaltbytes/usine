@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
@@ -14,7 +15,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemRef, ItemKey, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { SalvageRetained } from "@usine/core/attempt/salvage";
 import { RepositoryName } from "@usine/core/repository";
@@ -105,7 +106,16 @@ const attemptId = AttemptId.make("resolution-attempt");
 const agent = AgentName.make("developer");
 const loop = LoopName.make("implement");
 const failure = AgentFailureView.make({ message: "Work was completed separately" });
+const issueRef = (key: ItemKey, repository: string, number: number) =>
+  ItemRef.make({
+    key,
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.issue"),
+    label: `${repository}#${number}`,
+    url: Option.some(new URL(`https://github.com/${repository}/issues/${number}`)),
+  });
 const run = RunView.make({
+  item: issueRef(ItemKey.make("github:resolution/project:1"), repository, 1),
   agentBrain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),
@@ -164,7 +174,7 @@ const unrelated = ApprovalNeed.make({
   item: BoardItemLink.make({
     itemKey: ItemKey.make("github:another/project:7"),
     kind: "issue",
-    number: ItemNumber.make(7),
+    number: PullRequestNumber.make(7),
     title: "Write the release notes",
     url: "https://github.com/another/project/issues/7",
     state: "issue-open",
@@ -334,6 +344,7 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
   const onIssue = RunView.make({
     ...run,
     itemKey: ItemKey.make('["github","resolution/project",1]'),
+    item: issueRef(ItemKey.make('["github","resolution/project",1]'), "resolution/project", 1),
   });
   const overview = JSON.stringify(
     Schema.encodeSync(FactoryOverview)(
@@ -856,6 +867,7 @@ const passedRun = (id: RunId) =>
     repository: taskRepository,
     loop: LoopName.make("basaltbytes-usine/review-pr"),
     itemKey: ItemKey.make('["github","basaltbytes/usine",12]'),
+    item: issueRef(ItemKey.make('["github","basaltbytes/usine",12]'), "basaltbytes/usine", 12),
     state: runState("Succeeded"),
     task: "Review the **cycle budget** change.",
     resultMessage: "[usine:outcome passed]\n\nThe reset is documented.\n\nNo change was needed.",

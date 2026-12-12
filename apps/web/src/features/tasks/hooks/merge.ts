@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { ItemNumber } from "@usine/core/item";
+import type { PullRequestNumber } from "@usine/core/item";
 import { type CommitSha, splitRepositoryName } from "@usine/core/repository";
 import { TaskItemView, TaskPageView } from "@usine/api/task";
 import { Array as EffectArray } from "effect";
@@ -8,7 +8,7 @@ import { api } from "~/lib/api";
 import { taskQuery } from "~/lib/tasks/queries";
 
 interface MergeVariables {
-  readonly pullRequest: ItemNumber;
+  readonly pullRequest: PullRequestNumber;
   /** The head the page shows; the server refuses the merge when the pull request moved since. */
   readonly head: CommitSha;
 }

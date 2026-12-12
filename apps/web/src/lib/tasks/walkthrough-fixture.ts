@@ -1,5 +1,5 @@
 import { AttemptId } from "@usine/core/attempt";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
@@ -259,8 +259,8 @@ export const walkthroughOutput = (
     size: 2048,
     createdAt,
     prunedAt,
-    item: ItemNumber.make(42),
-    pullRequest: ItemNumber.make(42),
+    item: PullRequestNumber.make(42),
+    pullRequest: PullRequestNumber.make(42),
     stale,
   });
 
