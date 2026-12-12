@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { publishNext } from "./next.mjs";
 
+const repositoryUrl = "git+https://github.com/basaltbytes/usine.git";
 const tlogConflict = {
   code: 1,
   output:
@@ -41,9 +42,10 @@ async function fixture(t, outcomes, members = twoPackages, unknown = []) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const packages = [];
   for (const [name, version] of members) {
-    const file = join(directory, name.split("/")[1], "package.json");
+    const folder = name.split("/")[1];
+    const file = join(directory, folder, "package.json");
     await mkdir(dirname(file));
-    const manifest = { name, version };
+    const manifest = { name, version, repository: { url: repositoryUrl, directory: folder } };
     await writeFile(file, JSON.stringify(manifest));
     packages.push({ file, manifest });
   }
@@ -100,7 +102,7 @@ async function fixture(t, outcomes, members = twoPackages, unknown = []) {
     }
     return outcome;
   };
-  const input = { run: "312", sha: "1a2b3c4", runAttempt: "1", packages };
+  const input = { run: "312", sha: "1a2b3c4", runAttempt: "1", packages, root: directory };
   const services = {
     command,
     wait: async (ms) => {
@@ -290,6 +292,29 @@ test("a successful snapshot that becomes public raises no warning", async (t) =>
   await publishNext(f.input, f.services);
   assert.deepEqual(f.warnings, []);
 });
+
+for (const [label, repository, message] of [
+  ["missing repository", undefined, /@usine-test\/app.*repository\.url/],
+  ["missing repository.url", { directory: "app" }, /@usine-test\/app.*repository\.url/],
+  [
+    "wrong repository.url",
+    { url: "https://example.com", directory: "app" },
+    /@usine-test\/app.*repository\.url/,
+  ],
+  [
+    "wrong repository.directory",
+    { url: repositoryUrl, directory: "core" },
+    /@usine-test\/app.*repository\.directory.*app/,
+  ],
+]) {
+  test(`stops before publishing any package when a later package has a ${label}`, async (t) => {
+    const f = await fixture(t, []);
+    f.input.packages[1].manifest.repository = repository;
+    await assert.rejects(publishNext(f.input, f.services), message);
+    assert.deepEqual(f.builds, []);
+    assert.deepEqual(f.publishes, []);
+  });
+}
 
 test("stops before building when npm doesn't know a package yet", async (t) => {
   const f = await fixture(t, [], threePackages, ["@usine-test/cli"]);

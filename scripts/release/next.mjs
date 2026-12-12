@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { unknownPackages, unpublishedPackages } from "./registry.mjs";
 
@@ -11,10 +11,24 @@ const visibilityBudgetMs = 600_000;
 
 const log = (event, fields) => console.log(JSON.stringify({ event, ...fields }));
 
+export function assertPackageRepository({ name, repository }, directory) {
+  const url = "git+https://github.com/basaltbytes/usine.git";
+  if (repository?.url !== url) {
+    throw new Error(`${name} must set repository.url to ${url}`);
+  }
+  const folder = directory.split(sep).join("/");
+  if (repository.directory !== folder) {
+    throw new Error(`${name} must set repository.directory to ${folder}`);
+  }
+}
+
 export async function publishNext(
-  { run, sha, runAttempt, packages },
+  { run, sha, runAttempt, packages, root },
   { command, wait, registry, warn },
 ) {
+  for (const { file, manifest } of packages) {
+    assertPackageRepository(manifest, relative(root, dirname(file)));
+  }
   const unknown = await unknownPackages(
     packages.map(({ manifest }) => manifest.name),
     registry,
@@ -175,7 +189,7 @@ if (import.meta.main) {
       return { file, manifest: JSON.parse(readFileSync(file, "utf8")) };
     });
   await publishNext(
-    { run, sha, runAttempt, packages },
+    { run, sha, runAttempt, packages, root: process.cwd() },
     {
       command,
       wait: setTimeout,
