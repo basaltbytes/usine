@@ -40,4 +40,4 @@ jobs:
       - run: pnpm build
       # `--pnpm` packs with pnpm, which resolves the `catalog:` and `workspace:` references.
       - name: Publish to pkg.pr.new
-        run: pnpm exec pkg-pr-new publish --pnpm --no-template --packageManager=pnpm './apps/server' './packages/*'
+        run: pnpm exec pkg-pr-new publish --pnpm --no-template --packageManager=pnpm './apps/server' './apps/web' './packages/*'
