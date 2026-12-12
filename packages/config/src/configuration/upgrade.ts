@@ -63,13 +63,11 @@ const ciWithoutGreenLabels = (
 ): Option.Option<ConfigFileError> => {
   const fields = jsonObject(value);
   if (Option.isNone(fields)) return Option.none();
-  const trigger = jsonObject(fields.value.trigger);
-  const schedule = Option.exists(trigger, ({ on }) => on === "schedule");
   const declared = Option.exists(
     Option.flatMap(storedOption(fields.value, "labels"), jsonObject),
     (labels) => Object.hasOwn(labels, "onGreen"),
   );
-  return schedule || declared || Option.isNone(storedOption(fields.value, "ci"))
+  return declared || Option.isNone(storedOption(fields.value, "ci"))
     ? Option.none()
     : Option.some(
         ConfigFileError.make({
@@ -82,14 +80,6 @@ const ciWithoutGreenLabels = (
       );
 };
 
-/**
- * Separates the stored loops that validation rejects since an upgrade from the other entities: a
- * loop that still declares `outcomeLabels` or `onGreen` in its `ci` settings, or an item loop with
- * a CI policy and no `labels.onGreen`, and a loop on a stream that `parser` doesn't know. The store
- * quarantines such a loop and runs the others until the operator rewrites it, or until its stream
- * is registered again. The quarantined loop keeps its stored value, which the operator reads and
- * replaces as a change of that loop.
- */
 export const depthQuarantine = (entities: ReadonlyArray<ConfigurationEntity>) => {
   const raw = entities.find(({ key }) => key.kind === "settings")?.value;
   const limit = Schema.decodeUnknownOption(
@@ -104,7 +94,7 @@ export const depthQuarantine = (entities: ReadonlyArray<ConfigurationEntity>) =>
     if (Option.isNone(loop) || !isFactoryStream(loop.value.trigger.on))
       return Option.none<ConfigFileError>();
     const depth = loop.value.trigger.settings.depth;
-    if (typeof depth !== "number" || depth <= limit) return Option.none<ConfigFileError>();
+    if (!Schema.is(Schema.Int)(depth) || depth <= limit) return Option.none<ConfigFileError>();
     const message = `Expected trigger.depth at most settings.max_factory_depth (${limit})`;
     return Option.some(
       ConfigFileError.make({
@@ -117,9 +107,17 @@ export const depthQuarantine = (entities: ReadonlyArray<ConfigurationEntity>) =>
     );
   };
 };
+/**
+ * Separates the stored loops that validation rejects since an upgrade from the other entities: a
+ * loop that still declares `outcomeLabels` or `onGreen` in its `ci` settings, or an item loop with
+ * a CI policy and no `labels.onGreen`, and a loop on a stream that `parser` doesn't know. The store
+ * quarantines such a loop and runs the others until the operator rewrites it, or until its stream
+ * is registered again. The quarantined loop keeps its stored value, which the operator reads and
+ * replaces as a change of that loop.
+ */
 export const retiredLoops = (
   entities: ReadonlyArray<ConfigurationEntity>,
-  parser: Pick<ConfigParser["Service"], "unknownStream" | "invalidEffects">,
+  parser: Pick<ConfigParser["Service"], "unknownStream" | "invalidEffects" | "allowsLabelChanges">,
 ): RetiredLoops => {
   const settings = Object.fromEntries(
     entities.flatMap(({ key, value }) =>
@@ -144,7 +142,11 @@ export const retiredLoops = (
                 (loop) => parser.invalidEffects(file, loop, settings),
               ),
             ),
-            Option.orElse(() => ciWithoutGreenLabels(file, entity.value)),
+            Option.orElse(() =>
+              parser.allowsLabelChanges(entity.value)
+                ? ciWithoutGreenLabels(file, entity.value)
+                : Option.none(),
+            ),
           )
         : Option.none();
     if (Option.isSome(retired))

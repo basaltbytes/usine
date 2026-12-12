@@ -9,6 +9,7 @@ import { CycleLimit } from "@usine/core/cycle-budget";
 import * as RunState from "@usine/core/run/state";
 import { CycleBudgets } from "../src/cycle-budget/cycle-budget.ts";
 import { Deferred, Effect, Option, Layer } from "effect";
+import { FactoryEvents } from "../src/factory-events.ts";
 import { RunEngine } from "../src/engine/engine.ts";
 import { Submission } from "../src/engine/submission.ts";
 import {
@@ -112,6 +113,15 @@ it.live.each([1, 2])(
             );
             assert.strictEqual((yield* engine.inspect(accepted.runId)).run.state._tag, "HandedOff");
             yield* waitFor(engine, fix.runId, ({ run }) => run.state._tag === "Succeeded");
+            const events = yield* (yield* FactoryEvents).after(0, ["run.closed"]);
+            const handoffs = events.flatMap(({ event }) =>
+              event._tag === "RunClosed" && event.run.state === "HandedOff"
+                ? Option.toArray(event.run.handoff)
+                : [],
+            );
+            assert.deepStrictEqual(handoffs, [
+              { fixRun: fix.runId, fixLoop: policy.fixLoop, head, reason },
+            ]);
           } else {
             assert.strictEqual(settled.run.state._tag, "Failed");
             assert.strictEqual(RunState.operatorActions(settled.run.state).resolveFailure, true);
@@ -136,7 +146,13 @@ it.live.each([1, 2])(
               Option.some(fix.runId),
             );
           }
-        }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
+        }).pipe(
+          Effect.provide(
+            FactoryEvents.layer.pipe(
+              Layer.provideMerge(engineLayer(directory, worker.executor, undefined, host)),
+            ),
+          ),
+        );
       }),
     ),
 );

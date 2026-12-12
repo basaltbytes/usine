@@ -474,7 +474,14 @@ const apply = (
     });
     const kept = [
       ...exceeded,
-      ...quarantined.filter(({ entity }) => !seen.has(entity.key.key)),
+      ...quarantined.filter(
+        ({ entity, error }) =>
+          !seen.has(entity.key.key) &&
+          (!(error.details ?? []).some(
+            ({ path }) => path[0] === "trigger" && path[1] === "depth",
+          ) ||
+            Option.isSome(tooDeep(entity))),
+      ),
       ...unregistered,
     ];
     for (const { entity } of kept) entities.delete(entity.key.key);

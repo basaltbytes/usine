@@ -4,7 +4,8 @@ import type { PluginName } from "@usine/core/plugin";
 import { CursorKey, type CursorStore } from "@usine/engine/cursor";
 import type { FactoryEvents } from "@usine/engine/factory-events";
 import type { FactoryEventListener } from "@usine/plugin/factory-events";
-import { Effect, Exit, Option, Schema } from "effect";
+import { type Context, Effect, Exit, Option, Schema } from "effect";
+import { runtimeReferences } from "../plugins/host/host.ts";
 import { answerWithin, reasonOf } from "../plugins/bound.ts";
 import { coreFailure } from "../plugins/core-messages.ts";
 import type { SourceFailures } from "../plugins/source/failures.ts";
@@ -24,7 +25,9 @@ const deliver = Effect.fn("FactoryEvents.deliver")(function* (
   for (let attempt = 0; ; attempt++) {
     const result = yield* Effect.exit(
       answerWithin(
-        Effect.suspend(() => listener.handle(event)),
+        Effect.suspend(() => listener.handle(event)).pipe(
+          Effect.updateContext((ambient: Context.Context<never>) => runtimeReferences(ambient)),
+        ),
         "30 seconds",
       ),
     );
@@ -51,8 +54,23 @@ const deliver = Effect.fn("FactoryEvents.deliver")(function* (
   }
 });
 
+/** Set the starting position even when the plugin cannot start until its settings are repaired. */
+export const initializeListener = Effect.fn("FactoryEvents.initializeListener")(function* (
+  outbox: Pick<FactoryEvents["Service"], "latest">,
+  cursors: CursorStore["Service"],
+  plugin: PluginName,
+) {
+  const key = listenerKey(plugin);
+  const stored = yield* cursors.read(key, Schema.Int);
+  if (Option.isSome(stored)) return stored.value;
+  const tail = yield* outbox.latest;
+  yield* Effect.logInfo("Starting a factory listener", { plugin, tail });
+  yield* cursors.write(key, Schema.Int, tail);
+  return tail;
+});
+
 export const listen = (
-  outbox: FactoryEvents["Service"],
+  outbox: Pick<FactoryEvents["Service"], "latest" | "after">,
   cursors: CursorStore["Service"],
   failures: SourceFailures["Service"],
   plugin: PluginName,
@@ -61,13 +79,8 @@ export const listen = (
 ) => {
   const key = listenerKey(plugin);
   const batch = Effect.fn("FactoryEvents.deliverBatch")(function* () {
-    const stored = yield* cursors.read(key, Schema.Int);
-    if (Option.isNone(stored)) {
-      const tail = yield* outbox.latest;
-      yield* Effect.logInfo("Starting a factory listener", { plugin, tail });
-      return yield* cursors.write(key, Schema.Int, tail);
-    }
-    const events = yield* outbox.after(stored.value, kinds);
+    const sequence = yield* initializeListener(outbox, cursors, plugin);
+    const events = yield* outbox.after(sequence, kinds);
     if (events.length === 0) return yield* Effect.sleep("1 second");
     for (const { kind, event, baseline } of events) {
       if (!baseline) yield* deliver(plugin, listener, failures, kind, event);

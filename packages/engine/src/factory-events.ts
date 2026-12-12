@@ -3,7 +3,6 @@ import {
   type FactoryEventKind,
   NeedClosed,
   NeedOpened,
-  RunClosed,
 } from "@usine/core/factory-event";
 import { jsonKey } from "@usine/core/json-key";
 import { ItemRef } from "@usine/core/item";
@@ -30,27 +29,6 @@ const decode = Effect.fn("FactoryEvents.decode")(function* (row: typeof rows.$in
     recordedAt,
   });
   return { event, kind, baseline, payload: payloadJson };
-});
-
-export const recordClosure = Effect.fn("FactoryEvents.recordClosure")(function* (
-  database: RunDatabaseClient,
-  payload: typeof RunClosed.Type,
-  depth: number,
-) {
-  const payloadJson = yield* Schema.encodeEffect(RunClosed)(payload);
-  const { id, closedAt } = payloadJson.run;
-  yield* Effect.annotateCurrentSpan({ id, depth });
-  yield* database
-    .insert(rows)
-    .values({
-      kind: "run.closed",
-      subjectKey: jsonKey([id, closedAt]),
-      payloadJson,
-      depth,
-      recordedAt: closedAt,
-    })
-    .onConflictDoNothing()
-    .execute();
 });
 
 const marker = "factory:watching-needs";

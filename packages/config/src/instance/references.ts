@@ -1,7 +1,7 @@
 import { isFactoryStream } from "@usine/core/factory-event";
 import { AgentName } from "@usine/core/agent";
 import { canonicalRepositoryName } from "@usine/core/repository";
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 import { InstancePath, ConfigFileError } from "../file.ts";
 import { RegistryTag, UsineConfig } from "../factory.ts";
 import { LoopFile } from "../loop.ts";
@@ -9,9 +9,9 @@ import type { AgentFile } from "../agent.ts";
 
 /** The names a loop can reference in a loaded instance. */
 export interface ReferenceIndex {
-  /** The names of valid agents available to loops. */
   readonly maxFactoryDepth?: number;
   readonly plugins?: UsineConfig["plugins"];
+  /** The names of valid agents available to loops. */
   readonly agentNames: ReadonlySet<AgentName>;
   /** The tags declared by at least one registered repository. */
   readonly registryTags: ReadonlySet<RegistryTag>;
@@ -44,7 +44,7 @@ const quoted = (names: ReadonlyArray<string>): string =>
 export const loopReferenceFailure = (
   file: InstancePath,
   loop: {
-    readonly trigger?: LoopFile["trigger"];
+    readonly trigger?: LoopFile["trigger"] | undefined;
     readonly agent: AgentName | undefined;
     readonly selector: LoopFile["selector"];
   },
@@ -66,7 +66,7 @@ export const loopReferenceFailure = (
   if (loop.trigger !== undefined && isFactoryStream(loop.trigger.on)) {
     const depth = loop.trigger.settings.depth;
     const limit = references.maxFactoryDepth ?? 5;
-    if (typeof depth === "number" && depth > limit)
+    if (Schema.is(Schema.Int)(depth) && depth > limit)
       problems.push({
         path: ["trigger", "depth"],
         message: `Expected trigger.depth at most settings.max_factory_depth (${limit})`,

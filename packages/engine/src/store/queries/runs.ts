@@ -1,4 +1,5 @@
-import { recordClosure } from "../../factory-events.ts";
+import { RunClosed } from "@usine/core/factory-event";
+import { jsonKey } from "@usine/core/json-key";
 import { effectMoments } from "../../database/schema.ts";
 import type { EffectMoment } from "@usine/core/effect";
 import type { OutcomeName } from "@usine/core/loop";
@@ -16,13 +17,14 @@ import * as RunState from "@usine/core/run/state";
 import type { StepResult } from "@usine/core/step/result";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { DateTime, Effect, Option } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { jsonExtract } from "../../database/dialect.ts";
 import type { RunDatabaseClient } from "../../database/database.ts";
 import {
   approvals,
   attempts,
   events,
+  factoryEvents,
   ignoredEvents,
   runAgainEvents,
   runs,
@@ -80,6 +82,27 @@ export const runSelection = {
   againRequestedBy: runAgainEvents.requestedBy,
 } as const;
 
+const recordClosure = Effect.fn("FactoryEvents.recordClosure")(function* (
+  database: RunDatabaseClient,
+  payload: typeof RunClosed.Type,
+  depth: number,
+) {
+  const payloadJson = yield* Schema.encodeEffect(RunClosed)(payload);
+  const { id, closedAt } = payloadJson.run;
+  yield* Effect.annotateCurrentSpan({ id, depth });
+  yield* database
+    .insert(factoryEvents)
+    .values({
+      kind: "run.closed",
+      subjectKey: jsonKey([id, closedAt]),
+      payloadJson,
+      depth,
+      recordedAt: closedAt,
+    })
+    .onConflictDoNothing()
+    .execute();
+});
+
 const storedStateTag = jsonExtract(runs.stateJson, "$._tag");
 export const openState = inArray(storedStateTag, [...RunState.OPEN_STATE_TAGS]);
 export const unstartedState = inArray(storedStateTag, [...RunState.UNSTARTED_STATE_TAGS]);
@@ -105,7 +128,9 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     return yield* decodeRunRows(rows);
   });
 
-  const snapshot = Effect.fn("RunStoreQueries.snapshot")(function* (runId: RunId) {
+  const snapshotWithSubject = Effect.fn("RunStoreQueries.snapshotWithSubject")(function* (
+    runId: RunId,
+  ) {
     const [storedRuns, storedAttempts, routes] = yield* Effect.all([
       runRows(runId),
       attemptRows(runId),
@@ -116,7 +141,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     if (storedRun === undefined || route === undefined) {
       return yield* RunNotFoundError.make({ runId });
     }
-    return RunSnapshot.make({
+    const snapshot = RunSnapshot.make({
       event: eventFromRow(route),
       factoryDepth: route.factoryDepth,
       itemKey: route.itemKey,
@@ -137,7 +162,11 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       ciPolicy: Option.fromNullishOr(route.ciPolicy),
       check: Option.fromNullishOr(route.check),
     });
+    return { snapshot, subject: route.subject };
   });
+
+  const snapshot = (runId: RunId) =>
+    snapshotWithSubject(runId).pipe(Effect.map(({ snapshot }) => snapshot));
 
   const recordMoment = Effect.fn("RunStore.recordMoment")(function* (
     runId: RunId,
@@ -197,8 +226,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
         break;
     }
     if (!RunState.isOpen(state)) {
-      const closed = yield* snapshot(runId);
-      const [route] = yield* eventRouteByRun(runId);
+      const { snapshot: closed, subject } = yield* snapshotWithSubject(runId);
       const last = closed.attempts.at(-1);
       const failure = Option.flatMap(last?.outcome ?? Option.none(), (outcome) =>
         outcome._tag === "Failed" ? Option.some(outcome.failure.message) : Option.none(),
@@ -207,7 +235,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
         database,
         {
           repository: closed.repository,
-          subject: route?.subject ?? Option.none(),
+          subject,
           run: {
             id: runId,
             loop: closed.run.loop,

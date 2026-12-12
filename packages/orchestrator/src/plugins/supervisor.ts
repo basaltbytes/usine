@@ -1,6 +1,6 @@
 import { FactoryEventListener } from "@usine/plugin/factory-events";
 import { FactoryEvents } from "@usine/engine/factory-events";
-import { listen, listenerKey } from "../factory/listener.ts";
+import { initializeListener, listen, listenerKey } from "../factory/listener.ts";
 import { LoadedPlugins } from "./loaded/loaded.ts";
 import { ToolHandlers, type ToolHandler, type ToolName } from "@usine/plugin/tool";
 import { EffectHandlers, type EffectHandler, type EffectName } from "@usine/plugin/effect";
@@ -803,11 +803,19 @@ const makeSupervisor = Effect.gen(function* () {
       plugins: registry.plugins.map(({ name }) => name),
     });
     if (Option.isSome(outbox)) {
-      const retained = new Set<string>(
-        registry.plugins
-          .filter((plugin) => plugin.factoryEvents.length > 0)
-          .map((plugin) => listenerKey(plugin.name)),
-      );
+      const retained = new Set<string>();
+      for (const plugin of registry.plugins) {
+        if (plugin.factoryEvents.length === 0) continue;
+        retained.add(listenerKey(plugin.name));
+        yield* initializeListener(outbox.value, cursors, plugin.name).pipe(
+          Effect.catch((error) =>
+            Effect.logError("Could not initialize the listener cursor", {
+              plugin: plugin.name,
+              message: error.message,
+            }),
+          ),
+        );
+      }
       if (Option.isSome(loaded))
         for (const load of loaded.value.loads)
           if (load._tag !== "Loaded") retained.add(listenerKey(load.origin.name));

@@ -32,6 +32,10 @@ const make = Effect.gen(function* () {
   );
   const subscriptions = Effect.gen(function* () {
     const instance = yield* instances.get;
+    if (
+      !instance.loops.some(({ trigger }) => trigger.on === runStream || trigger.on === needStream)
+    )
+      return { instance, paused: new Set<never>(), loops: [] } satisfies IntakeSubscriptions;
     const paused = new Set(
       (yield* controls.states).filter((state) => state.paused).map((state) => state.loop),
     );

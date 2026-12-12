@@ -79,6 +79,22 @@ const startingPlugin = (name: string, started: Deferred.Deferred<void>) =>
   });
 
 describe("PluginSupervisor", () => {
+  it.effect("refuses a missing factory listener while the other plugins start", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const plugin = { ...testPlugin("partial"), factoryEvents: ["run.closed"] as const };
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([plugin, startingPlugin("steady", started)], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* Deferred.await(started);
+        yield* settle;
+        const [failure] = yield* failuresOf("partial");
+        assert.strictEqual(failure?.code, "usine.plugin_refused");
+        assert.match(failure?.message ?? "", /FactoryEventListener/u);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
   it.effect(
     "fails a plugin whose layer asks for an optional service it doesn't list, and starts the others",
     () =>

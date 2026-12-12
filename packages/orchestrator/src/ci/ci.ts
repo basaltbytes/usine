@@ -721,6 +721,13 @@ export class CiMonitor extends Context.Service<
         );
         const submission = yield* triggerSubmission(expressions, {
           source: observation.projection.source,
+          subject: Option.some(
+            rawItemRef(
+              observation.projection.itemKey,
+              observation.projection.source,
+              observation.projection.stream,
+            ),
+          ),
           ...fix,
           stream: fixStream,
           labels,
