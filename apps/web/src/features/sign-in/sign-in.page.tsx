@@ -1,9 +1,8 @@
-import { apiUrls } from "~/lib/client";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";
-import { authApi, rejectionMessage } from "~/lib/api";
+import { authApi, apiUrls, rejectionMessage } from "~/lib/api";
 import { signInQuery } from "./queries";
 import { githubSignIn, localSignIn, openingSession, title } from "./strings";
 

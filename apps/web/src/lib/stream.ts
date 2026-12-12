@@ -2,7 +2,8 @@ import { ChangeNotice } from "@usine/api/changes";
 import { ApiVersionHeader } from "@usine/api/versions";
 import { Schema } from "effect";
 import { Sse } from "effect/encoding";
-import { apiUrls, clientConfig, clientFetch } from "./client";
+import { apiUrls } from "./api";
+import { clientConfig, clientFetch } from "./client";
 import { webRelease } from "./version";
 
 export interface ChangeStream {

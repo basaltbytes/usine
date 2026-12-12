@@ -22,6 +22,9 @@ export const redirectsToSignIn = (url: string) => {
   );
 };
 
+export const apiUrls = () =>
+  HttpApiClient.urlBuilder(UsineApi, { baseUrl: clientConfig().baseUrl.origin });
+
 const makeClient = () => {
   const config = clientConfig();
   return HttpApiClient.make(UsineApi, {

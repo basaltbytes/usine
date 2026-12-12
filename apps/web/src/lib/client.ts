@@ -1,7 +1,5 @@
-import { UsineApi } from "@usine/api";
 import { WebRoutes } from "@usine/api/web";
 import { Schema } from "effect";
-import { HttpApiClient } from "effect/http-api";
 
 export interface ClientConfig {
   readonly baseUrl: URL;
@@ -38,8 +36,6 @@ const settings = Schema.Struct({
     ),
   ),
 });
-export const apiUrls = () =>
-  HttpApiClient.urlBuilder(UsineApi, { baseUrl: clientConfig().baseUrl.href.replace(/\/$/u, "") });
 export const clientFetch: typeof fetch = (input, init) => {
   switch (clientConfig().credential._tag) {
     case "Cookie":
