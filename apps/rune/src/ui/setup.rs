@@ -14,6 +14,7 @@ use crate::ui::components::{
     empty_state, open_external_url, page_scroll, panel_card, section_heading, status_badge,
     surface_card,
 };
+use crate::ui::stall::render_notice_action_button;
 
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     let setup = state.setup.as_ref();
@@ -177,6 +178,11 @@ fn github_identity_section(setup: Option<&SetupStateView>, theme: &UsineTheme) -
             );
         } else if setup_view.is_repositories_state() {
             let problems = setup_view.problem_messages();
+            let problem_actions: Vec<_> = setup_view
+                .problem_notices()
+                .into_iter()
+                .flat_map(|n| n.actions)
+                .collect();
             let description = if problems.is_empty() {
                 if setup_view.can_activate() {
                     "GitHub identity is configured. No repositories are listed yet — activate the factory now, then add repositories anytime.".to_owned()
@@ -201,6 +207,20 @@ fn github_identity_section(setup: Option<&SetupStateView>, theme: &UsineTheme) -
                         .key("setup-repositories-warning")
                 },
             );
+            if !problem_actions.is_empty() {
+                let mut action_row = row().gap(8.0).center_y().flex_wrap();
+                for (idx, action) in problem_actions.into_iter().enumerate() {
+                    if let Some(btn) = render_notice_action_button(
+                        action,
+                        format!("setup-problem-action-{idx}"),
+                        ControlSize::Small,
+                        theme,
+                    ) {
+                        action_row = action_row.child(btn);
+                    }
+                }
+                card = card.child(action_row);
+            }
         } else if setup_view.can_activate() {
             card = card.child(
                 Callout::success()

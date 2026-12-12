@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::RunSummaryView;
+use super::{
+    BoardTaskCan, ItemRef, MergeCan, ProjectCan, RunStateView, RunSummaryView, VerifiedIssueView,
+};
 
 /// Returns whether a wire `item.kind` string represents a pull request (`"pr"` on the wire).
 pub fn is_pr_kind(kind: &str) -> bool {
@@ -48,11 +50,14 @@ pub struct ProjectView {
     pub status: String,
     #[serde(default)]
     pub runs: Option<Vec<RunSummaryView>>,
+    #[serde(default)]
     pub board: BoardView,
     #[serde(default)]
     pub labels: Option<Vec<LabelView>>,
     #[serde(default)]
     pub preflight_findings: Vec<Value>,
+    #[serde(default)]
+    pub can: Option<ProjectCan>,
 }
 
 /// Derives the canonical `ProjectId` slug for a repository name (`owner/repo` -> `owner-repo`),
@@ -95,7 +100,7 @@ impl ProjectView {
             .unwrap_or(&self.repository)
     }
 
-    /// Merges lightweight `X-Usine-View: shell` project metadata and runs into `self` while
+    /// Merges lightweight `/api/views/navigation` project metadata and runs into `self` while
     /// preserving richer cached board lanes, failures, carded keys, and label colors.
     pub fn merge_shell(&mut self, shell: &Self) {
         self.id = shell.id.clone();
@@ -125,10 +130,13 @@ impl ProjectView {
             self.labels = shell.labels.clone();
         }
         self.preflight_findings = shell.preflight_findings.clone();
+        if shell.can.is_some() {
+            self.can = shell.can.clone();
+        }
     }
 
     /// Returns `true` when any lane omits folded cards (`items` is empty while `total_items > 0`),
-    /// as returned by the lightweight `X-Usine-View: board` projection.
+    /// as returned by the lightweight `/api/views/projects/:project/board` projection.
     pub fn has_unloaded_folded_lanes(&self) -> bool {
         self.board.lanes.iter().any(|lane| {
             lane.items().is_empty() && lane.total_items().is_some_and(|total| total > 0)
@@ -340,7 +348,7 @@ pub struct PullRequestRef {
 pub struct LoopStateEntry {
     #[serde(rename = "loop")]
     pub loop_name: String,
-    pub state: String,
+    pub state: RunStateView,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -417,6 +425,8 @@ pub struct BoardTaskView {
     pub loops: Vec<String>,
     #[serde(default)]
     pub usage: UsageSummary,
+    #[serde(default)]
+    pub can: Option<BoardTaskCan>,
 }
 
 impl BoardTaskView {
@@ -524,6 +534,22 @@ pub struct TaskOutputView {
     pub stale: bool,
 }
 
+/// Originating run and source item that opened a task's issue (`#1670`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskOpenedByView {
+    pub run_id: String,
+    pub item: ItemRef,
+}
+
+/// Verified issue opened by an agent during a task's run (`#1670`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskIssueLinkView {
+    pub run_id: String,
+    pub issue: VerifiedIssueView,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskView {
@@ -542,6 +568,10 @@ pub struct TaskView {
     pub runs_total: Option<u64>,
     #[serde(default)]
     pub comment_runs: Vec<TaskCommentRunRef>,
+    #[serde(default)]
+    pub opened_by: Option<TaskOpenedByView>,
+    #[serde(default)]
+    pub issues: Vec<TaskIssueLinkView>,
     #[serde(default)]
     pub comments: Vec<TaskCommentView>,
     #[serde(default)]
@@ -735,11 +765,24 @@ impl MergeRefusalView {
 #[serde(rename_all = "camelCase")]
 pub struct PullRequestMergeCheckView {
     pub pull_request: u64,
-    pub head: String,
+    #[serde(default)]
+    pub head: Option<String>,
+    #[serde(default)]
     pub method: Option<String>,
     #[serde(default)]
-    pub refusal: Option<MergeRefusalView>,
-    pub reason: Option<String>,
+    pub can: MergeCan,
+}
+
+impl PullRequestMergeCheckView {
+    /// Returns whether the member may merge this pull request now.
+    pub fn can_merge(&self) -> bool {
+        self.can.merge.allowed && self.head.is_some()
+    }
+
+    /// Returns the plain-text refusal explanation when merging is refused.
+    pub fn refusal_message(&self) -> Option<String> {
+        self.can.merge.reason_plain()
+    }
 }
 
 /// Selection scope for reading pull request or attempt changed files.
@@ -856,7 +899,7 @@ mod tests {
             repository: "acme/repo".to_owned(),
             agent: "worker".to_owned(),
             agent_brain: AgentBrain::default(),
-            state: state.to_owned(),
+            state: RunStateView::from(state),
             ci_wait: None,
             handoff: None,
             upgrade_wait: None,
@@ -870,13 +913,9 @@ mod tests {
             approval_reason: None,
             run_again: None,
             pull_request_url: None,
-            can_approve: false,
-            can_retry: false,
-            can_resolve_failure: false,
-            can_apply_ci_labels: false,
+            failure_unresolved: false,
+            can: crate::api::types::RunCan::default(),
             pickable_outcomes: None,
-            can_cancel: false,
-            can_run_again: false,
         }
     }
 
@@ -901,6 +940,7 @@ mod tests {
             conflicting: false,
             loops: Vec::new(),
             usage: UsageSummary::default(),
+            can: None,
         }
     }
 
@@ -1138,5 +1178,97 @@ mod tests {
         assert_eq!(task.run_lanes.len(), 1);
         assert_eq!(task.outputs.len(), 1);
         assert_eq!(task.outputs[0].output_type, "balade.walkthrough");
+    }
+
+    #[test]
+    fn merge_check_can_task_issues_opened_by_and_navigation_project_decode() {
+        let refused_check: PullRequestMergeCheckView = serde_json::from_value(json!({
+            "pullRequest": 42,
+            "method": null,
+            "head": null,
+            "can": {
+                "merge": {
+                    "allowed": false,
+                    "reason": {
+                        "code": "merge.draft",
+                        "data": {},
+                        "message": "Pull request \\#42 is still a draft\\."
+                    }
+                }
+            }
+        }))
+        .expect("refused merge check");
+        assert!(!refused_check.can_merge());
+        assert_eq!(refused_check.head, None);
+        assert_eq!(
+            refused_check.refusal_message().as_deref(),
+            Some("Pull request #42 is still a draft.")
+        );
+
+        let allowed_check: PullRequestMergeCheckView = serde_json::from_value(json!({
+            "pullRequest": 42,
+            "method": "squash",
+            "head": "abc1234",
+            "can": { "merge": { "allowed": true } }
+        }))
+        .expect("allowed merge check");
+        assert!(allowed_check.can_merge());
+        assert_eq!(allowed_check.head.as_deref(), Some("abc1234"));
+        assert_eq!(allowed_check.refusal_message(), None);
+
+        // Navigation project omits `board` and carries `can`.
+        let nav_project: ProjectView = serde_json::from_value(json!({
+            "id": "core",
+            "name": "Core",
+            "repository": "acme/core",
+            "status": "active",
+            "can": {
+                "createEntity": { "loop": { "allowed": true }, "label": { "allowed": false } },
+                "converse": { "allowed": true }
+            }
+        }))
+        .expect("nav project");
+        assert!(nav_project.board.lanes.is_empty());
+        let pcan = nav_project.can.expect("project can");
+        assert!(pcan.create_entity.loop_entity.allowed);
+        assert!(!pcan.create_entity.label.allowed);
+        assert!(pcan.converse.allowed);
+
+        // TaskView decodes `#1670` `openedBy` and `issues`.
+        let task: TaskView = serde_json::from_value(json!({
+            "repository": "acme/core",
+            "number": 99,
+            "title": "Fix Sentry crash",
+            "current": "acme/core#99",
+            "lane": { "id": "todo", "name": "Todo" },
+            "openedBy": {
+                "runId": "run-open-1",
+                "item": {
+                    "key": "sentry:12345",
+                    "source": "sentry",
+                    "stream": "issue",
+                    "label": "SENTRY-42",
+                    "url": "https://sentry.io/issues/12345"
+                }
+            },
+            "issues": [{
+                "runId": "run-work-2",
+                "issue": {
+                    "_tag": "Issue",
+                    "number": 105,
+                    "url": "https://github.com/acme/core/issues/105",
+                    "title": "Follow-up cleanup",
+                    "at": "2026-12-12T07:00:00Z"
+                }
+            }]
+        }))
+        .expect("task with provenance");
+        let opened = task.opened_by.expect("opened_by");
+        assert_eq!(opened.run_id, "run-open-1");
+        assert_eq!(opened.item.source, "sentry");
+        assert_eq!(opened.item.label, "SENTRY-42");
+        assert_eq!(task.issues.len(), 1);
+        assert_eq!(task.issues[0].issue.number, 105);
+        assert_eq!(task.issues[0].issue.title, "Follow-up cleanup");
     }
 }

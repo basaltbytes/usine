@@ -515,6 +515,7 @@ async fn execute_flow_saves_auto_retries_unchanged_entities_and_gates_dependents
         text: String::new(),
         number: 8,
         quarantine: None,
+        can: None,
     });
     assert_eq!(
         drafts.loops["usine/start-dev"].flow.label,

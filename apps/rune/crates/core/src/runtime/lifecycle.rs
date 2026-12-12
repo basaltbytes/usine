@@ -350,6 +350,11 @@ impl RuntimeActor {
         let is_remote = client.is_remote();
         self.overview_loaded = false;
         self.initial_load_pending = true;
+        if let Some(ctx) = self.fetch_ctx() {
+            tokio::spawn(async move {
+                ctx.fetch_versions().await;
+            });
+        }
         if !is_remote {
             self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
         }
@@ -440,6 +445,7 @@ impl RuntimeActor {
         }
         if self.active_view.is_tokens_active() {
             self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
         }
         if self.active_view.is_supervisor_permissions_active() {
             self.dispatch_refresh_slot(RefreshSlot::SupervisorGrants, SlotOptions::default());

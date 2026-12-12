@@ -61,17 +61,18 @@ pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, Te
         .unwrap_or(2);
     root.insert("version".to_owned(), Value::from(version));
 
-    // Build `settings` object strictly from allowed SettingsFromYaml keys.
+    // Build `settings` object strictly from allowed SettingsFromYaml keys (`poll_interval` and
+    // top-level `webhooks` are rejected with HTTP 422 on `#1659` / `#1664`).
     let mut settings = Map::new();
 
-    let poll_raw = resolved_field_text(
+    let ci_poll_raw = resolved_field_text(
         base,
         inputs,
-        "settings.poll_interval",
-        &["settings", "poll_interval"],
+        "settings.ci_poll_interval",
+        &["settings", "ci_poll_interval"],
     );
-    if let Some(v) = parse_optional_int_value(&poll_raw) {
-        settings.insert("poll_interval".to_owned(), v);
+    if let Some(v) = parse_optional_int_value(&ci_poll_raw) {
+        settings.insert("ci_poll_interval".to_owned(), v);
     }
 
     let children_raw = resolved_field_text(
@@ -161,26 +162,6 @@ pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, Te
     }
 
     root.insert("settings".to_owned(), Value::Object(settings));
-
-    // Webhooks: omit `public_url` unless mode == "endpoint".
-    let webhooks_mode = value_at(base, &["webhooks", "mode"])
-        .and_then(Value::as_str)
-        .filter(|m| matches!(*m, "off" | "deliveries" | "endpoint"))
-        .unwrap_or("off");
-    let webhooks = if webhooks_mode == "endpoint" {
-        let url = resolved_field_text(
-            base,
-            inputs,
-            "webhooks.public_url",
-            &["webhooks", "public_url"],
-        )
-        .trim()
-        .to_owned();
-        json!({ "mode": "endpoint", "public_url": url })
-    } else {
-        json!({ "mode": webhooks_mode })
-    };
-    root.insert("webhooks".to_owned(), webhooks);
 
     // Optional operator login: omit when blank.
     let operator = resolved_field_text(base, inputs, "operator", &["operator"])

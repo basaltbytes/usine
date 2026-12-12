@@ -146,7 +146,11 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
                     .w(148.0)
                     .shrink_by(0.0)
                     .center_y()
-                    .child(status_badge(&run.state, None, theme)),
+                    .child(status_badge(
+                        run.state.as_str(),
+                        Some(&run.state.label_text()),
+                        theme,
+                    )),
             )
             .child(
                 row().w(28.0).shrink_by(0.0).justify_end().child(

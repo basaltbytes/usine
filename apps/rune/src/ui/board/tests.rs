@@ -99,7 +99,7 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
             model: "model-x".to_owned(),
             effort: "medium".to_owned(),
         },
-        state: state.to_owned(),
+        state: usine_rune_core::api::types::RunStateView::from(state),
         ci_wait: None,
         handoff: None,
         upgrade_wait: None,
@@ -133,13 +133,41 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
         approval_reason: None,
         run_again: None,
         pull_request_url: None,
-        can_approve: state == "Waiting",
-        can_retry: state == "Failed",
-        can_resolve_failure: state == "Failed",
-        can_apply_ci_labels: false,
+        failure_unresolved: state == "Failed",
+        can: usine_rune_core::api::types::RunCan {
+            approve: if state == "Waiting" {
+                usine_rune_core::api::types::Can::allowed()
+            } else {
+                usine_rune_core::api::types::Can::denied()
+            },
+            retry: if state == "Failed" {
+                usine_rune_core::api::types::Can::allowed()
+            } else {
+                usine_rune_core::api::types::Can::denied()
+            },
+            edit_and_retry: if state == "Failed" {
+                usine_rune_core::api::types::Can::allowed()
+            } else {
+                usine_rune_core::api::types::Can::denied()
+            },
+            resolve_failure: if state == "Failed" {
+                usine_rune_core::api::types::Can::allowed()
+            } else {
+                usine_rune_core::api::types::Can::denied()
+            },
+            cancel: if state == "Running" {
+                usine_rune_core::api::types::Can::allowed()
+            } else {
+                usine_rune_core::api::types::Can::denied()
+            },
+            run_again: if state == "Succeeded" {
+                usine_rune_core::api::types::Can::allowed()
+            } else {
+                usine_rune_core::api::types::Can::denied()
+            },
+            ..usine_rune_core::api::types::RunCan::default()
+        },
         pickable_outcomes: None,
-        can_cancel: state == "Running",
-        can_run_again: state == "Succeeded",
     }
 }
 
@@ -175,6 +203,7 @@ fn make_task(num: u64, title: &str, labels: &[&str]) -> BoardTaskView {
         conflicting: false,
         loops: vec!["core/implement".to_owned()],
         usage: UsageSummary::default(),
+        can: None,
     }
 }
 
@@ -537,18 +566,21 @@ fn flow_arrow_tones_and_rendering_match_web_rules() {
             trigger: "label:ready".to_owned(),
             agent: "a".to_owned(),
             paused: false,
+            can: None,
         },
         LoopView {
             name: "p/review".to_owned(),
             trigger: "label:working".to_owned(),
             agent: "a".to_owned(),
             paused: false,
+            can: None,
         },
         LoopView {
             name: "p/ship".to_owned(),
             trigger: "label:review".to_owned(),
             agent: "a".to_owned(),
             paused: true,
+            can: None,
         },
     ];
 
@@ -710,7 +742,10 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
         supervisor_harnesses: Vec::new(),
         efforts: Vec::new(),
         pools: Vec::new(),
+        form_kinds: Vec::new(),
         streams: Vec::new(),
+        worker_kinds: Vec::new(),
+        keyed_providers: Vec::new(),
     };
 
     // Configure card #135 with a QuestionFailure + SuppressedForOperator stall ->
@@ -789,6 +824,7 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
             conflicting: false,
         },
         reason: StallReasonView::SuppressedForOperator { run: q_run },
+        action: None,
     });
     rt.state.desk.not_moving.push(StalledItemView {
         repository: "acme/core".to_owned(),
@@ -807,6 +843,7 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
             run: cfg_run,
             agent_changed_since_configuration_failure: true,
         },
+        action: None,
     });
 
     rt.invalidate();

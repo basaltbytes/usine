@@ -7,6 +7,7 @@ pub mod editor;
 pub mod history;
 pub mod instance;
 pub mod members;
+pub mod plugins;
 pub mod project;
 pub mod repository;
 pub mod tabs;

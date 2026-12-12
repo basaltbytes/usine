@@ -359,6 +359,7 @@ impl FetchCtx {
                                             text: String::new(),
                                             number: rev.number,
                                             quarantine: None,
+                                            can: None,
                                         }
                                     }
                                 };
@@ -951,6 +952,81 @@ impl FetchCtx {
                     self.fetch_tokens().await;
                 }
             }
+            AppCommand::CallOperation {
+                operation,
+                parameters,
+                repository,
+                label,
+            } => {
+                let _ = self.ensure_member_session().await;
+                match self
+                    .client
+                    .call_operation(&operation, parameters, repository.as_deref())
+                    .await
+                {
+                    Ok(msg) => {
+                        info!(operation = %operation, code = %msg.code, "Declared operation completed");
+                        let action_label = if label.trim().is_empty() {
+                            operation.clone()
+                        } else {
+                            label
+                        };
+                        self.emit(BackendEvent::OperationResult {
+                            operation,
+                            label: action_label.clone(),
+                            result: Ok(msg),
+                        });
+                        self.finish_action(&action_label, Ok(()));
+                        self.fetch_attention().await;
+                        self.fetch_overview(false).await;
+                        self.fetch_desk().await;
+                        if let Some(project) = view.project.as_deref() {
+                            self.fetch_project_for_view(project, view.project_full)
+                                .await;
+                        }
+                        if let Some(task_key) = view.task.clone() {
+                            self.fetch_task(task_key).await;
+                        }
+                        if let Some(run_id) = view.run_id.as_deref() {
+                            self.fetch_run(run_id, None).await;
+                        }
+                        if view.is_configuration_active() {
+                            self.fetch_plugins().await;
+                        }
+                    }
+                    Err(err) => {
+                        let action_label = if label.trim().is_empty() {
+                            operation.clone()
+                        } else {
+                            label
+                        };
+                        let err_msg = err.to_string();
+                        self.emit(BackendEvent::OperationResult {
+                            operation,
+                            label: action_label.clone(),
+                            result: Err(err_msg),
+                        });
+                        self.finish_action(&action_label, Err(err));
+                    }
+                }
+            }
+            AppCommand::RunPluginPreflight { name } => {
+                let _ = self.ensure_member_session().await;
+                let res = self.client.run_plugin_preflight(&name).await;
+                let ok = res.is_ok();
+                let result = res.map_err(|err| err.to_string());
+                if let Err(ref err_msg) = result {
+                    warn!(plugin = %name, error = %err_msg, "Plugin preflight failed");
+                } else {
+                    info!(plugin = %name, "Plugin preflight completed");
+                }
+                self.emit(BackendEvent::PluginPreflightLoaded { name, result });
+                if ok {
+                    self.fetch_plugins().await;
+                    self.fetch_attention().await;
+                    self.fetch_overview(false).await;
+                }
+            }
             _ => {}
         }
     }
@@ -1065,6 +1141,12 @@ impl FetchCtx {
             self.fetch_workers().await;
             self.fetch_desk().await;
         }
+        if kind == "plugin" || kind == "revision" || view.is_configuration_active() {
+            self.fetch_plugins().await;
+        }
+        if kind == "plugin" || kind == "revision" {
+            self.fetch_plugin_operations().await;
+        }
         if view.is_history_active() || kind == "revision" {
             self.fetch_configuration_revisions(
                 view.revisions_filter.project.clone(),
@@ -1120,7 +1202,11 @@ pub(crate) fn is_supervisor_not_ready(err: &ApiError) -> bool {
             code,
             message,
         } => {
-            if code.as_deref() == Some("SupervisorNotReady") || *status == 503 {
+            if matches!(
+                code.as_deref(),
+                Some("conversation.supervisor_not_ready" | "SupervisorNotReady")
+            ) || *status == 503
+            {
                 return true;
             }
             if *status == 409 {
@@ -1159,6 +1245,11 @@ mod tests {
 
     #[test]
     fn detects_supervisor_not_ready_across_tag_and_status_codes() {
+        assert!(is_supervisor_not_ready(&ApiError::Http {
+            status: 409,
+            code: Some("conversation.supervisor_not_ready".to_owned()),
+            message: "Supervisor isn't ready.".to_owned(),
+        }));
         assert!(is_supervisor_not_ready(&ApiError::Http {
             status: 409,
             code: Some("SupervisorNotReady".to_owned()),

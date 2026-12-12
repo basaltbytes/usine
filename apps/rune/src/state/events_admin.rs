@@ -2,8 +2,9 @@
 
 use rune::TextEdit;
 use usine_rune_core::api::types::{
-    CreatedTokenResponse, GitHubIdentityView, InstanceTokenView, MemberView, StandingGrantView,
-    StandingGrantsView, SupervisorActionsView, UpgradeView, WorkerPreflightView, WorkersResponse,
+    CreatedTokenResponse, GitHubIdentityView, InstanceTokenView, MemberView, Message,
+    PluginPreflightView, PluginsView, StandingGrantView, StandingGrantsView,
+    SupervisorActionsView, UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
 use super::AppState;
@@ -248,6 +249,7 @@ impl AppState {
                 self.tokens_ui.create_name = TextEdit::default();
                 self.tokens_ui.create_scopes.clear();
                 self.tokens_ui.create_operations = TextEdit::default();
+                self.tokens_ui.create_plugin_operations.clear();
                 self.tokens_ui.create_expires = TextEdit::default();
                 self.tokens_ui.create_error = None;
                 self.push_toast(format!("Created token {name}"), false);
@@ -288,6 +290,57 @@ impl AppState {
             }
             Some(err) => {
                 self.push_toast(format!("Revoke token: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_operation_result(&mut self, label: String, result: Result<Message, String>) {
+        match result {
+            Ok(msg) => {
+                let plain = msg.plain();
+                let toast = if !plain.trim().is_empty() {
+                    plain
+                } else {
+                    format!("{label} completed")
+                };
+                self.push_toast(toast, false);
+            }
+            Err(err) => {
+                self.push_toast(format!("{label} failed: {err}"), true);
+            }
+        }
+    }
+
+    pub(super) fn on_plugins_loaded(&mut self, result: Result<PluginsView, String>) {
+        self.plugins_loading = false;
+        match result {
+            Ok(view) => {
+                self.plugins = Some(view);
+                self.plugins_error = None;
+            }
+            Err(err) => {
+                self.plugins_error = Some(err);
+            }
+        }
+    }
+
+    pub(super) fn on_plugin_preflight_loaded(
+        &mut self,
+        name: String,
+        result: Result<Option<PluginPreflightView>, String>,
+    ) {
+        self.plugin_preflight_busy.remove(&name);
+        match result {
+            Ok(preflight) => {
+                if let Some(view) = self.plugins.as_mut()
+                    && let Some(plugin) = view.plugins.iter_mut().find(|p| p.name == name)
+                {
+                    plugin.preflight = preflight;
+                }
+                self.push_toast(format!("Preflight finished for {name}"), false);
+            }
+            Err(err) => {
+                self.push_toast(format!("Preflight {name}: {err}"), true);
             }
         }
     }

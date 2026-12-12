@@ -856,6 +856,7 @@ mod tests {
             text: "name: acme/web\ntags:\n  - ui\n".to_owned(),
             number: 2,
             quarantine: None,
+            can: None,
         });
         state.entity_editor.form_value = json!({ "name": "acme/web", "tags": ["ui"] });
 
@@ -934,6 +935,7 @@ mod tests {
             text: "name: acme/orphan\n".to_owned(),
             number: 1,
             quarantine: None,
+            can: None,
         });
         state.entity_editor.form_value = json!({ "name": "acme/orphan", "tags": ["tools"] });
 

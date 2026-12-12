@@ -5,7 +5,7 @@ use rune::TextEdit;
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{
     AgentBrain, AgentConfigSummary, AgentModelsView, AgentStatisticsView, AttemptCountView,
-    BrainStatisticsView, BrandMark, ConfigFileError, ConfigLaneSourceView, ConfigLaneView,
+    BrainStatisticsView, BrandMark, Can, ConfigFileError, ConfigLaneSourceView, ConfigLaneView,
     ConfigProblem, ConfigProjectView, ConfigurationCapabilitiesView, ConfigurationEntityKey,
     ConfigurationEntityView, ConfigurationRevisionChange, ConfigurationRevisionSummary,
     ConfigurationRevisionView, ConfigurationView, ContainerLimitsView, ContainerView,
@@ -14,15 +14,17 @@ use usine_rune_core::api::types::{
     HarnessPresentationView, InstanceSettingsView, InstanceTokenView, InvalidAgentView,
     LabelStateView, LoopFileView, LoopRunTimeView, LoopShareView, LoopStatisticsView,
     MachineStartsView, MachineView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath, MemberView,
-    ModelOutcomeView, NeedsAttentionPeriodView, NeedsAttentionView, OutcomeCountsView,
-    PermissionGrant, PermissionRequestView, PermissionScope, PoolTokensView, PreflightCheckView,
-    ProviderAccepts, ProviderEntryView, ProviderLoginView, ProviderStatusView, ProviderTargetView,
-    ProvisioningPauseView, RemovedWorkerView, RepositoryConfigView, RepositoryLabelView,
-    RepositoryLaneConfigView, RepositoryLaneSourceView, RequestActorView, ResumeCommandView,
-    RoleBindingView, RunStatisticsView, StandingGrantView, StatisticsView, StatisticsWindow,
-    SupervisorSettingsView, TaskCostView, TaskDoneView, TaskPeriodView, TaskTimeView,
-    TaskTokensView, ThroughputPeriodView, TracingSettingsView, UpgradeOutcomeView, UpgradeView,
-    UsageSummaryView, WorkerConfigurationView, WorkerQueueWaitView, WorkerSlots,
+    Message, ModelOutcomeView, NeedsAttentionPeriodView, NeedsAttentionView, OutcomeCountsView,
+    PermissionGrant, PermissionRequestView, PermissionScope, PluginCan, PluginFactoryEventView,
+    PluginManifestView, PluginOperationView, PluginPreflightFindingView, PluginPreflightView,
+    PluginSecretView, PluginStreamView, PluginUseView, PluginView, PluginsView, PoolTokensView,
+    PreflightCheckView, ProviderAccepts, ProviderEntryView, ProviderLoginView, ProviderStatusView,
+    ProviderTargetView, ProvisioningPauseView, RemovedWorkerView, RepositoryConfigView,
+    RepositoryLabelView, RepositoryLaneConfigView, RepositoryLaneSourceView, RequestActorView,
+    ResumeCommandView, RoleBindingView, RunStatisticsView, StandingGrantView, StatisticsView,
+    StatisticsWindow, SupervisorSettingsView, TaskCostView, TaskDoneView, TaskPeriodView,
+    TaskTimeView, TaskTokensView, ThroughputPeriodView, TracingSettingsView, UpgradeOutcomeView,
+    UpgradeView, UsageSummaryView, WorkerConfigurationView, WorkerQueueWaitView, WorkerSlots,
     WorkerUtilizationView, WorkersResponse,
 };
 
@@ -86,6 +88,9 @@ fn demo_capabilities() -> ConfigurationCapabilitiesView {
         ],
         pools: Vec::new(),
         streams: Vec::new(),
+        form_kinds: Vec::new(),
+        worker_kinds: Vec::new(),
+        keyed_providers: Vec::new(),
     }
 }
 
@@ -130,6 +135,7 @@ fn demo_workers() -> WorkersResponse {
                     },
                 ],
                 findings: Vec::new(),
+                can: None,
             },
             WorkerConfigurationView {
                 name: "eu-hetzner-1".to_owned(),
@@ -230,6 +236,7 @@ fn demo_workers() -> WorkersResponse {
                     "Regional capacity fallback enabled after 2 recent Hetzner creation retries."
                         .to_owned(),
                 ],
+                can: None,
             },
             WorkerConfigurationView {
                 name: "edge-sandbox-1".to_owned(),
@@ -270,6 +277,7 @@ fn demo_workers() -> WorkersResponse {
                     "Set CLOUDFLARE_API_TOKEN and re-run preflight to enable edge sandboxes."
                         .to_owned(),
                 ],
+                can: None,
             },
         ],
         removed_workers: vec![RemovedWorkerView {
@@ -418,6 +426,7 @@ fn demo_configuration() -> ConfigurationView {
                 labels: None,
                 undeclared_labels: Vec::new(),
                 undeclared_label_changes: Vec::new(),
+                can: None,
             },
             LoopFileView {
                 name: "core/review".to_owned(),
@@ -444,6 +453,7 @@ fn demo_configuration() -> ConfigurationView {
                 labels: None,
                 undeclared_labels: Vec::new(),
                 undeclared_label_changes: Vec::new(),
+                can: None,
             },
             LoopFileView {
                 name: "core/triage".to_owned(),
@@ -470,6 +480,7 @@ fn demo_configuration() -> ConfigurationView {
                 labels: None,
                 undeclared_labels: Vec::new(),
                 undeclared_label_changes: Vec::new(),
+                can: None,
             },
         ],
         quarantined_loops: Vec::new(),
@@ -568,7 +579,8 @@ fn demo_configuration() -> ConfigurationView {
             },
         ],
         settings: Some(InstanceSettingsView {
-            poll_interval: 45,
+            ci_poll_interval: Some(45),
+            poll_interval: None,
             max_children: 8,
             max_attempt_minutes: Some(45),
             max_attempt_tokens: Some(400_000),
@@ -585,7 +597,7 @@ fn demo_configuration() -> ConfigurationView {
                 unavailable: None,
             }),
             operator: Some("operator".to_owned()),
-            webhooks: "deliveries".to_owned(),
+            webhooks: None,
             webhooks_public_url: None,
             last_hint_at: Some("2026-12-10T17:58:00Z".to_owned()),
             tracing: Some(TracingSettingsView {
@@ -1348,6 +1360,7 @@ fn load_editor_entity(
         text,
         number,
         quarantine: None,
+        can: None,
     });
 }
 
@@ -1562,7 +1575,7 @@ pub(crate) fn scene_instance_settings(state: &mut AppState) {
     let settings_val = json!({
         "version": 2,
         "settings": {
-            "poll_interval": 45,
+            "ci_poll_interval": 45,
             "max_children": 8,
             "max_attempt_minutes": 45,
             "max_attempt_tokens": 400000,
@@ -1578,9 +1591,6 @@ pub(crate) fn scene_instance_settings(state: &mut AppState) {
                 "effort": "medium"
             }
         },
-        "webhooks": {
-            "mode": "deliveries"
-        },
         "operator": "operator",
         "tracing": {
             "otlp_url": "http://127.0.0.1:4318/v1/traces",
@@ -1590,7 +1600,7 @@ pub(crate) fn scene_instance_settings(state: &mut AppState) {
     let settings_yaml = "\
 version: 2
 settings:
-  poll_interval: 45
+  ci_poll_interval: 45
   max_children: 8
   max_attempt_minutes: 45
   max_attempt_tokens: 400000
@@ -1602,8 +1612,6 @@ settings:
     harness: primary-harness
     model: primary-model-v2
     effort: medium
-webhooks:
-  mode: deliveries
 operator: operator
 tracing:
   otlp_url: http://127.0.0.1:4318/v1/traces
@@ -1801,7 +1809,10 @@ pub(crate) fn scene_history(state: &mut AppState) {
                     "persona": "Implement changes cleanly, verify every invariant, and keep diffs focused."
                 })),
                 position: None,
+                before_text: None,
+                after_text: None,
             }],
+            can: None,
         },
     );
 }
@@ -1841,6 +1852,7 @@ pub(crate) fn scene_tokens(state: &mut AppState) {
                 "operator.approve".to_owned(),
                 "operator.retry".to_owned(),
             ]),
+            plugin_operations: vec!["source.poll".to_owned()],
             unknown_operations: None,
             expires_at: Some(1_802_000_000_000),
         },
@@ -1855,8 +1867,207 @@ pub(crate) fn scene_tokens(state: &mut AppState) {
                 scope: PermissionScope::Instance,
             }],
             operations: None,
+            plugin_operations: Vec::new(),
             unknown_operations: None,
             expires_at: None,
         },
     ];
+    state.plugin_operations = vec![
+        PluginOperationView {
+            name: "source.poll".to_owned(),
+            plugin: "source-sync".to_owned(),
+            label: "Check again now".to_owned(),
+            permission: "operate".to_owned(),
+            scope: "repository".to_owned(),
+            confirm: false,
+            parameters: serde_json::Map::new(),
+        },
+        PluginOperationView {
+            name: "tracker.sync".to_owned(),
+            plugin: "issue-tracker".to_owned(),
+            label: "Resync tracker".to_owned(),
+            permission: "maintain".to_owned(),
+            scope: "instance".to_owned(),
+            confirm: true,
+            parameters: serde_json::Map::new(),
+        },
+    ];
+}
+
+/// 13. Instance Plugins showing trust callout, bundled + external + failed plugins, capabilities, secrets status, and preflight findings.
+pub(crate) fn scene_plugins(state: &mut AppState) {
+    seed_full_mode_base(state);
+    state.route = Route::Plugins;
+    state.plugins = Some(PluginsView {
+        trust: Message {
+            code: "plugins.trust".to_owned(),
+            data: json!({}),
+            message: "Plugins run inside the server process with the instance's credentials and permissions. Only load packages you trust.".to_owned(),
+        },
+        agent_operations: Message {
+            code: "plugins.agent_operations".to_owned(),
+            data: json!({}),
+            message: "Agents can call a plugin operation only when their token explicitly lists it and holds the operation's permission.".to_owned(),
+        },
+        plugins: vec![
+            PluginView {
+                name: "source-sync".to_owned(),
+                bundled: true,
+                package: "@usine/plugin-source".to_owned(),
+                version: Some("0.14.0".to_owned()),
+                level: Some("0.4".to_owned()),
+                adapter: None,
+                load: "Loaded".to_owned(),
+                reason: None,
+                running: true,
+                preflight: Some(PluginPreflightView {
+                    plugin: "source-sync".to_owned(),
+                    outcome: "Passed".to_owned(),
+                    findings: Vec::new(),
+                    at: "2026-12-10T17:50:00Z".to_owned(),
+                }),
+                manifest: Some(PluginManifestView {
+                    settings: json!({
+                        "type": "object",
+                        "properties": {
+                            "poll_interval": {
+                                "type": "integer",
+                                "description": "Seconds between repository polling passes."
+                            }
+                        }
+                    }),
+                    secrets: vec![PluginSecretView {
+                        id: "webhook_secret".to_owned(),
+                        description: "HMAC secret used to verify incoming webhook deliveries.".to_owned(),
+                        required: false,
+                        variable: Some("USINE_SOURCE_WEBHOOK_SECRET".to_owned()),
+                        set: true,
+                    }],
+                    egress: vec!["api.example.test".to_owned()],
+                    streams: vec![
+                        PluginStreamView {
+                            name: "source.issue".to_owned(),
+                            label: "Issues".to_owned(),
+                            settings: json!({}),
+                        },
+                        PluginStreamView {
+                            name: "source.pr".to_owned(),
+                            label: "Pull requests".to_owned(),
+                            settings: json!({}),
+                        },
+                    ],
+                    webhook: true,
+                    uses: Vec::new(),
+                    factory_events: Vec::new(),
+                    operations: vec![PluginOperationView {
+                        name: "source.poll".to_owned(),
+                        plugin: "source-sync".to_owned(),
+                        label: "Check again now".to_owned(),
+                        permission: "operate".to_owned(),
+                        scope: "repository".to_owned(),
+                        confirm: false,
+                        parameters: serde_json::Map::new(),
+                    }],
+                }),
+                can: PluginCan {
+                    run_preflight: Can::allowed(),
+                },
+            },
+            PluginView {
+                name: "issue-tracker".to_owned(),
+                bundled: false,
+                package: "@acme/usine-tracker".to_owned(),
+                version: Some("1.2.3".to_owned()),
+                level: Some("0.4".to_owned()),
+                adapter: Some("0.3".to_owned()),
+                load: "Loaded".to_owned(),
+                reason: None,
+                running: true,
+                preflight: Some(PluginPreflightView {
+                    plugin: "issue-tracker".to_owned(),
+                    outcome: "Degraded".to_owned(),
+                    findings: vec![PluginPreflightFindingView {
+                        code: "tracker.webhook_secret_unset".to_owned(),
+                        title: "Webhook secret is not set".to_owned(),
+                        message: r"Set `TRACKER\_WEBHOOK\_SECRET` to verify incoming webhook deliveries.".to_owned(),
+                    }],
+                    at: "2026-12-10T17:44:00Z".to_owned(),
+                }),
+                manifest: Some(PluginManifestView {
+                    settings: json!({}),
+                    secrets: vec![
+                        PluginSecretView {
+                            id: "api_token".to_owned(),
+                            description: "API token for reading tracker issues.".to_owned(),
+                            required: true,
+                            variable: Some("TRACKER_API_TOKEN".to_owned()),
+                            set: true,
+                        },
+                        PluginSecretView {
+                            id: "webhook_secret".to_owned(),
+                            description: "Signing secret for webhook deliveries.".to_owned(),
+                            required: true,
+                            variable: Some("TRACKER_WEBHOOK_SECRET".to_owned()),
+                            set: false,
+                        },
+                    ],
+                    egress: vec!["*.tracker.example".to_owned()],
+                    streams: vec![PluginStreamView {
+                        name: "tracker.ticket".to_owned(),
+                        label: "Tickets".to_owned(),
+                        settings: json!({}),
+                    }],
+                    webhook: true,
+                    uses: vec![PluginUseView {
+                        service: "storage".to_owned(),
+                        sentence: Message {
+                            code: "uses.storage".to_owned(),
+                            data: json!({}),
+                            message: "Reads and writes plugin-scoped state in the instance store.".to_owned(),
+                        },
+                    }],
+                    factory_events: vec![PluginFactoryEventView {
+                        event: "run.completed".to_owned(),
+                        sentence: Message {
+                            code: "event.run_completed".to_owned(),
+                            data: json!({}),
+                            message: "Receives completed run notifications.".to_owned(),
+                        },
+                    }],
+                    operations: vec![PluginOperationView {
+                        name: "tracker.sync".to_owned(),
+                        plugin: "issue-tracker".to_owned(),
+                        label: "Resync tracker".to_owned(),
+                        permission: "maintain".to_owned(),
+                        scope: "instance".to_owned(),
+                        confirm: true,
+                        parameters: serde_json::Map::new(),
+                    }],
+                }),
+                can: PluginCan {
+                    run_preflight: Can::allowed(),
+                },
+            },
+            PluginView {
+                name: "legacy-alerts".to_owned(),
+                bundled: false,
+                package: "@acme/usine-legacy-alerts".to_owned(),
+                version: Some("0.1.0".to_owned()),
+                level: None,
+                adapter: None,
+                load: "Failed".to_owned(),
+                reason: Some("Plugin contract level 0.1 is older than the minimum supported level 0.3.".to_owned()),
+                running: false,
+                preflight: None,
+                manifest: None,
+                can: PluginCan {
+                    run_preflight: Can::refused(Message {
+                        code: "plugin.not_loaded".to_owned(),
+                        data: json!({}),
+                        message: "Preflight requires a loaded plugin.".to_owned(),
+                    }),
+                },
+            },
+        ],
+    });
 }

@@ -25,7 +25,7 @@ pub struct ReferenceScope<'a> {
 pub struct ReferenceCatalog<'a> {
     pub overview: Option<&'a OverviewView>,
     pub projects: &'a HashMap<String, ProjectView>,
-    /// Complete `X-Usine-View: full` project views when cached (preferred over board projections
+    /// Complete `/api/views/projects/:project` views when cached (preferred over board projections
     /// so settled/folded tasks and labels resolve reliably).
     pub projects_full: Option<&'a HashMap<String, ProjectView>>,
     pub desk: Option<&'a DeskView>,
@@ -165,7 +165,7 @@ pub fn resolve_reference(
                 Some(ResolvedReference::Run(ResolvedRunRef {
                     run_id: run.id.clone(),
                     loop_name: Some(run.loop_name.clone()),
-                    state: Some(run.state.clone()),
+                    state: Some(run.state.as_str().to_owned()),
                     project_id: Some(pid),
                 }))
             } else {
@@ -194,7 +194,7 @@ pub fn resolve_reference(
                 return Some(ResolvedReference::Run(ResolvedRunRef {
                     run_id: run.id.clone(),
                     loop_name: Some(run.loop_name.clone()),
-                    state: Some(run.state.clone()),
+                    state: Some(run.state.as_str().to_owned()),
                     project_id: Some(pid),
                 }));
             }
@@ -439,7 +439,7 @@ fn compute_task_status_line(
         {
             return Some(format_stall_status(own, last));
         }
-        return Some((queued.state.clone(), queued.state.clone()));
+        return Some((queued.state.as_str().to_owned(), queued.state.label_text()));
     }
     if is_settled_item_state(&task.state) {
         return Some(("Done".to_owned(), "Done".to_owned()));
@@ -457,9 +457,9 @@ fn compute_task_status_line(
     let words = if last.state == "HandedOff" {
         "Handed off".to_owned()
     } else {
-        last.state.clone()
+        last.state.label_text()
     };
-    Some((last.state.clone(), words))
+    Some((last.state.as_str().to_owned(), words))
 }
 
 fn newest_in<'a>(runs: &[&'a RunSummaryView], states: &[&str]) -> Option<&'a RunSummaryView> {
@@ -495,7 +495,7 @@ fn keeps_in_flight(stall: &StalledItemView) -> bool {
         | StallReasonView::SuppressedForOperator { .. }
         | StallReasonView::ConfigurationHeld { .. }
         | StallReasonView::CycleBudgetUsedUp { .. } => true,
-        StallReasonView::RunFailed { run, .. } => run.can_resolve_failure,
+        StallReasonView::RunFailed { run, .. } => run.failure_unresolved,
         StallReasonView::ClosedUnchanged { .. }
         | StallReasonView::LoopPaused
         | StallReasonView::AwaitingPoll

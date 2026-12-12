@@ -308,6 +308,12 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
                 subtitle: "Inspect worker pools, preflight, and leftovers".to_owned(),
                 action: PaletteAction::Navigate(Route::Workers),
             });
+            all.push(PaletteEntry {
+                id: "instance-plugins".to_owned(),
+                title: "Instance · Plugins".to_owned(),
+                subtitle: "Inspect installed plugins, preflight checks, and settings".to_owned(),
+                action: PaletteAction::Navigate(Route::Plugins),
+            });
         }
         if state.shows_view(OperatorView::Members) && state.is_admin() {
             all.push(PaletteEntry {

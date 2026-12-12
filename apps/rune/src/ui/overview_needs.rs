@@ -11,6 +11,7 @@ use crate::state::{AppState, Route, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, section_heading};
 use crate::ui::run_parts::{harness_label_for, short_loop_name, short_prefix};
+use crate::ui::stall::render_notice_action_button;
 
 /// Returns the operator-facing group heading for a [`NeedView`] tag, matching
 /// `apps/web/src/lib/needs-you/strings.ts::needKindLabel`.
@@ -39,6 +40,7 @@ pub fn need_kind_label(tag: &str) -> &'static str {
         "ScheduleFailureNeed" => "Schedule failed",
         "ConfigFileNeed" => "Configuration file not loaded",
         "UnconfirmedStopNeed" => "Parent task not stopped",
+        "SourceFailureNeed" => "Source failure",
         _ => "Needs attention",
     }
 }
@@ -111,8 +113,11 @@ pub fn render_need_row(
     theme: &UsineTheme,
 ) -> El {
     let prefix = if compact { "tray-need" } else { "need" };
-    let need_id = need.id();
-    let tag = need.tag();
+    let need_id = if need.id().is_empty() {
+        need.attention_id()
+    } else {
+        need.id().to_owned()
+    };
     let (title, detail_line) = resolve_need_copy(need, state);
     let meta = need_meta_row(need, theme);
     let actions = build_active_need_actions(need, state, prefix, compact, theme);
@@ -162,7 +167,7 @@ pub fn render_need_row(
             .child(body)
             .child(actions)
     } else {
-        let accent = need_accent_color(tag, theme);
+        let accent = need_accent_color(need, theme);
         row()
             .key(format!("need-card-a-{need_id}"))
             .w_full()
@@ -192,8 +197,14 @@ pub fn render_need_row(
 }
 
 fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) -> El {
-    let need_id = need.id().to_owned();
+    let key_id = if need.id().is_empty() {
+        need.attention_id()
+    } else {
+        need.id().to_owned()
+    };
+    let attention_id = need.attention_id();
     let revision = need.attention_revision();
+    let can_undo = need.can_undo_dismiss();
     let (title, detail_line) = resolve_need_copy(need, state);
     let meta = need_meta_row(need, theme);
 
@@ -206,24 +217,31 @@ fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) 
                 .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                 .build(&theme.kit)
-                .key(format!("need-dismissed-open-run-{need_id}")),
+                .key(format!("need-dismissed-open-run-{key_id}")),
         );
     }
+    let mut undo_btn = Button::new("Undo")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .disabled(!can_undo.allowed);
+    if let Some(reason) = can_undo.reason_plain() {
+        undo_btn = undo_btn.help(reason);
+    }
+    if can_undo.allowed {
+        undo_btn = undo_btn.on_press({
+            let id = attention_id.clone();
+            move |s: &mut AppState| {
+                s.send(AppCommand::UndoDismissNeed {
+                    id: id.clone(),
+                    revision: revision.clone(),
+                });
+            }
+        });
+    }
     actions = actions.child(
-        Button::new("Undo")
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Small)
-            .on_press({
-                let id = need_id.clone();
-                move |s: &mut AppState| {
-                    s.send(AppCommand::UndoDismissNeed {
-                        id: id.clone(),
-                        revision: revision.clone(),
-                    });
-                }
-            })
+        undo_btn
             .build(&theme.kit)
-            .key(format!("need-undo-{need_id}")),
+            .key(format!("need-undo-{key_id}")),
     );
 
     let mut body = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
@@ -247,7 +265,7 @@ fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) 
     }
 
     row()
-        .key(format!("need-card-d-{need_id}"))
+        .key(format!("need-card-d-{key_id}"))
         .w_full()
         .padding(14.0)
         .gap(12.0)
@@ -273,11 +291,21 @@ fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) 
         )
 }
 
-fn need_accent_color(tag: &str, theme: &UsineTheme) -> rune::Color {
-    match tag {
-        "RunFailureNeed" | "PollFailureNeed" | "BoardProjectionNeed" | "ConfigFileNeed" => {
-            theme.colors.run_failed
+fn need_accent_color(need: &NeedView, theme: &UsineTheme) -> rune::Color {
+    if let Some(severity) = need.severity() {
+        match severity.as_str() {
+            "error" => return theme.colors.run_failed,
+            "warning" => return theme.colors.warning,
+            "information" | "info" => return theme.colors.sapphire,
+            _ => {}
         }
+    }
+    match need.tag() {
+        "RunFailureNeed"
+        | "PollFailureNeed"
+        | "BoardProjectionNeed"
+        | "ConfigFileNeed"
+        | "SourceFailureNeed" => theme.colors.run_failed,
         "ApprovalNeed" | "CycleBudgetNeed" => theme.colors.needs_you,
         _ => theme.colors.warning,
     }
@@ -361,17 +389,25 @@ fn resolve_need_copy(need: &NeedView, state: &AppState) -> (String, String) {
 
 fn need_meta_row(need: &NeedView, theme: &UsineTheme) -> Option<El> {
     let repo = need.repository();
+    let source = need.source().filter(|s| !s.trim().is_empty());
     let loop_label = if need.tag() == "CycleBudgetNeed" {
         need.blocked_loop().or_else(|| need.loop_name())
     } else {
         need.loop_name()
     };
 
-    if repo.is_none() && loop_label.is_none() {
+    if repo.is_none() && loop_label.is_none() && source.is_none() {
         return None;
     }
 
     let mut meta = row().gap(8.0).center_y().flex_wrap();
+    if let Some(src) = source {
+        meta = meta.child(
+            text(src.to_owned())
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.sapphire),
+        );
+    }
     if let Some(lp) = loop_label {
         meta = meta.child(
             text(lp.to_owned())
@@ -393,8 +429,14 @@ fn build_active_need_actions(
     theme: &UsineTheme,
 ) -> El {
     let mut actions = row().gap(6.0).center_y().flex_wrap();
-    let need_id = need.id().to_owned();
+    let need_id = if need.id().is_empty() {
+        need.attention_id()
+    } else {
+        need.id().to_owned()
+    };
+    let attention_id = need.attention_id();
     let revision = need.attention_revision();
+    let can_dismiss = need.can_dismiss();
     let tag = need.tag();
 
     match tag {
@@ -720,19 +762,37 @@ fn build_active_need_actions(
         }
     }
 
+    for (a_idx, action) in need.actions().into_iter().enumerate() {
+        if let Some(btn) = render_notice_action_button(
+            action,
+            format!("{prefix}-notice-action-{need_id}-{a_idx}"),
+            ControlSize::Small,
+            theme,
+        ) {
+            actions = actions.child(btn);
+        }
+    }
+
+    let mut dismiss_btn = Button::new("Dismiss")
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .disabled(!can_dismiss.allowed);
+    if let Some(reason) = can_dismiss.reason_plain() {
+        dismiss_btn = dismiss_btn.help(reason);
+    }
+    if can_dismiss.allowed {
+        dismiss_btn = dismiss_btn.on_press({
+            let id = attention_id.clone();
+            move |s: &mut AppState| {
+                s.send(AppCommand::DismissNeed {
+                    id: id.clone(),
+                    revision: revision.clone(),
+                });
+            }
+        });
+    }
     actions.child(
-        Button::new("Dismiss")
-            .variant(ButtonVariant::GhostMuted)
-            .control_size(ControlSize::Small)
-            .on_press({
-                let id = need_id.clone();
-                move |s: &mut AppState| {
-                    s.send(AppCommand::DismissNeed {
-                        id: id.clone(),
-                        revision: revision.clone(),
-                    });
-                }
-            })
+        dismiss_btn
             .build(&theme.kit)
             .key(format!("{prefix}-dismiss-{need_id}")),
     )

@@ -40,6 +40,7 @@ const INSTANCE_KIND_OPTIONS: &[(&str, &str)] = &[
     ("repository", "Repository"),
     ("label", "Label"),
     ("binding", "Binding"),
+    ("plugin", "Plugin"),
     ("settings", "Settings"),
 ];
 
@@ -970,7 +971,10 @@ mod tests {
                     before: Some(json!({ "model": "model-1" })),
                     after: Some(json!({ "model": "model-2" })),
                     position: None,
+                    before_text: None,
+                    after_text: None,
                 }],
+                can: None,
             },
         );
         rt.invalidate();

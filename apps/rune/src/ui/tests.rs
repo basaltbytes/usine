@@ -6,14 +6,14 @@ use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    AuthMember, AuthSessionResponse, ConfigurationEntityKey, ConfigurationEntityView,
+    AuthMember, AuthSessionResponse, Can, ConfigurationEntityKey, ConfigurationEntityView,
     ConfigurationRevisionPage, ConfigurationRevisionSummary, ConfigurationRevisionView,
     ConversationEventEntry, ConversationListEntry, ConversationMessageView, ConversationRecord,
     ConversationStatusView, ConversationView, CreatedTokenResponse, FactoryOverview,
-    GitHubIdentityView, InstanceTokenView, MemberView, PermissionGrant, PermissionRequestView,
-    PermissionScope, RequestActorView, RunStatisticsView, StandingGrantView, StandingGrantsView,
-    StatisticsView, StatisticsWindow, SupervisorActionsView, TurnView, UpgradeView,
-    WorkersResponse,
+    GitHubIdentityView, InstanceTokenView, MemberView, MergeCan, PermissionGrant,
+    PermissionRequestView, PermissionScope, RequestActorView, RunStatisticsView, StandingGrantView,
+    StandingGrantsView, StatisticsView, StatisticsWindow, SupervisorActionsView, TurnView,
+    UpgradeView, WorkersResponse,
 };
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, ConversationCreateOrigin,
@@ -59,7 +59,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 29, "expected exactly 29 headless scenes");
+    assert_eq!(list.len(), 30, "expected exactly 30 headless scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -395,10 +395,11 @@ fn deliver_merge_check_for_linked_pr(state: &mut AppState, _dt: f64, tx: &mut Tx
             pull_number: 188,
             merge: usine_rune_core::api::types::PullRequestMergeCheckView {
                 pull_request: 188,
-                head: "deadbeef1234".to_owned(),
+                head: Some("deadbeef1234".to_owned()),
                 method: Some("squash".to_owned()),
-                refusal: None,
-                reason: None,
+                can: MergeCan {
+                    merge: Can::allowed(),
+                },
             },
         },
         tx,
@@ -1272,6 +1273,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     assert!(rt.find("nav-project-settings-core").is_none());
     assert!(rt.find("nav-agents").is_none());
     assert!(rt.find("nav-workers").is_none());
+    assert!(rt.find("nav-plugins").is_none());
     assert!(rt.find("nav-members").is_none());
     assert!(rt.find("nav-instance-settings").is_none());
     assert!(rt.find("nav-tokens").is_none());
@@ -1279,6 +1281,10 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     for hidden_route in [
         Route::Agents,
         Route::Workers,
+        Route::Plugins,
+        Route::PluginDetail {
+            name: "source-sync".to_owned(),
+        },
         Route::Members,
         Route::InstanceSettings,
         Route::Tokens,
@@ -1320,6 +1326,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     assert!(rt.find("nav-project-settings-core").is_some());
     assert!(rt.find("nav-agents").is_some());
     assert!(rt.find("nav-workers").is_some());
+    assert!(rt.find("nav-plugins").is_some());
     assert!(rt.find("nav-members").is_some());
     assert!(rt.find("nav-instance-settings").is_some());
     assert!(rt.find("nav-tokens").is_some());
@@ -1350,6 +1357,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     assert!(rt.find("nav-new-project").is_none());
     assert!(rt.find("nav-agents").is_none());
     assert!(rt.find("nav-workers").is_none());
+    assert!(rt.find("nav-plugins").is_none());
     assert!(rt.find("nav-members").is_none());
     assert!(rt.find("nav-project-settings-core").is_some());
     assert!(rt.find("nav-instance-settings").is_some());
@@ -1419,6 +1427,13 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
             },
             &["Instance", "Workers", "local-worker"],
         ),
+        (Route::Plugins, &["Instance", "Plugins"]),
+        (
+            Route::PluginDetail {
+                name: "source-sync".to_owned(),
+            },
+            &["Instance", "Plugins", "source-sync"],
+        ),
         (Route::Members, &["Instance", "Members"]),
         (Route::InstanceSettings, &["Instance", "Settings"]),
         (
@@ -1479,6 +1494,16 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
                     }
                 )));
             }
+            Route::Plugins => {
+                assert!(cmds.iter().any(|c| matches!(c, AppCommand::LoadPlugins)));
+            }
+            Route::PluginDetail { name } => {
+                assert!(cmds.iter().any(|c| matches!(
+                    c,
+                    AppCommand::LoadConfigurationEntity { kind, identifier }
+                        if kind == "plugin" && identifier == name
+                )));
+            }
             Route::Members => {
                 assert!(cmds.iter().any(|c| matches!(
                     c,
@@ -1494,6 +1519,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
                         section: ConfigSection::Tokens
                     }
                 )));
+                assert!(cmds.iter().any(|c| matches!(c, AppCommand::LoadPluginOperations)));
             }
             Route::InstanceHistory => {
                 assert!(cmds.iter().any(|c| matches!(
@@ -1808,8 +1834,11 @@ fn full_mode_backend_events_update_stores_and_reset_clears_them() {
                     scope: PermissionScope::Instance,
                 }],
                 operations: Some(vec!["operator.approve".to_owned()]),
+                plugin_operations: Vec::new(),
                 csrf: None,
                 refusal: None,
+                can: None,
+                grantable: Vec::new(),
             }),
             tx,
         );
@@ -1838,6 +1867,7 @@ fn full_mode_backend_events_update_stores_and_reset_clears_them() {
                     text: "name: coding-agent\n".to_owned(),
                     number: 5,
                     quarantine: None,
+                    can: None,
                 }),
             },
             tx,
@@ -1932,6 +1962,7 @@ fn full_mode_backend_events_update_stores_and_reset_clears_them() {
                 kind: "device".to_owned(),
                 scopes: Vec::new(),
                 operations: None,
+                plugin_operations: Vec::new(),
                 unknown_operations: None,
                 expires_at: None,
             }])),
@@ -2160,6 +2191,7 @@ fn c2_c3_instance_settings_navigation_providers_refresh_and_repo_head_sync() {
                     message: Some("Register acme/new-repo".to_owned()),
                     entities: vec![ConfigurationEntityKey::new("repository", "acme/new-repo")],
                     changes: Vec::new(),
+                    can: None,
                 }),
             },
             tx,
@@ -2198,6 +2230,7 @@ fn c2_c3_instance_settings_navigation_providers_refresh_and_repo_head_sync() {
                     message: None,
                     entities: vec![ConfigurationEntityKey::new("repository", "acme/another")],
                     changes: Vec::new(),
+                    can: None,
                 }),
             },
             tx,
@@ -2243,6 +2276,10 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
         Route::InstanceSettings,
         Route::Agents,
         Route::Workers,
+        Route::Plugins,
+        Route::PluginDetail {
+            name: "source-sync".to_owned(),
+        },
         Route::Members,
         Route::ProjectBinding {
             project: "core".to_owned(),
@@ -2421,6 +2458,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
                     text: "---\neffort: max\n---\n".to_owned(),
                     number: 21,
                     quarantine: None,
+                    can: None,
                 }),
             },
             tx,
