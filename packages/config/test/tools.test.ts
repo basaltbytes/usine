@@ -28,17 +28,14 @@ const parser = makeConfigParser(makeExpressionEngine(), testStreamCatalog, undef
   },
 ]);
 const file = InstancePath.make("loops/test.md");
-const parse = (fields: string) =>
-  parser.parseLoopFile(
-    file,
-    `---
+const source = (fields: string) => `---
 trigger: { on: github.issue, if: "true" }
 agent: developer
 ${fields}
 ---
 Work.
-`,
-  );
+`;
+const parse = (fields: string) => parser.parseLoopFile(file, source(fields));
 
 it.effect.each([
   ["test.unknown", 0],
@@ -47,9 +44,13 @@ it.effect.each([
   ["{ use: test.read, with: {} }", 0, "with"],
   ["test.act", 0],
   ["{ use: test.act, with: { projects: 1 } }", 0, "with"],
+  ["{ use: test.act, with: { projects: [a], projets: [b] } }", 0, "with"],
 ] as const)("rejects %s at the tool entry", ([tools, ...path]) =>
   Effect.gen(function* () {
-    const error = yield* Effect.flip(parse(`tools: [${tools}]`));
+    const fields = `tools: [${tools}]`;
+    const error = yield* Effect.flip(parse(fields));
+    const draft = yield* parser.checkLoopDraft(file, { text: source(fields) }, Option.none());
+    assert.deepEqual(draft.problems[0]?.details?.[0]?.path, ["tools", ...path]);
     assert.deepEqual(error.details?.[0]?.path, ["tools", ...path]);
   }),
 );
