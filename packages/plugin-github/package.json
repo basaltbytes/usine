@@ -1,6 +1,6 @@
 {
   "name": "@usine/plugin-github",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The usine GitHub plugin: the github.issue and github.pr streams, read by polling the registered repositories and from the GitHub App's webhook deliveries through the github host service.",
   "license": "AGPL-3.0-only",
   "repository": {

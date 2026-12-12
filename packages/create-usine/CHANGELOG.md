@@ -1,5 +1,24 @@
 # create-usine
 
+## 0.11.0
+
+### Patch Changes
+
+- Updated dependencies [ef995b1]
+- Updated dependencies [905f42e]
+- Updated dependencies [5cf410b]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [b26993c]
+- Updated dependencies [249ba15]
+- Updated dependencies [905f42e]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [586f618]
+- Updated dependencies [7555b53]
+- Updated dependencies [b26993c]
+  - @usine/core@0.11.0
+
 ## 0.10.0
 
 ### Patch Changes

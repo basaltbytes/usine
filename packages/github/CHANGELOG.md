@@ -1,5 +1,35 @@
 # @usine/github
 
+## 0.9.0
+
+### Minor Changes
+
+- c095ea5: New `@usine/github/failure-streaks` subpath: the streak rule that decides when a repository's failed GitHub reads are reported. `advance` counts each repository's observations in a row with a GitHub failure and reports them from the third, reports any other failure at once, and keeps a streak through a rate-limited or skipped observation. It is generic over the failure type, so the GitHub plugin's polls and the core's CI reconciles each keep their own streaks.
+- c095ea5: New `@usine/github/plugin` subpath: `PluginGitHub`, the GitHub client that the server lends to a plugin that lists `github` in `uses`, and `GitHubFacts`, the facts that the plugin's settings check reads. The client sends requests as the instance's identity and never returns its token. Each method that names a repository fails with `RepositoryNotRegisteredError`, without a request, for a repository outside the registry. `app.deliveries` returns the App's deliveries that name a registered repository as `RepositoryDelivery` values, with the newest ID of the read. New `@usine/github/rest` subpath: `GitHubRest` sends a REST request as the instance's identity.
+- c095ea5: The `github` plugin's source uses only the plugin contract and the `github` host service: it reads its loops and repositories from its subscriptions, creates declared labels and keeps the label catalog in its cursor, and checks its settings, refusing webhooks with a personal identity at `webhooks.mode`. `@usine/github/items` and `@usine/github/failure` hold the item formats and failure helpers that the core and the plugin share, including `latestPollAt` and `failureGotToken`, the one rule for whether a failed request got the token, `RefreshHint.Item` names its stream, the supervisor starts a running plugin again when its settings change, and `@usine/orchestrator/label-reconciler` is removed.
+- 905f42e: Every need on `/api/overview` arrives complete: `attention` is the key that a dismissal records, `projects` lists the projects that it affects among those the reader can read, and `notice` carries its code, data, severity, title, sentence, and the buttons that open its fix, so a client draws a need of any kind without its own copy. The server writes the text of each need kind, and a GitHub token entry, a GitHub access entry whose problem names no repository, and failing access checks affect every project, so for an instance admin every project shows that it needs you while one lasts. A project's status counts only the needs that the reader receives. `GET /api/github/access`, `POST /api/github/access/check`, and setup answer each access problem as `{ problem, notice }` (`AccessProblemEntry` in `@usine/api/github`). After a dismissal, Needs attention moves the entry at once and the project badges follow the next overview read. `FIX_GITHUB_ACCESS_GUIDE` moves from `@usine/github/diagnosis` to `@usine/core/github-identity`.
+- b26993c: The notices of needs and of GitHub access problems render their titles and sentences from the core's catalog in `@usine/api/messages`, and their `data` is the data of the code's entry. An access problem's notice no longer dates the installation request or the suspension; its data no longer holds the problem's JSON, which the entry's `problem` keeps. `@usine/github/diagnosis` no longer has `accessProblemCopy` and `accessProblemText`; `@usine/orchestrator/operator` exports `accessProblemText` with `accessProblemNotice`. The plugin registry reads `coreNamespaces` from `@usine/api/messages`.
+- 7555b53: Loops can select a work repository by name or expression. Sources own their item keys and describe the items shown on run pages. The SQLite upgrade preserves existing item history, pending resets, and step outputs. `CodeHost` supplies repository URLs and attempt credentials. Agents report issues they open with `[usine:issue <number>]`. usine verifies the issues and links them to the originating run and item. If verification fails, the attempt stops without an automatic retry to avoid opening duplicates.
+
+### Patch Changes
+
+- ef995b1: The HTTP contract that clients use is in the new package `@usine/api`, published at its own version, 0.1.0, which depends only on `@usine/core` and `effect`. `UsineApi` at its root is the whole instance API; `@usine/api/operator`, `/auth`, `/setup`, `/providers` and `/changes` hold the groups, and `/overview`, `/board`, `/task`, `/run`, `/transcript`, `/desk`, `/needs`, `/configuration`, `/statistics`, `/conversation`, `/workers`, `/upgrade` and `/github` hold the view schemas. `@usine/orchestrator/operator` no longer re-exports the view schemas, and `@usine/orchestrator/operator/http` keeps only server helpers. `@usine/core` adds `attention`, `checks`, `configuration`, `expression`, `trigger`, `files`, `pull-request` and `run/submission`, and takes the schemas that views embed from `@usine/config`, `@usine/engine`, `@usine/executor`, `@usine/agents`, `@usine/expression` and `@usine/github`, which re-export them. `ProviderStatus` and `ProviderLoginView` move from `@usine/gateway` to `@usine/api/providers`. The server answers the sign-in, setup and provider endpoints from their declared groups, so each answer is encoded with its declared schema. The wire JSON, cookies, redirects and the OpenAPI document are unchanged, with two differences in status on those endpoints: a request body over 4 MiB gets HTTP 413 with an empty body instead of HTTP 400 with an `AuthenticationError` body, and a body that doesn't decode gets HTTP 400 before the HTTP 409 and HTTP 503 checks, such as adding a member while the instance acts as a personal identity, or a setup or provider request while the server has no setup or provider service.
+- 94fdae5: Schemas that a plugin names are now declared in `@usine/core` and re-exported from their former subpaths, so imports don't change: `Source` and `Environment` with its parts from `@usine/expression/expression-engine`, the submission results and `RevokeScope` from `@usine/engine/engine`, `CursorKey` from `@usine/engine/cursor`, `DeclaredLabel` and `GitHubLabelColor` from `@usine/config/label`, and `RepositoryLabel`, `RepositoryLabelName`, and `RepositoryLabelColor` from `@usine/github/polling`. `@usine/expression` now depends on `@usine/core`.
+- Updated dependencies [ef995b1]
+- Updated dependencies [905f42e]
+- Updated dependencies [5cf410b]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [b26993c]
+- Updated dependencies [249ba15]
+- Updated dependencies [905f42e]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [586f618]
+- Updated dependencies [7555b53]
+- Updated dependencies [b26993c]
+  - @usine/core@0.11.0
+
 ## 0.8.0
 
 ### Minor Changes
