@@ -1,7 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { RepositoryName } from "@usine/core/repository";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "../src/item.ts";
 import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "../src/github-app.ts";
@@ -101,7 +101,7 @@ describe("GitHubItemWriter", () => {
       const writer = yield* GitHubItemWriter;
       const applied = yield* writer.updateLabels(
         repository,
-        ItemNumber.make(33),
+        GitHubItemNumber.make(33),
         ItemLabelMutation.make({
           add: ["ready-for-review"],
           remove: ["ready", "stale-lane-label"],
@@ -160,7 +160,7 @@ it.effect("removes labels without sending an empty additions request", () => {
   return Effect.gen(function* () {
     yield* (yield* GitHubItemWriter).updateLabels(
       repository,
-      ItemNumber.make(815),
+      GitHubItemNumber.make(815),
       ItemLabelMutation.make({ add: [], remove: ["agent-in-progress"] }),
     );
     assert.deepStrictEqual(methods, ["DELETE"]);

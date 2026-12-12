@@ -1,3 +1,4 @@
+import { rawItemRef } from "@usine/core/item";
 import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import { adminGrants, adminSession, sessionJsonOf, sessionOf } from "~/lib/testing/access";
@@ -73,6 +74,7 @@ it.each([390])(
     const template = fullTask().runs[0];
     if (template === undefined) throw new Error("Missing waiting run fixture");
     const run = RunView.make({
+      item: rawItemRef(template.itemKey),
       ...template,
       id: RunId.make("approval-run"),
       loop: LoopName.make("usine/fix-ci"),

@@ -1,3 +1,5 @@
+import { itemProjectionReaderLayer } from "./support/polling.ts";
+import { gitHubPluginName } from "@usine/github/items";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
@@ -30,7 +32,6 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopGreenLabels, LoopLabelChange, LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
-import { ItemNumber } from "@usine/core/item";
 import * as RunState from "@usine/core/run/state";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
@@ -106,10 +107,11 @@ import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { noApprovalNotes } from "../src/approval.ts";
 import {
   CI_INSTRUCTIONS,
+  ISSUE_INSTRUCTIONS,
   triggerSubmission,
   withGeneratedInstructions,
 } from "../src/trigger-submission.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { GitHubItemKey, GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { inertGitHubLabelWriterLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
@@ -417,11 +419,16 @@ const scenario = Effect.fn("test.ciScenario")(function* (
         declared: () => Effect.succeedNone,
         outcomes: () => Effect.succeedNone,
         onGreen: (name) => Effect.succeed(Option.fromUndefinedOr(green[name])),
-        apply: () => Effect.void,
+        numberIn: (item, repo) =>
+          Option.flatMap(Schema.decodeOption(GitHubItemKey)(item), ([, owner, number]) =>
+            owner === repo ? Option.some(number) : Option.none(),
+          ),
+        apply: () => Effect.succeedNone,
       }),
     ),
     Layer.provide(
       triggerConditionLayer.pipe(
+        Layer.provide(itemProjectionReaderLayer),
         Layer.provide(CiFixRecheck.layer),
         Layer.provide(sources),
         Layer.provide(polling),
@@ -480,6 +487,7 @@ const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
   const expressions = yield* ExpressionEngine;
 
   const submission = yield* triggerSubmission(expressions, {
+    source: gitHubPluginName,
     loop: triggered,
     agent: agent.agent,
     dedupKey: DedupKey.make("ci-development"),
@@ -977,7 +985,7 @@ it.live.each(closedPullRequestCases)(
             assert(settled.run.state._tag === "Canceled");
             assert.deepStrictEqual(
               settled.run.state.reason,
-              RunState.PullRequestClosed.make({ pullRequest: ItemNumber.make(815) }),
+              RunState.PullRequestClosed.make({ pullRequest: GitHubItemNumber.make(815) }),
             );
             assert.strictEqual(outcome?._tag, "Canceled");
           }
@@ -2423,6 +2431,7 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
         const expressions = yield* ExpressionEngine;
 
         const another = yield* triggerSubmission(expressions, {
+          source: gitHubPluginName,
           loop: LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) }),
           agent: agent.agent,
           dedupKey: DedupKey.make("another-fix"),
@@ -3546,7 +3555,7 @@ it.live.each(["removed", "changed"] as const)(
             assert(Option.isNone(saved.ciInstructions));
           } else {
             assert.deepStrictEqual(saved.ciInstructions, Option.some(CI_INSTRUCTIONS));
-            assert(fix.task.endsWith(CI_INSTRUCTIONS));
+            assert(fix.task.endsWith(CI_INSTRUCTIONS + ISSUE_INSTRUCTIONS));
             assert.strictEqual(fix.task.split(CI_INSTRUCTIONS).length, 2);
           }
           assert.deepStrictEqual(saved.ciFailureHead, Option.some(head));
@@ -3618,9 +3627,9 @@ it.live(
           }).ciInstructions;
           assert(Option.isSome(current));
           assert.strictEqual(row.ci_instructions, current.value);
-          assert(row.task.endsWith(current.value));
+          assert(row.task.endsWith(current.value + ISSUE_INSTRUCTIONS));
           const stored = {
-            prompt: row.task.slice(0, -row.ci_instructions.length),
+            prompt: row.task.slice(0, -row.ci_instructions.length - ISSUE_INSTRUCTIONS.length),
             instructions: row.ci_instructions,
           };
           yield* withDatabase((database) =>
@@ -3650,7 +3659,10 @@ it.live(
             Effect.timeout("5 seconds"),
           );
           assert.include(stored.prompt, "TypeError: failing CI log");
-          assert.strictEqual(fix.task, `${stored.prompt}${stored.instructions}`);
+          assert.strictEqual(
+            fix.task,
+            `${stored.prompt}${stored.instructions}${ISSUE_INSTRUCTIONS}`,
+          );
           assert.notInclude(fix.task, earlier);
           assert.strictEqual(fix.task.split(CI_INSTRUCTIONS).length, 2);
           yield* engine.drain;
@@ -3796,6 +3808,7 @@ it.live.each([
         const expressions = yield* ExpressionEngine;
 
         const existing = yield* triggerSubmission(expressions, {
+          source: gitHubPluginName,
           loop,
           agent: agent.agent,
           dedupKey: DedupKey.make("existing-fix"),

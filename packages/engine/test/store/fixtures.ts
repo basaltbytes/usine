@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
@@ -22,6 +23,7 @@ export const testAgent = Agent.make({
 });
 
 export const lifecycleSubmission = Submission.make({
+  source: Option.some(PluginName.make("github")),
   event: Event.make({
     id: EventId.make("lifecycle-event"),
     dedupKey: DedupKey.make("lifecycle/event/revision"),

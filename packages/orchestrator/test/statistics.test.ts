@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { catalog } from "@usine/agents/harness";
 import { AttemptSummary } from "@usine/engine/run-reader";
 import { issue, mergedPullRequest } from "./statistics/fixtures.ts";
@@ -44,11 +45,9 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { SessionTokensUpdated } from "@usine/core/agent/session";
-import { ItemNumber } from "@usine/core/item";
 import {
   ItemContentHash,
   ItemProjection,
-  ItemProjectionSource,
   ItemProjectionReader,
 } from "@usine/engine/item-projection";
 import { RunReader } from "@usine/engine/run-reader";
@@ -58,7 +57,7 @@ import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { OperatorStatistics } from "../src/operator/statistics/statistics.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { durationSummary, runStatisticsView } from "../src/operator/statistics/runs.ts";
 import { type MergedTask, taskStatisticsView } from "../src/operator/statistics/tasks.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
@@ -405,7 +404,7 @@ const mergedTask = (
   budgetResets = 0,
 ): MergedTask => ({
   repository,
-  number: ItemNumber.make(number),
+  number: GitHubItemNumber.make(number),
   mergedAt,
   runs: taskRuns,
   budgetResets,
@@ -952,6 +951,7 @@ describe("OperatorStatistics", () => {
         let itemReads = 0;
         let historyReads = 0;
         const reader = Layer.succeed(RunReader)({
+          issueOrigin: () => Effect.succeedNone,
           runForEvent: () => Effect.die("unused"),
           ciFixRuns: () => Effect.succeed(new Map()),
           latestPoolRateLimits: Effect.succeed([]),
@@ -983,6 +983,7 @@ describe("OperatorStatistics", () => {
         });
         const items = Layer.succeed(ItemProjectionReader)({
           get: () => Effect.die("unused"),
+          target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.die("unused"),
           list: () =>
             Effect.sync(() => {
@@ -994,9 +995,10 @@ describe("OperatorStatistics", () => {
                 mergedPullRequest(9, "2026-10-10T08:00:00Z"),
                 ItemProjection.make({
                   itemKey: gitHubItemKey(repository, 12),
-                  repository,
-                  source: ItemProjectionSource.make("github.pr"),
-                  number: ItemNumber.make(12),
+                  repository: Option.some(repository),
+                  source: PluginName.make("github"),
+                  stream: StreamName.make("github.pr"),
+                  ordinal: GitHubItemNumber.make(12),
                   contentHash: ItemContentHash.make("malformed-12"),
                   payload: { number: 12 },
                 }),

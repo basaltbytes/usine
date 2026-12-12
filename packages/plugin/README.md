@@ -4,6 +4,12 @@ The plugin contract of [usine](https://github.com/basaltbytes/usine). A plugin h
 
 0.x APIs change without notice. The package depends on `@usine/core` and on no other `@usine` package, and re-exports what a plugin names from it, so a plugin can import `@usine/plugin` alone. Supply the peer dependency `effect` at the pinned version. `examples/plugins/echo` in the repository is a plugin built outside the workspace, and a template for plugin authors.
 
+## Source items
+
+Build an opaque key with `sourceItemKey(plugin.name, parts)` from `@usine/plugin/source`. Implement `TriggerSource.describe` to return an `ItemRef` with a label and an optional link using only the key, stream, and stored payload.
+
+Set the stream's `repository` to `"source"` if the event names a repository or `"none"` if it doesn't. Use the same scope in observations, gone notifications, and unsettled reads. Each observation supplies an integer `ordinal` for descending display order and a `settledAt` time for output retention. Leave `settledAt` empty for active items. The intake returns only your plugin's pending cycle resets. A reset without a stored projection has no repository.
+
 ## Subpaths
 
 | Subpath | Exports |

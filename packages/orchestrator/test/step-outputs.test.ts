@@ -3,7 +3,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { GitHubUserId, ProjectScope, RequestPermissions, RoleBinding } from "@usine/core/access";
 import { AttemptId } from "@usine/core/attempt";
-import { ItemNumber } from "@usine/core/item";
+import { gitHubItemKey, GitHubItemNumber } from "@usine/github/item";
 import { jsonKey } from "@usine/core/json-key";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
@@ -78,7 +78,7 @@ const storeOutput = (runId: string, item: number, output: StepOutput) =>
         runId: RunId.make(runId),
         stepName: StepName.make("run"),
         repository,
-        itemNumber: Option.some(ItemNumber.make(item)),
+        itemKey: gitHubItemKey(repository, item),
       }),
       [output],
     ),
@@ -119,7 +119,7 @@ describe("Step outputs", () => {
         yield* storeOutput("run-split", 40, splitWalkthrough);
         yield* TestClock.adjust("1 minute");
         yield* storeOutput("run-plan", 40, planWalkthrough);
-        const task = yield* operator.task(repository, ItemNumber.make(40));
+        const task = yield* operator.task(repository, GitHubItemNumber.make(40));
         assert.deepStrictEqual(
           (task.outputs ?? []).map(({ runId, item, pullRequest, commit, stale }) => ({
             runId: String(runId),
@@ -150,7 +150,7 @@ describe("Step outputs", () => {
           ],
         );
         assert.strictEqual(task.outputs?.[2]?.size, reviewWalkthrough.size);
-        const read = yield* operator.taskSummary(repository, ItemNumber.make(40));
+        const read = yield* operator.taskSummary(repository, GitHubItemNumber.make(40));
         assert.notProperty(read, "outputs");
 
         // A larger output adds no bytes to the task, apart from the digits of its size.
@@ -160,7 +160,7 @@ describe("Step outputs", () => {
           41,
           StepOutput.make({ ...reviewWalkthrough, content: "x".repeat(100_000), size }),
         );
-        const grown = yield* operator.task(repository, ItemNumber.make(40));
+        const grown = yield* operator.task(repository, GitHubItemNumber.make(40));
         assert.strictEqual(
           jsonKey(grown).length - jsonKey(task).length,
           String(size).length - String(reviewWalkthrough.size).length,
@@ -231,8 +231,12 @@ describe("Step outputs", () => {
       // PR #41 closed at the test clock's start.
       const outputs = memoryStepOutputLayer(
         () => Effect.succeed(true),
-        (_, item) =>
-          Effect.succeed(item === 41 ? Option.some(DateTime.makeUnsafe(0)) : Option.none()),
+        (item) =>
+          Effect.succeed(
+            item === gitHubItemKey(repository, 41)
+              ? Option.some(DateTime.makeUnsafe(0))
+              : Option.none(),
+          ),
       );
       yield* Effect.gen(function* () {
         const operator = yield* OperatorObservation;
@@ -259,7 +263,7 @@ describe("Step outputs", () => {
         assert.strictEqual(save._tag, "StepOutputPrunedError");
         const saved = yield* operator.walkthroughReview(runId, name).pipe(asAda);
         assert.deepStrictEqual(saved, Option.some(marks));
-        const task = yield* operator.task(repository, ItemNumber.make(40));
+        const task = yield* operator.task(repository, GitHubItemNumber.make(40));
         assert.deepStrictEqual(
           (task.outputs ?? []).map(({ runId, prunedAt }) => [String(runId), prunedAt]),
           [

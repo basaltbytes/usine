@@ -1,5 +1,6 @@
 import { labelChangeAt } from "@usine/config/loop";
-import type { ItemNumber } from "@usine/core/item";
+import { GitHubItemKey } from "@usine/github/item";
+import type { ItemKey } from "@usine/core/item";
 import {
   LoopGreenLabels,
   type LoopLabelChange,
@@ -7,10 +8,10 @@ import {
   type LoopName,
   type LoopStageMoment,
 } from "@usine/core/loop";
-import type { RepositoryName } from "@usine/core/repository";
+import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { LoopLabelWriter, LoopLabelWriteError } from "@usine/engine/loop-labels";
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 
 /**
@@ -24,6 +25,7 @@ export const loopLabelWriterLayer: Layer.Layer<
 > = Layer.effect(
   LoopLabelWriter,
   Effect.gen(function* () {
+    const decodeItem = Schema.decodeOption(GitHubItemKey);
     const instances = yield* CurrentInstance;
     const writer = yield* GitHubItemWriter;
     /** Returns the current definition of the Loop `name`, or logs that it isn't configured. */
@@ -66,17 +68,30 @@ export const loopLabelWriterLayer: Layer.Layer<
           ),
         );
       }),
-      apply: Effect.fn("LoopLabelWriter.apply")(
-        function* (repository: RepositoryName, item: ItemNumber, change: LoopLabelChange) {
-          yield* Effect.annotateCurrentSpan({ repository, item });
-          yield* writer.updateLabels(
+      numberIn: (key: ItemKey, repository: RepositoryName) =>
+        Option.flatMap(decodeItem(key), ([, owner, number]) =>
+          canonicalRepositoryName(owner) === canonicalRepositoryName(repository)
+            ? Option.some(number)
+            : Option.none(),
+        ),
+      apply: Effect.fn("LoopLabelWriter.apply")(function* (key: ItemKey, change: LoopLabelChange) {
+        const decoded = decodeItem(key);
+        if (Option.isNone(decoded)) return Option.none<RepositoryName>();
+        const [, repository, item] = decoded.value;
+        yield* Effect.annotateCurrentSpan({ repository, item });
+        yield* writer
+          .updateLabels(
             repository,
             item,
             ItemLabelMutation.make({ add: change.add, remove: change.remove }),
+          )
+          .pipe(
+            Effect.mapError((error) =>
+              LoopLabelWriteError.make({ repository, message: error.message }),
+            ),
           );
-        },
-        Effect.mapError((error) => LoopLabelWriteError.make({ message: error.message })),
-      ),
+        return Option.some(repository);
+      }),
     };
   }),
 );

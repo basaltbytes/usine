@@ -89,6 +89,24 @@ Polling deduplicates matching item states so timestamps alone do not open duplic
 
 When both are set, a repository must appear in `repos` and carry a matching tag.
 
+## Work repository
+
+By default, the run checks out the repository that supplied the event. Set `repository` in the loop's frontmatter to run in another repository in the same project. Both repositories must match the loop's selector.
+
+```yaml
+repository: acme/backend
+```
+
+You can also select the repository with a CEL expression that returns a string.
+
+```yaml
+repository: { expression: "item.title.startsWith('Web') ? 'acme/web' : 'acme/backend'" }
+```
+
+usine evaluates the expression after the trigger matches. If the result doesn't name a repository the loop selects in its project, **Needs attention** shows a repository error and no run opens. A stream without a source repository requires `repository`. A loop with `check` must omit it.
+
+When the work repository differs from the source repository, the run starts at the default branch's `HEAD`. The attempt uses the work repository's credentials. Start labels still apply to the source item. When CI passes, usine skips item labels for an item outside the work repository. Pull request labels still apply to the run's pull request.
+
 ## Approval
 
 A CEL approval expression uses the trigger's variables: `true` requires approval, `false` admits automatically, and evaluation errors default to requiring approval:

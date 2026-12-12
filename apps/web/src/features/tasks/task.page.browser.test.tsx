@@ -1,6 +1,6 @@
 import { LaneName } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { BoardTaskView, BoardView } from "@usine/api/board";
 import { refused } from "@usine/core/can";
@@ -359,7 +359,7 @@ it("retries a failed direct link and retains the task during a failed refresh", 
     .toMatchTextContent("Rework the conversation reader");
   fake.taskUnavailable = true;
   await app.queryClient.invalidateQueries({
-    queryKey: taskQuery(taskRepository, ItemNumber.make(40)).queryKey,
+    queryKey: taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
   });
   await expect.element(page.getByText("Could not refresh the task")).toBeVisible();
   await expect
@@ -367,7 +367,7 @@ it("retries a failed direct link and retains the task during a failed refresh", 
     .toMatchTextContent("Rework the conversation reader");
   fake.taskUnavailable = false;
   await app.queryClient.invalidateQueries({
-    queryKey: taskQuery(taskRepository, ItemNumber.make(40)).queryKey,
+    queryKey: taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
   });
   await expect.element(page.getByText("Could not refresh the task")).not.toBeInTheDocument();
 });
@@ -435,7 +435,7 @@ it("shows whole-PR and attempt changes in place and reuses the immutable query",
   });
   fake.tasks.set("40", retargeted);
   app.queryClient.setQueryData(
-    taskQuery(taskRepository, ItemNumber.make(40)).queryKey,
+    taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
     taskPageView(retargeted),
   );
   await expect.poll(() => fake.fileRequests.length).toBe(3);
@@ -458,7 +458,7 @@ it("shows whole-PR and attempt changes in place and reuses the immutable query",
   });
   fake.tasks.set("40", changed);
   app.queryClient.setQueryData(
-    taskQuery(taskRepository, ItemNumber.make(40)).queryKey,
+    taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
     taskPageView(changed),
   );
   await expect.poll(() => fake.fileRequests.length).toBe(4);

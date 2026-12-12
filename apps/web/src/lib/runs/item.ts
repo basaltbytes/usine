@@ -1,15 +1,14 @@
 import type { LaneItemState, SettledItemState } from "@usine/core/project";
-import type { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import type { TaskIdentityView, NavigationView } from "@usine/api/overview";
 import type { RunView } from "@usine/api/run";
-import { GitHubItemKey } from "@usine/core/item";
 import { Option, Schema } from "effect";
 import { cardIdentity, pullRequestAt, taskCard } from "~/components/item/identity";
 import type { ItemRef } from "~/components/item/mark";
 
 /** The GitHub Item of a Run; `title` is `None` if neither the Board nor the Event has it. */
 export interface RunItem {
-  readonly number: ItemNumber;
+  readonly number: PullRequestNumber;
   readonly url: string;
   readonly title: Option.Option<string>;
   /** Whether the Item is a pull request; if so, it is shown as the Run's pull request when the Run opened none. */
@@ -41,7 +40,6 @@ export interface EventItem {
   readonly body: Option.Option<string>;
 }
 
-const decodeItemKey = Schema.decodeOption(GitHubItemKey);
 const decodeSnapshot = Schema.decodeUnknownOption(ItemSnapshot);
 
 /** Decodes the GitHub Item in an Event payload. Returns `None` for schedule ticks and other payloads. */
@@ -78,28 +76,30 @@ export const eventItemRef = ({ kind, number, url, state }: EventItem): ItemRef =
  * schedule Runs. The fallback URL uses `/issues/N`, which GitHub redirects to `/pull/N`.
  */
 export const runItem = (
-  run: Pick<RunView, "itemKey">,
+  run: Pick<RunView, "itemKey" | "item">,
   overview: NavigationView | undefined,
   payload: Schema.Json | undefined,
 ): Option.Option<RunItem> =>
-  Option.map(decodeItemKey(run.itemKey), ([, repository, number]) => {
+  Option.flatMap(run.item.url, (url) => {
+    if (run.item.source !== "github") return Option.none();
     const carded = Option.getOrUndefined(
       Option.flatMap(taskCard(overview, run.itemKey), ({ items }) =>
         Option.fromNullishOr(items.find(({ itemKey }) => itemKey === run.itemKey)),
       ),
     );
-    const event = Option.getOrUndefined(
-      Option.filter(
-        payload === undefined ? Option.none<EventItem>() : eventItem(payload),
-        (snapshot) => snapshot.number === number,
-      ),
+    const event = payload === undefined ? undefined : Option.getOrUndefined(eventItem(payload));
+    const number = Schema.decodeOption(PullRequestNumber)(
+      carded?.number ?? event?.number ?? Number(url.pathname.split("/").at(-1)),
     );
-    return {
+    return Option.map(number, (number) => ({
       number,
-      url: carded?.url ?? event?.url ?? `https://github.com/${repository}/issues/${number}`,
+      url: carded?.url ?? event?.url ?? url.href,
       title: Option.fromNullishOr(carded?.title ?? event?.title),
-      pullRequest: carded === undefined ? event?.kind === "Pull request" : carded.kind === "pr",
-    };
+      pullRequest:
+        carded === undefined
+          ? run.item.stream === "github.pr" || event?.kind === "Pull request"
+          : carded.kind === "pr",
+    }));
   });
 
 /** Returns two lines describing what started the Run. */

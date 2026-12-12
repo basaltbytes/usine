@@ -1,4 +1,5 @@
-import { PluginName } from "@usine/core/plugin";
+import { ItemRef, type ItemKey } from "@usine/core/item";
+import { PluginName, type StreamName } from "@usine/core/plugin";
 import { definePlugin } from "@usine/plugin";
 import { Operations } from "@usine/plugin/operation";
 import { type RefreshHint, Sources } from "@usine/plugin/source";
@@ -14,6 +15,14 @@ const scheduleSource = Layer.effect(
     const ticks = yield* scheduleTicks;
     return {
       source: Option.some({
+        describe: (key: ItemKey, stream: StreamName) =>
+          ItemRef.make({
+            key,
+            source: PluginName.make("schedule"),
+            stream,
+            label: "Schedule",
+            url: Option.none(),
+          }),
         streams: scheduleStreams.map(({ name }) => name),
         run: ticks.run,
         current: Option.none(),

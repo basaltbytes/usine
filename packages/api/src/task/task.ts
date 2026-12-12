@@ -1,12 +1,12 @@
 import { LaneName } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { GitHubLabelName } from "@usine/core/label";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemRef, ItemKey, PullRequestNumber } from "@usine/core/item";
 import { AttemptId } from "@usine/core/attempt";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
 import { RunId } from "@usine/core/run";
-import { CommentKind } from "@usine/core/step/result";
+import { Issue, CommentKind } from "@usine/core/step/result";
 import { type Brand, Effect, Schema } from "effect";
 import { BoardItemLink, BoardLaneId } from "../board.ts";
 import { RunSummaryView } from "../run/view.ts";
@@ -36,7 +36,7 @@ export class TaskAttemptChangesView extends Schema.Class<
   attemptId: AttemptId,
   number: AttemptNumber,
   loop: LoopName,
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   base: CommitSha,
   head: CommitSha,
 }) {}
@@ -151,12 +151,12 @@ export class TaskOutputView extends Schema.Class<
    */
   prunedAt: Schema.NullOr(Schema.String),
   /** The Item of the Run that wrote the output. */
-  item: ItemNumber,
+  item: PullRequestNumber,
   /**
    * The pull request the output belongs to: the Run's Item when it is a pull request, or else the
    * pull request that the Attempt pushed to. Null when neither is known.
    */
-  pullRequest: Schema.NullOr(ItemNumber),
+  pullRequest: Schema.NullOr(PullRequestNumber),
   /**
    * Whether the output names a commit that differs from the last polled head of its pull request.
    * False when the output has no commit, or its pull request or head is unknown.
@@ -170,7 +170,7 @@ const taskFields = {
   /**
    * The originating issue number, or the earliest pull request number for tasks without an issue.
    */
-  number: ItemNumber,
+  number: PullRequestNumber,
   /** The title of the originating item. */
   title: Schema.String,
   /**
@@ -197,6 +197,12 @@ const taskFields = {
 };
 
 const resultFields = {
+  openedBy: Schema.NullOr(Schema.Struct({ runId: RunId, item: ItemRef })).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
+  issues: Schema.Array(Schema.Struct({ runId: RunId, issue: Issue })).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
   /**
    * The harvested comments and reviews of every Run, newest Run first, and newest first within a
    * Run.

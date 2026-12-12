@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
 import { BoardLaneId } from "@usine/api/board";
@@ -34,7 +34,7 @@ export class BoardItemNotFoundError extends Schema.TaggedError<
   /** The managed repo, in `owner/name` form. */
   repository: RepositoryName,
   /** The requested GitHub item number absent from the board. */
-  item: ItemNumber,
+  item: GitHubItemNumber,
 }) {
   override get message() {
     return `Item ${this.repository}#${this.item} was not found on the board.`;
@@ -77,7 +77,7 @@ export class MergeRefusedError extends Schema.TaggedError<
   Brand.Brand<"@usine/orchestrator/operator/errors/MergeRefusedError">
 >("@usine/orchestrator/MergeRefusedError")("MergeRefusedError", {
   repository: RepositoryName,
-  pullRequest: ItemNumber,
+  pullRequest: GitHubItemNumber,
   refusal: MergeRefusal,
 }) {
   override get message() {

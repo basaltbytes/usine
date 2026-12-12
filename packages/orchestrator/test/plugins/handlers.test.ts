@@ -1,3 +1,4 @@
+import { CodeHost } from "@usine/executor";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
@@ -7,12 +8,15 @@ import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { Source } from "@usine/core/expression";
-import { ItemKey } from "@usine/core/item";
+import { ItemKey, ItemRef, rawItemRef, sourceItemKey } from "@usine/core/item";
 import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
-import { StreamName } from "@usine/core/plugin";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
+import { ItemProjectionReader } from "@usine/engine/item-projection";
+import { itemReferenceFor } from "../../src/operator/item/reference.ts";
+import { itemProjectionReaderLayer } from "../support/polling.ts";
 import { Submission } from "@usine/engine/engine";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
@@ -86,6 +90,61 @@ const subscribedOn = (stream: StreamName): SubscribedLoop => ({
   since: DateTime.makeUnsafe(0),
 });
 
+describe("TriggerSources.describe", () => {
+  it.effect("falls back to the raw key and reports a broken description until it recovers", () =>
+    Effect.gen(function* () {
+      const name = PluginName.make("ticket");
+      const key = sourceItemKey(name, [7]);
+      const raw = rawItemRef(key, name, ticketStream);
+      const valid = ItemRef.make({ ...raw, label: "Ticket 7" });
+      let answer = () => valid;
+      const plugin = testPlugin(name, {
+        streams: [pingStream(ticketStream)],
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([ticketStream], () => Effect.never, {
+              describe: () => answer(),
+            }),
+          ),
+        }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([plugin], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const describeItem = yield* itemReferenceFor;
+        const reader = yield* ItemProjectionReader;
+        const failures = SourceFailures.use(({ current }) => current);
+        for (const broken of [
+          () => {
+            throw new Error("Unknown payload");
+          },
+          () => Object.assign(ItemRef.make({ ...valid }), { label: "" }),
+          () => ItemRef.make({ ...valid, key: sourceItemKey(name, [8]) }),
+          () => ItemRef.make({ ...valid, source: PluginName.make("other") }),
+          () => ItemRef.make({ ...valid, stream: StreamName.make("ticket.closed") }),
+        ]) {
+          answer = broken;
+          const fallback = yield* describeItem(reader, key, ticketStream);
+          assert.deepStrictEqual(fallback, raw);
+          yield* settle;
+          assert.deepStrictEqual(
+            (yield* failures).map(({ plugin, failure }) => [plugin, failure.key, failure.code]),
+            [[name, "supervisor:handler:describe", "usine.plugin_handler_failed"]],
+          );
+          answer = () => valid;
+          const recovered = yield* describeItem(reader, key, ticketStream);
+          assert.deepStrictEqual(recovered, valid);
+          yield* settle;
+          const current = yield* failures;
+          assert.deepStrictEqual(current, []);
+        }
+      }).pipe(Effect.provide([layer, itemProjectionReaderLayer]));
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("TriggerSources.labels", () => {
   it.effect(
     "returns labels that don't decode as the item's error, not a failure of the plugin",
@@ -154,6 +213,7 @@ const agent = Agent.make({
 
 const ticketSubmission = (payload: Schema.Json) =>
   Submission.make({
+    source: Option.some(ticketPlugin.name),
     event: Event.make({
       id: EventId.make("ticket-1"),
       dedupKey: DedupKey.make("ticket-1"),
@@ -195,7 +255,8 @@ describe("WorkerScheduler.position", () => {
           const expressions = yield* ExpressionEngine;
           const streams = yield* StreamCatalog;
           const sources = yield* TriggerSources;
-          const position = positionFor(instances, expressions, streams, sources);
+          const codeHost = yield* CodeHost;
+          const position = positionFor(instances, expressions, streams, sources, codeHost);
           const early = yield* position(RunId.make("run-0"), ticketSubmission({ tags: ["ready"] }));
           assert.deepStrictEqual(early.position.lane, Option.none());
           assert.deepStrictEqual(early.awaits, Option.some(ticketPlugin.name));

@@ -11,7 +11,7 @@ import { WorkerName } from "@usine/core/worker";
 import {
   hostLoginLockLayer,
   CheckoutRequest,
-  CredentialProvider,
+  CodeHost,
   Executor,
   WorkerCredential,
 } from "@usine/executor";
@@ -60,8 +60,10 @@ it.effect(
             return testClock.sleep(duration);
           }),
       };
-      const credentials = Layer.succeed(CredentialProvider)({
-        issue: () =>
+      const credentials = Layer.succeed(CodeHost)({
+        cloneUrl: (name) => `https://github.com/${name}.git`,
+        webUrl: (name) => `https://github.com/${name}`,
+        credential: () =>
           Effect.gen(function* () {
             minted += 1;
             renewalFiber = yield* Effect.fiberId;

@@ -2,7 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { CheckRunId, CheckRunName, type CheckRunState } from "@usine/core/check-run";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey } from "@usine/core/item";
+import { gitHubItemKey, GitHubItemNumber } from "@usine/github/item";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -173,7 +174,7 @@ const storeOutput = (runId: RunId, commit: CommitSha) =>
         runId,
         stepName: StepName.make("run"),
         repository,
-        itemNumber: Option.some(ItemNumber.make(815)),
+        itemKey: gitHubItemKey(repository, 815),
       }),
       [
         StepOutput.make({
@@ -409,7 +410,7 @@ describe("run check runs", () => {
       new URL("http://127.0.0.1:4100"),
       LoopName.make("walkthrough"),
       RepositoryName.make("Acme/Widgets.js"),
-      ItemNumber.make(7),
+      GitHubItemNumber.make(7),
     );
     assert.strictEqual(
       url.href,

@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { Can } from "@usine/core/can";
 import { MergeMethod } from "@usine/core/merge";
 import { OperatorActor } from "@usine/core/operator";
@@ -11,7 +11,7 @@ export class PullRequestMerge extends Schema.Class<
   Brand.Brand<"@usine/api/task/merge/PullRequestMerge">
 >("@usine/orchestrator/PullRequestMerge")({
   repository: RepositoryName,
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   /** The head that the member read; usine refuses the merge when the head moved. */
   head: CommitSha,
 }) {}
@@ -27,7 +27,7 @@ export class PullRequestMergeCheckView extends Schema.Class<
   PullRequestMergeCheckView,
   Brand.Brand<"@usine/api/task/merge/PullRequestMergeCheckView">
 >("@usine/orchestrator/PullRequestMergeCheckView")({
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   /** The pull request's head on GitHub, or null when usine refused before it read GitHub. */
   head: Schema.NullOr(CommitSha),
   /** The method that usine merges with, or null when it has none or didn't read GitHub. */
@@ -44,7 +44,7 @@ export class PullRequestMergedView extends Schema.Class<
   PullRequestMergedView,
   Brand.Brand<"@usine/api/task/merge/PullRequestMergedView">
 >("@usine/orchestrator/PullRequestMergedView")({
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   method: MergeMethod,
   /** The head that GitHub merged. */
   head: CommitSha,
@@ -59,7 +59,7 @@ export class TaskMergeView extends Schema.Class<
   TaskMergeView,
   Brand.Brand<"@usine/api/task/merge/TaskMergeView">
 >("@usine/orchestrator/TaskMergeView")({
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   method: MergeMethod,
   head: CommitSha,
   commit: CommitSha,

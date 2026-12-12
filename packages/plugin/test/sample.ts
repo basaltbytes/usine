@@ -1,3 +1,4 @@
+import { rawItemRef, type ItemKey } from "@usine/core/item";
 import { CursorKey } from "@usine/core/cursor";
 import {
   Environment,
@@ -42,6 +43,7 @@ export const pingStream: StreamDescriptor<typeof PingSettings.Type> = {
     variables: [Variable.make({ name: "item", type: TypeReference.make("Ping") })],
   }),
   condition: "required",
+  repository: "source",
   subject: "none",
   labels: false,
   pullRequest: false,
@@ -147,6 +149,7 @@ export const samplePlugin = (failureCode: string = "test.refused") =>
             );
         return {
           source: Option.some({
+            describe: (key: ItemKey) => rawItemRef(key),
             streams: [pingStream.name],
             run: () => Effect.never,
             current: Option.none(),

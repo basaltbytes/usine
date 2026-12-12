@@ -1,7 +1,8 @@
+import { CodeHost } from "@usine/executor";
+import { workContext } from "../credentials.ts";
 import { ConfigParser } from "@usine/config/parser";
 import type { LoadedInstance } from "@usine/config/instance";
 import { matchesLoop } from "@usine/config/project";
-import { repositoryContext } from "@usine/config/payload-slices";
 import { AttemptTask } from "@usine/core/attempt";
 import {
   CiFailed,
@@ -19,7 +20,6 @@ import {
 import type { AttemptId } from "@usine/core/attempt";
 import type { OperatorActor } from "@usine/core/operator";
 import type { CycleGeneration } from "@usine/core/cycle-budget";
-import { ItemNumber } from "@usine/core/item";
 import { RunId } from "@usine/core/run";
 import {
   canonicalRepositoryName,
@@ -50,7 +50,6 @@ import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import {
   ItemContentHash,
   ItemProjection,
-  ItemProjectionSource,
   ItemProjectionWriter,
 } from "@usine/engine/item-projection";
 import {
@@ -81,7 +80,13 @@ import { type RepositoryPollError, repositoryFailureLogFields } from "../reposit
 import { RepositoryPollFailure } from "@usine/api/needs";
 import { failureStatus, latestPollAt } from "@usine/github/failure";
 import type { RepositoryOutcome } from "@usine/github/failure-streaks";
-import { gitHubItemKey, issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import {
+  gitHubPluginName,
+  gitHubSettledAt,
+  issueStreamName,
+  pullRequestStreamName,
+} from "@usine/github/items";
+import { gitHubItemKey } from "@usine/github/item";
 import { itemApprovalNotes, payloadLabels } from "../item-labels.ts";
 import { StreamCatalog } from "@usine/config/stream";
 import {
@@ -170,19 +175,19 @@ const observeItem = Effect.fn("CiMonitor.observeItem")(function* (
   const snapshot = yield* github.snapshot(repository, changed);
   const projection = ItemProjection.make({
     itemKey,
-    repository,
-    source: ItemProjectionSource.make(
-      changed._tag === "ChangedIssue" ? issueStreamName : pullRequestStreamName,
-    ),
-    number: ItemNumber.make(changed.number),
+    repository: Option.some(repository),
+    source: gitHubPluginName,
+    stream: changed._tag === "ChangedIssue" ? issueStreamName : pullRequestStreamName,
+    ordinal: changed.number,
+    settledAt: gitHubSettledAt(snapshot.payload),
     contentHash: ItemContentHash.make(snapshot.contentHash),
     payload: snapshot.payload,
   });
   yield* items.upsert(projection);
   yield* Effect.logDebug("Fetched changed-item snapshot", {
     repository,
-    item: projection.number,
-    stream: projection.source,
+    item: projection.ordinal,
+    stream: projection.stream,
     contentHash: projection.contentHash,
   });
   return { snapshot, projection, cycleGeneration } satisfies ObservedItem & {
@@ -227,6 +232,7 @@ export class CiMonitor extends Context.Service<
     Effect.gen(function* () {
       const engine = yield* RunEngine;
       const streams = yield* StreamCatalog;
+      const codeHost = yield* CodeHost;
       const budgets = yield* CycleBudgets;
       const reader = yield* RunReader;
       const checks = yield* GitHubChecks;
@@ -673,7 +679,7 @@ export class CiMonitor extends Context.Service<
           );
         }
         const task = yield* parser.renderPrompt(fix.loop, {
-          repo: repositoryContext(repository),
+          repo: yield* workContext(repository),
           item: observation.projection.payload,
         });
         const inherited = handoff.onGreen;
@@ -685,6 +691,7 @@ export class CiMonitor extends Context.Service<
           payloadLabels(fix.loop.trigger.on, observation.projection.payload),
         );
         const submission = yield* triggerSubmission(expressions, {
+          source: observation.projection.source,
           ...fix,
           stream: fixStream,
           labels,
@@ -940,6 +947,7 @@ export class CiMonitor extends Context.Service<
             };
           },
           Effect.provideService(StreamCatalog, streams),
+          Effect.provideService(CodeHost, codeHost),
         ),
       };
     }),

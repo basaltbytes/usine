@@ -1,6 +1,8 @@
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
+import { type HandlerOutcome, trackHandler } from "./source/synchronous.ts";
+import { describeWith, type SourceDescriptions } from "./source/descriptions.ts";
 import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { CursorStore } from "@usine/engine/cursor";
 import { LoopControl } from "@usine/engine/loop-control";
@@ -70,6 +72,7 @@ export const SourceHandler = Schema.Literals([
   "current",
   "labels",
   "approval",
+  "describe",
   "refresh",
   "delivered",
 ]);
@@ -135,18 +138,6 @@ interface HandlerFailure {
   readonly handler: SourceHandler;
   readonly reason: string;
 }
-
-/**
- * What a synchronous handler did, for the supervisor's own fiber to record: it failed, or it
- * answered after it had failed.
- */
-type HandlerOutcome =
-  | ({ readonly _tag: "Failed" } & HandlerFailure)
-  | {
-      readonly _tag: "Recovered";
-      readonly plugin: PluginName;
-      readonly handler: SourceHandler;
-    };
 
 /** The optional host service of `unlisted` whose absence made a layer's build die, if any. */
 const undeclaredService = (
@@ -234,13 +225,12 @@ const makeSources = Effect.gen(function* () {
   const registry = yield* PluginRegistry;
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
-  // The plugins that run, by name, with their handlers; read synchronously by `approval`.
+  // The plugins that run, by name, with their handlers; read synchronously by `approval` and `describe`.
   const running = yield* SubscriptionRef.make<ReadonlyMap<PluginName, RunningPlugin>>(new Map());
   const runningPlugin = (plugin: PluginName) =>
     Option.fromUndefinedOr(SubscriptionRef.getUnsafe(running).get(plugin));
   const handlerOutcomes = yield* Queue.unbounded<HandlerOutcome>();
-  // The plugins whose approval handler failed and hasn't answered since.
-  const failedApprovals = new Set<PluginName>();
+  const trackApproval = trackHandler(handlerOutcomes, "approval");
 
   const reportHandlerFailure = Effect.fn("PluginSupervisor.reportHandlerFailure")(function* ({
     plugin,
@@ -437,16 +427,12 @@ const makeSources = Effect.gen(function* () {
       ({ approval: handler }) => handler,
     );
     if (Option.isNone(approval)) return noApprovalNotes(policy);
-    const answered = Result.try(() => approval.value(loop, policy, payload));
-    if (Result.isSuccess(answered)) {
-      if (failedApprovals.delete(plugin)) {
-        Queue.offerUnsafe(handlerOutcomes, { _tag: "Recovered", plugin, handler: "approval" });
-      }
-      return answered.success;
-    }
-    const reason = reasonOf(Cause.die(answered.failure));
-    failedApprovals.add(plugin);
-    Queue.offerUnsafe(handlerOutcomes, { _tag: "Failed", plugin, handler: "approval", reason });
+    const answered = trackApproval(
+      plugin,
+      Result.try(() => approval.value(loop, policy, payload)),
+    );
+    if (Result.isSuccess(answered)) return answered.success;
+    const reason = answered.failure;
     return {
       required: Option.some(`The approval handler of the ${plugin} plugin failed: ${reason}`),
       notes: [],
@@ -491,7 +477,7 @@ const makeSources = Effect.gen(function* () {
 
   const owner = (stream: StreamName) => Option.map(registry.owner(stream), ({ name }) => name);
 
-  // An approval handler is synchronous, so its failures are reported and cleared from this fiber.
+  // This fiber reports and clears failures from synchronous handlers.
   yield* Queue.take(handlerOutcomes).pipe(
     Effect.flatMap((outcome) =>
       outcome._tag === "Failed"
@@ -526,6 +512,9 @@ const makeSources = Effect.gen(function* () {
       refreshStream,
       delivered,
       current,
+      describe: describeWith(handlerOutcomes, (source) =>
+        Option.flatMap(runningPlugin(source), (plugin) => plugin.source),
+      ),
       labels,
       approval,
       handlers,
@@ -832,7 +821,7 @@ const makeSupervisor = Effect.gen(function* () {
  */
 export class TriggerSources extends Context.Service<
   TriggerSources,
-  {
+  SourceDescriptions & {
     /** The plugin that declares `stream`. */
     readonly owner: (stream: StreamName) => Option.Option<PluginName>;
     /**
@@ -901,6 +890,7 @@ export class TriggerSources extends Context.Service<
 
   /** Calls no source: every call fails as `unavailable`. */
   static readonly empty: Layer.Layer<TriggerSources> = Layer.succeed(TriggerSources, {
+    describe: () => Option.none(),
     owner: () => Option.none(),
     refresh: (plugin) =>
       Effect.fail(

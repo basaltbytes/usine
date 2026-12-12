@@ -190,7 +190,7 @@ describe("SSH Worker", () => {
         const removeCredential = lines.indexOf(`exec 'rm' '-rf' '${CREDENTIALS}'`);
         assert(stale >= 0 && stale < write, "stale credentials go before the first write");
         assert(write < clone, "the credential exists before git needs it");
-        assert(lines[clone]?.includes("'https://github.com/acme/demo.git'"));
+        assert(lines[clone]?.includes("'https://code.example/acme/demo.git'"));
         assert(lines[clone]?.includes(`GH_CONFIG_DIR='${CREDENTIALS}'`));
         assert(removeWorktree > lines.indexOf(KILL_CHILDREN));
         assert(removeCredential > removeWorktree, "the credential outlives checkout cleanup");

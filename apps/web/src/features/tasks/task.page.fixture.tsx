@@ -1,7 +1,7 @@
 import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { type PermissionGrant } from "@usine/core/access";
-import { ItemNumber } from "@usine/core/item";
+import { rawItemRef, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { allowed, type Can } from "@usine/core/can";
 import { CommitSha } from "@usine/core/repository";
@@ -196,7 +196,7 @@ export const taskWithChanges = () => {
         attemptId,
         number: AttemptNumber.make(1),
         loop: LoopName.make("start-dev"),
-        pullRequest: ItemNumber.make(42),
+        pullRequest: PullRequestNumber.make(42),
         base: CommitSha.make("d".repeat(40)),
         head: attemptHead,
       }),
@@ -259,7 +259,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       JSON.stringify(
         Schema.encodeSync(PullRequestMergeCheckView)(
           PullRequestMergeCheckView.make({
-            pullRequest: ItemNumber.make(Number(merged)),
+            pullRequest: PullRequestNumber.make(Number(merged)),
             head: prHead,
             method: merge.allowed ? "squash" : null,
             can: { merge },
@@ -278,7 +278,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       JSON.stringify(
         Schema.encodeSync(PullRequestMergedView)(
           PullRequestMergedView.make({
-            pullRequest: ItemNumber.make(Number(merged)),
+            pullRequest: PullRequestNumber.make(Number(merged)),
             method: "squash",
             head,
             commit: CommitSha.make("f".repeat(40)),
@@ -373,6 +373,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
         Schema.encodeSync(RunDetailView)(
           RunDetailView.make({
             run: RunView.make({
+              item: rawItemRef(summary.itemKey),
               ...summary,
               task: `Saved task of ${summary.loop}`,
               resultMessage: null,

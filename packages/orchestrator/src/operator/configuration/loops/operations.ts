@@ -1,3 +1,6 @@
+import { CodeHost } from "@usine/executor";
+import { resolveWorkRepository } from "../../../trigger-submission.ts";
+import { workContext } from "../../../credentials.ts";
 import { LoopName } from "@usine/core/loop";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
 import {
@@ -15,9 +18,8 @@ import {
 import { referenceIndex } from "@usine/config/instance";
 import { evaluateLoopPriority, PriorityValue, loopPath } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { repositoryContext } from "@usine/config/payload-slices";
 import { matchesLoop } from "@usine/config/project";
-import { ItemProjectionReader, ItemProjectionSource } from "@usine/engine/item-projection";
+import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Array as Arr, Effect, Option, Result } from "effect";
 import { projectedItem } from "../../../board/items.ts";
@@ -39,6 +41,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
   const items = yield* ItemProjectionReader;
   const expressions = yield* ExpressionEngine;
   const streams = yield* StreamCatalog;
+  const codeHost = yield* CodeHost;
 
   const candidate = (input: LoopPreviewRequest) =>
     Effect.gen(function* () {
@@ -126,9 +129,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
         )) {
           const stored = yield* items.list(repository.name, { limit: Number.MAX_SAFE_INTEGER });
           const candidates = stored.filter(
-            (item) =>
-              item.source === ItemProjectionSource.make(loop.trigger.on) &&
-              Option.isNone(item.goneAt),
+            (item) => item.stream === loop.trigger.on && Option.isNone(item.goneAt),
           );
           if (candidates.length === 0) repositoriesWithoutItems.push(repository.name);
           const evaluated = yield* evaluateTriggerOnEach(
@@ -155,9 +156,17 @@ export const configurationLoopOperations = Effect.gen(function* () {
               continue;
             }
             if (!result.success) continue;
+            const resolved = yield* Effect.result(
+              resolveWorkRepository(expressions, instance.config, loop, repository, item.payload),
+            );
+            if (Result.isFailure(resolved)) {
+              failures.push({ itemKey: item.itemKey, message: resolved.failure.message });
+              continue;
+            }
+            const repo = yield* workContext(resolved.success);
             total += 1;
             const priority = yield* evaluateLoopPriority(expressions, loop, environment, {
-              repo: repositoryContext(repository),
+              repo,
               item: item.payload,
             }).pipe(
               Effect.catch((error) => {
@@ -168,7 +177,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
                 return Effect.succeed(PriorityValue.make(0));
               }),
             );
-            const projected = yield* projectedItem(item).pipe(Effect.result);
+            const projected = yield* projectedItem(repository.name, item).pipe(Effect.result);
             if (Result.isSuccess(projected) && matched.length < 20)
               matched.push(
                 LoopPreviewItem.make({
@@ -181,7 +190,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
               failures.push({ itemKey: item.itemKey, message: projected.failure.message });
             if ((input.itemKey === undefined && total === 1) || input.itemKey === item.itemKey) {
               const rendered = yield* parser
-                .renderPrompt(loop, { repo: repositoryContext(repository), item: item.payload })
+                .renderPrompt(loop, { repo, item: item.payload })
                 .pipe(Effect.result);
               if (Result.isSuccess(rendered))
                 selected = { itemKey: item.itemKey, text: rendered.success };
@@ -220,6 +229,7 @@ export const configurationLoopOperations = Effect.gen(function* () {
     },
     Effect.provideService(ExpressionEngine, expressions),
     Effect.provideService(StreamCatalog, streams),
+    Effect.provideService(CodeHost, codeHost),
     Effect.catchTag("EnginePersistenceError", (cause) =>
       Effect.fail(ConfigurationStoreError.make({ operation: "preview loop", cause })),
     ),

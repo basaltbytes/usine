@@ -1,3 +1,5 @@
+import type { CodeHost } from "@usine/executor";
+import { configurationCodeHost } from "../../src/credentials.ts";
 import { ConfigParser } from "@usine/config/parser";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { RunEngine } from "@usine/engine/engine";
@@ -53,9 +55,11 @@ export const memoryLoopSubscriptions = Layer.sync(LoopSubscriptions)(() => {
  * subscriptions, which it also provides; its engine and configuration services come from the
  * test's dependencies.
  */
-export const intakeLayer = TriggerIntakes.layer.pipe(
+const intakeWithState = TriggerIntakes.layer.pipe(
   Layer.provideMerge(Layer.merge(sourceStateLayer, memoryLoopSubscriptions)),
 );
+
+export const intakeLayer = intakeWithState.pipe(Layer.provide(configurationCodeHost));
 
 /** A run engine whose every operation is a test bug, except the ones a test replaces. */
 export const unusedRunEngine = (
@@ -87,6 +91,7 @@ export const unusedRunEngine = (
 
 /** The services an intake reads and writes, for a test that replaces some of them. */
 export interface IntakeServices {
+  readonly host?: Layer.Layer<CodeHost>;
   readonly budgets: CycleBudgets["Service"];
   readonly runs: RunEngine["Service"];
   readonly items?: ItemProjectionWriter["Service"];
@@ -97,8 +102,15 @@ export interface IntakeServices {
  * Provides the intake and the sources' state over `services`, the bundled stream catalog, the CEL
  * engine and the parser; labels are never stored.
  */
-export const intakeTestLayer = ({ budgets, runs, items, projections }: IntakeServices) =>
-  intakeLayer.pipe(
+export const intakeTestLayer = ({
+  budgets,
+  runs,
+  items,
+  projections,
+  host = configurationCodeHost,
+}: IntakeServices) =>
+  intakeWithState.pipe(
+    Layer.provide(host),
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(CycleBudgets)(budgets),
@@ -110,6 +122,7 @@ export const intakeTestLayer = ({ budgets, runs, items, projections }: IntakeSer
           projections ?? {
             get: () => Effect.succeedNone,
             list: () => Effect.succeed([]),
+            target: (id) => Effect.succeed({ kind: "item", id }),
             unsettled: () => Effect.succeed([]),
           },
         ),

@@ -1,9 +1,10 @@
+import { PluginName } from "@usine/core/plugin";
 import { adminAccess } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
-import { ItemNumber, GitHubItemKey } from "@usine/core/item";
+import { PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -27,7 +28,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { refused } from "@usine/core/can";
 import type { OperationAction } from "@usine/core/display";
 import { Message, MessageCode } from "@usine/core/message";
-import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
@@ -45,9 +45,12 @@ const brain = BrainSpec.make({
   effort: "high",
 });
 const item = BoardItemLink.make({
-  itemKey: Schema.encodeSync(GitHubItemKey)(["github", repository, ItemNumber.make(20)]),
+  itemKey: sourceItemKey(PluginName.make("github"), [
+    repository.toLowerCase(),
+    PullRequestNumber.make(20),
+  ]),
   kind: "issue",
-  number: ItemNumber.make(20),
+  number: PullRequestNumber.make(20),
   title: "Name the worker in a configuration failure",
   url: "https://github.com/basaltbytes/usine/issues/20",
   state: "issue-open",

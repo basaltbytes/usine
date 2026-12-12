@@ -11,7 +11,7 @@ import type { RevokeScope } from "@usine/core/run/submission";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import type { Observation } from "@usine/plugin/source";
 import { Effect, Option, Schema } from "effect";
-import { CiFixState, needsCiFix } from "@usine/github/items";
+import { gitHubSettledAt, CiFixState, needsCiFix } from "@usine/github/items";
 import { pullRequestStream } from "./streams.ts";
 
 const decodeCiFixState = Schema.decodeUnknownOption(CiFixState);
@@ -73,7 +73,9 @@ export const gitHubObservation = Effect.fn("GitHub.observation")(function* (
   }
   return {
     stream: observed.stream,
-    repository,
+    repository: Option.some(repository),
+    ordinal: observed.number,
+    settledAt: gitHubSettledAt(observed.payload),
     item: observed.item,
     cycleGeneration,
     payload: observed.payload,

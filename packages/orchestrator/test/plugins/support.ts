@@ -1,3 +1,5 @@
+import { configurationCodeHost } from "../../src/credentials.ts";
+import { rawItemRef } from "@usine/core/item";
 import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
@@ -69,6 +71,7 @@ export const pingStream = (name = "test.ping"): StreamDescriptor => ({
     variables: [Variable.make({ name: "item", type: TypeReference.make("Ping") })],
   }),
   condition: "required",
+  repository: "source",
   subject: "none",
   labels: false,
   pullRequest: false,
@@ -92,6 +95,7 @@ export const testSource = (
   run: TriggerSource["run"] = () => Effect.never,
   overrides: Partial<TriggerSource> = {},
 ): TriggerSource => ({
+  describe: (key) => rawItemRef(key),
   streams,
   run,
   current: Option.none(),
@@ -225,6 +229,7 @@ export const supervisedRuntime = (
         Layer.succeed(ItemProjectionReader)({
           get: () => Effect.succeedNone,
           list: () => Effect.succeed([]),
+          target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.succeed([]),
         }),
         repositoryLabelProjectionReaderLayer,
@@ -237,6 +242,7 @@ export const supervisedRuntime = (
     Layer.provideMerge(TriggerSources.layer),
     Layer.provideMerge(PluginSettingsChecks.layer),
     Layer.provideMerge(intakes),
+    Layer.provideMerge(configurationCodeHost),
     Layer.provideMerge(registry),
     Layer.provide(
       Layer.mergeAll(

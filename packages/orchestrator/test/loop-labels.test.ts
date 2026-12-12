@@ -7,7 +7,7 @@ import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { CiPolicy } from "@usine/core/ci";
-import { ItemNumber } from "@usine/core/item";
+import { gitHubItemKey } from "@usine/github/item";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopGreenLabels, LoopLabelChange, LoopName, LoopOutcome } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
@@ -127,7 +127,13 @@ it.effect("reads the change from the current Loop and writes it on the Item", ()
     );
     const removedOutcomes = yield* labels.outcomes(LoopName.make("removed"));
     assert.isTrue(Option.isNone(removedOutcomes));
-    yield* labels.apply(repository, ItemNumber.make(7), start);
+    const key = gitHubItemKey(repository, 7);
+    const applied = yield* labels.apply(key, start);
+    assert.deepStrictEqual(applied, Option.some(repository));
+    assert.deepStrictEqual(
+      labels.numberIn(key, RepositoryName.make("another/project")),
+      Option.none(),
+    );
     assert.deepStrictEqual(
       writes.map(({ add, remove }) => ({ add, remove })),
       [{ add: start.add, remove: start.remove }],
@@ -150,7 +156,7 @@ it.effect("returns no label change for green CI of a configured Loop without lab
 it.effect("fails with GitHub's reason when GitHub refuses the change", () =>
   Effect.gen(function* () {
     const labels = yield* LoopLabelWriter;
-    const failure = yield* labels.apply(repository, ItemNumber.make(7), start).pipe(Effect.flip);
+    const failure = yield* labels.apply(gitHubItemKey(repository, 7), start).pipe(Effect.flip);
     assert.strictEqual(failure._tag, "LoopLabelWriteError");
     assert.strictEqual(failure.message, "GitHub refused the label change");
   }).pipe(provide([], true)),

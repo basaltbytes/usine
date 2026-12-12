@@ -1,23 +1,17 @@
 import { listMachineLeftovers } from "../remote/leftovers.ts";
-import { safeSegment } from "@usine/core/repository";
 import type { AttemptId } from "@usine/core/attempt";
 import { attemptConnectionsFor } from "../attempt-connections.ts";
 import type { RemoteHost } from "@usine/agents/child-host";
 import { Harnesses } from "@usine/agents/harness/node";
 import type { BrainSpec } from "@usine/core/agent/brain";
-import type { RepositoryName } from "@usine/core/repository";
+import { safeSegment, type RepositoryName } from "@usine/core/repository";
 import type { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import { Cache, Context, Effect, FileSystem, Layer, Option, type Path } from "effect";
 import type { Digest } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
-import {
-  type CredentialProvider,
-  Executor,
-  WorkerCapabilityError,
-  WorkerMachines,
-} from "../executor.ts";
+import { CodeHost, Executor, WorkerCapabilityError, WorkerMachines } from "../executor.ts";
 import { agentsHarnessProbe, type HarnessProbe } from "../harness-preflight.ts";
 import { DEFAULT_SSH, remoteCommandsFor } from "../remote/commands.ts";
 import type { RemoteGrant } from "../remote/machine.ts";
@@ -43,6 +37,7 @@ import { sshMachinesFor, SshWorkers } from "./workers.ts";
 
 const makeSshExecutor = (options: SshExecutorOptions) =>
   Effect.gen(function* () {
+    const codeHost = yield* CodeHost;
     const harnesses = yield* Harnesses;
     const { catalog } = harnesses;
     const remoteCommands = yield* remoteCommandsFor;
@@ -343,7 +338,7 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
       runsContainers: true,
       repositoryUrl: (machine, repository) =>
         Option.match(machine.gateway, {
-          onNone: () => `https://github.com/${repository}.git`,
+          onNone: () => codeHost.cloneUrl(repository),
           onSome: ({ settings }) => gatewayRepositoryUrl(settings.domain, repository),
         }),
       gatewayCredential: (machine, brain) =>
@@ -388,7 +383,7 @@ export const layer = (
   never,
   | AttemptRuntime
   | Harnesses
-  | CredentialProvider
+  | CodeHost
   | Digest.Digest
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem

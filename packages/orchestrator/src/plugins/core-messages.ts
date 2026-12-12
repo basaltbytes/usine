@@ -66,7 +66,7 @@ export interface CoreFailureFields {
   readonly key: string;
   /** The failure's severity; `error` by default. */
   readonly severity?: SourceFailure["severity"];
-  readonly repository?: RepositoryName;
+  readonly repository?: RepositoryName | undefined;
   readonly loop?: LoopName;
   readonly cause?: SourceFailureCause;
 }

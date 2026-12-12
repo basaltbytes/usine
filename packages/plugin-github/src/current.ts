@@ -1,4 +1,4 @@
-import { GitHubItemKey } from "@usine/core/item";
+import { GitHubItemKey } from "@usine/github/item";
 import type { PluginGitHub } from "@usine/github/plugin";
 import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { CurrentItem, type ObservedItem } from "@usine/plugin/source";

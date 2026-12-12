@@ -28,6 +28,10 @@ At startup, a failed worker preflight excludes that worker from scheduling while
 
 `GET /api/configuration/capabilities` returns registered harness IDs, reasoning efforts, `harnessDetails` with each harness’s label and terminal resume metadata, and the `pools` that the operator routes read from `BillingPools` when they're built. These values come from `@usine/agents/harness`: the server provides the harness catalog's pools.
 
+## Run repositories
+
+A run's work repository determines its checkout, token scope, and access checks. The triggering item can belong to a different repository. Startup migrates stored item projections, cycle budgets, schedule keys, and step outputs in `runtime.sqlite`.
+
 ## Manage the instance
 
 When the runtime starts, the server installs one HTTP dispatcher for the requests it sends with `fetch`, such as GitHub's. It uses five-minute stream timeouts and respects `http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`, where the lowercase variables take precedence; Pi's global `httpProxy` setting fills unset `HTTP_PROXY` and `HTTPS_PROXY`. The SSH executor's gateway administration, gateway model, and machine provisioner requests use Node's HTTP client, which doesn't use the dispatcher, its proxy, or its timeouts. Restart the server after changing proxy settings.

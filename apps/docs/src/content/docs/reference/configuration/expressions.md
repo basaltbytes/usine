@@ -15,7 +15,7 @@ Expressions can read `repo` and `item`, populated from each stream's payload sli
 
 ### `repo`
 
-The managed repository that the item or tick belongs to.
+In `if` and the `repository` expression, `repo` refers to the source repository when the stream has one. In the prompt, `approval`, and `priority`, it refers to the [work repository](/reference/configuration/loops/#work-repository).
 
 | Field | Type | Description |
 | --- | --- | --- |

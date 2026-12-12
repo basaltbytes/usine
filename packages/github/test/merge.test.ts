@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "../src/item.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { CommitSha } from "@usine/core/repository";
 import { Effect, Layer, Schema } from "effect";
@@ -43,7 +43,7 @@ const mergesWith = (sent: Array<Sent>, respond: (request: Sent) => Response) =>
     ),
   );
 
-const pullRequest = ItemNumber.make(42);
+const pullRequest = GitHubItemNumber.make(42);
 
 /** Answers the merge state query with `pullRequest` fields over an open, mergeable pull request. */
 const mergeState = (fields: Record<string, Schema.Json> = {}) =>

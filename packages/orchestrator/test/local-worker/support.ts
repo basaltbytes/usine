@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
@@ -17,7 +18,7 @@ import { RunEngine, Submission } from "@usine/engine/engine";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
 import { HarnessReady } from "@usine/core/agent/capability";
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
-import { hostLoginLockLayer, CredentialProvider, WorkerCredential } from "@usine/executor";
+import { hostLoginLockLayer, CodeHost, WorkerCredential } from "@usine/executor";
 import type { HarnessProbe, LocalExecutorOptions } from "@usine/executor/local";
 import { DateTime, Effect, FileSystem, Layer, Option, Path, Redacted, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -29,7 +30,7 @@ import { fixedConfigLayer } from "../support/current-instance.ts";
 import { testAppLayer } from "../support/github-app.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
-import { celWithSources } from "../support/sources.ts";
+import { schedulerTestLayer } from "../support/sources.ts";
 
 /**
  * Returns windows where `attemptId` is the only Attempt of its Agent on the Item, open since before
@@ -93,8 +94,10 @@ export const workerCredential = (value: Redacted.Redacted<string>) =>
     expiresAt: DateTime.makeUnsafe(DateTime.toEpochMillis(DateTime.nowUnsafe()) + 3600000),
   });
 
-export const credentialLayer = Layer.succeed(CredentialProvider)({
-  issue: () => Redacted.make(TOKEN).pipe(workerCredential, Effect.succeed),
+export const credentialLayer = Layer.succeed(CodeHost)({
+  cloneUrl: (name) => `https://github.com/${name}.git`,
+  webUrl: (name) => `https://github.com/${name}`,
+  credential: () => Redacted.make(TOKEN).pipe(workerCredential, Effect.succeed),
 });
 
 export const run = Effect.fn("test.git")(function* (
@@ -127,7 +130,7 @@ export const makeRemote = Effect.fn("test.makeRemote")(function* (root: string) 
   const remote = path.join(root, "origin.git");
   const seed = path.join(root, "seed");
   yield* fileSystem.makeDirectory(seed, { recursive: true });
-  yield* run("git", ["init", "--bare", remote]);
+  yield* run("git", ["init", "--bare", "--initial-branch=main", remote]);
   yield* run("git", ["init"], seed);
   yield* run("git", ["config", "user.name", "Usine Test"], seed);
   yield* run("git", ["config", "user.email", "usine@example.invalid"], seed);
@@ -142,6 +145,7 @@ export const makeRemote = Effect.fn("test.makeRemote")(function* (root: string) 
 
 export const submission = (number: number, receivedAt = `2026-08-30T12:00:0${number}Z`) =>
   Submission.make({
+    source: Option.some(PluginName.make("github")),
     event: Event.make({
       id: EventId.make(`local-event-${number}`),
       dedupKey: DedupKey.make(`local/item-${number}/main`),
@@ -211,7 +215,8 @@ export const waitForSalvage = Effect.fn("test.waitForSalvage")(function* (
 export interface LocalRuntimeOptions {
   readonly attemptRuntime?: Layer.Layer<AttemptRuntime>;
   readonly platform?: Layer.Layer<NodeServices.NodeServices>;
-  readonly credentials?: Layer.Layer<CredentialProvider>;
+  readonly credentials?: Layer.Layer<CodeHost>;
+  readonly labels?: Layer.Layer<LoopLabelWriter>;
   readonly executor?: Omit<LocalExecutorOptions, "instanceDirectory">;
   /** The instance's `settings` block. */
   readonly settings?: SettingsInput;
@@ -232,7 +237,7 @@ export const localRuntime = (
         Layer.provide(catalogPools),
         Layer.provide(
           stepExecutorLayer(configuration, []).pipe(
-            Layer.provide(celWithSources),
+            Layer.provide(schedulerTestLayer),
             Layer.provide(
               localExecutorLayer({
                 instanceDirectory: instance,
@@ -251,7 +256,7 @@ export const localRuntime = (
         Layer.provide(harnessesLive.pipe(Layer.provide(options.platform ?? NodeServices.layer))),
         Layer.provide(hostLoginLockLayer),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(options.labels ?? LoopLabelWriter.none),
       ),
     ),
   );

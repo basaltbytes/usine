@@ -1,6 +1,6 @@
 import { hasAgentSignature } from "@usine/core/agent";
 import { isBotLogin, type WriterLogin } from "@usine/core/worker";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "./item.ts";
 import { ReviewState } from "@usine/core/pull-request";
 import { RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import { type Brand, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
@@ -27,7 +27,7 @@ export class GitHubTimelineTooLongError extends Schema.TaggedError<
   /** The repository of the Item. */
   repository: RepositoryName,
   /** The issue or pull request number. */
-  item: ItemNumber,
+  item: GitHubItemNumber,
   /** The ISO 8601 time from which the timeline was read. */
   since: Schema.NonEmptyString,
   /** The number of pages read before the walk stopped. */
@@ -230,7 +230,7 @@ export class GitHubItemHistory extends Context.Service<
      */
     readonly writerChanges: (
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
       since: DateTime.Utc,
       writer: WriterLogin,
     ) => Effect.Effect<
@@ -252,7 +252,7 @@ export class GitHubItemHistory extends Context.Service<
 
       const timelinePage = Effect.fn("GitHubItemHistory.timelinePage")(function* (
         repository: RepositoryName,
-        item: ItemNumber,
+        item: GitHubItemNumber,
         since: string,
         after: string | null,
         query: string,
@@ -292,7 +292,7 @@ export class GitHubItemHistory extends Context.Service<
 
       const writerChanges = Effect.fn("GitHubItemHistory.writerChanges")(function* (
         repository: RepositoryName,
-        item: ItemNumber,
+        item: GitHubItemNumber,
         since: DateTime.Utc,
         writer: WriterLogin,
       ) {

@@ -5,7 +5,7 @@ import { CiHandoff } from "../ci.ts";
 import { CommitSha } from "../repository.ts";
 import { RunId } from "./id.ts";
 import { EventId } from "../event.ts";
-import { ItemNumber } from "../item.ts";
+import { PullRequestNumber } from "../item.ts";
 
 /** An operator-requested cancellation, with the operator login when recorded. */
 export class OperatorCanceled extends Schema.TaggedClass<
@@ -44,7 +44,7 @@ export class HeadChanged extends Schema.TaggedClass<
 export class PullRequestClosed extends Schema.TaggedClass<
   PullRequestClosed,
   Brand.Brand<"@usine/core/run/state/PullRequestClosed">
->("CancelReason/PullRequestClosed")("PullRequestClosed", { pullRequest: ItemNumber }) {}
+>("CancelReason/PullRequestClosed")("PullRequestClosed", { pullRequest: PullRequestNumber }) {}
 
 /**
  * Why a run was canceled: operator action, a newer event or head, an item that stopped matching

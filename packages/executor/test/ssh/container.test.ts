@@ -528,7 +528,10 @@ describe("SSH Worker with Docker", () => {
         const inContainer = machine.state.calls.filter(({ container }) => container === CONTAINER);
         const created = inContainer.find(({ line }) => line.includes("partialClone"));
         assert(created !== undefined, "the checkout is created in the container");
-        assert.include(created.line, `'${WORKTREE}' '${CACHE}' 'https://github.com/acme/demo.git'`);
+        assert.include(
+          created.line,
+          `'${WORKTREE}' '${CACHE}' 'https://code.example/acme/demo.git'`,
+        );
         assert(inContainer.some(({ line }) => line.includes("'claude' 'auth' 'status'")));
         assert(
           inContainer.some(({ line }) => line.includes("'git' 'log'")),

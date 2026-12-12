@@ -16,7 +16,7 @@ import { HOST_ENVIRONMENT_ALLOWLIST } from "../child-environment.ts";
 import { checkoutLifecycleFor } from "../checkout/checkout.ts";
 import {
   CheckoutRequest,
-  CredentialProvider,
+  CodeHost,
   Executor,
   fullPreflight,
   logPreflightFailure,
@@ -40,7 +40,7 @@ export type { HarnessProbe } from "../harness-preflight.ts";
 export interface LocalExecutorOptions {
   /** The directory for local Worker caches and Attempt checkouts. */
   readonly instanceDirectory: InstanceDirectory;
-  /** Returns the fetch URL for `repository`, for example a local mirror. Defaults to the GitHub HTTPS clone URL. */
+  /** Returns the fetch URL for `repository`, for example a local mirror. Defaults to `CodeHost.cloneUrl`. */
   readonly repositoryUrl?: (repository: RepositoryName) => string;
   /** The timeout for the parent task's cancellation, then separately for the Attempt to finish. Defaults to two seconds. */
   readonly interruptGrace?: Parameters<typeof Effect.timeoutOption>[1];
@@ -72,9 +72,7 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
     const { onHost, placeFor } = yield* localPlacesFor({
       workersRoot,
       credentialsRoot,
-      repositoryUrl:
-        options.repositoryUrl ??
-        ((repository: RepositoryName): string => `https://github.com/${repository}.git`),
+      repositoryUrl: options.repositoryUrl ?? (yield* CodeHost).cloneUrl,
       baseEnvironment,
     });
     const lifecycle = yield* checkoutLifecycleFor({
@@ -238,7 +236,7 @@ export const layer = (
   never,
   | AttemptRuntime
   | Harnesses
-  | CredentialProvider
+  | CodeHost
   | Digest.Digest
   | FileSystem.FileSystem
   | Path.Path

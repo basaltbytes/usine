@@ -1,6 +1,6 @@
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ItemNumber } from "@usine/core/item";
+import type { PullRequestNumber } from "@usine/core/item";
 import type { ProjectId } from "@usine/core/project";
 import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
 import type { TaskAttemptChangesView, TaskItemView, TaskPageView } from "@usine/api/task";
@@ -44,7 +44,7 @@ const LoadingChanges = () => (
 type PullRequestFilesProps = {
   readonly project: ProjectId;
   readonly task: TaskPageView;
-  readonly number: ItemNumber;
+  readonly number: PullRequestNumber;
   readonly state: NonNullable<TaskItemView["pullRequest"]>;
   readonly attempts: ReadonlyArray<TaskAttemptChangesView>;
 };

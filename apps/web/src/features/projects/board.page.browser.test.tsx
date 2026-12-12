@@ -8,7 +8,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { Schema } from "effect";
 import { StateLaneSource, LaneName } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { DeskView } from "@usine/api/desk";
 import {
   BoardItemLink,
@@ -60,7 +60,7 @@ const manyTasks = (count: number): ReadonlyArray<BoardTaskView> => {
   );
   if (template === undefined) throw new Error("The board fixture has no cards");
   return Array.from({ length: count }, (_, index) => {
-    const number = ItemNumber.make(1000 + index);
+    const number = PullRequestNumber.make(1000 + index);
     const itemKey = ItemKey.make(`${repository}:${number}`);
     const item = BoardItemLink.make({
       itemKey,

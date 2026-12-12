@@ -1,15 +1,8 @@
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, type DateTime, Effect, Option, Schema } from "effect";
 
-/**
- * The stream that observed an item, such as `issue` or `pr`; decoding accepts any nonempty stream
- * name.
- */
-export const ItemProjectionSource = Schema.NonEmptyString.pipe(
-  Schema.brand("ItemProjectionSource"),
-);
-export type ItemProjectionSource = typeof ItemProjectionSource.Type;
+import { PluginName, StreamName } from "@usine/core/plugin";
 
 /**
  * A nonempty hash of the observed payload slice, used to detect changes without comparing stored
@@ -20,7 +13,7 @@ export type ItemContentHash = typeof ItemContentHash.Type;
 
 /**
  * The latest payload a trigger observed for one Item. `goneAt` is the time a poll or re-check
- * found the Item missing on GitHub, or `None` while GitHub has it.
+ * found the Item missing, or `None` while the source has it.
  */
 export class ItemProjection extends Schema.Class<
   ItemProjection,
@@ -28,12 +21,14 @@ export class ItemProjection extends Schema.Class<
 >("@usine/engine/ItemProjection")({
   /** The stable item identity used to replace its previous snapshot. */
   itemKey: ItemKey,
-  /** The managed repo in which the item was observed. */
-  repository: RepositoryName,
-  /** The trigger stream that observed the item. */
-  source: ItemProjectionSource,
-  /** The issue or pull request number within the repository. */
-  number: ItemNumber,
+  /** The source repository, or `None` for a stream without repository scope. */
+  repository: Schema.OptionFromNullOr(RepositoryName),
+  source: PluginName,
+  stream: StreamName,
+  ordinal: Schema.Int,
+  settledAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromString).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** The hash of the observed payload used to skip unchanged writes. */
   contentHash: ItemContentHash,
   /**

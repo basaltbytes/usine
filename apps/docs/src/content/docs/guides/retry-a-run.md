@@ -26,7 +26,9 @@ Inspect the failure message and worker preflight before retrying.
 
 Confirm that a new attempt starts inside the same run while keeping the original trigger event intact. Edited prompts and agents apply to all subsequent attempts in that run, and any salvage branch from the prior attempt supplies its work.
 
-The engine retries infrastructure failures automatically up to three attempts per run (provider capacity refusals do not count toward this limit). CI timeouts, partial CI runs, agent failures, agent configuration failures, runaway limits, child-session budget failures, questions, and blockers require operator action. When a rerun of incomplete CI passes on the same head, select **Apply CI labels** in **Needs attention** instead of starting another attempt (see [Apply the CI labels after a rerun](/guides/review-fix-loops/#apply-the-ci-labels-after-a-rerun)); when a successful report omits a declared outcome, select the outcome directly (see [Pick an outcome](/guides/work-with-runs/#pick-an-outcome)).
+The engine retries infrastructure failures automatically up to three attempts per run (provider capacity refusals do not count toward this limit). If the attempt reports issues and infrastructure fails while collecting results, usine skips the automatic retry. Check the issue numbers in the failure message on GitHub before retrying.
+
+CI timeouts, partial CI runs, agent failures, agent configuration failures, runaway limits, child-session budget failures, questions, and blockers require operator action. When a rerun of incomplete CI passes on the same head, select **Apply CI labels** in **Needs attention** instead of starting another attempt (see [Apply the CI labels after a rerun](/guides/review-fix-loops/#apply-the-ci-labels-after-a-rerun)); when a successful report omits a declared outcome, select the outcome directly (see [Pick an outcome](/guides/work-with-runs/#pick-an-outcome)).
 
 ## Unsupported models
 

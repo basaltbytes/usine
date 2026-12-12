@@ -1,7 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "../src/item.ts";
 import { RepositoryName } from "@usine/core/repository";
 import { Clock, DateTime, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -451,7 +451,7 @@ describe("GitHubPolling", () => {
     });
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
-      const labels = yield* polling.itemLabels(repository, ItemNumber.make(28));
+      const labels = yield* polling.itemLabels(repository, GitHubItemNumber.make(28));
       assert.deepStrictEqual(
         labels.map(({ name }) => name),
         ["ready", "review-passed"],
@@ -671,9 +671,12 @@ describe("GitHubPolling", () => {
 
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
-      const numbers = Array.from({ length: 60 }, (_, index) => ItemNumber.make(index + 1));
+      const numbers = Array.from({ length: 60 }, (_, index) => GitHubItemNumber.make(index + 1));
       const currentMissingIssues = yield* polling.missingIssues(repository, numbers);
-      assert.deepStrictEqual(currentMissingIssues, [ItemNumber.make(7), ItemNumber.make(55)]);
+      assert.deepStrictEqual(currentMissingIssues, [
+        GitHubItemNumber.make(7),
+        GitHubItemNumber.make(55),
+      ]);
       assert.deepStrictEqual(
         asked.map((chunk) => chunk.length),
         [50, 10],
@@ -704,13 +707,13 @@ describe("GitHubPolling", () => {
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
       const pending = yield* polling
-        .missingIssues(repository, [ItemNumber.make(28), ItemNumber.make(29)])
+        .missingIssues(repository, [GitHubItemNumber.make(28), GitHubItemNumber.make(29)])
         .pipe(Effect.result, Effect.forkChild);
       yield* TestClock.adjust("10 seconds");
       const result = yield* Fiber.join(pending);
       assert.strictEqual(result._tag, "Success");
       if (result._tag !== "Success") return;
-      assert.deepStrictEqual(result.success, [ItemNumber.make(28)]);
+      assert.deepStrictEqual(result.success, [GitHubItemNumber.make(28)]);
       assert.strictEqual(requests, 2);
     }).pipe(Effect.provide(pollingLayer(client)));
   });
@@ -733,7 +736,7 @@ describe("GitHubPolling", () => {
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
       const failure = yield* polling
-        .missingIssues(repository, [ItemNumber.make(28), ItemNumber.make(29)])
+        .missingIssues(repository, [GitHubItemNumber.make(28), GitHubItemNumber.make(29)])
         .pipe(Effect.flip);
       assert.strictEqual(failure._tag, "InvalidGitHubResponseError");
       assert.strictEqual(requests, 1);

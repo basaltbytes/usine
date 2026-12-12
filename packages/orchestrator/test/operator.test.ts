@@ -22,7 +22,7 @@ import {
   administratorPermissions,
 } from "@usine/core/access";
 import { callCeiling, OperationName, type WritePermission } from "@usine/core/permission-request";
-import { PluginName } from "@usine/core/plugin";
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { CapacityWait, UpgradeDrain, UpgradeWait } from "@usine/engine/engine";
@@ -73,7 +73,13 @@ import {
   CapacityGroup,
 } from "@usine/core/attempt";
 import { DedupKey, EventId, Event } from "@usine/core/event";
-import { ItemKey, ItemNumber as CoreItemNumber, ItemNumber } from "@usine/core/item";
+import {
+  ItemKey,
+  ItemRef,
+  sourceItemKey,
+  PullRequestNumber as CoreItemNumber,
+} from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId, Run } from "@usine/core/run";
 import { ApprovalSource, RunApproval } from "@usine/core/run/approval";
@@ -132,7 +138,6 @@ import {
 import {
   ItemContentHash,
   ItemProjection,
-  ItemProjectionSource,
   ItemProjectionReader,
 } from "@usine/engine/item-projection";
 import { LoopControl, LoopRuntimeState } from "@usine/engine/loop-control";
@@ -295,6 +300,17 @@ const scheduleTickFailed = (target: RepositoryName, scheduledAt: DateTime.Utc) =
   });
 const repository = RepositoryName.make("basaltbytes/usine");
 const itemKey = ItemKey.make("github:basaltbytes/usine:31");
+const alertSource = PluginName.make("alerts");
+const alertKey = sourceItemKey(alertSource, ["storage"]);
+const alertProjection = ItemProjection.make({
+  itemKey: alertKey,
+  repository: Option.none(),
+  source: alertSource,
+  stream: StreamName.make("alerts.disk"),
+  ordinal: 1,
+  contentHash: ItemContentHash.make("disk"),
+  payload: { title: "Storage full" },
+});
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
@@ -691,6 +707,7 @@ const testLayer = (
     transcript: readTranscript,
   });
   const reader = Layer.succeed(RunReader)({
+    issueOrigin: () => Effect.succeedNone,
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(ciFixRuns),
     latestPoolRateLimits: Effect.sync(() => [
@@ -736,15 +753,17 @@ const testLayer = (
     unpause: (loop) => Effect.succeed(LoopRuntimeState.make({ loop, paused: false })),
   });
   const itemReader = Layer.succeed(ItemProjectionReader)({
+    target: (id) => Effect.succeed({ kind: "item", id }),
     unsettled: () => Effect.die("the operator reads no unsettled items"),
-    get: () => Effect.succeedNone,
+    get: (key) => Effect.succeed(key === alertKey ? Option.some(alertProjection) : Option.none()),
     list: () =>
       Effect.succeed([
         ItemProjection.make({
           itemKey,
-          repository,
-          source: ItemProjectionSource.make("github.issue"),
-          number: ItemNumber.make(31),
+          repository: Option.some(repository),
+          source: PluginName.make("github"),
+          stream: StreamName.make("github.issue"),
+          ordinal: GitHubItemNumber.make(31),
           contentHash: ItemContentHash.make("issue-31"),
           payload: {
             number: 31,
@@ -770,9 +789,10 @@ const testLayer = (
         }),
         ItemProjection.make({
           itemKey: ItemKey.make("github:basaltbytes/usine:32"),
-          repository,
-          source: ItemProjectionSource.make("github.issue"),
-          number: ItemNumber.make(32),
+          repository: Option.some(repository),
+          source: PluginName.make("github"),
+          stream: StreamName.make("github.issue"),
+          ordinal: GitHubItemNumber.make(32),
           contentHash: ItemContentHash.make("malformed-issue-32"),
           payload: { number: 32 },
         }),
@@ -808,13 +828,21 @@ const testLayer = (
       ),
     ),
   );
-  const sources =
-    approval === undefined
-      ? refreshing
-      : Layer.effect(
-          TriggerSources,
-          Effect.map(TriggerSources, (service) => ({ ...service, approval })),
-        ).pipe(Layer.provide(refreshing));
+  const sources = Layer.effect(
+    TriggerSources,
+    Effect.map(TriggerSources, (service) =>
+      TriggerSources.of({
+        ...service,
+        approval: approval ?? service.approval,
+        describe: (source, stream, key, payload) =>
+          source === alertSource
+            ? Option.some(
+                ItemRef.make({ source, stream, key, label: "Disk alert", url: Option.none() }),
+              )
+            : service.describe(source, stream, key, payload),
+      }),
+    ),
+  ).pipe(Layer.provide(refreshing));
   const cycles = {
     failures: triggerCycles.failures,
     token: triggerCycles.token,
@@ -1291,7 +1319,7 @@ describe("Operator", () => {
           const decodedValue6 = yield* operator.detail(current.run.id);
           assert.strictEqual(decodedValue6.run.machineWait?.message, refusal.message);
 
-          const task = yield* operator.task(repository, ItemNumber.make(31));
+          const task = yield* operator.task(repository, GitHubItemNumber.make(31));
           assert.strictEqual(
             task.runs.find(({ id }) => id === current.run.id)?.machineWait?.message,
             refusal.message,
@@ -1950,7 +1978,7 @@ describe("Operator", () => {
       const original = snapshot.attempts[0];
       assert(original !== undefined);
       const handoff = CiHandoff.make({
-        pullRequest: ItemNumber.make(828),
+        pullRequest: GitHubItemNumber.make(828),
         head: CommitSha.make("a".repeat(40)),
         fixLoop: loopName,
         timeoutSeconds: 1800,
@@ -3131,7 +3159,7 @@ describe("Operator", () => {
       const budgets = Layer.succeed(CycleBudgets)({
         generation: () => Effect.succeed(CycleGeneration.make(0)),
         asks: Ref.get(asks),
-        answeredAskRepository: () => Effect.succeedNone,
+        resetRepository: () => Effect.succeedNone,
         pendingResets: Effect.succeed([]),
         acknowledgeReset: () => Effect.die("unused"),
         markResetsSeen: () => Effect.die("unused"),
@@ -3194,6 +3222,14 @@ describe("Operator", () => {
         const decodedValue30 = yield* operator.overview;
         assert(decodedValue30.needsYou.some((entry) => entry.id === need.id));
 
+        yield* Ref.set(asks, [CycleBudgetAsk.make({ ...ask, itemKey: alertKey })]);
+        yield* Ref.set(revision, Option.some(ProjectionRevision.make(3)));
+        const alertOverview = yield* operator.overview;
+        const alert = alertOverview.needsYou.find((need) => need._tag === "CycleBudgetNeed");
+        assert(alert?._tag === "CycleBudgetNeed");
+        assert.strictEqual(alert.itemLabel, "Disk alert");
+        assert.strictEqual(alert.itemUrl, null);
+        yield* Ref.set(asks, [ask]);
         const reset = yield* operator.resetCycleBudget(ask.id);
         assert.deepStrictEqual(reset.replayedCiFixEventIds, [EventId.make("blocked-ci-fix")]);
         const answers = yield* Ref.get(answered);
@@ -4265,9 +4301,10 @@ describe("The board's pull-request cards", () => {
       });
       const openPullRequest = ItemProjection.make({
         itemKey: ItemKey.make(`github:${repository}:42`),
-        repository,
-        source: ItemProjectionSource.make("github.pr"),
-        number: ItemNumber.make(42),
+        repository: Option.some(repository),
+        source: PluginName.make("github"),
+        stream: StreamName.make("github.pr"),
+        ordinal: GitHubItemNumber.make(42),
         contentHash: ItemContentHash.make("pr-42"),
         payload: {
           number: 42,
@@ -5430,14 +5467,14 @@ describe("Operator write access", () => {
     Effect.map(CycleBudgets, (service) => ({
       ...service,
       asks: Effect.succeed([ask, betaAsk]),
-      answeredAskRepository: (id: CycleBudgetAskId) =>
+      resetRepository: (id: CycleBudgetAskId) =>
         Effect.succeed(id === answeredAskId ? Option.some(repository) : Option.none()),
       reset: () => Effect.succeed([]),
     })),
   ).pipe(Layer.provide(noCycleBudgets));
   const move = BoardMove.make({
     repository,
-    item: ItemNumber.make(31),
+    item: GitHubItemNumber.make(31),
     toLane: BoardLaneId.make("authored:In review"),
   });
   const need = AttentionKey.make({ id: "need-1", revision: AttentionRevision.make("1") });
@@ -5539,7 +5576,7 @@ describe("Operator write access", () => {
       },
       input: PullRequestMerge.make({
         repository,
-        pullRequest: ItemNumber.make(31),
+        pullRequest: GitHubItemNumber.make(31),
         head: mergeHead,
       }),
       target: `${repository}#31 at ${mergeHead.slice(0, 7)}`,

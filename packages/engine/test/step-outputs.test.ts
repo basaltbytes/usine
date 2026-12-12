@@ -5,7 +5,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { gunzipSync } from "node:zlib";
 import { AttemptId } from "@usine/core/attempt";
-import { ItemNumber } from "@usine/core/item";
+import { ItemKey } from "@usine/core/item";
 import { RepositoryName, CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
@@ -30,7 +30,7 @@ const context = StepOutputContext.make({
   runId: RunId.make("run-1"),
   stepName: StepName.make("execute"),
   repository: RepositoryName.make("acme/demo"),
-  itemNumber: Option.some(ItemNumber.make(42)),
+  itemKey: ItemKey.make(jsonKey(["acme/demo", 42])),
 });
 const output = StepOutput.make({
   name: StepOutputName.make("walkthrough"),
@@ -50,7 +50,7 @@ interface ItemState {
 }
 
 const itemKey = (repository: string, itemNumber: number) =>
-  jsonKey([repository.toLowerCase(), itemNumber]);
+  ItemKey.make(jsonKey([repository.toLowerCase(), itemNumber]));
 
 const memory = Effect.gen(function* () {
   const succeeded = yield* Ref.make<ReadonlySet<AttemptId>>(new Set());
@@ -58,10 +58,10 @@ const memory = Effect.gen(function* () {
   const services = yield* Layer.build(
     memoryStepOutputLayer(
       (id) => Ref.get(succeeded).pipe(Effect.map((ids) => ids.has(id))),
-      (repository, itemNumber) =>
+      (key) =>
         Ref.get(items).pipe(
           Effect.map((current) =>
-            Option.fromUndefinedOr(current.get(itemKey(repository, itemNumber))).pipe(
+            Option.fromUndefinedOr(current.get(key)).pipe(
               Option.filter(({ state }) => state !== "OPEN"),
               Option.map(({ mergedAt, closedAt, updatedAt }) =>
                 DateTime.makeUnsafe(mergedAt ?? closedAt ?? updatedAt),
@@ -88,8 +88,7 @@ const sqlite = Effect.gen(function* () {
   const sql = Context.get(services, SqlClient.SqlClient);
   yield* sql`CREATE TABLE usine_attempts (attempt_id TEXT PRIMARY KEY, outcome_json TEXT)`;
   yield* sql`CREATE TABLE usine_item_projections (
-    repository TEXT NOT NULL, item_number INTEGER NOT NULL, payload_json TEXT NOT NULL,
-    PRIMARY KEY (repository, item_number)
+    item_key TEXT PRIMARY KEY, settled_at TEXT
   )`;
   const outputs = yield* Layer.build(
     sqliteStepOutputLayer.pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient)(sql))),
@@ -97,7 +96,7 @@ const sqlite = Effect.gen(function* () {
   return {
     store: Context.get(outputs, StepOutputStore),
     project: (repository: string, itemNumber: number, item: ItemState) =>
-      sql`INSERT OR REPLACE INTO usine_item_projections (repository, item_number, payload_json) VALUES (${repository}, ${itemNumber}, ${jsonKey({ number: itemNumber, closedAt: null, mergedAt: null, ...item })})`.pipe(
+      sql`INSERT OR REPLACE INTO usine_item_projections (item_key, settled_at) VALUES (${itemKey(repository, itemNumber)}, ${item.state === "OPEN" ? null : (item.mergedAt ?? item.closedAt ?? item.updatedAt)})`.pipe(
         Effect.asVoid,
       ),
     outcome: (attemptId: AttemptId, status: string) =>
@@ -118,11 +117,7 @@ for (const [name, fixture] of [
         yield* store.write(context, [output]);
         for (const status of ["Running", "Failed", "Canceled", "AwaitingCi", "HandedOff"]) {
           yield* outcome(context.attemptId, status);
-          const hiddenRefs = yield* store.list(
-            context.repository,
-            ItemNumber.make(42),
-            Option.none(),
-          );
+          const hiddenRefs = yield* store.list(itemKey(context.repository, 42), Option.none());
           expect(hiddenRefs).toEqual([]);
           const hiddenBody = yield* store.read(context.attemptId, output.name);
           expect(hiddenBody).toEqual(Option.none());
@@ -130,12 +125,11 @@ for (const [name, fixture] of [
           expect(hiddenCompressed).toEqual(Option.none());
         }
         yield* outcome(context.attemptId, "Succeeded");
-        const original = yield* store.list(context.repository, ItemNumber.make(42), Option.none());
+        const original = yield* store.list(itemKey(context.repository, 42), Option.none());
         yield* TestClock.adjust("1 second");
         yield* store.write(context, [output, output]);
         const rewritten = yield* store.list(
-          RepositoryName.make("ACME/demo"),
-          ItemNumber.make(42),
+          itemKey(RepositoryName.make("ACME/demo"), 42),
           Option.some(output.type),
         );
         expect(rewritten).toEqual(original);
@@ -150,11 +144,10 @@ for (const [name, fixture] of [
           gunzipSync(compressed.value.gzip).toString("utf8"),
         );
         expect(content).toEqual(output.content);
-        const otherItem = yield* store.list(context.repository, ItemNumber.make(43), Option.none());
+        const otherItem = yield* store.list(itemKey(context.repository, 43), Option.none());
         expect(otherItem).toEqual([]);
         const otherType = yield* store.list(
-          context.repository,
-          ItemNumber.make(42),
+          itemKey(context.repository, 42),
           Option.some(StepOutputType.make("other.type")),
         );
         expect(otherType).toEqual([]);
@@ -168,7 +161,7 @@ for (const [name, fixture] of [
         yield* store.write(context, [other]);
         const secondBody = yield* store.read(context.attemptId, other.name);
         expect(secondBody).toEqual(Option.some(other));
-        const allRefs = yield* store.list(context.repository, ItemNumber.make(42), Option.none());
+        const allRefs = yield* store.list(itemKey(context.repository, 42), Option.none());
         expect(allRefs).toHaveLength(2);
         const ordered = ["A", "a", "\ue000", "\u{10000}"];
         for (const suffix of [...ordered].reverse()) {
@@ -179,7 +172,7 @@ for (const [name, fixture] of [
             StepOutput.make({ ...output, name: StepOutputName.make("a-2") }),
           ]);
         }
-        const sorted = yield* store.list(context.repository, ItemNumber.make(42), Option.none());
+        const sorted = yield* store.list(itemKey(context.repository, 42), Option.none());
         expect(sorted.map((ref) => [ref.attemptId, ref.name])).toEqual([
           [context.attemptId, "second"],
           [context.attemptId, "walkthrough"],
@@ -201,7 +194,7 @@ for (const [name, fixture] of [
           StepOutputContext.make({
             ...context,
             attemptId: AttemptId.make(attempt),
-            itemNumber: Option.some(ItemNumber.make(itemNumber)),
+            itemKey: itemKey(context.repository, itemNumber),
           });
         // 42: an issue closed before the cutoff, with a succeeded and a failed attempt.
         yield* project("Acme/Demo", 42, { state: "CLOSED", updatedAt: later, closedAt: earlier });
@@ -231,7 +224,7 @@ for (const [name, fixture] of [
           StepOutputContext.make({
             ...context,
             attemptId: AttemptId.make("attempt-schedule"),
-            itemNumber: Option.none(),
+            itemKey: ItemKey.make("schedule"),
           }),
         ];
         for (const stored of contexts) {
@@ -247,11 +240,7 @@ for (const [name, fixture] of [
         const again = yield* store.prune(closedBefore);
         expect(again).toBe(0);
 
-        const prunedRefs = yield* store.list(
-          context.repository,
-          ItemNumber.make(42),
-          Option.none(),
-        );
+        const prunedRefs = yield* store.list(itemKey(context.repository, 42), Option.none());
         expect(prunedRefs.map((ref) => [ref.attemptId, ref.size, ref.sha256])).toEqual([
           ["attempt-42", output.size, output.sha256],
         ]);
@@ -273,7 +262,7 @@ for (const [name, fixture] of [
           const kept = yield* store.read(AttemptId.make(attempt), output.name);
           expect(kept).toEqual(Option.some(output));
         }
-        const keptRefs = yield* store.list(context.repository, ItemNumber.make(43), Option.none());
+        const keptRefs = yield* store.list(itemKey(context.repository, 43), Option.none());
         expect(keptRefs.map(({ prunedAt }) => prunedAt)).toEqual([Option.none()]);
 
         // The failed attempt's body is pruned too: it appears once the attempt succeeds.
@@ -287,11 +276,7 @@ for (const [name, fixture] of [
         yield* store.write(at(42), [output]);
         const rewritten = yield* store.read(AttemptId.make("attempt-42"), output.name);
         expect(rewritten).toEqual(Option.some(output));
-        const rewrittenRefs = yield* store.list(
-          context.repository,
-          ItemNumber.make(42),
-          Option.none(),
-        );
+        const rewrittenRefs = yield* store.list(itemKey(context.repository, 42), Option.none());
         expect(rewrittenRefs.map(({ prunedAt }) => prunedAt)).toEqual([
           Option.none(),
           Option.some(expect.anything()),
@@ -300,3 +285,47 @@ for (const [name, fixture] of [
     );
   });
 }
+
+it.effect(
+  "upgrades successful task and schedule outputs and prunes only settled items before the cutoff",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE usine_step_output_migrations (migration_id INTEGER PRIMARY KEY, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, name TEXT NOT NULL)`;
+      yield* sql`INSERT INTO usine_step_output_migrations (migration_id,name) VALUES (1,'step_outputs'),(2,'pruned_at')`;
+      yield* sql`CREATE TABLE usine_step_outputs (
+          attempt_id TEXT NOT NULL, run_id TEXT NOT NULL, step_name TEXT NOT NULL,
+          name TEXT NOT NULL, type TEXT NOT NULL, repository TEXT NOT NULL COLLATE NOCASE,
+          item_number INTEGER, "commit" TEXT, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+          body BLOB NOT NULL, created_at TEXT NOT NULL, pruned_at TEXT, PRIMARY KEY (attempt_id, name))`;
+      yield* sql`CREATE TABLE usine_attempts (attempt_id TEXT PRIMARY KEY, outcome_json TEXT)`;
+      yield* sql`CREATE TABLE usine_item_projections (item_key TEXT PRIMARY KEY, settled_at TEXT)`;
+      const task = ItemKey.make(jsonKey(["github", "acme/demo", 42]));
+      const schedule = ItemKey.make(jsonKey(["schedule", "acme/demo"]));
+      const settled = "2026-12-01T00:00:00.000Z";
+      yield* sql`INSERT INTO usine_item_projections VALUES (${task},${settled})`;
+      for (const [attempt, number] of [
+        ["task", 42],
+        ["schedule", null],
+      ] as const) {
+        yield* sql`INSERT INTO usine_attempts VALUES (${attempt},'{"_tag":"Succeeded"}')`;
+        yield* sql`INSERT INTO usine_step_outputs VALUES (${attempt},'run','execute',${output.name},${output.type},'Acme/Demo',${number},NULL,26,${output.sha256},X'01',${settled},NULL)`;
+      }
+      const services = yield* Layer.build(sqliteStepOutputLayer);
+      const store = Context.get(services, StepOutputStore);
+      const refs = yield* store.list(task, Option.some(output.type));
+      assert.deepStrictEqual(
+        refs.map(({ attemptId }) => attemptId),
+        ["task"],
+      );
+      const atCutoff = yield* store.prune(DateTime.makeUnsafe(settled));
+      assert.strictEqual(atCutoff, 0);
+      const pastCutoff = yield* store.prune(DateTime.makeUnsafe("2026-12-01T00:00:01.000Z"));
+      assert.strictEqual(pastCutoff, 1);
+      const ticks = yield* store.list(schedule, Option.none());
+      assert.deepStrictEqual(
+        ticks.map(({ prunedAt }) => prunedAt),
+        [Option.none()],
+      );
+    }).pipe(Effect.scoped, Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
+);

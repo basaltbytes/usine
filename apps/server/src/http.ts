@@ -68,7 +68,7 @@ import { fromConfiguration, fromConfigurationRevision } from "./configuration/ht
 import { type UpgradeError, ServerUpgrades } from "./upgrade/control.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import { type CommitSha, RepositoryName } from "@usine/core/repository";
-import type { ItemNumber } from "@usine/core/item";
+import type { GitHubItemNumber } from "@usine/github/item";
 import { type ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import {
   type ApiErrorOf,
@@ -225,7 +225,7 @@ const pullRequestFiles = Effect.fn("Http.pullRequestFiles")(function* (
   params: {
     readonly project: ProjectId;
     readonly repository: RepositoryName;
-    readonly item: ItemNumber;
+    readonly item: GitHubItemNumber;
   },
   query: {
     readonly _tag: (PullRequestFilesQuery | CommitRangeFilesQuery)["_tag"];
@@ -658,9 +658,13 @@ const walkthroughHandlers = HttpApiBuilder.group(OperatorApi, "walkthrough", (ro
 const repositoryTask =
   <A, E, R>(
     span: string,
-    read: (repository: RepositoryName, item: ItemNumber) => Effect.Effect<A, E, R>,
+    read: (repository: RepositoryName, item: GitHubItemNumber) => Effect.Effect<A, E, R>,
   ) =>
-  (params: { readonly owner: string; readonly repository: string; readonly item: ItemNumber }) =>
+  (params: {
+    readonly owner: string;
+    readonly repository: string;
+    readonly item: GitHubItemNumber;
+  }) =>
     Effect.gen(function* () {
       const repository = yield* projectRepository(params);
       yield* Effect.annotateCurrentSpan({ repository, item: params.item });

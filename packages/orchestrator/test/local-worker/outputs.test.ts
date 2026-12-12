@@ -1,7 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { ItemKey, ItemNumber } from "@usine/core/item";
 import { MAX_STEP_OUTPUT_BYTES, StepOutputName, StepOutputType } from "@usine/core/step/output";
 import { type StubParent, stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
 import { StepOutputStore } from "@usine/engine/step-outputs";
@@ -69,10 +68,7 @@ describe("local step outputs", () => {
       ({ engine }) =>
         Effect.gen(function* () {
           const base = submission(1);
-          const accepted = yield* engine.submit({
-            ...base,
-            itemKey: ItemKey.make(jsonKey(["github", "acme/demo", 1])),
-          });
+          const accepted = yield* engine.submit(base);
           assert(accepted._tag === "Claimed");
           const finished = yield* waitFor(engine, accepted.runId, "Succeeded");
           assert(Option.isSome(finished.step.result));
@@ -88,8 +84,7 @@ describe("local step outputs", () => {
           assert.strictEqual(committed.trim(), "result.txt");
           const store = yield* StepOutputStore;
           const refs = yield* store.list(
-            base.repository,
-            ItemNumber.make(1),
+            base.itemKey,
             Option.some(StepOutputType.make("balade.walkthrough")),
           );
           assert.lengthOf(refs, 1);

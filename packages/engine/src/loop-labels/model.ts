@@ -46,5 +46,6 @@ export class LoopLabelWriteError extends Schema.TaggedError<
   Brand.Brand<"@usine/engine/loop-labels/model/LoopLabelWriteError">
 >("@usine/engine/LoopLabelWriteError")("LoopLabelWriteError", {
   /** The operator-facing reason, such as GitHub's response. */
+  repository: RepositoryName,
   message: Schema.NonEmptyString,
 }) {}

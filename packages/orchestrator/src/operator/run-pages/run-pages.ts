@@ -1,3 +1,4 @@
+import { itemReferenceFor } from "../item/reference.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { type AccessDenied, requirePermission } from "@usine/core/access";
 import { sameAgent } from "@usine/core/agent";
@@ -84,6 +85,7 @@ const makeRunPages = Effect.gen(function* () {
   const reader = yield* RunReader;
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
+  const describeItem = yield* itemReferenceFor;
   const usageReader = yield* RunUsageReader;
   const stops = yield* UnconfirmedStops;
   const engine = yield* Effect.serviceOption(RunEngine);
@@ -226,6 +228,11 @@ const makeRunPages = Effect.gen(function* () {
       instance,
       runId,
     );
+    const item = yield* describeItem(
+      itemReader,
+      snapshot.itemKey,
+      instance.loops.find(({ name }) => name === snapshot.run.loop)?.trigger.on,
+    );
     const [transcript, sessionState, personalToken] = yield* Effect.all(
       [
         readTranscript(reader, snapshot, request),
@@ -241,7 +248,7 @@ const makeRunPages = Effect.gen(function* () {
     return RunDetailView.make({
       ...context,
       personalToken,
-      run: runView(snapshot, paused, runWorkers, waits, engineWaits),
+      run: runView(snapshot, paused, runWorkers, waits, engineWaits, item),
       eventDedupKey: snapshot.event.dedupKey,
       eventPayload: snapshot.event.payload,
       transcript: transcript.events,

@@ -1,3 +1,4 @@
+import { numberIn, labelApply } from "./label-writer.ts";
 import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
 import { StepCompletion } from "@usine/core/step/result";
 import {
@@ -1111,7 +1112,8 @@ const outcomeWriter = (onApply: () => Effect.Effect<void>) =>
         findings: LoopOutcome.make({ when: "Findings." }),
       }),
     onGreen: () => Effect.succeedNone,
-    apply: onApply,
+    numberIn,
+    apply: labelApply(onApply),
   });
 
 describe("store failures in a Run's fiber", () => {

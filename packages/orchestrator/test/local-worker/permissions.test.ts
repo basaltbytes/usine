@@ -17,7 +17,7 @@ import {
   type StubParent,
   StubStorage,
 } from "@usine/durable/testing";
-import { hostLoginLockLayer, CheckoutRequest, CredentialProvider, Executor } from "@usine/executor";
+import { hostLoginLockLayer, CheckoutRequest, CodeHost, Executor } from "@usine/executor";
 import { layer as localExecutorLayer } from "@usine/executor/local";
 import { ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Redacted } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -52,8 +52,10 @@ describe("local worker Loop permissions", () => {
         const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usine-permissions-" });
         const remote = yield* makeRemote(root);
         const issued: Array<LoopPermissions> = [];
-        const credentials = Layer.succeed(CredentialProvider)({
-          issue: (_repository, _attemptId, permissions) =>
+        const credentials = Layer.succeed(CodeHost)({
+          cloneUrl: (name) => `https://github.com/${name}.git`,
+          webUrl: (name) => `https://github.com/${name}`,
+          credential: (_repository, _attemptId, permissions) =>
             Effect.sync(() => {
               issued.push(permissions);
               return workerCredential(Redacted.make(TOKEN));
@@ -175,8 +177,10 @@ describe("local worker Loop permissions", () => {
       const ambient = "ghp_ambient-operator-token";
       const issued: Array<LoopPermissions> = [];
       const environments: Array<Record<string, string>> = [];
-      const credentials = Layer.succeed(CredentialProvider)({
-        issue: (_repository, _attemptId, permissions) =>
+      const credentials = Layer.succeed(CodeHost)({
+        cloneUrl: (name) => `https://github.com/${name}.git`,
+        webUrl: (name) => `https://github.com/${name}`,
+        credential: (_repository, _attemptId, permissions) =>
           Effect.sync(() => {
             issued.push(permissions);
             return workerCredential(Redacted.make(TOKEN));

@@ -1,7 +1,7 @@
 import { StoreFailed } from "../errors/errors.ts";
 import { laneErrors, taskErrors } from "./errors.ts";
 import { StaleOn, staleOn, type Staleness } from "../changes.ts";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { ProjectId } from "@usine/core/project";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api";
@@ -93,7 +93,7 @@ export const taskRunsRead = HttpApiEndpoint.get(
     params: {
       owner: repositoryPart,
       repository: repositoryPart,
-      item: Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
+      item: Schema.FiniteFromString.pipe(Schema.decodeTo(PullRequestNumber)),
     },
     query: { offset },
     success: Schema.Struct({

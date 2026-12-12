@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import {
   StepOutput,
@@ -124,6 +125,7 @@ const seed = (directory: string) =>
   Effect.gen(function* () {
     const engine = yield* RunEngine;
     const submission = Submission.make({
+      source: Option.some(PluginName.make("github")),
       event: Event.make({
         id: EventId.make("evidence"),
         dedupKey: DedupKey.make("evidence"),

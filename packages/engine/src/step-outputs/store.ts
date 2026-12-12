@@ -1,5 +1,5 @@
 import { AttemptId } from "@usine/core/attempt";
-import { ItemNumber } from "@usine/core/item";
+import { ItemKey } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
@@ -18,8 +18,7 @@ export class StepOutputContext extends Schema.Class<
   runId: RunId,
   stepName: StepName,
   repository: RepositoryName,
-  /** Schedule runs have no item number. */
-  itemNumber: Schema.OptionFromNullOr(ItemNumber),
+  itemKey: ItemKey,
 }) {}
 
 /** Output metadata returned without reading its body. */
@@ -65,8 +64,7 @@ export class StepOutputStore extends Context.Service<
     ) => Effect.Effect<void, EnginePersistenceError>;
     /** Lists refs from succeeded attempts for an item, optionally restricted to an opaque type. */
     readonly list: (
-      repository: RepositoryName,
-      itemNumber: ItemNumber,
+      itemKey: ItemKey,
       type: Option.Option<StepOutputType>,
     ) => Effect.Effect<ReadonlyArray<StoredStepOutput>, EnginePersistenceError>;
     /**

@@ -2,7 +2,7 @@ import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 
 import { AttemptId } from "@usine/core/attempt";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { LoopName, OutcomeName } from "@usine/core/loop";
 import { PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
@@ -15,7 +15,7 @@ import { BoardLaneId } from "../board.ts";
 import { ConfigurationEntityRequest } from "../configuration/entities.ts";
 import { repositoryPart } from "./reads.ts";
 
-const itemNumber = Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber));
+const itemNumber = Schema.FiniteFromString.pipe(Schema.decodeTo(PullRequestNumber));
 
 export const runParams = { runId: RunId };
 export const loopParams = { loop: LoopName };

@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { runCan, stateView } from "./support/can.ts";
 import { catalog } from "@usine/agents/harness";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -5,16 +6,13 @@ import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { AgentName } from "@usine/core/agent";
 import { DedupKey, Event, EventId } from "@usine/core/event";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import {
-  ItemContentHash,
-  ItemProjection,
-  ItemProjectionSource,
-} from "@usine/engine/item-projection";
-import { DateTime, Effect, Schema } from "effect";
+import { ItemContentHash, ItemProjection } from "@usine/engine/item-projection";
+import { Option, DateTime, Effect, Schema } from "effect";
 import { projectBoard } from "../src/board/projection.ts";
 import type { BoardView } from "@usine/api/board";
 import { RunSummaryView, type RunStateTag } from "@usine/api/run";
@@ -51,9 +49,10 @@ const itemKey = (number: number) => ItemKey.make(`github:${repository}:${number}
 const issue = (number: number, labels: ReadonlyArray<string>) =>
   ItemProjection.make({
     itemKey: itemKey(number),
-    repository,
-    source: ItemProjectionSource.make("github.issue"),
-    number: ItemNumber.make(number),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.issue"),
+    ordinal: GitHubItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}:${labels.join(",")}`),
     payload: {
       number,
@@ -78,9 +77,10 @@ const issue = (number: number, labels: ReadonlyArray<string>) =>
 const pullRequest = (number: number, labels: ReadonlyArray<string>, merged = false) =>
   ItemProjection.make({
     itemKey: itemKey(number),
-    repository,
-    source: ItemProjectionSource.make("github.pr"),
-    number: ItemNumber.make(number),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.pr"),
+    ordinal: GitHubItemNumber.make(number),
     contentHash: ItemContentHash.make(`pr-${number}:${labels.join(",")}:${merged}`),
     payload: {
       number,
@@ -123,7 +123,7 @@ const run = (item: ItemProjection, loop: string, state: RunStateTag) =>
       model: ModelId.make("test-model"),
       effort: "high",
     }),
-    id: RunId.make(`${loop}-${item.number}`),
+    id: RunId.make(`${loop}-${item.ordinal}`),
     itemKey: item.itemKey,
     loop: LoopName.make(loop),
     repository,

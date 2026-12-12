@@ -1,6 +1,6 @@
 import type { ProjectId } from "@usine/core/project";
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import type { BoardLaneView, BoardTaskView } from "@usine/api/board";
 import { useEffect } from "react";
@@ -76,7 +76,7 @@ export const useBoardMoves = (
       readonly repository: RepositoryName;
       readonly boardProject: ProjectId;
       readonly itemKey: ItemKey;
-      readonly item: ItemNumber;
+      readonly item: PullRequestNumber;
       readonly toLane: BoardLaneView["id"];
       readonly tracking: TrackedMove;
     }) => {

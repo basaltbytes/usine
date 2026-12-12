@@ -1,4 +1,5 @@
 import { type Brand, Effect, Option, Schema } from "effect";
+import { IssueNumber } from "./issue.ts";
 import { nonBlankString } from "./checks.ts";
 import { Source } from "./expression.ts";
 import { GitHubLabelName, uniqueLabelNames } from "./label.ts";
@@ -136,6 +137,42 @@ const markedOutcomeHeader = /^\[usine:outcome(?:[ \t]+([^\]\r\n]*))?\]/u;
 export const markedOutcome = (report: string): Option.Option<string> => {
   const header = markedOutcomeHeader.exec(report.trimStart());
   return header === null ? Option.none() : Option.some((header[1] ?? "").trim());
+};
+
+export type IssueMarker =
+  | { readonly _tag: "Reported"; readonly number: IssueNumber }
+  | { readonly _tag: "Malformed"; readonly line: string };
+
+export const issueLabel = (marker: IssueMarker) =>
+  marker._tag === "Reported" ? `#${marker.number}` : marker.line;
+
+/** Returns unique issue numbers and preserves malformed markers for the failure report. */
+export const reportedIssues = (report: string): ReadonlyArray<IssueMarker> => {
+  const issues = new Map<string, IssueMarker>();
+  let fence = "";
+  for (const raw of report.split(/\r?\n/u)) {
+    const line = raw.trim();
+    if (fence !== "") {
+      if (line.startsWith(fence) && [...line].every((character) => character === fence[0]))
+        fence = "";
+      continue;
+    }
+    const opening = /^(`{3,}|~{3,})/u.exec(line);
+    if (opening !== null) {
+      fence = opening[0];
+      continue;
+    }
+    if (!line.startsWith("[usine:issue")) continue;
+    const match = /^\[usine:issue ([1-9]\d*)\]$/u.exec(line);
+    const number = IssueNumber.makeOption(Number(match?.[1]));
+    issues.set(
+      line,
+      Option.isSome(number)
+        ? { _tag: "Reported", number: number.value }
+        : { _tag: "Malformed", line },
+    );
+  }
+  return [...issues.values()];
 };
 
 /** Returns the label change of `outcome`. */

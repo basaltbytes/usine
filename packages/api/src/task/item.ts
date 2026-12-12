@@ -1,5 +1,5 @@
 import { LaneItemState } from "@usine/core/project";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
@@ -62,7 +62,7 @@ export class ItemView extends Schema.Class<ItemView, Brand.Brand<"@usine/api/tas
   /** Whether the item is an issue or pull request. */
   kind: Schema.Literals(["issue", "pr"]),
   /** The GitHub item number within its repository. */
-  number: ItemNumber,
+  number: PullRequestNumber,
   /** The last polled GitHub title. */
   title: Schema.String,
   /** The GitHub URL for the item. */

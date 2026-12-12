@@ -7,13 +7,13 @@ import {
   greenLabelMutations,
   UnverifiedHandoff,
 } from "../src/ci.ts";
-import { ItemNumber } from "../src/item.ts";
+import { PullRequestNumber } from "../src/item.ts";
 import { GitHubLabelName } from "../src/label.ts";
 import { LoopGreenLabels, LoopLabelChange } from "../src/loop.ts";
 
 const labels = (...names: ReadonlyArray<string>) => names.map((name) => GitHubLabelName.make(name));
-const issue = ItemNumber.make(12);
-const pullRequest = ItemNumber.make(71);
+const issue = PullRequestNumber.make(12);
+const pullRequest = PullRequestNumber.make(71);
 
 it("returns the item's change, then the pull request's change", () => {
   const green = LoopGreenLabels.make({

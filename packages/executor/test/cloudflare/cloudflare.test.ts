@@ -57,7 +57,7 @@ describe("cloudflare Worker", { timeout: SANDBOX_TEST_TIMEOUT }, () => {
           assert.isTrue(
             sandbox.commands.some(
               (line) =>
-                line.includes("'clone'") && line.includes("'https://github.com/acme/demo.git'"),
+                line.includes("'clone'") && line.includes("'https://code.example/acme/demo.git'"),
             ),
           );
         }).pipe(

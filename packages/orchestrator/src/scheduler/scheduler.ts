@@ -1,3 +1,4 @@
+import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
@@ -16,6 +17,7 @@ import type { PluginName } from "@usine/core/plugin";
 import type { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import {
+  CodeHost,
   CheckoutRequest,
   Executor,
   ExecutorError,
@@ -304,7 +306,14 @@ export const stepExecutorLayer = (
 ): Layer.Layer<
   StepExecutor | WorkerStatus,
   ExecutorError | UnsupportedWorkerError,
-  CurrentInstance | Executor | GitHubIdentity | ExpressionEngine | StreamCatalog | TriggerSources
+  | CurrentInstance
+  | Executor
+  | GitHubIdentity
+  | ExpressionEngine
+  | StreamCatalog
+  | TriggerSources
+  | ItemProjectionReader
+  | CodeHost
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -313,7 +322,8 @@ export const stepExecutorLayer = (
       const expressions = yield* ExpressionEngine;
       const streams = yield* StreamCatalog;
       const sources = yield* TriggerSources;
-      const positionOf = positionFor(instances, expressions, streams, sources);
+      const host = yield* CodeHost;
+      const positionOf = positionFor(instances, expressions, streams, sources, host);
       const identity = yield* GitHubIdentity;
       const workers = yield* validateWorkers(executor.kind, config.workers);
       const bus = yield* ChangeBus;
@@ -347,6 +357,7 @@ export const stepExecutorLayer = (
       const machines = options.machines;
       const declaredWorkers = yield* Ref.make(workers);
       // The machine of each Run's lease, which `execute` gives to the Run's Attempt.
+      const projections = yield* ItemProjectionReader;
       const runMachines = yield* Ref.make<ReadonlyMap<RunId, RunMachine>>(new Map());
       const provisioning = yield* provisioningPausesFor(instances, (worker) =>
         Effect.gen(function* () {
@@ -356,10 +367,16 @@ export const stepExecutorLayer = (
           for (const [runId, lease] of yield* Ref.get(runMachines)) {
             if (lease.worker !== worker) continue;
             const audience = { _tag: "Loop", loop: lease.loop } as const;
-            changes.push(
-              { audience, target: { kind: "run", id: runId } },
-              { audience, target: { kind: "item", id: lease.itemKey } },
-            );
+            changes.push({ audience, target: { kind: "run", id: runId } });
+            const target = yield* Effect.result(projections.target(lease.itemKey));
+            if (Result.isFailure(target)) {
+              yield* Effect.logWarning("Could not read the changed item repository", {
+                item: lease.itemKey,
+                error: target.failure,
+              });
+              continue;
+            }
+            changes.push({ audience, target: target.success });
           }
           yield* bus.publish(changes);
         }),

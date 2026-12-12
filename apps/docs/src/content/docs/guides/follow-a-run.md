@@ -35,6 +35,16 @@ Follow work on an issue or pull request from the task page, the run drawer, and 
 
 Confirm that live transcripts follow new activity automatically until you scroll up or inspect a tool call; scroll to the bottom or select **Jump to latest** to resume following. Schedule runs appear under **Runs without a card** on the project board. In multi-repository projects, use the **Repository** filter on the task page to filter by repository.
 
+## Issues opened by the agent
+
+The run page links to each GitHub issue the agent opened and reported. The issue's task page links back to the run and its source item.
+
+The agent reports each issue on its own line, for example `[usine:issue 7]`. If the loop requires an outcome marker, that marker comes first. usine ignores examples in fenced code blocks and repeated numbers. It checks only the issues the agent names in a successful report.
+
+usine verifies that each number belongs to an issue the attempt's GitHub account created in the work repository during the attempt. A malformed line or failed check fails the attempt and records none of the reported issues. If GitHub is unavailable during verification, usine lists the reported numbers and waits for you to retry.
+
+If a Git or GitHub read fails while collecting results after verification, **Needs attention** shows an infrastructure failure. The failure message lists the reported issues. Check those numbers on GitHub before retrying to avoid opening duplicates.
+
 ## Run states
 
 | State | Meaning |

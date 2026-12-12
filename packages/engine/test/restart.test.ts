@@ -5,7 +5,6 @@ import {
   StepOutputSha256,
 } from "@usine/core/step/output";
 import { StepOutputContext, StepOutputStore } from "../src/step-outputs/store.ts";
-import { StepCompletion } from "@usine/core/step/result";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import type { Attempt, AttemptId, StopReason } from "@usine/core/attempt";
@@ -18,7 +17,7 @@ import {
 import type { InstanceDirectory } from "@usine/core/instance";
 import { CommitSha } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
-import { Comment, type StepResult } from "@usine/core/step/result";
+import { StepCompletion, Comment, type StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import {
   Context,
@@ -781,7 +780,7 @@ describe("engine restart", () => {
               runId: succeeded.runId,
               stepName: pendingAttempt.stepName,
               repository: succeeding.repository,
-              itemNumber: Option.none(),
+              itemKey: succeeding.itemKey,
             }),
             [document],
           );

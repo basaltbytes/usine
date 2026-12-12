@@ -45,7 +45,7 @@ import {
 } from "../../src/checkout/checkout.ts";
 import {
   CheckoutRequest,
-  CredentialProvider,
+  CodeHost,
   ExecutorOperationError,
   WorkerCredential,
 } from "../../src/executor.ts";
@@ -334,7 +334,7 @@ export interface ProcessOptions {
   /** Wraps the stub runtime, for tests that change one of its durable operations. */
   readonly runtime?: (stub: Layer.Layer<AttemptRuntime>) => Layer.Layer<AttemptRuntime>;
   /** Issues the Attempts' credentials instead of the test token. */
-  readonly credentials?: Layer.Layer<CredentialProvider>;
+  readonly credentials?: Layer.Layer<CodeHost>;
 }
 
 /**
@@ -372,8 +372,10 @@ export const inProcess = <A, E, R>(
         stubAttemptRuntime(options.storage ?? new StubStorage(), options.parent ?? completes),
       ),
       options.credentials ??
-        Layer.succeed(CredentialProvider)({
-          issue: (_repository, attemptId) =>
+        Layer.succeed(CodeHost)({
+          cloneUrl: (name) => `https://github.com/${name}.git`,
+          webUrl: (name) => `https://github.com/${name}`,
+          credential: (_repository, attemptId) =>
             Effect.map(DateTime.now, (now) => {
               stand.issued.push(attemptId);
               return WorkerCredential.make({

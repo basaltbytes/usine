@@ -2,8 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { LoopFile } from "@usine/config/loop";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { Source } from "@usine/core/expression";
-import { ItemKey } from "@usine/core/item";
-import { type SourceFailure, StreamName } from "@usine/core/plugin";
+import { sourceItemKey } from "@usine/core/item";
+import { type SourceFailure, PluginName, StreamName } from "@usine/core/plugin";
 import type { Submission } from "@usine/engine/engine";
 import { type IntakeResult, Sources, type TriggerSource } from "@usine/plugin/source";
 import { Effect, Layer, Option, Queue } from "effect";
@@ -55,8 +55,10 @@ const observeThroughGate = (approval: TriggerSource["approval"], pings = 1) =>
                 for (let count = 1; count <= pings; count++) {
                   const result = yield* context.intake.observe({
                     stream: ping,
-                    repository,
-                    item: ItemKey.make(`gate:${count}`),
+                    repository: Option.some(repository),
+                    ordinal: 0,
+                    settledAt: Option.none(),
+                    item: sourceItemKey(PluginName.make("gate"), [count]),
                     cycleGeneration: CycleGeneration.make(0),
                     payload: { message: `ping ${count}` },
                     changedAt: Option.none(),

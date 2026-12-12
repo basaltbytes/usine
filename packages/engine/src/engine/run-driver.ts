@@ -1,4 +1,3 @@
-import { GitHubItemKey } from "@usine/core/item";
 import { StepOutputContext, StepOutputStore } from "../step-outputs/store.ts";
 import { ChangeBus } from "@usine/core/changes";
 import type { Attempt, AttemptId } from "@usine/core/attempt";
@@ -17,7 +16,6 @@ import {
   Option,
   Ref,
   Result,
-  Schema,
 } from "effect";
 import { Digest } from "effect/crypto";
 import { ItemProjectionWriter } from "../item-projection/item-projection.ts";
@@ -462,10 +460,12 @@ export class RunDriver extends Context.Service<
         submission: Submission,
       ) {
         yield* Effect.annotateCurrentSpan({ attemptId: attempt.id, runId: attempt.runId });
-        const item = Option.map(
-          Schema.decodeOption(GitHubItemKey)(submission.itemKey),
-          ([, , number]) => number,
-        );
+        const item = labelWriter.numberIn(submission.itemKey, submission.repository);
+        if (Option.isSome(submission.ciPolicy) && Option.isNone(item))
+          yield* Effect.logInfo(
+            "Skipped on-green item labels because the item is outside the work repository",
+            { itemKey: submission.itemKey, repository: submission.repository },
+          );
         if (Result.isSuccess(completion) && completion.success.outputs.length > 0) {
           yield* outputs
             .write(
@@ -474,7 +474,7 @@ export class RunDriver extends Context.Service<
                 runId: attempt.runId,
                 stepName: attempt.stepName,
                 repository: submission.repository,
-                itemNumber: item,
+                itemKey: submission.itemKey,
               }),
               completion.success.outputs,
             )

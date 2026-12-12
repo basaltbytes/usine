@@ -1,7 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import type { AttemptId } from "@usine/core/attempt";
-import type { ItemNumber } from "@usine/core/item";
-import type { RepositoryName } from "@usine/core/repository";
+import type { ItemKey } from "@usine/core/item";
 import type { StepOutput } from "@usine/core/step/output";
 import { DateTime, Effect, Layer, Option, Order, Ref } from "effect";
 import type { EnginePersistenceError } from "../engine/error.ts";
@@ -27,8 +26,7 @@ interface Entry {
 export const memoryStepOutputLayer = (
   succeeded: (attemptId: AttemptId) => Effect.Effect<boolean, EnginePersistenceError>,
   closedAt: (
-    repository: RepositoryName,
-    itemNumber: ItemNumber,
+    itemKey: ItemKey,
   ) => Effect.Effect<Option.Option<DateTime.Utc>, EnginePersistenceError> = () =>
     Effect.succeedNone,
 ) =>
@@ -74,14 +72,12 @@ export const memoryStepOutputLayer = (
             outputs: outputs.length,
           });
         }),
-        list: Effect.fn("StepOutputStore.list")(function* (repository, itemNumber, type) {
-          yield* Effect.annotateCurrentSpan({ repository, itemNumber });
+        list: Effect.fn("StepOutputStore.list")(function* (itemKey, type) {
+          yield* Effect.annotateCurrentSpan({ itemKey });
           const current = yield* Ref.get(state);
           const matching = [...current.values()].filter(
             ({ ref }) =>
-              ref.repository.toLowerCase() === repository.toLowerCase() &&
-              Option.contains(ref.itemNumber, itemNumber) &&
-              (Option.isNone(type) || ref.type === type.value),
+              ref.itemKey === itemKey && (Option.isNone(type) || ref.type === type.value),
           );
           const visible = yield* Effect.filter(matching, ({ ref }) => succeeded(ref.attemptId));
           return visible
@@ -106,8 +102,8 @@ export const memoryStepOutputLayer = (
           const prunedAt = yield* DateTime.now;
           const current = yield* Ref.get(state);
           const expired = yield* Effect.filter([...current.entries()], ([, { ref }]) =>
-            Option.isNone(ref.prunedAt) && Option.isSome(ref.itemNumber)
-              ? closedAt(ref.repository, ref.itemNumber.value).pipe(
+            Option.isNone(ref.prunedAt)
+              ? closedAt(ref.itemKey).pipe(
                   Effect.map(Option.exists((closed) => DateTime.isLessThan(closed, closedBefore))),
                 )
               : Effect.succeed(false),

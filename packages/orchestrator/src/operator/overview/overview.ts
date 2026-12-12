@@ -24,7 +24,8 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
-import { GitHubItemKey, type ItemKey } from "@usine/core/item";
+import { type ItemKey } from "@usine/core/item";
+import { itemReferenceFor } from "../item/reference.ts";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import {
   RunEngine,
@@ -49,7 +50,6 @@ import {
   Effect,
   Layer,
   Option,
-  Schema,
   SynchronizedRef,
 } from "effect";
 import { readBoardItems } from "../../board/selection.ts";
@@ -174,6 +174,7 @@ const makeOverviewReader = Effect.gen(function* () {
   const loopLabels = yield* LoopLabelRecords;
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
+  const describeItem = yield* itemReferenceFor;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const tokens = yield* GitHubTokenRecord;
   // Without sources, as in setup mode, no source has failures.
@@ -440,19 +441,13 @@ const makeOverviewReader = Effect.gen(function* () {
       ),
     ];
     for (const ask of cycleAsks) {
-      const item = Schema.decodeOption(GitHubItemKey)(ask.itemKey);
+      const item = yield* describeItem(itemReader, ask.itemKey);
       needsYou.push(
         CycleBudgetFact.make({
           id: `cycle-budget:${ask.id}`,
           ask,
-          itemLabel: Option.match(item, {
-            onNone: () => ask.itemKey,
-            onSome: ([, repository, number]) => `${repository}#${number}`,
-          }),
-          itemUrl: Option.match(item, {
-            onNone: () => null,
-            onSome: ([, repository, number]) => `https://github.com/${repository}/issues/${number}`,
-          }),
+          itemLabel: item.label,
+          itemUrl: Option.getOrNull(Option.map(item.url, String)),
         }),
       );
     }

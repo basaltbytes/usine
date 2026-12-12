@@ -5,7 +5,7 @@ import { type RepositoryName, safeSegment } from "@usine/core/repository";
 import type { WorkerName } from "@usine/core/worker";
 import { Effect, Redacted, Semaphore } from "effect";
 import { credentialEnvironment, GH_CONFIG, ghHostsConfig } from "../credential-environment.ts";
-import { CredentialProvider, type ExecutorOperation, type WorkerCredential } from "../executor.ts";
+import { CodeHost, type ExecutorOperation, type WorkerCredential } from "../executor.ts";
 import type { RemoteCommands } from "../remote/commands.ts";
 import type { RemoteAccess } from "../remote/machine.ts";
 import { renewableCredential } from "../renewable-credential.ts";
@@ -54,7 +54,7 @@ const credentialsRoot = (machine: SshMachine): string => `${machine.workerDirect
 export const sshCredentialsFor = Effect.fn("SshExecutor.credentialsFor")(function* (
   commands: RemoteCommands,
 ) {
-  const provider = yield* CredentialProvider;
+  const provider = yield* CodeHost;
   const active = new Set<string>();
   const membership = yield* Semaphore.make(1);
 
@@ -154,7 +154,7 @@ export const sshCredentialsFor = Effect.fn("SshExecutor.credentialsFor")(functio
       ),
     );
     const credential = yield* renewableCredential(
-      provider.issue,
+      provider.credential,
       repository,
       attemptId,
       permissions,

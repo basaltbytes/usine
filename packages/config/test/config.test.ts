@@ -1759,6 +1759,13 @@ workers:
         );
         expect(pr.check).toEqual(Option.some("usine/walkthrough"));
         expect(formatLoop(pr)).toContain(check);
+        const invalidRepository = yield* parser
+          .parseLoopFile(
+            InstancePath.make("loops/walkthrough.md"),
+            formatLoop(pr).replace(check, `${check}repository: acme/other\n`),
+          )
+          .pipe(Effect.flip);
+        expect(invalidRepository.message).toContain("must use the trigger repository");
         const reparsed = yield* parser.parseLoopFile(
           InstancePath.make("loops/walkthrough.md"),
           formatLoop(pr),
@@ -1939,6 +1946,25 @@ Triage.`,
       expect(Option.isSome(scheduled.ci)).toBe(true);
       expect(scheduled.labels).toStrictEqual(Option.none());
     }).pipe(Effect.provide(testParserLayer)),
+  );
+
+  it.effect("requires a work repository on streams without repository scope", () =>
+    Effect.gen(function* () {
+      const [issue] = testStreams;
+      assert(issue !== undefined);
+      const catalog = yield* makeStreamCatalog([
+        { ...issue, name: StreamName.make("test.ticket"), repository: "none" },
+      ]);
+      const parser = makeConfigParser(makeExpressionEngine(), catalog);
+      const failure = yield* parser
+        .parseLoopFile(
+          InstancePath.make("loops/develop.md"),
+          "---\ntrigger: { on: test.ticket, if: 'true' }\nagent: developer\n---\nDevelop.",
+        )
+        .pipe(Effect.flip);
+      expect(failure.message).toContain("A loop on test.ticket must set repository");
+      expect(failure.details?.map(({ path }) => path)).toEqual([["repository"]]);
+    }),
   );
 
   it.effect("rejects a CI policy on a stream that doesn't list ci", () =>

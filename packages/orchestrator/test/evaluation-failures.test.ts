@@ -50,7 +50,7 @@ import { TestClock } from "effect/testing";
 import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { gitHubItemKey } from "@usine/github/item";
 import {
   inertGitHubLabelWriterLayer,
   itemProjectionWriterLayer,

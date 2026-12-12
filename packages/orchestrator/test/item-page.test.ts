@@ -1,17 +1,14 @@
+import { Option } from "effect";
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubLabelName } from "@usine/core/label";
-import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
-import {
-  ItemContentHash,
-  ItemProjection,
-  ItemProjectionSource,
-} from "@usine/engine/item-projection";
+import { ItemContentHash, ItemProjection } from "@usine/engine/item-projection";
 import type { ProjectedItem } from "../src/board/items.ts";
 import { ItemEntryCursor, type ItemView } from "@usine/api/task";
 import { itemPage } from "../src/operator/item/projection.ts";
 import { jsonBytes, PAGE_BYTES, pageOf } from "../src/operator/page.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const author = (login: string) => ({ login });
@@ -19,9 +16,10 @@ const author = (login: string) => ({ login });
 const stored = (payload: ItemProjection["payload"]) =>
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, 7),
-    repository,
-    source: ItemProjectionSource.make("github.pr"),
-    number: ItemNumber.make(7),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.pr"),
+    ordinal: GitHubItemNumber.make(7),
     contentHash: ItemContentHash.make("hash"),
     payload,
   });
@@ -29,7 +27,7 @@ const stored = (payload: ItemProjection["payload"]) =>
 const projected: ProjectedItem = {
   itemKey: gitHubItemKey(repository, 7),
   kind: "pr",
-  number: ItemNumber.make(7),
+  number: GitHubItemNumber.make(7),
   title: "Fix the retry path",
   url: "https://github.com/basaltbytes/usine/pull/7",
   state: "pr-open",
@@ -43,7 +41,7 @@ const readAll = (item: ItemProjection) => {
   const pages: Array<ItemView> = [];
   let cursor: ItemEntryCursor | null = ItemEntryCursor.make({ entry: 0, offset: 0 });
   while (cursor !== null) {
-    const page: ItemView = itemPage(item, projected, cursor);
+    const page: ItemView = itemPage(repository, item, projected, cursor);
     pages.push(page);
     cursor = page.next;
   }
@@ -81,14 +79,24 @@ describe("item page", () => {
 
   it("reads a payload slice stored without comments, and an empty page past the end", () => {
     const item = stored({ body: null });
-    const page = itemPage(item, projected, ItemEntryCursor.make({ entry: 0, offset: 0 }));
+    const page = itemPage(
+      repository,
+      item,
+      projected,
+      ItemEntryCursor.make({ entry: 0, offset: 0 }),
+    );
     assert.deepStrictEqual(
       page.entries.map(({ kind, text, length }) => [kind, text, length]),
       [["body", "", 0]],
     );
     assert.isNull(page.author);
     assert.strictEqual(page.omitted, 0);
-    const past = itemPage(item, projected, ItemEntryCursor.make({ entry: 5, offset: 0 }));
+    const past = itemPage(
+      repository,
+      item,
+      projected,
+      ItemEntryCursor.make({ entry: 5, offset: 0 }),
+    );
     assert.deepStrictEqual(past.entries, []);
     assert.isNull(past.next);
   });

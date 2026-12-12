@@ -1,6 +1,6 @@
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { isApiError } from "@usine/api/errors";
 import { Option, Schema } from "effect";
@@ -12,7 +12,7 @@ import { taskNotFound } from "~/features/tasks/strings";
 import { overviewQuery, projectId, projectForRepository } from "~/lib/overview";
 
 const decodeNumber = Schema.decodeUnknownOption(
-  Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
+  Schema.FiniteFromString.pipe(Schema.decodeTo(PullRequestNumber)),
 );
 const TaskRoute = () => {
   const { repository, number } = Route.useLoaderData();

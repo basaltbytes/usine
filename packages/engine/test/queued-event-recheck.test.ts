@@ -1,7 +1,8 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { EventId } from "@usine/core/event";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { AttemptTask } from "@usine/core/attempt";
 import { BlockedFailure } from "@usine/core/attempt/failure";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
@@ -23,7 +24,6 @@ import {
   ItemContentHash,
   ItemProjection,
   ItemProjectionReader,
-  ItemProjectionSource,
   ItemProjectionWriter,
 } from "../src/item-projection/item-projection.ts";
 import { LoopControl } from "../src/loop-control/loop-control.ts";
@@ -171,9 +171,10 @@ describe("queued Event trigger re-check", () => {
             yield* (yield* ItemProjectionWriter).upsert(
               ItemProjection.make({
                 itemKey: ItemKey.make("item-1"),
-                repository,
-                source: ItemProjectionSource.make("github.issue"),
-                number: ItemNumber.make(1),
+                repository: Option.some(repository),
+                source: PluginName.make("github"),
+                stream: StreamName.make("github.issue"),
+                ordinal: PullRequestNumber.make(1),
                 contentHash: ItemContentHash.make("issue-1:open"),
                 payload: { state: "OPEN" },
               }),

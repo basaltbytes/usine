@@ -10,6 +10,10 @@ Harness credential providers, login mounts, and login egress hosts come from the
 
 Worker preflight checks each coding-agent brain with the shared `admitBrain` policy before probing binaries or credentials. Pi's descriptor permits local children; remote and sandbox refusals include the role, missing placement, and adapter reason.
 
+## Code host
+
+`CodeHost` supplies the clone URL, repository web URL, and attempt credential for the work repository. Local, SSH, and Cloudflare checkouts use `cloneUrl`. The SSH gateway still routes Git traffic through its proxy.
+
 ## Orchestrator model access
 
 `@usine/executor/gateway` exports `gatewayModelRouteFor(worker, repository, gateway)`, a `ModelRoute` for model runtimes on the orchestrator, such as the supervisor. It opens SSH forwards to the admin API and model proxy, checks the proxy's caller-token requirement, and registers an anonymous attachment. It reads the gateway's provider report (`GET /v1/providers`) when it opens, on each `credential` call, and after each renewal. While the latest report names `anthropic` and `openai` instead of protocol IDs, or the gateway has no report, the route sends requests to the provider prefixes (`/anthropic`, `/openai`). It logs a warning when it switches to the provider prefixes and an info line when it switches back to the protocol prefixes. `credential(protocol)` reports the gateway's credential kind; `request(protocol, body, headers, signal)` streams a model response with the caller token, after it removes from `headers` every header that the gateway reads a caller credential from. Provider credentials remain on the gateway. The attachment renews every two minutes, restores missing gateway state under the same ID, and detaches on scope closure.
@@ -136,7 +140,7 @@ The local adapter is the place (`src/local/place.ts`) that it gives the checkout
 
 `TURBO_CACHE_DIR` is `.usine/workers/<worker>/turbo`. Startup cache sweeps prune only the `*.git` directories the adapter creates under `repos/`, skip and log anything else at debug, and end with an info log of pruned, skipped, and failed counts.
 
-The local layer needs Effect `FileSystem`, `Path`, and `ChildProcessSpawner`, a `CredentialProvider`, and an `AttemptRuntime`.
+The local layer needs Effect `FileSystem`, `Path`, and `ChildProcessSpawner`, a `CodeHost`, and an `AttemptRuntime`.
 
 ### Restarts
 
@@ -230,7 +234,7 @@ Before removing an attempt container with recorded memory kills, or one started 
 
 The SSH user needs permission to read host kernel logs. On systemd workers, add that user to `systemd-journal` and reconnect SSH. New Hetzner worker images grant this membership. Keep kernel logs available until attempt cleanup; details from older attempts cannot be reconstructed from the counter alone.
 
-Prepare mints the attempt's single-repo token through the `CredentialProvider`, writes it with a gh `hosts.yml` to `<root>/workers/<name>/credentials/<attempt>`, and fetches the bare cached clone from `https://github.com/<repository>.git` with git's credential helper reading that file. The token goes over the writing command's stdin, so it's in no command line, process environment, or log, and git and gh output is scrubbed of it. As on the local worker, git and harvest commands renew a token that expires within five minutes; children, harvesting, and the salvage push export the same file paths, so they read the latest token. Cleanup stops the children, removes the checkout, then the credential directory. A process's first use of a worker, for an attempt or startup reconciliation, removes credentials an earlier process left; a reattached attempt gets a fresh one.
+Prepare mints the attempt's single-repo token through the `CodeHost`, writes it with a gh `hosts.yml` to `<root>/workers/<name>/credentials/<attempt>`, and fetches the bare cached clone from the URL returned by `CodeHost.cloneUrl` with git's credential helper reading that file. The token goes over the writing command's stdin, so it's in no command line, process environment, or log, and git and gh output is scrubbed of it. As on the local worker, git and harvest commands renew a token that expires within five minutes; children, harvesting, and the salvage push export the same file paths, so they read the latest token. Cleanup stops the children, removes the checkout, then the credential directory. A process's first use of a worker, for an attempt or startup reconciliation, removes credentials an earlier process left; a reattached attempt gets a fresh one.
 
 Children, pid files, the kill script, sweeps, salvage, recovery, and reattachment share the exe.dev worker's code, the remote adapter in `src/remote/remote.ts`, whose place is the attempt's checkout on the machine; in a container, the pid files and the kill script are inside it.
 
@@ -290,7 +294,7 @@ A Hetzner server is created from `image` with the project's SSH key, in `network
 
 Preflight of a provisioned worker creates no machine: it checks the provider token, the image, SSH key, network, and firewall or the account's limits, the gateway's admin API, and that each harness has a credential outside the machine: Claude Code needs `anthropic` in the gateway's `llmProviders` or `apiKeys.anthropic`, which each attempt gets as `ANTHROPIC_API_KEY`; Codex needs `openai` there or `apiKeys.openai`, which each attempt gets as `OPENAI_API_KEY` with a `CODEX_HOME` whose `config.toml` reads it; and Pi is refused. Its report's `deferred` says that the harnesses are checked on the first machine and after the configured interval.
 
-The SSH layer needs a `ChildProcessSpawner`, a `CredentialProvider`, an `AttemptRuntime`, an `HttpClient` for admin and provider APIs (use `NodeHttpClient.layerNodeHttp` from `@effect/platform-node` for Boat tailnet workers so gateway probes preserve the explicit `Host` header), and a `FileSystem` and `Path` for host key, public key, and worker record files. It provides `SshWorkers` and `WorkerMachines` beside the `Executor`, starting with the workers of `workers`. `addWorker(address)` adds a worker at runtime and records how to reach a long-lived worker's machine (destination, port, identity file, and root, without secrets) in `workerRecordsDirectory`, a temporary directory by default, for `sshWorkerRecordsFor`; behind a gateway, the worker shares that gateway's forward, or opens one if it's the first. `removeWorker(name)` removes a worker once no attempt runs on it, and closes its gateway's forward if no other worker uses it. Adding a worker the executor has with the same address changes nothing; with another address, it fails with a `machine` capability error until the worker is removed.
+The SSH layer needs a `ChildProcessSpawner`, a `CodeHost`, an `AttemptRuntime`, an `HttpClient` for admin and provider APIs (use `NodeHttpClient.layerNodeHttp` from `@effect/platform-node` for Boat tailnet workers so gateway probes preserve the explicit `Host` header), and a `FileSystem` and `Path` for host key, public key, and worker record files. It provides `SshWorkers` and `WorkerMachines` beside the `Executor`, starting with the workers of `workers`. `addWorker(address)` adds a worker at runtime and records how to reach a long-lived worker's machine (destination, port, identity file, and root, without secrets) in `workerRecordsDirectory`, a temporary directory by default, for `sshWorkerRecordsFor`; behind a gateway, the worker shares that gateway's forward, or opens one if it's the first. `removeWorker(name)` removes a worker once no attempt runs on it, and closes its gateway's forward if no other worker uses it. Adding a worker the executor has with the same address changes nothing; with another address, it fails with a `machine` capability error until the worker is removed.
 
 ```ts
 import { InstanceId } from "@usine/core/instance"
@@ -343,7 +347,7 @@ While an attempt runs, the executor asks the Worker every 30 seconds (`Cloudflar
 
 Preflight calls `GET /v1/health`, checks that the Worker has the image, that the worker has an API key for each harness in the roster (`anthropic` for Claude Code, `openai` for Codex; Pi can't run), and runs `claude --version` and `codex --version` in a preflight sandbox that it destroys afterwards. A refused token is a `credentials` capability error, a missing image a `toolchain` one, and a missing key a `harness-login` one. Each child's `gatewayCredential` is `api-key` when the worker holds its harness's key, so usage counts it in the API keys pool.
 
-The Cloudflare layer needs a `ChildProcessSpawner`, a `CredentialProvider`, an `AttemptRuntime`, a `Harnesses` registry, and an `HttpClient` for the sandbox API.
+The Cloudflare layer needs a `ChildProcessSpawner`, a `CodeHost`, an `AttemptRuntime`, a `Harnesses` registry, and an `HttpClient` for the sandbox API.
 
 ```ts
 import { anthropic } from "@usine/core/agent/provider"

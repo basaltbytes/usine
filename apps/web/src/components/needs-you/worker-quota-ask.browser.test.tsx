@@ -1,3 +1,4 @@
+import { rawItemRef } from "@usine/core/item";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
@@ -82,6 +83,7 @@ const fixture = () => {
   });
   const detail = RunDetailView.make({
     run: RunView.make({
+      item: rawItemRef(run.itemKey),
       ...run,
       task: "Implement the issue.",
       resultMessage: null,

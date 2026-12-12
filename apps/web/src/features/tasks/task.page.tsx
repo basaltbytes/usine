@@ -1,3 +1,4 @@
+import { OpenedIssue, SourceItem } from "~/components/item/source";
 import { Array as EffectArray, Schema } from "effect";
 import { ProjectId } from "@usine/core/project";
 import { BoardView } from "@usine/api/board";
@@ -6,7 +7,7 @@ import { projectTasksQuery } from "~/lib/tasks/queries";
 import { RepositoryFilter } from "~/components/repository-filter";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
-import type { ItemNumber } from "@usine/core/item";
+import type { PullRequestNumber } from "@usine/core/item";
 import type { RepositoryName } from "@usine/core/repository";
 import { isApiError } from "@usine/api/errors";
 import { type ReactNode, useState } from "react";
@@ -21,7 +22,14 @@ import { TaskHistory } from "~/features/tasks/components/history/history";
 import { ItemBody, TaskResult } from "~/features/tasks/components/result";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { cn } from "~/lib/utils";
-import { filesTab, issueTab, resultTab, walkthroughTab } from "~/features/tasks/strings";
+import { Button } from "~/components/ui/button";
+import {
+  openedByRun,
+  filesTab,
+  issueTab,
+  resultTab,
+  walkthroughTab,
+} from "~/features/tasks/strings";
 import { walkthroughsOf } from "~/features/tasks/lib/outputs";
 import {
   TaskWalkthrough,
@@ -45,7 +53,7 @@ export type TaskTab = typeof TaskTab.Type;
 
 type TaskPageProps = {
   readonly repository: RepositoryName;
-  readonly number: ItemNumber;
+  readonly number: PullRequestNumber;
   /** The tab in the URL; without one, the page opens on the walkthrough if there is one. */
   readonly tab: TaskTab | undefined;
   /** The walkthrough section in the URL. */
@@ -145,6 +153,19 @@ export const TaskPage = ({
       {project !== undefined && (
         <TaskHeader task={view} project={project} disabled={overview._tag === "NeedsSetup"} />
       )}
+      {view.openedBy !== null && (
+        <div className="flex items-center gap-2">
+          <Button
+            variant="link"
+            onClick={() => {
+              if (view.openedBy !== null) openRun(view.openedBy.runId);
+            }}
+          >
+            {openedByRun(view.openedBy.runId)}
+          </Button>
+          <SourceItem item={view.openedBy.item} />
+        </div>
+      )}
       <Tabs value={current} onValueChange={(next: TaskTab) => onTabChange(next)}>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <TabsList className={cn(pullRequests === 0 && !hasWalkthrough && "hidden")}>
@@ -193,6 +214,14 @@ export const TaskPage = ({
               <TaskResult task={view} />
             )}
             <TaskOutputs task={view} openRun={openRun} />
+            {view.issues.map(({ runId, issue }) => (
+              <div key={issue.url.href} className="flex items-center gap-2">
+                <OpenedIssue issue={issue} />
+                <Button variant="link" onClick={() => openRun(runId)}>
+                  {openedByRun(runId)}
+                </Button>
+              </div>
+            ))}
             <TaskHistory task={view} openRun={openRun} />
           </div>
         </TabsContent>

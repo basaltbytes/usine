@@ -1,3 +1,4 @@
+import { isGitHubStream } from "@usine/github/items";
 import type { ItemKey } from "@usine/core/item";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { Array as EffectArray, Effect, Option } from "effect";
@@ -19,11 +20,15 @@ export const readApprovalItems = Effect.fn("Operator.readApprovalItems")(functio
   const read = Effect.fn("Operator.readApprovalItem")(function* (itemKey: ItemKey) {
     yield* Effect.annotateCurrentSpan({ itemKey });
     const stored = yield* reader.get(itemKey);
-    if (Option.isNone(stored)) {
-      yield* Effect.logInfo("Approval has no stored item", { itemKey });
+    if (
+      Option.isNone(stored) ||
+      !isGitHubStream(stored.value.stream) ||
+      Option.isNone(stored.value.repository)
+    ) {
+      yield* Effect.logInfo("Approval has no GitHub item to show on the board", { itemKey });
       return Option.none<BoardItemLink>();
     }
-    return yield* projectedItem(stored.value).pipe(
+    return yield* projectedItem(stored.value.repository.value, stored.value).pipe(
       Effect.map((item) => Option.some(BoardItemLink.make(item))),
       Effect.tap(() =>
         Effect.logDebug("Read approval item outside the board", {

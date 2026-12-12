@@ -1,5 +1,5 @@
 import { TurnSource } from "@usine/core/conversation";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -46,13 +46,13 @@ const twoRepositories = (): ProjectView => {
             ...task,
             repository: other,
             title: "Port the reader",
-            number: ItemNumber.make(7),
+            number: PullRequestNumber.make(7),
             items: [40, 7].map((number) => {
               const [item] = task.items;
               assert(item !== undefined);
               return BoardItemLink.make({
                 ...item,
-                number: ItemNumber.make(number),
+                number: PullRequestNumber.make(number),
                 url: `https://github.com/${other}/issues/${number}`,
               });
             }),
@@ -73,7 +73,7 @@ const data = (overrides: Partial<ReferenceData> = {}): ReferenceData => ({
 const task = (number: number, from: RepositoryName | null = null): Reference => ({
   _tag: "Task",
   repository: from,
-  number: ItemNumber.make(number),
+  number: PullRequestNumber.make(number),
 });
 
 const resolvedTask = (reference: Reference, input = data()) => {

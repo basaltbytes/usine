@@ -15,7 +15,7 @@ import {
 } from "@usine/core/ci";
 import { WorkerName } from "@usine/core/worker";
 import { BlockedFailure } from "@usine/core/attempt/failure";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import * as RunState from "@usine/core/run/state";
 import { CycleBudgets } from "../src/cycle-budget/cycle-budget.ts";
@@ -91,7 +91,7 @@ it.live(
           const first = Context.get(services, RunEngine);
           const ciOnGreen = [
             CiLabelMutation.make({
-              item: ItemNumber.make(811),
+              item: PullRequestNumber.make(811),
               add: ["implemented"],
               remove: ["agent-in-progress"],
             }),
@@ -416,7 +416,7 @@ it.live(
       Effect.gen(function* () {
         const actions = [
           CiLabelMutation.make({
-            item: ItemNumber.make(811),
+            item: PullRequestNumber.make(811),
             add: ["implemented"],
             remove: ["agent-in-progress"],
           }),

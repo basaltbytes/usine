@@ -12,7 +12,7 @@ import { StreamName } from "@usine/core/plugin";
 import { Claimed, type Submission } from "@usine/engine/engine";
 import { Effect, Layer, Option, Schema } from "effect";
 import { observedGitHubItem } from "./support/observations.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { gitHubItemKey } from "@usine/github/item";
 import { emptyCycleBudgets } from "./support/polling.ts";
 import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";
 import { celWithStreams } from "./support/streams.ts";

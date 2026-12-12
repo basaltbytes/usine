@@ -1,7 +1,7 @@
 import { type Agent, sameAgent } from "@usine/core/agent";
 import type { LoopGreenLabels, OutcomeName } from "@usine/core/loop";
 import type { CommitSha } from "@usine/core/repository";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
 import {
   Attempt,
@@ -20,7 +20,12 @@ import {
   greenLabelMutations,
   unverifiedHandoffFailure,
 } from "@usine/core/ci";
-import { AttemptFailure, AgentFailure, type InfraFailure } from "@usine/core/attempt/failure";
+import {
+  failureAfterIssues,
+  AttemptFailure,
+  AgentFailure,
+  type InfraFailure,
+} from "@usine/core/attempt/failure";
 import {
   AttemptAwaitingCi,
   AttemptCanceled,
@@ -40,7 +45,7 @@ import { EventId } from "@usine/core/event";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { StepResult } from "@usine/core/step/result";
-import { Array as EffectArray, Data, Match, Option, Result } from "effect";
+import { Array as EffectArray, Data, Effect, Match, Option, Result } from "effect";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import type { CapacityWait } from "./capacity/state.ts";
 import type { IgnoreReason } from "@usine/core/run/submission";
@@ -183,7 +188,7 @@ export interface CiGreenLabels {
   readonly inherited: ReadonlyArray<CiLabelMutation>;
   readonly inheritedMissing: Option.Option<CiMissingLoopLabels>;
   readonly loop: Option.Option<LoopGreenLabels>;
-  readonly item: Option.Option<ItemNumber>;
+  readonly item: Option.Option<PullRequestNumber>;
 }
 
 /**
@@ -202,7 +207,7 @@ const ciWaitLoopLabels = (
       });
 
 /** Returns the label changes of `labels` for a CI wait on `pullRequest`, without repeats. */
-const ciWaitLabels = (labels: CiGreenLabels, pullRequest: ItemNumber) =>
+const ciWaitLabels = (labels: CiGreenLabels, pullRequest: PullRequestNumber) =>
   distinctLabelMutations([
     ...labels.inherited,
     ...Option.match(labels.loop, {
@@ -212,22 +217,23 @@ const ciWaitLabels = (labels: CiGreenLabels, pullRequest: ItemNumber) =>
   ]);
 
 /**
- * Returns the changes for the executor result of `attemptId`. A capacity refusal always retries;
- * an infrastructure failure retries up to 3 Attempts in total, without those that a provider
- * refused for capacity. A late or repeated result returns `Unchanged`. A report without an
+ * Returns the changes for the executor result of `attemptId`. Infrastructure failures retry up to
+ * 3 attempts unless the attempt reported issues. Capacity refusals always retry and don't count
+ * toward the cap. A late or repeated result returns `Unchanged`. A report without an
  * applicable Loop outcome fails with its failure. A success with an outcome, or of a Loop without
  * a CI `policy`, succeeds. Any other success waits for CI on the pull request that harvesting
  * verified at the pushed head, with the label changes of `greenLabels`, or fails with the reason
  * in the result's `unverifiedHandoff`. A wait without the Loop's labels records that they're
  * missing, so that green CI asks the operator for them.
  */
-export const finishAttempt = (
+export const finishAttempt = Effect.fn("Run.finishAttempt")(function* (
   current: RunProgress,
   attemptId: AttemptId,
   result: AttemptResult,
   policy: Option.Option<CiPolicy>,
   greenLabels: CiGreenLabels,
-): FinishDecision => {
+): Effect.fn.Return<FinishDecision> {
+  yield* Effect.annotateCurrentSpan({ runId: current.run.id, attemptId });
   const running = runningAttempt(current, attemptId);
   if (Result.isFailure(running)) return running.failure;
   const { state, attempt } = running.success;
@@ -260,22 +266,23 @@ export const finishAttempt = (
   const pushed = completed.success.facts.find(
     (fact) => fact._tag === "PullRequest" && Option.isSome(fact.head),
   );
-  if (pushed?._tag !== "PullRequest" || Option.isNone(pushed.head))
-    return failRunningAttempt(
-      current,
-      state,
-      attempt,
-      // A result without a recorded reason was harvested before harvesting verified pull requests.
-      Option.match(completed.success.unverifiedHandoff, {
-        onSome: unverifiedHandoffFailure,
-        onNone: () =>
-          AgentFailure.make({
-            message:
-              "This loop requires CI, but the successful report has no pushed pull request head",
-          }),
-      }),
+  if (pushed?._tag !== "PullRequest" || Option.isNone(pushed.head)) {
+    // A result without a recorded reason was harvested before harvesting verified pull requests.
+    const reason = Option.match(completed.success.unverifiedHandoff, {
+      onSome: unverifiedHandoffFailure,
+      onNone: () =>
+        AgentFailure.make({
+          message:
+            "This loop requires CI, but the successful report has no pushed pull request head",
+        }),
+    });
+    const issues = completed.success.facts.flatMap((fact) =>
+      fact._tag === "Issue" ? [fact.number] : [],
     );
-  const pullRequest = ItemNumber.make(pushed.number);
+    const failure = yield* failureAfterIssues(attemptId, reason, issues);
+    return failRunningAttempt(current, state, attempt, failure);
+  }
+  const pullRequest = PullRequestNumber.make(pushed.number);
   return {
     _tag: "RunAwaitingCi",
     attempt,
@@ -291,7 +298,7 @@ export const finishAttempt = (
     }),
     result: completed.success,
   };
-};
+});
 
 type StartDecision =
   | {

@@ -315,7 +315,7 @@ export const attemptOperations = Effect.gen(function* () {
     return yield* inTransaction((tx) =>
       Effect.gen(function* () {
         const current = yield* tx.snapshot(attempt.runId);
-        const decision = decideFinishAttempt(
+        const decision = yield* decideFinishAttempt(
           current,
           attempt.id,
           result,

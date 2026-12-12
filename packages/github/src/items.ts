@@ -1,13 +1,20 @@
 import type { Source } from "@usine/core/expression";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
-import { GitHubItemKey, type ItemKey, ItemNumber } from "@usine/core/item";
 import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
 import { MessageCode } from "@usine/core/message";
 import { PluginName, StreamName } from "@usine/core/plugin";
-import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
+import { RepositoryName } from "@usine/core/repository";
 import { Effect, Option, Schema } from "effect";
 import { readsActors } from "./identity/identity.ts";
 import { IssuePayload, PullRequestPayload } from "./polling/payload.ts";
+
+/** The close time used for retention, including closed unmerged pull requests. */
+export const gitHubSettledAt = (payload: Schema.JsonObject) =>
+  payload.state === "OPEN"
+    ? Option.none()
+    : Schema.decodeUnknownOption(Schema.DateTimeUtcFromString)(
+        payload.mergedAt ?? payload.closedAt ?? payload.updatedAt,
+      );
 
 /** The stream of the issues of the registered repositories. */
 export const issueStreamName = StreamName.make("github.issue");
@@ -25,21 +32,6 @@ export const kindStream = (kind: GitHubItemKind): StreamName =>
 /** Whether `stream` is one of the GitHub streams. */
 export const isGitHubStream = (stream: StreamName): boolean =>
   stream === issueStreamName || stream === pullRequestStreamName;
-
-// The repository and item number are already validated before encoding.
-// @effect-diagnostics-next-line schemaSync:off
-const encodeGitHubItemKey = Schema.encodeSync(GitHubItemKey);
-
-/**
- * Returns the key of item `number` of `repository`, as the Board projection and the run engine
- * store it: the canonical repository name and the number.
- */
-export const gitHubItemKey = (repository: RepositoryName, number: number): ItemKey =>
-  encodeGitHubItemKey([
-    "github",
-    RepositoryName.make(canonicalRepositoryName(repository)),
-    ItemNumber.make(number),
-  ]);
 
 /** The fields of a pull request's payload that tell whether its head needs a CI fix. */
 export const CiFixState = Schema.Struct({
