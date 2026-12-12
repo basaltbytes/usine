@@ -26,6 +26,7 @@ import {
   MergeabilityUnknown,
 } from "../errors/errors.ts";
 import { type AccessProblemCode, accessProblemData, accessProblemEntries } from "./access.ts";
+import { type AppPageCode, appPageData, appPageEntries } from "./app.ts";
 import { errorEntries } from "./errors.ts";
 import { type NeedCode, needData, needEntries } from "./needs.ts";
 import { type OperationMessageCode, operationData, operationEntries } from "./operations.ts";
@@ -51,7 +52,7 @@ export { type ReasonCode, reasonData } from "./reasons.ts";
  * Every code that the core emits: the API errors, which include `access.denied` and the `merge.*`
  * refusals, the notices of the core's needs and of GitHub access problems, the failures that the
  * core reports about plugins, the reasons of refused `can` entries, the outcome and the labels of
- * the core's operations, and the labels of the run states.
+ * the core's operations, the labels of the run states and the server's authorization pages.
  */
 export type CoreMessageCode =
   | ApiErrorCode
@@ -59,7 +60,8 @@ export type CoreMessageCode =
   | AccessProblemCode
   | ReasonCode
   | OperationMessageCode
-  | RunStateCode;
+  | RunStateCode
+  | AppPageCode;
 
 /** The decoded data of the core's code `Code`. */
 export type CoreMessageData<Code extends CoreMessageCode> = Code extends ApiErrorCode
@@ -74,7 +76,9 @@ export type CoreMessageData<Code extends CoreMessageCode> = Code extends ApiErro
           ? (typeof operationData)[Code]["Type"]
           : Code extends RunStateCode
             ? (typeof runStateData)[Code]["Type"]
-            : never;
+            : Code extends AppPageCode
+              ? (typeof appPageData)[Code]["Type"]
+              : never;
 
 /** The entry of each core code, whose data is the code's. */
 export type CoreCatalog = {
@@ -90,6 +94,7 @@ export const catalog: CoreCatalog = {
   ...needEntries,
   ...accessProblemEntries,
   ...reasonEntries,
+  ...appPageEntries,
   ...operationEntries,
   ...runStateEntries,
 };
