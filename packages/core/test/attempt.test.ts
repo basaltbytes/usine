@@ -25,6 +25,7 @@ import {
   DefectFailure,
   InfraFailure,
   ProviderCapacityFailure,
+  failureAfterIssues,
   isAutoRetryableFailure,
   RunawayFailure,
 } from "../src/attempt/failure.ts";
@@ -40,6 +41,7 @@ import {
   WorkerCredentialHolder,
   WorkerName,
 } from "../src/worker.ts";
+import { IssueNumber } from "../src/issue.ts";
 import { RepositoryName } from "../src/repository.ts";
 
 const infra = InfraFailure.make({
@@ -71,6 +73,29 @@ describe("auto-retry law", () => {
     outcome: Option.some(AttemptFailed.make({ failure })),
   });
   const capacity = ProviderCapacityFailure.make({ message: "At capacity" });
+
+  it.effect("keeps older infrastructure failures retryable when no issues were recorded", () =>
+    Effect.gen(function* () {
+      const legacy = yield* Schema.decodeEffect(InfraFailure)({
+        _tag: "InfraFailure",
+        message: "worker unreachable",
+        cause: "ECONNREFUSED",
+      });
+      expect(isAutoRetryableFailure(legacy)).toBe(true);
+    }),
+  );
+
+  it.effect("prevents capacity retries after issue reports and leaves defects intact", () =>
+    Effect.gen(function* () {
+      const id = AttemptId.make("attempt-1");
+      const issues = [IssueNumber.make(7), IssueNumber.make(9)];
+      const refused = yield* failureAfterIssues(id, capacity, issues);
+      expect(isAutoRetryableFailure(refused)).toBe(false);
+      expect(refused.message).toContain("#7, #9");
+      const crashed = yield* failureAfterIssues(id, defect, issues);
+      expect(crashed).toBe(defect);
+    }),
+  );
 
   it("automatic retries stop at the cap and never start for a non-retryable failure", () => {
     expect(shouldAutoRetry({ failure: infra, earlier: [], maxAutoAttempts: n(3) })).toBe(true);

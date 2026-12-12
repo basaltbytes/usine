@@ -1,4 +1,4 @@
-import { PluginName } from "@usine/core/plugin";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
 import { CycleBudgetAskId, CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
@@ -12,13 +12,30 @@ import { Effect, Option, Result } from "effect";
 import { CycleBudgets } from "../../src/cycle-budget/cycle-budget.ts";
 import { CycleBudgetReset } from "../../src/cycle-budget/model.ts";
 import { Submission } from "../../src/engine/submission.ts";
+import { ItemProjectionWriter } from "../../src/item-projection/item-projection.ts";
+import { ItemContentHash, ItemProjection } from "../../src/item-projection/model.ts";
 import { RunStore } from "../../src/store/store.ts";
 import { lifecycleSubmission, noGreenLabels } from "../store/fixtures.ts";
 import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
 
 export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} CycleBudgets contract`, () => {
-    it.effect("resets an exhausted budget once and acknowledges only its own generation", () =>
+    it.effect("rejects a replay with neither a budget owner nor an item projection", () =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const store = yield* RunStore;
+          const replay = Submission.make({ ...lifecycleSubmission, source: Option.none() });
+          const error = yield* store
+            .recordAndClaim(replay, RunId.make("unowned"))
+            .pipe(Effect.flip);
+          assert(error._tag === "EnginePersistenceError");
+          assert.strictEqual(error.operation, "resolve cycle budget source");
+        }),
+      ),
+    );
+
+    it.effect("routes a replay's reset by projection and acknowledges only its generation", () =>
       withPersistence(
         adapter,
         Effect.gen(function* () {
@@ -43,7 +60,19 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           });
           yield* store.recordAndClaim(other, RunId.make("other-run"));
           const runId = RunId.make("budget-first");
-          yield* store.recordAndClaim(first, runId);
+          const items = yield* ItemProjectionWriter;
+          yield* items.upsert(
+            ItemProjection.make({
+              itemKey: first.itemKey,
+              repository: Option.none(),
+              source: PluginName.make("test"),
+              stream: StreamName.make("test.alert"),
+              ordinal: 42,
+              contentHash: ItemContentHash.make("alert-42"),
+              payload: { title: "Disk full" },
+            }),
+          );
+          yield* store.recordAndClaim(Submission.make({ ...first, source: Option.none() }), runId);
           const started = yield* store.beginAttempt(
             runId,
             WorkerName.make("local"),

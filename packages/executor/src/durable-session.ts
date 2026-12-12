@@ -390,16 +390,17 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
       const markers = reportedIssues(report.message);
       const protectIssues = (error: AttemptFailure) =>
         failureAfterIssues(
+          attemptId,
           error,
           markers.flatMap((marker) => (marker._tag === "Reported" ? [marker.number] : [])),
-        );
+        ).pipe(Effect.flatMap(Effect.fail));
       const harvest = yield* checkout
         .harvest(markers, io.windows)
-        .pipe(Effect.mapError(protectIssues));
+        .pipe(Effect.catch(protectIssues));
       // An output read failure must not turn a rejected issue report into a retryable failure.
       const outputs =
         harvest.unverifiedIssues.length === 0
-          ? yield* checkout.readOutputs.pipe(Effect.mapError(protectIssues))
+          ? yield* checkout.readOutputs.pipe(Effect.catch(protectIssues))
           : [];
       const harvested = harvestedResult(report, harvest, outputs);
       if (Result.isFailure(harvested)) {

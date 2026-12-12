@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { AttemptWindow, AttemptWindows } from "@usine/core/attempt";
 import { CiPolicy } from "@usine/core/ci";
 import { Event } from "@usine/core/event";
+import { IssueNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { reportedIssues, LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryRevision } from "@usine/core/repository";
@@ -257,7 +258,11 @@ it.live("a failed CI handoff read cannot retry an attempt that opened an issue",
     });
     assert.strictEqual(finished.decision._tag, "RunFailed");
     assert(Option.isSome(finished.failure));
-    assert.strictEqual(finished.failure.value._tag, "AgentFailure");
+    assert(finished.failure.value._tag === "InfraFailure");
+    assert.deepStrictEqual(
+      finished.failure.value.reportedIssues,
+      Option.some([IssueNumber.make(7)]),
+    );
     assert.include(finished.failure.value.message, "Could not resolve host");
     assert.include(finished.failure.value.message, "#7");
   }),

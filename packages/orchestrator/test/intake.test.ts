@@ -7,16 +7,16 @@ import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
-import { CycleLimit, CycleGeneration } from "@usine/core/cycle-budget";
+import { CycleGeneration } from "@usine/core/cycle-budget";
 import { Source } from "@usine/core/expression";
 import { ItemKey } from "@usine/core/item";
-import { CycleBudgets, CycleBudgetReset } from "@usine/engine/cycle-budget";
+import { CycleBudgetReset } from "@usine/engine/cycle-budget";
 import { LoopLabelChange, type LoopName, LoopName as LoopNameSchema } from "@usine/core/loop";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
-import { Claimed, Submission } from "@usine/engine/engine";
+import { Claimed, type Submission } from "@usine/engine/engine";
 import type { ItemProjection } from "@usine/engine/item-projection";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
@@ -26,7 +26,6 @@ import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
 import { loopLabelWriterLayer } from "../src/loop-labels.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import {
-  submission,
   LIVE_TEST_TIMEOUT,
   withLocalEngine,
   waitFor,
@@ -467,47 +466,6 @@ describe("TriggerIntake", () => {
       ),
     );
   });
-
-  it.live(
-    "routes a reset from an exhausted budget only to the submitting plugin",
-    () =>
-      withLocalEngine({}, ({ engine }) =>
-        Effect.gen(function* () {
-          const budgets = yield* CycleBudgets;
-          const plugin = PluginName.make("test");
-          const itemKey = ItemKey.make("test:42");
-          const first = Submission.make({
-            ...submission(1),
-            itemKey,
-            source: Option.some(plugin),
-            cycleLimit: Option.some(CycleLimit.make(1)),
-          });
-          const claimed = yield* engine.submit(first);
-          assert(claimed._tag === "Claimed");
-          yield* waitFor(engine, claimed.runId, "Succeeded");
-          const blocked = yield* engine.submit(
-            Submission.make({ ...first, event: submission(2).event }),
-          );
-          assert(blocked._tag === "CycleBlocked");
-          yield* budgets.reset(blocked.ask.id, submission(3).event);
-          const pending = yield* budgets.pendingResets;
-          yield* budgets.markResetsSeen(pending);
-          yield* Effect.gen(function* () {
-            const intakes = yield* TriggerIntakes;
-            const current = { ...(yield* subscriptions([])), loops: [] };
-            const github = yield* intakes.make(gitHubPluginName, gitHubHandlers("app"), current)
-              .resets;
-            const owned = yield* intakes.make(plugin, scheduleHandlers, current).resets;
-            assert.deepStrictEqual(github, []);
-            assert.deepStrictEqual(
-              owned.map(({ item }) => item),
-              [itemKey],
-            );
-          }).pipe(Effect.provide(intakeTestLayer({ budgets, runs: engine })));
-        }),
-      ),
-    LIVE_TEST_TIMEOUT,
-  );
 
   it.effect(
     "records the status reports of each plugin, and gives resets only to the source of each item",

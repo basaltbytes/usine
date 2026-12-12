@@ -9,7 +9,7 @@ import { CommitSha } from "@usine/core/repository";
 import { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import { memoryAttemptJournalLayer } from "@usine/durable/coordinator/memory";
 import { layer, StubChildren } from "@usine/durable/testing";
-import { Deferred, Effect, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Logger, Option } from "effect";
 import { durableSessionFor, type DurableCheckout } from "../src/durable-session.ts";
 import { AttemptWorkspace, WorktreePath } from "../src/executor.ts";
 import { recording, request } from "./exe-dev/support.ts";
@@ -78,6 +78,8 @@ describe("durable session settlement", () => {
 
   it.live("does not retry the agent after an output read fails following issue verification", () =>
     Effect.gen(function* () {
+      const infos: Array<unknown> = [];
+      const cause = new Error("offline");
       yield* Effect.forkChild(childReplies("[usine:issue 7]"));
       const session = yield* durableSessionFor({ interruptGrace: "1 second" });
       const failure = yield* session
@@ -85,13 +87,31 @@ describe("durable session settlement", () => {
           ...checkout,
           harvest: () =>
             Effect.succeed({ facts: [], unverifiedHandoff: Option.none(), unverifiedIssues: [] }),
-          readOutputs: Effect.fail(
-            InfraFailure.make({ message: "outputs unavailable", cause: new Error("offline") }),
-          ),
+          readOutputs: Effect.fail(InfraFailure.make({ message: "outputs unavailable", cause })),
         })
-        .pipe(Effect.flip);
-      assert.strictEqual(failure._tag, "AgentFailure");
+        .pipe(
+          Effect.flip,
+          Effect.provide(
+            Logger.layer([
+              Logger.make(({ logLevel, message }) => {
+                if (logLevel === "Info") infos.push(message);
+              }),
+            ]),
+          ),
+        );
+      assert(failure._tag === "InfraFailure");
       assert.isFalse(isAutoRetryableFailure(failure));
+      assert.strictEqual(failure.cause, cause);
+      assert.deepInclude(infos, [
+        "Skipping automatic retry because the attempt reported issues",
+        {
+          attemptId: workspace.spec.attemptId,
+          errorTag: "InfraFailure",
+          message: "outputs unavailable",
+          cause,
+          issues: [7],
+        },
+      ]);
       assert.include(failure.message, "outputs unavailable");
       assert.include(failure.message, "#7");
     }).pipe(Effect.scoped, Effect.provide(layer())),

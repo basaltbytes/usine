@@ -1,5 +1,6 @@
-import { type Brand, Effect, Schema } from "effect";
-import type { IssueNumber } from "../issue.ts";
+import { type Brand, Array as EffectArray, Effect, Option, Schema } from "effect";
+import type { AttemptId } from "./id.ts";
+import { IssueNumber } from "../issue.ts";
 import { AgentName } from "../agent/agent.ts";
 import { Harness, ModelId } from "../agent/brain.ts";
 import { ChildSessionBudget, ChildSessionCount } from "../agent/session.ts";
@@ -20,7 +21,7 @@ export class GitHubPushFailure extends Schema.TaggedError<
 
 /**
  * An infrastructure failure outside the agent, such as an unreachable Worker or failed checkout.
- * The engine retries a failed attempt with it automatically, up to the attempt cap. A CI wait that
+ * The engine retries up to the attempt cap unless the attempt reported issues. A CI wait that
  * times out or ends with partly run CI also records it, and needs the operator: CI settlement sets
  * the attempt and run outcome directly, without the automatic retry.
  */
@@ -32,6 +33,12 @@ export class InfraFailure extends Schema.TaggedError<
   message: Schema.String,
   /** The original infrastructure error, encoded for durable storage. */
   cause: Schema.Defect(),
+  /** Issues that a new attempt could open twice, so only the operator can retry. */
+  reportedIssues: IssueNumber.pipe(
+    Schema.NonEmptyArray,
+    Schema.OptionFromOptionalKey,
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
 }) {}
 
 /** A programmer defect caught at the durable execution boundary; not retried automatically. */
@@ -164,17 +171,30 @@ export const AttemptFailure = Schema.Union([
 export type AttemptFailure = typeof AttemptFailure.Type;
 
 /** Returns whether infrastructure or provider capacity permits an automatic retry; the attempt cap also applies. */
-export const isAutoRetryableFailure = Schema.is(
-  Schema.Union([InfraFailure, ProviderCapacityFailure]),
-);
+export const isAutoRetryableFailure = (failure: AttemptFailure): boolean =>
+  failure._tag === "ProviderCapacityFailure" ||
+  (failure._tag === "InfraFailure" && Option.isNone(failure.reportedIssues));
 
 /** A new attempt could open the reported issues a second time. */
-export const failureAfterIssues = (
+export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(function* (
+  attemptId: AttemptId,
   failure: AttemptFailure,
   issues: ReadonlyArray<IssueNumber>,
-): AttemptFailure =>
-  issues.length === 0 || (!isAutoRetryableFailure(failure) && failure._tag !== "AgentFailure")
-    ? failure
-    : AgentFailure.make({
-        message: `${failure.message} The attempt reported ${issues.map((number) => `#${number}`).join(", ")}. Check those issues on GitHub before retrying to avoid duplicates.`,
-      });
+): Effect.fn.Return<AttemptFailure> {
+  yield* Effect.annotateCurrentSpan({ attemptId });
+  if (!EffectArray.isReadonlyArrayNonEmpty(issues)) return failure;
+  const retryable = isAutoRetryableFailure(failure);
+  if (!retryable && failure._tag !== "AgentFailure") return failure;
+
+  if (retryable) {
+    const fields = { attemptId, errorTag: failure._tag, message: failure.message, issues };
+    yield* Effect.logInfo(
+      "Skipping automatic retry because the attempt reported issues",
+      failure._tag === "InfraFailure" ? { ...fields, cause: failure.cause } : fields,
+    );
+  }
+  const message = `${failure.message} The attempt reported ${issues.map((number) => `#${number}`).join(", ")}. Check those issues on GitHub before retrying to avoid duplicates.`;
+  return failure._tag === "InfraFailure"
+    ? InfraFailure.make({ message, cause: failure.cause, reportedIssues: Option.some(issues) })
+    : AgentFailure.make({ message });
+});

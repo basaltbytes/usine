@@ -318,7 +318,7 @@ describe("local worker", () => {
             const snapshot = yield* waitFor(engine, accepted.runId, "Failed");
             assert.strictEqual(snapshot.attempts.length, 1);
             const [failure] = attemptFailures(snapshot.attempts);
-            assert.strictEqual(failure?.[0], "AgentFailure");
+            assert.strictEqual(failure?.[0], "InfraFailure");
             assert.include(failure?.[1] ?? "", "#7");
             assert.include(failure?.[1] ?? "", "harvest");
             assert.isTrue(Option.isNone(snapshot.step.result));
