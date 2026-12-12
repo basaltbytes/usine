@@ -192,3 +192,24 @@ it.effect("a value with a wrongly typed field still formats", () =>
     expect(formatted).toContain("Implement the issue.");
   }),
 );
+
+it.effect("keeps the tool budget and restrictions when a loop switches editors", () =>
+  Effect.gen(function* () {
+    const key = entityKey("loop", "triage");
+    const value = yield* parseConfigurationForm(
+      key,
+      `---
+trigger: { on: issue, if: "true" }
+agent: developer
+tools: [test.read, { use: test.act, with: { projects: [api] } }]
+tool_budget: 7
+---
+Triage.
+`,
+    );
+    const formatted = formatConfigurationForm(key, value);
+    expect(formatted).toContain("tool_budget: 7");
+    const reread = yield* parseConfigurationForm(key, formatted);
+    expect(reread).toEqual(value);
+  }),
+);

@@ -176,7 +176,7 @@ class LoopFrontmatter extends Schema.Class<
 ) {}
 
 /** The loop frontmatter keys whose snake_case form isn't the schema's field name. */
-const AUTHORED_LOOP_KEYS = { maxCycles: "max_cycles", toolBudget: "tool_budget" } as const;
+export const AUTHORED_LOOP_KEYS = { maxCycles: "max_cycles", toolBudget: "tool_budget" } as const;
 
 const AuthoredLoopFrontmatter = LoopFrontmatter.pipe(Schema.encodeKeys(AUTHORED_LOOP_KEYS));
 
