@@ -13,9 +13,8 @@ import { OperatorLogin } from "@usine/core/operator";
 import { Clock, Context, Effect, Layer, Option, Redacted, Ref, type Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { type PostingCredential, turnGrants } from "@usine/core/conversation";
-import { HttpServerRequest } from "effect/http";
 import type { IpNetwork } from "effect/net";
-import { type ClientAddress, clientAddress } from "./client.ts";
+import { type SignInEndpoint, signInLimiter } from "./limit.ts";
 import { GitHubSignIn } from "./github.ts";
 import {
   AccessDenied,
@@ -67,6 +66,7 @@ import {
 import { AuthStore } from "./store.ts";
 import { randomSecret, secretHash } from "./crypto.ts";
 import {
+  checkExpiry,
   checkScopeEdit,
   checkTokenRequest,
   type DeclaredPluginOperations,
@@ -108,14 +108,7 @@ interface DeviceState {
   readonly nextPoll: number;
   readonly interval: number;
 }
-interface LimitWindow {
-  readonly until: number;
-  readonly count: number;
-}
 const TEN_MINUTES = 600_000;
-const LIMIT_WINDOW = 60_000;
-const CLIENT_LIMIT = 60;
-const INSTANCE_LIMIT = 600;
 const SESSION_LIFETIME = 30 * 24 * 60 * 60 * 1000;
 
 /** Why a credential that a supervisor turn or call posted with no longer authenticates. */
@@ -263,7 +256,7 @@ export class Authentication extends Context.Service<
       | GitHubAuthorizationRefused
       | EnrollmentRefusal
     >;
-    readonly limit: (endpoint: string) => Effect.Effect<void, SignInRateLimited>;
+    readonly limit: (endpoint: SignInEndpoint) => Effect.Effect<void, SignInRateLimited>;
     readonly signOut: (secret: string) => Effect.Effect<void, Unauthenticated | CredentialRefusal>;
     /**
      * Returns the current access of the credential with which `member` posted a message: the
@@ -326,8 +319,6 @@ export const authenticationLayer = (options: {
       const bootstrapSessions = new Map<TokenHash, number>();
       const states = new Map<TokenHash, WebState>();
       const devices = new Map<TokenHash, DeviceState>();
-      const clientLimits = new Map<string, LimitWindow>();
-      const instanceLimits = new Map<string, LimitWindow>();
       const turnCredentials = new Map<
         TokenHash,
         {
@@ -356,8 +347,6 @@ export const authenticationLayer = (options: {
         for (const [key, expires] of bootstrapSessions)
           if (expires <= now) bootstrapSessions.delete(key);
         for (const [key, value] of states) if (value.expires <= now) states.delete(key);
-        for (const windows of [clientLimits, instanceLimits])
-          for (const [key, window] of windows) if (window.until <= now) windows.delete(key);
         for (const [key, value] of devices)
           if (value.expires <= now) {
             Redacted.wipeUnsafe(value.code);
@@ -600,71 +589,15 @@ export const authenticationLayer = (options: {
         if (Option.isSome(access.refusal)) return yield* access.refusal.value;
         return access;
       });
-      const limit = Effect.fn("Authentication.limit")(function* (endpoint: string) {
-        const now = yield* Clock.currentTimeMillis;
-        prune(now);
-        const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
-        const resolved = Option.match(request, {
-          onNone: ():
-            | ClientAddress
-            | { readonly address: string; readonly source: "in-process" } => ({
-            address: "in-process",
-            source: "in-process",
-          }),
-          onSome: (current) => clientAddress(current, options.trustedProxies),
-        });
-        const client = resolved.address;
-        const source = resolved.source === "connection" ? resolved.reason : resolved.source;
-        yield* Effect.annotateCurrentSpan({ endpoint, client, source });
-        if (resolved.source === "connection" && resolved.forwardedFor !== undefined) {
-          const forwardedFor = resolved.forwardedFor.slice(0, 200);
-          if (resolved.reason === "unreadable-forwarded-entry")
-            yield* Effect.logWarning(
-              "A trusted proxy sent an X-Forwarded-For entry that isn't an IP address; counting sign-in requests against the proxy",
-              { endpoint, client, forwardedFor },
-            );
-          else if (resolved.reason === "untrusted-peer")
-            yield* Effect.logInfo(
-              "Ignored X-Forwarded-For from a peer outside auth.trusted_proxies; counting sign-in requests against the peer",
-              { endpoint, client, forwardedFor },
-            );
-        }
-        const clientKey = `${endpoint} ${client}`;
-        const clientWindow = clientLimits.get(clientKey) ?? { until: now + LIMIT_WINDOW, count: 0 };
-        if (clientWindow.count >= (endpoint === "app-request" ? 120 : CLIENT_LIMIT)) {
-          yield* Effect.logWarning("Sign-in rate limit reached for a client", {
-            endpoint,
-            client,
-            source,
-          });
-          return yield* apiError(SignInRateLimited, {});
-        }
-        const instanceWindow = instanceLimits.get(endpoint) ?? {
-          until: now + LIMIT_WINDOW,
-          count: 0,
-        };
-        if (instanceWindow.count >= INSTANCE_LIMIT) {
-          yield* Effect.logWarning("Instance-wide sign-in rate limit reached", {
-            endpoint,
-            client,
-            source,
-          });
-          return yield* apiError(SignInRateLimited, {});
-        }
-        clientLimits.set(clientKey, { ...clientWindow, count: clientWindow.count + 1 });
-        instanceLimits.set(endpoint, { ...instanceWindow, count: instanceWindow.count + 1 });
-      });
+      const limit = signInLimiter(options.trustedProxies, prune);
       const issueDevice = Effect.fn("Authentication.issueDevice")(function* (
         member: Member,
         options: typeof StartDevice.Type,
       ) {
         const refusal = yield* refusalOf(member.id);
         if (Option.isSome(refusal)) return yield* refusal.value;
-        if (
-          options.expiresAt !== undefined &&
-          options.expiresAt <= (yield* Clock.currentTimeMillis)
-        )
-          return yield* apiError(ExpiryInPast, {});
+        const expiresAt = Option.fromUndefinedOr(options.expiresAt);
+        yield* checkExpiry(expiresAt).pipe(Effect.annotateLogs({ memberId: member.id }));
         const grants = yield* access.permissions(member.id);
         const scopes =
           options.scopes === undefined ? grants : intersectPermissions(grants, options.scopes);
@@ -676,7 +609,7 @@ export const authenticationLayer = (options: {
             name: options.name,
             scopes,
             operations: Option.none(),
-            expiresAt: Option.fromUndefinedOr(options.expiresAt),
+            expiresAt,
           }),
         );
       });
@@ -836,11 +769,7 @@ export const authenticationLayer = (options: {
           return yield* issue(member, "session", TokenName.make("Browser"));
         }),
         startDevice: Effect.fn("Authentication.startDevice")(function* (options) {
-          if (
-            options.expiresAt !== undefined &&
-            options.expiresAt <= (yield* Clock.currentTimeMillis)
-          )
-            return yield* apiError(ExpiryInPast, {});
+          yield* checkExpiry(Option.fromUndefinedOr(options.expiresAt));
           yield* limit("device");
           yield* refuseGitHubSignIn();
           const response = yield* github.device;

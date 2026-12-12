@@ -6,7 +6,6 @@ import {
   AppRequestUnknown,
   AppReturnRefused,
   CrossSiteRequest,
-  ExpiryInPast,
   Unauthenticated,
 } from "@usine/api/errors";
 import { apiError, coreMessage } from "@usine/api/messages";
@@ -14,6 +13,7 @@ import { intersectPermissions } from "@usine/core/access";
 import { plainText } from "@usine/core/message";
 import { DateTime, Clock, Effect, Option, Redacted } from "effect";
 import { HttpServerResponse, type HttpServerRequest } from "effect/http";
+import { checkExpiry } from "./tokens/tokens.ts";
 import type { Authentication } from "./authentication.ts";
 import type { Member, TokenHash } from "./model.ts";
 import { secretOf, withSession } from "./cookies.ts";
@@ -77,9 +77,8 @@ export const appSignIn = (auth: Authentication["Service"]) => {
         (request.headers.authorization?.startsWith("Bearer ") === true ||
           request.headers["x-usine-csrf"] === a.csrf),
     );
+    yield* checkExpiry(Option.fromUndefinedOr(details.expiresAt));
     const now = yield* Clock.currentTimeMillis;
-    if (details.expiresAt !== undefined && details.expiresAt <= now)
-      return yield* apiError(ExpiryInPast, {});
     for (const [key, value] of requests) if (value.expires <= now) requests.delete(key);
     for (const [key, value] of approvals) if (value.expires <= now) approvals.delete(key);
     const oldest = requests.keys().next();
