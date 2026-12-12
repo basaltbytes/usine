@@ -1,6 +1,7 @@
 import { alias } from "drizzle-orm/sqlite-core";
 import { AttemptId } from "@usine/core/attempt";
 import {
+  EffectFailureState,
   EffectKey,
   EffectName,
   EffectOrigin,
@@ -38,7 +39,7 @@ const fields = {
 };
 const Failed = Schema.Struct({
   ...fields,
-  state: Schema.Literal("failed"),
+  state: EffectFailureState,
   failure: Schema.NonEmptyString,
   endedAt: Schema.DateTimeUtcFromString,
 });
@@ -116,7 +117,7 @@ const make = Effect.gen(function* () {
       .from(table)
       .where(
         and(
-          eq(table.state, "failed"),
+          inArray(table.state, EffectFailureState.literals),
           eq(table.deferred, true),
           notExists(
             database
@@ -161,7 +162,9 @@ const make = Effect.gen(function* () {
     failed: Effect.fn("EffectApplications.failed")(function* (ids: ReadonlyArray<AttemptId>) {
       const rows = yield* history(ids);
       return latestApplications(rows)
-        .filter((row) => row.state === "failed")
+        .filter(
+          (row): row is FailedApplication => row.state === "failed" || row.state === "unbound",
+        )
         .filter((row) => !row.deferred)
         .sort((a, b) => DateTime.Order(a.startedAt, b.startedAt));
     }),

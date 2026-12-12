@@ -47,6 +47,7 @@ export class BoundEffect extends Schema.Class<BoundEffect, Brand.Brand<"BoundEff
 }) {}
 export const EffectKey = Schema.NonEmptyString.pipe(Schema.brand("EffectKey"));
 export type EffectKey = typeof EffectKey.Type;
+export const EffectFailureState = Schema.Literals(["failed", "unbound"]);
 export const EffectOrigin = Schema.Literals(["driver", "operator", "ci", "agent"]);
 export type EffectOrigin = typeof EffectOrigin.Type;
 export class EffectRefusedError extends Schema.TaggedError<

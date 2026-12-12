@@ -326,6 +326,7 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
       runId,
       loop,
       applicationId: 17,
+      state: "failed",
       retryable: true,
       failure: EffectFailureView.make({
         effect: EffectName.make("webhook.post"),

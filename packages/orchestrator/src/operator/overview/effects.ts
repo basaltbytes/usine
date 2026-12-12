@@ -45,7 +45,8 @@ export const effectFailureNeed = (row: FailedApplication) => {
     runId: row.runId,
     loop: row.loopName,
     repository: row.repository,
-    retryable: row.origin !== "agent",
+    state: row.state,
+    retryable: row.state === "failed" && row.origin !== "agent",
     failure: failureView(row),
   };
   return EffectFailureFact.make(

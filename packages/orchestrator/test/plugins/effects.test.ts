@@ -37,6 +37,7 @@ import {
 } from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { loopEffectsLayer } from "../../src/effects.ts";
+import { partitionNeeds } from "../../src/operator/attention.ts";
 import { effectFailureNeed, inlineFailures } from "../../src/operator/overview/effects.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor, RunningSources } from "../../src/plugins/supervisor.ts";
@@ -53,7 +54,7 @@ const spec = (name: EffectName): EffectSpec => ({
   args: Schema.JsonObject,
   moments: ["start", "question", "failed"],
   streams: "any",
-  templated: false,
+  templated: name === post,
   revertible: name === guard,
   idempotent: true,
   instructions: Option.none(),
@@ -128,8 +129,9 @@ it.live.each([
   [guard, "start"],
   [guard, "question"],
   [post, "start"],
+  [post, "failed"],
 ] as const)(
-  "dispatches %s to its live handler and preserves the run policy after shutdown",
+  "dispatches %s at %s and offers retries only for bound deliveries after shutdown",
   ([name, moment]) =>
     Effect.gen(function* () {
       const stream = StreamName.make("trigger.ping");
@@ -138,8 +140,8 @@ it.live.each([
         effects: [
           DeclaredEffect.make({
             use: name,
-            on: name === guard ? [moment] : ["start", "failed"],
-            with: {},
+            on: name === post && moment === "start" ? ["start", "failed"] : [moment],
+            with: moment === "failed" ? { body: { text: "{{ run.handoff.fixRun }} failed" } } : {},
           }),
         ],
       });
@@ -220,7 +222,8 @@ it.live.each([
         const prepared = yield* effects.declared(run, context, name === post);
         assert(Option.isSome(prepared));
         assert.strictEqual(prepared.value[0]?.bound.effect, name);
-        assert.deepStrictEqual(prepared.value[0]?.bound.args, { live: true });
+        if (moment !== "failed")
+          assert.deepStrictEqual(prepared.value[0]?.bound.args, { live: true });
         yield* Fiber.interrupt(supervisor);
         assert.isTrue(Option.isNone(running.running(plugin.name)));
         const engine = yield* RunEngine;
@@ -233,7 +236,21 @@ it.live.each([
           );
         assert.strictEqual(snapshot.run.state._tag, "Failed");
         const records = yield* EffectApplications;
-        if (moment === "question") {
+        if (moment === "failed") {
+          const failures = yield* records.failures.pipe(
+            Effect.repeat({ until: (rows) => rows.length > 0, schedule: polling }),
+          );
+          const { needsYou } = partitionNeeds(failures.map(effectFailureNeed), [], []);
+          assert.strictEqual(needsYou.length, 1);
+          const [need] = needsYou;
+          assert(need?._tag === "EffectFailureNeed");
+          assert.strictEqual(need.failure.effect, post);
+          assert.isFalse(need.retryable);
+          assert.include(need.failure.message, "fixRun");
+          assert(!need.can.retryEffect.allowed);
+          assert.strictEqual(need.can.retryEffect.reason.data.state, "unbound");
+          assert.deepStrictEqual(need.notice.actions, []);
+        } else if (moment === "question") {
           assert.strictEqual(starts, 1);
           const [attempt] = snapshot.attempts;
           assert(

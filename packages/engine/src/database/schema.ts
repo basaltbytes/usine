@@ -1,4 +1,10 @@
-import { EFFECT_MOMENTS, type EffectName, type EffectKey, EffectOrigin } from "@usine/core/effect";
+import {
+  EFFECT_MOMENTS,
+  EffectFailureState,
+  type EffectName,
+  type EffectKey,
+  EffectOrigin,
+} from "@usine/core/effect";
 import {
   CHECK_RUN_STATES,
   type CheckRunId,
@@ -639,7 +645,9 @@ export const effectApplications = snakeCase.table(
     contextJson: text({ mode: "json" }).$type<Schema.Json>(),
     repository: text().$type<RepositoryName>().notNull(),
     argsJson: text({ mode: "json" }).$type<Schema.Json>().notNull(),
-    state: text({ enum: ["pending", "applying", "applied", "failed", "reverted"] }).notNull(),
+    state: text({
+      enum: ["pending", "applying", "applied", ...EffectFailureState.literals, "reverted"],
+    }).notNull(),
     deferred: integer({ mode: "boolean" }).notNull().default(false),
     idempotent: integer({ mode: "boolean" }).notNull().default(true),
     failure: text(),

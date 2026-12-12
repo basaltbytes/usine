@@ -444,7 +444,12 @@ it.live("records binding refusals without delivering unbound arguments", () =>
         declared: (_run, { moment }, deferred) =>
           Effect.succeedSome(
             (moment === "question" && !deferred) || (moment === "failed" && deferred)
-              ? [{ ...notification("unbound"), refusal: Option.some("Invalid template") }]
+              ? [
+                  {
+                    ...notification("{{ run.handoff.fixRun }} failed"),
+                    refusal: Option.some("Invalid template"),
+                  },
+                ]
               : [],
           ),
         apply: () => Effect.die("Delivered an unbound effect"),
@@ -462,6 +467,12 @@ it.live("records binding refusals without delivering unbound arguments", () =>
         const deferred = yield* records.failures.pipe(
           Effect.repeat({ until: (rows) => rows.length > 0, schedule: polling }),
         );
+        const [failure] = deferred;
+        assert(failure !== undefined);
+        const runner = yield* EffectRunner;
+        const error = yield* Effect.flip(runner.retry(accepted.runId, failure.applicationId));
+        assert(error._tag === "EffectNotRetryable");
+        assert.strictEqual(error.state, "unbound");
         const inline = yield* records.failed(snapshot.attempts.map(({ id }) => id));
         assert.deepStrictEqual(
           [...inline, ...deferred].map(({ moment, failure }) => [moment, failure]),

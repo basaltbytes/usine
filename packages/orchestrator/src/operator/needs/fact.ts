@@ -164,7 +164,7 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): KnownN
             : refused(
                 coreMessage("effect.not_retryable", {
                   applicationId: need.applicationId,
-                  state: "failed",
+                  state: need.state,
                 }),
               ),
         },

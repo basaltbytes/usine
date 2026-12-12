@@ -150,7 +150,7 @@ const makeRunner = Effect.gen(function* () {
       idempotent,
       startedAt,
       ...Option.match(refusal, {
-        onSome: (failure) => ({ state: "failed" as const, failure, endedAt: startedAt }),
+        onSome: (failure) => ({ state: "unbound" as const, failure, endedAt: startedAt }),
         onNone: () => ({ state: deferred ? ("pending" as const) : ("applying" as const) }),
       }),
     };
@@ -171,7 +171,7 @@ const makeRunner = Effect.gen(function* () {
   }, storage);
   const publish = Effect.fn("EffectRunner.publish")(function* (
     row: ApplicationRow,
-    state: "failed" | "applied",
+    state: "failed" | "unbound" | "applied",
     failure: Option.Option<string>,
   ) {
     const audience = { _tag: "Repository", repository: row.repository } as const;
@@ -278,7 +278,7 @@ const makeRunner = Effect.gen(function* () {
       }
       const row = yield* insert(data).pipe(asRefusal);
       if (Option.isSome(entry.refusal)) {
-        yield* publish(row, "failed", entry.refusal);
+        yield* publish(row, "unbound", entry.refusal);
         return yield* refused(entry.refusal.value);
       }
       applied.push(row);
@@ -348,7 +348,7 @@ const makeRunner = Effect.gen(function* () {
             .execute();
           if (existing !== undefined) continue;
           const [inserted] = yield* tx.insert(table).values(data).returning().execute();
-          if (inserted?.state === "failed") failed.push(inserted);
+          if (inserted?.state === "unbound") failed.push(inserted);
         }
         yield* tx
           .update(moments)
@@ -359,7 +359,7 @@ const makeRunner = Effect.gen(function* () {
       }),
     );
     for (const failure of refusals)
-      yield* publish(failure, "failed", Option.fromNullOr(failure.failure));
+      yield* publish(failure, "unbound", Option.fromNullOr(failure.failure));
     yield* Effect.logInfo("Expanded effect moment", {
       runId: run.id,
       moment: row.moment,

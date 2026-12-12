@@ -1,5 +1,4 @@
-import { EffectName } from "@usine/core/effect";
-import { EffectMoment } from "@usine/core/effect";
+import { EffectFailureState, EffectMoment, EffectName } from "@usine/core/effect";
 import { ConfigFileError } from "@usine/core/configuration";
 import { UpgradeWait } from "@usine/core/upgrade";
 import { BillingPool } from "@usine/core/agent/pool";
@@ -176,6 +175,7 @@ export class EffectFailureNeed extends Schema.TaggedClass<
   repository: RepositoryName,
   loop: LoopName,
   applicationId: Schema.Int,
+  state: EffectFailureState,
   failure: EffectFailureView,
   labelChangeFailure: Schema.optionalKey(LabelChangeFailureView),
   retryable: Schema.Boolean,
