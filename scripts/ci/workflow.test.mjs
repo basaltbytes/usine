@@ -393,6 +393,7 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   );
   const restores = turboSteps.filter(({ step }) => step.uses.startsWith("actions/cache/restore@"));
   assert.deepEqual(restores.map(({ name }) => name).sort(), [
+    "flake",
     "latency",
     "packed",
     "static",
@@ -576,7 +577,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   const watchdog = workflow.jobs.watchdog;
   assert.ok(watchdog, "watchdog job exists to bound queued runs");
   assert.equal(watchdog.needs, undefined);
-  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "packed", "latency"]);
+  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "flake", "packed", "latency"]);
 
   const workerImage = parse(
     readFileSync(new URL("../../.github/workflows/worker-image.yml", import.meta.url), "utf8"),
@@ -697,4 +698,32 @@ test("the CI aggregate fails for failed or cancelled dependencies, including mat
       );
     }
   }
+});
+
+const assertTimingLegs = (job) => {
+  const legs = job.strategy.matrix.include;
+  assert.equal(job.container, "${{ matrix.container }}");
+  assert.deepEqual(
+    legs.map(({ leg }) => leg),
+    ["web", "server", "node"],
+  );
+  const browser = workflow.jobs.test.strategy.matrix.include[0].container;
+  assert.deepEqual(legs[0].container, browser);
+  assert.deepEqual(legs[1].container, browser);
+  assert.equal(legs[2].container, undefined);
+  const commands = job.steps.map((step) => step.run).join("\n");
+  assert.match(commands, /chown -R pwuser:pwuser/u);
+  assert.match(commands, /runuser -u pwuser/u);
+};
+
+test("CI checks timing tags and requires the repeat gate on pull requests", () => {
+  const steps = workflow.jobs.static.steps;
+  const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
+  assert.equal(steps[scripts + 1].run, "node scripts/ci/test-tags.mjs");
+  const job = workflow.jobs.flake;
+  assert.equal(job.if, "github.event_name == 'pull_request'");
+  assertTimingLegs(job);
+  assert.equal(job.steps[0].with["fetch-depth"], 0);
+  assert.ok(job.steps.some(({ run }) => run?.includes("node scripts/ci/flake-gate.mjs")));
+  assert.ok(workflow.jobs.ci.needs.includes("flake"));
 });
