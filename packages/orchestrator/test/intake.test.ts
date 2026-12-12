@@ -245,7 +245,7 @@ describe("TriggerIntake", () => {
         );
         assert.deepStrictEqual(tokens, [work]);
         assert.deepStrictEqual(checkouts, [[work, "HEAD"]]);
-        assert.deepStrictEqual(writes, [["basaltbytes/usine", 28]]);
+        assert.deepStrictEqual(writes, [[RepositoryName.make("basaltbytes/usine"), 28]]);
       }),
     LIVE_TEST_TIMEOUT,
   );
