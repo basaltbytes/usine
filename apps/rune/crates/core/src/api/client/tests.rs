@@ -145,14 +145,46 @@ fn validates_strict_loopback_base_urls() {
 }
 
 #[tokio::test]
-async fn sends_exact_view_headers_strict_json_and_splits_loop_path() {
+async fn sends_views_routes_without_view_header_strict_json_and_splits_loop_path() {
     let (base_url, recorded) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
-        ("GET", "/api/overview") => MockResponse::json(
+        ("GET", "/api/views/overview") => MockResponse::json(
             200,
             &json!({ "_tag": "Ready", "webPages": "essential" }),
         ),
-        ("GET", "/api/desk") => MockResponse::json(200, &json!({})),
-        ("GET", "/api/projects/main") => MockResponse::json(
+        ("GET", "/api/views/navigation") => MockResponse::json(
+            200,
+            &json!({
+                "_tag": "Ready",
+                "webPages": "full",
+                "projects": [{
+                    "id": "main",
+                    "name": "Main",
+                    "repository": "acme/repo",
+                    "status": "active"
+                }]
+            }),
+        ),
+        ("GET", "/api/views/attention") => MockResponse::json(
+            200,
+            &json!({
+                "needsYou": [{
+                    "_tag": "SourceFailureNeed",
+                    "attention": { "id": "source-failure:main/work", "revision": "rev-1" },
+                    "projects": ["main"],
+                    "notice": {
+                        "code": "need.source_failure",
+                        "data": {},
+                        "severity": "warning",
+                        "title": "Source failed for main\\_work",
+                        "message": "Check token \\[expired\\]",
+                        "actions": []
+                    }
+                }],
+                "dismissedNeeds": []
+            }),
+        ),
+        ("GET", "/api/views/desk") => MockResponse::json(200, &json!({})),
+        ("GET", "/api/views/projects/main/board") => MockResponse::json(
             200,
             &json!({
                 "id": "main",
@@ -161,7 +193,7 @@ async fn sends_exact_view_headers_strict_json_and_splits_loop_path() {
                 "board": { "lanes": [] }
             }),
         ),
-        ("GET", "/api/projects/acme/repo/tasks/42") => MockResponse::json(
+        ("GET", "/api/views/tasks/acme/repo/42") => MockResponse::json(
             200,
             &json!({
                 "repository": "acme/repo",
@@ -171,7 +203,7 @@ async fn sends_exact_view_headers_strict_json_and_splits_loop_path() {
                 "lane": { "id": "todo", "name": "Todo" }
             }),
         ),
-        ("GET", "/api/runs/run-1?after=12") => MockResponse::json(
+        ("GET", "/api/views/runs/run-1?after=12") => MockResponse::json(
             200,
             &json!({
                 "run": {
@@ -181,8 +213,14 @@ async fn sends_exact_view_headers_strict_json_and_splits_loop_path() {
                     "repository": "acme/repo",
                     "agent": "builder",
                     "agentBrain": { "harness": "h", "model": "m", "effort": "medium" },
-                    "state": "Running",
-                    "openedAt": "2026-12-08T00:00:00Z"
+                    "state": {
+                        "_tag": "Running",
+                        "label": { "code": "run.state.running", "data": {}, "message": "Running" }
+                    },
+                    "openedAt": "2026-12-08T00:00:00Z",
+                    "can": {
+                        "cancel": { "allowed": true }
+                    }
                 },
                 "duration": {},
                 "usage": {}
@@ -209,7 +247,7 @@ async fn sends_exact_view_headers_strict_json_and_splits_loop_path() {
         ),
         _ => MockResponse::json(
             404,
-            &json!({ "error": "NotFound", "message": format!("unmatched {} {}", req.method, req.target) }),
+            &json!({ "code": "http.not_found", "data": {}, "message": format!("unmatched {} {}", req.method, req.target) }),
         ),
     })
     .await;
@@ -218,10 +256,19 @@ async fn sends_exact_view_headers_strict_json_and_splits_loop_path() {
 
     let ov = client.overview().await.expect("overview");
     assert_eq!(ov.web_pages(), "essential");
+    let nav = client.overview_shell().await.expect("navigation");
+    assert_eq!(nav.web_pages(), "full");
+    let att = client.overview_attention().await.expect("attention");
+    assert_eq!(att.needs_you.len(), 1);
+    assert_eq!(att.needs_you[0].attention_id(), "source-failure:main/work");
+    assert_eq!(att.needs_you[0].title(), "Source failed for main_work");
     let _ = client.desk().await.expect("desk");
     let _ = client.project("main").await.expect("project");
     let _ = client.task("acme/repo", 42).await.expect("task");
-    let _ = client.run_tail("run-1", 12).await.expect("run_tail");
+    let tail = client.run_tail("run-1", 12).await.expect("run_tail");
+    assert_eq!(tail.run.state, "Running");
+    assert!(tail.run.can.cancel.allowed);
+    assert!(!tail.run.can.retry.allowed);
     let _ = client.toggle_loop_pause("main/work", true).await.expect("pause");
     let _ = client
         .answer_permission_request("c1", "r1", EssentialPermissionAnswer::Once)
@@ -233,27 +280,30 @@ async fn sends_exact_view_headers_strict_json_and_splits_loop_path() {
         .expect("answer deny");
 
     let reqs = recorded.lock().expect("lock").clone();
-    assert_eq!(reqs.len(), 8);
+    assert_eq!(reqs.len(), 10);
 
-    // Native client never sends Origin header.
+    // Native client never sends Origin or legacy x-usine-view headers.
     for req in &reqs {
         assert!(!req.headers.contains_key("origin"));
+        assert!(!req.headers.contains_key("x-usine-view"));
         assert_eq!(
             req.headers.get("authorization").map(String::as_str),
             Some("Bearer admin-secret")
         );
     }
 
-    assert_eq!(reqs[0].headers.get("x-usine-view").map(String::as_str), Some("full"));
-    assert_eq!(reqs[1].headers.get("x-usine-view").map(String::as_str), Some("full"));
-    assert_eq!(reqs[2].headers.get("x-usine-view").map(String::as_str), Some("board"));
-    assert_eq!(reqs[3].headers.get("x-usine-view").map(String::as_str), Some("task"));
-    assert_eq!(reqs[4].headers.get("x-usine-view").map(String::as_str), Some("full"));
-    assert_eq!(reqs[5].target, "/api/loops/main/work/pause");
-    assert!(reqs[5].body.is_empty());
+    assert_eq!(reqs[0].target, "/api/views/overview");
+    assert_eq!(reqs[1].target, "/api/views/navigation");
+    assert_eq!(reqs[2].target, "/api/views/attention");
+    assert_eq!(reqs[3].target, "/api/views/desk");
+    assert_eq!(reqs[4].target, "/api/views/projects/main/board");
+    assert_eq!(reqs[5].target, "/api/views/tasks/acme/repo/42");
+    assert_eq!(reqs[6].target, "/api/views/runs/run-1?after=12");
+    assert_eq!(reqs[7].target, "/api/loops/main/work/pause");
+    assert!(reqs[7].body.is_empty());
 
-    assert_eq!(reqs[6].body, r#"{"answer":"once"}"#);
-    assert_eq!(reqs[7].body, r#"{"answer":"deny"}"#);
+    assert_eq!(reqs[8].body, r#"{"answer":"once"}"#);
+    assert_eq!(reqs[9].body, r#"{"answer":"deny"}"#);
 }
 
 #[tokio::test]
@@ -285,7 +335,7 @@ async fn upgrades_member_session_and_respects_bootstrap_mode() {
             ),
             _ => MockResponse::json(
                 409,
-                &json!({ "error": "RunOperationRejectedError", "message": "already closed" }),
+                &json!({ "code": "run.operation_rejected", "data": {}, "message": "already \\_closed\\_" }),
             ),
         }
     })
@@ -332,8 +382,8 @@ async fn upgrades_member_session_and_respects_bootstrap_mode() {
             message,
         } => {
             assert_eq!(status, 409);
-            assert_eq!(code.as_deref(), Some("RunOperationRejectedError"));
-            assert_eq!(message, "already closed");
+            assert_eq!(code.as_deref(), Some("run.operation_rejected"));
+            assert_eq!(message, "already _closed_");
         }
         other => panic!("expected ApiError::Http, got {other:?}"),
     }
@@ -378,12 +428,11 @@ fn percent_encodes_slashed_entity_identifiers_as_single_segment() {
 }
 
 #[test]
-fn decodes_structured_configuration_refusals() {
+fn decodes_structured_configuration_refusals_and_version_mismatch() {
     let stale_body = json!({
-        "error": "StaleRevision",
-        "message": "The configuration changed.",
-        "expected": 4,
-        "current": 7
+        "code": "configuration.stale_revision",
+        "data": { "expected": 4, "current": 7 },
+        "message": "The configuration changed\\."
     })
     .to_string();
     match decode_http_error_body(reqwest::StatusCode::CONFLICT, &stale_body) {
@@ -400,17 +449,19 @@ fn decodes_structured_configuration_refusals() {
     }
 
     let invalid_body = json!({
-        "error": "ConfigurationInvalid",
-        "message": "Loop validation failed",
-        "problems": [
-            {
-                "entity": { "kind": "loop", "identifier": "usine/start-dev" },
-                "path": ["trigger", "label", 0],
-                "message": "Invalid label",
-                "expression": "item.state == 'OPEN'",
-                "position": 5
-            }
-        ]
+        "code": "configuration.invalid",
+        "data": {
+            "problems": [
+                {
+                    "entity": { "kind": "loop", "identifier": "usine/start-dev" },
+                    "path": ["trigger", "label", 0],
+                    "message": "Invalid label",
+                    "expression": "item.state == 'OPEN'",
+                    "position": 5
+                }
+            ]
+        },
+        "message": "Loop validation failed"
     })
     .to_string();
     match decode_http_error_body(reqwest::StatusCode::UNPROCESSABLE_ENTITY, &invalid_body) {
@@ -426,11 +477,13 @@ fn decodes_structured_configuration_refusals() {
     }
 
     let revert_body = json!({
-        "error": "ConfigurationRevertBlocked",
-        "message": "Later revisions modified these entities",
-        "entities": [
-            { "kind": "project", "identifier": "usine" }
-        ]
+        "code": "configuration.revert_blocked",
+        "data": {
+            "entities": [
+                { "kind": "project", "identifier": "usine" }
+            ]
+        },
+        "message": "Later revisions modified these entities"
     })
     .to_string();
     match decode_http_error_body(reqwest::StatusCode::CONFLICT, &revert_body) {
@@ -441,6 +494,44 @@ fn decodes_structured_configuration_refusals() {
             assert_eq!(entities[0].identifier, "usine");
         }
         other => panic!("expected ConfigurationRevertBlocked, got {other:?}"),
+    }
+
+    // HTTP 426 api.version_mismatch decodes to ApiError::VersionMismatch.
+    let mismatch_body = json!({
+        "code": "api.version_mismatch",
+        "data": { "server": "2.0", "client": "1.0" },
+        "message": "Client API 1\\.0 is incompatible with server API 2\\.0"
+    })
+    .to_string();
+    match decode_http_error_body(reqwest::StatusCode::UPGRADE_REQUIRED, &mismatch_body) {
+        ApiError::VersionMismatch {
+            server,
+            client,
+            message,
+        } => {
+            assert_eq!(server, "2.0");
+            assert_eq!(client, "1.0");
+            assert_eq!(
+                message,
+                "Client API 1.0 is incompatible with server API 2.0"
+            );
+        }
+        other => panic!("expected VersionMismatch, got {other:?}"),
+    }
+
+    // `/api/ready` 503 legacy `{ "error": "Starting" }` still decodes gracefully.
+    let starting_body = json!({ "error": "Starting" }).to_string();
+    match decode_http_error_body(reqwest::StatusCode::SERVICE_UNAVAILABLE, &starting_body) {
+        ApiError::Http {
+            status,
+            code,
+            message,
+        } => {
+            assert_eq!(status, 503);
+            assert_eq!(code.as_deref(), Some("Starting"));
+            assert_eq!(message, "Starting");
+        }
+        other => panic!("expected ApiError::Http for 503 Starting, got {other:?}"),
     }
 }
 
@@ -651,7 +742,7 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
 
     let (base_url, recorded) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
         ("GET", "/api/agents") => MockResponse::json(200, &json!(["builder", "reviewer"])),
-        ("GET", "/api/projects/acme/repo/tasks/42") => MockResponse::json(
+        ("GET", "/api/views/tasks/acme/repo/42/history") => MockResponse::json(
             200,
             &json!({
                 "repository": "acme/repo",
@@ -770,7 +861,8 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
     assert_eq!(conv.conversation.id, "conv-1");
 
     let reqs = recorded.lock().expect("lock").clone();
-    assert_eq!(reqs[1].headers.get("x-usine-view").map(String::as_str), Some("full"));
+    assert_eq!(reqs[1].target, "/api/views/tasks/acme/repo/42/history");
+    assert!(!reqs[1].headers.contains_key("x-usine-view"));
     assert_eq!(
         reqs[2].body,
         r#"{"task":"Revised prompt","agent":"reviewer"}"#
@@ -786,7 +878,7 @@ async fn new_run_task_diff_text_output_and_targeted_intervene_endpoints_match_wi
     use crate::commands::InterveneKind;
 
     let (base_url, recorded) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
-        ("GET", "/api/projects/main") => MockResponse::json(
+        ("GET", "/api/views/projects/main") => MockResponse::json(
             200,
             &json!({
                 "id": "main",
@@ -840,7 +932,7 @@ async fn new_run_task_diff_text_output_and_targeted_intervene_endpoints_match_wi
         ),
         (
             "GET",
-            "/api/projects/main/pull-requests/acme%2Frepo/42/files?scope=PullRequestFiles&base=aaa&head=bbb",
+            "/api/views/projects/main/pull-requests/acme%2Frepo/42/files?scope=PullRequestFiles&base=aaa&head=bbb",
         ) => MockResponse::json(
             200,
             &json!({
@@ -861,11 +953,12 @@ async fn new_run_task_diff_text_output_and_targeted_intervene_endpoints_match_wi
         ),
         (
             "GET",
-            "/api/projects/main/pull-requests/acme%2Frepo/42/files?scope=CommitRangeFiles&base=aaa&head=stale",
+            "/api/views/projects/main/pull-requests/acme%2Frepo/42/files?scope=CommitRangeFiles&base=aaa&head=stale",
         ) => MockResponse::json(
             409,
             &json!({
-                "error": "PullRequestFilesChangedError",
+                "code": "code_host.pull_request_files_changed",
+                "data": {},
                 "message": "Head moved"
             }),
         ),
@@ -950,7 +1043,7 @@ async fn new_run_task_diff_text_output_and_targeted_intervene_endpoints_match_wi
         .expect_err("stale 409");
     assert!(matches!(
         stale_err,
-        ApiError::Http { status: 409, code: Some(ref c), .. } if c == "PullRequestFilesChangedError"
+        ApiError::Http { status: 409, code: Some(ref c), .. } if c == "code_host.pull_request_files_changed"
     ));
 
     let out = client
@@ -981,8 +1074,13 @@ async fn new_run_task_diff_text_output_and_targeted_intervene_endpoints_match_wi
     assert_eq!(item.number, 42);
 
     let reqs = recorded.lock().expect("lock").clone();
-    assert_eq!(reqs[0].headers.get("x-usine-view").map(String::as_str), Some("full"));
-    assert_eq!(reqs[5].headers.get("x-usine-view").map(String::as_str), Some("full"));
+    assert_eq!(reqs[0].target, "/api/views/projects/main");
+    assert!(!reqs[0].headers.contains_key("x-usine-view"));
+    assert_eq!(
+        reqs[5].target,
+        "/api/views/projects/main/pull-requests/acme%2Frepo/42/files?scope=PullRequestFiles&base=aaa&head=bbb"
+    );
+    assert!(!reqs[5].headers.contains_key("x-usine-view"));
     assert!(reqs[9].body.contains(r#""target":{"_tag":"Child","sessionId":"child-9"}"#));
 }
 
@@ -1011,9 +1109,9 @@ async fn remote_client_verifies_session_and_never_calls_local_bootstrap_link() {
                 "csrf": "unused"
             }),
         ),
-        "/api/overview" => MockResponse::json(
+        "/api/views/overview" => MockResponse::json(
             401,
-            &json!({ "error": "Unauthorized", "message": "Token expired" }),
+            &json!({ "code": "auth.unauthorized", "data": {}, "message": "Token expired" }),
         ),
         other => MockResponse::json(
             500,
@@ -1039,7 +1137,7 @@ async fn remote_client_verifies_session_and_never_calls_local_bootstrap_link() {
         reqs[0].headers.get("authorization").map(String::as_str),
         Some("Bearer dev_token_xyz")
     );
-    assert_eq!(reqs[1].target, "/api/overview");
+    assert_eq!(reqs[1].target, "/api/views/overview");
     assert_eq!(
         reqs[1].headers.get("authorization").map(String::as_str),
         Some("Bearer dev_token_xyz")
@@ -1278,10 +1376,12 @@ fn decodes_restart_required_reload_preflight_and_factory_config_refusals() {
     );
 
     let restart_body = json!({
-        "error": "RestartRequiredError",
-        "message": "Restart usine up to apply changes.",
-        "blocks": ["tracing", "workers"],
-        "fields": ["tracing", "workers.build-1.kind"]
+        "code": "configuration.restart_required",
+        "data": {
+            "blocks": ["tracing", "workers"],
+            "fields": ["tracing", "workers.build-1.kind"]
+        },
+        "message": "Restart usine up to apply changes\\."
     })
     .to_string();
     let restart_err = decode_http_error_body(reqwest::StatusCode::CONFLICT, &restart_body);
@@ -1307,16 +1407,18 @@ fn decodes_restart_required_reload_preflight_and_factory_config_refusals() {
     ));
 
     let preflight_body = json!({
-        "error": "ReloadPreflightError",
-        "message": "Worker build-1 missing git",
-        "agents": ["developer"],
-        "workers": ["build-1"],
-        "cause": {
-            "_tag": "WorkerCapabilityError",
-            "worker": "build-1",
-            "capability": "git",
-            "message": "git binary not found"
-        }
+        "code": "configuration.reload_preflight_failed",
+        "data": {
+            "agents": ["developer"],
+            "workers": ["build-1"],
+            "cause": {
+                "_tag": "WorkerCapabilityError",
+                "worker": "build-1",
+                "capability": "git",
+                "message": "git binary not found"
+            }
+        },
+        "message": "Worker build-1 missing git"
     })
     .to_string();
     let preflight_err = decode_http_error_body(reqwest::StatusCode::CONFLICT, &preflight_body);
@@ -1348,10 +1450,12 @@ fn decodes_restart_required_reload_preflight_and_factory_config_refusals() {
     ));
 
     let factory_body = json!({
-        "error": "FactoryConfigError",
-        "message": "Unexpected YAML scalar",
-        "file": "usine.yaml",
-        "stage": "parse"
+        "code": "configuration.load_failed",
+        "data": {
+            "file": "usine.yaml",
+            "stage": "parse"
+        },
+        "message": "Unexpected YAML scalar"
     })
     .to_string();
     let factory_err =
@@ -1521,7 +1625,7 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
                     "nextBefore": null
                 }),
             ),
-            ("GET", "/api/configuration/revisions/9") => MockResponse::json(
+            ("GET", "/api/configuration/revisions/9?project=core") => MockResponse::json(
                 200,
                 &json!({
                     "number": 9,
@@ -1529,7 +1633,16 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
                     "time": "2026-12-10T09:00:00Z",
                     "message": "Update",
                     "entities": [],
-                    "changes": []
+                    "changes": [{
+                        "key": { "kind": "loop", "identifier": "core/work" },
+                        "before": null,
+                        "after": { "name": "core/work" },
+                        "beforeText": null,
+                        "afterText": "name: core/work\n"
+                    }],
+                    "can": {
+                        "revertConfigurationRevision": { "allowed": true }
+                    }
                 }),
             ),
             ("POST", "/api/configuration/revisions/9/revert") => MockResponse::json(
@@ -1682,8 +1795,21 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
         .await
         .expect("revisions");
     assert_eq!(revs.revisions[0].number, 9);
-    let rev = client.configuration_revision(9).await.expect("rev 9");
+    let rev = client
+        .configuration_revision(9, Some("core"))
+        .await
+        .expect("rev 9");
     assert_eq!(rev.number, 9);
+    assert_eq!(rev.changes.len(), 1);
+    assert_eq!(
+        rev.changes[0].after_text.as_deref(),
+        Some("name: core/work\n")
+    );
+    assert!(
+        rev.can
+            .as_ref()
+            .is_some_and(|c| c.revert_configuration_revision.allowed)
+    );
     let reverted = client
         .revert_configuration_revision(
             9,
@@ -1755,6 +1881,7 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
                 scope: PermissionScope::Instance,
             }],
             operations: None,
+            plugin_operations: Some(vec!["linear.sync".to_owned()]),
             expires_at: None,
         })
         .await
@@ -1770,6 +1897,7 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
                         scope: PermissionScope::Instance,
                     }],
                     operations: TokenOperationsUpdate::Clear,
+                    plugin_operations: Some(vec!["linear.sync".to_owned()]),
                 },
             )
             .await
@@ -1790,9 +1918,211 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
         .find(|r| r.method == "PUT" && r.target == "/api/tokens/tok-1/scopes")
         .expect("scopes req");
     assert!(scopes_req.body.contains(r#""operations":null"#));
+    assert!(scopes_req.body.contains(r#""pluginOperations":["linear.sync"]"#));
     let answer_req = reqs
         .iter()
         .find(|r| r.target == "/api/conversations/c1/requests/r1/answer")
         .expect("answer req");
     assert_eq!(answer_req.body, r#"{"answer":"always"}"#);
+}
+
+#[tokio::test]
+async fn versions_operations_and_plugins_endpoints_match_wire_contract() {
+    let (base_url, recorded) = spawn_mock_http(|req| {
+        match (req.method.as_str(), req.target.as_str()) {
+            ("GET", "/api/versions") => MockResponse::json(
+                200,
+                &json!({
+                    "release": "0.14.0",
+                    "api": "1.2",
+                    "major": 1,
+                    "revision": 2,
+                    "minimumClientRevision": 0
+                }),
+            ),
+            ("GET", "/api/operations") => MockResponse::json(
+                200,
+                &json!([{
+                    "name": "linear.sync",
+                    "plugin": "linear",
+                    "label": "Sync Linear issues",
+                    "permission": "operate",
+                    "scope": "repository",
+                    "confirm": false,
+                    "parameters": { "force": { "type": "boolean" } }
+                }]),
+            ),
+            ("POST", "/api/operations/linear.sync") => MockResponse::json(
+                200,
+                &json!({
+                    "code": "plugin.synced",
+                    "data": { "count": 3 },
+                    "message": "Synced 3 issues from Linear\\."
+                }),
+            ),
+            ("GET", "/api/configuration/plugins") => MockResponse::json(
+                200,
+                &json!({
+                    "trust": { "code": "plugins.trust", "data": {}, "message": "Plugins run in process." },
+                    "agentOperations": { "code": "plugins.ops", "data": {}, "message": "Grant per token." },
+                    "plugins": [{
+                        "name": "linear",
+                        "bundled": false,
+                        "package": "@acme/usine-linear",
+                        "version": "1.0.0",
+                        "level": "0.4",
+                        "adapter": null,
+                        "load": "Loaded",
+                        "reason": null,
+                        "running": true,
+                        "preflight": null,
+                        "manifest": {
+                            "settings": {},
+                            "secrets": [{ "id": "LINEAR_KEY", "description": "API token", "required": true, "variable": "LINEAR_KEY", "set": true }],
+                            "egress": ["api.linear.app"],
+                            "streams": [{ "name": "linear.issue", "label": "Linear issue", "settings": {} }],
+                            "webhook": false,
+                            "uses": [],
+                            "factoryEvents": [],
+                            "operations": [{
+                                "name": "linear.sync",
+                                "label": "Sync Linear issues",
+                                "permission": "operate",
+                                "scope": "repository",
+                                "confirm": false
+                            }]
+                        },
+                        "can": {
+                            "runPreflight": { "allowed": true }
+                        }
+                    }]
+                }),
+            ),
+            ("POST", "/api/plugins/linear/preflight") => MockResponse::json(
+                200,
+                &json!({
+                    "plugin": "linear",
+                    "outcome": "Passed",
+                    "findings": [{ "code": "linear.ok", "title": "Connected", "message": "Connected to Linear\\." }],
+                    "at": "2026-12-12T08:00:00Z"
+                }),
+            ),
+            ("POST", "/api/plugins/noop/preflight") => MockResponse {
+                status: 200,
+                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
+                body: "null".to_owned(),
+            },
+            ("GET", "/api/views/configuration") => MockResponse::json(
+                200,
+                &json!({
+                    "settings": { "ciPollInterval": 45 },
+                    "projects": [],
+                    "loops": [],
+                    "agents": [],
+                    "workers": []
+                }),
+            ),
+            ("GET", "/api/configuration/capabilities") => MockResponse::json(
+                200,
+                &json!({
+                    "harnesses": [],
+                    "providers": [],
+                    "streams": [{ "name": "linear:issue", "repository": "none" }],
+                    "formKinds": ["project", "loop"],
+                    "workerKinds": ["local", "ssh"],
+                    "keyedProviders": [{ "id": "prov-a", "label": "Provider A" }]
+                }),
+            ),
+            _ => MockResponse::json(
+                404,
+                &json!({ "code": "http.not_found", "data": {}, "message": format!("unmatched {} {}", req.method, req.target) }),
+            ),
+        }
+    })
+    .await;
+
+    let client = UsineClient::new(&base_url, "admin-tok").expect("client");
+
+    let versions = client.versions().await.expect("versions");
+    assert_eq!(versions.release, "0.14.0");
+    assert_eq!(versions.api, "1.2");
+    assert_eq!(versions.major, Some(1));
+    assert_eq!(versions.revision, Some(2));
+    assert_eq!(versions.minimum_client_revision, Some(0));
+
+    let ops = client.plugin_operations().await.expect("ops");
+    assert_eq!(ops.len(), 1);
+    assert_eq!(ops[0].name, "linear.sync");
+    assert_eq!(ops[0].plugin, "linear");
+    assert_eq!(ops[0].scope, "repository");
+    assert!(!ops[0].confirm);
+
+    let mut params = serde_json::Map::new();
+    params.insert("force".to_owned(), json!(true));
+    let msg = client
+        .call_operation("linear.sync", params, None)
+        .await
+        .expect("call operation without repo");
+    assert_eq!(msg.code, "plugin.synced");
+    assert_eq!(msg.plain(), "Synced 3 issues from Linear.");
+
+    let _ = client
+        .call_operation("linear.sync", serde_json::Map::new(), Some("acme/repo"))
+        .await
+        .expect("call operation with repo");
+
+    let plugins = client.configuration_plugins().await.expect("plugins");
+    assert_eq!(plugins.plugins.len(), 1);
+    assert_eq!(plugins.plugins[0].name, "linear");
+    assert!(plugins.plugins[0].can.run_preflight.allowed);
+
+    let pf = client
+        .run_plugin_preflight("linear")
+        .await
+        .expect("preflight")
+        .expect("preflight result");
+    assert_eq!(pf.plugin, "linear");
+    assert_eq!(pf.outcome, "Passed");
+    assert_eq!(pf.findings.len(), 1);
+    assert_eq!(pf.findings[0].message_plain(), "Connected to Linear.");
+
+    let pf_none = client
+        .run_plugin_preflight("noop")
+        .await
+        .expect("noop preflight");
+    assert!(pf_none.is_none());
+
+    let cfg = client.configuration().await.expect("configuration");
+    let settings = cfg.settings.expect("settings");
+    assert_eq!(settings.ci_poll_interval, Some(45));
+    assert_eq!(settings.poll_interval, None);
+    assert_eq!(settings.webhooks, None);
+
+    let caps = client
+        .configuration_capabilities()
+        .await
+        .expect("capabilities");
+    assert_eq!(caps.form_kinds, vec!["project", "loop"]);
+    assert_eq!(caps.worker_kinds, vec!["local", "ssh"]);
+    assert_eq!(caps.keyed_providers.len(), 1);
+    assert_eq!(caps.keyed_providers[0].id, "prov-a");
+    assert_eq!(caps.streams[0].repository.as_deref(), Some("none"));
+
+    let reqs = recorded.lock().expect("lock").clone();
+    // `repository: None` MUST serialize as `"repository":null` (required by OperationCallPayload).
+    let op_null = &reqs[2];
+    assert_eq!(op_null.method, "POST");
+    assert_eq!(op_null.target, "/api/operations/linear.sync");
+    assert_eq!(
+        serde_json::from_str::<Value>(&op_null.body).expect("parse"),
+        json!({ "parameters": { "force": true }, "repository": null })
+    );
+    let op_repo = &reqs[3];
+    assert_eq!(
+        serde_json::from_str::<Value>(&op_repo.body).expect("parse"),
+        json!({ "parameters": {}, "repository": "acme/repo" })
+    );
+    assert_eq!(reqs[7].target, "/api/views/configuration");
+    assert!(!reqs[7].headers.contains_key("x-usine-view"));
+    assert_eq!(reqs[8].target, "/api/configuration/capabilities");
 }

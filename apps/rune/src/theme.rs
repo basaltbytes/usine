@@ -743,4 +743,11 @@ pub mod icons {
         view: 16.0,
         body: r#"<path d="M9.5 2.75H13.25V6.5M13.25 2.75L7.75 8.25M11.75 9V12.25A1 1 0 0 1 10.75 13.25H3.75A1 1 0 0 1 2.75 12.25V5.25A1 1 0 0 1 3.75 4.25H7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
     };
+
+    /// Electrical plug glyph (`PlugIcon`) for Instance Plugins navigation.
+    pub static PLUG: Icon = Icon {
+        name: "usine-plug",
+        view: 16.0,
+        body: r#"<path d="M5.75 2.5V5.75M10.25 2.5V5.75M4 5.75H12V8.25A4 4 0 0 1 8 12.25A4 4 0 0 1 4 8.25V5.75ZM8 12.25V14" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+    };
 }

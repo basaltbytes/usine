@@ -1876,6 +1876,7 @@ mod tests {
             text: "id: core\nname: Core Platform\n".to_owned(),
             number: 3,
             quarantine: None,
+            can: None,
         });
         state.entity_editor.form_value = state
             .entity_editor

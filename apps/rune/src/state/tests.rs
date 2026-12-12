@@ -29,6 +29,7 @@ fn sample_project(id: &str, repository: &str) -> ProjectView {
         runs: None,
         labels: None,
         preflight_findings: Vec::new(),
+        can: None,
     }
 }
 
@@ -323,4 +324,101 @@ fn notification_click_routes_to_run_task_or_overview_with_instant_tx() {
     );
     assert!(tx_summary.requested().instant());
     assert_eq!(state.route, Route::Overview);
+}
+
+#[test]
+fn contract_backend_events_update_versions_plugins_operations_and_reset_clears_them() {
+    use usine_rune_core::api::types::{
+        ApiVersions, PluginOperationView, PluginPreflightView, PluginView, PluginsView,
+    };
+
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-contract-events"), None);
+    let mut tx = Tx::at(1.0);
+
+    state.plugins_loading = true;
+    state.plugin_preflight_busy.insert("github".to_owned());
+
+    state.apply_backend_event(
+        BackendEvent::VersionsLoaded(ApiVersions {
+            release: "0.10.0".to_owned(),
+            api: "2".to_owned(),
+            major: Some(2),
+            revision: Some(5),
+            minimum_client_revision: Some(4),
+        }),
+        &mut tx,
+    );
+    assert_eq!(
+        state.server_versions.as_ref().map(|v| v.release.as_str()),
+        Some("0.10.0")
+    );
+
+    state.apply_backend_event(
+        BackendEvent::PluginsLoaded(Ok(PluginsView {
+            plugins: vec![PluginView {
+                name: "github".to_owned(),
+                bundled: true,
+                running: true,
+                ..PluginView::default()
+            }],
+            ..PluginsView::default()
+        })),
+        &mut tx,
+    );
+    assert!(!state.plugins_loading);
+    assert!(state.plugins_error.is_none());
+    assert_eq!(
+        state.plugins.as_ref().map(|p| p.plugins.len()),
+        Some(1)
+    );
+
+    state.apply_backend_event(
+        BackendEvent::PluginPreflightLoaded {
+            name: "github".to_owned(),
+            result: Ok(Some(PluginPreflightView {
+                plugin: "github".to_owned(),
+                outcome: "passed".to_owned(),
+                findings: Vec::new(),
+                at: "2026-12-10T18:00:00Z".to_owned(),
+            })),
+        },
+        &mut tx,
+    );
+    assert!(!state.plugin_preflight_busy.contains("github"));
+    assert_eq!(
+        state
+            .plugins
+            .as_ref()
+            .and_then(|p| p.plugins.first())
+            .and_then(|p| p.preflight.as_ref())
+            .map(|pf| pf.outcome.as_str()),
+        Some("passed")
+    );
+
+    state.apply_backend_event(
+        BackendEvent::PluginOperationsLoaded(vec![PluginOperationView {
+            name: "github.poll".to_owned(),
+            plugin: "github".to_owned(),
+            label: "Poll now".to_owned(),
+            ..PluginOperationView::default()
+        }]),
+        &mut tx,
+    );
+    assert_eq!(state.plugin_operations.len(), 1);
+
+    state.pending_operation_confirm = Some(super::PendingOperationConfirm {
+        label: "Poll now".to_owned(),
+        operation: "github.poll".to_owned(),
+        parameters: serde_json::Map::new(),
+        repository: None,
+    });
+
+    state.reset_instance_state();
+    assert!(state.server_versions.is_none());
+    assert!(state.plugins.is_none());
+    assert!(!state.plugins_loading);
+    assert!(state.plugins_error.is_none());
+    assert!(state.plugin_preflight_busy.is_empty());
+    assert!(state.plugin_operations.is_empty());
+    assert!(state.pending_operation_confirm.is_none());
 }

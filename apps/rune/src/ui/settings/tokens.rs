@@ -6,8 +6,8 @@ use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use rune::{Cursor, El, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
 use usine_rune_core::api::types::{
-    CreateTokenRequest, InstanceTokenView, PermissionGrant, PermissionScope, SetTokenScopesRequest,
-    TokenOperationsUpdate, permits,
+    CreateTokenRequest, InstanceTokenView, PermissionGrant, PermissionScope, PluginOperationView,
+    SetTokenScopesRequest, TokenOperationsUpdate, permits,
 };
 use usine_rune_core::commands::AppCommand;
 
@@ -64,11 +64,12 @@ pub(crate) fn parse_expiry_millis(raw: &str) -> Result<Option<i64>, String> {
     Err("Enter an ISO date (YYYY-MM-DD) or timestamp (YYYY-MM-DDTHH:MMZ).".to_owned())
 }
 
-/// Builds a strict `CreateTokenRequest`, omitting empty `operations` and `expires_at`.
+/// Builds a strict `CreateTokenRequest`, omitting empty `operations`, `plugin_operations`, and `expires_at`.
 pub(crate) fn build_create_token_request(
     name: &str,
     scopes: &[PermissionGrant],
     operations_raw: &str,
+    plugin_operations: &[String],
     expires_raw: &str,
 ) -> Result<CreateTokenRequest, String> {
     let trimmed_name = name.trim();
@@ -81,19 +82,24 @@ pub(crate) fn build_create_token_request(
     let expires_at = parse_expiry_millis(expires_raw)?;
     let ops = parse_operations_list(operations_raw);
     let operations = (!ops.is_empty()).then_some(ops);
+    let plugin_ops = (!plugin_operations.is_empty()).then(|| plugin_operations.to_vec());
     Ok(CreateTokenRequest {
         name: trimmed_name.to_owned(),
         scopes: scopes.to_vec(),
         operations,
+        plugin_operations: plugin_ops,
         expires_at,
     })
 }
 
-/// Builds a strict 3-state `SetTokenScopesRequest` (`Keep` | `Clear` | `Replace`).
+/// Builds a strict 3-state `SetTokenScopesRequest` (`Keep` | `Clear` | `Replace`) and includes
+/// `plugin_operations` only when the selection differs from `initial_plugin_operations`.
 pub(crate) fn build_set_token_scopes_request(
     scopes: &[PermissionGrant],
     operations_text: &str,
     mode: TokenOperationsEditMode,
+    plugin_operations: &[String],
+    initial_plugin_operations: &[String],
 ) -> SetTokenScopesRequest {
     let operations = match mode {
         TokenOperationsEditMode::Keep => TokenOperationsUpdate::Keep,
@@ -107,9 +113,12 @@ pub(crate) fn build_set_token_scopes_request(
             }
         }
     };
+    let plugin_ops =
+        (plugin_operations != initial_plugin_operations).then(|| plugin_operations.to_vec());
     SetTokenScopesRequest {
         scopes: scopes.to_vec(),
         operations,
+        plugin_operations: plugin_ops,
     }
 }
 
@@ -182,6 +191,35 @@ fn toggle_grant_in(list: &mut Vec<PermissionGrant>, grant: PermissionGrant) {
     }
 }
 
+fn toggle_string_in(list: &mut Vec<String>, value: String) {
+    if let Some(pos) = list.iter().position(|existing| existing == &value) {
+        list.remove(pos);
+    } else {
+        list.push(value);
+    }
+}
+
+fn plugin_operation_display_label(name: &str, catalog: &[PluginOperationView]) -> String {
+    if catalog.is_empty() {
+        return name.to_owned();
+    }
+    match catalog.iter().find(|op| op.name == name) {
+        Some(op) if !op.label.trim().is_empty() => format!("{} ({})", op.label, op.name),
+        Some(op) => op.name.clone(),
+        None => format!("{name} (unloaded)"),
+    }
+}
+
+fn permission_short_label(permission: &str) -> &str {
+    match permission {
+        "read" => "Read",
+        "operate" => "Operate",
+        "maintain" => "Maintain",
+        "admin" => "Admin",
+        other => other,
+    }
+}
+
 fn is_forbidden_error(err: &str) -> bool {
     let lower = err.to_ascii_lowercase();
     err.contains("403") || lower.contains("forbidden") || lower.contains("access denied")
@@ -204,6 +242,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
             s.tokens_ui.loading = true;
             s.tokens_ui.error = None;
             s.send(AppCommand::LoadTokens);
+            s.send(AppCommand::LoadPluginOperations);
         })
         .build(&theme.kit)
         .key("tokens-refresh");
@@ -563,6 +602,198 @@ fn scope_matrix_el(
     pills
 }
 
+struct PluginOpCheckbox<'a> {
+    key: String,
+    a11y_label: String,
+    title: String,
+    code_name: String,
+    meta: String,
+    checked: bool,
+    disabled: bool,
+    theme: &'a UsineTheme,
+}
+
+fn plugin_operation_checkbox(
+    spec: PluginOpCheckbox<'_>,
+    on_toggle: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let theme = spec.theme;
+    let checked = spec.checked;
+    let mut box_row = row()
+        .key(spec.key)
+        .role("checkbox")
+        .label(spec.a11y_label)
+        .w_full()
+        .px(10.0)
+        .py(8.0)
+        .gap(10.0)
+        .center_y()
+        .radius(theme.kit.radius.sm)
+        .fill(if checked {
+            theme.colors.mauve.alpha(0.14)
+        } else {
+            theme.colors.crust.alpha(0.55)
+        })
+        .border(
+            1.0,
+            if checked {
+                theme.colors.mauve.alpha(0.50)
+            } else {
+                theme.colors.border_subtle
+            },
+        );
+
+    let indicator = row()
+        .size(16.0, 16.0)
+        .shrink_by(0.0)
+        .center()
+        .radius(4.0)
+        .fill(if checked {
+            theme.colors.mauve
+        } else {
+            theme.colors.surface0
+        })
+        .border(
+            1.0,
+            if checked {
+                theme.colors.mauve
+            } else {
+                theme.colors.border_input
+            },
+        )
+        .a11y_hidden()
+        .children(checked.then(|| icon(&icons::CHECK, 11.0).color(theme.colors.crust)));
+
+    let mut label_row = row().gap(8.0).center_y().flex_wrap().child(
+        text(spec.title)
+            .font(theme.kit.ty.small_medium)
+            .color(theme.colors.text),
+    );
+    if !spec.code_name.is_empty() {
+        label_row = label_row.child(
+            text(spec.code_name)
+                .font(theme.mono_sm())
+                .color(theme.colors.subtext0),
+        );
+    }
+
+    let mut info = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(label_row);
+    if !spec.meta.is_empty() {
+        info = info.child(
+            text(spec.meta)
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0)
+                .wrap(),
+        );
+    }
+
+    box_row = box_row.child(indicator).child(info);
+    if spec.disabled {
+        box_row = box_row.opacity(0.50);
+    } else {
+        box_row = box_row
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .hover_fill(theme.colors.surface0)
+            .on_press(on_toggle);
+    }
+    box_row
+}
+
+fn plugin_operations_selector_el(
+    state: &AppState,
+    key_prefix: &str,
+    selected: &[String],
+    disabled: bool,
+    for_edit: bool,
+    theme: &UsineTheme,
+) -> Option<El> {
+    let unloaded: Vec<&String> = selected
+        .iter()
+        .filter(|name| !state.plugin_operations.iter().any(|op| &op.name == *name))
+        .collect();
+    if state.plugin_operations.is_empty() && unloaded.is_empty() {
+        return None;
+    }
+    let safe_prefix = sanitize_key_segment(key_prefix);
+    let mut list = col()
+        .key(format!("{safe_prefix}-plugin-ops-list"))
+        .w_full()
+        .gap(6.0);
+
+    for op in &state.plugin_operations {
+        let checked = selected.iter().any(|entry| entry == &op.name);
+        let title = if op.label.trim().is_empty() {
+            op.name.clone()
+        } else {
+            op.label.clone()
+        };
+        let mut meta_parts = Vec::new();
+        if !op.plugin.trim().is_empty() {
+            meta_parts.push(op.plugin.clone());
+        }
+        if !op.permission.trim().is_empty() {
+            meta_parts.push(permission_short_label(&op.permission).to_owned());
+        }
+        let meta = meta_parts.join(" · ");
+        let a11y_label = if meta.is_empty() {
+            format!("{title} ({})", op.name)
+        } else {
+            format!("{title} ({}, {meta})", op.name)
+        };
+        let op_name = op.name.clone();
+        list = list.child(plugin_operation_checkbox(
+            PluginOpCheckbox {
+                key: format!(
+                    "{safe_prefix}-plugin-op-{}",
+                    sanitize_key_segment(&op.name)
+                ),
+                a11y_label,
+                title,
+                code_name: op.name.clone(),
+                meta,
+                checked,
+                disabled,
+                theme,
+            },
+            move |s: &mut AppState| {
+                let target = if for_edit {
+                    &mut s.tokens_ui.edit_plugin_operations
+                } else {
+                    &mut s.tokens_ui.create_plugin_operations
+                };
+                toggle_string_in(target, op_name.clone());
+            },
+        ));
+    }
+
+    for name in unloaded {
+        let op_name = name.clone();
+        list = list.child(plugin_operation_checkbox(
+            PluginOpCheckbox {
+                key: format!("{safe_prefix}-plugin-op-{}", sanitize_key_segment(name)),
+                a11y_label: format!("{name} (no loaded plugin declares it)"),
+                title: name.clone(),
+                code_name: String::new(),
+                meta: "No loaded plugin declares this operation.".to_owned(),
+                checked: true,
+                disabled,
+                theme,
+            },
+            move |s: &mut AppState| {
+                let target = if for_edit {
+                    &mut s.tokens_ui.edit_plugin_operations
+                } else {
+                    &mut s.tokens_ui.create_plugin_operations
+                };
+                toggle_string_in(target, op_name.clone());
+            },
+        ));
+    }
+
+    Some(list)
+}
+
 // ---------------------------------------------------------------------------
 // Create Token Card
 // ---------------------------------------------------------------------------
@@ -575,6 +806,7 @@ fn dispatch_create_token(state: &mut AppState) {
         &state.tokens_ui.create_name.text,
         &state.tokens_ui.create_scopes,
         &state.tokens_ui.create_operations.text,
+        &state.tokens_ui.create_plugin_operations,
         &state.tokens_ui.create_expires.text,
     ) {
         Ok(request) => {
@@ -672,6 +904,25 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
                     theme,
                 ))),
         );
+
+    if let Some(plugin_ops_el) = plugin_operations_selector_el(
+        state,
+        "create",
+        &ui.create_plugin_operations,
+        ui.creating,
+        false,
+        theme,
+    ) {
+        form_body = form_body
+            .child(field_divider(theme))
+            .child(field_block(
+                "Plugin operations",
+                Some("Operations of loaded plugins that this token may call. Each call also needs the operation's permission."),
+                None,
+                plugin_ops_el,
+                theme,
+            ));
+    }
 
     if let Some(err) = &ui.create_error {
         form_body = form_body.child(
@@ -812,6 +1063,25 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         ));
     }
 
+    if let Some(plugin_ops_el) = plugin_operations_selector_el(
+        state,
+        &format!("edit-{safe_id}"),
+        &ui.edit_plugin_operations,
+        ui.updating,
+        true,
+        theme,
+    ) {
+        editor = editor
+            .child(field_divider(theme))
+            .child(field_block(
+                "Plugin operations",
+                Some("Operations of loaded plugins that this token may call. Unchanged selections are preserved."),
+                None,
+                plugin_ops_el,
+                theme,
+            ));
+    }
+
     if let Some(err) = &ui.update_error {
         editor = editor.child(
             Callout::danger()
@@ -842,6 +1112,8 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
                         &s.tokens_ui.edit_scopes,
                         &s.tokens_ui.edit_operations.text,
                         s.tokens_ui.edit_operations_mode,
+                        &s.tokens_ui.edit_plugin_operations,
+                        &s.tokens_ui.edit_initial_plugin_operations,
                     );
                     s.tokens_ui.updating = true;
                     s.tokens_ui.update_error = None;
@@ -905,6 +1177,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
             .as_deref()
             .map(|ops| ops.join(", "))
             .unwrap_or_default();
+        let initial_plugin_ops = token.plugin_operations.clone();
         actions = actions.child(
             Button::new(if is_editing { "Close" } else { "Edit scopes" })
                 .icon(&icons::EDIT)
@@ -941,6 +1214,8 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                         s.tokens_ui.edit_scopes = filtered_scopes;
                         s.tokens_ui.edit_operations = TextEdit::new(initial_ops.clone());
                         s.tokens_ui.edit_operations_mode = TokenOperationsEditMode::Keep;
+                        s.tokens_ui.edit_plugin_operations = initial_plugin_ops.clone();
+                        s.tokens_ui.edit_initial_plugin_operations = initial_plugin_ops.clone();
                         s.tokens_ui.update_error = None;
                     }
                 })
@@ -1062,6 +1337,19 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
         );
     }
 
+    if !token.plugin_operations.is_empty() {
+        let mut op_pills = row().w_full().gap(6.0).center_y().flex_wrap().child(
+            text("Plugin operations:")
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.subtext0),
+        );
+        for op_name in &token.plugin_operations {
+            let label = plugin_operation_display_label(op_name, &state.plugin_operations);
+            op_pills = op_pills.child(status_pill(&label, theme.colors.sapphire, theme));
+        }
+        card = card.child(op_pills);
+    }
+
     if let Some(unknown) = &token.unknown_operations
         && !unknown.is_empty()
     {
@@ -1150,6 +1438,7 @@ fn active_tokens_card(state: &AppState, theme: &UsineTheme) -> El {
                         s.tokens_ui.loading = true;
                         s.tokens_ui.error = None;
                         s.send(AppCommand::LoadTokens);
+                        s.send(AppCommand::LoadPluginOperations);
                     })
                     .build(&theme.kit)
                     .key("tokens-load-retry"),
@@ -1256,7 +1545,7 @@ mod tests {
             },
         };
 
-        let minimal = build_create_token_request("cli", std::slice::from_ref(&grant), "", "")
+        let minimal = build_create_token_request("cli", std::slice::from_ref(&grant), "", &[], "")
             .expect("minimal create");
         assert_eq!(
             serde_json::to_value(&minimal).expect("json"),
@@ -1274,6 +1563,8 @@ mod tests {
             std::slice::from_ref(&grant),
             "operator.overview",
             TokenOperationsEditMode::Keep,
+            &[],
+            &[],
         );
         assert_eq!(keep.operations, TokenOperationsUpdate::Keep);
         assert!(
@@ -1286,6 +1577,8 @@ mod tests {
             std::slice::from_ref(&grant),
             "operator.overview",
             TokenOperationsEditMode::Clear,
+            &[],
+            &[],
         );
         assert_eq!(clear.operations, TokenOperationsUpdate::Clear);
         assert_eq!(
@@ -1299,6 +1592,8 @@ mod tests {
             std::slice::from_ref(&grant),
             "operator.approve, operator.retry",
             TokenOperationsEditMode::Replace,
+            &[],
+            &[],
         );
         assert_eq!(
             replace.operations,
@@ -1338,6 +1633,7 @@ mod tests {
                     },
                 }],
                 operations: Some(vec!["operator.overview".to_owned()]),
+                plugin_operations: Vec::new(),
                 unknown_operations: Some(vec!["legacy.op".to_owned()]),
                 expires_at: Some(1_900_000_000_000),
             },
@@ -1349,12 +1645,13 @@ mod tests {
                 kind: "session".to_owned(),
                 scopes: Vec::new(),
                 operations: None,
+                plugin_operations: Vec::new(),
                 unknown_operations: None,
                 expires_at: None,
             },
         ];
 
-        let mut rt = Runtime::new(state, host_view, (1040.0, 1400.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(state, host_view, (1040.0, 1800.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
 
@@ -1451,7 +1748,7 @@ mod tests {
         state.tokens_ui.error = Some("HTTP 403 Forbidden".to_owned());
         state.tokens_ui.create_expires = TextEdit::new("not-valid-iso");
 
-        let mut rt = Runtime::new(state, host_view, (1040.0, 1400.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(state, host_view, (1040.0, 1800.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
 
@@ -1494,11 +1791,12 @@ mod tests {
                 },
             }],
             operations: Some(vec!["operator.approve".to_owned()]),
+            plugin_operations: Vec::new(),
             unknown_operations: None,
             expires_at: None,
         }];
 
-        let mut rt = Runtime::new(state, host_view, (1040.0, 1400.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(state, host_view, (1040.0, 1800.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
 
@@ -1546,6 +1844,139 @@ mod tests {
                 );
             }
             _ => panic!("expected UpdateTokenScopes"),
+        }
+    }
+
+    #[test]
+    fn tokens_plugin_operations_display_create_and_edit_serialize_strictly() {
+        use usine_rune_core::api::types::PluginOperationView;
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-tokens-plugin-ops"), Some(tx));
+        state.route = Route::Tokens;
+        state.deterministic_now_ms = Some(1_765_360_800_000);
+        state.plugin_operations = vec![
+            PluginOperationView {
+                name: "source.poll".to_owned(),
+                plugin: "source-sync".to_owned(),
+                label: "Poll source now".to_owned(),
+                permission: "operate".to_owned(),
+                scope: "repository".to_owned(),
+                confirm: false,
+                parameters: serde_json::Map::new(),
+            },
+            PluginOperationView {
+                name: "tracker.sync".to_owned(),
+                plugin: "issue-tracker".to_owned(),
+                label: "Sync tracker".to_owned(),
+                permission: "maintain".to_owned(),
+                scope: "instance".to_owned(),
+                confirm: true,
+                parameters: serde_json::Map::new(),
+            },
+        ];
+        state.tokens_ui.tokens = vec![InstanceTokenView {
+            id: "tok-ops".to_owned(),
+            name: "automation-bot".to_owned(),
+            created_at: 1_795_000_000_000,
+            last_used_at: None,
+            kind: "device".to_owned(),
+            scopes: vec![PermissionGrant {
+                permission: "admin".to_owned(),
+                scope: PermissionScope::Instance,
+            }],
+            operations: None,
+            plugin_operations: vec!["source.poll".to_owned(), "legacy.unloaded".to_owned()],
+            unknown_operations: None,
+            expires_at: None,
+        }];
+
+        let mut rt = Runtime::new(state, host_view, (1040.0, 1800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+
+        // Token row displays plugin operation badges for loaded & unloaded ops.
+        let texts = collect_texts(&rt);
+        assert!(texts.iter().any(|t| t == "Poll source now (source.poll)"));
+        assert!(texts.iter().any(|t| t == "legacy.unloaded (unloaded)"));
+
+        // Create token with selected plugin operation serializes pluginOperations.
+        rt.state.tokens_ui.create_name = TextEdit::new("agent-helper");
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.click("create-plugin-op-source.poll");
+        rt.frame(1.0 / 60.0);
+        rt.click("tokens-create-submit");
+        rt.frame(1.0 / 60.0);
+        match rx.try_recv().expect("expected CreateToken") {
+            AppCommand::CreateToken(req) => {
+                assert_eq!(req.name, "agent-helper");
+                assert_eq!(req.plugin_operations, Some(vec!["source.poll".to_owned()]));
+                let wire = serde_json::to_value(&req).expect("serialize");
+                assert_eq!(wire["pluginOperations"], json!(["source.poll"]));
+            }
+            other => panic!("expected CreateToken, got {other:?}"),
+        }
+
+        // Open Edit scopes: saving without changing pluginOperations omits pluginOperations (None).
+        rt.click("token-edit-btn-tok-ops");
+        rt.frame(1.0 / 60.0);
+        rt.click("token-edit-save-tok-ops");
+        rt.frame(1.0 / 60.0);
+        match rx.try_recv().expect("expected UpdateTokenScopes") {
+            AppCommand::UpdateTokenScopes { id, request } => {
+                assert_eq!(id, "tok-ops");
+                assert_eq!(request.plugin_operations, None);
+                let wire = serde_json::to_string(&request).expect("serialize");
+                assert!(!wire.contains("pluginOperations"));
+            }
+            other => panic!("expected UpdateTokenScopes, got {other:?}"),
+        }
+
+        // Simulate save completion, toggle a loaded op on and unloaded op off -> sends updated list.
+        rt.state.tokens_ui.updating = false;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.click("edit-tok-ops-plugin-op-tracker.sync");
+        rt.frame(1.0 / 60.0);
+        rt.click("edit-tok-ops-plugin-op-legacy.unloaded");
+        rt.frame(1.0 / 60.0);
+        rt.click("token-edit-save-tok-ops");
+        rt.frame(1.0 / 60.0);
+        match rx.try_recv().expect("expected UpdateTokenScopes") {
+            AppCommand::UpdateTokenScopes { id, request } => {
+                assert_eq!(id, "tok-ops");
+                assert_eq!(
+                    request.plugin_operations,
+                    Some(vec!["source.poll".to_owned(), "tracker.sync".to_owned()])
+                );
+                let wire = serde_json::to_value(&request).expect("serialize");
+                assert_eq!(
+                    wire["pluginOperations"],
+                    json!(["source.poll", "tracker.sync"])
+                );
+            }
+            other => panic!("expected UpdateTokenScopes, got {other:?}"),
+        }
+
+        // Uncheck every plugin operation -> serializes explicit empty array to clear stored ops.
+        rt.state.tokens_ui.updating = false;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.click("edit-tok-ops-plugin-op-source.poll");
+        rt.frame(1.0 / 60.0);
+        rt.click("edit-tok-ops-plugin-op-tracker.sync");
+        rt.frame(1.0 / 60.0);
+        rt.click("token-edit-save-tok-ops");
+        rt.frame(1.0 / 60.0);
+        match rx.try_recv().expect("expected UpdateTokenScopes") {
+            AppCommand::UpdateTokenScopes { id, request } => {
+                assert_eq!(id, "tok-ops");
+                assert_eq!(request.plugin_operations, Some(Vec::new()));
+                let wire = serde_json::to_value(&request).expect("serialize");
+                assert_eq!(wire["pluginOperations"], json!([]));
+            }
+            other => panic!("expected UpdateTokenScopes, got {other:?}"),
         }
     }
 }

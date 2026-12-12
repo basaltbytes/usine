@@ -39,8 +39,7 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
     let cfg = EntityEditorConfig {
         title: "Instance settings".to_owned(),
         subtitle: Some(
-            "Orchestrator limits, upgrade policy, supervisor brain, webhooks, and tracing."
-                .to_owned(),
+            "Orchestrator limits, upgrade policy, supervisor brain, and tracing.".to_owned(),
         ),
         file_path: Some("usine.yaml".to_owned()),
         kind: "settings".to_owned(),

@@ -203,9 +203,9 @@ impl AppState {
         if !self.attention_seeded {
             self.attention_seeded = true;
             for need in &needs {
-                let id = need.id();
+                let id = need.attention_id();
                 if !id.is_empty() {
-                    self.record_notified_attention_id(id, &needs);
+                    self.record_notified_attention_id(&id, &needs);
                 }
             }
             return Vec::new();
@@ -213,8 +213,8 @@ impl AppState {
 
         let mut new_needs: Vec<&NeedView> = Vec::new();
         for need in &needs {
-            let id = need.id();
-            if id.is_empty() || self.notified_attention_ids.contains(id) {
+            let id = need.attention_id();
+            if id.is_empty() || self.notified_attention_ids.contains(&id) {
                 continue;
             }
             new_needs.push(need);
@@ -223,7 +223,7 @@ impl AppState {
             return Vec::new();
         }
 
-        let new_ids: Vec<String> = new_needs.iter().map(|n| n.id().to_owned()).collect();
+        let new_ids: Vec<String> = new_needs.iter().map(|n| n.attention_id()).collect();
         let notifications = self.build_attention_notifications(&new_needs);
         for id in new_ids {
             self.record_notified_attention_id(&id, &needs);
@@ -251,13 +251,13 @@ impl AppState {
         if self.notified_attention_ids.len() >= MAX_NOTIFIED_ATTENTION_IDS
             && !self.notified_attention_ids.contains(id)
         {
-            let active: HashSet<&str> = active_needs
+            let active: HashSet<String> = active_needs
                 .iter()
-                .map(NeedView::id)
+                .map(NeedView::attention_id)
                 .filter(|nid| !nid.is_empty())
                 .collect();
             self.notified_attention_ids
-                .retain(|existing| active.contains(existing.as_str()));
+                .retain(|existing| active.contains(existing));
             if self.notified_attention_ids.len() >= MAX_NOTIFIED_ATTENTION_IDS {
                 self.notified_attention_ids.clear();
             }
@@ -292,7 +292,7 @@ impl AppState {
     fn notification_for_need(&self, need: &NeedView) -> rune_notify::Notification {
         let title = need.title();
         let body = need.summary();
-        let mut notif = rune_notify::Notification::new(need.id(), title).body(body);
+        let mut notif = rune_notify::Notification::new(need.attention_id(), title).body(body);
 
         let repo = need.repository();
         let project = repo

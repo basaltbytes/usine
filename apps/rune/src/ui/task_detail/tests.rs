@@ -11,9 +11,9 @@ use rune::{Env, Runtime, Tx};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    ChangedFileView, FileChangesScope, FileChangesView, FilePatchView, MergeRefusalView,
-    PullRequestMergeCheckView, TaskAttemptChangesView, TaskMergeView, TaskOutputView,
-    TaskRunLaneView,
+    Can, ChangedFileView, FileChangesScope, FileChangesView, FilePatchView, ItemRef, MergeCan,
+    Message, PullRequestMergeCheckView, TaskAttemptChangesView, TaskIssueLinkView, TaskMergeView,
+    TaskOpenedByView, TaskOutputView, TaskRunLaneView, VerifiedIssueView,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
@@ -292,19 +292,46 @@ fn auto_checked_merge_modal_and_refusal_state() {
             pull_number: 188,
             merge: PullRequestMergeCheckView {
                 pull_request: 188,
-                head: "a91f4c82d1b20e31".to_owned(),
+                head: Some("a91f4c82d1b20e31".to_owned()),
                 method: Some("squash".to_owned()),
-                refusal: Some(MergeRefusalView::ChecksFailed),
-                reason: Some("A check on the head failed.".to_owned()),
+                can: MergeCan {
+                    merge: Can::refused(Message {
+                        code: "merge.checks_failed".to_owned(),
+                        data: json!({}),
+                        message: "A check on the head failed.".to_owned(),
+                    }),
+                },
             },
         },
     );
     let refused_texts = collect_text(&rt);
-    assert!(refused_texts.iter().any(|t| t == "Checks failed"));
+    assert!(refused_texts.iter().any(|t| t == "A check on the head failed."));
     click_key(&mut rt, "task-merge-btn-188");
     assert!(
         rt.find("task-merge-confirm-body").is_none(),
         "disabled refused Merge button must not open confirmation modal"
+    );
+
+    // Missing head SHA disables Merge even if can.merge.allowed were true.
+    apply_event(
+        &mut rt,
+        BackendEvent::MergeCheckLoaded {
+            repository: "acme/core".to_owned(),
+            pull_number: 188,
+            merge: PullRequestMergeCheckView {
+                pull_request: 188,
+                head: None,
+                method: Some("squash".to_owned()),
+                can: MergeCan {
+                    merge: Can::allowed(),
+                },
+            },
+        },
+    );
+    click_key(&mut rt, "task-merge-btn-188");
+    assert!(
+        rt.find("task-merge-confirm-body").is_none(),
+        "merge without a checked head SHA must stay disabled"
     );
 }
 
@@ -1141,4 +1168,179 @@ fn multi_pr_files_selection_survives_background_sse_refresh_and_tab_reclick() {
         Some(20),
         "clicking Files when previously selected PR vanished must fall back to remaining PR #20"
     );
+}
+
+#[test]
+fn task_detail_renders_opened_by_and_verified_opened_issues() {
+    let (mut rt, mut rx) = build_task_runtime();
+
+    if let Some(task) = rt.state.active_task.as_mut().and_then(|a| a.task.as_mut()) {
+        task.opened_by = Some(TaskOpenedByView {
+            run_id: "run-origin-9911".to_owned(),
+            item: ItemRef {
+                key: "linear:ENG-42".to_owned(),
+                source: "linear".to_owned(),
+                stream: "issues".to_owned(),
+                label: "ENG-42 · Audit queue timeouts".to_owned(),
+                url: Some("https://tracker.example/ENG-42".to_owned()),
+            },
+        });
+        task.issues = vec![TaskIssueLinkView {
+            run_id: "run-follow-5511".to_owned(),
+            issue: VerifiedIssueView {
+                tag: "VerifiedIssue".to_owned(),
+                number: 215,
+                title: "Add retry jitter on webhook delivery".to_owned(),
+                url: "https://github.com/acme/core/issues/215".to_owned(),
+                at: "2026-12-08T21:25:00Z".to_owned(),
+            },
+        }];
+    }
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+
+    assert!(rt.find("task-header-opened-by").is_some());
+    assert!(rt.find("task-opened-by-item-link").is_some());
+    assert!(rt.find("task-opened-by-run-link").is_some());
+    assert!(rt.find("task-opened-issues-section").is_some());
+    assert!(rt.find("task-opened-issue-0").is_some());
+    assert!(rt.find("task-opened-issue-run-0").is_some());
+
+    let texts = collect_text(&rt);
+    assert!(texts.iter().any(|t| t == "Opened by"));
+    assert!(texts.iter().any(|t| t == "ENG-42 · Audit queue timeouts"));
+    assert!(texts.iter().any(|t| t == "Opened issues"));
+    assert!(texts.iter().any(|t| t == "#215"));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "Add retry jitter on webhook delivery")
+    );
+
+    // Clicking the originating run link opens the RunDrawer for `run-origin-9911`.
+    click_key(&mut rt, "task-opened-by-run-link");
+    assert_eq!(
+        rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
+        Some("run-origin-9911")
+    );
+    let cmds = drain_commands(&mut rx);
+    assert!(cmds.iter().any(|c| matches!(
+        c,
+        AppCommand::OpenRun { run_id } if run_id == "run-origin-9911"
+    )));
+
+    // Dismiss drawer and click the opened-issue run pill -> opens `run-follow-5511`.
+    rt.state.run_drawer = None;
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    click_key(&mut rt, "task-opened-issue-run-0");
+    assert_eq!(
+        rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
+        Some("run-follow-5511")
+    );
+    let cmds = drain_commands(&mut rx);
+    assert!(cmds.iter().any(|c| matches!(
+        c,
+        AppCommand::OpenRun { run_id } if run_id == "run-follow-5511"
+    )));
+}
+
+#[test]
+fn task_header_keeps_title_wide_aligns_mark_to_first_line_and_hides_unpermitted_actions() {
+    let (mut rt, _rx) = build_task_runtime();
+
+    if let Some(task) = rt.state.active_task.as_mut().and_then(|a| a.task.as_mut()) {
+        task.title = "Effects port: one way for a loop to act on the outside world, with `github.labels` and `webhook.post`; closing moments and top-level outcomes".to_owned();
+    }
+    apply_event(
+        &mut rt,
+        BackendEvent::MergeCheckLoaded {
+            repository: "acme/core".to_owned(),
+            pull_number: 188,
+            merge: PullRequestMergeCheckView {
+                pull_request: 188,
+                head: Some("a91f4c82d1b20e31".to_owned()),
+                method: Some("squash".to_owned()),
+                can: MergeCan {
+                    merge: Can::refused(Message {
+                        code: "merge.checks_failed".to_owned(),
+                        data: json!({}),
+                        message: "Required status checks on the pull request head have not all succeeded yet; wait for CI to complete before merging.".to_owned(),
+                    }),
+                },
+            },
+        },
+    );
+
+    let title_el = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("task-header-title"))
+        .expect("task-header-title");
+    let title_row = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("task-header-title-row"))
+        .expect("task-header-title-row");
+    let mark_el = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("task-header-mark"))
+        .expect("task-header-mark");
+    assert!(
+        title_el.rect[2] >= 360.0,
+        "long merge refusal must never crush task title width: got {:.1}pt",
+        title_el.rect[2]
+    );
+    assert!(
+        (title_el.rect[1] - title_row.rect[1]).abs() <= 4.0,
+        "title should align with top of title row"
+    );
+    assert!(
+        (mark_el.rect[1] - title_el.rect[1]).abs() <= 4.0,
+        "issue mark should align with line 1 of wrapped title (mark y={:.1}, title y={:.1})",
+        mark_el.rect[1],
+        title_el.rect[1]
+    );
+
+    // `access.denied` merge refusal hides the Merge button altogether.
+    apply_event(
+        &mut rt,
+        BackendEvent::MergeCheckLoaded {
+            repository: "acme/core".to_owned(),
+            pull_number: 188,
+            merge: PullRequestMergeCheckView {
+                pull_request: 188,
+                head: Some("a91f4c82d1b20e31".to_owned()),
+                method: Some("squash".to_owned()),
+                can: MergeCan {
+                    merge: Can::refused(Message {
+                        code: "access.denied".to_owned(),
+                        data: json!({}),
+                        message: "You need the maintain permission on core to call operator.mergePullRequest.".to_owned(),
+                    }),
+                },
+            },
+        },
+    );
+    assert!(
+        rt.find("task-merge-btn-188").is_none(),
+        "access.denied merge refusal must hide Merge button"
+    );
+
+    // Read-only session hides both Merge and Move to actions.
+    rt.state.session_loaded = true;
+    rt.state.session_permissions = vec![usine_rune_core::api::types::PermissionGrant {
+        permission: "read".to_owned(),
+        scope: usine_rune_core::api::types::PermissionScope::Project {
+            project: "core".to_owned(),
+        },
+    }];
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+
+    assert!(rt.find("task-merge-btn-188").is_none());
+    assert!(rt.find("task-move-to-btn").is_none());
 }

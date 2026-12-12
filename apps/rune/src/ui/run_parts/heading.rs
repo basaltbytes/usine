@@ -1,15 +1,15 @@
 //! Task heading resolution, Run verdict, Run who (harness/agent/model), and live Duration.
 
-use rune::{El, icon, row, text};
+use rune::{Cursor, El, Tx, icon, row, text};
 use serde_json::Value;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptOutcomeView, FactoryOverview, RunDetailView, RunDurationView, RunVerdict,
-    RunView, result_parts, run_verdict,
+    AgentBrain, AttemptOutcomeView, FactoryOverview, ItemRef, PersonalTokenNotice, RunDetailView,
+    RunDurationView, RunVerdict, RunView, VerifiedIssueView, result_parts, run_verdict_view,
 };
 
 use crate::state::{AppState, duration_label_web};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{brand_mark_el, state_dot};
+use crate::ui::components::{brand_mark_el, open_external_url, state_dot};
 use crate::ui::live_clock::duration_placeholder;
 
 use super::harness_label_for;
@@ -251,7 +251,7 @@ pub fn verdict_for_run(run: &RunView) -> RunVerdict {
         .as_deref()
         .and_then(|msg| result_parts(msg).outcome);
     let named = ended_outcome.or(parsed_outcome.as_deref());
-    run_verdict(&run.state, named)
+    run_verdict_view(&run.state, named)
 }
 
 /// Renders a Run's verdict mark (cross for `Failed`, semantic dot otherwise) and concise label.
@@ -385,4 +385,156 @@ pub fn duration_fact_el(
         .font(theme.mono_sm())
         .color(theme.colors.subtext0)
         .help(tooltip)
+}
+
+/// Renders a non-GitHub or fallback [`ItemRef`] label chip, clickable when `item.url` is set.
+pub fn run_item_ref_el(item: &ItemRef, key: &str, theme: &UsineTheme) -> Option<El> {
+    let label = item.label.trim();
+    if label.is_empty() {
+        return None;
+    }
+    let source_prefix = (!item.source.trim().is_empty()).then(|| item.source.clone());
+    let mut chip = row()
+        .key(key)
+        .gap(6.0)
+        .center_y()
+        .px(6.0)
+        .py(2.0)
+        .radius(theme.kit.radius.sm)
+        .fill(theme.colors.surface0.alpha(0.65))
+        .border(1.0, theme.colors.border_subtle);
+
+    if let Some(src) = source_prefix {
+        chip = chip.child(
+            text(src)
+                .font(theme.mono_sm())
+                .color(theme.colors.overlay0),
+        );
+    }
+    chip = chip.child(
+        text(label.to_owned())
+            .font(theme.kit.ty.small_medium)
+            .color(theme.colors.subtext1)
+            .truncate()
+            .shrink(),
+    );
+
+    if let Some(url) = item.url.as_deref().filter(|u| !u.trim().is_empty()) {
+        let href = url.to_owned();
+        chip = chip
+            .role("button")
+            .label(label.to_owned())
+            .hover(theme.colors.surface0)
+            .cursor(Cursor::Pointer)
+            .help(format!("Open {label}"))
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
+            .child(
+                icon(&icons::EXTERNAL, 11.0)
+                    .color(theme.colors.overlay0)
+                    .a11y_hidden(),
+            );
+    }
+    Some(chip)
+}
+
+/// Renders compact clickable verified issue chips opened by an agent during a run (`#1670`).
+pub fn run_issues_strip_el(
+    issues: &[VerifiedIssueView],
+    key_prefix: &str,
+    theme: &UsineTheme,
+) -> Option<El> {
+    if issues.is_empty() {
+        return None;
+    }
+    let mut strip = row()
+        .key(format!("{key_prefix}-issues"))
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .flex_wrap()
+        .child(
+            text("Opened issues")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        );
+
+    for (idx, issue) in issues.iter().enumerate() {
+        let href = issue.url.clone();
+        let chip_label = format!("#{} {}", issue.number, issue.title);
+        let mut chip = row()
+            .key(format!("{key_prefix}-issue-{idx}"))
+            .h(22.0)
+            .px(7.0)
+            .gap(5.0)
+            .center_y()
+            .radius(theme.kit.radius.sm)
+            .fill(theme.colors.surface0.alpha(0.75))
+            .border(1.0, theme.colors.border_subtle)
+            .child(
+                text(format!("#{}", issue.number))
+                    .font(theme.mono_sm())
+                    .color(theme.colors.mauve),
+            )
+            .child(
+                text(issue.title.clone())
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text)
+                    .truncate()
+                    .max_w(260.0),
+            );
+        if !href.trim().is_empty() {
+            chip = chip
+                .role("button")
+                .label(chip_label.clone())
+                .help(format!("Open {chip_label}"))
+                .hover(theme.colors.surface0)
+                .cursor(Cursor::Pointer)
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
+                .child(
+                    icon(&icons::EXTERNAL, 10.0)
+                        .color(theme.colors.overlay0)
+                        .a11y_hidden(),
+                );
+        }
+        strip = strip.child(chip);
+    }
+
+    Some(strip)
+}
+
+/// Renders a compact muted badge identifying the operator's personal GitHub token used by a run.
+pub fn personal_token_badge_el(pt: &PersonalTokenNotice, key: &str, theme: &UsineTheme) -> El {
+    let tip = if pt.permissions.trim().is_empty() {
+        format!("Attempts authenticate with @{}'s personal token.", pt.login)
+    } else {
+        format!(
+            "Attempts authenticate with @{}'s personal token ({}).",
+            pt.login, pt.permissions
+        )
+    };
+    let label = if pt.permissions.trim().is_empty() {
+        format!("Personal token @{}", pt.login)
+    } else {
+        format!("Personal token @{} · {}", pt.login, pt.permissions)
+    };
+    row()
+        .key(key)
+        .h(20.0)
+        .px(7.0)
+        .gap(5.0)
+        .center_y()
+        .radius(999.0)
+        .fill(theme.colors.surface0.alpha(0.75))
+        .border(1.0, theme.colors.border_subtle)
+        .help(tip)
+        .child(
+            icon(&icons::KEY, 11.0)
+                .color(theme.colors.subtext0)
+                .a11y_hidden(),
+        )
+        .child(
+            text(label)
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        )
 }

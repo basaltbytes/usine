@@ -161,7 +161,11 @@ impl ReaderDocumentCacheKey {
                 .map(|ev| (ev.attempt_id.clone(), ev.sequence))
                 .collect(),
             github_changes: github_changes.cloned(),
-            run_status: detail.run.state.clone(),
+            run_status: format!(
+                "{}:{}",
+                detail.run.state.as_str(),
+                detail.run.state.label_text()
+            ),
             attempts: detail
                 .run
                 .attempts

@@ -1,6 +1,6 @@
 //! Selective SSE invalidation planner mapping [`ChangeNotice`] targets to active view refreshes.
 
-use crate::api::types::ChangeNotice;
+use crate::api::types::{ChangeNotice, ChangeTarget};
 use crate::commands::ConfigSection;
 use crate::runtime::fetch::ActiveView;
 
@@ -33,6 +33,7 @@ pub(crate) struct RefreshPlan {
     pub supervisor_actions: bool,
     pub setup: bool,
     pub providers: bool,
+    pub plugins: bool,
 }
 
 impl RefreshPlan {
@@ -64,6 +65,7 @@ impl RefreshPlan {
         self.supervisor_actions |= other.supervisor_actions;
         self.setup |= other.setup;
         self.providers |= other.providers;
+        self.plugins |= other.plugins;
     }
 
     /// Returns `true` when no read is scheduled in this plan.
@@ -93,14 +95,37 @@ impl RefreshPlan {
             || self.supervisor_grants
             || self.supervisor_actions
             || self.setup
-            || self.providers)
+            || self.providers
+            || self.plugins)
     }
 }
 
-/// Computes the minimal set of active-view refetches needed for `notice`, matching `apps/web`'s
-/// query invalidation predicates.
+fn is_known_change_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "project"
+            | "item"
+            | "run"
+            | "attempt"
+            | "worker"
+            | "configuration"
+            | "attention"
+            | "activity"
+            | "navigation"
+            | "conversation"
+            | "permission"
+    )
+}
+
+/// Computes the minimal set of active-view refetches needed for `notice`, matching
+/// `packages/api/src/changes.ts` and `apps/web`'s query invalidation predicates.
 pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> RefreshPlan {
-    if notice.reset {
+    if notice.reset
+        || notice
+            .changes
+            .iter()
+            .any(|target| !is_known_change_kind(&target.kind))
+    {
         let has_unfolded = view.board_or_tasks_open
             && !view.project_full
             && view
@@ -136,6 +161,7 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
             supervisor_actions: view.is_supervisor_permissions_active(),
             setup: view.setup_open,
             providers: view.is_providers_active(),
+            plugins: view.is_configuration_active(),
         };
     }
 
@@ -171,9 +197,11 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
                 plan.conversation_status = true;
                 plan.setup |= view.setup_open;
                 plan.providers |= view.is_providers_active();
+                plan.plugins |= view.is_configuration_active();
             }
             "attention" => {
                 plan.attention = true;
+                plan.plugins |= view.is_configuration_active();
             }
             "worker" => {
                 plan.desk |= view.overview_open || view.board_or_tasks_open;
@@ -200,7 +228,8 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
             }
             "item" => {
                 if let Some(task_key) = &view.task
-                    && (id.is_empty() || item_target_matches_repository(id, &task_key.repository))
+                    && ((target.repository.is_none() && id.is_empty())
+                        || item_target_matches_repository(target, &task_key.repository))
                 {
                     plan.task = true;
                 }
@@ -247,13 +276,21 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
     plan
 }
 
-/// Returns `true` when an SSE `"item"` target ID names an item in `repository` (case-insensitive).
+/// Returns `true` when an SSE `"item"` target names an item in `repository` (case-insensitive).
 ///
-/// Accepts the server's canonical JSON tuple (`["github","owner/repo",123]`), `github:owner/repo#123`,
-/// and `owner/repo#123`.
-pub(crate) fn item_target_matches_repository(id: &str, repository: &str) -> bool {
-    let trimmed = id.trim();
-    if trimmed.is_empty() || repository.trim().is_empty() {
+/// Checks `target.repository` first (`#1659`), falling back to parsing `target.id` as a canonical
+/// JSON tuple (`["github","owner/repo",123]`), `github:owner/repo#123`, or `owner/repo#123`.
+pub(crate) fn item_target_matches_repository(target: &ChangeTarget, repository: &str) -> bool {
+    if repository.trim().is_empty() {
+        return false;
+    }
+    if let Some(target_repo) = target.repository.as_deref() {
+        let trimmed_repo = target_repo.trim();
+        return !trimmed_repo.is_empty() && trimmed_repo.eq_ignore_ascii_case(repository);
+    }
+
+    let trimmed = target.id.trim();
+    if trimmed.is_empty() {
         return false;
     }
 
@@ -300,6 +337,7 @@ mod tests {
             changes: vec![ChangeTarget {
                 kind: kind.to_owned(),
                 id: id.to_owned(),
+                repository: None,
             }],
         }
     }
@@ -808,5 +846,54 @@ mod tests {
         on_agent_detail.statistics_active = true;
         assert!(on_agent_detail.is_slot_relevant(&crate::runtime::refresh::RefreshSlot::Statistics));
         assert!(plan_invalidation(&notice("run", "run-9"), &on_agent_detail).statistics);
+    }
+
+    #[test]
+    fn item_target_uses_explicit_repository_field_and_unknown_kind_triggers_reset() {
+        let on_task = ActiveView {
+            overview_open: false,
+            board_or_tasks_open: false,
+            project: Some("alpha".to_owned()),
+            task: Some(TaskKey {
+                repository: "Org/Repo".to_owned(),
+                number: 42,
+            }),
+            ..ActiveView::default()
+        };
+
+        // Plugin-sourced item key does not contain `owner/repo#num`, so `target.repository` matches.
+        let plugin_item = ChangeNotice {
+            revision: 5,
+            reset: false,
+            changes: vec![ChangeTarget {
+                kind: "item".to_owned(),
+                id: "sentry:issue:9981".to_owned(),
+                repository: Some("org/repo".to_owned()),
+            }],
+        };
+        let plan = plan_invalidation(&plugin_item, &on_task);
+        assert!(plan.task);
+        assert!(!plan.overview);
+
+        let other_repo_item = ChangeNotice {
+            revision: 6,
+            reset: false,
+            changes: vec![ChangeTarget {
+                kind: "item".to_owned(),
+                id: "org/repo#42".to_owned(),
+                repository: Some("other/repo".to_owned()),
+            }],
+        };
+        assert!(!plan_invalidation(&other_repo_item, &on_task).task);
+
+        // Unknown future ChangeTarget.kind triggers a full reset plan matching packages/api/src/changes.ts.
+        let unknown_kind = notice("future_kind", "anything");
+        let reset_plan = plan_invalidation(&unknown_kind, &on_task);
+        assert!(reset_plan.overview);
+        assert!(reset_plan.attention);
+        assert!(reset_plan.desk);
+        assert!(reset_plan.task);
+        assert!(reset_plan.project);
+        assert!(reset_plan.capabilities);
     }
 }

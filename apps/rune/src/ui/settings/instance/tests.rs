@@ -70,12 +70,15 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
         supervisor_harnesses: vec!["harness-a".to_owned(), "harness-b".to_owned()],
         efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
         pools: Vec::new(),
+        form_kinds: Vec::new(),
         streams: Vec::new(),
+        worker_kinds: Vec::new(),
+        keyed_providers: Vec::new(),
     };
     let entity_val = json!({
         "version": 2,
         "settings": {
-            "poll_interval": 45,
+            "ci_poll_interval": 45,
             "max_children": 6,
             "web_pages": "all",
             "upgrade_channel": "latest",
@@ -88,7 +91,6 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             "supervisor_limits": { "memory_mib": 1024 },
             "supervisor_image_pull_timeout_minutes": 15
         },
-        "webhooks": { "mode": "off" },
         "github": { "identity": "app" },
         "auth": { "origins": ["https://usine.example.com"], "trusted_proxies": [] }
     });
@@ -101,6 +103,7 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
         text: "version: 2\n".to_owned(),
         number: 12,
         quarantine: None,
+        can: None,
     });
     state.configuration = Some(ConfigurationView {
         projects: vec![ConfigProjectView {
@@ -121,7 +124,8 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             },
         ],
         settings: Some(InstanceSettingsView {
-            poll_interval: 45,
+            ci_poll_interval: Some(45),
+            poll_interval: None,
             max_children: 6,
             web_pages: "all".to_owned(),
             supervisor_placement: Some("container".to_owned()),
@@ -132,7 +136,7 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
                 own_tools: Some("keeps built-in file tools".to_owned()),
                 unavailable: None,
             }),
-            webhooks: "off".to_owned(),
+            webhooks: None,
             last_hint_at: Some("2026-12-10T10:00:00Z".to_owned()),
             ..InstanceSettingsView::default()
         }),
@@ -223,6 +227,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
     let base = json!({
         "version": 2,
         "settings": {
+            "ci_poll_interval": 60,
             "poll_interval": 60,
             "max_children": 4,
             "allow_usage_credits": false,
@@ -233,7 +238,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
             "supervisor_image_pull_timeout_minutes": 10,
             "unknown_excess_key": "must-drop"
         },
-        "webhooks": { "mode": "off", "public_url": "https://stale.example/webhooks/github" },
+        "webhooks": { "mode": "endpoint", "public_url": "https://stale.example/webhooks/github" },
         "github": { "identity": "app" },
         "auth": { "origins": ["https://app.example"], "trusted_proxies": ["127.0.0.1/32"] },
         "operator": "   ",
@@ -241,7 +246,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
     });
 
     let mut inputs = HashMap::new();
-    inputs.insert("settings.poll_interval".to_owned(), TextEdit::new("30"));
+    inputs.insert("settings.ci_poll_interval".to_owned(), TextEdit::new("30"));
     inputs.insert(
         "settings.max_attempt_minutes".to_owned(),
         TextEdit::new("45"),
@@ -256,6 +261,10 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
     assert!(out.get("extra_top_key").is_none());
     assert!(out.get("operator").is_none());
     assert!(out.get("tracing").is_none());
+    assert!(
+        out.get("webhooks").is_none(),
+        "top-level webhooks must be stripped so PUT /settings/instance never fails 422"
+    );
     assert_eq!(out.get("github"), Some(&json!({ "identity": "app" })));
     assert_eq!(
         out.get("auth"),
@@ -263,13 +272,16 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
             &json!({ "origins": ["https://app.example"], "trusted_proxies": ["127.0.0.1/32"] })
         )
     );
-    assert_eq!(out.get("webhooks"), Some(&json!({ "mode": "off" })));
 
     let settings = out
         .get("settings")
         .and_then(|v| v.as_object())
         .expect("settings obj");
-    assert_eq!(settings.get("poll_interval"), Some(&json!(30)));
+    assert_eq!(settings.get("ci_poll_interval"), Some(&json!(30)));
+    assert!(
+        !settings.contains_key("poll_interval"),
+        "legacy poll_interval must never be serialized"
+    );
     assert_eq!(settings.get("max_children"), Some(&json!(4)));
     assert_eq!(settings.get("max_attempt_minutes"), Some(&json!(45)));
     assert!(!settings.contains_key("max_attempt_tokens"));
@@ -285,11 +297,11 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
         Some(&json!(10))
     );
 
-    // Endpoint webhooks and enabled tracing + supervisor emit exact expected fields.
+    // Enabled tracing + supervisor emit exact expected fields and omit rejected keys.
     let base_full = json!({
         "version": 2,
         "settings": {
-            "poll_interval": 60,
+            "ci_poll_interval": 90,
             "max_children": 4,
             "allow_usage_credits": true,
             "supervisor": { "harness": "harness-b", "model": "m1", "effort": "low" }
@@ -298,10 +310,8 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
         "tracing": { "otlp_url": "http://127.0.0.1:4318/v1/traces", "service_name": "usine" }
     });
     let full = serialize_settings_value(&base_full, &HashMap::new());
-    assert_eq!(
-        full.get("webhooks"),
-        Some(&json!({ "mode": "endpoint", "public_url": "https://u.example/webhooks/github" }))
-    );
+    assert!(full.get("webhooks").is_none());
+    assert_eq!(full["settings"]["ci_poll_interval"], json!(90));
     assert_eq!(
         full.get("tracing"),
         Some(

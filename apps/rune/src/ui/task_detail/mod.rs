@@ -501,6 +501,10 @@ fn result_tab_view(
         ));
     }
 
+    if let Some(issues_el) = header::opened_issues_section(task, theme) {
+        stack = stack.child(issues_el);
+    }
+
     if let Some(outputs_el) = outputs::other_outputs_section(task, task_state, theme) {
         stack = stack.child(outputs_el);
     }

@@ -1,30 +1,32 @@
 //! HTTP endpoint methods on [`UsineClient`].
 
 use reqwest::Method;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::api::client::{ApiError, UsineClient, split_repository};
 use crate::api::types::{
-    AddMemberRequest, AnswerPermissionRequest, AttemptPayloadRequest, AttentionKeyRequest,
-    AuthSessionResponse, ConfigurationCapabilitiesView, ConfigurationEntityView,
-    ConfigurationHeadResponse, ConfigurationReplacement, ConfigurationRevisionPage,
-    ConfigurationRevisionView, ConfigurationView, ConfigurationWrite, ConfigurationWriteProgress,
-    ConversationAnchorPayload, ConversationEventsResponse, ConversationListEntry,
-    ConversationListResponse, ConversationScopePayload, ConversationStatusView, ConversationView,
-    CreateConversationRequest, CreateTokenRequest, CreatedTokenResponse, CycleBudgetResetRequest,
-    CycleBudgetResetView, DeskView, DisconnectProviderRequest, EditAndRetryRequest,
-    FactoryOverview, FileChangesScope, FileChangesView, GitHubIdentityView, InstanceTokenView,
-    InterveneRequest, InterventionTarget, ItemView, LaneItemsPage, LaneMoveRequest,
-    LoopCheckResponse, LoopDraftRequest, LoopPreviewRequest, LoopPreviewResponse, MarkReadRequest,
-    MemberView, MergePullRequest, OkResponse, OperatorActionPayload, PermissionRequestView,
-    PickOutcomeRequest, ProjectView, ProviderLoginView, ProviderStatusView,
-    PullRequestMergeCheckView, PullRequestMergedView, RepositoryLabelView, RunAgainResult,
-    RunDetailView, RunGitHubChangesView, RunStatisticsView, RunTextPageView,
-    SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest, SetTokenScopesRequest,
-    SetupIdentityOutcome, SetupRuntimeResponse, SetupStateView, StandingGrantView,
-    StandingGrantsView, StartProviderLoginRequest, StatisticsView, StatisticsWindow,
-    SubmitProviderCodeRequest, SupervisorActionsView, TaskDetailView, TaskRunsPageView, TaskView,
-    TurnView, UpgradeRequest, UpgradeView, WorkerPreflightView, WorkersResponse,
+    AddMemberRequest, AnswerPermissionRequest, ApiVersions, AttemptPayloadRequest,
+    AttentionKeyRequest, AttentionView, AuthSessionResponse, ConfigurationCapabilitiesView,
+    ConfigurationEntityView, ConfigurationHeadResponse, ConfigurationReplacement,
+    ConfigurationRevisionDetailView, ConfigurationRevisionPage, ConfigurationRevisionView,
+    ConfigurationView, ConfigurationWrite, ConfigurationWriteProgress, ConversationAnchorPayload,
+    ConversationEventsResponse, ConversationListEntry, ConversationListResponse,
+    ConversationScopePayload, ConversationStatusView, ConversationView, CreateConversationRequest,
+    CreateTokenRequest, CreatedTokenResponse, CycleBudgetResetRequest, CycleBudgetResetView,
+    DeskView, DisconnectProviderRequest, EditAndRetryRequest, FactoryOverview, FileChangesScope,
+    FileChangesView, GitHubIdentityView, InstanceTokenView, InterveneRequest, InterventionTarget,
+    ItemView, LaneItemsPage, LaneMoveRequest, LoopCheckResponse, LoopDraftRequest,
+    LoopPreviewRequest, LoopPreviewResponse, MarkReadRequest, MemberView, MergePullRequest,
+    Message, OkResponse, OperationCallRequest, OperatorActionPayload, PermissionRequestView,
+    PickOutcomeRequest, PluginOperationView, PluginPreflightView, PluginsView, ProjectView,
+    ProviderLoginView, ProviderStatusView, PullRequestMergeCheckView, PullRequestMergedView,
+    RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
+    RunTextPageView, SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest,
+    SetTokenScopesRequest, SetupIdentityOutcome, SetupRuntimeResponse, SetupStateView,
+    StandingGrantView, StandingGrantsView, StartProviderLoginRequest, StatisticsView,
+    StatisticsWindow, SubmitProviderCodeRequest, SupervisorActionsView, TaskDetailView,
+    TaskRunsPageView, TaskView, TurnView, UpgradeRequest, UpgradeView, WorkerPreflightView,
+    WorkersResponse,
 };
 use crate::commands::{InterveneKind, PermissionAnswer, RunActionKind};
 use crate::walkthrough::WalkthroughReviewState;
@@ -42,29 +44,32 @@ impl UsineClient {
         self.get_public(&["api", "version"]).await
     }
 
+    /// Reads the server's release and `@usine/api` contract version from `GET /api/versions`.
+    pub async fn versions(&self) -> Result<ApiVersions, ApiError> {
+        self.get_public(&["api", "versions"]).await
+    }
+
     // -----------------------------------------------------------------------
     // Overview, Desk & Attention
     // -----------------------------------------------------------------------
 
     pub async fn overview(&self) -> Result<FactoryOverview, ApiError> {
-        self.get_view(&["api", "overview"], &[], Some("full")).await
+        self.get_json(&["api", "views", "overview"], &[]).await
     }
 
-    /// Reads navigation metadata, project runs, loops, and task identities via
-    /// `X-Usine-View: shell`, omitting board cards and attention lists.
+    /// Reads navigation metadata, project runs, loops, and task identities from
+    /// `GET /api/views/navigation`, omitting board cards and attention lists.
     pub async fn overview_shell(&self) -> Result<FactoryOverview, ApiError> {
-        self.get_view(&["api", "overview"], &[], Some("shell"))
-            .await
+        self.get_json(&["api", "views", "navigation"], &[]).await
     }
 
-    /// Reads only `needsYou` and `dismissedNeeds` via `X-Usine-View: attention`.
-    pub async fn overview_attention(&self) -> Result<FactoryOverview, ApiError> {
-        self.get_view(&["api", "overview"], &[], Some("attention"))
-            .await
+    /// Reads unacknowledged and dismissed operator attention entries from `GET /api/views/attention`.
+    pub async fn overview_attention(&self) -> Result<AttentionView, ApiError> {
+        self.get_json(&["api", "views", "attention"], &[]).await
     }
 
     pub async fn desk(&self) -> Result<DeskView, ApiError> {
-        self.get_view(&["api", "desk"], &[], Some("full")).await
+        self.get_json(&["api", "views", "desk"], &[]).await
     }
 
     pub async fn dismiss_need(&self, id: &str, revision: &str) -> Result<OkResponse, ApiError> {
@@ -110,7 +115,55 @@ impl UsineClient {
     }
 
     pub async fn agents(&self) -> Result<Vec<String>, ApiError> {
-        self.get_view(&["api", "agents"], &[], None).await
+        self.get_json(&["api", "agents"], &[]).await
+    }
+
+    // -----------------------------------------------------------------------
+    // Declared Operations & Plugins
+    // -----------------------------------------------------------------------
+
+    /// Lists all operations declared by loaded plugins from `GET /api/operations`.
+    pub async fn plugin_operations(&self) -> Result<Vec<PluginOperationView>, ApiError> {
+        self.get_json(&["api", "operations"], &[]).await
+    }
+
+    /// Invokes a declared core or plugin operation via `POST /api/operations/:operation`.
+    pub async fn call_operation(
+        &self,
+        operation: &str,
+        parameters: Map<String, Value>,
+        repository: Option<&str>,
+    ) -> Result<Message, ApiError> {
+        validate_non_empty("operation name", operation)?;
+        if let Some(repo) = repository {
+            let _ = split_repository(repo)?;
+        }
+        self.send_json(
+            Method::POST,
+            &["api", "operations", operation],
+            &OperationCallRequest {
+                parameters,
+                repository: repository.map(ToOwned::to_owned),
+            },
+        )
+        .await
+    }
+
+    /// Lists bundled and configured plugins with manifests and preflights from
+    /// `GET /api/configuration/plugins`.
+    pub async fn configuration_plugins(&self) -> Result<PluginsView, ApiError> {
+        self.get_json(&["api", "configuration", "plugins"], &[])
+            .await
+    }
+
+    /// Runs a plugin's preflight check via `POST /api/plugins/:name/preflight`.
+    pub async fn run_plugin_preflight(
+        &self,
+        name: &str,
+    ) -> Result<Option<PluginPreflightView>, ApiError> {
+        validate_non_empty("plugin name", name)?;
+        self.send_empty(Method::POST, &["api", "plugins", name, "preflight"])
+            .await
     }
 
     // -----------------------------------------------------------------------
@@ -118,13 +171,14 @@ impl UsineClient {
     // -----------------------------------------------------------------------
 
     pub async fn project(&self, project: &str) -> Result<ProjectView, ApiError> {
-        self.get_view(&["api", "projects", project], &[], Some("board"))
+        self.get_json(&["api", "views", "projects", project, "board"], &[])
             .await
     }
 
-    /// Reads a project with `X-Usine-View: full`, returning every lane's cards, runs, and labels.
+    /// Reads a whole project from `GET /api/views/projects/:project`, returning every lane's cards,
+    /// runs, and labels.
     pub async fn project_full(&self, project: &str) -> Result<ProjectView, ApiError> {
-        self.get_view(&["api", "projects", project], &[], Some("full"))
+        self.get_json(&["api", "views", "projects", project], &[])
             .await
     }
 
@@ -135,10 +189,9 @@ impl UsineClient {
         offset: u64,
     ) -> Result<LaneItemsPage, ApiError> {
         let offset_str = offset.to_string();
-        self.get_view(
+        self.get_json(
             &["api", "projects", project, "lanes", lane, "items"],
             &[("offset", &offset_str)],
-            None,
         )
         .await
     }
@@ -146,15 +199,12 @@ impl UsineClient {
     pub async fn task(&self, repository: &str, number: u64) -> Result<TaskView, ApiError> {
         let (owner, repo) = split_repository(repository)?;
         let num = number.to_string();
-        self.get_view(
-            &["api", "projects", owner, repo, "tasks", &num],
-            &[],
-            Some("task"),
-        )
-        .await
+        self.get_json(&["api", "views", "tasks", owner, repo, &num], &[])
+            .await
     }
 
-    /// Reads a task with `X-Usine-View: full`, returning its complete run history.
+    /// Reads a task with its complete run history from
+    /// `GET /api/views/tasks/:owner/:repository/:item/history`.
     pub async fn task_full(
         &self,
         repository: &str,
@@ -162,10 +212,9 @@ impl UsineClient {
     ) -> Result<TaskDetailView, ApiError> {
         let (owner, repo) = split_repository(repository)?;
         let num = number.to_string();
-        self.get_view(
-            &["api", "projects", owner, repo, "tasks", &num],
+        self.get_json(
+            &["api", "views", "tasks", owner, repo, &num, "history"],
             &[],
-            Some("full"),
         )
         .await
     }
@@ -180,15 +229,15 @@ impl UsineClient {
         let (owner, repo) = split_repository(repository)?;
         let num = number.to_string();
         let offset_s = offset.to_string();
-        self.get_view(
+        self.get_json(
             &["api", "projects", owner, repo, "tasks", &num, "runs"],
             &[("offset", &offset_s)],
-            None,
         )
         .await
     }
 
-    /// Reads commit-pinned files for a pull request or an attempt commit range (`X-Usine-View: full`).
+    /// Reads all commit-pinned files for a pull request or an attempt commit range from
+    /// `GET /api/views/projects/:project/pull-requests/:repository/:item/files`.
     ///
     /// `repository` is percent-encoded as a single URL path segment (`owner%2Frepo`).
     pub async fn pull_request_files(
@@ -207,9 +256,10 @@ impl UsineClient {
         }
         let _ = split_repository(repository)?;
         let num = pull_number.to_string();
-        self.get_view(
+        self.get_json(
             &[
                 "api",
+                "views",
                 "projects",
                 project,
                 "pull-requests",
@@ -222,7 +272,6 @@ impl UsineClient {
                 ("base", base),
                 ("head", head),
             ],
-            Some("full"),
         )
         .await
     }
@@ -270,12 +319,8 @@ impl UsineClient {
         if let Some(ref o) = offset_s {
             query.push(("offset", o.as_str()));
         }
-        self.get_view(
-            &["api", "projects", owner, repo, "items", &num],
-            &query,
-            None,
-        )
-        .await
+        self.get_json(&["api", "projects", owner, repo, "items", &num], &query)
+            .await
     }
 
     pub async fn check_merge(
@@ -287,10 +332,9 @@ impl UsineClient {
         let (owner, repo) = split_repository(repository)?;
         let num = pull_number.to_string();
         let query: Vec<(&str, &str)> = head.into_iter().map(|h| ("head", h)).collect();
-        self.get_view(
+        self.get_json(
             &["api", "projects", owner, repo, "pulls", &num, "merge"],
             &query,
-            None,
         )
         .await
     }
@@ -336,16 +380,14 @@ impl UsineClient {
     // -----------------------------------------------------------------------
 
     pub async fn run_detail(&self, run_id: &str) -> Result<RunDetailView, ApiError> {
-        self.get_view(&["api", "runs", run_id], &[], Some("full"))
-            .await
+        self.get_json(&["api", "views", "runs", run_id], &[]).await
     }
 
     pub async fn run_tail(&self, run_id: &str, after: u64) -> Result<RunDetailView, ApiError> {
         let after_s = after.to_string();
-        self.get_view(
-            &["api", "runs", run_id],
+        self.get_json(
+            &["api", "views", "runs", run_id],
             &[("after", &after_s)],
-            Some("full"),
         )
         .await
     }
@@ -357,17 +399,16 @@ impl UsineClient {
         before: u64,
     ) -> Result<RunDetailView, ApiError> {
         let before_s = before.to_string();
-        self.get_view(
-            &["api", "runs", run_id],
+        self.get_json(
+            &["api", "views", "runs", run_id],
             &[("before", &before_s), ("attempt", attempt_id)],
-            Some("full"),
         )
         .await
     }
 
     /// Reads GitHub writes, board moves, and loop label changes grouped by attempt for `run_id`.
     pub async fn run_github_changes(&self, run_id: &str) -> Result<RunGitHubChangesView, ApiError> {
-        self.get_view(&["api", "runs", run_id, "github-changes"], &[], None)
+        self.get_json(&["api", "runs", run_id, "github-changes"], &[])
             .await
     }
 
@@ -384,7 +425,7 @@ impl UsineClient {
         if let Some(aid) = attempt_id {
             query.push(("attempt", aid));
         }
-        self.get_view(&["api", "runs", run_id, "text", part], &query, None)
+        self.get_json(&["api", "runs", run_id, "text", part], &query)
             .await
     }
 
@@ -411,7 +452,7 @@ impl UsineClient {
 
     /// Reads the stored JSON content of a step output produced by a succeeded attempt.
     pub async fn step_output(&self, run_id: &str, name: &str) -> Result<Value, ApiError> {
-        self.get_view(&["api", "runs", run_id, "outputs", name], &[], None)
+        self.get_json(&["api", "runs", run_id, "outputs", name], &[])
             .await
     }
 
@@ -422,12 +463,8 @@ impl UsineClient {
         name: &str,
     ) -> Result<Option<WalkthroughReviewState>, ApiError> {
         validate_run_output_params(run_id, name)?;
-        self.get_view(
-            &["api", "runs", run_id, "outputs", name, "review"],
-            &[],
-            None,
-        )
-        .await
+        self.get_json(&["api", "runs", run_id, "outputs", name, "review"], &[])
+            .await
     }
 
     /// Saves the signed-in member's persisted review marks for a walkthrough step output.
@@ -582,21 +619,19 @@ impl UsineClient {
     // -----------------------------------------------------------------------
 
     pub async fn configuration(&self) -> Result<ConfigurationView, ApiError> {
-        self.get_view(&["api", "configuration"], &[], Some("full"))
-            .await
+        self.get_json(&["api", "views", "configuration"], &[]).await
     }
 
     /// Reads the current configuration store head revision number.
     pub async fn configuration_head(&self) -> Result<ConfigurationHeadResponse, ApiError> {
-        self.get_view(&["api", "configuration", "head"], &[], None)
-            .await
+        self.get_json(&["api", "configuration", "head"], &[]).await
     }
 
     /// Reads harness labels, brand marks, and reasoning capabilities.
     pub async fn configuration_capabilities(
         &self,
     ) -> Result<ConfigurationCapabilitiesView, ApiError> {
-        self.get_view(&["api", "configuration", "capabilities"], &[], None)
+        self.get_json(&["api", "configuration", "capabilities"], &[])
             .await
     }
 
@@ -610,10 +645,9 @@ impl UsineClient {
         identifier: &str,
     ) -> Result<ConfigurationEntityView, ApiError> {
         validate_entity_params(kind, identifier)?;
-        self.get_view(
+        self.get_json(
             &["api", "configuration", "entities", kind, identifier],
             &[],
-            None,
         )
         .await
     }
@@ -694,19 +728,17 @@ impl UsineClient {
     // -----------------------------------------------------------------------
 
     pub async fn conversation_status(&self) -> Result<ConversationStatusView, ApiError> {
-        self.get_view(&["api", "conversations", "status"], &[], None)
+        self.get_json(&["api", "conversations", "status"], &[])
             .await
     }
 
     pub async fn conversations(&self) -> Result<Vec<ConversationListEntry>, ApiError> {
-        let resp: ConversationListResponse =
-            self.get_view(&["api", "conversations"], &[], None).await?;
+        let resp: ConversationListResponse = self.get_json(&["api", "conversations"], &[]).await?;
         Ok(resp.conversations)
     }
 
     pub async fn conversation(&self, id: &str) -> Result<ConversationView, ApiError> {
-        self.get_view(&["api", "conversations", id], &[], None)
-            .await
+        self.get_json(&["api", "conversations", id], &[]).await
     }
 
     pub async fn conversation_events(
@@ -715,10 +747,9 @@ impl UsineClient {
         after: u64,
     ) -> Result<ConversationEventsResponse, ApiError> {
         let after_s = after.to_string();
-        self.get_view(
+        self.get_json(
             &["api", "conversations", id, "events"],
             &[("after", &after_s)],
-            None,
         )
         .await
     }
@@ -820,8 +851,7 @@ impl UsineClient {
 
     /// Lists non-revoked standing grants visible to the caller, oldest first.
     pub async fn supervisor_grants(&self) -> Result<StandingGrantsView, ApiError> {
-        self.get_view(&["api", "supervisor", "grants"], &[], None)
-            .await
+        self.get_json(&["api", "supervisor", "grants"], &[]).await
     }
 
     /// Revokes a standing grant so subsequent calls wait for member approval again.
@@ -833,8 +863,7 @@ impl UsineClient {
 
     /// Lists up to 100 calls that members allowed or standing grants covered.
     pub async fn supervisor_actions(&self) -> Result<SupervisorActionsView, ApiError> {
-        self.get_view(&["api", "supervisor", "actions"], &[], None)
-            .await
+        self.get_json(&["api", "supervisor", "actions"], &[]).await
     }
 
     // -----------------------------------------------------------------------
@@ -843,10 +872,9 @@ impl UsineClient {
 
     /// Reads task completion statistics for `window`.
     pub async fn statistics(&self, window: StatisticsWindow) -> Result<StatisticsView, ApiError> {
-        self.get_view(
+        self.get_json(
             &["api", "statistics"],
             &[("window", window.as_query_str())],
-            None,
         )
         .await
     }
@@ -856,10 +884,9 @@ impl UsineClient {
         &self,
         window: StatisticsWindow,
     ) -> Result<RunStatisticsView, ApiError> {
-        self.get_view(
+        self.get_json(
             &["api", "statistics", "runs"],
             &[("window", window.as_query_str())],
-            None,
         )
         .await
     }
@@ -870,7 +897,7 @@ impl UsineClient {
 
     /// Lists repositories available to the instance's GitHub App installation.
     pub async fn configuration_repositories(&self) -> Result<Vec<String>, ApiError> {
-        self.get_view(&["api", "configuration", "repositories"], &[], None)
+        self.get_json(&["api", "configuration", "repositories"], &[])
             .await
     }
 
@@ -880,7 +907,7 @@ impl UsineClient {
         repository: &str,
     ) -> Result<Vec<RepositoryLabelView>, ApiError> {
         let _ = split_repository(repository)?;
-        self.get_view(&["api", "configuration", "labels", repository], &[], None)
+        self.get_json(&["api", "configuration", "labels", repository], &[])
             .await
     }
 
@@ -912,17 +939,24 @@ impl UsineClient {
         if let Some(ref l) = limit_s {
             query.push(("limit", l.as_str()));
         }
-        self.get_view(&["api", "configuration", "revisions"], &query, None)
+        self.get_json(&["api", "configuration", "revisions"], &query)
             .await
     }
 
-    /// Reads a single configuration revision with before/after entity values.
+    /// Reads a single configuration revision with before/after entity values, rendered file texts,
+    /// and revert capability, optionally scoped to `project`.
     pub async fn configuration_revision(
         &self,
         number: u64,
-    ) -> Result<ConfigurationRevisionView, ApiError> {
+        project: Option<&str>,
+    ) -> Result<ConfigurationRevisionDetailView, ApiError> {
         let num = number.to_string();
-        self.get_view(&["api", "configuration", "revisions", &num], &[], None)
+        let query: Vec<(&str, &str)> = project
+            .filter(|p| !p.trim().is_empty())
+            .map(|p| ("project", p))
+            .into_iter()
+            .collect();
+        self.get_json(&["api", "configuration", "revisions", &num], &query)
             .await
     }
 
@@ -943,7 +977,7 @@ impl UsineClient {
 
     /// Lists in-flight configuration saves and their current step.
     pub async fn configuration_writes(&self) -> Result<Vec<ConfigurationWriteProgress>, ApiError> {
-        self.get_view(&["api", "configuration", "writes"], &[], None)
+        self.get_json(&["api", "configuration", "writes"], &[])
             .await
     }
 
@@ -953,7 +987,7 @@ impl UsineClient {
 
     /// Reads configured and draining removed workers with current slot usage and preflights.
     pub async fn workers(&self) -> Result<WorkersResponse, ApiError> {
-        self.get_view(&["api", "workers"], &[], None).await
+        self.get_json(&["api", "workers"], &[]).await
     }
 
     /// Runs an on-demand preflight check for one idle worker.
@@ -979,7 +1013,7 @@ impl UsineClient {
 
     /// Reads the running release, available release, and upgrade progress.
     pub async fn upgrade(&self) -> Result<UpgradeView, ApiError> {
-        self.get_view(&["api", "upgrade"], &[], None).await
+        self.get_json(&["api", "upgrade"], &[]).await
     }
 
     /// Requests a server upgrade (`timing: "idle" | "now"`, optional `version`).
@@ -998,7 +1032,7 @@ impl UsineClient {
 
     /// Reads the current authenticated session, effective permissions, and operation ceiling.
     pub async fn session(&self) -> Result<AuthSessionResponse, ApiError> {
-        self.get_view(&["api", "auth", "session"], &[], None).await
+        self.get_json(&["api", "auth", "session"], &[]).await
     }
 
     /// Revokes the active credential on the server and clears local cached member session state
@@ -1015,7 +1049,7 @@ impl UsineClient {
 
     /// Lists enrolled instance members.
     pub async fn members(&self) -> Result<Vec<MemberView>, ApiError> {
-        self.get_view(&["api", "members"], &[], None).await
+        self.get_json(&["api", "members"], &[]).await
     }
 
     /// Enrolls a GitHub user as an instance member.
@@ -1032,12 +1066,12 @@ impl UsineClient {
 
     /// Reads how the instance acts on GitHub (GitHub App or personal identity).
     pub async fn github_identity(&self) -> Result<GitHubIdentityView, ApiError> {
-        self.get_view(&["api", "github"], &[], None).await
+        self.get_json(&["api", "github"], &[]).await
     }
 
     /// Lists the current member's active device tokens and browser sessions.
     pub async fn tokens(&self) -> Result<Vec<InstanceTokenView>, ApiError> {
-        self.get_view(&["api", "tokens"], &[], None).await
+        self.get_json(&["api", "tokens"], &[]).await
     }
 
     /// Creates a scoped device token and returns its secret once.
@@ -1071,7 +1105,7 @@ impl UsineClient {
     // -----------------------------------------------------------------------
 
     pub async fn setup_state(&self) -> Result<SetupStateView, ApiError> {
-        self.get_view(&["api", "setup"], &[], None).await
+        self.get_json(&["api", "setup"], &[]).await
     }
 
     pub async fn save_setup_identity(
@@ -1095,13 +1129,13 @@ impl UsineClient {
 
     pub async fn setup_runtime_ready(&self) -> Result<bool, ApiError> {
         let resp: SetupRuntimeResponse = self
-            .get_view(&["api", "setup", "runtime"], &[], None)
+            .get_json(&["api", "setup", "runtime"], &[])
             .await?;
         Ok(resp.ready)
     }
 
     pub async fn providers(&self) -> Result<ProviderStatusView, ApiError> {
-        self.get_view(&["api", "providers"], &[], None).await
+        self.get_json(&["api", "providers"], &[]).await
     }
 
     pub async fn save_provider_key(

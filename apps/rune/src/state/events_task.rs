@@ -520,20 +520,22 @@ impl AppState {
                 if let Some((pr, expected_head)) = &active.confirm_merge_pr
                     && *pr == pull_number
                 {
-                    if merge.head != *expected_head {
+                    if !merge.can.merge.allowed {
+                        active.confirm_merge_pr = None;
+                        active.merge_error = Some(merge.refusal_message().unwrap_or_else(|| {
+                            "Pull request cannot be merged right now.".to_owned()
+                        }));
+                    } else if merge.head.as_deref() != Some(expected_head.as_str()) {
                         active.confirm_merge_pr = None;
                         active.merge_error = Some(
                             "The pull request head moved. Review the new commits before you merge."
                                 .to_owned(),
                         );
-                    } else if let Some(refusal) = &merge.refusal {
-                        active.confirm_merge_pr = None;
-                        active.merge_error = Some(refusal.label());
                     } else if merge.method.is_none() {
                         active.confirm_merge_pr = None;
-                        active.merge_error = Some(merge.reason.clone().unwrap_or_else(|| {
-                            "Pull request cannot be merged right now.".to_owned()
-                        }));
+                        active.merge_error = Some(
+                            "Pull request cannot be merged right now.".to_owned(),
+                        );
                     }
                 }
                 active.merges.insert(pull_number, merge.clone());

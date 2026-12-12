@@ -111,7 +111,9 @@ fn keeps_in_flight(stall: &StalledItemView) -> bool {
         | StallReasonView::SuppressedForOperator { .. }
         | StallReasonView::ConfigurationHeld { .. }
         | StallReasonView::CycleBudgetUsedUp { .. } => true,
-        StallReasonView::RunFailed { run, .. } => run.can_resolve_failure,
+        StallReasonView::RunFailed { run, .. } => {
+            run.failure_unresolved || run.can.resolve_failure.allowed
+        }
         StallReasonView::ClosedUnchanged { .. }
         | StallReasonView::LoopPaused
         | StallReasonView::AwaitingPoll
@@ -505,7 +507,7 @@ fn status_display<'a>(row: &TaskRow<'a>, state: &AppState) -> StatusDisplay<'a> 
         },
         TaskStatus::Queued(run) => StatusDisplay {
             state_key: run.state.as_str(),
-            words: run.state.clone(),
+            words: run.state.label_text(),
             at,
             is_running: false,
             is_done: false,
@@ -1973,7 +1975,7 @@ mod tests {
                 model: "m1".to_owned(),
                 effort: "medium".to_owned(),
             },
-            state: state.to_owned(),
+            state: usine_rune_core::api::types::RunStateView::from(state),
             ci_wait: None,
             handoff: None,
             upgrade_wait: None,
@@ -2003,13 +2005,41 @@ mod tests {
             approval_reason: None,
             run_again: None,
             pull_request_url: None,
-            can_approve: state == "Waiting",
-            can_retry: state == "Failed",
-            can_resolve_failure: state == "Failed",
-            can_apply_ci_labels: false,
+            failure_unresolved: state == "Failed",
+            can: usine_rune_core::api::types::RunCan {
+                approve: if state == "Waiting" {
+                    usine_rune_core::api::types::Can::allowed()
+                } else {
+                    usine_rune_core::api::types::Can::denied()
+                },
+                retry: if state == "Failed" {
+                    usine_rune_core::api::types::Can::allowed()
+                } else {
+                    usine_rune_core::api::types::Can::denied()
+                },
+                edit_and_retry: if state == "Failed" {
+                    usine_rune_core::api::types::Can::allowed()
+                } else {
+                    usine_rune_core::api::types::Can::denied()
+                },
+                resolve_failure: if state == "Failed" {
+                    usine_rune_core::api::types::Can::allowed()
+                } else {
+                    usine_rune_core::api::types::Can::denied()
+                },
+                cancel: if state == "Running" {
+                    usine_rune_core::api::types::Can::allowed()
+                } else {
+                    usine_rune_core::api::types::Can::denied()
+                },
+                run_again: if state == "Succeeded" {
+                    usine_rune_core::api::types::Can::allowed()
+                } else {
+                    usine_rune_core::api::types::Can::denied()
+                },
+                ..usine_rune_core::api::types::RunCan::default()
+            },
             pickable_outcomes: None,
-            can_cancel: state == "Running",
-            can_run_again: state == "Succeeded",
         }
     }
 
@@ -2050,6 +2080,7 @@ mod tests {
             conflicting: false,
             loops: vec!["core/implement".to_owned()],
             usage: UsageSummary::default(),
+            can: None,
         }
     }
 
@@ -2171,12 +2202,14 @@ mod tests {
                         ..CycleBudgetAskView::default()
                     },
                 },
+                action: None,
             },
             StalledItemView {
                 repository: "acme/core".to_owned(),
                 loop_name: "core/implement".to_owned(),
                 item: idle_task.items[0].clone(),
                 reason: StallReasonView::LoopPaused,
+                action: None,
             },
         ];
 
@@ -2215,6 +2248,7 @@ mod tests {
             },
             labels: None,
             preflight_findings: Vec::new(),
+            can: None,
         };
 
         let rows = collect_task_rows(&state, &project);
@@ -2317,15 +2351,15 @@ mod tests {
                 t.loop_states = vec![
                     usine_rune_core::api::types::LoopStateEntry {
                         loop_name: "core/start".to_owned(),
-                        state: "Succeeded".to_owned(),
+                        state: usine_rune_core::api::types::RunStateView::from("Succeeded"),
                     },
                     usine_rune_core::api::types::LoopStateEntry {
                         loop_name: "core/rebase".to_owned(),
-                        state: "Running".to_owned(),
+                        state: usine_rune_core::api::types::RunStateView::from("Running"),
                     },
                     usine_rune_core::api::types::LoopStateEntry {
                         loop_name: "core/review".to_owned(),
-                        state: "Succeeded".to_owned(),
+                        state: usine_rune_core::api::types::RunStateView::from("Succeeded"),
                     },
                 ];
             }
