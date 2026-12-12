@@ -7,6 +7,7 @@ import { Option } from "effect";
 import { assembleChildPrompt, assemblePrompt } from "../src/prompt.ts";
 
 const BASE = CommitSha.make("a".repeat(40));
+const labelEditInstruction = /\b(?:add|remove)\b[^.\n]*\blabels?\b/iu;
 
 describe("assemblePrompt", () => {
   it("prepends the repository and payload snapshot before the persona and rendered task", () => {
@@ -21,6 +22,7 @@ describe("assemblePrompt", () => {
       conflictingSalvage: Option.none(),
     });
 
+    assert.notMatch(prompt, labelEditInstruction);
     assert.strictEqual(
       prompt,
       [
@@ -55,7 +57,7 @@ describe("assemblePrompt", () => {
         "",
         "All factory Agents use the same GitHub App identity, including the Agent that opened a pull request.",
         "Submit pull request reviews with event COMMENT (gh pr review --comment), never APPROVE or REQUEST_CHANGES. Attach each review to the exact commit you reviewed.",
-        "Use the Loop's outcome labels to report findings or a passed review, and remove the opposite outcome label. A passed label does not satisfy GitHub required approvals; the operator provides any independent approval and merges.",
+        "usine applies the labels for the outcome you name in your final report. A passed outcome does not satisfy GitHub required approvals; the operator provides any independent approval and merges.",
         "Append this signature to every GitHub comment, issue, pull request, or review you publish:",
         "— usine agent: developer",
       ].join("\n"),
@@ -122,14 +124,17 @@ describe("assemblePrompt", () => {
   });
 
   it("injects the rostered persona and GitHub signature into child work", () => {
+    const prompt = assembleChildPrompt({
+      baseCommit: BASE,
+      agent: AgentName.make("implementation-agent"),
+      persona: AgentPersona.make("You implement focused TypeScript changes."),
+      task: AttemptTask.make("Add the session interrupt adapter."),
+      context: "Start with the runtime package.",
+    });
+
+    assert.notMatch(prompt, labelEditInstruction);
     assert.strictEqual(
-      assembleChildPrompt({
-        baseCommit: BASE,
-        agent: AgentName.make("implementation-agent"),
-        persona: AgentPersona.make("You implement focused TypeScript changes."),
-        task: AttemptTask.make("Add the session interrupt adapter."),
-        context: "Start with the runtime package.",
-      }),
+      prompt,
       [
         "# Agent persona",
         "",
@@ -159,7 +164,7 @@ describe("assemblePrompt", () => {
         "",
         "All factory Agents use the same GitHub App identity, including the Agent that opened a pull request.",
         "Submit pull request reviews with event COMMENT (gh pr review --comment), never APPROVE or REQUEST_CHANGES. Attach each review to the exact commit you reviewed.",
-        "Use the Loop's outcome labels to report findings or a passed review, and remove the opposite outcome label. A passed label does not satisfy GitHub required approvals; the operator provides any independent approval and merges.",
+        "usine applies the labels for the outcome you name in your final report. A passed outcome does not satisfy GitHub required approvals; the operator provides any independent approval and merges.",
         "Append this signature to every GitHub comment, issue, pull request, or review you publish:",
         "— usine agent: implementation-agent",
       ].join("\n"),
