@@ -304,6 +304,7 @@ export const attempts = snakeCase.table(
   "usine_attempts",
   {
     attemptId: text().$type<AttemptId>().primaryKey(),
+    toolCalls: integer().notNull().default(0),
     runId: text().$type<RunId>().notNull(),
     stepName: text().$type<StepName>().notNull(),
     workerName: text().$type<WorkerName>().notNull(),
@@ -666,6 +667,9 @@ export const effectApplications = snakeCase.table(
     ),
     index("usine_effect_applications_target").on(table.targetKey, table.startedAt),
     index("usine_effect_applications_attempt").on(table.attemptId),
+    uniqueIndex("usine_tool_call_key")
+      .on(table.applicationKey)
+      .where(sql`${table.moment} = 'tool'`),
     index("usine_effect_applications_key").on(table.applicationKey),
     index("usine_effect_applications_state").on(table.state, table.applicationId),
   ],

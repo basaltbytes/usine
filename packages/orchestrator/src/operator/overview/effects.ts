@@ -9,7 +9,7 @@ const failureView = ({ effect, moment, outcome, failure }: FailedApplication) =>
   EffectFailureView.make({ effect, moment, outcome: Option.getOrNull(outcome), message: failure });
 
 const labelFailure = (row: FailedApplication) =>
-  row.effect === GITHUB_LABELS
+  row.moment !== "tool" && row.effect === GITHUB_LABELS
     ? Option.map(Schema.decodeUnknownOption(LoopLabelChange)(row.argsJson), ({ add, remove }) =>
         LabelChangeFailureView.make({
           moment: row.moment,

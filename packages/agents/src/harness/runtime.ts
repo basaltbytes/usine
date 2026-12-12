@@ -59,7 +59,7 @@ export interface HarnessRuntime {
     spec: SessionSpec,
     start: Start,
     continuation: ContinuationPolicy,
-    tools?: Toolkit.Toolkit<Tools>,
+    tools?: Toolkit.Toolkit<Tools> | HostToolSet,
   ) => Effect.Effect<NativeSession, AgentSessionError, Scope.Scope | HostToolServices<Tools>>;
   /**
    * Sends `prompt` once and returns one value that `output` decodes, without saving a
@@ -93,7 +93,9 @@ export const openWithTools =
   (spec, start, continuation, tools) =>
     tools === undefined
       ? open(spec, start, continuation, noHostTools)
-      : Effect.flatMap(hostToolSet(tools), (bound) => open(spec, start, continuation, bound));
+      : !Effect.isEffect(tools)
+        ? open(spec, start, continuation, tools)
+        : Effect.flatMap(hostToolSet(tools), (bound) => open(spec, start, continuation, bound));
 
 export const loginUnavailable = (brain: BrainSpec, message: string) =>
   HarnessUnavailableError.make({ harness: brain.harness, capability: "login", message });

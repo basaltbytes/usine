@@ -101,18 +101,20 @@ describe("Claude Code tool server", () => {
           settingSources: [],
           persistSession: false,
         },
-        Option.some({
-          name: "usine",
-          tools: bound.tools.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.parameters,
-          })),
-          call: (name, toolInput, callId) => {
-            callIds.push(callId);
-            return run(call(name, toolInput, callId));
+        [
+          {
+            name: "usine",
+            tools: bound.tools.map((tool) => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.parameters,
+            })),
+            call: (name, toolInput, callId) => {
+              callIds.push(callId);
+              return run(call(name, toolInput, callId));
+            },
           },
-        }),
+        ],
       );
       yield* Effect.promise(async () => {
         for await (const message of query)

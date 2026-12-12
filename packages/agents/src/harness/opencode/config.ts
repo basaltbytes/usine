@@ -43,7 +43,7 @@ const READ_TOOLS = ["read", "glob", "grep"];
  * The client MCP server that serves a session's usine tools. OpenCode names each of its tools
  * `usine_<tool>`.
  */
-export const TOOL_SERVER = "usine";
+const TOOL_SERVER = "usine";
 
 /**
  * Returns the session permissions for a role that keeps `nativeTools` of OpenCode's own tools,

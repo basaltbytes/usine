@@ -1,3 +1,5 @@
+import type { HostToolSet } from "./harness/tools.ts";
+export type { HostTool, HostToolSet, HostToolResult } from "./harness/tools.ts";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import {
@@ -23,7 +25,18 @@ import {
   ProviderCapacityFailure,
   QuestionFailure,
 } from "@usine/core/attempt/failure";
-import { type Brand, Context, Effect, Layer, Match, Option, Schema, Scope, Stream } from "effect";
+import {
+  type Brand,
+  Context,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { ChildHost } from "./child-host/child-host.ts";
 
 /** The checkout directory of an attempt. */
@@ -164,6 +177,16 @@ export class ChildRequest extends Schema.Class<
   ChildRequest,
   Brand.Brand<"@usine/agents/runtime/ChildRequest">
 >("@usine/agents/ChildRequest")({
+  hostTools: Schema.optionalKey(
+    Schema.declare(
+      (u): u is HostToolSet =>
+        Predicate.hasProperty(u, "tools") &&
+        Array.isArray(u.tools) &&
+        u.tools.every(
+          (tool) => Predicate.hasProperty(tool, "call") && Predicate.isFunction(tool.call),
+        ),
+    ),
+  ),
   /** The child identity, parent session, and brain spec selected for the delegated task. */
   session: ChildSession,
   /** The checkout directory on `host`. */

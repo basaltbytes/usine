@@ -28,6 +28,11 @@ export const codingAgent = RoleSpec.make({
   output: "text",
 });
 
+const codingRole = (request: ChildRequest) =>
+  request.hostTools === undefined
+    ? codingAgent
+    : RoleSpec.make({ ...codingAgent, hostTools: true });
+
 export const hostPlacement = (host: ChildHost): Placement =>
   host._tag === "LocalProcess" ? "local" : host.container === undefined ? "ssh" : "container";
 
@@ -91,7 +96,7 @@ export const admitChild = Effect.fn("HarnessAdmission.child")(function* (
   });
   const context = childAdmissionContext(catalog, request);
   return yield* Effect.fromResult(
-    admitBrain(catalog, codingAgent, request.session.brain, context, {
+    admitBrain(catalog, codingRole(request), request.session.brain, context, {
       reopens: Option.isSome(request.resume),
     }),
   ).pipe(
@@ -199,7 +204,7 @@ export const admitSession = Effect.fn("HarnessAdmission.session")(function* (
 export const childRoute = (catalog: HarnessCatalog, request: ChildRequest): AdmittedBrain => {
   const context = childAdmissionContext(catalog, request);
   return AdmittedBrain.make({
-    role: codingAgent,
+    role: codingRole(request),
     brain: request.session.brain,
     context,
     pool: Option.flatMap(catalog.get(request.session.brain.harness), (descriptor) =>

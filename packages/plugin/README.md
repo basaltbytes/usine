@@ -6,6 +6,12 @@ The plugin contract of [usine](https://github.com/basaltbytes/usine). A plugin h
 
 0.x APIs change without notice. The package depends on `@usine/core` and on no other `@usine` package, and re-exports what a plugin names from it, so a plugin can import `@usine/plugin` alone. Supply the peer dependency `effect` at the pinned version. `examples/plugins/echo` in the repository is a plugin built outside the workspace, and a template for plugin authors.
 
+## Agent tools
+
+Declare each tool in `tools` with a `ToolSpec` from `@usine/plugin/tool`. Use a name such as `tracker.get_issue` with your plugin’s prefix and at most 48 characters. Set `acts` for any call that changes external state. The manifest includes JSON Schemas for parameters, results, and optional bounds.
+
+Provide the matching `ToolHandlers` map in your layer with `toolHandlers`. Capture credentials from `PluginSecrets` in the layer. The server decodes arguments and bounds. Check `context.bounds` on every call and fail with `ToolRefusedError` if the request exceeds them. Return only data the agent can read, including in refusal messages. On interruption, stop any work you started outside Effect. An action can still have taken effect when the agent stops waiting.
+
 ## Source items
 
 Build an opaque key with `sourceItemKey(plugin.name, parts)` from `@usine/plugin/source`. Implement `TriggerSource.describe` to return an `ItemRef` with a label and an optional link using only the key, stream, and stored payload.

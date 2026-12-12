@@ -1,3 +1,4 @@
+import type { HostToolSet } from "@usine/agents/runtime";
 import type {
   AttemptRecovery,
   RecoveredLeftovers,
@@ -229,6 +230,13 @@ export const logPreflightFailure = <A, R>(
         }),
   );
 
+/** Binds only the tools in the durable spec, in the server process. */
+export const AttemptTools = Context.Reference<
+  (spec: AttemptChannel.RunSpec) => Effect.Effect<HostToolSet>
+>("@usine/executor/AttemptTools", {
+  defaultValue: () => () => Effect.die("Missing server tool provider"),
+});
+
 export class CheckoutRequest extends Schema.Class<
   CheckoutRequest,
   Brand.Brand<"@usine/executor/executor/CheckoutRequest">
@@ -236,6 +244,9 @@ export class CheckoutRequest extends Schema.Class<
   /** The checkout directory name, and the key for `cancel`, `intervene`, `isLive`, and `outcome`. */
   attemptId: AttemptId,
   worker: WorkerName,
+  tools: AttemptChannel.RunSpec.fields.tools,
+  toolBudget: AttemptChannel.RunSpec.fields.toolBudget,
+  toolStream: AttemptChannel.RunSpec.fields.toolStream,
   /** The only repository the Attempt's credential can access. */
   repository: RepositoryName,
   /** The Loop of the Attempt's Run, shown in a `read` checkout's pre-push hook message. */

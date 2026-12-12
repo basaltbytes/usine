@@ -1,3 +1,4 @@
+import { AttemptTools } from "./executor.ts";
 import { type IssueMarker, reportedIssues } from "@usine/core/loop";
 import { keyedLockFor } from "./keyed-lock.ts";
 import type { ChildHost } from "@usine/agents/child-host";
@@ -150,6 +151,7 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
   options: DurableSessionOptions,
 ) {
   const runtime = yield* AttemptRuntime;
+  const bindTools = yield* AttemptTools;
   const attempts = new Map<AttemptId, ActiveAttempt>();
   const cancellations = yield* keyedLockFor<AttemptId>();
   /**
@@ -353,9 +355,11 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
         childHost: checkout.host._tag,
         gatewayCredential: Option.getOrElse(gatewayCredential, () => "none"),
       });
+      const hostTools = spec.tools.length === 0 ? {} : { hostTools: yield* bindTools(spec) };
       const running = yield* runtime
         .execute(
           AttemptRequest.make({
+            ...hostTools,
             spec,
             worker: prepared.worker,
             cwd: prepared.worktree,

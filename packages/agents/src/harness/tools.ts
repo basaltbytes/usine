@@ -12,6 +12,7 @@ import {
   Tracer,
 } from "effect";
 import { AiError, Tool, type Toolkit } from "effect/ai";
+import { acceptsGroup, acceptsToolName, pluginToolAlias, type ToolNameRule } from "./names.ts";
 
 /** The services that serving `Tools` to a session needs: each tool's handler and its services. */
 export type HostToolServices<Tools extends Record<string, Tool.Any>> =
@@ -26,7 +27,10 @@ export interface HostToolResult {
 }
 
 /** One usine tool, with its handler bound to the context of the role that opened the session. */
-interface HostTool {
+export interface HostTool {
+  /** A plugin's group. Static toolkit names belong to usine, even when dotted. */
+  readonly group?: string;
+  readonly recover?: (callId: string) => Effect.Effect<HostToolResult>;
   /** The toolkit's name for the tool, which session events carry. */
   readonly name: string;
   readonly description: string;
@@ -39,10 +43,15 @@ interface HostTool {
   readonly call: (
     input: Schema.Json,
     callId: Option.Option<string>,
+    delivery?: "replayable",
   ) => Effect.Effect<HostToolResult>;
 }
 
-/** The usine tools of one session, in toolkit order. */
+/**
+ * The server opens every Attempt session and runs its handlers here. Only the harness
+ * child runs on the worker. A worker that opens sessions elsewhere must relay calls
+ * to the server before it can serve loops with tools.
+ */
 export interface HostToolSet {
   readonly tools: ReadonlyArray<HostTool>;
 }
@@ -181,14 +190,6 @@ export const hostToolSet = <Tools extends Record<string, Tool.Any>>(
     return { tools };
   }).pipe(Effect.withSpan("HostTools.make"));
 
-/** What names a harness accepts for a tool. */
-export interface ToolNameRule {
-  /** The longest name that the harness accepts, after any prefix it adds. */
-  readonly maxLength: number;
-  /** Names that the harness's own tools take. */
-  readonly reserved: ReadonlySet<string>;
-}
-
 /** Maps toolkit names to the names that a harness carries, and back. */
 export interface HostToolNames {
   /** The name that the harness carries for the toolkit name `name`. */
@@ -197,7 +198,16 @@ export interface HostToolNames {
   readonly name: (alias: string) => Option.Option<string>;
 }
 
-const CARRIED = /^[A-Za-z0-9_-]+$/;
+export const toolGroups = ({ tools }: HostToolSet) => {
+  const groups = new Map<string, HostTool[]>();
+  for (const tool of tools) {
+    const group = tool.group ?? "usine";
+    const members = groups.get(group);
+    if (members === undefined) groups.set(group, [tool]);
+    else members.push(tool);
+  }
+  return [...groups].map(([group, members]) => ({ group, tools: members }));
+};
 
 /**
  * Names `tools` for a harness. A name that the harness accepts is kept; any other name gets a
@@ -207,17 +217,26 @@ const CARRIED = /^[A-Za-z0-9_-]+$/;
 export const hostToolNames = Effect.fn("HostTools.names")(function* (
   tools: HostToolSet,
   rule: ToolNameRule,
+  naming: "grouped" | "flat" = "grouped",
 ) {
   const aliases = new Map<string, string>();
   const names = new Map<string, string>();
-  for (const { name } of tools.tools) {
-    const kept = CARRIED.test(name) && name.length <= rule.maxLength && !rule.reserved.has(name);
+  for (const { name, group } of tools.tools) {
+    const candidate = group === undefined ? name : pluginToolAlias(name, group, naming);
+    const kept = acceptsToolName(candidate, rule);
+    if (
+      group !== undefined &&
+      (!kept ||
+        !name.startsWith(`${group}.`) ||
+        (naming === "grouped" && !acceptsGroup(group, rule)))
+    )
+      return yield* Effect.die(new Error(`The harness cannot carry plugin tool "${name}"`));
     const suffix = `_${(Hash.string(name) >>> 0).toString(36)}`;
     const alias = kept
-      ? name
+      ? candidate
       : `${name.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, rule.maxLength - suffix.length)}${suffix}`;
     const taken = names.get(alias);
-    if (taken !== undefined || rule.reserved.has(alias))
+    if (taken !== undefined || !acceptsToolName(alias, rule))
       return yield* Effect.die(
         new Error(`The tool names "${taken ?? alias}" and "${name}" share the alias "${alias}"`),
       );
@@ -236,13 +255,14 @@ export const hostToolNames = Effect.fn("HostTools.names")(function* (
  * as a number out of range, which `JSON.parse` reads as `Infinity`.
  */
 export const decodeHostToolInput = Schema.decodeUnknownOption(Schema.Json);
+export const decodeHostToolCallId = Schema.decodeUnknownOption(Schema.NonEmptyString);
 
 /**
  * Runs the call of the tool that the harness names `alias`. A name outside the toolkit, or an
  * input that `decodeHostToolInput` refused, returns an error result, so the model can correct
  * the call.
  */
-export const callHostTool = (tools: HostToolSet, names: HostToolNames) => {
+export const callHostTool = (tools: HostToolSet, names: HostToolNames, delivery?: "replayable") => {
   const byName = new Map(tools.tools.map((tool) => [tool.name, tool]));
   return (alias: string, input: Option.Option<Schema.Json>, callId: Option.Option<string>) =>
     Option.match(
@@ -262,7 +282,7 @@ export const callHostTool = (tools: HostToolSet, names: HostToolNames) => {
               }).pipe(
                 Effect.as<HostToolResult>({ isError: true, text: "The tool input is not JSON" }),
               ),
-            onSome: (json) => tool.call(json, callId),
+            onSome: (json) => tool.call(json, callId, delivery),
           }),
       },
     );

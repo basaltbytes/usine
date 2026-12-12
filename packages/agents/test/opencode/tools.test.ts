@@ -70,7 +70,7 @@ const connection = (status: number) =>
         Effect.map(({ message }) => message),
       ),
       /** Sends `message` from OpenCode to the usine tools' server. */
-      receive: (message: McpMessage) => Queue.offer(output, { mcp: "usine", message }),
+      receive: (message: McpMessage, mcp = "usine") => Queue.offer(output, { mcp, message }),
       /** Reports that OpenCode closed the usine tools' socket. */
       close: Queue.offer(output, { mcp: "usine", closed: "code 1011: restart" }),
       /** Ends the relay, as the bridge's output does after close. */
@@ -439,3 +439,37 @@ describe("OpenCode usine tools", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+it.effect("routes each plugin socket by name without using the socket ID as a tool call ID", () =>
+  Effect.gen(function* () {
+    const groups = ["test", "other"];
+    const server = yield* serveOpenCodeTools(
+      {
+        tools: groups.map((group) => ({
+          group,
+          name: `${group}.read`,
+          description: "Read",
+          parameters: { type: "object" },
+          call: (_input, id) => Effect.succeed({ text: group, isError: Option.isSome(id) }),
+        })),
+      },
+      sessionId,
+    );
+    const bridge = yield* connection(200);
+    yield* server.attach(bridge.fake, "/work", ROOT);
+    const connections = [yield* bridge.connects, yield* bridge.connects];
+    assert.sameMembers(
+      connections.map(([name]) => name),
+      groups,
+    );
+    for (const group of groups) {
+      assert.equal(server.toolName(`${group}_read`), `${group}.read`);
+      yield* bridge.receive({ jsonrpc: "2.0", id: 1, method: "tools/list" }, group);
+      const listed = yield* bridge.sent.pipe(Effect.flatMap(decodeListed));
+      assert.equal(listed.result.tools[0]?.name, "read");
+      yield* bridge.receive(call(2, "read", ROOT), group);
+      const result = yield* bridge.sent;
+      assert.deepEqual(result.result, { content: [{ type: "text", text: group }], isError: false });
+    }
+  }).pipe(Effect.scoped),
+);

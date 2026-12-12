@@ -1,7 +1,12 @@
 import { GithubLogoIcon } from "@phosphor-icons/react";
 
 import type { LabelView } from "@usine/api/board";
-import type { EffectAppliedView, LoopLabelsChangedView, ReviewedView } from "@usine/api/run";
+import type {
+  ToolActionView,
+  EffectAppliedView,
+  LoopLabelsChangedView,
+  ReviewedView,
+} from "@usine/api/run";
 import { Match } from "effect";
 import { Fragment, type ReactNode } from "react";
 import { ItemMark } from "~/components/item/mark";
@@ -74,10 +79,19 @@ const Labels = ({ change }: LabelsProps) => {
   );
 };
 
-type LoopLabelsLineProps = { readonly change: LoopLabelsChangedView | EffectAppliedView };
+type LoopLabelsLineProps = {
+  readonly change: LoopLabelsChangedView | EffectAppliedView | ToolActionView;
+};
 
 /** Renders the labels that usine changed for the loop's `labels`, apart from the agent's changes. */
 export const LoopLabelsLine = ({ change }: LoopLabelsLineProps) => {
+  if (change._tag === "ToolAction")
+    return (
+      <p className="text-xs leading-reader wrap-anywhere text-muted-foreground">
+        {effectStateLabel(change.state)} · {change.tool} <code>{JSON.stringify(change.args)}</code>
+        {change.failure !== null && ` · ${change.failure}`}
+      </p>
+    );
   if (change._tag === "EffectApplied")
     return (
       <p className="text-xs leading-reader wrap-anywhere text-muted-foreground">

@@ -299,7 +299,7 @@ export const ISSUE_INSTRUCTIONS =
  */
 export const withGeneratedInstructions = (
   prompt: string,
-  loop: Pick<LoopFile, "ci" | "labels"> & Partial<Pick<LoopFile, "effects" | "outcomes">>,
+  loop: Pick<LoopFile, "ci" | "labels"> & Partial<Pick<LoopFile, "effects" | "outcomes" | "tools">>,
   registry: { readonly specs: ReadonlyArray<Pick<EffectSpec, "name" | "instructions">> } = {
     specs: [],
   },
@@ -308,16 +308,22 @@ export const withGeneratedInstructions = (
     ...(Option.isSome(loop.labels) ? [GITHUB_LABELS] : []),
     ...(loop.effects ?? []).map((entry) => entry.use),
   ]);
-  const effectInstructions = [...names]
-    .map((name) =>
-      name === GITHUB_LABELS
-        ? LABEL_INSTRUCTIONS
-        : Option.getOrElse(
-            registry.specs.find((spec) => spec.name === name)?.instructions ?? Option.none(),
-            () => "",
-          ),
-    )
-    .join("");
+  const toolInstructions =
+    (loop.tools?.length ?? 0) > 0
+      ? "\n\nTools written as <plugin>.<tool> in this prompt are the tools whose description starts with that name."
+      : "";
+  const effectInstructions =
+    toolInstructions +
+    [...names]
+      .map((name) =>
+        name === GITHUB_LABELS
+          ? LABEL_INSTRUCTIONS
+          : Option.getOrElse(
+              registry.specs.find((spec) => spec.name === name)?.instructions ?? Option.none(),
+              () => "",
+            ),
+      )
+      .join("");
   const outcomes = Option.flatMap(loopOutcomes(loop), (declared) =>
     outcomeInstructions(
       declared,

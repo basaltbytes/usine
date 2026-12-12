@@ -12,7 +12,8 @@ import { claudePreflight } from "./preflight.ts";
 import { claude, claudePlan } from "./descriptor.ts";
 import { apiKeys } from "../pool.ts";
 import { type HarnessRuntime, openWithTools } from "../runtime.ts";
-import { callHostTool, type HostToolSet, hostToolNames } from "../tools.ts";
+import { serveClaudeTools } from "./tools.ts";
+import type { HostToolSet } from "../tools.ts";
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 import { type HookCallback } from "@anthropic-ai/claude-agent-sdk";
@@ -36,7 +37,6 @@ import {
   Effect,
   Exit,
   Fiber,
-  FiberSet,
   Layer,
   Option,
   Queue,
@@ -89,7 +89,6 @@ import {
   type ClaudeModelInfo,
   type ClaudeQuery,
   type ClaudeQueryOptions,
-  type ClaudeTool,
   type ClaudeToolServer,
   type ClaudeUserMessage,
   userMessage,
@@ -118,13 +117,6 @@ const operationError = (
     message,
     cause,
   });
-
-/** The MCP server that serves a session's usine tools. */
-const TOOL_SERVER = "usine";
-/** The prefix that Claude Code gives the tools of `TOOL_SERVER`. */
-const TOOL_PREFIX = `mcp__${TOOL_SERVER}__`;
-/** The API takes tool names of at most 64 characters, and Claude Code adds the server prefix. */
-const toolNameRule = { maxLength: 64 - TOOL_PREFIX.length, reserved: new Set<string>() };
 
 /** Claude Code's tools that read and search files, which a role that keeps only `read` tools lists. */
 const READ_TOOLS = ["Read", "Grep", "Glob"];
@@ -179,7 +171,7 @@ const LOGIN_WINDOW = Duration.seconds(60);
 
 /** What one Claude Code launch serves and sends. */
 interface LaunchInput {
-  readonly tools: Option.Option<ClaudeToolServer>;
+  readonly tools: ReadonlyArray<ClaudeToolServer>;
   /** The user messages to send; with none, the launch waits for input. */
   readonly messages: ReadonlyArray<ClaudeUserMessage>;
   /** Records that the process owner acknowledged the first user message. */
@@ -482,31 +474,6 @@ const makeClaudeSessions = Effect.gen(function* () {
         }).pipe(Effect.map((apiKey): BillingPool => (apiKey ? apiKeys : claudePlan).id)),
     });
 
-  /** Serves `tools` to a session as the in-process MCP server `TOOL_SERVER`. */
-  const serveTools = Effect.fn("ClaudeRuntime.serveTools")(function* (tools: HostToolSet) {
-    const names = yield* hostToolNames(tools, toolNameRule);
-    const call = callHostTool(tools, names);
-    const run = yield* FiberSet.makeRuntimePromise();
-    const server: Option.Option<ClaudeToolServer> =
-      tools.tools.length > 0
-        ? Option.some({
-            name: TOOL_SERVER,
-            tools: tools.tools.map((tool): ClaudeTool => ({
-              name: names.alias(tool.name),
-              description: tool.description,
-              inputSchema: tool.parameters,
-            })),
-            call: (name, input, callId, signal) => run(call(name, input, callId), { signal }),
-          })
-        : Option.none();
-    /** The toolkit name of a usine tool, or the name that Claude Code reports for its own. */
-    const toolName = (reported: string) =>
-      reported.startsWith(TOOL_PREFIX)
-        ? Option.getOrElse(names.name(reported.slice(TOOL_PREFIX.length)), () => reported)
-        : reported;
-    return { server, toolName };
-  });
-
   const open = Effect.fn("ClaudeRuntime.open")(function* (
     spec: SessionSpec,
     start: Start,
@@ -526,7 +493,7 @@ const makeClaudeSessions = Effect.gen(function* () {
       usineTools: hostTools.tools.length,
       nativeTools: spec.admitted.role.nativeTools,
     });
-    const { server, toolName } = yield* serveTools(hostTools);
+    const { server, toolName } = yield* serveClaudeTools(hostTools);
     const context = yield* Effect.context<never>();
     const scope = yield* Effect.scope;
     /** The pause boundary that the hooks wait at, which the conversation supplies. */
@@ -1010,12 +977,7 @@ const makeClaudeSessions = Effect.gen(function* () {
     complete: structuredCompletion(
       claudeCompletion(
         (spec, options, messages, scope) =>
-          launchWithRetries(
-            spec,
-            options,
-            { tools: Option.none(), messages, prompted: Effect.void },
-            scope,
-          ),
+          launchWithRetries(spec, options, { tools: [], messages, prompted: Effect.void }, scope),
         billingPool,
       ),
     ),

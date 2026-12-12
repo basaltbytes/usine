@@ -1,3 +1,4 @@
+import type { ToolSpec } from "./tool.ts";
 import type { EffectDefinition } from "./effect.ts";
 import type { FactoryEventKind } from "@usine/core/factory-event";
 import type { HostServiceName, PluginName } from "@usine/core/plugin";
@@ -23,8 +24,8 @@ export const SecretDeclaration = Schema.Struct({
 export type SecretDeclaration = typeof SecretDeclaration.Type;
 
 /**
- * The handler services that a plugin's layer provides. It may also provide its `Preflight`,
- * from `@usine/plugin/preflight`, which has a default.
+ * The required handler services. The layer can also provide ToolHandlers, EffectHandlers,
+ * and Preflight. These references have defaults for plugins without those extensions.
  */
 export type PluginHandlers = Sources | Operations;
 
@@ -39,9 +40,11 @@ export interface Plugin<Settings = unknown, Uses = never, Facts = never> {
   readonly secrets: ReadonlyArray<SecretDeclaration>;
   /** The hosts that `PluginHttp` lets the plugin reach. */
   readonly egress: ReadonlyArray<Egress>;
-  /** The optional host services that its layer needs, such as `github`. */
+  /** Tools a loop can give its agent. Omitted for plugins without tools. */
+  readonly tools?: ReadonlyArray<ToolSpec>;
   readonly effects?: ReadonlyArray<EffectDefinition>;
   readonly secretSettings?: ReadonlyArray<typeof SettingReference.Type>;
+  /** The optional host services that its layer needs, such as `github`. */
   readonly uses: ReadonlyArray<HostServiceName>;
   readonly streams: ReadonlyArray<StreamDescriptor>;
   /** The factory's events that it receives; empty until #1638 declares their kinds. */

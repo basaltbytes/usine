@@ -16,7 +16,7 @@ export {
   EffectName,
   EffectMoment,
   EffectKey,
-  EFFECT_MOMENTS,
+  LOOP_MOMENTS as EFFECT_MOMENTS,
   CLOSING_MOMENTS,
   type EffectContext,
   type EffectHandoff,

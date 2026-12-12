@@ -1,3 +1,4 @@
+import { ToolName } from "./tool.ts";
 import { EffectName, EffectMoment } from "@usine/core/effect";
 import { StreamName } from "@usine/core/plugin";
 import { FactoryEventKind } from "@usine/core/factory-event";
@@ -10,7 +11,7 @@ import {
   PluginName,
   streamViewFields,
 } from "@usine/core/plugin";
-import { type Brand, Effect, JsonSchema, Result, Schema, Struct } from "effect";
+import { type Brand, Effect, JsonSchema, Option, Result, Schema, Struct } from "effect";
 import { Egress, SettingReference } from "./host.ts";
 import type { MessageDeclaration } from "./message.ts";
 import type { OperationDescriptor } from "./operation.ts";
@@ -54,6 +55,15 @@ export const PluginManifestJson = Schema.Struct({
   secrets: Schema.Array(SecretDeclaration),
   egress: Schema.Array(Egress),
   secretSettings: SettingReference.pipe(Schema.Array, Schema.optionalKey),
+  tools: Schema.Struct({
+    name: ToolName,
+    description: Schema.NonEmptyString,
+    parameters: JsonSchemaJson,
+    result: JsonSchemaJson,
+    acts: Schema.Boolean,
+    streams: Schema.Union([Schema.Literal("any"), Schema.Array(StreamName)]),
+    bounds: Schema.OptionFromNullOr(JsonSchemaJson),
+  }).pipe(Schema.Array, Schema.optionalKey),
   effects: Schema.Struct({
     name: EffectName,
     args: JsonSchemaJson,
@@ -132,6 +142,20 @@ export const manifestJson = Effect.fn("manifestJson")(function* <Settings, Uses,
 ) {
   yield* Effect.annotateCurrentSpan({ plugin: plugin.name });
   const manifest = Struct.omit(plugin, ["layer", "checkSettings"]);
+  const tools = yield* Effect.forEach(plugin.tools ?? [], (spec, index) =>
+    Effect.gen(function* () {
+      const document = (key: string, schema: Schema.Codec<unknown, Schema.Json>) =>
+        Effect.fromResult(jsonSchemaOf(plugin.name, `tools[${index}].${key}`, schema));
+      return {
+        ...spec,
+        parameters: yield* document("parameters", spec.parameters),
+        result: yield* document("result", spec.result),
+        bounds: Option.isSome(spec.bounds)
+          ? yield* document("bounds", spec.bounds.value).pipe(Effect.asSome)
+          : Option.none(),
+      };
+    }),
+  );
   const effects = yield* Effect.fromResult(
     Result.all(
       (plugin.effects ?? []).map((spec, index) =>
@@ -155,7 +179,7 @@ export const manifestJson = Effect.fn("manifestJson")(function* <Settings, Uses,
     ),
   );
   const data = {
-    ...manifest,
+    ...(plugin.tools === undefined ? manifest : { ...manifest, tools }),
     settings,
     streams,
     messages,

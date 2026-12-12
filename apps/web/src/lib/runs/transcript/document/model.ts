@@ -6,6 +6,7 @@ import type {
   BoardMovedView,
   LoopLabelsChangedView,
   EffectAppliedView,
+  ToolActionView,
   CommentedView,
   FailureView,
   ReviewedView,
@@ -176,7 +177,7 @@ export interface BoardMoveRow {
 export interface LoopLabelsRow {
   readonly _tag: "LoopLabels";
   readonly key: string;
-  readonly change: LoopLabelsChangedView | EffectAppliedView;
+  readonly change: LoopLabelsChangedView | EffectAppliedView | ToolActionView;
 }
 
 export type ChapterRow =

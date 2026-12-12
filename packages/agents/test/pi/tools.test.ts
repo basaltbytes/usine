@@ -18,6 +18,7 @@ import { ExecShell, type ExecTransport, LocalProcess } from "../../src/child-hos
 import { AdmissionContext, AdmittedBrain } from "../../src/harness/admission.ts";
 import { continuationPolicy } from "../../src/harness/continuation.ts";
 import { SessionSpec, StartPrompt } from "../../src/harness/contract.ts";
+import { servePiTools } from "../../src/harness/pi/tools.ts";
 import { piRuntime } from "../../src/harness/pi/pi.ts";
 import {
   PiSdk,
@@ -142,6 +143,32 @@ const toolContext = {} as ExtensionToolContext;
 const CANCELLED = "Usine tool call was cancelled";
 
 describe("Pi usine tool sets", () => {
+  it.effect("leaves the call ID to the server when the provider supplies an empty ID", () =>
+    Effect.gen(function* () {
+      const {
+        definitions: [tool],
+      } = yield* servePiTools({
+        tools: [
+          {
+            group: "test",
+            name: "test.act",
+            description: "Act",
+            parameters: { type: "object" },
+            call: (_, id) =>
+              Effect.succeed({ isError: false, text: Option.getOrElse(id, () => "server") }),
+          },
+        ],
+      });
+      assert(tool !== undefined);
+      for (const id of ["", "provider"]) {
+        const result = yield* Effect.promise(() =>
+          tool.execute(id, {}, undefined, undefined, toolContext),
+        );
+        assert.deepEqual(result.content, [{ type: "text", text: id || "server" }]);
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("refuses a read-only role without a host runner", () =>
     Effect.gen(function* () {
       const opened = SessionSpec.make({

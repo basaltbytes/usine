@@ -1,3 +1,6 @@
+import { ToolRegistry, toolProblem } from "./tool.ts";
+import { toolFields } from "@usine/core/tool";
+import type { ToolSpec } from "@usine/plugin/tool";
 import {
   EffectRegistry,
   effectProblem,
@@ -156,6 +159,7 @@ class LoopFrontmatter extends Schema.Class<
     repository: Schema.OptionFromOptionalKey(WorkRepository),
     check: Schema.OptionFromOptionalKey(CheckRunName),
     labels: Schema.OptionFromOptionalKey(LoopLabelsFromYaml),
+    ...toolFields,
     effects: LoopFile.fields.effects,
     outcomes: LoopFile.fields.outcomes,
     priority: Schema.OptionFromOptionalKey(LoopPriority),
@@ -172,7 +176,7 @@ class LoopFrontmatter extends Schema.Class<
 ) {}
 
 /** The loop frontmatter keys whose snake_case form isn't the schema's field name. */
-const AUTHORED_LOOP_KEYS = { maxCycles: "max_cycles" } as const;
+export const AUTHORED_LOOP_KEYS = { maxCycles: "max_cycles", toolBudget: "tool_budget" } as const;
 
 const AuthoredLoopFrontmatter = LoopFrontmatter.pipe(Schema.encodeKeys(AUTHORED_LOOP_KEYS));
 
@@ -873,6 +877,7 @@ const LoopText = Schema.Struct({
 });
 
 const makeCheckLoopDraft = (
+  tools: ReadonlyArray<ToolSpec>,
   effects: RegisteredEffects,
   engine: ExpressionEngine["Service"],
   streams: StreamCatalog["Service"],
@@ -965,6 +970,7 @@ const makeCheckLoopDraft = (
     if (Result.isSuccess(parsed)) {
       const plugins = Option.getOrUndefined(references)?.plugins;
       problems.push(
+        ...Option.toArray(toolProblem(tools, file, parsed.success)),
         ...Option.toArray(
           effectProblem(
             effects,
@@ -1032,6 +1038,7 @@ const makeCheckLoopDraft = (
   });
 
 const makeParseLoopFile = (
+  tools: ReadonlyArray<ToolSpec>,
   effects: RegisteredEffects,
   engine: ExpressionEngine["Service"],
   streams: StreamCatalog["Service"],
@@ -1040,7 +1047,9 @@ const makeParseLoopFile = (
     (file: InstancePath, source: string): Effect.Effect<LoopFile, ConfigFileError> =>
       Effect.gen(function* () {
         const draft = yield* parseLoopDraft(file, source);
-        const invalid = effectProblem(effects, file, draft);
+        const invalid = Option.orElse(toolProblem(tools, file, draft), () =>
+          effectProblem(effects, file, draft),
+        );
         if (Option.isSome(invalid)) return yield* invalid.value;
         const descriptor = yield* streamDescriptor(streams, file, draft.trigger.on);
         const loop = yield* Effect.fromResult(
@@ -1219,7 +1228,8 @@ export class ConfigParser extends Context.Service<
       const streams = yield* StreamCatalog;
       const plugins = yield* PluginCatalog;
       const effects = yield* EffectRegistry;
-      return makeConfigParser(engine, streams, plugins, effects);
+      const tools = yield* ToolRegistry;
+      return makeConfigParser(engine, streams, plugins, effects, tools);
     }),
   );
 }
@@ -1230,13 +1240,17 @@ export const makeConfigParser = (
   streams: StreamCatalog["Service"],
   plugins: KnownPlugins = PluginCatalog.defaultValue(),
   effects: RegisteredEffects = { specs: [] },
+  tools: ReadonlyArray<ToolSpec> = [],
 ): ConfigParser["Service"] => ({
   configWarnings: makeConfigWarnings(engine),
-  checkLoopDraft: makeCheckLoopDraft(effects, engine, streams),
+  checkLoopDraft: makeCheckLoopDraft(tools, effects, engine, streams),
   parseUsineYaml: makeParseUsineYaml(plugins),
   parseAgentFile,
-  parseLoopFile: makeParseLoopFile(effects, engine, streams),
-  invalidEffects: (file, loop, settings) => effectProblem(effects, file, loop, settings),
+  parseLoopFile: makeParseLoopFile(tools, effects, engine, streams),
+  invalidEffects: (file, loop, settings) =>
+    Option.orElse(toolProblem(tools, file, loop), () =>
+      effectProblem(effects, file, loop, settings),
+    ),
   unknownStream: (file, value) =>
     Option.flatMap(
       Option.map(decodeStreamName(value), ({ trigger }) => trigger.on),

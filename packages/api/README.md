@@ -8,6 +8,10 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 
 `@usine/api` has its own version number, which is the API's version, and is released apart from `@usine/server`, so that its number changes only when the contract does. Its 0.x versions carry no compatibility promise: before v1, a client must have the release of its server. A client reads `GET /api/versions` (`VersionsApi`) before any other request, and sends its release in the `X-Usine-Api-Version` header; the server names its release in the same header of every response, and answers a request whose header names another release with HTTP 426 `api.version_mismatch`.
 
+## Agent tools
+
+A run’s changes include `ToolActionView` entries for plugin actions. Each entry identifies the application, tool, arguments, start time, state, and any failure. A failed action has an `EffectFailureView` with moment `tool`. Clients can display it but cannot retry it.
+
 ## Item references
 
 Use `RunView.item` for the source label and optional link. Treat its key as opaque. An item change target carries the source repository when one exists. `RunView.issues` lists verified issues opened by the run, and the task page of each issue names its origin in `openedBy`.

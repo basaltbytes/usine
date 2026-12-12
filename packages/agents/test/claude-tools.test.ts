@@ -99,7 +99,7 @@ const loginLock = Layer.effect(
  */
 const fakeClaude = (observed: Observed, waiting: Promise<void>) =>
   Layer.succeed(ClaudeSdk)({
-    open: (_input, _options, server) => ({
+    open: (_input, _options, servers) => ({
       close: () => undefined,
       interrupt: () => Promise.resolve(),
       usesApiKey: () => Promise.resolve(false),
@@ -107,6 +107,7 @@ const fakeClaude = (observed: Observed, waiting: Promise<void>) =>
         Promise.resolve([{ value: "sonnet", resolvedModel: "claude-sonnet-4-6" }]),
       async *[Symbol.asyncIterator]() {
         yield { type: "system", subtype: "init", session_id: "claude-tools-1" };
+        const server = Option.fromUndefinedOr(servers[0]);
         assert(Option.isSome(server));
         const tools = server.value;
         observed.server = tools;
@@ -251,7 +252,8 @@ describe("Claude Code usine tool sets", () => {
     });
     // The first process stops after its start; the resumed one calls a usine tool and finishes.
     const lostOnce = Layer.succeed(ClaudeSdk)({
-      open: (_input, options, server) => {
+      open: (_input, options, servers) => {
+        const server = Option.fromUndefinedOr(servers[0]);
         opened.push({ options, server });
         const launch = opened.length;
         return {
@@ -263,6 +265,7 @@ describe("Claude Code usine tool sets", () => {
           async *[Symbol.asyncIterator]() {
             yield { type: "system", subtype: "init", session_id: "claude-tools-2" };
             if (launch === 1) throw ChildProcessLost.make({ exitCode: 255, stderrTail: "" });
+            const server = Option.fromUndefinedOr(servers[0]);
             assert(Option.isSome(server));
             const dotted = server.value.tools[0]?.name;
             assert(dotted !== undefined);
@@ -331,7 +334,8 @@ describe("Claude Code usine tool sets", () => {
       admitted: AdmittedBrain.make({ ...spec.admitted, role: completer }),
     });
     const answering = Layer.succeed(ClaudeSdk)({
-      open: (_input, options, server) => {
+      open: (_input, options, servers) => {
+        const server = Option.fromUndefinedOr(servers[0]);
         opened.push({ options, server });
         return {
           close: () => undefined,

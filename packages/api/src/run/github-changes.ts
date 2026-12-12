@@ -1,3 +1,4 @@
+import { ToolName } from "@usine/core/tool";
 import { EffectName, EffectOrigin } from "@usine/core/effect";
 import { EffectMoment } from "@usine/core/effect";
 import { LaneName } from "@usine/core/project";
@@ -113,6 +114,19 @@ export class EffectAppliedView extends Schema.TaggedClass<
   failure: Schema.NullOr(Schema.String),
 }) {}
 
+/** An action that the agent requested through a plugin tool. */
+export class ToolActionView extends Schema.TaggedClass<
+  ToolActionView,
+  Brand.Brand<"ToolActionView">
+>()("ToolAction", {
+  applicationId: Schema.Int,
+  tool: ToolName,
+  args: Schema.Json,
+  at: Schema.String,
+  state: Schema.String,
+  failure: Schema.NullOr(Schema.String),
+}) {}
+
 export const GitHubChangeView = Schema.Union([
   LabelAddedView,
   LabelRemovedView,
@@ -121,6 +135,7 @@ export const GitHubChangeView = Schema.Union([
   BoardMovedView,
   LoopLabelsChangedView,
   EffectAppliedView,
+  ToolActionView,
 ]);
 /**
  * A change on the run's GitHub item during an attempt: one made by the agent, a label change that

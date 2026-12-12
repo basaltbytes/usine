@@ -1,3 +1,4 @@
+import { toolFields } from "@usine/core/tool";
 import { DeclaredEffect, GITHUB_LABELS } from "@usine/core/effect";
 import { LoopOutcome, OutcomeName } from "@usine/core/loop";
 import { CheckRunName } from "@usine/core/check-run";
@@ -240,6 +241,7 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
       Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
       Schema.withConstructorDefault(Effect.succeedNone),
     ),
+    ...toolFields,
     effects: Schema.Array(DeclaredEffect).pipe(
       Schema.withDecodingDefaultKey(Effect.succeed([])),
       Schema.withConstructorDefault(Effect.succeed([])),

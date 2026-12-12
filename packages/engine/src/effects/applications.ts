@@ -82,7 +82,7 @@ const latestApplications = (rows: ReadonlyArray<Application>) => [
   ...new Map(rows.map((row) => [row.applicationKey, row])).values(),
 ];
 const labelRecord = Effect.fn("EffectApplications.labelRecord")(function* (row: Application) {
-  if (Option.isNone(row.targetKey) || row.effect !== GITHUB_LABELS)
+  if (row.moment === "tool" || Option.isNone(row.targetKey) || row.effect !== GITHUB_LABELS)
     return Option.none<LoopLabelRecord>();
   const { add, remove } = yield* Schema.decodeUnknownEffect(LoopLabelChange)(row.argsJson);
   return Option.some(

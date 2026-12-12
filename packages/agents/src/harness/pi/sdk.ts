@@ -27,6 +27,7 @@ import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { Context, Effect, Exit, Layer, Option } from "effect";
 import type { CompletionSchema } from "../completion.ts";
 import type { NativeTools } from "../role.ts";
+import { piChildToolNames } from "./descriptor.ts";
 import { hostReadTools, type PiHostCommand } from "./host-files.ts";
 import {
   type PiAuthentication,
@@ -181,20 +182,6 @@ export const environmentBashTool = (
     createBashToolDefinition(cwd, { exposeSessionEnvironment: false, spawnHook: exact }),
   );
 };
-
-/**
- * Pi's default tools, named so that the global `defaultTools` setting can't add a tool whose
- * processes inherit this process's environment, such as `grep` or `find`.
- */
-const piChildToolNames = ["read", "bash", "edit", "write"];
-
-/** The names of Pi's built-in tools, which a usine tool can't take. */
-export const piBuiltInToolNames: ReadonlySet<string> = new Set([
-  ...piChildToolNames,
-  "grep",
-  "find",
-  "ls",
-]);
 
 /** Pi's tools that read and search files, which a role that keeps only `read` tools lists. */
 const piReadToolNames = ["read", "grep", "find", "ls"];

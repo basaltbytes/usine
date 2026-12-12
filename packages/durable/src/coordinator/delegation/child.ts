@@ -29,6 +29,7 @@ import {
   type Brand,
   DateTime,
   Effect,
+  Struct,
   Exit,
   Fiber,
   Option,
@@ -376,6 +377,7 @@ export const runChild = Effect.fn("Delegations.runChild")(function* (run: ChildR
   const childRequest = ChildRequest.make({
     session,
     cwd: WorkingDirectory.make(request.cwd),
+    ...Struct.pick(request, ["hostTools"]),
     environment: request.environment,
     host: request.host,
     worker: request.worker,

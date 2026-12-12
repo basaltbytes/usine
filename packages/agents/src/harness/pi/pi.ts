@@ -10,7 +10,8 @@ import { apiKeys } from "../pool.ts";
 import { piPreflight } from "./preflight.ts";
 import { pi } from "./descriptor.ts";
 import { type HarnessRuntime, openWithTools } from "../runtime.ts";
-import { callHostTool, decodeHostToolInput, type HostToolSet, hostToolNames } from "../tools.ts";
+import { servePiTools } from "./tools.ts";
+import type { HostToolSet } from "../tools.ts";
 import { Harness, BrainSpec, type ModelId } from "@usine/core/agent/brain";
 import type { BillingPool } from "@usine/core/agent/pool";
 import {
@@ -21,7 +22,7 @@ import {
   type UsdAmount,
 } from "@usine/core/agent/session";
 import { Clock, Deferred, Effect, FiberSet, Layer, Match, Option, Stream } from "effect";
-import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+
 import {
   ChildBackend,
   AgentResultError,
@@ -34,7 +35,6 @@ import {
 import { sessionChannel, subscribePiSession } from "../session.ts";
 import {
   PI_OUTPUT_TOOL,
-  piBuiltInToolNames,
   type PiRejection,
   PiSdk,
   type PiSessionStorage,
@@ -133,41 +133,6 @@ const resolvedPi = (spec: SessionSpec, model: ModelId, pool: BillingPool) =>
 
 const piCatalog = HarnessCatalog.make({ descriptors: [pi] });
 
-/** Model APIs take tool names of at most 64 characters; Pi's own tools keep their names. */
-const toolNameRule = { maxLength: 64, reserved: piBuiltInToolNames };
-
-/**
- * Defines `tools` as Pi tools, whose calls run in the calling scope. Returns them with the
- * mapping from the name that Pi reports to the toolkit name.
- */
-const serveTools = Effect.fn("PiRuntime.serveTools")(function* (tools: HostToolSet) {
-  const names = yield* hostToolNames(tools, toolNameRule);
-  const call = callHostTool(tools, names);
-  const run = yield* FiberSet.makeRuntimePromise();
-  const definitions = tools.tools.map((tool): ToolDefinition =>
-    defineTool({
-      name: names.alias(tool.name),
-      label: tool.name,
-      description: tool.description,
-      // Lists the tool in the system prompt's tool section, as Pi lists its own.
-      promptSnippet: tool.description,
-      parameters: tool.parameters,
-      execute: (toolCallId, params, signal) =>
-        run(call(names.alias(tool.name), decodeHostToolInput(params), Option.some(toolCallId)), {
-          signal,
-        }).then((result) => ({
-          content: [{ type: "text", text: result.text }],
-          details: undefined,
-          isError: result.isError,
-        })),
-    }),
-  );
-  return {
-    definitions,
-    toolName: (reported: string) => Option.getOrElse(names.name(reported), () => reported),
-  };
-});
-
 /**
  * Runs Pi's file commands on `spec`'s exec shell host, in the session's working directory, with
  * the calling scope's services. Returns `None` for any other host: Pi's tools then run in this
@@ -265,7 +230,7 @@ const makePiSessions = Effect.gen(function* () {
         }),
       );
       const gate = yield* piPauseGate;
-      const served = yield* serveTools(hostTools);
+      const served = yield* servePiTools(hostTools);
       const host = yield* hostCommand(spec);
       return yield* usePiStart(
         (signal) =>

@@ -5,7 +5,7 @@ import { Project } from "../project/project.ts";
 import { Effect, Option, Record, Schema } from "effect";
 import { ManagedRepoFromYaml, UsineConfig, WorkerFromYaml } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
-import { parseAgentFile, parseLoopDraft } from "../parser.ts";
+import { AUTHORED_LOOP_KEYS, parseAgentFile, parseLoopDraft } from "../parser.ts";
 import { parseYamlDocument } from "../yaml/document.ts";
 import { writeYaml } from "../yaml/writer.ts";
 import type { ConfigurationEntityKey } from "./model.ts";
@@ -191,7 +191,10 @@ const loopFile = (value: Schema.JsonObject): string => {
   const configured = objectValue(ci);
   const named = objectValue(check);
   const declared = objectValue(labels);
-  let frontmatter: Schema.JsonObject = { ...rest, max_cycles: maxCycles ?? 3 };
+  let frontmatter: Schema.JsonObject = renamed(
+    { ...rest, maxCycles: maxCycles ?? 3 },
+    AUTHORED_LOOP_KEYS,
+  );
   // Earlier versions stored an empty list for every loop. Validation rejects a non-empty one.
   const unset =
     outcomeLabels === undefined || (Array.isArray(outcomeLabels) && outcomeLabels.length === 0);

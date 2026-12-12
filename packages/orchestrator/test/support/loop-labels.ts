@@ -33,6 +33,7 @@ export const testLoopEffects = loopEffectsLayer(
           running: () => Option.none(),
           attach: () => Effect.void,
           settled: () => Effect.void,
+          tool: () => Effect.die("Unexpected tool call"),
           effect: (_name, call) => call(handler),
         });
       }),

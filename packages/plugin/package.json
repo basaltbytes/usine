@@ -59,6 +59,10 @@
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
     },
+    "./tool": {
+      "types": "./dist/tool.d.ts",
+      "default": "./dist/tool.js"
+    },
     "./effect": {
       "types": "./dist/effect.d.ts",
       "default": "./dist/effect.js"

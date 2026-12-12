@@ -70,7 +70,7 @@ it.live(
                   settingSources: ["user"],
                   pathToClaudeCodeExecutable: "claude",
                 },
-                Option.none(),
+                [],
               );
             }),
             (query) =>

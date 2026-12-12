@@ -7,6 +7,17 @@ import { apiKeys, HarnessPool } from "../pool.ts";
 import { piLoginPools } from "./authentication.ts";
 import { piMark } from "./mark.ts";
 
+/**
+ * Pi's default tools, named so that the global `defaultTools` setting can't add a tool whose
+ * processes inherit this process's environment, such as `grep` or `find`.
+ */
+export const piChildToolNames = ["read", "bash", "edit", "write"];
+
+export const piToolNameRule = {
+  maxLength: 64,
+  reserved: new Set([...piChildToolNames, "grep", "find", "ls"]),
+};
+
 export const pi = HarnessDescriptor.make({
   id: Harness.make("pi"),
   label: "Pi",

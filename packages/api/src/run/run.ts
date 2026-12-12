@@ -49,6 +49,7 @@ export {
   LabelRemovedView,
   LoopLabelsChangedView,
   EffectAppliedView,
+  ToolActionView,
   ReviewedView,
   RunGitHubChangesView,
 } from "./github-changes.ts";

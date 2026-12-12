@@ -135,6 +135,12 @@ const closedToolsLacking = Lacking.make({
     "Codex lists apply_patch, its code-mode exec and wait tools, and its MCP resource tools in every thread: its model catalog turns them on, and no thread setting short of replacing the catalog turns them off",
 });
 
+export const codexToolNameRule = {
+  maxLength: 128,
+  reserved: new Set(["mcp"]),
+  reservedPrefix: "mcp__",
+};
+
 export const codex = HarnessDescriptor.make({
   id: Harness.make("codex"),
   label: "Codex",

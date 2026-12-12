@@ -10,6 +10,10 @@ Domain model for [usine](https://github.com/basaltbytes/usine): event, run, step
 
 `SupervisorLimits` in `/worker` defines positive host protection limits: 1 CPU, 1024 MiB memory, 256 PIDs, 64 MiB temporary storage and 512 MiB per conversation by default.
 
+## Agent tools
+
+The `@usine/core/tool` entry defines `ToolName`, the bare and bounded forms of `ToolEntry`, and the default tool list and budget shared by loop files and `RunSpec`. The `tool` moment identifies agent actions in effect history. A loop cannot select that moment in `effects.on`.
+
 ## Subpaths
 
 | Subpath | Exports |
