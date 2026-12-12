@@ -1,10 +1,12 @@
+import { localUrl } from "../deployment.ts";
 import { InstanceDirectory } from "@usine/core/instance";
 import { readAdminToken } from "../auth/local.ts";
 import { RunId } from "@usine/core/run";
 import { plainText } from "@usine/core/message";
 import { type Brand, type DateTime, Effect, Option, Redacted, Schema, SchemaGetter } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { type Port, SERVER_HOST } from "../cli.ts";
+import { readRecord, instanceFiles } from "./record.ts";
+import { type Port } from "../cli.ts";
 
 const OPERATOR_API_TIMEOUT = "5 seconds";
 
@@ -129,46 +131,52 @@ export class OlderInstanceError extends Schema.TaggedError<
   url: Schema.String,
 }) {}
 
-const apiUrl = (port: Port, path: string) => `http://${SERVER_HOST}:${port}${path}`;
-
 const getJson = <A, I>(
   port: Port,
   path: string,
   schema: Schema.Codec<A, I>,
   directory: InstanceDirectory,
-) => {
-  const url = apiUrl(port, path);
-  const read = Effect.gen(function* () {
-    const token = yield* readAdminToken(directory);
-    const client = yield* HttpClient.HttpClient;
-    const response = yield* client.get(url, {
-      headers: { authorization: `Bearer ${Redacted.value(token)}` },
+) =>
+  Effect.gen(function* () {
+    const record = yield* readRecord(instanceFiles(directory)).pipe(
+      Effect.orElseSucceed(() => Option.none()),
+    );
+    const host = Option.match(record, {
+      onSome: (r) => (r.launch.port === port ? r.launch.host : "127.0.0.1"),
+      onNone: () => "127.0.0.1",
     });
-    if (response.status >= 200 && response.status < 300)
-      return yield* HttpClientResponse.schemaBodyJson(schema)(response);
-    // The operator API explains a refusal in the `message` of its error body.
-    const body = yield* Effect.orElseSucceed(response.json, () => null);
-    return yield* OperatorApiError.make({
-      url,
-      status: response.status,
-      reason: Option.match(decodeFailure(body), {
-        onNone: () => `HTTP status ${response.status}`,
-        onSome: ({ code, message }) =>
-          code === undefined ? message : `${plainText(message)} (${code})`,
+    const url = localUrl({ port, host }) + path;
+    const read = Effect.gen(function* () {
+      const token = yield* readAdminToken(directory);
+      const client = yield* HttpClient.HttpClient;
+      const response = yield* client.get(url, {
+        headers: { authorization: `Bearer ${Redacted.value(token)}` },
+      });
+      if (response.status >= 200 && response.status < 300)
+        return yield* HttpClientResponse.schemaBodyJson(schema)(response);
+      // The operator API explains a refusal in the `message` of its error body.
+      const body = yield* Effect.orElseSucceed(response.json, () => null);
+      return yield* OperatorApiError.make({
+        url,
+        status: response.status,
+        reason: Option.match(decodeFailure(body), {
+          onNone: () => `HTTP status ${response.status}`,
+          onSome: ({ code, message }) =>
+            code === undefined ? message : `${plainText(message)} (${code})`,
+        }),
+      });
+    });
+    const unanswered = (error: { readonly message: string }) =>
+      Effect.fail(OperatorApiError.make({ url, reason: error.message }));
+    return yield* read.pipe(
+      Effect.timeout(OPERATOR_API_TIMEOUT),
+      Effect.catchTags({
+        HttpClientError: unanswered,
+        SchemaError: unanswered,
+        TimeoutError: unanswered,
       }),
-    });
+    );
   });
-  const unanswered = (error: { readonly message: string }) =>
-    Effect.fail(OperatorApiError.make({ url, reason: error.message }));
-  return read.pipe(
-    Effect.timeout(OPERATOR_API_TIMEOUT),
-    Effect.catchTags({
-      HttpClientError: unanswered,
-      SchemaError: unanswered,
-      TimeoutError: unanswered,
-    }),
-  );
-};
 
 /** Reads a view, and fails with `OlderInstanceError` if the instance doesn't serve it. */
 const getView = <A, I>(
@@ -253,8 +261,10 @@ export const gatewayTokenVariables = Effect.fn("Instance.gatewayTokenVariables")
  * Returns whether the `usine up` on `port` has started: `GET /api/version` returns HTTP 200. Until
  * then, its listener answers every request with HTTP 503.
  */
-export const hasStarted = (port: Port) =>
-  Effect.flatMap(HttpClient.HttpClient, (client) => client.get(apiUrl(port, "/api/version"))).pipe(
+export const hasStarted = (launch: { port: Port; host: string }) =>
+  Effect.flatMap(HttpClient.HttpClient, (client) =>
+    client.get(localUrl(launch) + "/api/version"),
+  ).pipe(
     Effect.flatMap((response) => Effect.as(response.text, response.status === 200)),
     Effect.timeout("2 seconds"),
     Effect.orElseSucceed(() => false),

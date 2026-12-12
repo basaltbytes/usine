@@ -1,3 +1,8 @@
+import { chromium } from "playwright";
+import { fileURLToPath } from "node:url";
+import { Config } from "effect";
+import { HttpServer } from "effect/http";
+import { startupListener } from "../src/listener.ts";
 import { testViewer } from "./support/viewer.ts";
 import { runCan, stateView } from "./support/can.ts";
 import { allowed, type Can, refused } from "@usine/core/can";
@@ -643,6 +648,7 @@ it.live(
         changed: Effect.never,
         chooseIdentity: () => Effect.die("unused"),
         begin: () => Effect.die("unused"),
+        prepared: () => Effect.succeedNone,
         exchange: () => Effect.die("unused"),
         replaceApp: Effect.die("unused"),
         restore: () => Effect.die("unused"),
@@ -1908,7 +1914,7 @@ describe("operator HTTP API", () => {
       const web = HttpRouter.toWebHandler(
         Layer.mergeAll(
           operatorRoutes,
-          staticRoutes(webRoot).pipe(Layer.provide(NodePath.layer)),
+          staticRoutes(webRoot, "https://usine.example").pipe(Layer.provide(NodePath.layer)),
         ).pipe(HttpRouter.provideRequest(Layer.mergeAll(backend, NodeHttpPlatform.layer))),
         { disableLogger: true },
       );
@@ -3126,3 +3132,77 @@ describe("what the operator HTTP API answers for the caller", () => {
     }),
   );
 });
+
+it.live(
+  "signs in, refreshes the overview and writes from a separate same-site static host",
+  () =>
+    Effect.gen(function* () {
+      const serve = Effect.gen(function* () {
+        const context = yield* Layer.build(NodeHttpServer.layerTest);
+        const server = Context.get(context, HttpServer.HttpServer);
+        const address = server.address;
+        if (address._tag === "UnixPathAddress") return yield* Effect.die("Expected TCP");
+        return { context, url: `http://localhost:${address.port}` };
+      });
+      const api = yield* serve;
+      const ui = yield* serve;
+      const services = yield* authFixture(
+        [alice],
+        alice,
+        () => administratorPermissions,
+        (store) => store,
+        [],
+        api.url,
+        Option.some(ui.url),
+      );
+      const context = yield* Layer.build(changeBusLayer);
+      const bus = Context.get(context, ChangeBus);
+      const listener = yield* startupListener("test").pipe(Effect.provideContext(api.context));
+      yield* Layer.build(
+        serverLayer(backend, undefined, listener, services).pipe(
+          Layer.provide(apiCatalogs),
+          Layer.provide(Layer.succeed(ChangeBus, bus)),
+        ),
+      );
+      yield* listener.started;
+      yield* staticRoutes(
+        fileURLToPath(new URL("../../web/dist", import.meta.url)),
+        api.url,
+        true,
+      ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(ui.context)), Layer.build);
+      const path = yield* Config.option(Config.String("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"));
+      const browser = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          chromium.launch(
+            Option.match(path, {
+              onSome: (executablePath) => ({ executablePath }),
+              onNone: () => ({}),
+            }),
+          ),
+        ),
+        (b) => Effect.promise(() => b.close()),
+      );
+      const page = yield* Effect.promise(() => browser.newPage());
+      const link = yield* services.authentication.link;
+      assert.isTrue(link.startsWith(ui.url + "/sign-in"));
+      const navigation = api.url + "/api/views/navigation";
+      const connected = page.waitForResponse(
+        (r) => r.url() === api.url + "/api/changes" && r.status() === 200,
+      );
+      yield* Effect.promise(() => page.goto(link));
+      yield* Effect.promise(() => connected);
+      const signOut = page.getByRole("button", { name: "Sign out" });
+      yield* Effect.promise(() => signOut.waitFor());
+      const refreshed = page.waitForResponse((r) => r.url() === navigation && r.status() === 200);
+      yield* bus.publish([
+        { audience: InstanceScope.make(), target: { kind: "navigation", id: "instance" } },
+      ]);
+      yield* Effect.promise(() => refreshed);
+      const signedOut = page.waitForResponse(api.url + "/api/auth/sign-out");
+      yield* Effect.promise(() => signOut.click());
+      const response = yield* Effect.promise(() => signedOut);
+      assert.equal(response.status(), 200);
+      assert.isNotEmpty(response.request().headers()["x-usine-csrf"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  45000,
+);

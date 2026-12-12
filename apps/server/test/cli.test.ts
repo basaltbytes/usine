@@ -397,3 +397,25 @@ describe("usine CLI", () => {
     }),
   );
 });
+
+it.effect("checks site boundaries and requires HTTPS away from loopback", () =>
+  Effect.gen(function* () {
+    const host = ["up", "--host", "0.0.0.0", "--origin", "http://10.0.0.5:7331"];
+    const refused = yield* parseCli(host, noEnvironment).pipe(Effect.flip);
+    assert.include(refused.message, "--allow-insecure-http");
+    const insecure = yield* parseCli([...host, "--allow-insecure-http"], noEnvironment);
+    assert(insecure._tag === "UpCommand" && insecure.allowInsecureHttp);
+    const args = ["up", "--no-web", "--origin", "https://usine.example.test", "--ui-url"];
+    const ok = yield* parseCli([...args, "https://app.example.test"], noEnvironment);
+    assert(ok._tag === "UpCommand" && ok.noWeb);
+    assert.deepEqual(ok.uiUrl, Option.some("https://app.example.test"));
+    const mismatch = yield* parseCli([...args, "https://app.other.test"], noEnvironment).pipe(
+      Effect.flip,
+    );
+    assert.match(mismatch.message, /app.other.test.*usine.example.test.*session cookie/u);
+    const conflict = yield* parseCli(["up", "--web", "ui", "--no-web"], noEnvironment).pipe(
+      Effect.flip,
+    );
+    assert.include(conflict.message, "--web");
+  }),
+);

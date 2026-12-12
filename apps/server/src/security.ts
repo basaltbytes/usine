@@ -1,8 +1,9 @@
-import { type UiOrigin } from "@usine/config/factory";
-import { CONTENT_SECURITY_POLICY } from "./content-security-policy.ts";
+import { AppOrigin } from "@usine/config/factory";
+import { ApiVersionHeader } from "@usine/api/versions";
+import { DESKTOP_APP_ORIGIN } from "@usine/api/desktop";
 import { CrossSiteRequest } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 const METHODS = ["GET", "POST", "PUT", "DELETE"];
@@ -12,9 +13,10 @@ const REQUEST_HEADERS = [
   "x-usine-csrf",
   "if-none-match",
   "last-event-id",
+  ApiVersionHeader,
 ];
 const SECURITY_HEADERS = {
-  "content-security-policy": CONTENT_SECURITY_POLICY,
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
@@ -22,10 +24,10 @@ const SECURITY_HEADERS = {
 };
 
 export const securityMiddleware = (options: {
-  readonly origin: UiOrigin;
-  readonly origins: ReadonlyArray<UiOrigin>;
+  readonly origin: string;
+  readonly origins: ReadonlyArray<string>;
 }) => {
-  const origins = new Set<string>(options.origins);
+  const origins = new Set([options.origin, ...options.origins, DESKTOP_APP_ORIGIN]);
   const headers = options.origin.startsWith("https:")
     ? { ...SECURITY_HEADERS, "strict-transport-security": "max-age=31536000" }
     : SECURITY_HEADERS;
@@ -42,14 +44,18 @@ export const securityMiddleware = (options: {
             vary.push("Access-Control-Request-Method", "Access-Control-Request-Headers");
           const secured = HttpServerResponse.setHeaders(response, {
             ...headers,
+            "content-security-policy":
+              response.headers["content-security-policy"] ?? headers["content-security-policy"],
             vary: vary.filter((value) => value !== undefined).join(", "),
           });
           return Effect.succeed(
             allowed
               ? HttpServerResponse.setHeaders(secured, {
                   "access-control-allow-origin": origin,
-                  "access-control-allow-credentials": "true",
-                  "access-control-expose-headers": "etag",
+                  "access-control-allow-credentials": Schema.is(AppOrigin)(origin)
+                    ? undefined
+                    : "true",
+                  "access-control-expose-headers": `etag, retry-after, ${ApiVersionHeader}`,
                 })
               : secured,
           );

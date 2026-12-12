@@ -1,3 +1,4 @@
+import { localUrl } from "../deployment.ts";
 import { selectProvider } from "@usine/core/agent/provider";
 import { InstanceDirectory } from "@usine/core/instance";
 import { ProviderLoginView, ProviderStatus, type ProviderTarget } from "@usine/api/providers";
@@ -68,7 +69,7 @@ export const providerCommand = Effect.fn("Cli.providerLogin")(function* (
   );
   if (Option.isNone(record))
     return yield* failed("not_running", "Start usine up before connecting a provider.");
-  const origin = `http://127.0.0.1:${record.value.launch.port}`;
+  const origin = localUrl(record.value.launch);
   const token = yield* readAdminToken(directory);
   const release = yield* packageVersion();
   const client = yield* HttpClient.HttpClient;

@@ -1,3 +1,4 @@
+import { localUrl } from "../deployment.ts";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { OperatorApi } from "@usine/api/operator";
@@ -17,7 +18,7 @@ export const requestSystemUpgrade = Effect.fn("Cli.requestSystemUpgrade")(
     const token = yield* readAdminToken(directory);
     const client = yield* HttpApiClient.make(OperatorApi, {
       transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
-      baseUrl: `http://127.0.0.1:${record.launch.port}`,
+      baseUrl: localUrl(record.launch),
     });
     const status = yield* client.operator.upgradeStatus({});
     const spec = Option.getOrElse(command.version, () => status.channel);

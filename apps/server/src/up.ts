@@ -1,3 +1,4 @@
+import { localUrl, offLoopback } from "./deployment.ts";
 import { GitHubBlobs } from "@usine/github/blobs";
 import { GitHubFiles } from "@usine/github/files";
 import { ProviderTargets } from "./providers/targets.ts";
@@ -57,7 +58,7 @@ import {
 import type { LoadedPlugins } from "@usine/orchestrator/plugins/loaded";
 import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
 import { instancePluginsLayer } from "./plugins/plugins.ts";
-import { InstanceOrigin } from "@usine/orchestrator/run-checks";
+import { WebUiUrl } from "@usine/orchestrator/run-checks";
 import {
   Cause,
   Console,
@@ -69,12 +70,20 @@ import {
   Layer,
   Option,
   Path,
+  FileSystem,
+  Schema,
   References,
   Result,
   Stream,
 } from "effect";
-import { UiOrigin } from "@usine/config/factory";
-import { type Port, type UpCommand, gatewayRelease, openBrowser, packageVersion } from "./cli.ts";
+
+import {
+  CliUsageError,
+  type UpCommand,
+  gatewayRelease,
+  openBrowser,
+  packageVersion,
+} from "./cli.ts";
 import { serverLayer } from "./http.ts";
 import { admitInstanceDirectory } from "./instance/admission.ts";
 import { instanceIdOf } from "./instance/id.ts";
@@ -95,7 +104,7 @@ const serve = Effect.fnUntraced(function* (options: {
   readonly setup: Setup["Service"];
   readonly providers: ProviderLogins["Service"];
   readonly operator: Operator["Service"];
-  readonly webRoot: string;
+  readonly webRoot: string | undefined;
   readonly url: string;
   readonly openSetupPage: boolean;
   readonly upgrades: ServerUpgrades["Service"];
@@ -140,7 +149,11 @@ const serve = Effect.fnUntraced(function* (options: {
     }),
   );
   yield* options.listener.started;
-  if (Option.isSome(signInLink) && options.openSetupPage) {
+  if (
+    Option.isSome(signInLink) &&
+    options.openSetupPage &&
+    Option.isSome(options.auth.authentication.uiUrl)
+  ) {
     yield* openBrowser(signInLink.value).pipe(
       Effect.tapError((error) =>
         Effect.logWarning("The setup page could not be opened automatically", {
@@ -164,7 +177,7 @@ const start = Effect.fnUntraced(function* (
   directory: InstanceDirectory,
   instanceId: InstanceId,
   instances: CurrentInstance["Service"],
-  port: Port,
+  webRoot: string | undefined,
   record: InstanceRecord,
   database: Layer.Layer<
     RunDatabase | StepOutputStore | TranscriptCodec | SqlClient.SqlClient,
@@ -220,12 +233,10 @@ const start = Effect.fnUntraced(function* (
     ),
   );
   const providers = Context.get(providerContext, ProviderLogins);
-  const path = yield* Path.Path;
-  const modulePath = yield* path.fromFileUrl(new URL(import.meta.url)).pipe(Effect.orDie);
-  const webRoot = path.resolve(path.dirname(modulePath), "web");
-  const url = `http://127.0.0.1:${port}`;
-
+  const url = localUrl(record.launch);
   if (Result.isFailure(prepared)) {
+    if (Option.isNone(auth.authentication.uiUrl))
+      yield* Effect.logWarning("Setup needs a web UI. Remove --no-web or set --ui-url.");
     const error = prepared.failure;
     yield* Effect.logWarning(
       identity === "personal"
@@ -384,13 +395,49 @@ const start = Effect.fnUntraced(function* (
   );
 });
 
-/** Returns the origin of the instance's web UI: `origin` when set, else loopback on `port`. */
-export const uiOrigin = (origin: Option.Option<UiOrigin>, port: number): UiOrigin =>
-  Option.getOrElse(origin, () => UiOrigin.make(`http://127.0.0.1:${port}`));
-
-/** Provides the origin of the web UI of `usine up`, where a check run's Details link opens. */
-export const provideInstanceOrigin = ({ origin, port }: Pick<UpCommand, "origin" | "port">) =>
-  Effect.provideService(InstanceOrigin, Option.some(new URL(uiOrigin(origin, port))));
+const resolveWeb = Effect.fn("Server.resolveWeb")(function* (command: UpCommand, version: string) {
+  if (command.noWeb) {
+    yield* Effect.logInfo("This instance serves no web UI (--no-web).");
+    return undefined;
+  }
+  const path = yield* Path.Path;
+  if (Option.isNone(command.web)) {
+    const packagePath = yield* path
+      .fromFileUrl(new URL(import.meta.resolve("@usine/web/package.json")))
+      .pipe(Effect.orDie);
+    return path.resolve(path.dirname(packagePath), "dist");
+  }
+  const dir = command.web.value;
+  const file = path.resolve(dir, "build.json");
+  const fs = yield* FileSystem.FileSystem;
+  const build = yield* fs.readFileString(file).pipe(
+    Effect.flatMap(
+      Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ version: Schema.NonEmptyString }))),
+    ),
+    Effect.mapError(() =>
+      CliUsageError.make({
+        message: `Missing or invalid ${file}. Expected a web build for server ${version}.`,
+      }),
+    ),
+  );
+  if (build.version !== version)
+    return yield* CliUsageError.make({
+      message: `Web build ${build.version} in ${file} must match server ${version}.`,
+    });
+  return dir;
+});
+type Addresses = Pick<UpCommand, "origin" | "host" | "port" | "uiUrl" | "noWeb">;
+export const serverOrigin = (command: Addresses) =>
+  Option.getOrElse(command.origin, () => localUrl(command));
+const webUi = (command: Addresses): Option.Option<string> =>
+  Option.isSome(command.uiUrl) || command.noWeb
+    ? command.uiUrl
+    : Option.some(serverOrigin(command));
+export const provideWebUiUrl = (command: Addresses) =>
+  Effect.provideService(
+    WebUiUrl,
+    Option.map(webUi(command), (value) => new URL(value)),
+  );
 
 export const up = (command: UpCommand) =>
   Effect.scoped(
@@ -401,7 +448,13 @@ export const up = (command: UpCommand) =>
         ),
       );
       return yield* Effect.gen(function* () {
-        const { port, origin } = command;
+        const { port, host } = command;
+        const origin = serverOrigin(command);
+        if (offLoopback(host) && origin.startsWith("http:"))
+          yield* Effect.logWarning(
+            "Serving HTTP off loopback with --allow-insecure-http. Use only on an encrypted network.",
+            { host, origin },
+          );
         yield* monitorEventLoop;
         yield* logUnhandledRejections;
         const directory = InstanceDirectory.make(process.cwd());
@@ -419,10 +472,11 @@ export const up = (command: UpCommand) =>
           systemdUnit: yield* currentSystemService(),
           launchdService,
         });
+        const webRoot = yield* resolveWeb(command, record.version);
         // Acquired before any store opens and released after every store closes.
         yield* holdInstance(directory, record);
         const instanceId = yield* instanceIdOf(instanceFiles(directory));
-        const listener = yield* listenForStartup(port, record.version);
+        const listener = yield* listenForStartup(port, record.version, host);
         if (process.platform === "darwin") yield* warnIfSystemSleeps();
         const databaseContext = yield* Layer.build(localSqliteLayer(directory));
         const database = Layer.succeedContext(databaseContext);
@@ -486,7 +540,8 @@ export const up = (command: UpCommand) =>
         const localToken = yield* writeAdminToken(directory);
         const authContext = yield* Layer.build(
           authenticationLayer({
-            origin: uiOrigin(origin, port),
+            origin,
+            uiUrl: webUi(command),
             origins: config.auth.origins,
             localToken,
             trustedProxies: config.auth.trustedProxies,
@@ -507,7 +562,7 @@ export const up = (command: UpCommand) =>
           directory,
           instanceId,
           instances,
-          port,
+          webRoot,
           record,
           database,
           configurationEditor,
@@ -518,7 +573,7 @@ export const up = (command: UpCommand) =>
           Effect.scoped,
           Effect.forever,
           Effect.provideService(CurrentInstance, instances),
-          provideInstanceOrigin(command),
+          provideWebUiUrl(command),
           Effect.provideContext(tracer),
           Effect.provideContext(configurationContext),
           Effect.provideContext(registryContext),

@@ -86,7 +86,7 @@ healthy() {
     actual=
     if token=$(cat "$folder/../admin-token") && [[ "$token" =~ ^[A-Za-z0-9_-]{43}$ ]]; then
       actual=$(printf 'Authorization: Bearer %s\n' "$token" |
-        curl --silent --fail --max-time "$request_timeout" --header @- "http://127.0.0.1:$port/api/version") || actual=
+        curl --silent --fail --max-time "$request_timeout" --header @- "${api_url-http://127.0.0.1:$port}/api/version") || actual=
     else
       printf 'upgrade health-check version=%s elapsed_seconds=%s reason=admin-token-unavailable\n' "$wanted" "$((SECONDS-started))"
     fi
@@ -96,7 +96,7 @@ healthy() {
       if [ "$remaining" -le 0 ]; then break; fi
       if [ "$remaining" -lt "$request_timeout" ]; then request_timeout=$remaining; fi
       readiness=$(curl --silent --max-time "$request_timeout" --output /dev/null \
-        --write-out '%{http_code}' "http://127.0.0.1:$port/api/ready") || readiness=unavailable
+        --write-out '%{http_code}' "${api_url-http://127.0.0.1:$port}/api/ready") || readiness=unavailable
       printf 'upgrade health-check version=%s check=ready status=%s elapsed_seconds=%s\n' \
         "$wanted" "$readiness" "$((SECONDS-started))"
       if [ "$readiness" = 200 ] && [ "$SECONDS" -le "$deadline" ]; then return 0; fi

@@ -1,3 +1,12 @@
+import {
+  deploymentFields,
+  ServerOrigin,
+  DEFAULT_HOST,
+  Host,
+  offLoopback,
+  sameSite,
+  localUrl,
+} from "./deployment.ts";
 import type { HttpServerError } from "effect/http";
 import { UiOrigin } from "@usine/config/factory";
 import { ReleaseVersion, UpgradeChannel } from "@usine/core/upgrade";
@@ -23,7 +32,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 export const DEFAULT_PORT = 7_331;
 /** The address that the HTTP server listens on and the port check probes. */
-export const SERVER_HOST = "127.0.0.1";
+
+export const SERVER_HOST = DEFAULT_HOST;
 export const BROWSER_OPEN_TIMEOUT = "2 seconds";
 const PORT_HOLDER_TIMEOUT = "2 seconds";
 
@@ -57,9 +67,9 @@ export const CLI_USAGE = `Usage:
   usine config import <folder> [--message <text>]
   usine config edit <kind> <name>
   usine config log [<kind> <name>]
-  usine up [--port <port>] [--origin <url>] [--log-level <level>] [--allow-volatile-instance] [--detach]
+  usine up [--port <port>] [--host <address>] [--ui-url <url>] [--no-web | --web <dir>] [--allow-insecure-http] [--origin <url>] [--log-level <level>] [--allow-volatile-instance] [--detach]
   usine status
-  usine sign-in [<instance-url>]
+  usine sign-in [<instance-url>] [--browser | --code]
   usine sign-in-link
   usine mcp [--origin <url>]
   usine stop [--timeout <seconds>] [--force]
@@ -73,8 +83,14 @@ export const CLI_USAGE = `Usage:
 
 Options:
   -p, --port <port>            Listen on this port (default: 7331)
-  --origin <url>               up: also accept the UI's pages at this origin, such as the URL of tailscale serve
-                               mcp: serve the tools of the instance at this URL, with USINE_TOKEN
+  --host <address>             Listen address (default 127.0.0.1, USINE_HOST)
+  --origin <url>               Public server origin
+  --ui-url <url>               Public same-site UI origin (USINE_UI_URL)
+  --web <dir>                  Serve a matching web build (USINE_WEB)
+  --no-web                     Serve only the API (USINE_NO_WEB=1)
+  --allow-insecure-http        Allow HTTP off loopback (USINE_ALLOW_INSECURE_HTTP=1)
+  --browser                    Sign in using a browser on this machine
+  --code                       Sign in with a GitHub device code
   --log-level <level>          Log at this level and above: trace, debug, info, warn, or error (default: info)
   --allow-volatile-instance    Start even when the instance folder is in a temporary directory
   --detach                     Start in the background, with the output in .usine/usine.log
@@ -90,7 +106,7 @@ Options:
 
 Environment:
   USINE_PORT                     Listen on this port if --port is not set
-  USINE_ORIGIN                   Also accept the UI's pages at this origin if --origin is not set
+  USINE_ORIGIN                   Public server origin if --origin is not set
   USINE_LOG_LEVEL                Log at this level if --log-level is not set
   USINE_ALLOW_VOLATILE_INSTANCE  Set to 1 for the same effect as --allow-volatile-instance
   USINE_TOKEN                    The instance token that usine mcp --origin sends
@@ -154,8 +170,8 @@ export class UpCommand extends Schema.TaggedClass<
   Brand.Brand<"@usine/server/cli/UpCommand">
 >("@usine/server/UpCommand")("UpCommand", {
   port: Port,
-  /** The origin of the UI's pages besides the loopback ones, which the operator API accepts. */
-  origin: Schema.Option(UiOrigin),
+  ...deploymentFields,
+  origin: Schema.Option(ServerOrigin),
   logLevel: UpLogLevel,
   allowVolatileInstance: Schema.Boolean,
   detach: Schema.Boolean,
@@ -224,7 +240,11 @@ export class BackupCommand extends Schema.TaggedClass<
 export class SignInCommand extends Schema.TaggedClass<
   SignInCommand,
   Brand.Brand<"@usine/server/cli/SignInCommand">
->()("SignInCommand", { action: Schema.Literals(["device", "link"]), origin: UiOrigin }) {}
+>()("SignInCommand", {
+  action: Schema.Literals(["device", "browser", "auto", "link"]),
+  origin: ServerOrigin,
+  local: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+}) {}
 
 /** Serves the operator API as MCP tools over standard input and output. */
 export class McpCommand extends Schema.TaggedClass<
@@ -247,6 +267,12 @@ export class ProviderCommand extends Schema.TaggedClass<
 }) {}
 
 export interface CliEnvironment {
+  readonly host?: Option.Option<string>;
+  readonly web?: Option.Option<string>;
+  readonly uiUrl?: Option.Option<string>;
+  readonly noWeb?: Option.Option<string>;
+  readonly allowInsecureHttp?: Option.Option<string>;
+
   readonly port: Option.Option<string>;
   readonly origin: Option.Option<string>;
   readonly logLevel: Option.Option<string>;
@@ -352,6 +378,11 @@ const upCommand = (
     let logLevel: Option.Option<string> = Option.none();
     let allowVolatileInstance = Option.exists(environment.allowVolatileInstance, (v) => v === "1");
     let detach = false;
+    let host = Option.getOrElse(environment.host ?? Option.none(), () => DEFAULT_HOST);
+    let web = environment.web ?? Option.none<string>();
+    let ui = environment.uiUrl ?? Option.none<string>();
+    let noWeb = Option.contains(environment.noWeb ?? Option.none(), "1");
+    let allowInsecureHttp = Option.contains(environment.allowInsecureHttp ?? Option.none(), "1");
     for (let index = 0; index < args.length; index += 1) {
       const arg = args[index];
       if (arg === "--port" || arg === "-p") {
@@ -361,6 +392,17 @@ const upCommand = (
         index += 1;
       } else if (arg?.startsWith("--port=") === true) {
         port = Option.some(arg.slice("--port=".length));
+      } else if (arg === "--no-web") noWeb = true;
+      else if (arg === "--allow-insecure-http") allowInsecureHttp = true;
+      else if (arg !== undefined && /^--(?:host|web|ui-url)(?:=|$)/u.test(arg)) {
+        const sep = arg.indexOf("=");
+        const key = sep < 0 ? arg : arg.slice(0, sep);
+        const value = sep < 0 ? args[++index] : arg.slice(sep + 1);
+        if (value === undefined || value === "" || value.startsWith("--"))
+          return yield* usageError();
+        if (key === "--host") host = value;
+        else if (key === "--web") web = Option.some(resolve(value));
+        else ui = Option.some(value);
       } else if (arg === "--origin") {
         const value = args[index + 1];
         if (value === undefined) return yield* usageError();
@@ -391,14 +433,49 @@ const upCommand = (
         }),
       onSome: (value) => decodePort("--port", value),
     });
+    if (!Schema.is(Host)(host))
+      return yield* usageError("--host must be an IP address or localhost.");
+    if (noWeb && Option.isSome(web)) return yield* usageError("Choose either --web or --no-web.");
+    const decodeOrigin = (key: "--origin" | "USINE_ORIGIN", value: string) =>
+      allowInsecureHttp
+        ? Schema.decodeEffect(ServerOrigin)(originOf(value)).pipe(
+            Effect.mapError(() => usageError(`${key} must be an HTTP or HTTPS origin.`)),
+          )
+        : decodeUiOrigin(key, value).pipe(
+            Effect.mapError((error) =>
+              error.message.startsWith(key) && value.startsWith("http://")
+                ? usageError(
+                    error.message + "\nFor an encrypted network, use --allow-insecure-http.",
+                  )
+                : error,
+            ),
+          );
     const resolvedOrigin = yield* Option.match(origin, {
       onNone: () =>
         Option.match(environment.origin, {
           onNone: () => Effect.succeedNone,
-          onSome: (value) => Effect.asSome(decodeUiOrigin("USINE_ORIGIN", value)),
+          onSome: (value) => Effect.asSome(decodeOrigin("USINE_ORIGIN", value)),
         }),
-      onSome: (value) => Effect.asSome(decodeUiOrigin("--origin", value)),
+      onSome: (value) => Effect.asSome(decodeOrigin("--origin", value)),
     });
+    const api = Option.getOrElse(resolvedOrigin, () => localUrl({ host, port: resolvedPort }));
+    if (offLoopback(host) && api.startsWith("http:") && !allowInsecureHttp)
+      return yield* usageError(
+        "Listening off loopback requires an HTTPS --origin. On an encrypted network, use --allow-insecure-http.",
+      );
+    const uiUrl = yield* Effect.transposeOption(
+      Option.map(ui, (value) =>
+        Schema.decodeEffect(UiOrigin)(originOf(value)).pipe(
+          Effect.mapError(() =>
+            usageError("--ui-url requires an HTTPS origin or HTTP on loopback."),
+          ),
+        ),
+      ),
+    );
+    if (Option.isSome(uiUrl) && !sameSite(api, uiUrl.value))
+      return yield* usageError(
+        `The UI ${uiUrl.value} and server ${api} must share a site because a browser would not send the session cookie.`,
+      );
     const resolvedLogLevel = yield* Option.match(logLevel, {
       onNone: () =>
         Option.match(environment.logLevel, {
@@ -410,6 +487,11 @@ const upCommand = (
     return UpCommand.make({
       port: resolvedPort,
       origin: resolvedOrigin,
+      host,
+      noWeb,
+      web: Option.map(web, (value) => resolve(value)),
+      uiUrl,
+      allowInsecureHttp,
       logLevel: resolvedLogLevel,
       allowVolatileInstance,
       detach,
@@ -565,14 +647,33 @@ export const parseCli = Effect.fn("Cli.parse")((
     }
     case "sign-in":
     case "sign-in-link":
-      if (rest.length > (command === "sign-in" ? 1 : 0)) return Effect.fail(usageError());
       return Effect.gen(function* () {
+        const flags = rest.filter((arg) => arg.startsWith("--"));
+        const urls = rest.filter((arg) => !arg.startsWith("--"));
+        const flag = flags[0];
+        if (
+          (command === "sign-in-link" && rest.length !== 0) ||
+          flags.length > 1 ||
+          urls.length > 1 ||
+          (flag !== undefined && flag !== "--code" && flag !== "--browser")
+        )
+          return yield* usageError();
+        const action =
+          command === "sign-in-link"
+            ? "link"
+            : flag === "--code"
+              ? "device"
+              : flag === "--browser"
+                ? "browser"
+                : "auto";
+        if (urls[0] !== undefined)
+          return SignInCommand.make({ action, origin: yield* decodeUiOrigin("--origin", urls[0]) });
         const options = yield* environmentUp(environment);
-        const origin = yield* decodeUiOrigin(
-          "--origin",
-          rest[0] ?? Option.getOrElse(options.origin, () => `http://127.0.0.1:${options.port}`),
-        );
-        return SignInCommand.make({ action: command === "sign-in" ? "device" : "link", origin });
+        return SignInCommand.make({
+          action,
+          origin: Option.getOrElse(options.origin, () => localUrl(options)),
+          local: true,
+        });
       });
     case "mcp":
       return mcpCommandOf(rest);
