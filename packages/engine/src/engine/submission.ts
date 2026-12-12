@@ -5,6 +5,7 @@ import { Agent } from "@usine/core/agent";
 import { CycleGeneration, CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cycle-budget";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
+import { PluginName } from "@usine/core/plugin";
 import { ItemKey } from "@usine/core/item";
 import { LoopName, ApprovalRequirement, LoopPermissions } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
@@ -25,6 +26,8 @@ export class Submission extends Schema.Class<
   event: Event,
   /** The item identity used to serialize runs of this loop and apply its cycle budget. */
   itemKey: ItemKey,
+  /** The submitting plugin. Replayed events recover ownership from the projection or budget. */
+  source: Schema.Option(PluginName).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeedNone)),
   /** The qualified loop identity for the match. */
   loop: LoopName,
   /** The name under which the run stores its agent action result. */

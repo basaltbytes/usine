@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
@@ -54,6 +55,7 @@ const salvage = SalvagePushed.make({
   commit: CommitSha.make("a".repeat(40)),
 });
 const submission = Submission.make({
+  source: Option.some(PluginName.make("github")),
   event: Event.make({
     id: EventId.make("capacity"),
     dedupKey: DedupKey.make("capacity"),

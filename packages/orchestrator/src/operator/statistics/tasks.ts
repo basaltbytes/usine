@@ -1,6 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { TokenCount, UsdAmount } from "@usine/core/agent/session";
-import type { ItemNumber } from "@usine/core/item";
+import type { GitHubItemNumber } from "@usine/github/item";
 import type { LoopName } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
@@ -40,7 +40,7 @@ import {
 export interface MergedTask {
   readonly repository: RepositoryName;
   /** The task's first issue, or its first pull request if it has no issue. */
-  readonly number: ItemNumber;
+  readonly number: GitHubItemNumber;
   /** The newest merge among the task's pull requests. */
   readonly mergedAt: DateTime.Utc;
   readonly runs: ReadonlyArray<RunSummary>;

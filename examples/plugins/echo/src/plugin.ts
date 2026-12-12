@@ -3,7 +3,13 @@ import { PluginSecrets, PluginSettings, SecretId } from "@usine/plugin/host";
 import { type MessageDeclaration, MessageCode, MessageTemplate } from "@usine/plugin/message";
 import { type OperationCall, OperationName, Operations } from "@usine/plugin/operation";
 import { type PluginPreflight, preflight } from "@usine/plugin/preflight";
-import { ItemKey, type SourceContext, Sources } from "@usine/plugin/source";
+import {
+  type ItemKey,
+  ItemRef,
+  sourceItemKey,
+  type SourceContext,
+  Sources,
+} from "@usine/plugin/source";
 import {
   Environment,
   ObjectField,
@@ -29,6 +35,8 @@ export type EchoSettings = typeof EchoSettings.Type;
 
 /** The secret that signs each delivery to `/webhooks/echo`. */
 export const webhookSecret = SecretId.make("webhook_secret");
+
+const echo = PluginName.make("echo");
 
 export const pingStreamName = StreamName.make("echo.ping");
 
@@ -90,6 +98,7 @@ export const pingStream: StreamDescriptor = {
   }),
   condition: "required",
   subject: "none",
+  repository: "source",
   labels: false,
   pullRequest: false,
   backfill: false,
@@ -154,12 +163,14 @@ const observe = Effect.fn("EchoSource.observe")(function* (context: SourceContex
     yield* Effect.logInfo("No loop on echo.ping; the ping is dropped", { ping: ping.id });
     return;
   }
-  const item = ItemKey.make(`echo:${ping.id}`);
+  const item = sourceItemKey(echo, [ping.id]);
   for (const repository of repositories) {
     yield* Effect.gen(function* () {
       const result = yield* context.intake.observe({
         stream: pingStreamName,
-        repository,
+        repository: Option.some(repository),
+        ordinal: 0,
+        settledAt: Option.none(),
         item,
         cycleGeneration: yield* context.intake.generation(item),
         payload: { ping: { ...ping } },
@@ -212,6 +223,14 @@ const echoSource = Layer.effect(
     });
     return {
       source: Option.some({
+        describe: (key: ItemKey) =>
+          ItemRef.make({
+            key,
+            source: echo,
+            stream: pingStreamName,
+            label: "Echo ping",
+            url: Option.none(),
+          }),
         streams: [pingStreamName],
         run: (context: SourceContext) =>
           Queue.take(pings.queue).pipe(
@@ -285,7 +304,7 @@ const echoWebhook: WebhookDeclaration = {
 
 /** The `echo` plugin. */
 export const echoPlugin = definePlugin({
-  name: PluginName.make("echo"),
+  name: echo,
   settings: EchoSettings,
   secrets: [
     {

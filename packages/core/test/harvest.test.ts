@@ -2,118 +2,27 @@ import { jsonKey } from "../src/json-key.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Fiber, Logger, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { Agent, AgentName, AgentPersona } from "../src/agent/agent.ts";
-import { Harness, BrainSpec, ModelId } from "../src/agent/brain.ts";
-import { AttemptId, AttemptWindow, AttemptWindows } from "../src/attempt/attempt.ts";
-import { CommitSha, RepositoryName, RepositoryRevision } from "../src/repository.ts";
-import {
-  type AttemptWindowsRead,
-  HarvestError,
-  type HarvestSpec,
-  harvestFacts,
-  harvestPostedComments,
-} from "../src/step/harvest.ts";
+import { AttemptId, type AttemptWindow, AttemptWindows } from "../src/attempt/attempt.ts";
+import { CommitSha } from "../src/repository.ts";
+import { HarvestError, type HarvestSpec, harvestPostedComments } from "../src/step/harvest.ts";
 import type { StepResultFact } from "../src/step/result.ts";
 import { OperatorLogin } from "../src/operator.ts";
-import { BotLogin } from "../src/worker.ts";
+import {
+  ALONE,
+  type Answer,
+  BASE,
+  BOT,
+  CommandFailed,
+  harvest,
+  HEAD,
+  NEVER_ASKED,
+  PULL_REQUESTS,
+  spec,
+  VIEWER,
+  window,
+} from "./support/harvest.ts";
 
-const BASE = CommitSha.make("a".repeat(40));
-const HEAD = CommitSha.make("b".repeat(40));
 const OTHER = CommitSha.make("c".repeat(40));
-
-const spec: HarvestSpec = {
-  attemptId: AttemptId.make("run_execute_1"),
-  repository: RepositoryName.make("acme/demo"),
-  revision: RepositoryRevision.make("main"),
-  baseCommit: BASE,
-  payload: { tick: { scheduledAt: "2026-10-19T12:00:00Z" } },
-  preparedAt: Option.some(DateTime.makeUnsafe("2026-10-19T12:00:00.250Z")),
-  botLogin: Option.some(BotLogin.make("usine-test[bot]")),
-  agent: Agent.make({
-    name: AgentName.make("developer"),
-    brain: BrainSpec.make({
-      harness: Harness.make("claude"),
-      model: ModelId.make("claude-sonnet-4-6"),
-      effort: "high",
-    }),
-    persona: AgentPersona.make("Implement the issue."),
-  }),
-  requiresCi: false,
-};
-
-class CommandFailed extends Schema.TaggedError<CommandFailed, { readonly Brand: unique symbol }>()(
-  "CommandFailed",
-  {
-    message: Schema.String,
-  },
-) {}
-
-/** Returns an Attempt window that is open if `endedAt` is `null`. */
-const window = (attemptId: AttemptId, startedAt: string, endedAt: string | null = null) =>
-  AttemptWindow.make({
-    attemptId,
-    startedAt: DateTime.makeUnsafe(startedAt),
-    endedAt: Option.fromNullOr(endedAt).pipe(Option.map(DateTime.makeUnsafe)),
-  });
-
-/** The windows of `spec`'s Attempt, open since 12:00:00.100, with no overlapping Attempt. */
-const ALONE = AttemptWindows.make({
-  own: Option.some(window(spec.attemptId, "2026-10-19T12:00:00.100Z")),
-  overlapping: [],
-});
-
-type Answer = Effect.Effect<ReadonlyArray<string>, CommandFailed>;
-
-const PULL_REQUESTS = `gh api repos/acme/demo/commits/${HEAD}/pulls?per_page=100 --paginate --slurp`;
-
-/**
- * Runs `harvestFacts` against scripted `git` and `gh` output. Returns the facts, the commands
- * run, the warning-or-higher log lines, and the info log messages.
- */
-const harvest = (
-  remoteRefs: ReadonlyArray<string>,
-  pullRequests: Answer,
-  github: ReadonlyArray<readonly [string, Answer]> = [],
-  harvested: HarvestSpec = spec,
-  windows: AttemptWindowsRead<CommandFailed> = Effect.succeed(ALONE),
-) => {
-  const commands: Array<string> = [];
-  const warnings: Array<string> = [];
-  const infos: Array<unknown> = [];
-  const answers = new Map<string, Answer>([
-    [`git log --reverse --format=%H %s ${BASE}..HEAD`, Effect.succeed([`${HEAD} Fix the issue`])],
-    ["git rev-parse HEAD", Effect.succeed([HEAD])],
-    ["git branch --show-current", Effect.succeed([])],
-    ["git ls-remote origin refs/heads/* refs/pull/*/head", Effect.succeed(remoteRefs)],
-    [PULL_REQUESTS, pullRequests],
-    ...github,
-  ]);
-  return harvestFacts(
-    harvested,
-    (command, args) => {
-      const line = [command, ...args].join(" ");
-      commands.push(line);
-      return answers.get(line) ?? Effect.die(`unexpected command ${line}`);
-    },
-    windows,
-  ).pipe(
-    Effect.map(({ facts, unverifiedHandoff }) => ({
-      facts,
-      unverifiedHandoff,
-      commands,
-      warnings,
-      infos,
-    })),
-    Effect.provide(
-      Logger.layer([
-        Logger.make(({ logLevel, message }) => {
-          if (logLevel === "Warn" || logLevel === "Error") warnings.push(jsonKey(message));
-          if (logLevel === "Info") infos.push(message);
-        }),
-      ]),
-    ),
-  );
-};
 
 /**
  * Returns GitHub's REST response for a pull request into `acme/demo`, which has repository ID 1,
@@ -144,10 +53,7 @@ const pullResponse = (
 const GH_FAILED = CommandFailed.make({ message: "gh exited with code 1" });
 const PULL_71 = "gh api repos/acme/demo/pulls/71";
 const LS_REMOTE = "git ls-remote origin refs/heads/* refs/pull/*/head";
-const NEVER_ASKED: Answer = Effect.die("the final commit was never pushed");
-const BOT = "usine-test[bot]";
 const SINCE = "2026-10-19T12:00:00Z";
-const VIEWER = "gh api graphql -f query=query { viewer { login } }";
 const ISSUE_COMMENTS = `gh api repos/acme/demo/issues/12/comments?since=${SINCE}&per_page=100 --paginate --slurp`;
 const pages = (...items: ReadonlyArray<object>): Answer => Effect.succeed([jsonKey([items])]);
 /** Returns `text` with the developer Agent's signature and a trailing newline. */
@@ -905,6 +811,22 @@ describe("harvesting an Attempt's facts", () => {
       );
       assert.strictEqual(warnings.length, 1);
       assert.include(warnings[0], "Comment discovery failed");
+    }),
+  );
+  it.effect("skips comments on a source issue outside the checkout repository", () =>
+    Effect.gen(function* () {
+      const result = yield* harvest([], NEVER_ASKED, [], {
+        ...spec,
+        payload: { number: 12, url: "https://github.com/acme/other/issues/12" },
+      });
+      assert.deepStrictEqual(
+        result.commands.filter((command) => command.startsWith("gh")),
+        [],
+      );
+      assert.include(
+        jsonKey(result.infos),
+        "Skipping comments on an item outside the work repository",
+      );
     }),
   );
 });

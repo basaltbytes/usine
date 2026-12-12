@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "./item.ts";
 import { CommitSha, RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import {
   type Brand,
@@ -298,7 +298,7 @@ export class GitHubChecks extends Context.Service<
   {
     readonly snapshot: (
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
     ) => Effect.Effect<CheckSnapshot, GitHubError>;
     /**
      * Reads the failed check runs on `head`, or its failed commit statuses when no check run
@@ -721,7 +721,7 @@ export class GitHubChecks extends Context.Service<
         }),
         snapshot: Effect.fn("GitHubChecks.snapshot")(function* (
           repository: RepositoryName,
-          item: ItemNumber,
+          item: GitHubItemNumber,
         ) {
           yield* Effect.annotateCurrentSpan({ repository, item });
           const { owner, name } = splitRepositoryName(repository);

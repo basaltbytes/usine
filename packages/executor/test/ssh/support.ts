@@ -63,7 +63,7 @@ import { spawnSync } from "node:child_process";
 import {
   CheckoutRequest,
   hostLoginLockLayer,
-  CredentialProvider,
+  CodeHost,
   type CredentialWorker,
   WorkerCredential,
 } from "../../src/executor.ts";
@@ -1150,8 +1150,10 @@ export const mintingProvider = (lifetimeMillis = 3_600_000) => {
   const minted: Array<string> = [];
   const permissions: Array<LoopPermissions> = [];
   const workers: Array<CredentialWorker> = [];
-  const layer = Layer.succeed(CredentialProvider)({
-    issue: (_repository, _attemptId, level, worker) =>
+  const layer = Layer.succeed(CodeHost)({
+    cloneUrl: (name) => `https://code.example/${name}.git`,
+    webUrl: (name) => `https://code.example/${name}`,
+    credential: (_repository, _attemptId, level, worker) =>
       Effect.gen(function* () {
         const token = `${TOKEN_PREFIX}${minted.length + 1}`;
         minted.push(token);

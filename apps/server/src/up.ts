@@ -1,3 +1,4 @@
+import { configurationCodeHost } from "@usine/orchestrator/credentials";
 import { localUrl, offLoopback } from "./deployment.ts";
 import { GitHubBlobs } from "@usine/github/blobs";
 import { GitHubFiles } from "@usine/github/files";
@@ -510,6 +511,7 @@ export const up = (command: UpCommand) =>
         const instances = Context.get(current, CurrentInstance);
         const editorContext = yield* Layer.build(
           ConfigurationEditor.layer.pipe(
+            Layer.provide(configurationCodeHost),
             Layer.provide(ItemProjectionReader.layer.pipe(Layer.provide(database))),
             Layer.provide(MarcbachmannCelLayer),
             Layer.provide(Layer.succeedContext(registryContext)),

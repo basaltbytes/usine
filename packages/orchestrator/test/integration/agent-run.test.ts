@@ -1,3 +1,4 @@
+import { itemProjectionReaderLayer } from "../support/polling.ts";
 import { gitHubHostOverStore } from "../support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
@@ -42,7 +43,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
-import { gitHubCredentialLayer } from "../../src/credentials.ts";
+import { gitHubCodeHostLayer } from "../../src/credentials.ts";
 import { TestPolling, testPollingLayer } from "../support/polling.ts";
 import { CiFixRecheck } from "../../src/ci/fix-recheck.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
@@ -208,13 +209,14 @@ const runtimeLayer = (
     ),
   );
   const current = fixedInstanceLayer(instance);
-  const credentials = gitHubCredentialLayer.pipe(Layer.provide(app), Layer.provide(current));
+  const credentials = gitHubCodeHostLayer.pipe(Layer.provide(app), Layer.provide(current));
   const polling = GitHubPolling.layer.pipe(
     Layer.provide(app),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const triggerCondition = triggerConditionLayer.pipe(
+    Layer.provide(itemProjectionReaderLayer),
     Layer.provide(CiFixRecheck.layer),
     Layer.provide(gitHubSourcesLayer),
     Layer.provide(polling),
@@ -233,9 +235,10 @@ const runtimeLayer = (
     database,
   ).pipe(
     Layer.provide(catalogPools),
+    Layer.provide(credentials),
+    Layer.provide(itemProjectionReaderLayer),
     Layer.provide(celWithStreams),
     Layer.provide(gitHubSourcesLayer.pipe(Layer.provide(polling))),
-    Layer.provide(credentials),
     Layer.provide(app),
     Layer.provide(triggerCondition),
     Layer.provide(LoopLabelWriter.none),

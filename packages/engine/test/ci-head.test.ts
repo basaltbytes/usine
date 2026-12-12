@@ -1,3 +1,4 @@
+import { numberIn, labelApply } from "./label-writer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CiLabelMutation,
@@ -6,7 +7,7 @@ import {
   PullRequestNotFound,
 } from "@usine/core/ci";
 import { Event } from "@usine/core/event";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { GitHubLabelName } from "@usine/core/label";
 import {
@@ -100,7 +101,10 @@ const run = <A, E>(
         outcomes: () => Effect.succeed(outcomes),
         onGreen: () =>
           configured === "configured" ? Effect.succeedSome(green) : Effect.succeedNone,
-        apply: (_repository, _item, change) => Ref.update(log, (changes) => [...changes, change]),
+        numberIn,
+        apply: labelApply((_repository, _item, change) =>
+          Ref.update(log, (changes) => [...changes, change]),
+        ),
       });
       return yield* test(log).pipe(
         Effect.provide(
@@ -121,7 +125,7 @@ describe("CI on the head that an Attempt pushed", () => {
           Effect.gen(function* () {
             const engine = yield* RunEngine;
             const inherited = CiLabelMutation.make({
-              item: ItemNumber.make(3),
+              item: PullRequestNumber.make(3),
               add: [label("tested")],
               remove: [],
             });
@@ -141,12 +145,12 @@ describe("CI on the head that an Attempt pushed", () => {
             assert.deepStrictEqual(handoff.onGreen, [
               inherited,
               CiLabelMutation.make({
-                item: ItemNumber.make(815),
+                item: PullRequestNumber.make(815),
                 add: [],
                 remove: [label("agent-in-progress")],
               }),
               CiLabelMutation.make({
-                item: ItemNumber.make(815),
+                item: PullRequestNumber.make(815),
                 add: [label("ready-for-review")],
                 remove: [],
               }),
@@ -175,12 +179,12 @@ describe("CI on the head that an Attempt pushed", () => {
         assert(waiting.run.state._tag === "AwaitingCi");
         assert.deepStrictEqual(waiting.run.state.handoff.onGreen, [
           CiLabelMutation.make({
-            item: ItemNumber.make(12),
+            item: PullRequestNumber.make(12),
             add: [],
             remove: [label("agent-in-progress")],
           }),
           CiLabelMutation.make({
-            item: ItemNumber.make(815),
+            item: PullRequestNumber.make(815),
             add: [label("ready-for-review")],
             remove: [],
           }),
@@ -197,7 +201,7 @@ describe("CI on the head that an Attempt pushed", () => {
         Effect.gen(function* () {
           const engine = yield* RunEngine;
           const inherited = CiLabelMutation.make({
-            item: ItemNumber.make(3),
+            item: PullRequestNumber.make(3),
             add: [label("tested")],
             remove: [],
           });

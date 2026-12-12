@@ -2,7 +2,8 @@ import { type DeclaredLabel, RepositoryLabel } from "@usine/core/label";
 import type { StreamName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import type { GitHubError } from "@usine/github/identity";
-import { gitHubItemKey, issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import { issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import { gitHubItemKey } from "@usine/github/item";
 import { PluginGitHub, type RepositoryNotRegisteredError } from "@usine/github/plugin";
 import {
   type ChangedItem,

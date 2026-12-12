@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { runCan, stateView } from "./support/can.ts";
 import { catalog } from "@usine/agents/harness";
 import { jsonKey } from "@usine/core/json-key";
@@ -14,15 +15,12 @@ import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentSessionId, ParentSession, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
-import { ItemKey, ItemNumber as CoreItemNumber, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber as CoreItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import {
-  ItemContentHash,
-  ItemProjection,
-  ItemProjectionSource,
-} from "@usine/engine/item-projection";
+import { ItemContentHash, ItemProjection } from "@usine/engine/item-projection";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { labelMutationForBoardMove, projectBoard } from "../src/board/projection.ts";
 import {
@@ -48,9 +46,10 @@ const reviewLane = LaneName.make("ready-for-review");
 const itemWithLabels = (labels: ReadonlyArray<GitHubLabelName>) =>
   ItemProjection.make({
     itemKey,
-    repository,
-    source: ItemProjectionSource.make("github.issue"),
-    number: ItemNumber.make(33),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.issue"),
+    ordinal: GitHubItemNumber.make(33),
     contentHash: ItemContentHash.make(`issue-33:${labels.join(",")}`),
     payload: {
       number: 33,
@@ -90,9 +89,10 @@ const closedItem = ItemProjection.make({
 const passed = GitHubLabelName.make("review-passed");
 const mergedPullRequest = ItemProjection.make({
   itemKey: ItemKey.make("github:basaltbytes/usine:98"),
-  repository,
-  source: ItemProjectionSource.make("github.pr"),
-  number: ItemNumber.make(98),
+  repository: Option.some(repository),
+  source: PluginName.make("github"),
+  stream: StreamName.make("github.pr"),
+  ordinal: GitHubItemNumber.make(98),
   contentHash: ItemContentHash.make("pr-98:merged"),
   payload: {
     number: 98,
@@ -233,9 +233,10 @@ describe("Board projection", () => {
       assert(managed !== undefined);
       const malformed = ItemProjection.make({
         itemKey: ItemKey.make("github:basaltbytes/usine:34"),
-        repository,
-        source: ItemProjectionSource.make("github.issue"),
-        number: ItemNumber.make(34),
+        repository: Option.some(repository),
+        source: PluginName.make("github"),
+        stream: StreamName.make("github.issue"),
+        ordinal: GitHubItemNumber.make(34),
         contentHash: ItemContentHash.make("malformed-34"),
         payload: { number: 34 },
       });
@@ -340,7 +341,7 @@ describe("Board projection", () => {
         assert.deepStrictEqual(
           card.pullRequest,
           BoardPullRequestView.make({
-            number: ItemNumber.make(98),
+            number: GitHubItemNumber.make(98),
             url: "https://github.com/basaltbytes/usine/pull/98",
             state: "pr-open",
           }),
@@ -416,7 +417,7 @@ describe("Board projection", () => {
       const issue34 = ItemProjection.make({
         ...item,
         itemKey: ItemKey.make("github:basaltbytes/usine:34"),
-        number: ItemNumber.make(34),
+        ordinal: GitHubItemNumber.make(34),
         payload: {
           ...item.payload,
           number: 34,
@@ -478,7 +479,7 @@ describe("Board projection", () => {
         BoardItemLink.make({
           itemKey,
           kind: "issue",
-          number: ItemNumber.make(33),
+          number: GitHubItemNumber.make(33),
           title: "Board lanes",
           url: "https://github.com/basaltbytes/usine/issues/33",
           state: "issue-open",
@@ -697,10 +698,10 @@ it.effect("matches a project's label lane by name in both repositories", () =>
     });
     const views: Array<ProjectView> = [];
     for (const managed of boardRepositories(config)) {
-      const decodedValue1 = jsonKey(["github", managed.name, item.number]);
+      const decodedValue1 = jsonKey(["github", managed.name, item.ordinal]);
       const projection = ItemProjection.make({
         ...item,
-        repository: managed.name,
+        repository: Option.some(managed.name),
         itemKey: ItemKey.make(decodedValue1),
       });
       const board = yield* projectBoard(managed, [], [projection], [], catalog.pools);
@@ -727,8 +728,8 @@ it.effect("matches a project's label lane by name in both repositories", () =>
     assert.deepStrictEqual(
       projects[0]?.board.lanes[0]?.items.map(({ repository, number }) => ({ repository, number })),
       [
-        { repository, number: item.number },
-        { repository: "basaltbytes/second", number: item.number },
+        { repository, number: item.ordinal },
+        { repository: "basaltbytes/second", number: item.ordinal },
       ],
     );
   }),

@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { CommitSha } from "@usine/core/repository";
 import type { RunSnapshot } from "@usine/engine/run-reader";
 import { Option, Schema } from "effect";
@@ -20,7 +20,7 @@ export const harvestedAttemptChanges = (
               attemptId: attempt.id,
               number: attempt.number,
               loop: snapshot.run.loop,
-              pullRequest: ItemNumber.make(fact.number),
+              pullRequest: GitHubItemNumber.make(fact.number),
               base: fact.base.value,
               head: fact.head.value,
             }),

@@ -6,7 +6,8 @@ import { BrainSpec } from "@usine/core/agent/brain";
 import { TokenCount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, ProviderRetry } from "@usine/core/attempt";
 import { OperatorAction, SessionTarget } from "@usine/core/attempt/channel";
-import { ItemKey } from "@usine/core/item";
+import { Issue } from "@usine/core/step/result";
+import { ItemRef, ItemKey } from "@usine/core/item";
 import { LoopName, LoopPermissions, OutcomeName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
@@ -122,8 +123,10 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
 )({
   /** The persistent run identity. */
   id: RunId,
-  /** The stored item identity, including its stream and repository. */
+  /** The opaque identity of the item that started the run. */
   itemKey: ItemKey,
+  item: ItemRef,
+  issues: Schema.Array(Issue).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
   /** The project-qualified loop name. */
   loop: LoopName,
   /** The managed repo, in `owner/name` form. */
@@ -211,7 +214,7 @@ export class RunSummaryView extends Schema.Class<
   RunSummaryView,
   Brand.Brand<"@usine/api/run/RunSummaryView">
 >("@usine/orchestrator/RunSummaryView")({
-  ...Struct.omit(RunView.fields, ["task", "resultMessage", "attempts"]),
+  ...Struct.omit(RunView.fields, ["task", "resultMessage", "attempts", "item", "issues"]),
   /** The attempts' state and timing without their task prompts. */
   attempts: Schema.Array(AttemptSummaryView),
 }) {}

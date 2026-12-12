@@ -16,6 +16,7 @@ export const GH_GATEWAY_SOCKET_DIRECTORY = "/run/usine-gateway";
  */
 const GH_GATEWAY_SOCKET = `${GH_GATEWAY_SOCKET_DIRECTORY}/http.sock`;
 
+const GITHUB_HOST = "github.com";
 const FORWARD_PROXY_PORT = 3128;
 
 /** Returns the Gateway's forward proxy URL from a Worker; children receive it as `HTTPS_PROXY`. */
@@ -113,7 +114,7 @@ export const gatewayExportedEnvironment = (
  * Gateway at `domain`.
  *
  * - git sends the caller token in `x-usine-gateway-token` to `git.<domain>` only, and rewrites
- *   `https://github.com/` and `https://git.<domain>/` to the Gateway. The header value is
+ *   the GitHub web origin and `https://git.<domain>/` to the Gateway. The header value is
  *   config entry 0 (`GIT_CONFIG_VALUE_0`).
  * - gh uses `git.<domain>` through the Gateway socket, with the caller token as both its
  *   enterprise and GitHub token, so absolute pagination links also authenticate.
@@ -146,7 +147,7 @@ export const gatewayEnvironment = (
     GIT_CONFIG_COUNT: "3",
     GIT_CONFIG_KEY_0: `http.${gitBase}.extraHeader`,
     GIT_CONFIG_KEY_1: `url.${gitBase}.insteadOf`,
-    GIT_CONFIG_VALUE_1: "https://github.com/",
+    GIT_CONFIG_VALUE_1: `https://${GITHUB_HOST}/`,
     GIT_CONFIG_KEY_2: `url.${gitBase}.insteadOf`,
     GIT_CONFIG_VALUE_2: `https://git.${domain}/`,
     GH_HOST: `git.${domain}`,

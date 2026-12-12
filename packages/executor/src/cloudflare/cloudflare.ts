@@ -47,7 +47,7 @@ import { type CommandResult, unreachableHost } from "../child-command.ts";
 import { commitIdentity } from "../child-environment.ts";
 import {
   type CheckoutRequest,
-  CredentialProvider,
+  CodeHost,
   Executor,
   type ExecutorError,
   type ExecutorOperation,
@@ -184,7 +184,7 @@ const DRAIN_MESSAGE =
 const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
   Effect.gen(function* () {
     const commands = yield* remoteCommandsFor;
-    const credentialProvider = yield* CredentialProvider;
+    const codeHost = yield* CodeHost;
     const harnesses = yield* Harnesses;
     const lifecycle = yield* checkoutLifecycleFor({
       spanPrefix: "CloudflareExecutor",
@@ -454,7 +454,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
           Effect.mapError(operationError(operation)),
         );
       const credential = yield* renewableCredential(
-        credentialProvider.issue,
+        codeHost.credential,
         repository,
         attemptId,
         permissions,
@@ -737,7 +737,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         stop: (operation) => stopCommands(operation, worker, name),
         form: linkedWorktreeForm(placeCommands, {
           layout,
-          url: `https://github.com/${attempt.repository}.git`,
+          url: codeHost.cloneUrl(attempt.repository),
           // Each sandbox has its own cached clone.
           sharesCache: false,
         }),
@@ -901,7 +901,7 @@ export const layer = (
   | AttemptRuntime
   | Harnesses
   | ChildProcessSpawner.ChildProcessSpawner
-  | CredentialProvider
+  | CodeHost
   | Digest.Digest
   | HttpClient.HttpClient
 > => Layer.effectContext(makeCloudflareExecutor(options));

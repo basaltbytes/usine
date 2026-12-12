@@ -101,13 +101,24 @@ const triggerProblems = (trigger: Trigger, descriptor: StreamDescriptor) => {
  * and no pull request change in `on_green` on a pull request stream.
  */
 const loopKeyProblems = (
-  loop: Pick<LoopFile, "ci" | "check" | "labels">,
+  loop: Pick<LoopFile, "ci" | "check" | "labels" | "repository">,
   descriptor: StreamDescriptor,
   keys: LoopKeyNames,
 ): ReadonlyArray<Problem> => {
   const problems: Array<Problem> = [];
   const label = descriptor.label;
   const lists = (key: "labels" | "ci" | "check") => descriptor.loopKeys.includes(key);
+  if (descriptor.repository === "none" && Option.isNone(loop.repository))
+    problems.push({
+      path: ["repository"],
+      message: `A loop on ${descriptor.name} must set repository`,
+    });
+  if (Option.isSome(loop.check) && Option.isSome(loop.repository))
+    problems.push({
+      path: ["repository"],
+      message:
+        "A loop that posts a check must use the trigger repository. Remove repository or check.",
+    });
   if (!lists("labels") && Option.isSome(loop.labels))
     problems.push({
       path: ["labels"],

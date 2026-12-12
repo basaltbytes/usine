@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { jsonKey } from "@usine/core/json-key";
 // This synchronous Node crypto boundary requires native key operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -17,7 +18,7 @@ import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
-import { ItemKey } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
@@ -229,6 +230,7 @@ Work on #{{ item.number }}.
     assert(developer !== undefined, "the instance has an Agent");
     const submitted = yield* Context.get(context, RunEngine).submit(
       Submission.make({
+        source: Option.some(PluginName.make("github")),
         event: Event.make({
           id: EventId.make("event-1"),
           dedupKey: DedupKey.make("dedup-1"),
@@ -266,6 +268,7 @@ Work on #{{ item.number }}.
       preflight: Option.none(),
       source: Option.some({
         streams: gitHubSourceStreams,
+        describe: (key, stream) => rawItemRef(key, undefined, stream),
         run: () => Effect.never,
         current: Option.some(() => Effect.die("unused")),
         labels: Option.some(gitHubLabels),

@@ -137,6 +137,13 @@ export const StreamSubject = Schema.Literals(["item", "none"]);
 
 export type StreamSubject = typeof StreamSubject.Type;
 
+/** Whether an event on this stream belongs to a repository. */
+export const StreamRepository = Schema.Literals(["source", "none"]);
+export type StreamRepository = typeof StreamRepository.Type;
+
+/** The part of a loop that failed while evaluating a source observation. */
+export const LoopEvaluationStage = Schema.Literals(["labels", "if", "prompt", "repository"]);
+
 /** A key that a loop on the stream may set beside its trigger. */
 export const LoopKey = Schema.Literals(["labels", "ci", "check"]);
 
@@ -150,6 +157,7 @@ export const streamViewFields = {
   environment: Environment,
   condition: StreamCondition,
   subject: StreamSubject,
+  repository: StreamRepository,
   labels: Schema.Boolean,
   pullRequest: Schema.Boolean,
   backfill: Schema.Boolean,

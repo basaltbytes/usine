@@ -1,3 +1,4 @@
+import { rawItemRef } from "@usine/core/item";
 import { seedViews } from "~/features/projects/views-fixture";
 import { encodeOverview } from "~/lib/testing/views";
 import { adminAccess, adminSession } from "~/lib/testing/access";
@@ -275,6 +276,7 @@ it("uses drawer actions while open and restores the underlying page commands aft
     runDetailQuery(client, run.id).queryKey,
     RunDetailView.make({
       run: RunView.make({
+        item: rawItemRef(run.itemKey),
         ...run,
         task: "Implement the issue.",
         resultMessage: null,

@@ -1,10 +1,12 @@
+import { itemReferenceFor } from "../item/reference.ts";
 import { BillingPools } from "@usine/core/agent/pool";
 import type { TaskAttemptChangesView } from "@usine/api/task";
 import { harvestedAttemptChanges, taskPullRequestState } from "./changes.ts";
 import { LaneName } from "@usine/config/board";
 import { boardRepositories } from "@usine/config/project";
 import type { LoadedInstance } from "@usine/config/instance";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { type Comment } from "@usine/core/step/result";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
@@ -118,6 +120,7 @@ const makeTaskReader = Effect.gen(function* () {
   const workerStatus = yield* WorkerStatus;
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
+  const describeItem = yield* itemReferenceFor;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const budgets = yield* CycleBudgets;
   const pools = yield* BillingPools;
@@ -127,7 +130,7 @@ const makeTaskReader = Effect.gen(function* () {
   const load = Effect.fn("TaskReader.load")(function* (
     instance: LoadedInstance,
     repository: RepositoryName,
-    number: ItemNumber,
+    number: GitHubItemNumber,
   ) {
     yield* Effect.annotateCurrentSpan({ repository, item: number });
     const managed = boardRepositories(instance.config).find(
@@ -187,7 +190,7 @@ const makeTaskReader = Effect.gen(function* () {
     const memberKeys = new Set(task.items.map(({ itemKey }) => itemKey));
     const projected = yield* Effect.forEach(
       stored.filter(({ itemKey }) => memberKeys.has(itemKey)),
-      (item) => projectedItem(item).pipe(Effect.result),
+      (item) => projectedItem(managed.name, item).pipe(Effect.result),
     );
     const details = new Map<ItemKey, TaskItemView>();
     const storedByKey = new Map(stored.map((item) => [item.itemKey, item]));
@@ -293,7 +296,7 @@ const makeTaskReader = Effect.gen(function* () {
   const summary = Effect.fn("TaskReader.summary")(function* (
     instance: LoadedInstance,
     repository: RepositoryName,
-    number: ItemNumber,
+    number: GitHubItemNumber,
   ) {
     const loaded = yield* load(instance, repository, number);
     yield* Effect.logDebug("Read a Task", { ...loaded.fields, depth: "summary" });
@@ -303,7 +306,7 @@ const makeTaskReader = Effect.gen(function* () {
   const read = Effect.fn("TaskReader.read")(function* (
     instance: LoadedInstance,
     repository: RepositoryName,
-    number: ItemNumber,
+    number: GitHubItemNumber,
   ) {
     const { summary, fields, managed, labelNames, details, memberRuns } = yield* load(
       instance,
@@ -320,7 +323,7 @@ const makeTaskReader = Effect.gen(function* () {
       items,
       (item) =>
         outputStore
-          .list(managed.name, item.number, Option.none())
+          .list(item.itemKey, Option.none())
           .pipe(
             Effect.map((outputs) =>
               outputs.map((output) => outputView(item, output, items, attemptChanges)),
@@ -364,8 +367,19 @@ const makeTaskReader = Effect.gen(function* () {
       runsWithLaneFromLabels: runLanes.filter(({ view, stored }) => !stored && view.lane !== null)
         .length,
     });
+    const origin = yield* reader.issueOrigin(managed.name, summary.number);
+    const openedBy = Option.isNone(origin)
+      ? null
+      : { runId: origin.value.runId, item: yield* describeItem(itemReader, origin.value.itemKey) };
+    const issues = inspected.flatMap(({ run, step }) =>
+      Option.toArray(step.result).flatMap(({ facts }) =>
+        facts.flatMap((issue) => (issue._tag === "Issue" ? [{ runId: run.id, issue }] : [])),
+      ),
+    );
     return TaskView.make({
       ...summary,
+      openedBy,
+      issues,
       comments,
       attemptChanges,
       runLanes: runLanes.map(({ view }) => view),
@@ -389,7 +403,7 @@ export class TaskReader extends Context.Service<
     readonly summary: (
       instance: LoadedInstance,
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
     ) => Effect.Effect<TaskSummaryView, TaskReadError>;
     /**
      * Returns the Task that contains Item `item` of `repository`, with every Run's results: its
@@ -398,7 +412,7 @@ export class TaskReader extends Context.Service<
     readonly read: (
       instance: LoadedInstance,
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
     ) => Effect.Effect<TaskView, TaskReadError>;
   }
 >()("@usine/orchestrator/operator/task/task/TaskReader") {

@@ -16,6 +16,10 @@ Agent files and agent configuration values validate their harness ID against `@u
 
 `settings.supervisor_limits` accepts positive, possibly fractional `cpus`. The remaining values are integers: `memory_mib` must be at least 256, `pids` at least 64, and `tmpfs_size_mib`, `conversation_size_mib`, `model_request_mib` and `protocol_frame_mib` at least 1. Decoded `Settings.supervisorLimits` uses camelCase fields. Omission preserves the default limits in `SupervisorLimits`; it does not disable protection. See the [settings reference](https://docs.usine.dev/reference/configuration/settings/#host-limits) for defaults and storage prerequisites.
 
+## Work repository
+
+A loop's optional `repository` holds a registered name or `{ expression: <CEL> }`. The parser checks the expression in the trigger stream's environment. Streams without repository scope require this field. Loops that post a `check` must omit it.
+
 ## Labels and lanes
 
 A project declares the labels that its loops and lanes use, in `Project.labels`. usine creates a project's missing labels in the project's repositories and never edits or deletes labels. Two projects can declare the same name, and a repository in no project gets none (`labelsForRepository` in `/project`):

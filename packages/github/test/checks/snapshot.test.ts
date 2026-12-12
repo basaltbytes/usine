@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "../../src/item.ts";
 import { Effect } from "effect";
 import { GitHubChecks } from "../../src/checks.ts";
 import { testIdentityLayer } from "../support/identity.ts";
@@ -14,7 +14,7 @@ it.effect.each([
   { mergeable: "MERGEABLE", rollup: "ERROR", expected: "failure" },
 ])("reads $mergeable with check rollup $rollup as $expected", ({ mergeable, rollup, expected }) =>
   Effect.gen(function* () {
-    const snapshot = yield* (yield* GitHubChecks).snapshot(repository, ItemNumber.make(815));
+    const snapshot = yield* (yield* GitHubChecks).snapshot(repository, GitHubItemNumber.make(815));
     assert.strictEqual(snapshot.head, head);
     assert.strictEqual(snapshot.pullRequestState, "open");
     assert.strictEqual(snapshot.state, expected);
@@ -43,7 +43,10 @@ it.effect(
   "waits for a lagging pull request head with old rollup SUCCESS before accepting its checks",
   () =>
     Effect.gen(function* () {
-      const snapshot = yield* (yield* GitHubChecks).snapshot(repository, ItemNumber.make(815));
+      const snapshot = yield* (yield* GitHubChecks).snapshot(
+        repository,
+        GitHubItemNumber.make(815),
+      );
       assert.strictEqual(snapshot.head, head);
       assert.strictEqual(snapshot.state, "pending");
     }).pipe(
@@ -74,7 +77,10 @@ it.effect.each([
   "reads a $state pull request whose branch target is $headRef as $expected at its head",
   ({ state, headRef, expected }) =>
     Effect.gen(function* () {
-      const snapshot = yield* (yield* GitHubChecks).snapshot(repository, ItemNumber.make(815));
+      const snapshot = yield* (yield* GitHubChecks).snapshot(
+        repository,
+        GitHubItemNumber.make(815),
+      );
       assert.strictEqual(snapshot.head, head);
       assert.strictEqual(snapshot.pullRequestState, expected);
       assert.strictEqual(snapshot.state, "success");
@@ -169,7 +175,10 @@ it.effect.each([
   "leaves the check runs that usine posted out of the CI state: $case",
   ({ rollup, contexts, expected }) =>
     Effect.gen(function* () {
-      const snapshot = yield* (yield* GitHubChecks).snapshot(repository, ItemNumber.make(815));
+      const snapshot = yield* (yield* GitHubChecks).snapshot(
+        repository,
+        GitHubItemNumber.make(815),
+      );
       assert.strictEqual(snapshot.state, expected);
     }).pipe(
       Effect.provide(
@@ -262,7 +271,10 @@ it.effect.each<{
     // The cursor of the page after page `n` is `page-n`; reading stops at a page with no rollup.
     const read = later.indexOf(null) === -1 ? later.length : later.indexOf(null) + 1;
     return Effect.gen(function* () {
-      const snapshot = yield* (yield* GitHubChecks).snapshot(repository, ItemNumber.make(815));
+      const snapshot = yield* (yield* GitHubChecks).snapshot(
+        repository,
+        GitHubItemNumber.make(815),
+      );
       assert.strictEqual(snapshot.state, expected);
       assert.deepStrictEqual(
         pages,
@@ -332,7 +344,10 @@ it.effect(
   () => {
     let requests = 0;
     return Effect.gen(function* () {
-      const snapshot = yield* (yield* GitHubChecks).snapshot(repository, ItemNumber.make(815));
+      const snapshot = yield* (yield* GitHubChecks).snapshot(
+        repository,
+        GitHubItemNumber.make(815),
+      );
       // Without own Apps, a check run of the slug `usine-basaltbytes` is someone else's.
       assert.strictEqual(snapshot.state, "pending");
       assert.strictEqual(requests, 1);

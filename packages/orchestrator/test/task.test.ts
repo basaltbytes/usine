@@ -23,7 +23,6 @@ import { Attempt, AttemptId } from "@usine/core/attempt";
 import { AgentFailure } from "@usine/core/attempt/failure";
 import { AttemptAwaitingCi, AttemptFailed } from "@usine/core/attempt/outcome";
 import { CiHandoff } from "@usine/core/ci";
-import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { Run, RunId } from "@usine/core/run";
@@ -35,7 +34,7 @@ import { Effect, FileSystem, Layer, Option, Path, Ref } from "effect";
 import { harvestedAttemptChanges } from "../src/operator/task/changes.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { ItemEntryCursor } from "@usine/api/task";
-import { gitHubItemKey } from "@usine/github/items";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 
 describe("Task summary", () => {
   it.effect("reads the Runs without reading their results, comments, or commit ranges", () =>
@@ -62,7 +61,7 @@ describe("Item read", () => {
       yield* Effect.gen(function* () {
         const operator = yield* OperatorObservation;
         const start = ItemEntryCursor.make({ entry: 0, offset: 0 });
-        const item = yield* operator.item(repository, ItemNumber.make(41), start);
+        const item = yield* operator.item(repository, GitHubItemNumber.make(41), start);
         assert.strictEqual(item.kind, "pr");
         assert.strictEqual(item.state, "pr-merged");
         assert.deepStrictEqual(
@@ -71,7 +70,7 @@ describe("Item read", () => {
         );
         assert.isNull(item.next);
         const missing = yield* operator
-          .item(repository, ItemNumber.make(9_999), start)
+          .item(repository, GitHubItemNumber.make(9_999), start)
           .pipe(Effect.flip);
         assert.strictEqual(missing._tag, "BoardItemNotFoundError");
       }).pipe(
@@ -84,6 +83,14 @@ describe("Item read", () => {
 });
 
 describe("Task view", () => {
+  it.effect("links an opened issue to its run and preserves the key without a loaded source", () =>
+    Effect.gen(function* () {
+      const { task } = yield* readTask(50);
+      assert.strictEqual(task.openedBy?.runId, "run-plan");
+      assert.strictEqual(task.openedBy?.item.label, gitHubItemKey(repository, 40));
+      assert.deepStrictEqual(task.openedBy?.item.url, Option.none());
+    }),
+  );
   it.effect("names the lane each Run was triggered from, as stored or by its Event's labels", () =>
     Effect.gen(function* () {
       const { task } = yield* readTask(40);
@@ -293,7 +300,7 @@ describe("Task view", () => {
           ...original.run,
           state: RunState.AwaitingCi.make({
             handoff: CiHandoff.make({
-              pullRequest: ItemNumber.make(41),
+              pullRequest: GitHubItemNumber.make(41),
               head: CommitSha.make("a".repeat(40)),
               fixLoop: LoopName.make("fix-ci"),
               timeoutSeconds: 1800,

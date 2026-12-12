@@ -1,7 +1,8 @@
+import { ISSUE_INSTRUCTIONS } from "../../src/trigger-submission.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { CycleGeneration } from "@usine/core/cycle-budget";
-import { ItemKey } from "@usine/core/item";
-import { StreamName } from "@usine/core/plugin";
+import { sourceItemKey } from "@usine/core/item";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { PluginFailures, SourceFailureReport } from "@usine/plugin/host";
 import { Sources } from "@usine/plugin/source";
 import { Deferred, Effect, Layer, Option } from "effect";
@@ -40,8 +41,10 @@ describe("A test plugin", () => {
                     for (const { repository: name } of repositories) {
                       yield* context.intake.observe({
                         stream: ping,
-                        repository: name,
-                        item: ItemKey.make(`test:${name}`),
+                        repository: Option.some(name),
+                        ordinal: 0,
+                        settledAt: Option.none(),
+                        item: sourceItemKey(PluginName.make("test"), [name]),
                         cycleGeneration: CycleGeneration.make(0),
                         payload: { message: "ping 1" },
                         changedAt: Option.none(),
@@ -79,7 +82,7 @@ describe("A test plugin", () => {
         yield* Deferred.await(delivered);
         assert.deepStrictEqual(
           recorded.submitted.map(({ loop, repository: name, task }) => [loop, name, task]),
-          [["pong", repository, "Answer ping 1."]],
+          [["pong", repository, `Answer ping 1.${ISSUE_INSTRUCTIONS}`]],
         );
         const failures = yield* SourceFailures.use(({ current }) => current);
         assert.deepStrictEqual(

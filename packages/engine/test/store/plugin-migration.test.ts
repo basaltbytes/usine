@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { fileURLToPath } from "node:url";
@@ -10,13 +11,13 @@ import { assert, describe, it } from "@effect/vitest";
 import { RepositoryName } from "@usine/core/repository";
 import { InstanceDirectory } from "@usine/core/instance";
 
-import { Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { ItemKey } from "@usine/core/item";
+import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { RunDatabase } from "../../src/database/database.ts";
 import { localSqliteLayer } from "../../src/database/local-sqlite.ts";
 import { ItemProjectionReader } from "../../src/item-projection/item-projection.ts";
-import { ItemProjectionSource } from "../../src/item-projection/model.ts";
 import { CursorKey, CursorStore } from "../../src/cursor/cursor.ts";
 
 describe("Stream name migration", () => {
@@ -62,7 +63,7 @@ describe("Stream name migration", () => {
             ["issue", 31, "OPEN", "2026-12-01T00:00:00.000Z"],
             ["pr", 30, "OPEN", null],
           ] as const) {
-            const payload = jsonKey({ number, state });
+            const payload = jsonKey({ number, state, updatedAt: "2026-12-01T00:00:00.000Z" });
             yield* sql`INSERT INTO usine_item_projections (item_key, repository, source, item_number, content_hash, payload_json, gone_at)
               VALUES (${`github:${repository}:${number}`}, ${repository}, ${source}, ${number}, ${`content-${number}`}, ${payload}, ${goneAt})`;
           }
@@ -79,15 +80,24 @@ describe("Stream name migration", () => {
       yield* Effect.gen(function* () {
         const reader = yield* ItemProjectionReader;
         const openAfter = yield* reader.unsettled(
-          repository,
-          ItemProjectionSource.make("github.issue"),
+          PluginName.make("github"),
+          StreamName.make("github.issue"),
+          Option.some(repository),
         );
         assert.deepStrictEqual(
           openAfter.map(String),
           openBefore.map((number) => `github:${repository}:${number}`),
         );
+        const closed = yield* reader.get(ItemKey.make(`github:${repository}:29`));
+        assert.deepStrictEqual(
+          Option.map(
+            Option.flatMap(closed, (item) => item.settledAt),
+            DateTime.formatIso,
+          ),
+          Option.some("2026-12-01T00:00:00.000Z"),
+        );
         const sources = (yield* reader.list(repository, { limit: 10 })).map(
-          ({ number, source }) => [number, source],
+          ({ ordinal, stream }) => [ordinal, stream],
         );
         assert.deepStrictEqual(sources, [
           [31, "github.issue"],

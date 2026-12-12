@@ -1,3 +1,4 @@
+import { numberIn, labelApply, labelRepository } from "./label-writer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type AttemptFailure,
@@ -74,12 +75,18 @@ const writerLayer = (log: Ref.Ref<ReadonlyArray<string>>, failures = 0) =>
         declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
         outcomes: () => Effect.succeedNone,
         onGreen: () => Effect.succeedNone,
-        apply: (_repository, item, change) =>
+        numberIn,
+        apply: labelApply((_repository, item, change) =>
           Effect.gen(function* () {
             const fail = yield* Ref.modify(remaining, (left) => [left > 0, Math.max(0, left - 1)]);
-            if (fail) return yield* LoopLabelWriteError.make({ message: "GitHub returned 502" });
+            if (fail)
+              return yield* LoopLabelWriteError.make({
+                repository: labelRepository,
+                message: "GitHub returned 502",
+              });
             yield* Ref.update(log, (entries) => [...entries, `${momentOf(change)}:${item}`]);
           }),
+        ),
       });
     }),
   );
@@ -143,7 +150,8 @@ const labeledItem = Effect.fn("test.labeledItem")(function* (
     declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
     outcomes: () => Effect.succeedNone,
     onGreen: () => Effect.succeedNone,
-    apply: (_repository, _item, change) =>
+    numberIn,
+    apply: labelApply((_repository, _item, change) =>
       Effect.gen(function* () {
         yield* Ref.update(labels, (current) => {
           const next = new Set(current);
@@ -157,6 +165,7 @@ const labeledItem = Effect.fn("test.labeledItem")(function* (
         ]);
         if (change === declared.question) yield* afterQuestion;
       }),
+    ),
   });
   const poll = (engine: RunEngine["Service"], number: number) =>
     Ref.get(labels).pipe(
@@ -383,14 +392,21 @@ describe("Label changes that a Loop declares", () => {
               declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
               outcomes: () => Effect.succeedNone,
               onGreen: () => Effect.succeedNone,
-              apply: () =>
+              numberIn,
+              apply: labelApply(() =>
                 Ref.getAndUpdate(writes, (count) => count + 1).pipe(
                   Effect.flatMap((count) =>
                     count === 0
                       ? Effect.void
-                      : Effect.fail(LoopLabelWriteError.make({ message: "Label not found" })),
+                      : Effect.fail(
+                          LoopLabelWriteError.make({
+                            repository: labelRepository,
+                            message: "Label not found",
+                          }),
+                        ),
                   ),
                 ),
+              ),
             });
           }),
         );
@@ -555,14 +571,21 @@ describe("Label changes that a Loop declares", () => {
             declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
             outcomes: () => Effect.succeedNone,
             onGreen: () => Effect.succeedNone,
-            apply: (_repository, item, change) =>
+            numberIn,
+            apply: labelApply((_repository, item, change) =>
               Ref.update(log, (entries) => [...entries, `${momentOf(change)}:${item}`]).pipe(
                 Effect.andThen(
                   change === declared.question
-                    ? Effect.fail(LoopLabelWriteError.make({ message: "GitHub returned 502" }))
+                    ? Effect.fail(
+                        LoopLabelWriteError.make({
+                          repository: labelRepository,
+                          message: "GitHub returned 502",
+                        }),
+                      )
                     : Effect.void,
                 ),
               ),
+            ),
           });
           yield* Effect.gen(function* () {
             const engine = yield* RunEngine;
@@ -850,7 +873,8 @@ describe("Label changes that a Loop declares", () => {
             declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
             outcomes: () => Effect.succeedNone,
             onGreen: () => Effect.succeedNone,
-            apply: (_repository, item, change) =>
+            numberIn,
+            apply: labelApply((_repository, item, change) =>
               Effect.gen(function* () {
                 const entry =
                   momentOf(change) ?? `+[${change.add.join()}] -[${change.remove.join()}]`;
@@ -858,6 +882,7 @@ describe("Label changes that a Loop declares", () => {
                 if (change === declared.question && (yield* Deferred.succeed(writing, undefined)))
                   return yield* Effect.never;
               }),
+            ),
           });
           const layer = engineLayer(directory, executor, conditionLayer(stillMatches), writer);
 

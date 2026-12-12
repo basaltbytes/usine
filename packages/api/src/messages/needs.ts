@@ -1,4 +1,5 @@
 import type { MessageEntry } from "@usine/core/message";
+import { LoopEvaluationStage } from "@usine/core/plugin";
 import { Schema } from "effect";
 import { entries } from "./entry.ts";
 
@@ -170,7 +171,7 @@ export const needData = {
     item: Schema.String,
     stream: Schema.String,
     streamLabel: Schema.String,
-    stage: Schema.Literals(["labels", "if", "prompt"]),
+    stage: LoopEvaluationStage,
     part: Schema.String,
     reference: Schema.String,
     expression: Schema.NullOr(Schema.String),

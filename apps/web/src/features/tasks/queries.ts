@@ -1,11 +1,10 @@
-import type { ItemNumber } from "@usine/core/item";
-import type { CommitSha, RepositoryName } from "@usine/core/repository";
+import type { PullRequestNumber } from "@usine/core/item";
 import type { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
 import type { RunId } from "@usine/core/run";
 import type { StepOutputName } from "@usine/core/step/output";
-import { splitRepositoryName } from "@usine/core/repository";
+import { type CommitSha, type RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import type { TaskPageView } from "@usine/api/task";
 import { api, viewsApi } from "~/lib/api";
 
@@ -54,7 +53,7 @@ export const stepOutputQuery = (runId: RunId, name: StepOutputName) =>
 export const pullRequestFilesQuery = (
   project: ProjectId,
   repository: RepositoryName,
-  item: ItemNumber,
+  item: PullRequestNumber,
   selection: PullRequestFilesQuery | CommitRangeFilesQuery,
 ) =>
   queryOptions({
@@ -74,7 +73,11 @@ export const mergeCheckKey = ["merge-check"] as const;
  * Asks GitHub whether usine would merge the pull request now at `head`, the head the page shows;
  * a head that moved since is a refusal. Refetches with the task.
  */
-export const mergeCheckQuery = (repository: RepositoryName, item: ItemNumber, head: CommitSha) => {
+export const mergeCheckQuery = (
+  repository: RepositoryName,
+  item: PullRequestNumber,
+  head: CommitSha,
+) => {
   const { owner, name } = splitRepositoryName(repository);
   return queryOptions({
     queryKey: [...mergeCheckKey, repository, item, head] as const,

@@ -1,6 +1,6 @@
+import { workContext } from "./credentials.ts";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
-import { repositoryContext } from "@usine/config/payload-slices";
 import type { Source } from "@usine/core/expression";
 import { ApprovalRequirement } from "@usine/core/loop";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
@@ -59,7 +59,7 @@ export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
   const environment = yield* streamEnvironment(loop.trigger.on);
   const evaluated = yield* expressions
     .evaluateBoolean(policy, environment, {
-      repo: repositoryContext(repository),
+      repo: yield* workContext(repository),
       item: payload,
     })
     .pipe(Effect.result);

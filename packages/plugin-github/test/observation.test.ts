@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
-import { gitHubItemKey } from "@usine/github/items";
+import { gitHubItemKey } from "@usine/github/item";
 import { DateTime, Effect, Option, type Schema } from "effect";
 import { gitHubObservation } from "../src/observation.ts";
 import { issueStream, pullRequestStream } from "../src/streams.ts";

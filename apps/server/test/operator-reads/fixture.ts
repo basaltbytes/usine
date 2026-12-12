@@ -8,14 +8,14 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
-import { StreamName } from "@usine/core/plugin";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { FileChangesPage } from "@usine/core/files";
 import { InstanceDirectory } from "@usine/core/instance";
-import { GitHubItemKey, ItemNumber } from "@usine/core/item";
+import { GitHubItemKey, GitHubItemNumber } from "@usine/github/item";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
@@ -35,7 +35,6 @@ import { RunEngine, Submission } from "@usine/engine/engine";
 import {
   ItemContentHash,
   ItemProjection,
-  ItemProjectionSource,
   ItemProjectionWriter,
 } from "@usine/engine/item-projection";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
@@ -121,7 +120,7 @@ const commentBody = (comment: number) =>
 const itemKey = (number: number) =>
   // The key contains already validated repository and item identifiers.
   // @effect-diagnostics-next-line schemaSync:off
-  Schema.encodeSync(GitHubItemKey)(["github", repository, ItemNumber.make(number)]);
+  Schema.encodeSync(GitHubItemKey)(["github", repository, GitHubItemNumber.make(number)]);
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
@@ -208,9 +207,10 @@ const thread = (number: number) => ({
 const issue = (number: number) =>
   ItemProjection.make({
     itemKey: itemKey(number),
-    repository,
-    source: ItemProjectionSource.make("github.issue"),
-    number: ItemNumber.make(number),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.issue"),
+    ordinal: GitHubItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}`),
     payload: {
       number,
@@ -291,6 +291,7 @@ const pullRequestChanges = FileChanges.make({
 
 const started = (number: number) =>
   Submission.make({
+    source: Option.some(PluginName.make("github")),
     event: Event.make({
       id: EventId.make(`event-${number}`),
       dedupKey: DedupKey.make(`${firstLoop}/${number}`),
@@ -940,7 +941,7 @@ export const checkReads = ({
           assert.strictEqual(decodedOverview._tag, "Ready");
           assert.deepStrictEqual(
             decodedDesk.running.map(({ item }) => item?.number),
-            [ItemNumber.make(1)],
+            [GitHubItemNumber.make(1)],
           );
         }
         const measurements = rounds.map(({ overview, desk }) => ({

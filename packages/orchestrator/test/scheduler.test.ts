@@ -1,3 +1,5 @@
+import { itemProjectionReaderLayer } from "./support/polling.ts";
+import { PluginName } from "@usine/core/plugin";
 import { Harness } from "@usine/core/agent/brain";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
@@ -9,7 +11,7 @@ import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { Attempt, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ItemKey } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { Run, RunId } from "@usine/core/run";
@@ -54,7 +56,6 @@ import {
   SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
-import type { PluginName } from "@usine/core/plugin";
 import { TriggerSources } from "../src/plugins/supervisor.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { reloadRefusal } from "../src/operator/http.ts";
@@ -67,7 +68,7 @@ import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
-import { attachedSourcesLayer, celWithSources } from "./support/sources.ts";
+import { attachedSourcesLayer, schedulerTestLayer } from "./support/sources.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { RunningSources } from "../src/plugins/supervisor.ts";
 import { gitHubPlugin } from "@usine/plugin-github";
@@ -105,7 +106,7 @@ describe("Worker scheduler startup", () => {
         });
         const context = yield* Layer.build(
           stepExecutorLayer(config, []).pipe(
-            Layer.provide(celWithSources),
+            Layer.provide(schedulerTestLayer),
             Layer.provide(executor),
             Layer.provide(fixedConfigLayer(config)),
             Layer.provide(testAppLayer),
@@ -184,7 +185,7 @@ describe("Worker scheduler startup", () => {
       });
       const failure = yield* Layer.build(
         stepExecutorLayer(config, []).pipe(
-          Layer.provide(celWithSources),
+          Layer.provide(schedulerTestLayer),
           Layer.provide(executor),
           Layer.provide(fixedConfigLayer(config)),
           Layer.provide(testAppLayer),
@@ -478,7 +479,7 @@ const schedulerContext = (
         config,
         agents.map(({ agent }) => agent.brain),
       ).pipe(
-        Layer.provide(celWithSources),
+        Layer.provide(schedulerTestLayer),
         Layer.provide(recordingExecutor(preflighted, options)),
         Layer.provide(testAppLayer),
       ),
@@ -556,6 +557,7 @@ const submission = (
   labels?: ReadonlyArray<string>,
 ) =>
   Submission.make({
+    source: Option.some(PluginName.make("github")),
     event: Event.make({
       id: EventId.make(`event-${second}`),
       dedupKey: DedupKey.make(`dedup-${second}`),
@@ -652,6 +654,7 @@ const logged = (lines: ReadonlyArray<ReadonlyArray<unknown>>, message: string) =
 /** The GitHub source with only its `labels` handler, which a Run's position reads. */
 const gitHubLabelsSource: TriggerSource = {
   streams: gitHubSourceStreams,
+  describe: (key, stream) => rawItemRef(key, undefined, stream),
   run: () => Effect.never,
   current: Option.some(() => Effect.die("unused")),
   labels: Option.some(gitHubLabels),
@@ -961,7 +964,11 @@ describe("Worker scheduler lease order", () => {
             agents.map(({ agent }) => agent.brain),
           ).pipe(
             Layer.provideMerge(
-              Layer.merge(celWithStreams, attachedSourcesLayer([gitHubPlugin, schedulePlugin], [])),
+              Layer.mergeAll(
+                celWithStreams,
+                itemProjectionReaderLayer,
+                attachedSourcesLayer([gitHubPlugin, schedulePlugin], []),
+              ),
             ),
             Layer.provide(recordingExecutor([], {})),
             Layer.provide(testAppLayer),
@@ -1205,7 +1212,7 @@ const repositionContext = Effect.gen(function* () {
       config,
       agents.map(({ agent }) => agent.brain),
     ).pipe(
-      Layer.provideMerge(Layer.merge(celWithStreams, sourcesLayer)),
+      Layer.provideMerge(Layer.mergeAll(celWithStreams, itemProjectionReaderLayer, sourcesLayer)),
       Layer.provide(recordingExecutor([], {})),
       Layer.provide(testAppLayer),
       Layer.provide(
@@ -1872,7 +1879,7 @@ const sshSchedulerContext = (
         config,
         agents.map(({ agent }) => agent.brain),
       ).pipe(
-        Layer.provide(celWithSources),
+        Layer.provide(schedulerTestLayer),
         Layer.provide(
           recordingExecutor(events, { ...executorOptions, kind: "ssh", failing: failing ?? [] }),
         ),
@@ -2279,7 +2286,7 @@ describe("Worker status", () => {
                 config,
                 agents.map(({ agent }) => agent.brain),
               ).pipe(
-                Layer.provide(celWithSources),
+                Layer.provide(schedulerTestLayer),
                 Layer.provide(executor),
                 Layer.provide(testAppLayer),
               ),
@@ -2342,7 +2349,7 @@ describe("Worker status", () => {
                 config,
                 agents.map(({ agent }) => agent.brain),
               ).pipe(
-                Layer.provide(celWithSources),
+                Layer.provide(schedulerTestLayer),
                 Layer.provide(
                   Layer.mock(Executor)({
                     kind: "local",
@@ -2448,7 +2455,7 @@ describe("Worker status", () => {
                   config,
                   agents.map(({ agent }) => agent.brain),
                 ).pipe(
-                  Layer.provide(celWithSources),
+                  Layer.provide(schedulerTestLayer),
                   Layer.provide(
                     Layer.mock(Executor)({
                       kind: "local",
@@ -2518,7 +2525,7 @@ const cloudflareScheduler = Effect.gen(function* () {
       config,
       agents.map(({ agent }) => agent.brain),
     ).pipe(
-      Layer.provide(celWithSources),
+      Layer.provide(schedulerTestLayer),
       Layer.provide(
         Layer.mock(Executor)({
           kind: "cloudflare",

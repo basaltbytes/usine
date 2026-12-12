@@ -5,7 +5,7 @@ import {
   pullRequestFilesErrors,
   taskErrors,
 } from "./operator/errors.ts";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { FileChanges } from "@usine/core/files";
 import { ProjectId } from "@usine/core/project";
 import { Schema } from "effect";
@@ -33,7 +33,7 @@ const projectStaleness = staleOn({ kind: "project", param: "project" }, { kind: 
 const taskParams = {
   owner: repositoryPart,
   repository: repositoryPart,
-  item: Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
+  item: Schema.FiniteFromString.pipe(Schema.decodeTo(PullRequestNumber)),
 };
 
 /**

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { OperatorLogin } from "@usine/core/operator";
 import { CommitSha } from "@usine/core/repository";
 import { DateTime, Effect } from "effect";
@@ -21,7 +21,7 @@ export const pullRequestMergesContract = (adapter: PersistenceAdapter) => {
           const later = PullRequestMergeRecord.make({
             repository: lifecycleSubmission.repository,
             itemKey: lifecycleSubmission.itemKey,
-            pullRequest: ItemNumber.make(42),
+            pullRequest: PullRequestNumber.make(42),
             head: CommitSha.make("a".repeat(40)),
             commit: CommitSha.make("b".repeat(40)),
             method: "squash",

@@ -33,7 +33,7 @@ import {
   TranscriptSequence,
 } from "@usine/core/attempt";
 import { ContainerId, ContainerMemoryMib, WorkerName } from "@usine/core/worker";
-import { ItemKey } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -740,6 +740,7 @@ describe("run transcript", () => {
       agentDefinitionChanged: false,
       sessionState: [],
       run: RunView.make({
+        item: rawItemRef(ItemKey.make("github:basaltbytes/usine:31")),
         agentBrain: brain,
         id: RunId.make("run-31"),
         itemKey: ItemKey.make("github:basaltbytes/usine:31"),
@@ -806,6 +807,7 @@ describe("run transcript", () => {
       agentDefinitionChanged: false,
       sessionState: [],
       run: RunView.make({
+        item: rawItemRef(ItemKey.make("github:basaltbytes/usine:31")),
         agentBrain: brain,
         id: RunId.make("run-31"),
         itemKey: ItemKey.make("github:basaltbytes/usine:31"),

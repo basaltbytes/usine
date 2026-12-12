@@ -1,6 +1,6 @@
 import { Array as Arr, type Brand, Effect, Match, Option, Order, Schema } from "effect";
 import { AgentFailure, InfraFailure } from "./attempt/failure.ts";
-import { ItemNumber } from "./item.ts";
+import { PullRequestNumber } from "./item.ts";
 import { jsonKey } from "./json-key.ts";
 import { type LoopGreenLabels, LoopName } from "./loop.ts";
 import { RunId } from "./run/id.ts";
@@ -13,7 +13,7 @@ export class CiLabelMutation extends Schema.Class<
   CiLabelMutation,
   Brand.Brand<"@usine/core/ci/CiLabelMutation">
 >("CiLabelMutation")({
-  item: ItemNumber,
+  item: PullRequestNumber,
   add: Labels,
   remove: Labels,
 }) {}
@@ -73,7 +73,7 @@ export class CiMissingLoopLabels extends Schema.Class<
 export class CiHandoff extends Schema.Class<CiHandoff, Brand.Brand<"@usine/core/ci/CiHandoff">>(
   "CiHandoff",
 )({
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   head: CommitSha,
   ...CiPolicy.fields,
   onGreen: Schema.Array(CiLabelMutation),
@@ -113,8 +113,8 @@ export const missingLoopLabels = (
  */
 export const greenLabelMutations = (
   labels: LoopGreenLabels,
-  item: Option.Option<ItemNumber>,
-  pullRequest: ItemNumber,
+  item: Option.Option<PullRequestNumber>,
+  pullRequest: PullRequestNumber,
 ): ReadonlyArray<CiLabelMutation> =>
   distinctLabelMutations([
     ...Option.match(item, {
@@ -196,7 +196,7 @@ export class CiPullRequestClosed extends Schema.TaggedClass<
   CiPullRequestClosed,
   Brand.Brand<"@usine/core/ci/CiPullRequestClosed">
 >()("CiPullRequestClosed", {
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
 }) {}
 
 /** A terminal observation of the recorded head's CI. */
@@ -227,7 +227,7 @@ export class RepositoryMismatch extends Schema.TaggedClass<
   RepositoryMismatch,
   Brand.Brand<"@usine/core/ci/RepositoryMismatch">
 >()("RepositoryMismatch", {
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   /** The pull request's head repository, or `None` if it was deleted. */
   headRepository: Schema.OptionFromOptionalKey(RepositoryName),
 }) {}
@@ -251,7 +251,7 @@ export class HeadMismatch extends Schema.TaggedClass<
   HeadMismatch,
   Brand.Brand<"@usine/core/ci/HeadMismatch">
 >()("HeadMismatch", {
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   /** The head that the handoff named. */
   handedOff: CommitSha,
   head: CommitSha,
@@ -265,7 +265,7 @@ export class PullRequestNotOpen extends Schema.TaggedClass<
   PullRequestNotOpen,
   Brand.Brand<"@usine/core/ci/PullRequestNotOpen">
 >()("PullRequestNotOpen", {
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   /** The pull request's state on GitHub, such as `closed`. */
   state: Schema.NonEmptyString,
 }) {}

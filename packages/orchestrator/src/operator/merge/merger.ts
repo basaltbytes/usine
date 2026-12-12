@@ -6,7 +6,6 @@ import {
   requirePermission,
 } from "@usine/core/access";
 import { allowed, refused } from "@usine/core/can";
-import type { ItemNumber } from "@usine/core/item";
 import { mergeRefusalReason } from "@usine/api/messages";
 import { localActor, requestActor } from "@usine/core/operator";
 import {
@@ -22,7 +21,8 @@ import {
   type MergeCandidate,
 } from "@usine/github/merge";
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
-import { gitHubItemKey, pullRequestStreamName } from "@usine/github/items";
+import { pullRequestStreamName } from "@usine/github/items";
+import { type GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { TriggerSources } from "../../plugins/supervisor.ts";
 import { GitHubBackoff } from "../../github-client/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
@@ -59,7 +59,7 @@ const makeMerger = Effect.gen(function* () {
   const inspect = Effect.fn("PullRequestMerger.inspect")(function* (
     instance: LoadedInstance,
     repository: RepositoryName,
-    number: ItemNumber,
+    number: GitHubItemNumber,
     expected: Option.Option<CommitSha>,
   ) {
     yield* Effect.annotateCurrentSpan({ repository, pullRequest: number });
@@ -100,7 +100,7 @@ const makeMerger = Effect.gen(function* () {
    */
   const deleteMergedBranch = Effect.fn("PullRequestMerger.deleteMergedBranch")(function* (
     repository: RepositoryName,
-    pullRequest: ItemNumber,
+    pullRequest: GitHubItemNumber,
     candidate: MergeCandidate,
     head: CommitSha,
   ) {
@@ -136,7 +136,7 @@ const makeMerger = Effect.gen(function* () {
   const check = Effect.fn("PullRequestMerger.check")(function* (
     instance: LoadedInstance,
     repository: RepositoryName,
-    number: ItemNumber,
+    number: GitHubItemNumber,
     expected: Option.Option<CommitSha>,
   ) {
     const scope = repositoryScope(instance, repository);
@@ -288,7 +288,7 @@ export class PullRequestMerger extends Context.Service<
     readonly check: (
       instance: LoadedInstance,
       repository: RepositoryName,
-      pullRequest: ItemNumber,
+      pullRequest: GitHubItemNumber,
       head: Option.Option<CommitSha>,
     ) => Effect.Effect<PullRequestMergeCheckView, MergeCheckError>;
     /**

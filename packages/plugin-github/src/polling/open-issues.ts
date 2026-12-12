@@ -1,6 +1,6 @@
-import { GitHubItemKey } from "@usine/core/item";
 import type { RepositoryName } from "@usine/core/repository";
-import { gitHubItemKey, issueStreamName } from "@usine/github/items";
+import { issueStreamName } from "@usine/github/items";
+import { GitHubItemKey, gitHubItemKey } from "@usine/github/item";
 import { PluginGitHub } from "@usine/github/plugin";
 import type { TriggerIntake } from "@usine/plugin/source";
 import { Array as Arr, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
@@ -36,7 +36,7 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
 ) {
   yield* Effect.annotateCurrentSpan({ repository });
   const github = yield* PluginGitHub;
-  const unsettled = yield* intake.unsettled(issueStreamName, repository);
+  const unsettled = yield* intake.unsettled(issueStreamName, Option.some(repository));
   const open = Arr.filterMap(unsettled, (key) =>
     Option.match(decodeItemKey(key), {
       onNone: () => Result.failVoid,
@@ -72,7 +72,7 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
     };
   }
   for (const number of result.success) {
-    yield* intake.gone(issueStreamName, repository, gitHubItemKey(repository, number));
+    yield* intake.gone(issueStreamName, Option.some(repository), gitHubItemKey(repository, number));
     yield* Effect.logInfo("GitHub no longer has an open issue; it leaves the open lanes", {
       repository,
       item: number,

@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "@usine/github/item";
 import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/core/label";
 import { HostServiceName } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
@@ -61,7 +61,7 @@ const nearRegistered = [
   RepositoryName.make("other/demo"),
   RepositoryName.make("acme/we"),
 ];
-const item = ItemNumber.make(7);
+const item = GitHubItemNumber.make(7);
 const mutation = ItemLabelMutation.make({ add: [], remove: [] });
 const newLabel = NewRepositoryLabel.make({
   name: RepositoryLabelName.make("usine"),

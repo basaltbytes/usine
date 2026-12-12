@@ -22,7 +22,7 @@ import {
 } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, TranscriptSequence } from "@usine/core/attempt";
 import { SessionEvent } from "@usine/core/attempt/channel";
-import { ItemKey } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -107,6 +107,7 @@ const liveAttempt = AttemptView.make({
 });
 const runView = (id: RunId, attempts: ReadonlyArray<AttemptView>) =>
   RunView.make({
+    item: rawItemRef(ItemKey.make("item")),
     agentBrain: parent.brain,
     id,
     itemKey: ItemKey.make("item"),

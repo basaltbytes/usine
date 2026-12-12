@@ -1,4 +1,4 @@
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { MergeMethod } from "@usine/core/merge";
 import { OperatorActor } from "@usine/core/operator";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -12,7 +12,7 @@ export class PullRequestMergeRecord extends Schema.Class<
   repository: RepositoryName,
   /** The stored identity of the pull request. */
   itemKey: ItemKey,
-  pullRequest: ItemNumber,
+  pullRequest: PullRequestNumber,
   /** The head that the member read and that GitHub merged. */
   head: CommitSha,
   /** The commit that the merge made on the base. */

@@ -7,6 +7,7 @@ import { LoopLabelChange, LoopName, LoopOutcome } from "@usine/core/loop";
 import { Option, Schema } from "effect";
 import {
   CI_INSTRUCTIONS,
+  ISSUE_INSTRUCTIONS,
   LABEL_INSTRUCTIONS,
   recordedPrompt,
   withGeneratedInstructions,
@@ -100,7 +101,7 @@ it("appends the label sentence before the CI handoff, and the recorded prompt ex
   assert(Option.isSome(generated.ciInstructions));
   assert.strictEqual(
     generated.task,
-    `${prompt}${LABEL_INSTRUCTIONS}${generated.ciInstructions.value}`,
+    `${prompt}${LABEL_INSTRUCTIONS}${generated.ciInstructions.value}${ISSUE_INSTRUCTIONS}`,
   );
   assert.include(generated.task, "Do not add or remove labels.");
   assert.deepStrictEqual(
@@ -114,8 +115,8 @@ it("appends the label sentence before the CI handoff, and the recorded prompt ex
   );
 
   const withoutCi = withGeneratedInstructions(prompt, { ci: Option.none(), labels });
-  assert.strictEqual(withoutCi.task, `${prompt}${LABEL_INSTRUCTIONS}`);
-  assert.isTrue(withoutCi.task.endsWith("Do not add or remove labels."));
+  assert.strictEqual(withoutCi.task, `${prompt}${LABEL_INSTRUCTIONS}${ISSUE_INSTRUCTIONS}`);
+  assert.isTrue(withoutCi.task.endsWith(ISSUE_INSTRUCTIONS));
   assert.deepStrictEqual(
     recordedPrompt({
       task: withoutCi.task,
@@ -125,7 +126,7 @@ it("appends the label sentence before the CI handoff, and the recorded prompt ex
     }),
     { prompt, removed: "none", removedLabelInstructions: true },
   );
-  assert.strictEqual(withCiInstructions(prompt, Option.none()).task, prompt);
+  assert.strictEqual(withCiInstructions(prompt, Option.none()).task, prompt + ISSUE_INSTRUCTIONS);
 });
 
 it("ends the task with the generated outcome list, and the recorded prompt excludes it", () => {
@@ -146,15 +147,17 @@ it("ends the task with the generated outcome list, and the recorded prompt exclu
   assert(Option.isSome(generated.outcomeInstructions));
   assert.strictEqual(
     generated.task,
-    `${prompt}${LABEL_INSTRUCTIONS}${generated.outcomeInstructions.value}`,
+    `${prompt}${LABEL_INSTRUCTIONS}${generated.outcomeInstructions.value}${ISSUE_INSTRUCTIONS}`,
   );
   assert.isTrue(
-    generated.task.endsWith(
-      [
-        "- [usine:outcome passed]: You posted the review and it has no blocking finding.",
-        "- [usine:outcome findings]: You posted a review with at least one blocking finding.",
-      ].join("\n"),
-    ),
+    generated.task
+      .slice(0, -ISSUE_INSTRUCTIONS.length)
+      .endsWith(
+        [
+          "- [usine:outcome passed]: You posted the review and it has no blocking finding.",
+          "- [usine:outcome findings]: You posted a review with at least one blocking finding.",
+        ].join("\n"),
+      ),
   );
   assert.deepStrictEqual(
     recordedPrompt({
@@ -174,16 +177,16 @@ it("ends the task with the generated outcome list, and the recorded prompt exclu
     ),
   });
   assert(Option.isNone(single.outcomeInstructions));
-  assert.strictEqual(single.task, `${prompt}${LABEL_INSTRUCTIONS}`);
+  assert.strictEqual(single.task, `${prompt}${LABEL_INSTRUCTIONS}${ISSUE_INSTRUCTIONS}`);
 });
 
 it("tells the agent of a loop with a CI policy to push and not to wait, without a handoff", () => {
   const { task, ciInstructions } = withCiInstructions(prompt, ci);
   assert.deepStrictEqual(ciInstructions, Option.some(CI_INSTRUCTIONS));
-  assert.strictEqual(task, `${prompt}${CI_INSTRUCTIONS}`);
+  assert.strictEqual(task, `${prompt}${CI_INSTRUCTIONS}${ISSUE_INSTRUCTIONS}`);
   assert.include(CI_INSTRUCTIONS, "Push your commits to the pull request's branch before you end");
   assert.include(CI_INSTRUCTIONS, "don't wait for CI");
-  assert.notInclude(task, "[usine:");
+  assert.include(task, "[usine:issue <number>]");
   assert.notInclude(task, "on_green");
 });
 
@@ -203,7 +206,7 @@ it("lists even one outcome of a loop with a CI policy, for an attempt that pushe
   assert.include(generated.outcomeInstructions.value, "usine ignores the marker");
   assert.strictEqual(
     generated.task,
-    `${prompt}${LABEL_INSTRUCTIONS}${generated.outcomeInstructions.value}${CI_INSTRUCTIONS}`,
+    `${prompt}${LABEL_INSTRUCTIONS}${generated.outcomeInstructions.value}${CI_INSTRUCTIONS}${ISSUE_INSTRUCTIONS}`,
   );
   assert.isTrue(
     generated.outcomeInstructions.value.endsWith(

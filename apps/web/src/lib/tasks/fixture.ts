@@ -1,3 +1,4 @@
+import { PluginName } from "@usine/core/plugin";
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { RunSummaryView, AttemptSummaryView, type RunStateTag } from "@usine/api/run";
@@ -7,7 +8,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
-import { ItemNumber, GitHubItemKey } from "@usine/core/item";
+import { PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
@@ -34,13 +35,16 @@ import {
 } from "@usine/api/board";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { TaskCommentView, TaskItemView, TaskLaneView, TaskView } from "@usine/api/task";
-import { Option, Schema } from "effect";
+import { Option } from "effect";
 import { taskUsageOf } from "~/lib/projects/fixture";
 
 export const taskRepository = RepositoryName.make("basaltbytes/usine");
 
 const keyOf = (number: number) =>
-  Schema.encodeSync(GitHubItemKey)(["github", taskRepository, ItemNumber.make(number)]);
+  sourceItemKey(PluginName.make("github"), [
+    taskRepository.toLowerCase(),
+    PullRequestNumber.make(number),
+  ]);
 
 const item = (
   number: number,
@@ -53,7 +57,7 @@ const item = (
   TaskItemView.make({
     itemKey: keyOf(number),
     kind,
-    number: ItemNumber.make(number),
+    number: PullRequestNumber.make(number),
     title,
     url: `https://github.com/${taskRepository}/${kind === "pr" ? "pull" : "issues"}/${number}`,
     state,
@@ -159,7 +163,7 @@ export const taskView = (
 export const fullTask = () =>
   taskView({
     repository: taskRepository,
-    number: ItemNumber.make(40),
+    number: PullRequestNumber.make(40),
     title: issue.title,
     current: conflicting.itemKey,
     lane: TaskLaneView.make({
@@ -288,7 +292,7 @@ const quiet = item(12, "issue", "Document the cycle budget reset", "issue-open",
 export const quietTask = () =>
   taskView({
     repository: taskRepository,
-    number: ItemNumber.make(12),
+    number: PullRequestNumber.make(12),
     title: quiet.title,
     current: quiet.itemKey,
     lane: TaskLaneView.make({

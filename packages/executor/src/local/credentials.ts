@@ -4,7 +4,7 @@ import type { RepositoryName } from "@usine/core/repository";
 import type { WorkerName } from "@usine/core/worker";
 import { Effect, FileSystem, Redacted } from "effect";
 import { credentialEnvironment, GH_CONFIG, ghHostsConfig } from "../credential-environment.ts";
-import { CredentialProvider, ExecutorOperationError, type WorkerCredential } from "../executor.ts";
+import { CodeHost, ExecutorOperationError, type WorkerCredential } from "../executor.ts";
 import { renewableCredential } from "../renewable-credential.ts";
 
 /**
@@ -37,7 +37,7 @@ export const sweepCredentials = Effect.fn("LocalExecutor.sweepCredentials")(func
 export const localCredentialsFor = Effect.fn("LocalExecutor.credentialsFor")(function* (
   root: string,
 ) {
-  const provider = yield* CredentialProvider;
+  const provider = yield* CodeHost;
   const fs = yield* FileSystem.FileSystem;
   return Effect.fn("LocalExecutor.credentials")(
     function* (
@@ -54,7 +54,7 @@ export const localCredentialsFor = Effect.fn("LocalExecutor.credentialsFor")(fun
       yield* fs.chmod(directory, 0o700);
       yield* fs.writeFileString(`${directory}/config.yml`, GH_CONFIG, { mode: 0o600 });
       const { published, refresh, scrub } = yield* renewableCredential(
-        provider.issue,
+        provider.credential,
         repository,
         attemptId,
         permissions,

@@ -1,6 +1,7 @@
+import { RepositoryName } from "@usine/core/repository";
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Schema } from "effect";
-import { ChangeNotice } from "../src/changes.ts";
+import { ChangeNotice, isStale, staleOn } from "../src/changes.ts";
 
 const decode = Schema.decodeUnknownEffect(ChangeNotice);
 
@@ -34,3 +35,10 @@ it.effect("refuses a negative revision, and a change without an ID", () =>
     expect(Exit.isFailure(anonymous)).toBe(true);
   }),
 );
+
+it("matches a repository from an opaque item's notice", () => {
+  const rule = staleOn({ kind: "item", repository: ["owner", "name"] });
+  const change = { kind: "item", id: "opaque", repository: RepositoryName.make("o/a") } as const;
+  expect(isStale(rule, { owner: "o", name: "a" }, change)).toBe(true);
+  expect(isStale(rule, { owner: "o", name: "b" }, change)).toBe(false);
+});

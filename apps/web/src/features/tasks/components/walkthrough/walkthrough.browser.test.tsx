@@ -3,7 +3,7 @@ import { encodeTaskPage, overviewViewAnswer } from "~/lib/testing/views";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
@@ -208,8 +208,8 @@ const coverage = TaskOutputView.make({
   size: 1536,
   createdAt: "2026-10-05T10:00:00.000Z",
   prunedAt: null,
-  item: ItemNumber.make(40),
-  pullRequest: ItemNumber.make(42),
+  item: PullRequestNumber.make(40),
+  pullRequest: PullRequestNumber.make(42),
   stale: true,
 });
 

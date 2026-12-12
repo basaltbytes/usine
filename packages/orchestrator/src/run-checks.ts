@@ -1,7 +1,7 @@
 import { WebRoutes } from "@usine/api/web";
 import type { CheckRunName, CheckRunState } from "@usine/core/check-run";
 import { ChangeBus } from "@usine/core/changes";
-import { GitHubItemKey, type ItemNumber } from "@usine/core/item";
+import { gitHubItemKey, GitHubItemKey, type GitHubItemNumber } from "@usine/github/item";
 import type { LoopName } from "@usine/core/loop";
 import { ProjectId, qualifyingProject, repositoryProjectSlug } from "@usine/core/project";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -94,7 +94,7 @@ export const taskPageUrl = (
   origin: URL,
   loop: LoopName,
   repository: RepositoryName,
-  item: ItemNumber,
+  item: GitHubItemNumber,
 ): URL => {
   const project = Option.getOrElse(qualifyingProject(loop), () =>
     repositoryProjectSlug(repository),
@@ -149,10 +149,10 @@ export class RunChecks extends Context.Service<
       const hasOutput = Effect.fn("RunChecks.hasOutput")(function* (
         loop: LoopName,
         repository: RepositoryName,
-        item: ItemNumber,
+        item: GitHubItemNumber,
         head: CommitSha,
       ) {
-        const stored = yield* outputs.list(repository, item, Option.none());
+        const stored = yield* outputs.list(gitHubItemKey(repository, item), Option.none());
         const runs = new Set(
           stored.filter(({ commit }) => Option.contains(commit, head)).map(({ runId }) => runId),
         );
@@ -167,7 +167,7 @@ export class RunChecks extends Context.Service<
         target: RunCheckTarget,
         check: CheckRunName,
         head: CommitSha,
-        item: ItemNumber,
+        item: GitHubItemNumber,
         state: CheckRunState,
         posted: Option.Option<RunCheckRun>,
       ) {

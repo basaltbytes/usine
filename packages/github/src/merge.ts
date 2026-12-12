@@ -1,4 +1,4 @@
-import type { ItemNumber } from "@usine/core/item";
+import type { GitHubItemNumber } from "./item.ts";
 import { MergeMethod } from "@usine/core/merge";
 import { CommitSha, type RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import { type Brand, Clock, Context, Effect, Layer, Option, Schema } from "effect";
@@ -123,7 +123,7 @@ export class GitHubMerges extends Context.Service<
     /** Reads the state, head, mergeability, and checks of a pull request, and how it can merge. */
     readonly candidate: (
       repository: RepositoryName,
-      pullRequest: ItemNumber,
+      pullRequest: GitHubItemNumber,
     ) => Effect.Effect<MergeCandidate, GitHubError>;
     /**
      * Merges the pull request with `method` while its head is `head`, and returns the commit that
@@ -132,7 +132,7 @@ export class GitHubMerges extends Context.Service<
      */
     readonly merge: (
       repository: RepositoryName,
-      pullRequest: ItemNumber,
+      pullRequest: GitHubItemNumber,
       head: CommitSha,
       method: MergeMethod,
     ) => Effect.Effect<CommitSha, GitHubError | GitHubMergeRefusedError>;
@@ -158,7 +158,7 @@ export class GitHubMerges extends Context.Service<
         return {
           candidate: Effect.fn("GitHubMerges.candidate")(function* (
             repository: RepositoryName,
-            pullRequest: ItemNumber,
+            pullRequest: GitHubItemNumber,
           ) {
             yield* Effect.annotateCurrentSpan({ repository, pullRequest });
             const { owner, name } = splitRepositoryName(repository);
@@ -204,7 +204,7 @@ export class GitHubMerges extends Context.Service<
           }),
           merge: Effect.fn("GitHubMerges.merge")(function* (
             repository: RepositoryName,
-            pullRequest: ItemNumber,
+            pullRequest: GitHubItemNumber,
             head: CommitSha,
             method: MergeMethod,
           ) {

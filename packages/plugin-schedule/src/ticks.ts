@@ -1,5 +1,6 @@
 import { CycleGeneration } from "@usine/core/cycle-budget";
-import { ItemKey } from "@usine/core/item";
+import { PluginName } from "@usine/core/plugin";
+import { type ItemKey, sourceItemKey } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import type { LoopName } from "@usine/core/loop";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
@@ -104,12 +105,8 @@ const earliest = (values: ReadonlyArray<DateTime.Utc>): Option.Option<DateTime.U
   return DateTime.make(Math.min(...values.map(DateTime.toEpochMillis)));
 };
 
-/**
- * The item of a repository's ticks. It keeps the `github` prefix that it had before the schedule
- * stream became a plugin, so that its runs keep their item.
- */
 const itemKey = (repository: RepositoryName): ItemKey =>
-  ItemKey.make(jsonKey(["github", canonicalRepositoryName(repository)]));
+  sourceItemKey(PluginName.make("schedule"), [canonicalRepositoryName(repository)]);
 
 const tickPayload = (due: DueTick): Schema.JsonObject => ({
   tick: {
@@ -127,7 +124,9 @@ const tickPayload = (due: DueTick): Schema.JsonObject => ({
  */
 const tickObservation = (due: DueTick): Observation => ({
   stream: due.loop.stream,
-  repository: due.repository,
+  repository: Option.some(due.repository),
+  ordinal: 0,
+  settledAt: Option.none(),
   item: itemKey(due.repository),
   cycleGeneration: CycleGeneration.make(0),
   payload: tickPayload(due),

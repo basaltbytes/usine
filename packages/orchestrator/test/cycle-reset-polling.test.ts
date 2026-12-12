@@ -1,3 +1,6 @@
+import type { ItemProjectionReader } from "@usine/engine/item-projection";
+import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { Harness } from "@usine/core/agent/brain";
@@ -23,16 +26,13 @@ import { alwaysHoldsLayer, inertGitHubLabelWriterLayer } from "./support/polling
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey } from "@usine/core/item";
+import { GitHubItemKey, GitHubItemNumber } from "@usine/github/item";
 import { RepositoryName } from "@usine/core/repository";
 import { CycleBudgetReset, CycleBudgets } from "@usine/engine/cycle-budget";
 import { AttentionAcknowledgement, AttentionAcknowledgements } from "@usine/engine/attention";
 import { GitHubApiError } from "@usine/github/github-app";
-import {
-  ItemContentHash,
-  ItemProjection,
-  ItemProjectionSource,
-} from "@usine/engine/item-projection";
+import { ItemContentHash, ItemProjection } from "@usine/engine/item-projection";
 import {
   EntityTag,
   GitHubPolling,
@@ -97,12 +97,16 @@ const readResetsRegistering = (registered: RepositoryName, budgets: CycleBudgets
     });
     const intake = yield* openGitHubIntake(loaded);
     yield* intake.resets.pipe(Effect.ignore);
-  }).pipe(Effect.provide(intakeTestLayer({ budgets, runs: unusedRunEngine() })));
+  }).pipe(
+    Effect.provide(
+      intakeTestLayer({ budgets, runs: unusedRunEngine(), projections: resetProjections }),
+    ),
+  );
 
 const cycleBudgetReset = (name: string, number: number) =>
   Schema.decodeEffect(CycleBudgetReset)({
     itemKey: ItemKey.make(jsonKey(["github", name, number])),
-    repository: RepositoryName.make(name),
+    source: PluginName.make("github"),
     generation: 1,
     ciSeen: true,
   });
@@ -130,12 +134,29 @@ const issuePayload = (number: number, labels: ReadonlyArray<string> = []): Issue
 const storedIssue = (number: number) =>
   ItemProjection.make({
     itemKey: ItemKey.make(jsonKey(["github", repository, number])),
-    repository,
-    source: ItemProjectionSource.make("github.issue"),
-    number: ItemNumber.make(number),
+    repository: Option.some(repository),
+    source: PluginName.make("github"),
+    stream: StreamName.make("github.issue"),
+    ordinal: GitHubItemNumber.make(number),
     contentHash: ItemContentHash.make("a".repeat(64)),
     payload: issuePayload(number),
   });
+
+const resetProjections: ItemProjectionReader["Service"] = {
+  get: (key: ItemKey) =>
+    Effect.succeed(
+      Option.map(Schema.decodeOption(GitHubItemKey)(key), ([, repo, number]) =>
+        ItemProjection.make({
+          ...storedIssue(number),
+          itemKey: key,
+          repository: Option.some(repo),
+        }),
+      ),
+    ),
+  list: () => Effect.succeed([]),
+  target: (id) => Effect.succeed({ kind: "item", id }),
+  unsettled: () => Effect.succeed([]),
+};
 
 const storedCursor = PollCursor.make({
   entityTag: Option.some(EntityTag.make('"stored"')),
@@ -193,8 +214,8 @@ describe("cycle reset polling", () => {
       };
       return Effect.gen(function* () {
         const reset = yield* Schema.decodeEffect(CycleBudgetReset)({
-          itemKey: ItemKey.make("pr-72"),
-          repository,
+          itemKey: storedIssue(72).itemKey,
+          source: PluginName.make("github"),
           generation: 1,
           ciSeen: true,
         });
@@ -279,7 +300,7 @@ describe("cycle reset polling", () => {
     return Effect.gen(function* () {
       const reset = yield* Schema.decodeEffect(CycleBudgetReset)({
         itemKey: storedIssue(72).itemKey,
-        repository,
+        source: PluginName.make("github"),
         generation: 1,
         ciSeen: true,
       });
@@ -317,6 +338,7 @@ describe("cycle reset polling", () => {
               itemKey === storedIssue(72).itemKey ? Option.some(storedIssue(72)) : Option.none(),
             ),
           list: () => Effect.succeed([]),
+          target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.succeed([]),
         }),
       ),
@@ -362,7 +384,15 @@ describe("cycle reset polling", () => {
         assert.deepStrictEqual(pending, []);
       }).pipe(
         Effect.provide(
-          pollingTestLayer(github, [], undefined, undefined, memoryCursorStore().store, budgets),
+          pollingTestLayer(
+            github,
+            [],
+            undefined,
+            undefined,
+            memoryCursorStore().store,
+            budgets,
+            resetProjections,
+          ),
         ),
       );
     },
@@ -446,7 +476,15 @@ describe("cycle reset polling", () => {
       assert.deepStrictEqual(pending, [reset]);
     }).pipe(
       Effect.provide(
-        pollingTestLayer(github, [], undefined, undefined, memoryCursorStore().store, budgets),
+        pollingTestLayer(
+          github,
+          [],
+          undefined,
+          undefined,
+          memoryCursorStore().store,
+          budgets,
+          resetProjections,
+        ),
       ),
     );
   });
@@ -493,7 +531,7 @@ describe("cycle reset polling", () => {
     return Effect.gen(function* () {
       const reset = yield* Schema.decodeEffect(CycleBudgetReset)({
         itemKey: storedIssue(72).itemKey,
-        repository,
+        source: PluginName.make("github"),
         generation: 1,
         ciSeen: true,
       });
@@ -523,6 +561,7 @@ describe("cycle reset polling", () => {
               itemKey === storedIssue(72).itemKey ? Option.some(storedIssue(72)) : Option.none(),
             ),
           list: () => Effect.succeed([]),
+          target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.succeed([]),
         }),
       ),
@@ -774,7 +813,7 @@ it.live(
         assert(admitted?._tag === "Claimed");
         const saved = yield* engine.inspect(admitted.runId);
         assert.notStrictEqual(saved.event.id, blocked.eventId);
-        assert.strictEqual(saved.task.trim(), "Updated task 72.");
+        assert.strictEqual(saved.task.trim(), `Updated task 72.${ISSUE_INSTRUCTIONS}`);
         for (let attempt = 0; attempt < 500; attempt += 1) {
           if ((yield* engine.inspect(admitted.runId)).run.state._tag === "Waiting") break;
           yield* Effect.sleep("10 millis");

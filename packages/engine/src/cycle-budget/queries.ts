@@ -1,8 +1,9 @@
 import { jsonKey } from "@usine/core/json-key";
-import type { RecordChange } from "../store/changes.ts";
+import { itemTarget } from "../item-projection/target.ts";
+import { type RecordChange } from "../store/changes.ts";
 import { CycleBudgetAsk, CycleBudgetAskId, LoopCycleCount } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
-import { RepositoryName } from "@usine/core/repository";
+import { EnginePersistenceError } from "../engine/error.ts";
 import { EventId } from "@usine/core/event";
 import * as RunState from "@usine/core/run/state";
 import { RunId } from "@usine/core/run";
@@ -13,7 +14,7 @@ import type { RunDatabaseClient } from "../database/database.ts";
 import {
   attempts,
   cycleReservations,
-  cycleResets,
+  itemProjections,
   itemCycleBudgets,
   runs,
   triggerEvents,
@@ -23,7 +24,7 @@ import { BudgetRow } from "./model.ts";
 
 const budgetSelection = {
   itemKey: itemCycleBudgets.itemKey,
-  repository: itemCycleBudgets.repository,
+  source: itemCycleBudgets.source,
   generation: itemCycleBudgets.generation,
   ask: itemCycleBudgets.askJson,
   resetPending: itemCycleBudgets.resetPending,
@@ -32,10 +33,6 @@ const budgetSelection = {
 const decodeBudget = Schema.decodeUnknownEffect(Schema.Array(BudgetRow), {
   onExcessProperty: "error",
 });
-const decodeAnsweredAsk = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ repository: RepositoryName })),
-  { onExcessProperty: "error" },
-);
 
 /** Returns the admission and reservation queries that run inside a Run store transaction. */
 export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange) => {
@@ -114,7 +111,7 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
           });
           yield* record({
             audience: { _tag: "Repository", repository: ask.repository },
-            target: { kind: "item", id: ask.itemKey },
+            target: yield* itemTarget(database, ask.itemKey),
           });
         }
         yield* Effect.logInfo("Cycle budget ask updated for a newly blocked event", {
@@ -134,11 +131,34 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
       return Option.some(ask);
     }
     if (Option.isNone(submission.cycleLimit)) return Option.none<CycleBudgetAsk>();
-    yield* database
-      .insert(itemCycleBudgets)
-      .values({ itemKey: submission.itemKey, repository: submission.repository })
-      .onConflictDoNothing()
-      .execute();
+    if (Option.isNone(current)) {
+      let source = Option.getOrUndefined(submission.source);
+      if (source === undefined) {
+        const [projection] = yield* database
+          .select({ source: itemProjections.source })
+          .from(itemProjections)
+          .where(eq(itemProjections.itemKey, submission.itemKey))
+          .execute();
+        if (projection === undefined) {
+          yield* Effect.logWarning("Cannot determine the cycle budget's source", {
+            itemKey: submission.itemKey,
+          });
+          return yield* EnginePersistenceError.make({
+            operation: "resolve cycle budget source",
+            cause: new Error(`No source or projection for ${submission.itemKey}`),
+          });
+        }
+        source = projection.source;
+      }
+      yield* database
+        .insert(itemCycleBudgets)
+        .values({
+          itemKey: submission.itemKey,
+          source,
+        })
+        .onConflictDoNothing()
+        .execute();
+    }
     const budget = yield* get(submission.itemKey);
     if (Option.isNone(budget))
       return yield* Effect.die(new Error("Cycle budget missing after insertion"));
@@ -168,7 +188,7 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
       });
       yield* record({
         audience: { _tag: "Repository", repository: ask.repository },
-        target: { kind: "item", id: ask.itemKey },
+        target: yield* itemTarget(database, ask.itemKey),
       });
     }
     yield* Effect.logWarning("Item cycle budget exhausted; operator reset required", {
@@ -226,20 +246,6 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     return rows.flatMap(({ ask }) => Option.toArray(ask));
   });
 
-  const answeredAskRepository = Effect.fn("CycleBudget.answeredAskRepository")(function* (
-    askId: CycleBudgetAskId,
-  ) {
-    yield* Effect.annotateCurrentSpan({ askId });
-    const rows = yield* database
-      .select({ repository: itemCycleBudgets.repository })
-      .from(cycleResets)
-      .innerJoin(itemCycleBudgets, eq(itemCycleBudgets.itemKey, cycleResets.itemKey))
-      .where(eq(cycleResets.askId, askId))
-      .execute()
-      .pipe(Effect.flatMap(decodeAnsweredAsk));
-    return Option.fromNullishOr(rows[0]?.repository);
-  });
-
   const pendingResets = Effect.fn("CycleBudget.pendingResets")(function* () {
     return yield* database
       .select(budgetSelection)
@@ -274,7 +280,6 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     reserve,
     get,
     asks,
-    answeredAskRepository,
     pendingResets,
     isCurrentEvent,
     currentEvent,

@@ -29,6 +29,7 @@ export const ChangeTarget = Schema.Struct({
     "permission",
   ]),
   id: Schema.String,
+  repository: Schema.optionalKey(RepositoryName),
 });
 export type ChangeTarget = typeof ChangeTarget.Type;
 

@@ -26,6 +26,7 @@ const ping = StreamView.make({
     variables: [Variable.make({ name: "item", type: TypeReference.make("string") })],
   }),
   condition: "required",
+  repository: "source",
   subject: "none",
   labels: false,
   pullRequest: false,

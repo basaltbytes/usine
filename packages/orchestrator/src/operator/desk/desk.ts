@@ -402,7 +402,10 @@ const makeDesk = Effect.gen(function* () {
       instance.config.repos,
       (repository) =>
         Effect.gen(function* () {
-          const items = yield* itemReader.list(repository.name, { limit: DESK_ITEMS });
+          const items = yield* itemReader.list(repository.name, {
+            source: gitHubPluginName,
+            limit: DESK_ITEMS,
+          });
           const matches = yield* loopMatches.matching(instance, repository, items);
           return { repository, items, matches };
         }),
@@ -410,16 +413,18 @@ const makeDesk = Effect.gen(function* () {
     );
 
     const links = new Map<ItemKey, BoardItemLink>();
-    for (const { items } of repositories) {
+    for (const { items, repository } of repositories) {
       for (const stored of items) {
-        const projected = yield* Effect.result(projectedItem(stored));
+        const projected = yield* Effect.result(projectedItem(repository.name, stored));
         // The Board reports an Item it can't project in Needs you.
         if (Result.isFailure(projected)) continue;
         links.set(projected.success.itemKey, BoardItemLink.make(projected.success));
       }
     }
 
-    const matches = repositories.flatMap(({ matches: repositoryMatches }) => repositoryMatches);
+    const matches = repositories.flatMap(({ repository, matches: repositoryMatches }) =>
+      repositoryMatches.map((match) => ({ ...match, repository: repository.name })),
+    );
     const matchedKeys = [...new Set(matches.map(({ item }) => item.itemKey))];
     const [history, sightings] = yield* Effect.all(
       [reader.forItems(matchedKeys), reader.sightings(matchedKeys)] as const,
@@ -486,7 +491,7 @@ const makeDesk = Effect.gen(function* () {
       );
 
     const notMoving: Array<StalledItemView> = [];
-    for (const { loop, item } of matches) {
+    for (const { loop, item, repository } of matches) {
       const link = links.get(item.itemKey);
       if (link === undefined) continue;
       const loopRuns = newestFirst.filter(
@@ -509,9 +514,9 @@ const makeDesk = Effect.gen(function* () {
       });
       if (Option.isNone(reason)) continue;
       yield* Effect.logDebug("Matched Item is not moving", {
-        repository: item.repository,
+        repository,
         loop: loop.name,
-        item: item.number,
+        item: item.ordinal,
         reason: reason.value._tag,
         ...Match.valueTags(reason.value, {
           AwaitingApproval: ({ run }) => ({ runId: run.id }),
@@ -537,7 +542,7 @@ const makeDesk = Effect.gen(function* () {
       });
       notMoving.push(
         StalledItemView.make({
-          repository: item.repository,
+          repository,
           loop: loop.name,
           item: link,
           reason: reason.value,

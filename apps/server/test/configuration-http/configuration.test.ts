@@ -990,6 +990,7 @@ it("serves each stream of the catalog at GET /capabilities, as a plugin declares
             variables: [Variable.make({ name: "item", type: TypeReference.make("string") })],
           }),
           condition: "required",
+          repository: "source",
           subject: "none",
           labels: false,
           pullRequest: false,
@@ -1009,6 +1010,7 @@ it("serves each stream of the catalog at GET /capabilities, as a plugin declares
             {
               name: "test.ping",
               label: "ping",
+              repository: "source",
               subject: "none",
               condition: "required",
               labels: false,

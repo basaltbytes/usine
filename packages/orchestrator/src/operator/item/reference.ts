@@ -1,0 +1,35 @@
+import { rawItemRef, type ItemKey } from "@usine/core/item";
+import { PluginName, StreamName } from "@usine/core/plugin";
+import type { ItemProjectionReader } from "@usine/engine/item-projection";
+import { Effect, Option } from "effect";
+import { TriggerSources } from "../../plugins/supervisor.ts";
+
+/** Describes the stored observation even if the source is no longer installed. */
+export const itemReferenceFor = Effect.gen(function* () {
+  const sources = yield* TriggerSources;
+  return Effect.fn("Operator.itemReference")(function* (
+    reader: ItemProjectionReader["Service"],
+    key: ItemKey,
+    eventStream?: StreamName,
+  ) {
+    yield* Effect.annotateCurrentSpan({ itemKey: key });
+    const projection = yield* reader.get(key);
+    const stream = Option.match(projection, {
+      onSome: (item) => item.stream,
+      onNone: () => eventStream ?? StreamName.make("unknown"),
+    });
+    const source = Option.getOrElse(
+      Option.orElse(
+        Option.map(projection, (item) => item.source),
+        () => sources.owner(stream),
+      ),
+      () => PluginName.make("unknown"),
+    );
+    const payload = Option.getOrElse(
+      Option.map(projection, (item) => item.payload),
+      () => ({}),
+    );
+    const described = sources.describe(source, stream, key, payload);
+    return Option.getOrElse(described, () => rawItemRef(key, source, stream));
+  });
+});

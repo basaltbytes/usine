@@ -271,7 +271,11 @@ describe("event-driven coordinator operator input", () => {
       ]);
       assert.strictEqual(report.message, "The tests need a database.");
       assert.isTrue(report.answeredOperator);
-      const completion = harvestedResult(report, { facts: [], unverifiedHandoff: Option.none() });
+      const completion = harvestedResult(report, {
+        facts: [],
+        unverifiedIssues: [],
+        unverifiedHandoff: Option.none(),
+      });
       assert(Result.isFailure(completion));
       assert.strictEqual(completion.failure._tag, "AgentFailure");
       assertAdmitted(attemptId, recording.outbound());
@@ -1045,7 +1049,11 @@ describe("event-driven coordinator operator input across restarts", () => {
       assert.isTrue(resumed.request.idleAnsweredOperator);
       assert.strictEqual(report.message, "The tests need a database.");
       assert.isTrue(report.answeredOperator);
-      const completion = harvestedResult(report, { facts: [], unverifiedHandoff: Option.none() });
+      const completion = harvestedResult(report, {
+        facts: [],
+        unverifiedIssues: [],
+        unverifiedHandoff: Option.none(),
+      });
       assert(Result.isFailure(completion));
       assert.strictEqual(completion.failure._tag, "AgentFailure");
       assertAdmitted(attemptId, recording.outbound());

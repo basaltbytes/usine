@@ -1,3 +1,4 @@
+import { gitHubPluginName } from "@usine/github/items";
 import { RequestPermissions, permits, InstanceScope } from "@usine/core/access";
 import { BillingPools } from "@usine/core/agent/pool";
 import { visibleInstance } from "../access.ts";
@@ -72,11 +73,14 @@ const makeStatistics = Effect.gen(function* () {
     since: Option.Option<DateTime.Utc>,
   ) {
     yield* Effect.annotateCurrentSpan({ repository });
-    const stored = yield* itemReader.list(repository, { limit: STATISTICS_ITEMS });
+    const stored = yield* itemReader.list(repository, {
+      source: gitHubPluginName,
+      limit: STATISTICS_ITEMS,
+    });
     const items: Array<ProjectedItem> = [];
     const mergedAt = new Map<ItemKey, DateTime.Utc>();
     for (const item of stored) {
-      const projected = yield* Effect.result(projectedItem(item));
+      const projected = yield* Effect.result(projectedItem(repository, item));
       // The Board reports an Item it can't project in Needs attention.
       if (Result.isFailure(projected)) continue;
       items.push(projected.success);

@@ -21,7 +21,7 @@ import {
   request,
   WORKER,
 } from "../../executor/test/ssh/support.ts";
-import { celWithSources } from "./support/sources.ts";
+import { schedulerTestLayer } from "./support/sources.ts";
 
 const yaml = (destination: string) => `version: 1
 repos: [{ name: acme/project }]
@@ -84,7 +84,7 @@ for (const restart of [false, true]) {
               sshStepExecutorLayer(config, [], { resolveAddress: connections.resolve }).pipe(
                 Layer.provideMerge(executor),
                 Layer.provide(testAppLayer),
-                Layer.provide(celWithSources),
+                Layer.provide(schedulerTestLayer),
               ),
             );
             return Context.get(context, Executor);

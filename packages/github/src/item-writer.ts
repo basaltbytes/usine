@@ -1,5 +1,5 @@
 import { RepositoryName, splitRepositoryName } from "@usine/core/repository";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "./item.ts";
 import { type Brand, Clock, Context, Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubIdentity } from "./identity/identity.ts";
@@ -40,7 +40,7 @@ export class GitHubItemWriter extends Context.Service<
      */
     readonly updateLabels: (
       repository: RepositoryName,
-      item: ItemNumber,
+      item: GitHubItemNumber,
       mutation: ItemLabelMutation,
     ) => Effect.Effect<ReadonlyArray<string>, GitHubError>;
   }
@@ -72,7 +72,7 @@ export class GitHubItemWriter extends Context.Service<
       return {
         updateLabels: Effect.fn("GitHubItemWriter.updateLabels")(function* (
           repository: RepositoryName,
-          item: ItemNumber,
+          item: GitHubItemNumber,
           mutation: ItemLabelMutation,
         ) {
           yield* Effect.annotateCurrentSpan({ repository, item });

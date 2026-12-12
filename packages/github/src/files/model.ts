@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "../item.ts";
 import { RepositoryName } from "@usine/core/repository";
 import { ChangedFile, CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
 import { type Brand, Schema } from "effect";
@@ -28,7 +28,7 @@ export class FileRead extends Schema.Class<FileRead, Brand.Brand<"@usine/github/
   "FileRead",
 )({
   repository: RepositoryName,
-  item: ItemNumber,
+  item: GitHubItemNumber,
   selection: FileChangesQuery,
 }) {}
 

@@ -5,7 +5,7 @@ import { DedupKey, Event, EventId } from "@usine/core/event";
 import { ApprovalRequirement, LoopPermissions } from "@usine/core/loop";
 import { OperatorActor } from "@usine/core/operator";
 import { StepName } from "@usine/core/step";
-import { type Brand, type DateTime, Schema } from "effect";
+import { type Brand, type DateTime, Option, Schema } from "effect";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import { Submission } from "./submission.ts";
 
@@ -69,6 +69,7 @@ export const runAgainSubmission = (
       receivedAt: identity.receivedAt,
     }),
     itemKey: ran.itemKey,
+    source: Option.none(),
     loop: ran.run.loop,
     step: request.step,
     approval: request.approval,

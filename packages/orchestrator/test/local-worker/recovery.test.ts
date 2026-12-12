@@ -8,7 +8,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName, WriterAccount, WriterAccountId } from "@usine/core/worker";
 import { Effect, FileSystem, Layer, Option, Result } from "effect";
-import { CheckoutRequest, CredentialProvider, Executor, hostLoginLockLayer } from "@usine/executor";
+import { CheckoutRequest, CodeHost, Executor, hostLoginLockLayer } from "@usine/executor";
 import { layer } from "@usine/executor/local";
 import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
 import {
@@ -32,7 +32,7 @@ import {
   runtime as sshRuntime,
   writesCredential,
 } from "../../../executor/test/ssh/support.ts";
-import { gitHubCredentialLayer } from "../../src/credentials.ts";
+import { gitHubCodeHostLayer } from "../../src/credentials.ts";
 import { testPersonalIdentity } from "../support/github-app.ts";
 
 const attempt = (worker: string, number: number) => ({
@@ -52,8 +52,10 @@ const ignored = {
   windows: Effect.die("A closed Attempt's comments are never harvested"),
 };
 
-const credentials = Layer.succeed(CredentialProvider)({
-  issue: () => Effect.die("Absent checkouts must not acquire credentials"),
+const credentials = Layer.succeed(CodeHost)({
+  cloneUrl: (name) => `https://github.com/${name}.git`,
+  webUrl: (name) => `https://github.com/${name}`,
+  credential: () => Effect.die("Absent checkouts must not acquire credentials"),
 });
 
 const noSalvage = Effect.die("Absent checkouts have no salvage to commit");
@@ -202,7 +204,7 @@ describe("recovery with a personal identity", () => {
             {
               storage,
               runtime: parentFailed,
-              credentials: gitHubCredentialLayer.pipe(Layer.provide(personal.layer)),
+              credentials: gitHubCodeHostLayer.pipe(Layer.provide(personal.layer)),
             },
             ({ lifecycle, placeFor }) =>
               Effect.gen(function* () {
@@ -239,7 +241,7 @@ describe("recovery with a personal identity", () => {
         minted: [],
         permissions: [],
         workers: [],
-        layer: gitHubCredentialLayer.pipe(Layer.provide(personal.layer)),
+        layer: gitHubCodeHostLayer.pipe(Layer.provide(personal.layer)),
       };
       return Effect.gen(function* () {
         const executor = yield* Executor;

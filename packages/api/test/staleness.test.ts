@@ -1,3 +1,4 @@
+import { RepositoryName } from "@usine/core/repository";
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
@@ -17,7 +18,6 @@ const entry = (key: Parameters<typeof table.get>[0]) => {
   if (found === undefined) throw new Error(`No staleness for ${key}`);
   return found;
 };
-const itemKey = (repository: string, number: number) => `["github","${repository}",${number}]`;
 
 describe("staleness", () => {
   it("is declared by every GET endpoint of the contract", () => {
@@ -62,8 +62,20 @@ describe("staleness", () => {
   it("makes a task stale on an item of its repository, whatever the case of its name", () => {
     const task = entry("operator.task");
     const params = { owner: "Acme", repository: "API", item: "7" };
-    expect(isStale(task, params, { kind: "item", id: itemKey("acme/api", 12) })).toBe(true);
-    expect(isStale(task, params, { kind: "item", id: itemKey("acme/web", 7) })).toBe(false);
+    expect(
+      isStale(task, params, {
+        kind: "item",
+        id: "opaque",
+        repository: RepositoryName.make("acme/api"),
+      }),
+    ).toBe(true);
+    expect(
+      isStale(task, params, {
+        kind: "item",
+        id: "opaque",
+        repository: RepositoryName.make("acme/web"),
+      }),
+    ).toBe(false);
     expect(isStale(task, params, { kind: "item", id: "not a key" })).toBe(false);
   });
 

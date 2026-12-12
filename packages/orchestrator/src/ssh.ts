@@ -317,7 +317,7 @@ export const sshStepExecutorLayer = (
   );
 
 /**
- * Provides the full engine and `WorkerStatus` for SSH Workers. Requires `CredentialProvider`,
+ * Provides the full engine and `WorkerStatus` for SSH Workers. Requires `CodeHost`,
  * `GitHubIdentity`, `TriggerCondition`, `LoopLabelWriter`, `AttemptRuntime` (built
  * before the engine), `Harnesses`, and `CurrentInstance`.
  */

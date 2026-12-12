@@ -370,23 +370,25 @@ export interface CredentialWorker {
   readonly kind: WorkerKind;
 }
 
-export class CredentialProvider extends Context.Service<
-  CredentialProvider,
+export class CodeHost extends Context.Service<
+  CodeHost,
   {
+    readonly cloneUrl: (repository: RepositoryName) => string;
+    readonly webUrl: (repository: RepositoryName) => string;
     /**
      * Returns a credential for `repository` only, with `permissions` (`read` can't push), for an
      * Attempt on `worker`. The local and SSH executors call it during `prepare` and again before
      * each expiry until the Attempt's resources are released; a failed renewal is logged and
      * retried after 30 seconds.
      */
-    readonly issue: (
+    readonly credential: (
       repository: RepositoryName,
       attemptId: AttemptId,
       permissions: LoopPermissions,
       worker: CredentialWorker,
     ) => Effect.Effect<WorkerCredential, CredentialUnavailableError>;
   }
->()("@usine/executor/executor/CredentialProvider") {}
+>()("@usine/executor/executor/CodeHost") {}
 
 /** The service that prepares checkouts, runs Attempts on a Worker, and releases their resources. */
 export class Executor extends Context.Service<

@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ItemNumber } from "@usine/core/item";
+import { GitHubItemNumber } from "../src/item.ts";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { Option } from "effect";
 import { ChangedFile, CommitRangeFilesQuery, FileChanges, FileRead } from "../src/files/model.ts";
@@ -9,7 +9,7 @@ const base = CommitSha.make("b".repeat(40));
 const read = (head: string) =>
   FileRead.make({
     repository: RepositoryName.make("basaltbytes/usine"),
-    item: ItemNumber.make(42),
+    item: GitHubItemNumber.make(42),
     selection: CommitRangeFilesQuery.make({ base, head: CommitSha.make(head.repeat(40)) }),
   });
 // Holds 2 * (4 + 46) = 100 bytes of path and patch text.

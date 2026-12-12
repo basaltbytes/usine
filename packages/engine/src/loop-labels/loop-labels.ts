@@ -1,5 +1,5 @@
 import type { AttemptId } from "@usine/core/attempt";
-import type { ItemKey, ItemNumber } from "@usine/core/item";
+import type { ItemKey, PullRequestNumber } from "@usine/core/item";
 import {
   LoopGreenLabels,
   type LoopLabelChange,
@@ -47,10 +47,13 @@ export class LoopLabelWriter extends Context.Service<
      * the earlier requests applied.
      */
     readonly apply: (
-      repository: RepositoryName,
-      item: ItemNumber,
+      item: ItemKey,
       change: LoopLabelChange,
-    ) => Effect.Effect<void, LoopLabelWriteError>;
+    ) => Effect.Effect<Option.Option<RepositoryName>, LoopLabelWriteError>;
+    readonly numberIn: (
+      item: ItemKey,
+      repository: RepositoryName,
+    ) => Option.Option<PullRequestNumber>;
   }
 >()("@usine/engine/loop-labels/loop-labels/LoopLabelWriter") {
   /** Declares no label change, for hosts that don't write to GitHub. */
@@ -58,7 +61,8 @@ export class LoopLabelWriter extends Context.Service<
     declared: () => Effect.succeedNone,
     outcomes: () => Effect.succeedNone,
     onGreen: () => Effect.succeedSome(LoopGreenLabels.make({})),
-    apply: () => Effect.void,
+    numberIn: () => Option.none(),
+    apply: () => Effect.succeedNone,
   });
 }
 

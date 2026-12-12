@@ -7,6 +7,7 @@ import {
   type RepositoryName,
   RepositoryRevision,
 } from "@usine/core/repository";
+import { gitHubSettledAt } from "@usine/github/items";
 import type { Observation } from "@usine/plugin/source";
 import { Effect, Option, Schema } from "effect";
 
@@ -38,7 +39,9 @@ export const observedGitHubItem = (
 ): Effect.Effect<Observation> =>
   Effect.sync(() => ({
     stream: observed.stream,
-    repository,
+    repository: Option.some(repository),
+    ordinal: observed.number,
+    settledAt: gitHubSettledAt(observed.payload),
     item: observed.item,
     cycleGeneration,
     payload: observed.payload,

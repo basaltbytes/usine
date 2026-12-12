@@ -1,9 +1,9 @@
-import { GitHubItemKey } from "@usine/core/item";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { type ChangedItem, ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import type { PendingReset } from "@usine/plugin/source";
 import { Effect, Option, Schema } from "effect";
-import { gitHubItemKey, issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import { issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import { GitHubItemKey, gitHubItemKey } from "@usine/github/item";
 import type { TriggerIntake } from "@usine/plugin/source";
 import type { UnfetchedItem } from "./unfetched-items.ts";
 
@@ -48,8 +48,13 @@ export const planResetRefresh = Effect.fn("PollingTriggers.planResetRefresh")(fu
   pending: ReadonlyArray<PendingReset>,
 ) {
   yield* Effect.annotateCurrentSpan({ repository });
-  const resets = pending.filter(
-    (reset) => canonicalRepositoryName(reset.repository) === canonicalRepositoryName(repository),
+  const resets = pending.filter((reset) =>
+    Option.exists(
+      Option.orElse(reset.repository, () =>
+        Option.map(decodeItemKey(reset.item), ([, owner]) => owner),
+      ),
+      (owner) => canonicalRepositoryName(owner) === canonicalRepositoryName(repository),
+    ),
   );
   const items = Option.all(resets.map(resetItem));
   if (Option.isNone(items)) {

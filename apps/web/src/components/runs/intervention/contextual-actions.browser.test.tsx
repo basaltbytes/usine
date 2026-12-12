@@ -13,7 +13,7 @@ import { AgentSessionId } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
 import { ChildTarget, ParentTarget } from "@usine/core/attempt/channel";
 import { EventId } from "@usine/core/event";
-import { ItemKey } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -47,6 +47,7 @@ declare module "vitest/browser" {
 const runId = RunId.make("intervention-test");
 const attemptId = AttemptId.make("attempt-2");
 const failedRun = RunView.make({
+  item: rawItemRef(ItemKey.make("issue-34")),
   agentBrain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),

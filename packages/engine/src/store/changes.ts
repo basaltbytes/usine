@@ -1,6 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
 import type { AttemptId } from "@usine/core/attempt";
+import { itemTarget } from "../item-projection/target.ts";
 import type { RunId } from "@usine/core/run";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -44,7 +45,7 @@ export const changeRecorder = (database: RunDatabaseClient, record?: RecordChang
       if (row === undefined) return;
       const audience = { _tag: "Repository", repository: row.repository } as const;
       yield* record({ audience, target: { kind: "run", id: runId } });
-      yield* record({ audience, target: { kind: "item", id: row.itemKey } });
+      yield* record({ audience, target: yield* itemTarget(database, row.itemKey) });
     });
   const changedAttempt = (attemptId: AttemptId) =>
     Effect.gen(function* () {

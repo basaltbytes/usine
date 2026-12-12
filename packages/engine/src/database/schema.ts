@@ -14,6 +14,7 @@ import { AgentName } from "@usine/core/agent";
 import { AttemptNumber, AttemptTask, AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { DedupKey, EventId } from "@usine/core/event";
+import type { PluginName, StreamName } from "@usine/core/plugin";
 import { ItemKey } from "@usine/core/item";
 import { CycleLimit, CycleBudgetAskId } from "@usine/core/cycle-budget";
 import {
@@ -153,7 +154,7 @@ export const itemCycleBudgets = snakeCase.table(
   "usine_item_cycle_budgets",
   {
     itemKey: text().$type<ItemKey>().primaryKey(),
-    repository: text().$type<RepositoryName>().notNull(),
+    source: text().$type<PluginName>().notNull(),
     generation: integer().notNull().default(0),
     askJson: text({ mode: "json" }).$type<unknown>(),
     resetPending: integer({ mode: "boolean" }).notNull().default(false),
@@ -524,17 +525,35 @@ export const itemProjections = snakeCase.table(
   "usine_item_projections",
   {
     itemKey: text().$type<ItemKey>().primaryKey(),
-    repository: text().$type<RepositoryName>().notNull(),
-    source: text().notNull(),
-    itemNumber: integer({ mode: "number" }).notNull(),
+    repository: text().$type<RepositoryName>(),
+    source: text().$type<PluginName>().notNull(),
+    stream: text().$type<StreamName>().notNull(),
+    settledAt: text(),
+    ordinal: integer({ mode: "number" }).notNull(),
     contentHash: text().notNull(),
     payloadJson: text({ mode: "json" }).$type<unknown>().notNull(),
     goneAt: text(),
   },
   (table) => [
-    check("usine_item_projections_number", sql`${table.itemNumber} >= 1`),
     check("usine_item_projections_payload_json_valid", jsonValid(table.payloadJson)),
-    uniqueIndex("usine_item_projection_number").on(table.repository, table.itemNumber),
+    index("usine_item_projection_repository").on(table.repository, table.ordinal),
+  ],
+);
+
+/** Issues that a successful step reported, indexed for task detail. */
+export const runIssues = snakeCase.table(
+  "usine_run_issues",
+  {
+    repository: text().$type<RepositoryName>().notNull(),
+    issueNumber: integer().notNull(),
+    runId: text().$type<RunId>().notNull(),
+    attemptId: text().$type<AttemptId>().notNull(),
+    itemKey: text().$type<ItemKey>().notNull(),
+    createdAt: text().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.repository, table.issueNumber] }),
+    index("usine_run_issues_run").on(table.runId),
   ],
 );
 

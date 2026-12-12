@@ -57,6 +57,7 @@ export const scheduleStream: StreamDescriptor<ScheduleSettings> = {
   ],
   environment: scheduleEnvironment,
   condition: "required",
+  repository: "source",
   subject: "none",
   labels: false,
   pullRequest: false,

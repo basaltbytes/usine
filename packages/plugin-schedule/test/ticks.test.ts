@@ -41,7 +41,7 @@ describe("The schedule source", () => {
       assert.deepStrictEqual(
         observed.map(({ stream, repository, item, cycleGeneration, fingerprint, loops }) => [
           stream,
-          repository,
+          Option.getOrThrow(repository),
           String(item),
           Number(cycleGeneration),
           fingerprint,
@@ -51,7 +51,7 @@ describe("The schedule source", () => {
           [
             loop.stream,
             loop.repositories[0] ?? assert.fail("the loop selects a repository"),
-            '["github","basaltbytes/usine"]',
+            '["schedule","basaltbytes/usine"]',
             0,
             ["basaltbytes/usine", "2026-08-31T09:00:00.000Z"],
             Option.some([loop.name]),
@@ -84,7 +84,7 @@ describe("The schedule source", () => {
       assert.strictEqual(cycle.skipped, 0);
       assert.deepStrictEqual(cycle.failures, []);
       assert.deepStrictEqual(
-        observed.map(({ repository }) => repository),
+        observed.map(({ repository }) => Option.getOrThrow(repository)),
         ["basaltbytes/one", "basaltbytes/two"],
       );
       for (const observation of observed) {
@@ -202,7 +202,7 @@ describe("The schedule source", () => {
         repositories: ["basaltbytes/failing", "basaltbytes/healthy"],
       });
       const intake = recordingIntake(observed, ({ repository }) =>
-        repository === "basaltbytes/failing" ? "fail" : "submit",
+        Option.getOrThrow(repository) === "basaltbytes/failing" ? "fail" : "submit",
       );
 
       const cycle = yield* tick(subscribed([loop]), intake);

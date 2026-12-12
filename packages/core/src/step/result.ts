@@ -1,4 +1,5 @@
 import { type Brand, Effect, Schema } from "effect";
+import { IssueNumber } from "../issue.ts";
 import { StepOutput, StepOutputRef } from "./output.ts";
 import { CommitSha } from "../repository.ts";
 import { AttemptId } from "../attempt/id.ts";
@@ -59,8 +60,18 @@ export class Comment extends Schema.TaggedClass<
   at: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 }) {}
 
-/** A commit, pull request, comment, or review recorded as evidence of an attempt's work. */
-export const StepResultFact = Schema.Union([Commit, PullRequest, Comment]);
+/** An issue opened by the agent in the run's work repository. */
+export class Issue extends Schema.TaggedClass<Issue, Brand.Brand<"@usine/core/step/result/Issue">>(
+  "StepResult/Issue",
+)("Issue", {
+  number: IssueNumber,
+  url: Schema.URLFromString,
+  title: Schema.NonEmptyString,
+  at: Schema.DateTimeUtcFromString,
+}) {}
+
+/** Evidence of the attempt's work. */
+export const StepResultFact = Schema.Union([Commit, PullRequest, Comment, Issue]);
 export type StepResultFact = typeof StepResultFact.Type;
 
 /** The agent's final message and the facts kept after workspace cleanup. */

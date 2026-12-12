@@ -13,7 +13,7 @@ import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -67,7 +67,7 @@ const link = (
   BoardItemLink.make({
     itemKey: ItemKey.make(`${boardRepository}:${number}`),
     kind,
-    number: ItemNumber.make(number),
+    number: PullRequestNumber.make(number),
     title,
     url: `https://github.com/${boardRepository}/${kind === "pr" ? "pull" : "issues"}/${number}`,
     state,

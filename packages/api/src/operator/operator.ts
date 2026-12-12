@@ -56,7 +56,7 @@ import {
 } from "../task/merge.ts";
 import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
@@ -691,7 +691,7 @@ export const OperatorApi = operatorApi.add(
         error: projectTaskErrors,
         params: {
           project: ProjectId,
-          item: Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
+          item: Schema.FiniteFromString.pipe(Schema.decodeTo(PullRequestNumber)),
         },
         query: Schema.Struct({ repository: RepositoryName }),
         success: TaskSummaryView,
@@ -846,7 +846,7 @@ export const OperatorApi = operatorApi.add(
         params: {
           owner: repositoryPart,
           repository: repositoryPart,
-          item: Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
+          item: Schema.FiniteFromString.pipe(Schema.decodeTo(PullRequestNumber)),
         },
         success: TaskSummaryView,
       })
@@ -858,7 +858,7 @@ export const OperatorApi = operatorApi.add(
         params: {
           owner: repositoryPart,
           repository: repositoryPart,
-          item: Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
+          item: Schema.FiniteFromString.pipe(Schema.decodeTo(PullRequestNumber)),
         },
         query: { entry: position, offset: position },
         success: ItemView,

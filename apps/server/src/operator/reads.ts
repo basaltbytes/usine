@@ -4,7 +4,7 @@ import type { ConfigurationEntityRequest } from "@usine/api/configuration";
 import type { TranscriptRequest } from "@usine/api/transcript";
 import type { ConfigurationRevisionNumber } from "@usine/config/configuration";
 import type { BoardLaneId } from "@usine/api/board";
-import type { ItemNumber } from "@usine/core/item";
+import type { GitHubItemNumber } from "@usine/github/item";
 import type { ProjectId } from "@usine/core/project";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
@@ -136,24 +136,24 @@ export const laneItemsRead = (project: ProjectId, laneId: BoardLaneId, offset: n
   );
 
 /** Reads the summary of the task of `item` for the caller, with its newest runs that fit. */
-export const taskRead = (repository: RepositoryName, item: ItemNumber) =>
+export const taskRead = (repository: RepositoryName, item: GitHubItemNumber) =>
   fromOperator((operator) => operator.taskSummary(repository, item)).pipe(
     Effect.flatMap(forCaller(personalTaskSummary)),
     Effect.map(taskSummary),
   );
 
 /** Reads the task of `item` with every run and their results, for the caller. */
-export const taskHistoryRead = (repository: RepositoryName, item: ItemNumber) =>
+export const taskHistoryRead = (repository: RepositoryName, item: GitHubItemNumber) =>
   fromOperator((operator) => operator.task(repository, item)).pipe(
     Effect.flatMap(forCaller(personalTask)),
   );
 
 /** Reads the task of `item` as its page first shows it, for the caller. */
-export const taskPageRead = (repository: RepositoryName, item: ItemNumber) =>
+export const taskPageRead = (repository: RepositoryName, item: GitHubItemNumber) =>
   Effect.map(taskHistoryRead(repository, item), taskPage);
 
 /** Serves the page of a task's runs from `offset`, each with its `can` for the caller. */
-export const taskRunsRead = (repository: RepositoryName, item: ItemNumber, offset: number) =>
+export const taskRunsRead = (repository: RepositoryName, item: GitHubItemNumber, offset: number) =>
   Effect.gen(function* () {
     const task = yield* fromOperator((operator) => operator.taskSummary(repository, item));
     const page = pageOf(task.runs, offset, TASK_RUNS_PAGE);
@@ -176,7 +176,7 @@ export const runDetailRead = (runId: RunId, request: TranscriptRequest) =>
 /** Serves the merge check of a pull request for the caller. */
 export const mergeCheckRead = (
   repository: RepositoryName,
-  pullRequest: ItemNumber,
+  pullRequest: GitHubItemNumber,
   head: Option.Option<CommitSha>,
 ) =>
   fromOperator((operator) => operator.mergeCheck(repository, pullRequest, head)).pipe(

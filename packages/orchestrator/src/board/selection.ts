@@ -1,3 +1,4 @@
+import { gitHubPluginName, isGitHubStream } from "@usine/github/items";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import type { ItemProjectionReader } from "@usine/engine/item-projection";
@@ -13,7 +14,10 @@ export const readBoardItems = Effect.fn("Board.readItems")(function* (
   runs: ReadonlyArray<RunSummary>,
 ) {
   yield* Effect.annotateCurrentSpan({ repository });
-  const history = yield* reader.list(repository, { limit: BOARD_HISTORY_ITEMS });
+  const history = yield* reader.list(repository, {
+    source: gitHubPluginName,
+    limit: BOARD_HISTORY_ITEMS,
+  });
   const included = new Set(history.map(({ itemKey }) => itemKey));
   const missing = new Set(
     runs.flatMap(({ itemKey, repository: runRepository, run }) =>
@@ -45,5 +49,7 @@ export const readBoardItems = Effect.fn("Board.readItems")(function* (
     additional: additional.length,
     missing: missing.size - additional.length,
   });
-  return [...history, ...additional].sort((left, right) => right.number - left.number);
+  return [...history, ...additional]
+    .filter((item) => isGitHubStream(item.stream) && Option.contains(item.repository, repository))
+    .sort((left, right) => right.ordinal - left.ordinal);
 });

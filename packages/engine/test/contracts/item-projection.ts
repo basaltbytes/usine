@@ -1,5 +1,6 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { DateTime, Effect, Option } from "effect";
 
@@ -7,13 +8,9 @@ import {
   ItemProjectionReader,
   ItemProjectionWriter,
 } from "../../src/item-projection/item-projection.ts";
-import {
-  ItemContentHash,
-  ItemProjection,
-  ItemProjectionSource,
-} from "../../src/item-projection/model.ts";
+import { ItemContentHash, ItemProjection } from "../../src/item-projection/model.ts";
 import { RunReader } from "../../src/run-reader/run-reader.ts";
-import { type PersistenceAdapter } from "./adapter.ts";
+import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
 
 export const itemProjectionContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} Item projections contract`, () => {
@@ -23,9 +20,10 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
         const repository = RepositoryName.make("basaltbytes/usine");
         const item = ItemProjection.make({
           itemKey: ItemKey.make("github:basaltbytes/usine:33"),
-          repository,
-          source: ItemProjectionSource.make("github.issue"),
-          number: ItemNumber.make(33),
+          repository: Option.some(repository),
+          source: PluginName.make("github"),
+          stream: StreamName.make("github.issue"),
+          ordinal: PullRequestNumber.make(33),
           contentHash: ItemContentHash.make("content-1"),
           payload: { number: 33, title: "Board lanes" },
         });
@@ -62,9 +60,10 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
         const repository = RepositoryName.make("basaltbytes/usine");
         const item = ItemProjection.make({
           itemKey: ItemKey.make("github:basaltbytes/usine:28"),
-          repository,
-          source: ItemProjectionSource.make("github.pr"),
-          number: ItemNumber.make(28),
+          repository: Option.some(repository),
+          source: PluginName.make("github"),
+          stream: StreamName.make("github.pr"),
+          ordinal: PullRequestNumber.make(28),
           contentHash: ItemContentHash.make("content-28"),
           payload: { number: 28, state: "OPEN" },
         });
@@ -103,6 +102,35 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
         }).pipe(Effect.provide(fixture.open));
       }).pipe(Effect.scoped),
     );
+    it.live("limits each source to its own newest projections in a shared repository", () =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const reader = yield* ItemProjectionReader;
+          const writer = yield* ItemProjectionWriter;
+          const repository = RepositoryName.make("acme/demo");
+          const github = PluginName.make("github");
+          const alerts = PluginName.make("alerts");
+          const projection = (source: PluginName, ordinal: number) =>
+            ItemProjection.make({
+              itemKey: sourceItemKey(source, [repository, ordinal]),
+              repository: Option.some(repository),
+              source,
+              stream: StreamName.make(`${source}.issue`),
+              ordinal,
+              contentHash: ItemContentHash.make(String(ordinal)),
+              payload: {},
+            });
+          const newest = projection(github, 12);
+          const alert = projection(alerts, 1765357200);
+          for (const item of [alert, newest, projection(github, 11)]) yield* writer.upsert(item);
+          const all = yield* reader.list(repository, { limit: 1 });
+          const filtered = yield* reader.list(repository, { source: github, limit: 1 });
+          assert.deepStrictEqual(all, [alert]);
+          assert.deepStrictEqual(filtered, [newest]);
+        }),
+      ),
+    );
     it.live("lists the open issues of one repository that are not marked gone", () =>
       Effect.gen(function* () {
         const fixture = yield* adapter.fixture;
@@ -115,10 +143,12 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
         ) =>
           ItemProjection.make({
             itemKey: ItemKey.make(`github:${owner}:${number}`),
-            repository: owner,
-            source: ItemProjectionSource.make(source),
-            number: ItemNumber.make(number),
+            repository: Option.some(owner),
+            source: PluginName.make("github"),
+            stream: StreamName.make(source),
+            ordinal: PullRequestNumber.make(number),
             contentHash: ItemContentHash.make(`content-${number}`),
+            settledAt: state === "OPEN" ? Option.none() : Option.some(DateTime.makeUnsafe(0)),
             payload: { number, state },
           });
 
@@ -140,8 +170,9 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
             DateTime.makeUnsafe("2026-10-20T12:00:00Z"),
           );
           const unsettledIssues = yield* reader.unsettled(
-            repository,
-            ItemProjectionSource.make("github.issue"),
+            PluginName.make("github"),
+            StreamName.make("github.issue"),
+            Option.some(repository),
           );
           assert.deepStrictEqual(unsettledIssues, [
             ItemKey.make(`github:${repository}:12`),

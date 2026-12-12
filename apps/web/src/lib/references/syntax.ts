@@ -1,4 +1,4 @@
-import { ItemNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Option, Schema } from "effect";
@@ -8,7 +8,10 @@ const LineNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 /** A task, run, source line, or name that usine text writes, before usine's data is read. */
 export const Reference = Schema.Union([
   /** `#<number>`, or `<owner>/<name>#<number>`. */
-  Schema.TaggedStruct("Task", { repository: Schema.NullOr(RepositoryName), number: ItemNumber }),
+  Schema.TaggedStruct("Task", {
+    repository: Schema.NullOr(RepositoryName),
+    number: PullRequestNumber,
+  }),
   /** A run ID, in text or a code span: 32 lowercase hex digits. */
   Schema.TaggedStruct("Run", { run: RunId }),
   /** `<path>:<line>` or `<path>:<line>-<end>` in a code span. */
@@ -54,7 +57,7 @@ const NAME = /^[\p{L}\p{N}][\p{L}\p{N}_.:/@ -]{0,99}$/u;
 const taskOf = (repository: string | undefined, number: string): Reference => ({
   _tag: "Task",
   repository: repository === undefined ? null : RepositoryName.make(repository),
-  number: ItemNumber.make(Number(number)),
+  number: PullRequestNumber.make(Number(number)),
 });
 
 /** A part of prose: plain text, or the text that writes a reference. */

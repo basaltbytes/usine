@@ -1,3 +1,4 @@
+import { OpenedIssue, SourceItem } from "~/components/item/source";
 import { CiHandoffLine, CiWaitLine } from "~/components/runs/ci";
 import {
   ArrowsClockwiseIcon,
@@ -147,7 +148,11 @@ export const RunHeader = ({
               <CiWaitLine run={run} />
             )}
           </span>
+          {Option.isNone(item) && <SourceItem item={run.item} />}
           <PullRequestMarks pullRequests={Option.toArray(items.pullRequest)} />
+          {run.issues.map((issue) => (
+            <OpenedIssue key={issue.number} issue={issue} />
+          ))}
           {detail.worker !== null && (
             <>
               <PageFact icon={TimerIcon}>

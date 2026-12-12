@@ -10,7 +10,7 @@ import type { WorkerName } from "@usine/core/worker";
 import { AttachRequest, type AttachmentId, InstallationCredential } from "@usine/gateway/admin";
 import { DateTime, Effect, Option, Redacted, Ref, Semaphore } from "effect";
 import {
-  CredentialProvider,
+  CodeHost,
   CredentialUnavailableError,
   type ExecutorOperation,
   type WorkerCredential,
@@ -84,7 +84,7 @@ export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFo
   onDetachFailure: (machine: SshMachine) => Effect.Effect<void>,
 ) {
   const { catalog } = yield* Harnesses;
-  const provider = yield* CredentialProvider;
+  const provider = yield* CodeHost;
   const active = new Set<AttachmentId>();
   const membership = yield* Semaphore.make(1);
 
@@ -326,7 +326,7 @@ export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFo
     );
 
     const credential = yield* renewableCredential(
-      provider.issue,
+      provider.credential,
       repository,
       attemptId,
       permissions,

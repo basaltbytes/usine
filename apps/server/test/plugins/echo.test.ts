@@ -223,7 +223,7 @@ layer(EchoInstance.layer.pipe(Layer.provide(NodeServices.layer)), { timeout: "60
           const fromWebhook = yield* Queue.take(observations);
           expect(fromWebhook).toMatchObject({
             stream: "echo.ping",
-            repository: "acme/api",
+            repository: Option.some(repository),
             payload: { ping: { greeting: "hi", message: "hi there", origin: "webhook" } },
           });
 

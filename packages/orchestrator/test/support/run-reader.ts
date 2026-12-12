@@ -14,6 +14,7 @@ export const boardHistory = (runs: ReadonlyArray<RunSummary>): BoardRunHistory =
       const { durationMillis, runningSince, unmeasured } = taskUsage([], views, new Map());
       return [
         ItemRunHistory.make({
+          issues: [],
           itemKey: first.itemKey,
           runCount: history.length,
           attemptCount: history.reduce((sum, run) => sum + run.attempts.length, 0),

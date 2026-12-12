@@ -531,7 +531,7 @@ describe("Attempt salvage check migration", () => {
           assert.strictEqual(attempt.salvage.value._tag, "Pushed");
           const sql = yield* SqlClient.SqlClient;
           const rows =
-            yield* sql`SELECT name FROM sqlite_master WHERE name = 'usine_item_projection_repository'`;
+            yield* sql`SELECT name FROM sqlite_master WHERE name = 'usine_item_projection_number'`;
           assert.deepStrictEqual(rows, []);
           const rejected =
             yield* sql`UPDATE usine_attempts SET salvage_json = 'not json' WHERE attempt_id = ${id}`.pipe(

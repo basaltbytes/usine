@@ -8,6 +8,10 @@ Provider connections distinguishes subscription tokens that cannot refresh from 
 
 Harness labels, pool labels, and saved-session resume commands load from `GET /api/configuration/capabilities` through the shared configuration capabilities query. The UI uses each command’s home variable and gateway availability metadata when rendering resume details. A transcript's plan-window meter appears once the pool labels load, under the pool's ID if the catalog doesn't declare it.
 
+## Run and task links
+
+The run header uses the source's item reference and links to issues the agent opened. A task's `openedBy` field links back to the run and its source item. Invalidate repository reads from the change target's `repository` field. Item keys are opaque.
+
 ## Issues and pull requests
 
 A task is named after its originating item: the earliest issue, or else, for a task with no issue such as a Dependabot pull request, the earliest pull request. Every page titles a task or run with that item's mark and title, so a pull request number is in a title only for a task without an issue. The task's other pull requests appear as marks beside it, never in the title.

@@ -1,3 +1,5 @@
+import { RepositoryName } from "@usine/core/repository";
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -6,7 +8,7 @@ import { ChangeBus, changeBusLayer, type ChangeTarget } from "@usine/core/change
 import { CycleLimit } from "@usine/core/cycle-budget";
 import { Event, EventId, DedupKey } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ItemKey, ItemNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { BillingPool, BillingPools, PoolDescriptor } from "@usine/core/agent/pool";
 import {
   AgentSessionId,
@@ -40,7 +42,6 @@ import { Submission } from "../../src/engine/submission.ts";
 import {
   ItemProjectionWriter,
   ItemProjection,
-  ItemProjectionSource,
   ItemContentHash,
 } from "../../src/item-projection/item-projection.ts";
 import { RunDatabase } from "../../src/database/database.ts";
@@ -127,7 +128,21 @@ it.effect(
             ),
           ).pipe(Effect.flip),
         );
-        yield* expectWrite(store.recordAndClaim(start, run), [{ kind: "run", id: run }]);
+        const source = RepositoryName.make("acme/source");
+        const writer = yield* ItemProjectionWriter;
+        yield* writer.upsert(
+          ItemProjection.make({
+            itemKey: start.itemKey,
+            repository: Option.some(source),
+            source: PluginName.make("github"),
+            stream: StreamName.make("github.issue"),
+            ordinal: 7,
+            contentHash: ItemContentHash.make("observed"),
+            payload: { number: 7 },
+          }),
+        );
+        const target = { kind: "item", id: start.itemKey, repository: source } as const;
+        yield* expectWrite(store.recordAndClaim(start, run), [{ kind: "run", id: run }, target]);
         yield* expectUnchanged(store.recordAndClaim(start, run));
         const started = yield* expectWrite(
           store.beginAttempt(run, WorkerName.make("local"), "local", Option.none()),
@@ -229,7 +244,7 @@ it.effect(
         });
         const blocked = yield* expectWrite(store.recordAndClaim(next, RunId.make("blocked")), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         assert(blocked.result._tag === "CycleBlocked");
         yield* expectUnchanged(store.recordAndClaim(next, RunId.make("blocked")));
@@ -244,16 +259,16 @@ it.effect(
         });
         yield* expectWrite(store.recordAndClaim(later, RunId.make("later-blocked")), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         yield* expectWrite(budgets.close(blocked.result.ask.id, "ItemClosed"), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         yield* expectUnchanged(budgets.close(blocked.result.ask.id, "ItemClosed"));
         const reopened = yield* expectWrite(store.recordAndClaim(next, RunId.make("blocked")), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         assert(reopened.result._tag === "CycleBlocked");
         const answer = Event.make({
@@ -263,19 +278,21 @@ it.effect(
         });
         yield* expectWrite(budgets.reset(reopened.result.ask.id, answer), [
           { kind: "attention", id: "instance" },
-          { kind: "item", id: start.itemKey },
+          target,
         ]);
         yield* expectUnchanged(budgets.reset(reopened.result.ask.id, answer));
         const item = ItemProjection.make({
           itemKey: ItemKey.make("older-linked-pr"),
-          repository: start.repository,
-          number: ItemNumber.make(41),
-          source: ItemProjectionSource.make("github.pr"),
+          repository: Option.some(start.repository),
+          ordinal: PullRequestNumber.make(41),
+          source: PluginName.make("github"),
+          stream: StreamName.make("github.pr"),
           contentHash: ItemContentHash.make("clean"),
           payload: { mergeable: "MERGEABLE", labels: [] },
         });
-        const writer = yield* ItemProjectionWriter;
-        yield* expectWrite(writer.upsert(item), [{ kind: "item", id: item.itemKey }]);
+        yield* expectWrite(writer.upsert(item), [
+          { kind: "item", id: item.itemKey, repository: start.repository },
+        ]);
         for (const [contentHash, payload] of [
           ["conflicting", { mergeable: "CONFLICTING", labels: [] }],
           ["labelled", { mergeable: "CONFLICTING", labels: ["review"] }],
@@ -288,11 +305,11 @@ it.effect(
                 payload: { ...payload, labels: [...payload.labels] },
               }),
             ),
-            [{ kind: "item", id: item.itemKey }],
+            [{ kind: "item", id: item.itemKey, repository: start.repository }],
           );
         const nextNow = yield* DateTime.now;
         yield* expectWrite(writer.markGone(item.itemKey, nextNow), [
-          { kind: "item", id: item.itemKey },
+          { kind: "item", id: item.itemKey, repository: start.repository },
         ]);
         const updatedNow = yield* DateTime.now;
         yield* expectUnchanged(writer.markGone(item.itemKey, updatedNow));

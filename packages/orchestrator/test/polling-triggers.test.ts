@@ -1,3 +1,4 @@
+import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
@@ -413,7 +414,7 @@ describe("TestPolling", () => {
         assert.deepStrictEqual(upgraded.fetched, [28, 29]);
         const projections = yield* items.list(watchedRepository, { limit: 10 });
         assert.strictEqual(
-          projections.find(({ number }) => number === 28)?.payload.baseRefOid,
+          projections.find(({ ordinal }) => ordinal === 28)?.payload.baseRefOid,
           "c".repeat(40),
         );
       }).pipe(Effect.provide(runtimeLayer(directory, github)));
@@ -426,7 +427,7 @@ describe("TestPolling", () => {
         assert.deepStrictEqual((yield* fetchedDuring(polling.poll(instance))).fetched, []);
         const mergeableOf = Effect.fn("test.mergeableOf")(function* (number: number) {
           const projections = yield* items.list(watchedRepository, { limit: 10 });
-          return projections.find((projection) => projection.number === number)?.payload.mergeable;
+          return projections.find((projection) => projection.ordinal === number)?.payload.mergeable;
         });
 
         // Merging #29 moves main; GitHub recomputes #28's mergeability lazily.
@@ -704,6 +705,7 @@ describe("TestPolling", () => {
           }),
       });
       const condition = triggerConditionLayer.pipe(
+        Layer.provide(itemProjectionReaderLayer),
         Layer.provide(CiFixRecheck.layer),
         Layer.provide(gitHubSourcesLayer),
         Layer.provide(appIdentityKind),
@@ -842,11 +844,13 @@ describe("TestPolling", () => {
                   )
                 : Option.none(),
             ),
-          apply: (_repository, _item, change) =>
+          numberIn: () => Option.none(),
+          apply: (_item, change) =>
             Effect.sync(() => {
               applied.push(change);
               const removed = new Set<string>(change.remove);
               remote.labels = remote.labels.filter((label) => !removed.has(label));
+              return Option.some(watchedRepository);
             }),
         });
         const executor = Layer.succeed(StepExecutor)({
@@ -1342,7 +1346,7 @@ describe("TestPolling", () => {
         // Ledger rows written before the codec existed must keep matching the
         // keys new polls produce.
         assert.strictEqual(originalSnapshot.itemKey, '["github","basaltbytes/usine",28]');
-        assert.strictEqual(originalSnapshot.task, "Implement issue 28.");
+        assert.strictEqual(originalSnapshot.task, `Implement issue 28.${ISSUE_INSTRUCTIONS}`);
         assert.strictEqual(originalSnapshot.agent.name, "developer");
         assert.strictEqual(originalSnapshot.agent.brain.harness, "codex");
         assert.strictEqual(originalSnapshot.agent.brain.model, "gpt-5.6-sol");
@@ -1388,7 +1392,7 @@ describe("TestPolling", () => {
 
         assert.strictEqual((yield* Ref.get(seenLabelEntityTags)).filter(Option.isSome).length, 4);
         const restoredSnapshot = yield* secondEngine.inspect(originalRun);
-        assert.strictEqual(restoredSnapshot.task, "Implement issue 28.");
+        assert.strictEqual(restoredSnapshot.task, `Implement issue 28.${ISSUE_INSTRUCTIONS}`);
         assert.strictEqual(restoredSnapshot.agent.name, "developer");
         const restoredCursors = yield* Ref.get(seenCursors);
         const restartCursor = restoredCursors[2];
@@ -1709,7 +1713,7 @@ describe("TestPolling", () => {
             Layer.succeed(ItemProjectionWriter)({
               upsert: (projection) =>
                 Effect.sync(() => {
-                  projections.set(projection.number, projection);
+                  projections.set(projection.ordinal, projection);
                   return true;
                 }),
               markGone: () => Effect.die("no Item goes missing in this test"),

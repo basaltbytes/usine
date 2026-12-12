@@ -1,3 +1,4 @@
+import { Issue } from "@usine/core/step/result";
 import { ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
@@ -145,12 +146,34 @@ export const boardHistoryQueries = (database: RunDatabaseClient) => {
             .where(and(selected, isNotNull(runPullRequestUrl)))
             .execute()
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Link))));
+          const issueRows = yield* database
+            .select({ itemKey: triggerEvents.itemKey, issue: sql<string>`fact.value` })
+            .from(runs)
+            .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))
+            .innerJoin(steps, eq(steps.runId, runs.runId))
+            .innerJoin(
+              sql`${jsonEach(steps.result, "$.facts")} as fact`,
+              sql`${jsonExtract(sql`fact.value`, "$._tag")} = 'Issue'`,
+            )
+            .where(selected)
+            .execute()
+            .pipe(
+              Effect.flatMap(
+                Schema.decodeUnknownEffect(
+                  Schema.Array(
+                    Schema.Struct({ itemKey: ItemKey, issue: Schema.fromJsonString(Issue) }),
+                  ),
+                ),
+              ),
+            );
+          const issuesByItem = EffectArray.groupBy(issueRows, ({ itemKey }) => itemKey);
           const loopsByItem = EffectArray.groupBy(loops, ({ itemKey }) => itemKey);
           const usageByItem = EffectArray.groupBy(usage, ({ itemKey }) => itemKey);
           const linksByItem = EffectArray.groupBy(links, ({ itemKey }) => itemKey);
           return totals.map((total) =>
             ItemRunHistory.make({
               ...total,
+              issues: (issuesByItem[total.itemKey] ?? []).map(({ issue }) => issue),
               loops: loopsByItem[total.itemKey] ?? [],
               pullRequestUrls: (linksByItem[total.itemKey] ?? []).map(({ url }) => url),
               usageSources: (usageByItem[total.itemKey] ?? []).map(({ runId, attempts }) =>

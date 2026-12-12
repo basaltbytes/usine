@@ -154,6 +154,12 @@ Download both with `npm pack @usine/api@<version>`, or read them from `node_modu
 - `GET /api/projects/:owner/:repository/tasks/:item` returns linked items, board lane, `runLanes` (the board lane each run was triggered from, for grouping task **History**), `runsTotal`, and the newest runs as `RunSummaryView`; fetch additional runs via `/tasks/:item/runs?offset=<n>`.
 - Usage and statistics list billing pools in catalog order (`pool` ID and `label`), and **Needs attention** pool warnings include the pool label. Plan-pool costs are estimates.
 
+## Run items and opened issues
+
+The run detail includes `item` with an opaque key, source, stream, label, and nullable URL. The run's `repository` is its work repository. Change targets of kind `item` include `repository` when the source observed the item in a repository.
+
+The `issues` array lists issues the agent opened and reported. Each entry includes the GitHub number, URL, title, and creation time. The issue's task page returns `openedBy` with the run ID and source item, or `null` when usine has no recorded origin.
+
 ## Item text
 
 `GET /api/projects/:owner/:repository/items/:item` returns paginated body, comments, reviews, and review-thread comments for a board item (up to 20 KB per page; pass `next.entry` and `next.offset` for subsequent pages). Returns HTTP 404 (`usine.item_not_found`) if the item is not on its project's board.
