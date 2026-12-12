@@ -402,8 +402,8 @@ const recordedHost = (settings: GitHubSettings) =>
         baseRefHead: (repository, baseRefName, known) =>
           record(github.polling.baseRefHead(repository, baseRefName, known)),
         snapshot: (repository, item) => record(github.polling.snapshot(repository, item)),
-        missingIssues: (repository, numbers) =>
-          record(github.polling.missingIssues(repository, numbers)),
+        checkOpenIssues: (repository, issues) =>
+          record(github.polling.checkOpenIssues(repository, issues)),
       };
       return Context.make(
         PluginGitHub,

@@ -138,7 +138,7 @@ const layerWith = (
 const failingGitHub: GitHubPolling["Service"] = {
   itemLabels: () => Effect.die("unused item labels"),
   baseRefHead: unmovedBaseRefHead,
-  missingIssues: () => Effect.succeed([]),
+  checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
   changes: () => Effect.die("unused"),
   labels: () => Effect.die("unused"),
   snapshot: () =>

@@ -193,7 +193,7 @@ const contentHash = (item: GitHubItem) =>
 const fakeGitHub = (items: Map<number, GitHubItem>): GitHubPolling["Service"] => ({
   itemLabels: () => Effect.die("unused item labels"),
   baseRefHead: unmovedBaseRefHead,
-  missingIssues: () => Effect.succeed([]),
+  checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
   labels: () =>
     Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
   changes: (_repository, cursor) =>

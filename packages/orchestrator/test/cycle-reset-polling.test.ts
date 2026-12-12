@@ -191,7 +191,7 @@ describe("cycle reset polling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
-        missingIssues: () => Effect.succeed([]),
+        checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
         snapshot: () => Effect.die("no Items on this page"),
@@ -268,7 +268,7 @@ describe("cycle reset polling", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
-      missingIssues: () => Effect.succeed([]),
+      checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
       labels: () =>
         Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
       snapshot: (_repository, item) =>
@@ -360,7 +360,7 @@ describe("cycle reset polling", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
-        missingIssues: () => Effect.succeed([]),
+        checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
         snapshot: () => Effect.die("no Item changed"),
@@ -456,7 +456,7 @@ describe("cycle reset polling", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
-      missingIssues: () => Effect.succeed([]),
+      checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
       labels: () =>
         Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
       snapshot: () => Effect.die("no Item changed"),
@@ -508,7 +508,7 @@ describe("cycle reset polling", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
-      missingIssues: () => Effect.succeed([]),
+      checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
       labels: () =>
         Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
       snapshot: (_repository, item) =>
@@ -636,7 +636,7 @@ it.live(
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
-        missingIssues: () => Effect.succeed([]),
+        checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
         changes: () =>

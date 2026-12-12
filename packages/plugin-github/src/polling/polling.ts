@@ -62,6 +62,11 @@ import { retryUnfetchedItems, UnfetchedItem } from "./unfetched-items.ts";
 
 const ITEM_CONCURRENCY = 4;
 
+const cursorLogFields = (cursor: PollCursor) => ({
+  watermark: Option.getOrNull(Option.map(cursor.watermark, DateTime.formatIso)),
+  conditional: Option.isSome(cursor.entityTag),
+});
+
 const WatchKey = Schema.NonEmptyString.pipe(Schema.brand("GitHubPollWatchKey"));
 type WatchKey = typeof WatchKey.Type;
 
@@ -291,6 +296,8 @@ export class PollingTriggers extends Context.Service<
       /** Checks open issues unless the last successful check started less than 10 minutes ago. */
       const checkOpenIssuesWhenDue = Effect.fn("PollingTriggers.checkOpenIssuesWhenDue")(function* (
         watched: WatchedRepository,
+        fetched: ReadonlyMap<number, ChangedItem>,
+        cursor: PollCursor,
       ) {
         yield* Effect.annotateCurrentSpan({ repository: watched.repository });
         const key = cursorKey(watched.repository);
@@ -305,9 +312,29 @@ export class PollingTriggers extends Context.Service<
             repository: watched.repository,
             lastCheckedAt: DateTime.formatIso(DateTime.makeUnsafe(lastCheck)),
           });
-          return NO_OPEN_ISSUE_CHECK;
+          return { ...NO_OPEN_ISSUE_CHECK, repairs: [] };
         }
         const checked = yield* checkOpenIssues(watched.intake, watched.repository);
+        const missed = checked.changed.filter(({ number }) => !fetched.has(number));
+        if (missed.length > 0) {
+          yield* Effect.logInfo("Refreshing issues that changed since their last observation", {
+            repository: watched.repository,
+            ...cursorLogFields(cursor),
+            items: missed.map(({ number, updatedAt }) => ({
+              number,
+              updatedAt: DateTime.formatIso(updatedAt),
+            })),
+          });
+        }
+        const repairs = yield* Effect.forEach(
+          missed,
+          (item) =>
+            evaluateChangedItem(watched.intake, watched.repository, item, {
+              detected: false,
+              openPullRequest: false,
+            }),
+          { concurrency: ITEM_CONCURRENCY },
+        );
         if (checked.failures.length === 0 && Option.isNone(checked.nextPollAt)) {
           yield* Ref.update(openIssueChecks, (checks) => new Map(checks).set(key, now));
         } else {
@@ -317,7 +344,7 @@ export class PollingTriggers extends Context.Service<
             rateLimited: Option.isSome(checked.nextPollAt),
           });
         }
-        return checked;
+        return { ...checked, repairs };
       });
 
       const pollRepository = Effect.fn("PollingTriggers.pollRepository")(function* (
@@ -381,13 +408,6 @@ export class PollingTriggers extends Context.Service<
               backlog: detected.backlog,
             });
           }
-          // Items fetched only because the cursor or a reset kept them: refreshed open pull
-          // requests, Items whose Loops failed before this process or instance, and targeted Items.
-          const cursorOnly = new Set(
-            [...refresh.refreshed, ...retrying, ...targeted]
-              .map(({ number }) => number)
-              .filter((number) => !detectedNumbers.has(number)),
-          );
           if (retrying.length > 0) {
             yield* Effect.logInfo(
               "Evaluating Items whose Loops failed before this process started or the instance was reloaded",
@@ -401,6 +421,7 @@ export class PollingTriggers extends Context.Service<
           yield* Effect.logDebug("Refreshing detected Items and open pull requests", {
             repository: watched.repository,
             detection: detected._tag,
+            ...cursorLogFields(stored.cursor),
             openPullRequests: stored.openPullRequests.length,
             refreshedPullRequests: refresh.refreshed.length,
             items: items.size,
@@ -409,13 +430,16 @@ export class PollingTriggers extends Context.Service<
             items.values(),
             (item) =>
               evaluateChangedItem(watched.intake, watched.repository, item, {
-                cursorOnly: cursorOnly.has(item.number),
+                detected: detectedNumbers.has(item.number),
                 openPullRequest: stored.openPullRequests.some(
                   ({ number }) => number === item.number,
                 ),
               }),
             { concurrency: ITEM_CONCURRENCY },
           );
+          const openIssueCheck = yield* checkOpenIssuesWhenDue(watched, items, stored.cursor);
+          yield* hints.defer(openIssueCheck.nextPollAt);
+          evaluations.push(...openIssueCheck.repairs);
           const observed = evaluations.flatMap((evaluation) =>
             evaluation._tag === "Evaluated" ? [evaluation] : [],
           );
@@ -424,19 +448,20 @@ export class PollingTriggers extends Context.Service<
               evaluation._tag === "Unfetched" ? [evaluation.unfetched] : [],
             )
             .sort((left, right) => left.number - right.number);
-          const unfetchedNumbers = new Set<number>(unfetchedItems.map(({ number }) => number));
-          const evaluated = (number: number) => items.has(number) && !unfetchedNumbers.has(number);
+          const evaluated = new Set(
+            evaluations.flatMap((evaluation) =>
+              evaluation._tag === "Unfetched" ? [] : [evaluation.item.number],
+            ),
+          );
           const itemCycles = observed.map(({ cycle }) => cycle);
-          const openIssueCheck = yield* checkOpenIssuesWhenDue(watched);
-          yield* hints.defer(openIssueCheck.nextPollAt);
           // An Item the cycle did not evaluate keeps its recorded failures.
           const failingItems = [
-            ...stored.failingItems.filter(({ number }) => !evaluated(number)),
+            ...stored.failingItems.filter(({ number }) => !evaluated.has(number)),
             ...observed.flatMap(({ failing }) => Option.toArray(failing)),
           ].sort((left, right) => left.number - right.number);
           // An open pull request the cycle did not evaluate keeps its entry.
           const openPullRequests = [
-            ...stored.openPullRequests.filter(({ number }) => !evaluated(number)),
+            ...stored.openPullRequests.filter(({ number }) => !evaluated.has(number)),
             ...observed.flatMap(({ item, snapshot }) =>
               Option.toArray(openPullRequest(item, snapshot)),
             ),
@@ -462,7 +487,7 @@ export class PollingTriggers extends Context.Service<
           // a failure, the old cursor stays so the next cycle polls again.
           if (
             detected._tag === "RepositoryChanges" ||
-            items.size > 0 ||
+            evaluations.length > 0 ||
             preflight.entityTagChanged ||
             !Equal.equals(baseRefHeads, stored.baseRefHeads)
           ) {

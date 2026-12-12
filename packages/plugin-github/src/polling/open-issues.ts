@@ -2,33 +2,34 @@ import type { RepositoryName } from "@usine/core/repository";
 import { issueStreamName } from "@usine/github/items";
 import { GitHubItemKey, gitHubItemKey } from "@usine/github/item";
 import { PluginGitHub } from "@usine/github/plugin";
+import type { ChangedIssue } from "@usine/github/polling";
 import type { TriggerIntake } from "@usine/plugin/source";
 import { Array as Arr, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import { type PollFailure, pollFailure, repositoryFailureLogFields } from "./cycle.ts";
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
+const decodeUpdatedAt = Schema.decodeUnknownOption(Schema.DateTimeUtcFromString);
 
 /** The cooldown after a successful open issue check of a repository. */
 export const OPEN_ISSUE_CHECK_INTERVAL = Duration.minutes(10);
 
 /** The result of one open issue check in a poll cycle. */
 interface OpenIssueCheck {
-  /** The issues that GitHub no longer has and that the intake marked gone. */
-  readonly goneIssues: number;
+  /** Issues whose stored snapshots are stale. */
+  readonly changed: ReadonlyArray<ChangedIssue>;
   readonly failures: ReadonlyArray<PollFailure>;
   readonly nextPollAt: Option.Option<DateTime.Utc>;
 }
 
 export const NO_OPEN_ISSUE_CHECK: OpenIssueCheck = {
-  goneIssues: 0,
+  changed: [],
   failures: [],
   nextPollAt: Option.none(),
 };
 
 /**
- * Reports each issue that the intake holds as open in `repository` and GitHub no longer has as
- * gone, which marks it gone and revokes its unstarted Runs. Reports GitHub request failures
- * without failing the cycle; fails on persistence errors.
+ * Marks missing issues as gone and returns changed issues for the cycle to observe.
+ * Reports GitHub request failures without failing the cycle. Fails on persistence errors.
  */
 export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(function* (
   intake: TriggerIntake,
@@ -37,10 +38,11 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
   yield* Effect.annotateCurrentSpan({ repository });
   const github = yield* PluginGitHub;
   const unsettled = yield* intake.unsettled(issueStreamName, Option.some(repository));
-  const open = Arr.filterMap(unsettled, (key) =>
-    Option.match(decodeItemKey(key), {
+  const open = Arr.filterMap(unsettled, ({ itemKey, payload }) =>
+    Option.match(decodeItemKey(itemKey), {
       onNone: () => Result.failVoid,
-      onSome: ([, , number]) => Result.succeed(number),
+      onSome: ([, , number]) =>
+        Result.succeed({ number, updatedAt: decodeUpdatedAt(payload.updatedAt) }),
     }),
   );
   if (open.length === 0) {
@@ -49,7 +51,7 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
     });
     return NO_OPEN_ISSUE_CHECK;
   }
-  const result = yield* Effect.result(github.polling.missingIssues(repository, open));
+  const result = yield* Effect.result(github.polling.checkOpenIssues(repository, open));
   if (Result.isFailure(result)) {
     const error = result.failure;
     if (error._tag === "GitHubRateLimitError") {
@@ -71,7 +73,8 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
       failures: [pollFailure(repository, error)],
     };
   }
-  for (const number of result.success) {
+  const { missing, changed } = result.success;
+  for (const number of missing) {
     yield* intake.gone(issueStreamName, Option.some(repository), gitHubItemKey(repository, number));
     yield* Effect.logInfo("GitHub no longer has an open issue; it leaves the open lanes", {
       repository,
@@ -81,7 +84,8 @@ export const checkOpenIssues = Effect.fn("PollingTriggers.checkOpenIssues")(func
   yield* Effect.logDebug("Checked open issues against GitHub", {
     repository,
     openIssues: open.length,
-    missingIssues: result.success.length,
+    missingIssues: missing.length,
+    changedIssues: changed.length,
   });
-  return { ...NO_OPEN_ISSUE_CHECK, goneIssues: result.success.length } satisfies OpenIssueCheck;
+  return { ...NO_OPEN_ISSUE_CHECK, changed } satisfies OpenIssueCheck;
 });

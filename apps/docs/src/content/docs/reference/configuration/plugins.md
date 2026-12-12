@@ -79,7 +79,11 @@ The server sends the instance ID in `Usine-Origin` and a stable delivery key in 
 
 ## GitHub plugin
 
-The `github` plugin polls the registered repositories and, with a GitHub App, takes webhook hints that make it read a repository sooner. Polling detects every GitHub change; webhook hints reduce latency. The interval of CI reads is [`settings.ci_poll_interval`](/reference/configuration/settings/#instance-settings), a core setting.
+The `github` plugin polls the registered repositories and, with a GitHub App, takes webhook hints that make it read a repository sooner. The interval of CI reads is [`settings.ci_poll_interval`](/reference/configuration/settings/#instance-settings), a core setting.
+
+On the first poll after startup, the plugin checks the issues that the board shows as open against GitHub. It repeats the check on the first poll at least 10 minutes after each successful check. If GitHub reports that an issue is closed or has a newer update time, the plugin fetches the latest snapshot, updates the board, and reevaluates the loops. This recovers missed label changes, title and body edits, and closures, including those caused by merging a pull request.
+
+The check only covers issues the board shows as open. It cannot recover a missed reopen of a settled issue or a missed pull request change, such as a close without a merge.
 
 | Field in `plugins.github` | Type | Default | Description |
 | --- | --- | --- | --- |

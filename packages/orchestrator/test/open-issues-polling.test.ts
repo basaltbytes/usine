@@ -22,7 +22,7 @@ import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import { RunEngine } from "@usine/engine/engine";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
-import { gitHubItemKey } from "@usine/github/item";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Source } from "@usine/expression/expression-engine";
@@ -31,11 +31,13 @@ import {
   ChangedIssue,
   ContentHash,
   EntityTag,
+  GitHubItemNotFoundError,
   GitHubPolling,
   IssueSnapshot,
   PollCursor,
   RepositoryChanges,
   RepositoryLabelCatalog,
+  RepositoryLabelsNotModified,
   RepositoryNotModified,
 } from "@usine/github/polling";
 import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
@@ -46,6 +48,7 @@ import {
   alwaysHoldsLayer,
   inertGitHubLabelWriterLayer,
   pollingTestLayer,
+  memoryCursorStore,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
@@ -118,6 +121,37 @@ const issue28 = IssueSnapshot.make({
   },
 });
 
+const closedAt = "2026-08-30T21:00:00Z";
+const closed = IssueSnapshot.make({
+  contentHash: ContentHash.make("b".repeat(64)),
+  payload: {
+    ...issue28.payload,
+    state: "CLOSED",
+    stateReason: "COMPLETED",
+    updatedAt: closedAt,
+    closedAt,
+    closedByPullRequestsReferences: {
+      totalCount: 1,
+      nodes: [
+        {
+          number: 29,
+          state: "MERGED",
+          isDraft: false,
+          url: "https://github.com/basaltbytes/usine/pull/29",
+        },
+      ],
+    },
+  },
+});
+
+const projectedOpenIssue: ItemProjectionReader["Service"] = {
+  get: () => Effect.succeedNone,
+  list: () => Effect.die("the poll does not list projections"),
+  target: (id) => Effect.succeed({ kind: "item", id }),
+  unsettled: () =>
+    Effect.succeed([{ itemKey: gitHubItemKey(repository, 28), payload: issue28.payload }]),
+};
+
 const gatedExecutor = Layer.succeed(StepExecutor)({
   workers: Effect.succeed([WorkerName.make("local")]),
   isLive: () => Effect.succeed(false),
@@ -171,77 +205,95 @@ const waitForState = Effect.fn("test.waitForState")(function* (
   return yield* Effect.die(`Run ${runId} did not reach ${tag}`);
 });
 
+const notFound = GitHubItemNotFoundError.make({
+  operation: "fetch-issue-snapshot",
+  item: 28,
+  message: "GitHub has no issue 28",
+});
+const originalTime = DateTime.makeUnsafe(issue28.payload.updatedAt);
+const changedIssue = ChangedIssue.make({ number: 28, updatedAt: DateTime.makeUnsafe(closedAt) });
+
+const startWithOpenIssue = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const currentDirectory = yield* fileSystem.makeTempDirectoryScoped({
+    directory: sqliteTempDirectory(),
+    prefix: "usine-open-issues-",
+  });
+  const directory = InstanceDirectory.make(currentDirectory);
+  const instance = yield* instanceWith([loop]);
+  const github: GitHubPolling["Service"] = {
+    labels: () => Effect.succeed(emptyCatalog),
+    changes: (_, cursor) =>
+      Effect.succeed(
+        Option.isNone(cursor.entityTag)
+          ? RepositoryChanges.make({
+              cursor: PollCursor.make({
+                entityTag: Option.some(EntityTag.make('W/"unchanged"')),
+                watermark: Option.some(originalTime),
+              }),
+              items: [ChangedIssue.make({ number: 28, updatedAt: originalTime })],
+              backlog: false,
+              nextPollAt: Option.none(),
+            })
+          : RepositoryNotModified.make({ cursor, nextPollAt: Option.none() }),
+      ),
+    snapshot: () => Effect.succeed(issue28),
+    itemLabels: () => Effect.die("unused item labels"),
+    baseRefHead: unmovedBaseRefHead,
+    checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
+  };
+  const runId = yield* Effect.gen(function* () {
+    const polling = yield* TestPolling;
+    const cycle = yield* polling.poll(instance);
+    const submission = cycle.submissions[0];
+    assert(submission?._tag === "Claimed");
+    yield* waitForState(submission.runId, "Waiting");
+    return submission.runId;
+  }).pipe(Effect.provide(processLayer(directory, github)));
+  return { directory, github, instance, runId };
+});
+
 describe("TestPolling open-issue check", () => {
-  it.live(
-    "marks an open issue GitHub no longer has as gone and moves its card out of the open lanes",
-    () =>
+  it.live.each(["deleted", "closed by a merge", "missing when fetching a missed close"] as const)(
+    "moves an issue %s out of the open lanes on restart despite a 304",
+    (outcome) =>
       Effect.gen(function* () {
         const fixtureConfig = yield* config;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const currentDirectory = yield* fileSystem.makeTempDirectoryScoped({
-          directory: sqliteTempDirectory(),
-          prefix: "usine-open-issues-",
-        });
-        const directory = InstanceDirectory.make(currentDirectory);
-        const instance = yield* instanceWith([loop]);
-        let deleted = false;
-        const asked: Array<ReadonlyArray<number>> = [];
-        const github: GitHubPolling["Service"] = {
-          labels: () => Effect.succeed(emptyCatalog),
-          changes: (_, cursor) =>
+        const { directory, github, instance, runId } = yield* startWithOpenIssue;
+        const restarted: GitHubPolling["Service"] = {
+          ...github,
+          snapshot: () =>
+            outcome === "closed by a merge" ? Effect.succeed(closed) : Effect.fail(notFound),
+          checkOpenIssues: (_, open) =>
             Effect.succeed(
-              Option.isNone(cursor.entityTag)
-                ? RepositoryChanges.make({
-                    cursor: PollCursor.make({
-                      entityTag: Option.some(EntityTag.make('W/"unchanged"')),
-                      watermark: Option.some(DateTime.makeUnsafe("2026-08-30T20:00:00Z")),
-                    }),
-                    items: [
-                      ChangedIssue.make({
-                        number: 28,
-                        updatedAt: DateTime.makeUnsafe("2026-08-30T20:00:00Z"),
-                      }),
-                    ],
-                    backlog: false,
-                    nextPollAt: Option.none(),
-                  })
-                : RepositoryNotModified.make({ cursor, nextPollAt: Option.none() }),
+              outcome === "deleted"
+                ? { missing: open.map(({ number }) => number), changed: [] }
+                : { missing: [], changed: [changedIssue] },
             ),
-          snapshot: () => Effect.succeed(issue28),
-          itemLabels: () => Effect.die("unused item labels"),
-          baseRefHead: unmovedBaseRefHead,
-          missingIssues: (_, numbers) =>
-            Effect.sync(() => {
-              asked.push(numbers);
-              return deleted ? numbers : [];
-            }),
         };
-
-        const runId = yield* Effect.gen(function* () {
-          const polling = yield* TestPolling;
-          const cycle = yield* polling.poll(instance);
-          const submission = cycle.submissions[0];
-          assert(submission?._tag === "Claimed");
-          yield* waitForState(submission.runId, "Waiting");
-          return submission.runId;
-        }).pipe(Effect.provide(processLayer(directory, github)));
-        assert.deepStrictEqual(asked, [[28]]);
-
-        // Change detection never lists a deleted issue again; the next process
-        // checks the open issue on its first cycle.
-        deleted = true;
         yield* Effect.gen(function* () {
           const polling = yield* TestPolling;
           const items = yield* ItemProjectionReader;
           const cycle = yield* polling.poll(instance);
           assert.deepStrictEqual(cycle.failures, []);
           assert.strictEqual(cycle.changedItems, 0);
+          const stored = yield* items.list(repository, { limit: 10 });
+          const projection = stored[0];
+          assert(projection !== undefined);
+          if (outcome !== "closed by a merge") {
+            assert(Option.isSome(projection.goneAt));
+          } else {
+            assert(Option.isNone(projection.goneAt));
+            assert.deepStrictEqual(projection.payload, closed.payload);
+            assert.deepStrictEqual(
+              projection.settledAt,
+              Option.some(DateTime.makeUnsafe(closedAt)),
+            );
+          }
           const revoked = yield* waitForState(runId, "Canceled");
           assert(revoked.run.state._tag === "Canceled");
           assert.strictEqual(revoked.run.state.reason._tag, "Revoked");
 
-          const stored = yield* items.list(repository, { limit: 10 });
-          assert(stored[0] !== undefined && Option.isSome(stored[0].goneAt));
           const managed = fixtureConfig.repos[0];
           assert(managed !== undefined);
           const board = yield* projectBoard(managed, [], stored, [], catalog.pools);
@@ -253,9 +305,153 @@ describe("TestPolling open-issue check", () => {
             Option.some(repository),
           );
           assert.deepStrictEqual(currentOpenIssues, []);
-        }).pipe(Effect.provide(processLayer(directory, github)));
-        assert.deepStrictEqual(asked, [[28], [28]]);
+        }).pipe(Effect.provide(processLayer(directory, restarted)));
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "fails the poll without marking a REST-detected issue gone when its snapshot is missing",
+    () =>
+      Effect.gen(function* () {
+        const { directory, github, instance, runId } = yield* startWithOpenIssue;
+        const detected: GitHubPolling["Service"] = {
+          ...github,
+          changes: (_, cursor) =>
+            Effect.succeed(
+              RepositoryChanges.make({
+                cursor,
+                items: [changedIssue],
+                backlog: false,
+                nextPollAt: Option.none(),
+              }),
+            ),
+          snapshot: () => Effect.fail(notFound),
+        };
+        yield* Effect.gen(function* () {
+          const polling = yield* TestPolling;
+          const items = yield* ItemProjectionReader;
+          const cycle = yield* polling.poll(instance);
+          assert.strictEqual(cycle.failures[0]?.errorTag, "GitHubItemNotFoundError");
+          const projection = yield* items.get(gitHubItemKey(repository, 28));
+          assert(Option.isSome(projection));
+          assert(Option.isNone(projection.value.goneAt));
+          const engine = yield* RunEngine;
+          assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "Waiting");
+        }).pipe(Effect.provide(processLayer(directory, detected)));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.each(["edited", "timestamp only"] as const)(
+    "refreshes an open issue after a 304 and deduplicates unchanged content (%s)",
+    (change) =>
+      Effect.gen(function* () {
+        const { directory, github, instance, runId } = yield* startWithOpenIssue;
+        const payload = { ...issue28.payload, updatedAt: closedAt };
+        const updated =
+          change === "edited"
+            ? IssueSnapshot.make({
+                contentHash: ContentHash.make("c".repeat(64)),
+                payload: {
+                  ...payload,
+                  title: "Revised title",
+                  body: "New requirements",
+                  labels: { totalCount: 1, nodes: [{ name: "ready" }] },
+                },
+              })
+            : IssueSnapshot.make({ contentHash: issue28.contentHash, payload });
+        const restarted: GitHubPolling["Service"] = {
+          ...github,
+          snapshot: () => Effect.succeed(updated),
+          checkOpenIssues: (_, open) =>
+            Effect.sync(() => {
+              assert.deepStrictEqual(open, [
+                { number: GitHubItemNumber.make(28), updatedAt: Option.some(originalTime) },
+              ]);
+              return { missing: [], changed: [changedIssue] };
+            }),
+        };
+        yield* Effect.gen(function* () {
+          const polling = yield* TestPolling;
+          const items = yield* ItemProjectionReader;
+          const cycle = yield* polling.poll(instance);
+          assert.deepStrictEqual(cycle.failures, []);
+          assert.strictEqual(cycle.changedItems, 0);
+          const projection = yield* items.get(gitHubItemKey(repository, 28));
+          assert(Option.isSome(projection));
+          assert.deepStrictEqual(projection.value.payload, updated.payload);
+          const submission = cycle.submissions[0];
+          assert(submission?._tag === "Claimed");
+          assert.strictEqual(submission.runId === runId, change === "timestamp only");
+        }).pipe(Effect.provide(processLayer(directory, restarted)));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("retries a missed close on the next poll if its periodic snapshot fails", () =>
+    Effect.gen(function* () {
+      const instance = yield* instanceWith([]);
+      const cursors = memoryCursorStore();
+      let checks = 0;
+      let snapshots = 0;
+      const github: GitHubPolling["Service"] = {
+        labels: () =>
+          Effect.succeed(checks === 0 ? emptyCatalog : RepositoryLabelsNotModified.make({})),
+        changes: (_, cursor) =>
+          Effect.succeed(RepositoryNotModified.make({ cursor, nextPollAt: Option.none() })),
+        snapshot: (_, item) =>
+          Effect.gen(function* () {
+            assert.strictEqual(item.number, 28);
+            snapshots += 1;
+            if (snapshots === 1) {
+              return yield* GitHubApiError.make({
+                operation: "fetch-issue-snapshot",
+                status: Option.some(502),
+                message: "GitHub returned HTTP status 502",
+              });
+            }
+            return closed;
+          }),
+        itemLabels: () => Effect.die("unused item labels"),
+        baseRefHead: unmovedBaseRefHead,
+        checkOpenIssues: () =>
+          Effect.sync(() => {
+            checks += 1;
+            return {
+              missing: [],
+              changed: checks === 1 ? [] : [changedIssue],
+            };
+          }),
+      };
+      return yield* Effect.gen(function* () {
+        const polling = yield* TestPolling;
+        yield* polling.poll(instance);
+        yield* TestClock.adjust("9 minutes");
+        yield* polling.poll(instance);
+        assert.strictEqual(checks, 1);
+        assert.strictEqual(snapshots, 0);
+        yield* TestClock.adjust("1 minute");
+        yield* polling.poll(instance);
+        assert.strictEqual(checks, 2);
+        assert.strictEqual(snapshots, 1);
+        yield* TestClock.adjust("1 minute");
+        yield* polling.poll(instance);
+        assert.strictEqual(checks, 2);
+        assert.strictEqual(snapshots, 2);
+        yield* polling.poll(instance);
+        assert.strictEqual(snapshots, 2);
+      }).pipe(
+        Effect.provide(
+          pollingTestLayer(
+            github,
+            [],
+            undefined,
+            undefined,
+            cursors.store,
+            undefined,
+            projectedOpenIssue,
+          ),
+        ),
+      );
+    }),
   );
 
   it.effect(
@@ -272,7 +468,7 @@ describe("TestPolling open-issue check", () => {
           snapshot: () => Effect.die("no Item changed"),
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
-          missingIssues: () =>
+          checkOpenIssues: () =>
             Effect.gen(function* () {
               requests += 1;
               if (requests === 4) {
@@ -289,16 +485,9 @@ describe("TestPolling open-issue check", () => {
                   message: "GitHub returned HTTP status 502",
                 });
               }
-              return [];
+              return { missing: [], changed: [] };
             }),
         };
-        const items: ItemProjectionReader["Service"] = {
-          get: () => Effect.succeedNone,
-          list: () => Effect.die("the poll does not list projections"),
-          target: (id) => Effect.succeed({ kind: "item", id }),
-          unsettled: () => Effect.succeed([gitHubItemKey(repository, 28)]),
-        };
-
         return yield* Effect.gen(function* () {
           const polling = yield* TestPolling;
           const failed = yield* polling.poll(instance);
@@ -343,7 +532,15 @@ describe("TestPolling open-issue check", () => {
           assert.deepStrictEqual(recoveredAgain.failures, []);
         }).pipe(
           Effect.provide(
-            pollingTestLayer(github, [], undefined, undefined, undefined, undefined, items),
+            pollingTestLayer(
+              github,
+              [],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              projectedOpenIssue,
+            ),
           ),
         );
       }),

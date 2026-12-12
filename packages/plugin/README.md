@@ -16,7 +16,7 @@ Provide the matching `ToolHandlers` map in your layer with `toolHandlers`. Captu
 
 Build an opaque key with `sourceItemKey(plugin.name, parts)` from `@usine/plugin/source`. Implement `TriggerSource.describe` to return an `ItemRef` with a label and an optional link using only the key, stream, and stored payload.
 
-Set the stream's `repository` to `"source"` if the event names a repository or `"none"` if it doesn't. Use the same scope in observations, gone notifications, and unsettled reads. Each observation supplies an integer `ordinal` for descending display order and a `settledAt` time for output retention. Leave `settledAt` empty for active items. The intake returns only your plugin's pending cycle resets. A reset without a stored projection has no repository.
+Set the stream's `repository` to `"source"` if the event names a repository or `"none"` if it doesn't. Use the same scope in observations, gone notifications, and unsettled reads. Each observation supplies an integer `ordinal` for descending display order and a `settledAt` time for output retention. Leave `settledAt` empty for active items. `intake.unsettled` returns their keys and stored payloads so the source can check for missed updates. The intake returns only your plugin's pending cycle resets. A reset without a stored projection has no repository.
 
 ## Subpaths
 

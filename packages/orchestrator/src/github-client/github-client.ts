@@ -236,7 +236,7 @@ export const pluginGitHubLayer: Layer.Layer<
         itemLabels: lend(polling.itemLabels),
         baseRefHead: lend(polling.baseRefHead),
         snapshot: lend(polling.snapshot),
-        missingIssues: lend(polling.missingIssues),
+        checkOpenIssues: lend(polling.checkOpenIssues),
       },
       items: { updateLabels: lend(items.updateLabels) },
       labels: { create: lend(labels.create) },

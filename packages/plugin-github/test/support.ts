@@ -51,7 +51,7 @@ export const fakePluginGitHub = ({ polling = {}, app }: FakeGitHub = {}) =>
       itemLabels: () => Effect.die("the test reads no item labels"),
       baseRefHead: () => Effect.die("the test reads no base branch"),
       snapshot: () => Effect.die("the test fetches no item"),
-      missingIssues: () => Effect.die("the test checks no open issue"),
+      checkOpenIssues: () => Effect.die("the test checks no open issue"),
       ...polling,
     },
     labels: { create: () => Effect.die("the test creates no label") },

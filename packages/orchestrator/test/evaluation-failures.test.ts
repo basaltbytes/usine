@@ -282,7 +282,7 @@ describe("Loop evaluation failures", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
-          missingIssues: () => Effect.succeed([]),
+          checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
           labels: () =>
             Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
           changes: changesOnce([
@@ -353,7 +353,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: base.baseRefHead,
-        missingIssues: () => Effect.succeed([]),
+        checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
         changes: changesOnce([ChangedPullRequest.make({ number: 12, updatedAt })]),
@@ -418,7 +418,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
-        missingIssues: () => Effect.succeed([]),
+        checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
         changes: changesOnce([ChangedIssue.make({ number: 28, updatedAt })]),
@@ -482,7 +482,7 @@ describe("Loop evaluation failures", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
-          missingIssues: () => Effect.succeed([]),
+          checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
           labels: () =>
             Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
           changes: (on, cursor) =>
@@ -570,7 +570,7 @@ describe("Loop evaluation failures", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
-          missingIssues: () => Effect.succeed([]),
+          checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
           labels: () =>
             Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
           changes: changesOnce([ChangedIssue.make({ number: 28, updatedAt })]),
@@ -630,7 +630,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
-        missingIssues: () => Effect.succeed([]),
+        checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
         changes: changesOnce([ChangedIssue.make({ number: 28, updatedAt })]),
@@ -681,7 +681,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
-        missingIssues: () => Effect.succeed([]),
+        checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
         changes: changesOnce(
@@ -757,7 +757,7 @@ describe("Loop evaluation failures", () => {
       const github: GitHubPolling["Service"] = {
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: unmovedBaseRefHead,
-        missingIssues: () => Effect.succeed([]),
+        checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
         labels: () =>
           Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
         changes: changesOnce([

@@ -35,7 +35,7 @@ const recordingPolling = (reads: Ref.Ref<ReadonlyArray<RepositoryName>>) =>
   Layer.succeed(GitHubPolling)({
     itemLabels: () => Effect.die("unused item labels"),
     baseRefHead: unmovedBaseRefHead,
-    missingIssues: () => Effect.succeed([]),
+    checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
     labels: () =>
       Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
     changes: (read, cursor) =>

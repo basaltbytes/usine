@@ -8,18 +8,15 @@ import { failingItem } from "./evaluation-failures.ts";
 import { changedItemStream, observeChangedItem } from "./repository-sync.ts";
 import { deferItem } from "./unfetched-items.ts";
 
-/** What the poll cursor knows about a changed Item before this cycle fetches it. */
+/** What the cycle knows about an Item before fetching its snapshot. */
 export interface KeptItem {
-  /** Whether only the cursor or a reset, not change detection, made this cycle fetch the Item. */
-  readonly cursorOnly: boolean;
+  /** Whether the REST change feed listed the Item in this cycle. */
+  readonly detected: boolean;
   /** Whether the cursor records the Item as an open pull request. */
   readonly openPullRequest: boolean;
 }
 
-/**
- * Drops an Item that only the cursor kept and that GitHub no longer has: the intake revokes its
- * unstarted Runs and marks its Board projection gone.
- */
+/** Marks a missing Item as gone and revokes its unstarted Runs. */
 const dropMissingItem = Effect.fn("PollingTriggers.dropMissingItem")(function* (
   intake: TriggerIntake,
   repository: RepositoryName,
@@ -33,23 +30,20 @@ const dropMissingItem = Effect.fn("PollingTriggers.dropMissingItem")(function* (
     Option.some(repository),
     gitHubItemKey(repository, item.number),
   );
-  yield* Effect.logWarning(
-    "GitHub no longer has an Item the poll cursor kept; it is dropped from the cursor",
-    {
-      repository,
-      item: item.number,
-      openPullRequest: kept.openPullRequest,
-      errorTag: error._tag,
-      message: error.message,
-    },
-  );
-  return { _tag: "Missing" } as const;
+  yield* Effect.logWarning("Marked an Item missing from GitHub as gone", {
+    repository,
+    item: item.number,
+    openPullRequest: kept.openPullRequest,
+    errorTag: error._tag,
+    message: error.message,
+  });
+  return { _tag: "Missing", item } as const;
 });
 
 /**
  * Fetches one changed Item and hands it to the intake, which evaluates its Loops. A GitHub server
- * error defers the Item to the next cycle. An Item that only the cursor kept and that GitHub no
- * longer has is dropped. Other failures fail the repository's cycle.
+ * error defers the Item to the next cycle. An Item missing during a refresh is marked gone.
+ * Other failures interrupt the repository's cycle.
  */
 export const evaluateChangedItem = Effect.fn("PollingTriggers.evaluateChangedItem")(
   function* (
@@ -66,11 +60,10 @@ export const evaluateChangedItem = Effect.fn("PollingTriggers.evaluateChangedIte
   (effect, intake, repository, item, kept) =>
     effect.pipe(
       Effect.catchIf(isServerError, (error) => deferItem(repository, item, error)),
-      // An Item kept only by the cursor may have been deleted or transferred, and must not stall
-      // the repository. Other failures still interrupt the cycle, which retries next time.
+      // A missing snapshot of an Item the REST feed just listed may be temporary. Retry it.
       Effect.catchTag("GitHubItemNotFoundError", (error) =>
         Effect.gen(function* () {
-          if (!kept.cursorOnly) return yield* error;
+          if (kept.detected) return yield* error;
           return yield* dropMissingItem(intake, repository, item, kept, error);
         }),
       ),

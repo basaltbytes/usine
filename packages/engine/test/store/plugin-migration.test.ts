@@ -118,7 +118,7 @@ describe("Stream name migration", () => {
           Option.some(repository),
         );
         assert.deepStrictEqual(
-          openAfter.map(String),
+          openAfter.map(({ itemKey }) => itemKey),
           openBefore.map((number) => `github:${repository}:${number}`),
         );
         const closed = yield* reader.get(ItemKey.make(`github:${repository}:29`));

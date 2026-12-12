@@ -70,7 +70,7 @@ describe("Polling self-write Hints", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
-      missingIssues: () => Effect.succeed([]),
+      checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
       labels,
       changes: (_repository, cursor) =>
         Effect.sync(() => {
@@ -101,7 +101,7 @@ describe("Polling self-write Hints", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
-      missingIssues: () => Effect.succeed([]),
+      checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
       labels,
       changes: (_repository, cursor) =>
         Effect.succeed(RepositoryNotModified.make({ cursor, nextPollAt: Option.none() })),
@@ -139,7 +139,7 @@ describe("Polling self-write Hints", () => {
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
-      missingIssues: () => Effect.succeed([]),
+      checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
       labels,
       changes: (_repository, cursor) =>
         Effect.suspend(() => {
@@ -186,7 +186,7 @@ describe("Polling self-write Hints", () => {
         const github: GitHubPolling["Service"] = {
           itemLabels: () => Effect.die("unused item labels"),
           baseRefHead: unmovedBaseRefHead,
-          missingIssues: () => Effect.succeed([]),
+          checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
           labels,
           changes: (_repository, cursor) =>
             Effect.sync(() => {

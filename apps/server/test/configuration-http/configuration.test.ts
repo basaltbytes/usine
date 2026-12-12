@@ -845,7 +845,7 @@ it("serves installation repositories, live labels and supported harnesses, and r
         itemLabels: () => Effect.die("unused item labels"),
         baseRefHead: () => unused,
         snapshot: () => unused,
-        missingIssues: () => unused,
+        checkOpenIssues: () => unused,
         labels: (name) =>
           name === repository
             ? Effect.succeed(labelCatalog)
