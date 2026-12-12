@@ -104,6 +104,7 @@ export const ciQueries = (
           });
           yield* queries.settleCiAttempt(runId, outcome);
           const observedAt = yield* DateTime.now;
+          if (resolution._tag === "CiPassed") yield* queries.recordMoment(runId, "ci_green");
           yield* queries.updateState(runId, state, observedAt);
           yield* Effect.logInfo("CI wait settled", {
             runId,

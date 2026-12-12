@@ -1,5 +1,5 @@
 import { StreamName, PluginName } from "@usine/core/plugin";
-import { noLoopLabelRecords } from "./loop-labels.ts";
+import { noEffectApplications } from "./loop-labels.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../../src/walkthrough-review/memory.ts";
 import { noStepOutputs } from "./step-outputs.ts";
 import { noMergeRecords } from "./merges.ts";
@@ -512,7 +512,7 @@ export const taskReads = (
   });
   return Layer.mergeAll(
     noCycleBudgets,
-    noLoopLabelRecords,
+    noEffectApplications,
     reader,
     controls,
     itemReader,

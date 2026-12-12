@@ -1,3 +1,4 @@
+import { EFFECT_MOMENTS } from "@usine/core/effect";
 import type { MessageEntry } from "@usine/core/message";
 import { LoopEvaluationStage } from "@usine/core/plugin";
 import { Schema } from "effect";
@@ -18,7 +19,18 @@ const RunStateTag = Schema.Literals([
   "Failed",
 ]);
 
-/** The data of a failed run's notice: its loop, the failure, the fix run, and a refused label change. */
+const labelFields = {
+  /** The label change that GitHub refused, or `none`. */
+  labelChange: Schema.Literals(["none", "add", "remove", "both"]),
+  labelMoment: Schema.Literals([...EFFECT_MOMENTS, "none"]),
+  /** The labels, separated by commas. */
+  labelsAdded: Schema.String,
+  labelsRemoved: Schema.String,
+  /** GitHub's answer, without a final period. */
+  labelError: Schema.String,
+};
+
+/** The data of a failed run's notice: its loop, the failure, the fix run, and refused inline effects. */
 export const RunFailureData = Schema.Struct({
   loop: Schema.String,
   repository: Schema.String,
@@ -40,20 +52,16 @@ export const RunFailureData = Schema.Struct({
   fixRunState: Schema.Union([RunStateTag, Schema.Literal("none")]),
   /** The first 8 characters of the fix run's ID. */
   fixRunShortId: Schema.String,
-  /** The label change that GitHub refused, or `none`. */
-  labelChange: Schema.Literals(["none", "add", "remove", "both"]),
-  labelMoment: Schema.Literals(["start", "question", "blocked", "outcome", "none"]),
-  /** The labels, separated by commas. */
-  labelsAdded: Schema.String,
-  labelsRemoved: Schema.String,
-  /** GitHub's answer, without a final period. */
-  labelError: Schema.String,
+  ...labelFields,
+  /** Inline refusals rendered with the same catalog entry as deferred refusals. */
+  effectErrors: Schema.String,
 });
 
 const fixRunPart =
   "{fixRunState, select, none {} Succeeded {Fix run {fixRunShortId} finished the work. } HandedOff {Fix run {fixRunShortId} handed the work to another fix run. } Failed {Fix run {fixRunShortId} failed too. } other {Fix run {fixRunShortId} continues the work. }}";
-const labelPart =
-  "{labelChange, select, none {} other {usine couldn't {labelChange, select, remove {remove {labelsRemoved}} add {add {labelsAdded}} other {remove {labelsRemoved} and add {labelsAdded}}} {labelMoment, select, start {when the attempt started} question {after the question} blocked {after the blocker} other {for the run's outcome}}: {labelError}. }}";
+const momentPart = (field: "labelMoment" | "moment") =>
+  `{${field}, select, start {when the attempt started} question {after the question} blocked {after the blocker} ci_green {when CI passed} failed {when the run failed} succeeded {when the run succeeded} canceled {when the run was canceled} handed_off {when the fix run took over} other {for the run's outcome}}`;
+const labelPart = `{labelChange, select, none {} other {usine couldn't {labelChange, select, remove {remove {labelsRemoved}} add {add {labelsAdded}} other {remove {labelsRemoved} and add {labelsAdded}}} ${momentPart("labelMoment")}: {labelError}. }}`;
 
 const PluginFailureData = Schema.Struct({ plugin: Schema.String, reason: Schema.String });
 
@@ -126,6 +134,16 @@ export const needData = {
     window: Schema.Literals(["primary", "secondary"]),
     usedPercent: Schema.Int,
     resetsAt: Schema.String,
+  }),
+  "usine.effect_expansion_failed": Schema.Struct({
+    moment: Schema.Literals(EFFECT_MOMENTS),
+    message: Schema.NonEmptyString,
+  }),
+  "usine.effect_failed": Schema.Struct({
+    ...labelFields,
+    effect: Schema.String,
+    moment: Schema.Literals(EFFECT_MOMENTS),
+    message: Schema.String,
   }),
   "usine.board_item_unavailable": Schema.Struct({
     repository: Schema.String,
@@ -227,15 +245,15 @@ export const needEntries: {
   "run.failed": {
     title:
       "{failure, select, ConfigurationFailure {{loop}: {harnessLabel} refused agent {agent}} GitHubPushFailure {{loop}: github refused push} InfraFailure {{loop}: infrastructure failure} ProviderCapacityFailure {{loop}: provider at capacity} DefectFailure {{loop}: executor defect} AgentFailure {{loop}: agent failure} MissingLabelsFailure {{loop}: labels not applied} RunawayFailure {{loop}: runaway guard} ChildSessionBudgetFailure {{loop}: child session budget exhausted} other {{loop}: failed}}",
-    template: `${fixRunPart}${labelPart}{failure, select, ConfigurationFailure {Agent {agent} ({harnessLabel} · {model}): {detail} Edit agent {agent} and select Retry with current agent, or update {harnessLabel} on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.} RunawayFailure {{ceiling, select, wall_clock {Time limit reached: settings.max_attempt_minutes.} other {Token limit reached: settings.max_attempt_tokens.}}} ChildSessionBudgetFailure {Child session budget of {maxChildren} used; child {attemptedChildren} did not start.} other {{detail}}}`,
+    template: `${fixRunPart}${labelPart}{effectErrors}{failure, select, ConfigurationFailure {Agent {agent} ({harnessLabel} · {model}): {detail} Edit agent {agent} and select Retry with current agent, or update {harnessLabel} on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.} RunawayFailure {{ceiling, select, wall_clock {Time limit reached: settings.max_attempt_minutes.} other {Token limit reached: settings.max_attempt_tokens.}}} ChildSessionBudgetFailure {Child session budget of {maxChildren} used; child {attemptedChildren} did not start.} other {{detail}}}`,
   },
   "run.question": {
     title: "Question from {loop}",
-    template: `${fixRunPart}${labelPart}{detail}`,
+    template: `${fixRunPart}${labelPart}{effectErrors}{detail}`,
   },
   "run.blocked": {
     title: "{loop}: blocked",
-    template: `${fixRunPart}${labelPart}{detail}`,
+    template: `${fixRunPart}${labelPart}{effectErrors}{detail}`,
   },
   "run.approval_needed": {
     title: "{loop}: approval needed",
@@ -274,6 +292,14 @@ export const needEntries: {
   "usine.pool_limit": {
     title: "{label}: rate window at {usedPercent}%",
     template: "{signedIn, select, true {{login}} other {Login unavailable}} · {window} window",
+  },
+  "usine.effect_expansion_failed": {
+    title: "Loop effects skipped",
+    template: `usine couldn't prepare the loop's effects ${momentPart("moment")}. {message}`,
+  },
+  "usine.effect_failed": {
+    title: "{labelChange, select, none {{effect} failed} other {Label change failed}}",
+    template: `{labelChange, select, none {usine couldn't apply {effect} ${momentPart("moment")}. {message}} other {${labelPart}}}`,
   },
   "usine.board_item_unavailable": {
     title: "Item not shown on the board",

@@ -1,7 +1,16 @@
 import type { CursorKey } from "@usine/core/cursor";
 import { type MessageEntry, renderTitledFromCatalog } from "@usine/core/message";
 import { SourceFailure } from "@usine/core/plugin";
-import { type Brand, Context, Effect, Option, type Redacted, Schema, Struct } from "effect";
+import {
+  type Brand,
+  Context,
+  Effect,
+  Option,
+  Predicate,
+  type Redacted,
+  Schema,
+  Struct,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import { PluginError } from "./error.ts";
 import type { OperationDescriptor } from "./operation.ts";
@@ -20,7 +29,7 @@ export const HostPattern = Schema.String.check(
 export type HostPattern = typeof HostPattern.Type;
 
 /** Whether `host` is one of `egress`; a `*.` pattern matches the hosts below it, not itself. */
-export const allowsHost = (egress: ReadonlyArray<HostPattern>, host: string): boolean => {
+export const allowsHost = (egress: ReadonlyArray<string>, host: string): boolean => {
   const name = host.toLowerCase();
   return egress.some((pattern) =>
     pattern.startsWith("*.") ? name.endsWith(pattern.slice(1)) : name === pattern,
@@ -35,15 +44,16 @@ const MAX_REDIRECTS = 10;
  * other request with a `TransportError` before it leaves the process.
  *
  * The returned client follows redirects itself, up to 10 per request, and checks the host of each
- * `Location` before it sends the next request, so a redirect can't carry the request's headers
+ * `Location` before it sends the next request. Callers can request manual redirects with
+ * `FetchHttpClient.RequestInit`. A redirect can't carry the request's headers
  * outside `egress`. It tells `fetch` not to follow redirects with `FetchHttpClient.RequestInit`;
  * `client` must not follow redirects in any other way.
  */
 export const restrictEgress = (
   client: HttpClient.HttpClient,
-  egress: ReadonlyArray<HostPattern>,
-): HttpClient.HttpClient =>
-  HttpClient.make((request, url, _signal, fiber) =>
+  egress: ReadonlyArray<string>,
+): HttpClient.HttpClient => {
+  const restricted = HttpClient.make((request, url, _signal, fiber) =>
     allowsHost(egress, url.hostname)
       ? client.execute(request).pipe(
           Effect.provideService(FetchHttpClient.RequestInit, {
@@ -65,7 +75,14 @@ export const restrictEgress = (
             ),
           ),
         ),
-  ).pipe(HttpClient.followRedirects(MAX_REDIRECTS));
+  );
+  const following = restricted.pipe(HttpClient.followRedirects(MAX_REDIRECTS));
+  return HttpClient.make((request, _url, _signal, fiber) =>
+    Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit)?.redirect === "manual"
+      ? restricted.execute(request)
+      : following.execute(request),
+  );
+};
 
 /** The ID of a secret that a plugin declares, such as `token`. */
 export const SecretId = Schema.String.check(
@@ -204,3 +221,41 @@ export const checkRepairs = Effect.fn("checkRepairs")(function* (
     );
   }
 });
+
+export const SettingReference = Schema.Struct({ setting: Schema.NonEmptyString });
+export const Egress = Schema.Union([HostPattern, SettingReference]);
+export type Egress = typeof Egress.Type;
+
+/** Each * selects the values of one table in the plugin's settings. */
+const settingStrings = <Settings>(settings: Settings, path: string): ReadonlyArray<string> => {
+  let values: ReadonlyArray<unknown> = [settings];
+  for (const key of path.split(".")) {
+    values = values.flatMap((value) =>
+      Predicate.isObject(value) ? (key === "*" ? Object.values(value) : [value[key]]) : [],
+    );
+  }
+  return values.filter(Predicate.isString);
+};
+export const declaredSecretIds = <Settings>(
+  plugin: {
+    readonly secrets: ReadonlyArray<{ readonly id: SecretId }>;
+    readonly secretSettings?: ReadonlyArray<typeof SettingReference.Type>;
+  },
+  settings: Settings,
+) => {
+  const referenced = new Set(
+    (plugin.secretSettings ?? []).flatMap(({ setting }) => settingStrings(settings, setting)),
+  );
+  const declared = new Set([...plugin.secrets.map(({ id }) => id), ...referenced]);
+  return { declared, referenced: [...referenced] };
+};
+
+export const configuredHosts = <Settings>(entries: ReadonlyArray<Egress>, settings: Settings) =>
+  entries.flatMap((entry) =>
+    Predicate.isString(entry)
+      ? [entry]
+      : settingStrings(settings, entry.setting).flatMap((value) => {
+          const url = URL.parse(value);
+          return url === null ? [] : [url.hostname];
+        }),
+  );

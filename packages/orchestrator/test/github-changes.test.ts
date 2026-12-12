@@ -17,7 +17,7 @@ import * as RunState from "@usine/core/run/state";
 import { Step, StepName } from "@usine/core/step";
 import { BotLogin, WorkerName, type WriterLogin } from "@usine/core/worker";
 import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
-import { LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-labels";
+import { LoopLabelRecord, EffectApplications } from "@usine/engine/effects";
 import { GitHubLabelName } from "@usine/core/label";
 import { RunReader, RunSnapshot, RunSummary } from "@usine/engine/run-reader";
 import { TranscriptEntry, TranscriptSequence } from "@usine/engine/transcript";
@@ -313,8 +313,10 @@ const testLayer = (
         ),
       ),
   });
-  const loopLabels = Layer.succeed(LoopLabelRecords)({
-    record: () => Effect.die("unused"),
+  const loopLabels = Layer.succeed(EffectApplications)({
+    history: () => Effect.succeed([]),
+    expansionFailures: Effect.succeed([]),
+    failures: Effect.succeed([]),
     failed: () => Effect.die("unused"),
     onItem: (key, since) =>
       Effect.succeed(
@@ -331,6 +333,7 @@ const testLayer = (
 const summary = (view: RunGitHubChangesView) =>
   view.attempts.map(({ changes }) =>
     changes.map((change) => {
+      if (change._tag === "EffectApplied") return change.effect;
       if (change._tag === "BoardMoved")
         return `${change.at} ${change._tag} ${change.fromLane} -> ${change.toLane}`;
       if (change._tag === "LoopLabelsChanged")

@@ -1,5 +1,7 @@
 # @usine/plugin-github
 
+The `github.labels` effect accepts `add`, `remove`, and an optional `target`. Binding resolves the item or waited pull request to a repository and item number. An empty change makes no request. The handler reverses changes by exchanging the two lists.
+
 The `github` plugin of [usine](https://github.com/basaltbytes/usine). It declares the `github.issue` and `github.pr` streams and reads them by polling the registered repositories and, with a GitHub App, from the App's webhook deliveries. The usine server ships it and loads it through its plugin registry, like any other plugin.
 
 0.x APIs change without notice. The package depends on `@usine/plugin`, `@usine/core` and `@usine/github`, and on no other `@usine` package. It lists the `github` host service in `uses` and reaches GitHub only through `PluginGitHub` from `@usine/github/plugin`, which sends requests as the instance's GitHub identity for the registered repositories; the plugin holds no credential. Supply the peer dependency `effect` at the pinned version.

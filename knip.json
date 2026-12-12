@@ -35,7 +35,7 @@
       "project": []
     },
     "apps/server": {
-      "ignoreDependencies": ["@usine/plugin-schedule"]
+      "ignoreDependencies": ["@usine/plugin-schedule", "@usine/plugin-webhook"]
     },
     "apps/web": {
       "entry": ["src/components/ui/*.tsx", "src/components/ai-elements/*.tsx", "src/hooks/*.ts"],

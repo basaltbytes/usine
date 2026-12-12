@@ -29,6 +29,7 @@ import {
 
 import {
   runParams,
+  retryEffectParams,
   loopParams,
   projectLoopParams,
   workerParams,
@@ -148,6 +149,7 @@ type WriteInputDecoders = { readonly [K in WriteOperation]: Decode<WriteInputs[K
 const writeInputs: WriteInputDecoders = {
   approve: runId,
   retry: runId,
+  retryEffect: (raw) => Effect.map(decodeParams(retryEffectParams)(raw), (value) => value.runId),
   cancel: runId,
   resolveFailure: runIdWith(attemptPayload),
   applyCiLabels: runIdWith(attemptPayload),

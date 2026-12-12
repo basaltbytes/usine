@@ -53,6 +53,7 @@ export const operatorPermissions = {
   approve: "operate",
   resolveFailure: "operate",
   applyCiLabels: "operate",
+  retryEffect: "operate",
   pickOutcome: "operate",
   retry: "operate",
   cancel: "operate",

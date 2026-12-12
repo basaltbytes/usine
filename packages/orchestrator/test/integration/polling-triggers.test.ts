@@ -1,5 +1,5 @@
 import { gitHubHostOverStore } from "../support/polling.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { webRequest } from "../../../../tooling/test/http.mts";
 import { idleCiMonitor } from "../support/ci.ts";
@@ -142,7 +142,7 @@ const runtimeLayer = (directory: InstanceDirectory, app: GitHubApp["Service"]) =
     Layer.provide(catalogPools),
     Layer.provide(executor),
     Layer.provide(alwaysHoldsLayer),
-    Layer.provide(LoopLabelWriter.none),
+    Layer.provide(LoopEffects.none),
   );
   const polling = GitHubPolling.layer.pipe(
     Layer.provide(withAppIdentity(Layer.succeed(GitHubApp, app))),

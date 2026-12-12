@@ -1,5 +1,6 @@
-import { numberIn, labelApply } from "./label-writer.ts";
-import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
+import { testEffectsLayer } from "./label-writer.ts";
+import { labelApply } from "./label-writer.ts";
+import { LoopEffects } from "../src/effects/effects.ts";
 import { StepCompletion } from "@usine/core/step/result";
 import {
   StepOutput,
@@ -1092,7 +1093,7 @@ const flakyEngineLayer = (
   directory: InstanceDirectory,
   failures: Failures,
   executor: Layer.Layer<StepExecutor>,
-  labels: Layer.Layer<LoopLabelWriter> = LoopLabelWriter.none,
+  labels: Layer.Layer<LoopEffects> = LoopEffects.none,
 ) =>
   layerWithDatabase(flakyDatabase(directory, failures)).pipe(
     Layer.provide(executor),
@@ -1104,7 +1105,7 @@ const flakyEngineLayer = (
 
 /** Returns a writer whose Loops declare the outcomes `passed` and `findings`; `apply` runs `onApply`. */
 const outcomeWriter = (onApply: () => Effect.Effect<void>) =>
-  Layer.succeed(LoopLabelWriter)({
+  testEffectsLayer({
     declared: () => Effect.succeedNone,
     outcomes: () =>
       Effect.succeedSome({
@@ -1112,7 +1113,6 @@ const outcomeWriter = (onApply: () => Effect.Effect<void>) =>
         findings: LoopOutcome.make({ when: "Findings." }),
       }),
     onGreen: () => Effect.succeedNone,
-    numberIn,
     apply: labelApply(onApply),
   });
 

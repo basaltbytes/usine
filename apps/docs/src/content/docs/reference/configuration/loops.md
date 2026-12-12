@@ -234,6 +234,46 @@ labels:
 
 `labels.outcomes` replaces `outcome_labels`. Stored loops with non-empty `outcome_labels` are quarantined on startup so other loops continue running (empty `outcome_labels: []` is stripped automatically). Rewrite quarantined loops in `<Project> > Loops` using `labels.outcomes`; see [Stored configuration](/reference/configuration/config/#stored-configuration).
 
+## Effects
+
+Use `effects` to change labels or notify a service when work reaches a particular moment. For example, a triage loop can report an outcome without changing any labels. Declare the endpoint in [Plugin settings](/reference/configuration/plugins/#outgoing-webhooks).
+
+```yaml
+outcomes:
+  real: { when: "The error is a defect in this repository." }
+  noise: { when: "There is nothing to fix." }
+effects:
+  - use: webhook.post
+    on: [outcome.real, blocked]
+    with:
+      endpoint: ops
+      body: { text: "{{ run.loop }} needs attention at {{ run.moment }}" }
+  - use: github.labels
+    on: [failed, canceled]
+    with: { remove: [agent-in-progress] }
+```
+
+Each entry selects one or more moments in `on`. The available moments are `start` for each attempt, `question`, `blocked`, `outcome` for any named outcome, `outcome.<name>` for one outcome, `ci_green`, and the four closing moments. A run closes as `succeeded`, `failed`, `canceled`, or `handed_off`. The last means CI failed and an admitted fix run took over. A run canceled before its first attempt has no effects.
+
+The `failed` moment fires when a run closes as failed, even if you later retry the run or pick an outcome. A later success leaves failure labels in place unless you remove them explicitly. For example, remove `agent-failed` at `start` and `succeeded` to cover both retries and outcome picks.
+
+For each item, usine applies closing changes in the order it records them. A new run or retry waits for earlier closing changes on that item before it applies its start labels. If you pick an outcome and disconnect during the label change, usine finishes the pick when the write succeeds.
+
+**Needs attention** shows refused inline effects with the unresolved run failure, including the effect name and the reason the plugin refused it. For label changes, it shows the labels GitHub refused.
+
+The `labels` block runs first. Entries in `effects` follow in file order on each of two paths.
+
+- On GitHub issue and pull request loops, `github.labels` takes `add` and `remove` lists. It changes the triggering item unless you set `target: pull_request` at `ci_green` on an issue loop. At a nonclosing moment, a refusal stops the remaining inline changes. A refused start prevents the agent from starting. A question or blocker still stands. An outcome can be picked again. CI retries a refused write on its next poll. If usine cannot prepare a change when it creates the wait, it records the error on the attempt. When CI passes, usine applies the changes it could prepare and reports the missing change in **Needs attention**.
+- All closing changes and all webhook deliveries run after usine records the moment. Each runs independently. A refusal leaves the run unchanged. In **Needs attention**, select **Send again** for a webhook or **Retry label change** for labels. Both actions reuse the saved arguments. If the retry fails, the need shows the new reason. If usine could not render the template or bind the arguments, it shows the error without **Send again**. The run page shows each attempt to apply it.
+
+If usine cannot read the saved context for a delivery, **Needs attention** shows the error. A retry uses the same context and fails without sending anything if it still cannot be read. If usine cannot prepare the effects for an entire moment, **Needs attention** lists the run, the moment, and the reason under **Loop effects skipped**. You can open the run or dismiss the entry. There are no saved deliveries to retry. In both cases, later changes on the same item continue in order.
+
+If the database is temporarily unavailable, usine pauses work on that item and resumes in order on a later pass. If a handler has already answered, the worker retries saving the result without sending the request again. If usine restarts before it saves the result, the usual rules for interrupted deliveries apply.
+
+If usine stops during a closing label change, it retries the change on restart. It retries an interrupted start label change only if the same attempt is still running. Canceling a retry lets the previous attempt’s closing effects finish. If usine stops during a webhook delivery, check whether the receiver got the request before you select **Send again**.
+
+Use top-level `outcomes` or `labels.outcomes` exclusively. Both use the same markers and CI rules. Only pull request loops can combine outcomes with CI. A fix run inherits the inline changes saved on the CI wait. It runs only its own notifications.
+
 ## Priority
 
 Worker slots go first to reattaching attempts, then queued runs ordered by descending `priority`, later authored label lane, and oldest event. A CEL `priority` expression must return a safe integer (`-9007199254740991` to `9007199254740991`), defaulting to `0` on evaluation error:

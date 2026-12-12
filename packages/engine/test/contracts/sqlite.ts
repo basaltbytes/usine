@@ -1,7 +1,8 @@
+import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { BillingPools, type PoolDescriptor } from "@usine/core/agent/pool";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Effect, FileSystem, Layer } from "effect";
+import { DateTime, Effect, FileSystem, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
@@ -17,7 +18,7 @@ import {
   ItemProjectionWriter,
 } from "../../src/item-projection/item-projection.ts";
 import { LoopControl } from "../../src/loop-control/loop-control.ts";
-import { LoopLabelRecords } from "../../src/loop-labels/loop-labels.ts";
+import { EffectApplications } from "../../src/effects/effects.ts";
 import { LoopSubscriptions } from "../../src/loop-subscriptions/loop-subscriptions.ts";
 import {
   RepositoryLabelProjectionReader,
@@ -25,7 +26,7 @@ import {
 } from "../../src/repository-label-projection/repository-label-projection.ts";
 import { RunReader } from "../../src/run-reader/run-reader.ts";
 import { RunStore } from "../../src/store/store.ts";
-import { WriteFailures, type PersistenceAdapter } from "./adapter.ts";
+import { SeedLabelChange, WriteFailures, type PersistenceAdapter } from "./adapter.ts";
 
 const persistence = <A, E>(effect: Effect.Effect<A, E>) =>
   effect.pipe(
@@ -33,6 +34,25 @@ const persistence = <A, E>(effect: Effect.Effect<A, E>) =>
       EnginePersistenceError.make({ operation: "inject test write failure", cause }),
     ),
   );
+const seedLabelChange = Layer.effect(
+  SeedLabelChange,
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return SeedLabelChange.of((change) => {
+      const at = DateTime.formatIso(change.at);
+      const args = jsonKey({ add: change.added, remove: change.removed });
+      const state = Option.isSome(change.failure) ? "failed" : "applied";
+      return sql`INSERT INTO usine_effect_applications
+      (application_key,run_id,attempt_id,loop_name,repository,effect,origin,target_key,moment,args_json,state,failure,started_at,ended_at)
+      VALUES (hex(randomblob(16)), ${change.runId}, ${change.attemptId}, ${change.loop}, ${change.repository},
+        'github.labels','driver',${change.itemKey},${change.moment},${args},${state},${Option.getOrNull(change.failure)},${at},${at})`.pipe(
+        persistence,
+        Effect.asVoid,
+      );
+    });
+  }),
+);
+
 const failures = Layer.effect(
   WriteFailures,
   Effect.gen(function* () {
@@ -72,12 +92,13 @@ export const sqliteAdapter: PersistenceAdapter = {
           ItemProjectionReader.layer,
           ItemProjectionWriter.layer,
           LoopControl.layer,
-          LoopLabelRecords.layer,
+          EffectApplications.layer,
           LoopSubscriptions.layer,
           RepositoryLabelProjectionReader.layer,
           RepositoryLabelProjectionWriter.layer,
           RunReader.layer,
           RunStore.layer,
+          seedLabelChange,
           failures,
         ).pipe(
           Layer.provide([localSqliteLayer(directory), Layer.succeed(BillingPools)(pools)]),

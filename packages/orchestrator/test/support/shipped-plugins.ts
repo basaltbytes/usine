@@ -1,3 +1,4 @@
+import { EffectRegistry } from "@usine/config/effect";
 import { StreamCatalog } from "@usine/config/stream";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import { gitHubPlugin } from "@usine/plugin-github";
@@ -13,6 +14,9 @@ export const shippedStreams: ReadonlyArray<StreamDescriptor> = shippedPlugins.fl
 );
 
 /** Provides the catalog of the shipped plugins' streams, which have distinct names. */
-export const shippedStreamCatalog: Layer.Layer<StreamCatalog> = StreamCatalog.make(
+export const shippedStreamCatalog: Layer.Layer<StreamCatalog | EffectRegistry> = StreamCatalog.make(
   shippedStreams,
-).pipe(Layer.orDie);
+).pipe(
+  Layer.orDie,
+  Layer.merge(Layer.succeed(EffectRegistry, { specs: gitHubPlugin.effects ?? [] })),
+);

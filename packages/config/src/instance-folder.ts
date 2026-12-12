@@ -147,11 +147,18 @@ export class InstanceFolder extends Context.Service<
                   );
                   continue;
                 }
-                const referenceFailure = loopReferenceFailure(
-                  entry.file,
-                  entry.result.success,
-                  references,
-                );
+                const parsedLoop = entry.result.success;
+                const referenceFailure = parser
+                  .invalidEffects(
+                    entry.file,
+                    parsedLoop,
+                    Object.fromEntries(
+                      Object.entries(config.plugins).map(([key, value]) => [key, value.settings]),
+                    ),
+                  )
+                  .pipe(
+                    Option.orElse(() => loopReferenceFailure(entry.file, parsedLoop, references)),
+                  );
                 if (Option.isSome(referenceFailure)) {
                   quarantinedLoops.push(
                     QuarantinedLoopFile.make({ file: entry.file, error: referenceFailure.value }),

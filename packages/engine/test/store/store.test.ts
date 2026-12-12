@@ -34,7 +34,7 @@ describe("run store", () => {
       }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 
-  it.live("reads back the outcome instructions that the trigger Event recorded", () =>
+  it.live("reads back the effect and outcome instructions that the trigger Event recorded", () =>
     withRunStore(
       Effect.gen(function* () {
         const store = yield* RunStore;
@@ -43,14 +43,21 @@ describe("run store", () => {
         yield* store.recordAndClaim(
           Submission.make({
             ...lifecycleSubmission,
+            effectInstructions: Option.some("\n\nPlugin instructions."),
             outcomeInstructions: Option.some(outcomeInstructions),
-            task: AttemptTask.make(`Review the change.\n\n${outcomeInstructions}`),
+            task: AttemptTask.make(
+              `Review the change.\n\nPlugin instructions.\n\n${outcomeInstructions}`,
+            ),
           }),
           runId,
         );
 
         const recorded = yield* store.submission(runId);
 
+        assert.deepStrictEqual(
+          recorded.effectInstructions,
+          Option.some("\n\nPlugin instructions."),
+        );
         assert.deepStrictEqual(recorded.outcomeInstructions, Option.some(outcomeInstructions));
       }),
     ),

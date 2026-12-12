@@ -1,11 +1,8 @@
-import { numberIn, labelApply } from "./label-writer.ts";
+import { testEffectsLayer } from "./label-writer.ts";
+import { ciLabels } from "./label-writer.ts";
+import { labelApply } from "./label-writer.ts";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  CiLabelMutation,
-  CiMissingLoopLabels,
-  CiPolicy,
-  PullRequestNotFound,
-} from "@usine/core/ci";
+import { CiMissingLoopLabels, CiPolicy, PullRequestNotFound } from "@usine/core/ci";
 import { Event } from "@usine/core/event";
 import { PullRequestNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
@@ -19,10 +16,9 @@ import {
 } from "@usine/core/loop";
 import { CommitSha } from "@usine/core/repository";
 import { PullRequest, StepResult } from "@usine/core/step/result";
-import { Effect, Layer, Option, Ref } from "effect";
+import { Effect, Option, Ref } from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
 import { Submission } from "../src/engine/submission.ts";
-import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
 import {
   type AttemptPlan,
   conditionLayer,
@@ -96,12 +92,11 @@ const run = <A, E>(
     Effect.gen(function* () {
       const log = yield* Ref.make<ReadonlyArray<LoopLabelChange>>([]);
       const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([Effect.succeed(result)]);
-      const writer = Layer.succeed(LoopLabelWriter)({
+      const writer = testEffectsLayer({
         declared: () => Effect.succeedNone,
         outcomes: () => Effect.succeed(outcomes),
         onGreen: () =>
           configured === "configured" ? Effect.succeedSome(green) : Effect.succeedNone,
-        numberIn,
         apply: labelApply((_repository, _item, change) =>
           Ref.update(log, (changes) => [...changes, change]),
         ),
@@ -124,7 +119,7 @@ describe("CI on the head that an Attempt pushed", () => {
         (log) =>
           Effect.gen(function* () {
             const engine = yield* RunEngine;
-            const inherited = CiLabelMutation.make({
+            const inherited = ciLabels({
               item: PullRequestNumber.make(3),
               add: [label("tested")],
               remove: [],
@@ -144,12 +139,12 @@ describe("CI on the head that an Attempt pushed", () => {
             assert.strictEqual(handoff.loopLabels, "recorded");
             assert.deepStrictEqual(handoff.onGreen, [
               inherited,
-              CiLabelMutation.make({
+              ciLabels({
                 item: PullRequestNumber.make(815),
                 add: [],
                 remove: [label("agent-in-progress")],
               }),
-              CiLabelMutation.make({
+              ciLabels({
                 item: PullRequestNumber.make(815),
                 add: [label("ready-for-review")],
                 remove: [],
@@ -178,12 +173,12 @@ describe("CI on the head that an Attempt pushed", () => {
         );
         assert(waiting.run.state._tag === "AwaitingCi");
         assert.deepStrictEqual(waiting.run.state.handoff.onGreen, [
-          CiLabelMutation.make({
+          ciLabels({
             item: PullRequestNumber.make(12),
             add: [],
             remove: [label("agent-in-progress")],
           }),
-          CiLabelMutation.make({
+          ciLabels({
             item: PullRequestNumber.make(815),
             add: [label("ready-for-review")],
             remove: [],
@@ -200,7 +195,7 @@ describe("CI on the head that an Attempt pushed", () => {
       () =>
         Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const inherited = CiLabelMutation.make({
+          const inherited = ciLabels({
             item: PullRequestNumber.make(3),
             add: [label("tested")],
             remove: [],

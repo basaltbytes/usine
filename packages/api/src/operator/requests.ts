@@ -18,6 +18,12 @@ import { repositoryPart } from "./reads.ts";
 const itemNumber = Schema.FiniteFromString.pipe(Schema.decodeTo(PullRequestNumber));
 
 export const runParams = { runId: RunId };
+export const retryEffectParams = {
+  ...runParams,
+  applicationId: Schema.FiniteFromString.pipe(
+    Schema.decodeTo(Schema.Int.check(Schema.isGreaterThan(0))),
+  ),
+};
 export const loopParams = { loop: LoopName };
 export const projectLoopParams = { project: ProjectId, loop: LoopName };
 export const workerParams = { worker: WorkerName };

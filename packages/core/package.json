@@ -238,6 +238,10 @@
     "./display": {
       "types": "./dist/display.d.ts",
       "default": "./dist/display.js"
+    },
+    "./effect": {
+      "types": "./dist/effect.d.ts",
+      "default": "./dist/effect.js"
     }
   },
   "publishConfig": {

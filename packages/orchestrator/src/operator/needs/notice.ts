@@ -156,6 +156,7 @@ const runFailureNotice = ({
   failure,
   fixRun,
   labelChangeFailure,
+  effectFailures,
 }: RunFailureFact): Notice =>
   notice(
     failure._tag === "QuestionFailure"
@@ -172,6 +173,17 @@ const runFailureNotice = ({
       ...failureFields(failure),
       ...fixRunState(fixRun),
       ...labelChange(labelChangeFailure),
+      effectErrors: (effectFailures ?? [])
+        .map(
+          ({ effect, moment, message }) =>
+            renderCore("usine.effect_failed", {
+              ...labelChange(undefined),
+              effect,
+              moment,
+              message: sentence(message),
+            }).message + " ",
+        )
+        .join(""),
     },
   );
 
@@ -304,6 +316,15 @@ export const needNotice = (
         itemAction(item?.url),
       );
     },
+    EffectExpansionFailureNeed: ({ moment, message }) =>
+      notice("usine.effect_expansion_failed", "error", { moment, message: sentence(message) }),
+    EffectFailureNeed: ({ failure, labelChangeFailure }) =>
+      notice("usine.effect_failed", "error", {
+        ...labelChange(labelChangeFailure),
+        effect: failure.effect,
+        moment: failure.moment,
+        message: failure.message,
+      }),
     RunFailureNeed: runFailureNotice,
     BoardProjectionNeed: ({ failure }) =>
       notice("usine.board_item_unavailable", "error", {

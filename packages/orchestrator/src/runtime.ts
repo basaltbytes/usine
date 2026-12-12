@@ -1,9 +1,10 @@
 import type { CodeHost } from "@usine/executor";
-import { loopLabelWriterLayer } from "./loop-labels.ts";
+import { loopEffectsLayer } from "./effects.ts";
+import type { RunningSources } from "./plugins/supervisor.ts";
 import { GitHubFiles } from "@usine/github/files";
 import { GitHubBlobs } from "@usine/github/blobs";
 import type { StepOutputStore } from "@usine/engine/step-outputs";
-import type { LoopLabelWriter } from "@usine/engine/loop-labels";
+import type { LoopEffects } from "@usine/engine/effects";
 import type { TriggerCondition } from "@usine/engine/trigger-condition";
 import { GitHubChecks } from "@usine/github/checks";
 import { GitHubCheckWriter } from "@usine/github/check-writer";
@@ -20,6 +21,7 @@ import { harnessesLive } from "@usine/agents/harness/node";
 import { installHttpDispatcher } from "@usine/agents/http-dispatcher";
 import { NodeServices } from "@effect/platform-node";
 import { ConfigParser } from "@usine/config/parser";
+import type { EffectRegistry } from "@usine/config/effect";
 import type { StreamCatalog } from "@usine/config/stream";
 import type { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { layer as durableAttemptRuntimeLayer } from "@usine/durable/live";
@@ -141,14 +143,22 @@ export const operatorObservationLayer = (
  * label changes and outcomes that Loops declare. Requires `CurrentInstance` and the sources.
  */
 export const engineItemChecksLayer = <E, R>(
+  instanceId: InstanceId,
   github: Layer.Layer<GitHubIdentity | GitHubItemHistory | GitHubItemWriter | GitHubPolling, E, R>,
 ): Layer.Layer<
-  LoopLabelWriter | TriggerCondition,
+  LoopEffects | TriggerCondition,
   E,
-  CurrentInstance | StreamCatalog | TriggerSources | ItemProjectionReader | CodeHost | R
+  | CurrentInstance
+  | EffectRegistry
+  | StreamCatalog
+  | TriggerSources
+  | RunningSources
+  | ItemProjectionReader
+  | CodeHost
+  | R
 > =>
   Layer.mergeAll(
-    loopLabelWriterLayer,
+    loopEffectsLayer(instanceId).pipe(Layer.provide(MarcbachmannCelLayer)),
     triggerConditionLayer.pipe(
       Layer.provide(CiFixRecheck.layer),
       Layer.provide(MarcbachmannCelLayer),
@@ -281,6 +291,7 @@ export const runtimeLayer = (
   );
   const projections = ItemProjectionReader.layer.pipe(Layer.provide(database));
   const itemChecks = engineItemChecksLayer(
+    instanceId,
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
   ).pipe(Layer.provide(Layer.mergeAll(registry, sources, projections, credentials)));
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the

@@ -179,6 +179,17 @@ export const coreOperations: ReadonlyArray<CoreOperation> = [
     run: (operator, { runId, attemptId }) => operator.resolveFailure(runId, attemptId),
   }),
   coreOperation({
+    name: "usine.retry_effect",
+    endpoint: "retryEffect",
+    labelData: () => ({ labels: false }),
+    parameters: Schema.Struct({
+      runId: RunId,
+      applicationId: Schema.Int.check(Schema.isGreaterThan(0)),
+    }),
+    request: ({ runId }) => ({ operation: "retryEffect", input: runId }),
+    run: (operator, { runId, applicationId }) => operator.retryEffect(runId, applicationId),
+  }),
+  coreOperation({
     name: "usine.apply_ci_labels",
     endpoint: "applyCiLabels",
     parameters: AttemptParameters,

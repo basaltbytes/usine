@@ -5,9 +5,9 @@ import { GitHubLabelName } from "@usine/core/label";
 import { RunId } from "@usine/core/run";
 import { DateTime, Effect, Option } from "effect";
 
-import { LoopLabelRecord, LoopLabelRecords } from "../../src/loop-labels/loop-labels.ts";
+import { LoopLabelRecord, EffectApplications } from "../../src/effects/effects.ts";
 import { lifecycleSubmission } from "../store/fixtures.ts";
-import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
+import { type PersistenceAdapter, SeedLabelChange, withPersistence } from "./adapter.ts";
 
 const label = GitHubLabelName.make;
 
@@ -25,12 +25,13 @@ const started = LoopLabelRecord.make({
 });
 
 export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
-  describe(`${adapter.name} LoopLabelRecords contract`, () => {
+  describe(`${adapter.name} EffectApplications contract`, () => {
     it.effect("returns an Item's changes from the cutoff on, oldest first, then by insertion", () =>
       withPersistence(
         adapter,
         Effect.gen(function* () {
-          const records = yield* LoopLabelRecords;
+          const records = yield* EffectApplications;
+          const seed = yield* SeedLabelChange;
           const asked = LoopLabelRecord.make({
             ...started,
             moment: "question",
@@ -46,13 +47,11 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
             ...started,
             at: DateTime.subtract(started.at, { seconds: 1 }),
           });
-          yield* records.record(later);
-          yield* records.record(started);
-          yield* records.record(asked);
-          yield* records.record(earlier);
-          yield* records.record(
-            LoopLabelRecord.make({ ...started, itemKey: ItemKey.make("other-item") }),
-          );
+          yield* seed(later);
+          yield* seed(started);
+          yield* seed(asked);
+          yield* seed(earlier);
+          yield* seed(LoopLabelRecord.make({ ...started, itemKey: ItemKey.make("other-item") }));
           const fromStart = yield* records.onItem(started.itemKey, started.at);
           assert.deepStrictEqual(fromStart, [started, asked, later]);
           const fromEarlier = yield* records.onItem(started.itemKey, earlier.at);
@@ -70,7 +69,8 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
       withPersistence(
         adapter,
         Effect.gen(function* () {
-          const records = yield* LoopLabelRecords;
+          const records = yield* EffectApplications;
+          const seed = yield* SeedLabelChange;
           const refusedLater = LoopLabelRecord.make({
             ...started,
             attemptId: AttemptId.make("attempt-2"),
@@ -86,17 +86,23 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
             ...refusedFirst,
             attemptId: AttemptId.make("attempt-3"),
           });
-          yield* records.record(refusedLater);
-          yield* records.record(started);
-          yield* records.record(refusedFirst);
-          yield* records.record(otherAttempt);
+          yield* seed(refusedLater);
+          yield* seed(started);
+          yield* seed(refusedFirst);
+          yield* seed(otherAttempt);
           const failed = yield* records.failed([
             AttemptId.make("attempt-1"),
             AttemptId.make("attempt-2"),
           ]);
-          assert.deepStrictEqual(failed, [refusedFirst, refusedLater]);
+          assert.deepStrictEqual(
+            failed.map(({ attemptId, moment, failure }) => [attemptId, moment, failure]),
+            [
+              [refusedFirst.attemptId, "start", "GitHub returned 502"],
+              [refusedLater.attemptId, "question", "Label not found"],
+            ],
+          );
           const second = yield* records.failed([AttemptId.make("attempt-2")]);
-          assert.deepStrictEqual(second, [refusedLater]);
+          assert.deepStrictEqual(second, failed.slice(1));
           const none = yield* records.failed([]);
           assert.deepStrictEqual(none, []);
         }),

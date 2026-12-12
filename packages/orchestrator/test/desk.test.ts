@@ -2,7 +2,7 @@ import { StreamName, PluginName } from "@usine/core/plugin";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import { noMergeRecords } from "./support/merges.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
-import { noLoopLabelRecords } from "./support/loop-labels.ts";
+import { noEffectApplications } from "./support/loop-labels.ts";
 import { AttemptSummary } from "@usine/engine/run-reader";
 import { RequestPermissions, RoleBinding, ProjectScope, GitHubUserId } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
@@ -636,7 +636,7 @@ const deskLayer = (
         reports,
         slots,
         Layer.succeed(CycleBudgets)({ ...emptyCycleBudgets, asks: Effect.succeed([ask]) }),
-        noLoopLabelRecords,
+        noEffectApplications,
         noStepOutputs,
         noMergeRecords,
         Layer.succeed(ItemProjectionReader)({

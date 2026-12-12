@@ -4,6 +4,8 @@ The usine web UI. The package ships a static build in `dist` and exports `webSec
 
 To host the UI separately, copy `dist` to a static host on the same site as the server. Serve `index.html` for client routes, set the headers returned by `webSecurityHeaders("https://usine.example.com")` on the shell and assets, and serve `{"api":"https://usine.example.com"}` at `/usine-client.json`. Set the public UI origin with `usine up --ui-url https://app.example.com`. A missing or malformed settings file stops startup before any API request. The client sends cookies with requests to that API and reads CSRF from the session response.
 
+The run transcript shows each loop effect alongside the attempt that triggered it. For failed deliveries after commit, Needs attention offers **Send again** for webhooks and **Retry label change** for closing labels.
+
 Provider connections distinguishes subscription tokens that cannot refresh from logins with missing refresh metadata. In the subscription's info popover, Claude setup tokens show **Not included with token** for expiry and **Not applicable** for last refresh, with a reminder to replace the login before expiry. Reported OAuth dates show there; destinations that omit refresh capability retain **Not reported** for missing dates.
 
 Harness labels, pool labels, and saved-session resume commands load from `GET /api/configuration/capabilities` through the shared configuration capabilities query. The UI uses each command’s home variable and gateway availability metadata when rendering resume details. A transcript's plan-window meter appears once the pool labels load, under the pool's ID if the catalog doesn't declare it.

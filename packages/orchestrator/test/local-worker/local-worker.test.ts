@@ -1,4 +1,4 @@
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -251,7 +251,7 @@ const withGitHubEngine = <A, E, R>(
         ),
       ),
       Layer.provide(alwaysHoldsLayer),
-      Layer.provide(LoopLabelWriter.none),
+      Layer.provide(LoopEffects.none),
     );
     return yield* Effect.gen(function* () {
       return yield* use({ engine: yield* RunEngine, reader: yield* RunReader, remote });
@@ -896,7 +896,7 @@ describe("local worker", () => {
           Layer.provide(stubAttemptRuntime(new StubStorage())),
           Layer.provide(hostLoginLockLayer),
           Layer.provide(alwaysHoldsLayer),
-          Layer.provide(LoopLabelWriter.none),
+          Layer.provide(LoopEffects.none),
           Layer.provide(fixedConfigLayer(decodedValue17)),
           Layer.provide(testAppLayer),
         );

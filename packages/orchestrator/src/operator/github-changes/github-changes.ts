@@ -1,3 +1,6 @@
+import { EffectAppliedView } from "@usine/api/run";
+import { GITHUB_LABELS } from "@usine/core/effect";
+import { LoopLabelChange } from "@usine/core/loop";
 import { jsonKey } from "@usine/core/json-key";
 import type { AttemptSummary } from "@usine/engine/run-reader";
 import type { Worker } from "@usine/config/factory";
@@ -8,7 +11,7 @@ import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { type Attempt, AttemptId, AttemptWindow, windowHolds, windowOf } from "@usine/core/attempt";
 import type { RunId } from "@usine/core/run";
 import { type BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
-import { type LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-labels";
+import { type LoopLabelRecord, EffectApplications } from "@usine/engine/effects";
 import type { RunStoreError } from "@usine/engine/engine";
 import { RunReader } from "@usine/engine/run-reader";
 import { TranscriptPageQuery } from "@usine/engine/transcript";
@@ -170,7 +173,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
   const history = yield* GitHubItemHistory;
   const identity = yield* GitHubIdentity;
   const boardMoves = yield* BoardMoves;
-  const loopLabels = yield* LoopLabelRecords;
+  const loopLabels = yield* EffectApplications;
   const cache = yield* Ref.make(new Map<string, ReadonlyArray<GitHubChangeView>>());
 
   // Attempts that ended before end times were recorded end at their last transcript row.
@@ -205,19 +208,95 @@ const makeRunGitHubChanges = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ runId });
     const snapshot = yield* reader.inspect(runId);
-    const item = Schema.decodeOption(GitHubItemKey)(snapshot.itemKey);
-    if (Option.isNone(item)) {
-      yield* Effect.logDebug("The Run has no GitHub Item, so it has no GitHub changes", { runId });
-      return RunGitHubChangesView.make({ attempts: [] });
-    }
-    const [, repository, number] = item.value;
-    yield* Effect.annotateCurrentSpan({ repository, item: number });
+    const applications = yield* loopLabels.history(snapshot.attempts.map((attempt) => attempt.id));
+    const withEffects = (id: AttemptId, changes: ReadonlyArray<GitHubChangeView>) => {
+      const all = [...changes];
+      for (const row of applications) {
+        if (row.attemptId !== id) continue;
+        const {
+          startedAt,
+          effect,
+          moment,
+          applicationId,
+          state,
+          origin,
+          targetKey: target,
+          failure,
+        } = row;
+        const at = DateTime.formatIso(startedAt);
+        if (effect === GITHUB_LABELS && state === "applied") {
+          if (
+            all.some(
+              (change) =>
+                change._tag === "LoopLabelsChanged" &&
+                change.at === at &&
+                change.moment === moment &&
+                Option.contains(target, snapshot.itemKey),
+            )
+          )
+            continue;
+          const labels = Schema.decodeUnknownOption(LoopLabelChange)(row.argsJson);
+          if (Option.isSome(labels)) {
+            const label = (name: GitHubLabelName) =>
+              LabelView.make({ name, color: null, description: null });
+            const { add, remove } = labels.value;
+            const change = {
+              at,
+              moment,
+              applicationId,
+
+              added: (Option.isNone(row.reverts) ? add : remove).map(label),
+              removed: (Option.isNone(row.reverts) ? remove : add).map(label),
+            };
+            all.push(
+              LoopLabelsChangedView.make(
+                Option.isNone(target) ? change : { ...change, target: target.value },
+              ),
+            );
+            continue;
+          }
+        }
+        all.push(
+          EffectAppliedView.make({
+            at,
+            effect,
+            moment,
+            applicationId,
+            state,
+            origin,
+            target: row.targetJson.pipe(
+              Option.filter((item) => item.label !== item.key),
+              Option.map((item) => item.label),
+              Option.orElse(() =>
+                target.pipe(
+                  Option.flatMap(Schema.decodeOption(GitHubItemKey)),
+                  Option.map(([, repository, number]) => `${repository}#${number}`),
+                ),
+              ),
+              Option.getOrNull,
+            ),
+            failure: state === "reverted" ? Option.getOrNull(failure) : failure,
+          }),
+        );
+      }
+      return all.sort((a, b) => a.at.localeCompare(b.at));
+    };
     const view = (changes: ReadonlyMap<AttemptId, ReadonlyArray<GitHubChangeView>>) =>
       RunGitHubChangesView.make({
         attempts: snapshot.attempts.map(({ id }) =>
-          AttemptGitHubChangesView.make({ attemptId: id, changes: changes.get(id) ?? [] }),
+          AttemptGitHubChangesView.make({
+            attemptId: id,
+            changes: withEffects(id, changes.get(id) ?? []),
+          }),
         ),
       });
+    const item = Schema.decodeOption(GitHubItemKey)(snapshot.itemKey);
+    if (Option.isNone(item))
+      return applications.length === 0
+        ? RunGitHubChangesView.make({ attempts: [] })
+        : view(new Map());
+    const [, repository, number] = item.value;
+    yield* Effect.annotateCurrentSpan({ repository, item: number });
     if (snapshot.attempts.length === 0) return view(new Map());
     const writer = yield* identity.writer;
     const writerActor: WriterLogin =

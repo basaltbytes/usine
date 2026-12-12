@@ -1,8 +1,9 @@
+import type { EffectDefinition } from "./effect.ts";
 import type { FactoryEventKind } from "@usine/core/factory-event";
 import type { HostServiceName, PluginName } from "@usine/core/plugin";
 import { type Layer, type Option, Schema } from "effect";
 import type { PluginError } from "./error.ts";
-import { type Host, type HostPattern, SecretId } from "./host.ts";
+import { type Host, type Egress, type SettingReference, SecretId } from "./host.ts";
 import type { MessageDeclaration } from "./message.ts";
 import type { OperationDescriptor, Operations } from "./operation.ts";
 import type { SettingsCheck } from "./settings-check.ts";
@@ -29,7 +30,7 @@ export type PluginHandlers = Sources | Operations;
 
 /**
  * A plugin: its manifest, which is data that the server reads without running plugin code, and
- * its behaviour, `layer` and `checkSettings`. Every other field is the manifest.
+ * its behaviour, including the plan for each effect.
  */
 export interface Plugin<Settings = unknown, Uses = never, Facts = never> {
   /** Prefixes every name the plugin contributes. */
@@ -37,8 +38,10 @@ export interface Plugin<Settings = unknown, Uses = never, Facts = never> {
   readonly settings: Schema.Codec<Settings, Schema.JsonObject>;
   readonly secrets: ReadonlyArray<SecretDeclaration>;
   /** The hosts that `PluginHttp` lets the plugin reach. */
-  readonly egress: ReadonlyArray<HostPattern>;
+  readonly egress: ReadonlyArray<Egress>;
   /** The optional host services that its layer needs, such as `github`. */
+  readonly effects?: ReadonlyArray<EffectDefinition>;
+  readonly secretSettings?: ReadonlyArray<typeof SettingReference.Type>;
   readonly uses: ReadonlyArray<HostServiceName>;
   readonly streams: ReadonlyArray<StreamDescriptor>;
   /** The factory's events that it receives; empty until #1638 declares their kinds. */

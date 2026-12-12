@@ -31,6 +31,8 @@ export {
   CancellationUnconfirmed,
   ChangesNotFound,
   CiNotPassed,
+  EffectNotRetryable,
+  EffectDeliveryFailed,
   CodeHostItemNotFound,
   CodeHostRateLimited,
   CodeHostRequestFailed,

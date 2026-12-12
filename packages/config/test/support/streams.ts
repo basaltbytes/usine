@@ -12,6 +12,7 @@ import type { StreamDescriptor } from "@usine/plugin/stream";
 import { Context, Effect, Layer, Schema } from "effect";
 import { ConfigParser } from "../../src/parser.ts";
 import { type KnownPlugin, type KnownPlugins, PluginCatalog } from "../../src/plugin/plugin.ts";
+import { EffectRegistry } from "../../src/effect.ts";
 import { StreamCatalog } from "../../src/stream/catalog.ts";
 
 /**
@@ -153,7 +154,10 @@ export const testStreams: ReadonlyArray<StreamDescriptor> = [
 ];
 
 /** Provides the catalog of the test streams. */
-export const testStreamsLayer = StreamCatalog.make(testStreams).pipe(Layer.orDie);
+export const testStreamsLayer = StreamCatalog.make(testStreams).pipe(
+  Layer.orDie,
+  Layer.merge(Layer.succeed(EffectRegistry, { specs: [] })),
+);
 
 /** A catalog of the test streams, for a parser built without a layer. */
 export const testStreamCatalog: StreamCatalog["Service"] = Effect.runSync(

@@ -1,3 +1,5 @@
+import { AttemptId } from "@usine/core/attempt";
+import { EffectApplications } from "../../src/effects/applications.ts";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
@@ -53,6 +55,7 @@ describe("Stream name migration", () => {
         Layer.provideMerge(SqliteClient.layer({ filename: `${directory}/.usine/runtime.sqlite` })),
       );
       const repository = RepositoryName.make("basaltbytes/usine");
+      const attemptId = AttemptId.make("legacy-attempt");
       const openBefore = yield* Effect.scoped(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -67,6 +70,14 @@ describe("Stream name migration", () => {
             yield* sql`INSERT INTO usine_item_projections (item_key, repository, source, item_number, content_hash, payload_json, gone_at)
               VALUES (${`github:${repository}:${number}`}, ${repository}, ${source}, ${number}, ${`content-${number}`}, ${payload}, ${goneAt})`;
           }
+          const [oldTable] = yield* sql<{
+            readonly name: string;
+          }>`SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE '%loop_label_changes'`;
+          assert(oldTable !== undefined);
+          for (const failure of [null, "GitHub refused the change"]) {
+            yield* sql`INSERT INTO ${sql(oldTable.name)} (run_id,attempt_id,loop_name,repository,item_key,moment,changed_at,added_json,removed_json,failure)
+              VALUES ('run',${attemptId},'implement',${repository},'item','start','2026-12-01T00:00:00.000Z','["started"]','["ready"]',${failure})`;
+          }
           // The open-issue check of the earlier version.
           const rows = yield* sql<{ readonly item_number: number }>`SELECT item_number
             FROM usine_item_projections
@@ -78,6 +89,28 @@ describe("Stream name migration", () => {
       );
       assert.deepStrictEqual(openBefore, [12, 28]);
       yield* Effect.gen(function* () {
+        const applications = yield* EffectApplications;
+        const rows = yield* applications.history([attemptId]);
+        assert.deepStrictEqual(
+          rows.map(({ state, failure, argsJson, targetKey }) => [
+            state,
+            failure,
+            argsJson,
+            targetKey,
+          ]),
+          [
+            ["applied", null, { add: ["started"], remove: ["ready"] }, Option.some("item")],
+            [
+              "failed",
+              "GitHub refused the change",
+              { add: ["started"], remove: ["ready"] },
+              Option.some("item"),
+            ],
+          ],
+        );
+        assert.strictEqual((yield* applications.failed([attemptId])).length, 1);
+        const needs = yield* applications.failures;
+        assert.deepStrictEqual(needs, []);
         const reader = yield* ItemProjectionReader;
         const openAfter = yield* reader.unsettled(
           PluginName.make("github"),
@@ -107,7 +140,11 @@ describe("Stream name migration", () => {
           [12, "github.issue"],
         ]);
       }).pipe(
-        Effect.provide(ItemProjectionReader.layer.pipe(Layer.provide(localSqliteLayer(directory)))),
+        Effect.provide(
+          Layer.merge(ItemProjectionReader.layer, EffectApplications.layer).pipe(
+            Layer.provide(localSqliteLayer(directory)),
+          ),
+        ),
       );
     }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );

@@ -1,7 +1,10 @@
+import { gitHubLabelHandler } from "@usine/plugin-github";
+import { GITHUB_LABELS } from "@usine/core/effect";
+import { rawItemRef } from "@usine/core/item";
 import { itemProjectionReaderLayer } from "./support/polling.ts";
 import { gitHubPluginName } from "@usine/github/items";
 import { gitHubHostOverStore } from "./support/polling.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
 // The retention assertion must run after Node’s check phase releases native async handles.
@@ -111,7 +114,7 @@ import {
   triggerSubmission,
   withGeneratedInstructions,
 } from "../src/trigger-submission.ts";
-import { GitHubItemKey, GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { inertGitHubLabelWriterLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
@@ -415,16 +418,38 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     Layer.provide(catalogPools),
     Layer.provide(executor),
     Layer.provide(
-      Layer.succeed(LoopLabelWriter)({
-        declared: () => Effect.succeedNone,
-        outcomes: () => Effect.succeedNone,
-        onGreen: (name) => Effect.succeed(Option.fromUndefinedOr(green[name])),
-        numberIn: (item, repo) =>
-          Option.flatMap(Schema.decodeOption(GitHubItemKey)(item), ([, owner, number]) =>
-            owner === repo ? Option.some(number) : Option.none(),
-          ),
-        apply: () => Effect.succeedNone,
-      }),
+      Layer.effect(
+        LoopEffects,
+        Effect.gen(function* () {
+          const items = yield* GitHubItemWriter;
+          const handler = gitHubLabelHandler(items);
+          const plan = gitHubPlugin.effects?.[0]?.plan;
+          assert(plan !== undefined);
+          return LoopEffects.of({
+            ...LoopEffects.empty,
+            declared: (run, context, deferred) =>
+              Effect.sync(() => {
+                const change = green[run.loop];
+                if (context.moment !== "ci_green" || deferred) return Option.some([]);
+                if (change === undefined) return Option.none();
+                const ctx = { ...context, item: Option.some(rawItemRef(run.itemKey)) };
+                const entries = [
+                  Option.getSuccess(plan.bind({ ...change, target: "item" }, ctx)),
+                  Option.flatMap(change.pullRequest, (value) =>
+                    Option.getSuccess(plan.bind({ ...value, target: "pull_request" }, ctx)),
+                  ),
+                ];
+                return Option.some(
+                  entries
+                    .flatMap(Option.toArray)
+                    .map((bound) => ({ bound, idempotent: true, refusal: Option.none<string>() })),
+                );
+              }),
+            idempotent: (name) => name === GITHUB_LABELS,
+            apply: handler.apply,
+          });
+        }),
+      ).pipe(Layer.provide(writer)),
     ),
     Layer.provide(
       triggerConditionLayer.pipe(

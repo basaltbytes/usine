@@ -1,6 +1,8 @@
+import { EffectName, EffectOrigin } from "@usine/core/effect";
+import { EffectMoment } from "@usine/core/effect";
 import { LaneName } from "@usine/core/project";
 import { AttemptId } from "@usine/core/attempt";
-import { LoopLabelMoment } from "@usine/core/loop";
+
 import { ReviewState } from "@usine/core/pull-request";
 import { type Brand, Schema } from "effect";
 import { LabelView } from "../board.ts";
@@ -84,7 +86,9 @@ export class LoopLabelsChangedView extends Schema.TaggedClass<
   /** The time before usine sent the first label request, as an ISO 8601 timestamp. */
   at: Schema.String,
   /** When usine applied the change. */
-  moment: LoopLabelMoment,
+  moment: EffectMoment,
+  applicationId: Schema.optionalKey(Schema.Int),
+  target: Schema.optionalKey(Schema.String),
   /** The labels that usine added. */
   added: Schema.Array(LabelView),
   /** The labels that usine removed. */
@@ -95,6 +99,20 @@ export class LoopLabelsChangedView extends Schema.TaggedClass<
  * A change on the Run's GitHub Item during an Attempt: one made by the Agent, a label change that
  * usine made for the Loop, or an operator Board move.
  */
+export class EffectAppliedView extends Schema.TaggedClass<
+  EffectAppliedView,
+  Brand.Brand<"EffectAppliedView">
+>()("EffectApplied", {
+  at: Schema.String,
+  applicationId: Schema.Int,
+  effect: EffectName,
+  moment: EffectMoment,
+  target: Schema.NullOr(Schema.String),
+  origin: EffectOrigin,
+  state: Schema.String,
+  failure: Schema.NullOr(Schema.String),
+}) {}
+
 export const GitHubChangeView = Schema.Union([
   LabelAddedView,
   LabelRemovedView,
@@ -102,6 +120,7 @@ export const GitHubChangeView = Schema.Union([
   ReviewedView,
   BoardMovedView,
   LoopLabelsChangedView,
+  EffectAppliedView,
 ]);
 /**
  * A change on the run's GitHub item during an attempt: one made by the agent, a label change that

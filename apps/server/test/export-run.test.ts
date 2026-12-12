@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import {
   StepOutput,
   StepOutputName,
@@ -166,7 +166,7 @@ const seed = (directory: string) =>
               Effect.succeed(TriggerRecheck.Matches({ settings: savedSettings(submission) })),
           }),
         ),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(LoopEffects.none),
       ),
     ),
   );

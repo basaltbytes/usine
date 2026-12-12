@@ -9,6 +9,7 @@ import type { AgentFile } from "../agent.ts";
 /** The names a loop can reference in a loaded instance. */
 export interface ReferenceIndex {
   /** The names of valid agents available to loops. */
+  readonly plugins?: UsineConfig["plugins"];
   readonly agentNames: ReadonlySet<AgentName>;
   /** The tags declared by at least one registered repository. */
   readonly registryTags: ReadonlySet<RegistryTag>;
@@ -24,6 +25,7 @@ export const referenceIndex = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
 ): ReferenceIndex => ({
+  plugins: config.plugins,
   agentNames: new Set(agents.map(({ name }) => name)),
   registryTags: new Set(config.repos.flatMap(({ tags }) => tags)),
   repoNames: new Set(config.repos.map(({ name }) => canonicalRepositoryName(name))),

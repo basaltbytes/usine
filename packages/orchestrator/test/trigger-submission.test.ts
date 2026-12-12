@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { DeclaredEffect, EffectName, GITHUB_LABELS } from "@usine/core/effect";
 import { LoopLabels } from "@usine/config/loop";
 import { GitHubLabelName } from "@usine/core/label";
 import { AttemptTask } from "@usine/core/attempt";
@@ -27,6 +28,7 @@ it("removes the recorded CI handoff instructions, whatever their wording", () =>
     ciInstructions: Option.some(earlier),
     ciPolicy: Option.some(policy),
     outcomeInstructions: noOutcome,
+    effectInstructions: Option.none(),
   };
   assert.deepStrictEqual(recordedPrompt(recorded), {
     prompt,
@@ -46,6 +48,7 @@ it("removes the current CI handoff instructions from an Event recorded without t
       ciInstructions: Option.none(),
       ciPolicy: Option.some(policy),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt, removed: "current-wording", removedLabelInstructions: false },
   );
@@ -55,6 +58,7 @@ it("removes the current CI handoff instructions from an Event recorded without t
       ciInstructions: Option.none(),
       ciPolicy: Option.some(policy),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt, removed: "none", removedLabelInstructions: false },
   );
@@ -73,6 +77,7 @@ it("leaves the task unchanged when the CI handoff instructions aren't its end", 
       ciInstructions: Option.none(),
       ciPolicy: Option.some(policy),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt: quoting, removed: "none", removedLabelInstructions: false },
   );
@@ -84,6 +89,7 @@ it("leaves the task unchanged when the CI handoff instructions aren't its end", 
       ciInstructions: current,
       ciPolicy: Option.some(policy),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt: amended, removed: "none", removedLabelInstructions: false },
   );
@@ -110,6 +116,7 @@ it("appends the label sentence before the CI handoff, and the recorded prompt ex
       ciInstructions: generated.ciInstructions,
       ciPolicy: Option.some(policy),
       outcomeInstructions: generated.outcomeInstructions,
+      effectInstructions: generated.effectInstructions,
     }),
     { prompt, removed: "recorded", removedLabelInstructions: true },
   );
@@ -123,6 +130,7 @@ it("appends the label sentence before the CI handoff, and the recorded prompt ex
       ciInstructions: Option.none(),
       ciPolicy: Option.none(),
       outcomeInstructions: noOutcome,
+      effectInstructions: Option.none(),
     }),
     { prompt, removed: "none", removedLabelInstructions: true },
   );
@@ -165,6 +173,7 @@ it("ends the task with the generated outcome list, and the recorded prompt exclu
       ciInstructions: Option.none(),
       ciPolicy: Option.none(),
       outcomeInstructions: generated.outcomeInstructions,
+      effectInstructions: generated.effectInstructions,
     }),
     { prompt, removed: "none", removedLabelInstructions: true },
   );
@@ -212,5 +221,43 @@ it("lists even one outcome of a loop with a CI policy, for an attempt that pushe
     generated.outcomeInstructions.value.endsWith(
       "- [usine:outcome nothing-to-fix]: CI has nothing to fix.",
     ),
+  );
+});
+
+it("replaces a plugin's recorded instructions once when a queued CI fix is rechecked", () => {
+  const name = EffectName.make("fixture.post");
+  const post = DeclaredEffect.make({ use: name, on: ["failed"], with: {} });
+  const labels = DeclaredEffect.make({
+    use: GITHUB_LABELS,
+    on: ["start"],
+    with: { add: ["active"] },
+  });
+  const loop = { ci, labels: Option.none(), effects: [labels, post, post] };
+  const registry = {
+    specs: [
+      {
+        name,
+        args: Schema.Json,
+        moments: ["failed"],
+        streams: "any",
+        templated: false,
+        revertible: false,
+        idempotent: false,
+        instructions: Option.some("\n\nReport failures."),
+      },
+    ] as const,
+  };
+  const first = withGeneratedInstructions(prompt, loop, registry);
+  const recorded = recordedPrompt({ ...first, ciPolicy: ci });
+  assert.strictEqual(recorded.prompt, prompt);
+  assert.isTrue(recorded.removedLabelInstructions);
+  assert.strictEqual(
+    first.task,
+    `${prompt}${LABEL_INSTRUCTIONS}\n\nReport failures.${CI_INSTRUCTIONS}${ISSUE_INSTRUCTIONS}`,
+  );
+  assert.strictEqual(withGeneratedInstructions(recorded.prompt, loop, registry).task, first.task);
+  assert.strictEqual(
+    withCiInstructions(recorded.prompt, ci).task,
+    withCiInstructions(prompt, ci).task,
   );
 });

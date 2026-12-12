@@ -1,5 +1,5 @@
 import { gitHubHostOverStore } from "./support/polling.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { idleCiMonitor } from "./support/ci.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -223,7 +223,7 @@ describe("Board self-writes", () => {
             Layer.provide(catalogPools),
             Layer.provide(executor),
             Layer.provide(alwaysHoldsLayer),
-            Layer.provide(LoopLabelWriter.none),
+            Layer.provide(LoopEffects.none),
           );
           const dependencies = Layer.mergeAll(
             testAppLayer,

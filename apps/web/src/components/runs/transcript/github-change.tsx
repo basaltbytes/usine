@@ -1,12 +1,12 @@
 import { GithubLogoIcon } from "@phosphor-icons/react";
-import type { LoopLabelMoment } from "@usine/core/loop";
+
 import type { LabelView } from "@usine/api/board";
-import type { LoopLabelsChangedView, ReviewedView } from "@usine/api/run";
+import type { EffectAppliedView, LoopLabelsChangedView, ReviewedView } from "@usine/api/run";
 import { Match } from "effect";
 import { Fragment, type ReactNode } from "react";
 import { ItemMark } from "~/components/item/mark";
 import { LabelBadge } from "~/components/label-badge";
-import { timestampLabel } from "~/lib/strings";
+import { effectMoments, effectStateLabel, timestampLabel } from "~/lib/strings";
 import type { GitHubChangeRow, LabelChanges } from "~/lib/runs/transcript/document/model";
 import { TextTooltip } from "~/components/text-tooltip";
 
@@ -74,17 +74,18 @@ const Labels = ({ change }: LabelsProps) => {
   );
 };
 
-const moments = {
-  start: "when the attempt started",
-  question: "after the agent's question",
-  blocked: "after the agent's blocker",
-  outcome: "for the run's outcome",
-} satisfies Record<LoopLabelMoment, string>;
-
-type LoopLabelsLineProps = { readonly change: LoopLabelsChangedView };
+type LoopLabelsLineProps = { readonly change: LoopLabelsChangedView | EffectAppliedView };
 
 /** Renders the labels that usine changed for the loop's `labels`, apart from the agent's changes. */
 export const LoopLabelsLine = ({ change }: LoopLabelsLineProps) => {
+  if (change._tag === "EffectApplied")
+    return (
+      <p className="text-xs leading-reader wrap-anywhere text-muted-foreground">
+        {effectStateLabel(change.state)} · {change.effect}
+        {change.target !== null && ` · ${change.target}`} · {effectMoments[change.moment]}
+        {change.failure !== null && ` · ${change.failure}`}
+      </p>
+    );
   const removed = change.removed.length > 0;
   return (
     <p className="text-xs leading-reader wrap-anywhere text-muted-foreground">
@@ -100,7 +101,7 @@ export const LoopLabelsLine = ({ change }: LoopLabelsLineProps) => {
           <Chips labels={change.added} />
         </>
       )}{" "}
-      {moments[change.moment]}, as the loop declares
+      {effectMoments[change.moment]}, as the loop declares
     </p>
   );
 };

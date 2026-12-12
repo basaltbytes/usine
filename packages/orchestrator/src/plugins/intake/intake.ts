@@ -5,6 +5,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
 import { matchesLoop } from "@usine/config/project";
+import { EffectRegistry } from "@usine/config/effect";
 import { StreamCatalog } from "@usine/config/stream";
 import { AttemptTask } from "@usine/core/attempt";
 import type { CycleGeneration } from "@usine/core/cycle-budget";
@@ -274,6 +275,7 @@ const toPluginError = (error: IntakeError): PluginError =>
 const makeIntakes = Effect.gen(function* () {
   const budgets = yield* CycleBudgets;
   const catalog = yield* StreamCatalog;
+  const registry = yield* EffectRegistry;
   const config = yield* ConfigParser;
   const expressions = yield* ExpressionEngine;
   const failures = yield* SourceFailures;
@@ -291,6 +293,7 @@ const makeIntakes = Effect.gen(function* () {
   const host = yield* CodeHost;
   const services = Context.make(StreamCatalog, catalog).pipe(
     Context.add(CodeHost, host),
+    Context.add(EffectRegistry, registry),
     Context.add(ExpressionEngine, expressions),
     Context.add(RepositoryLabelProjectionReader, repositoryLabels),
   );

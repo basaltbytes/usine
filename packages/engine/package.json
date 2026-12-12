@@ -72,10 +72,6 @@
       "types": "./dist/run-checks/run-checks.d.ts",
       "default": "./dist/run-checks/run-checks.js"
     },
-    "./loop-labels": {
-      "types": "./dist/loop-labels/loop-labels.d.ts",
-      "default": "./dist/loop-labels/loop-labels.js"
-    },
     "./cursor": {
       "types": "./dist/cursor/cursor.d.ts",
       "default": "./dist/cursor/cursor.js"
@@ -99,6 +95,10 @@
     "./pull-request-merges": {
       "types": "./dist/pull-request-merges/pull-request-merges.d.ts",
       "default": "./dist/pull-request-merges/pull-request-merges.js"
+    },
+    "./effects": {
+      "types": "./dist/effects/effects.d.ts",
+      "default": "./dist/effects/effects.js"
     }
   },
   "publishConfig": {

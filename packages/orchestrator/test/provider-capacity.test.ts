@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
@@ -213,7 +213,7 @@ it.effect.each(["success", "restart", "cancel", "repeated", "ordinary"] as const
         Layer.provide(catalogPools),
         Layer.provide(executor),
         Layer.provide(condition),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(LoopEffects.none),
       );
       const first = yield* Effect.scoped(
         Effect.gen(function* () {

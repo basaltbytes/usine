@@ -1,6 +1,6 @@
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { gitHubHostOverStore } from "./support/polling.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { catalog } from "@usine/agents/harness";
 import { idleCiMonitor } from "./support/ci.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -140,7 +140,7 @@ const processLayer = (directory: InstanceDirectory, github: GitHubPolling["Servi
       Layer.provide(catalogPools),
       Layer.provide(gatedExecutor),
       Layer.provide(alwaysHoldsLayer),
-      Layer.provide(LoopLabelWriter.none),
+      Layer.provide(LoopEffects.none),
     ),
     celWithStreams,
     ConfigParser.layer.pipe(Layer.provide(celWithStreams)),

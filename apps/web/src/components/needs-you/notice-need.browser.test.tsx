@@ -1,5 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { CheckRunsWithheldNeed } from "@usine/api/needs";
+import { CheckRunsWithheldNeed, EffectExpansionFailureNeed, type NeedView } from "@usine/api/needs";
+import { AttemptId } from "@usine/core/attempt";
+import { RepositoryName } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
 import { CheckRunName } from "@usine/core/check-run";
 import { LoopName } from "@usine/core/loop";
 import { BotLogin } from "@usine/core/worker";
@@ -32,6 +35,47 @@ afterEach(() => {
   host.remove();
 });
 
+const showNeed = (need: NeedView) => {
+  flushSync(() =>
+    root.render(
+      <AccessContext.Provider value={adminAccess}>
+        <QueryClientProvider client={queryClient}>
+          <TextTooltipProvider>
+            <WithRouter>
+              <NeedsYou needs={[need]} />
+            </WithRouter>
+          </TextTooltipProvider>
+        </QueryClientProvider>
+      </AccessContext.Provider>,
+    ),
+  );
+};
+
+it("shows why loop effects were skipped and links to the affected run", async () => {
+  const id = "effect-moment:7";
+  const message =
+    "usine couldn't prepare the loop's effects when the run succeeded. Template engine failed.";
+  showNeed(
+    EffectExpansionFailureNeed.make({
+      id,
+      runId: RunId.make("run-1"),
+      attemptId: AttemptId.make("attempt-1"),
+      repository: RepositoryName.make("acme/app"),
+      loop: LoopName.make("acme/review"),
+      moment: "succeeded",
+      message: "Template engine failed",
+      ...completion(id, {
+        code: "usine.effect_expansion_failed",
+        title: "Loop effects skipped",
+        message,
+      }),
+    }),
+  );
+  const entries = page.getByRole("region", { name: "Loop effects skipped (1)" });
+  await expect.element(entries.getByText(message)).toBeVisible();
+  await expect.element(entries.getByRole("button", { name: "Details" })).toBeVisible();
+});
+
 it("shows a need's notice with its sentence through the Markdown renderer", async () => {
   // The server escapes the arguments it puts in the sentence, as renderMessage does.
   const id = "check-runs-withheld";
@@ -51,19 +95,7 @@ it("shows a need's notice with its sentence through the Markdown renderer", asyn
       actions: [["Open the guide", "https://docs.usine.dev/guides/webhooks/"]],
     }),
   });
-  flushSync(() =>
-    root.render(
-      <AccessContext.Provider value={adminAccess}>
-        <QueryClientProvider client={queryClient}>
-          <TextTooltipProvider>
-            <WithRouter>
-              <NeedsYou needs={[need]} />
-            </WithRouter>
-          </TextTooltipProvider>
-        </QueryClientProvider>
-      </AccessContext.Provider>,
-    ),
-  );
+  showNeed(need);
   const entries = page.getByRole("region", { name: "Check run not posted (1)" });
   // The row shows the sentence as plain text on one line, without its escapes.
   await expect

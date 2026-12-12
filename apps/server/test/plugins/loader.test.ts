@@ -175,6 +175,7 @@ describe("The plugin loader", () => {
         [
           ["github", "Loaded", true],
           ["schedule", "Loaded", true],
+          ["webhook", "Loaded", true],
         ],
       );
     }),

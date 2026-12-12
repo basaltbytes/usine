@@ -15,6 +15,8 @@ const none: NeedContext = { repository: null, runId: null };
 export const needContext = (need: NeedView): NeedContext =>
   Match.valueTags(need, {
     ApprovalNeed: ({ repository, runId }) => ({ repository, runId }),
+    EffectExpansionFailureNeed: ({ repository, runId }) => ({ repository, runId }),
+    EffectFailureNeed: ({ repository, runId }) => ({ repository, runId }),
     RunFailureNeed: ({ repository, runId }) => ({ repository, runId }),
     UnconfirmedStopNeed: ({ repository, runId }) => ({ repository, runId }),
     CycleBudgetNeed: ({ ask }) => ({ repository: ask.repository, runId: null }),

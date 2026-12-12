@@ -1,6 +1,6 @@
 import { itemProjectionReaderLayer } from "../support/polling.ts";
 import { gitHubHostOverStore } from "../support/polling.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { webRequest } from "../../../../tooling/test/http.mts";
 import { idleCiMonitor } from "../support/ci.ts";
@@ -241,7 +241,7 @@ const runtimeLayer = (
     Layer.provide(gitHubSourcesLayer.pipe(Layer.provide(polling))),
     Layer.provide(app),
     Layer.provide(triggerCondition),
-    Layer.provide(LoopLabelWriter.none),
+    Layer.provide(LoopEffects.none),
     Layer.provide(
       durableAttemptRuntimeLayer.pipe(
         Layer.provide(database),

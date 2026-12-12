@@ -1,3 +1,4 @@
+import type { EffectRunner } from "../effects/runner.ts";
 import { transcriptCodecLayer } from "./transcript-codec.ts";
 import type { TranscriptCodec } from "../store/transcript/codec.ts";
 import { transcriptMaintenanceLayer, transcriptSealerLayer } from "../store/transcript/sealer.ts";
@@ -41,7 +42,7 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { EnginePersistenceError, type RunEngineError } from "../engine/error.ts";
 import { RunReader } from "../run-reader/run-reader.ts";
 import type { StepExecutor } from "../step-executor.ts";
-import { LoopLabelRecords, type LoopLabelWriter } from "../loop-labels/loop-labels.ts";
+import { EffectApplications, type LoopEffects } from "../effects/effects.ts";
 import type { TriggerCondition } from "../trigger-condition.ts";
 import { foreignKeys, migrationNameColumn } from "./dialect.ts";
 import { ReadSnapshot, RunDatabase } from "./database.ts";
@@ -180,16 +181,17 @@ export const layer = (
   | ItemProjectionReader
   | ItemProjectionWriter
   | LoopControl
-  | LoopLabelRecords
+  | EffectApplications
   | LoopSubscriptions
   | RepositoryLabelProjectionReader
   | RepositoryLabelProjectionWriter
   | RunEngine
+  | EffectRunner
   | RunReader
   | StepOutputStore
   | UnconfirmedStops,
   RunEngineError,
-  BillingPools | LoopLabelWriter | StepExecutor | TriggerCondition
+  BillingPools | LoopEffects | StepExecutor | TriggerCondition
 > =>
   layerWithDatabase(database).pipe(
     Layer.merge(
@@ -218,7 +220,7 @@ export const observationLayer = (
   | CycleBudgets
   | ItemProjectionReader
   | LoopControl
-  | LoopLabelRecords
+  | EffectApplications
   | PullRequestMerges
   | RepositoryLabelProjectionReader
   | RunReader
@@ -231,7 +233,7 @@ export const observationLayer = (
     CycleBudgets.layer,
     ItemProjectionReader.layer,
     LoopControl.layer,
-    LoopLabelRecords.layer,
+    EffectApplications.layer,
     PullRequestMerges.layer,
     RepositoryLabelProjectionReader.layer,
     RunReader.layer,

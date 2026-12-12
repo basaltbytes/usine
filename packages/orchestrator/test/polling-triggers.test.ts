@@ -1,6 +1,7 @@
+import { BoundEffect, GITHUB_LABELS } from "@usine/core/effect";
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { gitHubHostOverStore } from "./support/polling.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
@@ -29,7 +30,7 @@ import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { Trigger } from "@usine/config/stream";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
-import { LoopGreenLabels, LoopLabelChange, LoopName } from "@usine/core/loop";
+import { LoopLabelChange, LoopName } from "@usine/core/loop";
 import { CheckRunName } from "@usine/core/check-run";
 import { GitHubLabelName } from "@usine/core/label";
 import { Selector } from "@usine/config/selector";
@@ -239,7 +240,7 @@ const runtimeLayer = (
   github: GitHubPolling["Service"],
   executor: Layer.Layer<StepExecutor> = gatedExecutor,
   condition: Layer.Layer<TriggerCondition> = alwaysHoldsLayer,
-  labels: Layer.Layer<LoopLabelWriter> = LoopLabelWriter.none,
+  labels: Layer.Layer<LoopEffects> = LoopEffects.none,
 ) => {
   const engine = localEngineLayer(directory).pipe(
     Layer.provide(catalogPools),
@@ -833,24 +834,32 @@ describe("TestPolling", () => {
             }).pipe(Effect.orDie),
         };
         const applied: Array<LoopLabelChange> = [];
-        const labels = Layer.succeed(LoopLabelWriter)({
-          outcomes: () => Effect.succeedNone,
-          onGreen: () => Effect.succeedSome(LoopGreenLabels.make({})),
-          declared: (name, moment) =>
-            Effect.succeed(
-              name === loop.name && moment === "start"
-                ? Option.some(
-                    LoopLabelChange.make({ remove: [GitHubLabelName.make("needs-walkthrough")] }),
-                  )
-                : Option.none(),
+        const labels = Layer.succeed(LoopEffects)({
+          ...LoopEffects.empty,
+          declared: (run, context, deferred) =>
+            Effect.succeedSome(
+              !deferred && run.loop === loop.name && context.moment === "start"
+                ? [
+                    {
+                      bound: BoundEffect.make({
+                        effect: GITHUB_LABELS,
+                        target: Option.none(),
+                        args: { remove: ["needs-walkthrough"] },
+                      }),
+                      idempotent: true,
+                      refusal: Option.none(),
+                    },
+                  ]
+                : [],
             ),
-          numberIn: () => Option.none(),
-          apply: (_item, change) =>
-            Effect.sync(() => {
+          apply: (bound) =>
+            Effect.gen(function* () {
+              const change = yield* Schema.decodeUnknownEffect(LoopLabelChange)(bound.args).pipe(
+                Effect.orDie,
+              );
               applied.push(change);
               const removed = new Set<string>(change.remove);
               remote.labels = remote.labels.filter((label) => !removed.has(label));
-              return Option.some(watchedRepository);
             }),
         });
         const executor = Layer.succeed(StepExecutor)({
@@ -1829,6 +1838,7 @@ describe("TestPolling", () => {
         parseAgentFile: () => Effect.die("unused"),
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
+        invalidEffects: () => Option.none(),
         unknownStream: () => Option.none(),
         unloadedStream: () => Option.none(),
         renderPrompt: (loop) =>

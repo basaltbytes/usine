@@ -51,6 +51,8 @@ import {
   PoolLimitNeed,
   ProviderCapacityNeed,
   RunFailureNeed,
+  EffectExpansionFailureNeed,
+  EffectFailureNeed,
   SourceFailureNeed,
   UnconfiguredWorkerNeed,
   UnconfirmedStopNeed,
@@ -490,6 +492,13 @@ const needCan = (viewer: Viewer, need: KnownNeedView): KnownNeedView => {
   return Match.valueTags(need, {
     ApprovalNeed: (need) =>
       ApprovalNeed.make({
+        ...need,
+        can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
+      }),
+    EffectExpansionFailureNeed: (need) =>
+      EffectExpansionFailureNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    EffectFailureNeed: (need) =>
+      EffectFailureNeed.make({
         ...need,
         can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
       }),

@@ -1,15 +1,24 @@
-import { Array as Arr, type Brand, Effect, Match, Option, Order, Schema } from "effect";
+import { BoundEffect, GITHUB_LABELS } from "./effect.ts";
+import {
+  Array as Arr,
+  type Brand,
+  Effect,
+  Match,
+  Option,
+  Schema,
+  SchemaTransformation,
+} from "effect";
 import { AgentFailure, InfraFailure } from "./attempt/failure.ts";
 import { PullRequestNumber } from "./item.ts";
 import { jsonKey } from "./json-key.ts";
-import { type LoopGreenLabels, LoopName } from "./loop.ts";
+import { LoopName } from "./loop.ts";
 import { RunId } from "./run/id.ts";
 import { CommitSha, RepositoryName } from "./repository.ts";
 
 const Labels = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique());
 
 /** Labels to change on one item in the run's repository after CI passes. */
-export class CiLabelMutation extends Schema.Class<
+class CiLabelMutation extends Schema.Class<
   CiLabelMutation,
   Brand.Brand<"@usine/core/ci/CiLabelMutation">
 >("CiLabelMutation")({
@@ -18,20 +27,20 @@ export class CiLabelMutation extends Schema.Class<
   remove: Labels,
 }) {}
 
-const mutationKey = ({ item, add, remove }: CiLabelMutation) =>
-  jsonKey([item, Arr.sort(add, Order.String), Arr.sort(remove, Order.String)]);
-
-/**
- * Returns the mutations that change at least one label, in order, without a mutation that makes
- * the same changes on the same item as an earlier one.
- */
-export const distinctLabelMutations = (
-  mutations: ReadonlyArray<CiLabelMutation>,
-): ReadonlyArray<CiLabelMutation> =>
-  Arr.dedupeWith(
-    mutations.filter(({ add, remove }) => add.length + remove.length > 0),
-    (first, second) => mutationKey(first) === mutationKey(second),
-  );
+const greenEffect = Schema.Union([BoundEffect, CiLabelMutation]).pipe(
+  Schema.decodeTo(
+    Schema.toType(BoundEffect),
+    SchemaTransformation.transform<BoundEffect, BoundEffect | CiLabelMutation>({
+      decode: (value) =>
+        "effect" in value
+          ? value
+          : BoundEffect.make({ effect: GITHUB_LABELS, target: Option.none(), args: { ...value } }),
+      encode: (value) => value,
+    }),
+  ),
+);
+export const distinctEffects = (effects: ReadonlyArray<BoundEffect>) =>
+  Arr.dedupeWith(effects, (a, b) => jsonKey([a.effect, a.args]) === jsonKey([b.effect, b.args]));
 
 /** The CI requirement configured on a loop and saved when its event matches. */
 export class CiPolicy extends Schema.Class<CiPolicy, Brand.Brand<"@usine/core/ci/CiPolicy">>(
@@ -44,9 +53,9 @@ export class CiPolicy extends Schema.Class<CiPolicy, Brand.Brand<"@usine/core/ci
 /**
  * Why a CI wait lacks the label changes of a Loop: `unconfigured` when the Loop wasn't configured
  * when the Attempt ended, and `unrecorded` for a wait that an earlier version recorded, which read
- * the Loop's `ci.on_green` only when CI passed.
+ * the Loop's `ci.on_green` only when CI passed. An `unbound` wait lacks an effect that couldn't bind.
  */
-export const CiMissingReason = Schema.Literals(["unconfigured", "unrecorded"]);
+export const CiMissingReason = Schema.Literals(["unconfigured", "unrecorded", "unbound"]);
 export type CiMissingReason = typeof CiMissingReason.Type;
 
 /**
@@ -76,7 +85,7 @@ export class CiHandoff extends Schema.Class<CiHandoff, Brand.Brand<"@usine/core/
   pullRequest: PullRequestNumber,
   head: CommitSha,
   ...CiPolicy.fields,
-  onGreen: Schema.Array(CiLabelMutation),
+  onGreen: Schema.Array(greenEffect),
   loopLabels: CiLoopLabels.pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed<CiLoopLabels>("unrecorded")),
   ),
@@ -105,29 +114,6 @@ export const missingLoopLabels = (
           reason: handoff.loopLabels,
         }),
       );
-
-/**
- * Returns the label changes of `labels` for a CI wait on `pullRequest`: the changes on `item`, the
- * item that started the run, then the changes on the pull request. A change without a label is
- * left out, and so are the item's changes when the run has no item.
- */
-export const greenLabelMutations = (
-  labels: LoopGreenLabels,
-  item: Option.Option<PullRequestNumber>,
-  pullRequest: PullRequestNumber,
-): ReadonlyArray<CiLabelMutation> =>
-  distinctLabelMutations([
-    ...Option.match(item, {
-      onNone: () => [],
-      onSome: (number) => [
-        CiLabelMutation.make({ item: number, add: labels.add, remove: labels.remove }),
-      ],
-    }),
-    ...Option.match(labels.pullRequest, {
-      onNone: () => [],
-      onSome: ({ add, remove }) => [CiLabelMutation.make({ item: pullRequest, add, remove })],
-    }),
-  ]);
 
 /** CI passed for the recorded head. */
 export class CiPassed extends Schema.TaggedClass<

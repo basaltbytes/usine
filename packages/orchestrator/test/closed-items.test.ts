@@ -1,6 +1,6 @@
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { gitHubHostOverStore } from "./support/polling.ts";
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -270,7 +270,7 @@ const withFactory = <A, E>(
       Layer.provide(catalogPools),
       Layer.provide(executor),
       Layer.provide(alwaysHoldsLayer),
-      Layer.provide(LoopLabelWriter.none),
+      Layer.provide(LoopEffects.none),
     );
     const dependencies = Layer.mergeAll(
       testAppLayer,

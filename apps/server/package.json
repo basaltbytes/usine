@@ -41,6 +41,7 @@
     "@usine/plugin": "workspace:*",
     "@usine/plugin-github": "workspace:*",
     "@usine/plugin-schedule": "workspace:*",
+    "@usine/plugin-webhook": "workspace:*",
     "@usine/web": "workspace:*",
     "effect": "catalog:",
     "import-meta-resolve": "4.2.0",

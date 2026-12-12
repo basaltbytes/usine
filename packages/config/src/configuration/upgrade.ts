@@ -4,7 +4,7 @@ import { LoopName } from "@usine/core/loop";
 import { Option, Schema } from "effect";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import type { LoadedInstance } from "../instance/instance.ts";
-import { QuarantinedStoredLoop, loopPath } from "../loop.ts";
+import { LoopFile, QuarantinedStoredLoop, loopPath } from "../loop.ts";
 import {
   type ConfigParser,
   REMOVED_KEYS,
@@ -91,8 +91,15 @@ const ciWithoutGreenLabels = (
  */
 export const retiredLoops = (
   entities: ReadonlyArray<ConfigurationEntity>,
-  parser: Pick<ConfigParser["Service"], "unknownStream">,
+  parser: Pick<ConfigParser["Service"], "unknownStream" | "invalidEffects">,
 ): RetiredLoops => {
+  const settings = Object.fromEntries(
+    entities.flatMap(({ key, value }) =>
+      key.kind === "plugin"
+        ? [[key.identifier, Option.getOrElse(jsonObject(value), () => ({}))]]
+        : [],
+    ),
+  );
   const kept: Array<ConfigurationEntity> = [];
   const quarantined: Array<QuarantinedStoredLoop> = [];
   for (const entity of entities) {
@@ -101,6 +108,12 @@ export const retiredLoops = (
       entity.key.kind === "loop"
         ? retiredLoopKeys(file, entity.value, "stored").pipe(
             Option.orElse(() => parser.unknownStream(file, entity.value)),
+            Option.orElse(() =>
+              Option.flatMap(
+                Schema.decodeOption(Schema.toCodecJson(LoopFile))(entity.value),
+                (loop) => parser.invalidEffects(file, loop, settings),
+              ),
+            ),
             Option.orElse(() => ciWithoutGreenLabels(file, entity.value)),
           )
         : Option.none();

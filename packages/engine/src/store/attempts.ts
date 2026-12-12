@@ -264,6 +264,7 @@ export const attemptOperations = Effect.gen(function* () {
           reattachedAt: Option.none(),
         });
         yield* tx.addAttempt(attempt);
+        yield* tx.recordMoment(runId, "start");
         if (Option.isSome(requested)) yield* tx.setNextStart(runId, Option.none());
         yield* Effect.logInfo("Attempt started", {
           runId,
@@ -322,8 +323,12 @@ export const attemptOperations = Effect.gen(function* () {
           current.ciPolicy,
           greenLabels,
         );
-        yield* applyFinish(tx, attempt.runId, decision);
         const stop = operatorStop(decision, result);
+        if (Option.isSome(stop))
+          yield* tx.recordMoment(attempt.runId, stop.value === "question" ? "question" : "blocked");
+        if (decision._tag === "RunSucceeded" && Option.isSome(decision.result.outcome))
+          yield* tx.recordMoment(attempt.runId, "outcome", decision.result.outcome);
+        yield* applyFinish(tx, attempt.runId, decision);
         if (Option.isSome(stop)) yield* suppressForOperator(tx, current, stop.value, suppression);
         return decision;
       }),

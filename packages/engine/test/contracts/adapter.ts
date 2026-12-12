@@ -12,7 +12,7 @@ import type {
   ItemProjectionWriter,
 } from "../../src/item-projection/item-projection.ts";
 import type { LoopControl } from "../../src/loop-control/loop-control.ts";
-import type { LoopLabelRecords } from "../../src/loop-labels/loop-labels.ts";
+import type { EffectApplications, LoopLabelRecord } from "../../src/effects/effects.ts";
 import type { LoopSubscriptions } from "../../src/loop-subscriptions/loop-subscriptions.ts";
 import type {
   RepositoryLabelProjectionReader,
@@ -35,7 +35,13 @@ export class WriteFailures extends Context.Service<
   }
 >()("@usine/engine/test/contracts/adapter/WriteFailures") {}
 
+export class SeedLabelChange extends Context.Service<
+  SeedLabelChange,
+  (change: LoopLabelRecord) => Effect.Effect<void, EnginePersistenceError>
+>()("@usine/engine/test/contracts/adapter/SeedLabelChange") {}
+
 export type PersistencePorts =
+  | SeedLabelChange
   | AttentionAcknowledgements
   | BoardMoves
   | PullRequestMerges
@@ -44,7 +50,7 @@ export type PersistencePorts =
   | ItemProjectionReader
   | ItemProjectionWriter
   | LoopControl
-  | LoopLabelRecords
+  | EffectApplications
   | LoopSubscriptions
   | RepositoryLabelProjectionReader
   | RepositoryLabelProjectionWriter

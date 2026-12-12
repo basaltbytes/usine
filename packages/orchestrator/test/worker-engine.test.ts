@@ -1,6 +1,6 @@
 // Fetch and agent SDK interfaces require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
-import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { LoopEffects } from "@usine/engine/effects";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { configurationLayer } from "./support/configuration.ts";
@@ -72,7 +72,7 @@ const startupFailure = (
         Layer.provide(stubAttemptRuntime(new StubStorage())),
         Layer.provide(hostLoginLockLayer),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(LoopEffects.none),
         Layer.provide(fixedConfigLayer(config)),
         Layer.provide(testAppLayer),
       ),
@@ -171,7 +171,7 @@ const productionObservation = (
     Layer.provide(stubAttemptRuntime(new StubStorage())),
     Layer.provide(hostLoginLockLayer),
     Layer.provide(alwaysHoldsLayer),
-    Layer.provide(LoopLabelWriter.none),
+    Layer.provide(LoopEffects.none),
     Layer.provide(testAppLayer),
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment }))),
   );

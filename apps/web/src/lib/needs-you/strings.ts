@@ -52,6 +52,8 @@ export const needKindLabel = {
   WorkerPausedNeed: "Worker paused",
   UnconfiguredWorkerNeed: "Unconfigured worker",
   UnresponsiveWorkerNeed: "Unresponsive worker",
+  EffectExpansionFailureNeed: "Loop effects skipped",
+  EffectFailureNeed: "Effect failed",
   RunFailureNeed: "Run failed",
   BoardProjectionNeed: "Board item unavailable",
   SourceFailureNeed: "Source failed",

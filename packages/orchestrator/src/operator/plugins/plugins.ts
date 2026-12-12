@@ -10,7 +10,7 @@ import {
   PluginsView,
   PluginView,
 } from "@usine/api/configuration";
-import { Context, DateTime, Effect, Layer, Option } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Predicate } from "effect";
 import { CurrentInstance } from "../../current-instance/current-instance.ts";
 import { pluginEntry, secretValues, unconfigured } from "../../plugins/host/host.ts";
 import { importedPlugin, LoadedPlugins, type PluginLoad } from "../../plugins/loaded/loaded.ts";
@@ -82,7 +82,7 @@ const manifestView = Effect.fn("Operator.pluginManifest")(function* (
       variable: variables.get(id) ?? null,
       set: set.has(id),
     })),
-    egress: json.value.egress,
+    egress: json.value.egress.map((entry) => (Predicate.isString(entry) ? entry : entry.setting)),
     streams: plugin.streams.map((stream, index) => ({
       name: stream.name,
       label: stream.label,

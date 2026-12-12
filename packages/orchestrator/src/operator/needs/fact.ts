@@ -10,6 +10,8 @@ import {
   PoolLimitNeed,
   ProviderCapacityNeed,
   RunFailureNeed,
+  EffectExpansionFailureNeed,
+  EffectFailureNeed,
   SourceFailureNeed,
   UnconfiguredWorkerNeed,
   UnconfirmedStopNeed,
@@ -53,6 +55,8 @@ export const ApprovalFact = fact(ApprovalNeed.fields);
 export type ApprovalFact = typeof ApprovalFact.Type;
 export const BoardProjectionFact = fact(BoardProjectionNeed.fields);
 export type BoardProjectionFact = typeof BoardProjectionFact.Type;
+export const EffectExpansionFailureFact = fact(EffectExpansionFailureNeed.fields);
+export const EffectFailureFact = fact(EffectFailureNeed.fields);
 export const RunFailureFact = fact(RunFailureNeed.fields);
 export type RunFailureFact = typeof RunFailureFact.Type;
 export const SourceFailureFact = fact(SourceFailureNeed.fields);
@@ -91,6 +95,8 @@ export const NeedFact = Schema.Union([
   ApprovalFact,
   BoardProjectionFact,
   RunFailureFact,
+  EffectExpansionFailureFact,
+  EffectFailureFact,
   SourceFailureFact,
   ConfigFileFact,
   UnconfiguredWorkerFact,
@@ -149,6 +155,24 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): KnownN
         can: { ...completion.can, approve: allowed, cancel: allowed },
       }),
     BoardProjectionNeed: (need) => BoardProjectionNeed.make({ ...need, ...completion }),
+    EffectExpansionFailureNeed: (need) =>
+      EffectExpansionFailureNeed.make({ ...need, ...completion }),
+    EffectFailureNeed: (need) =>
+      EffectFailureNeed.make({
+        ...need,
+        ...completion,
+        can: {
+          ...completion.can,
+          retryEffect: need.retryable
+            ? allowed
+            : refused(
+                coreMessage("effect.not_retryable", {
+                  applicationId: need.applicationId,
+                  state: need.state,
+                }),
+              ),
+        },
+      }),
     // The run's latest failure is unresolved while the need exists.
     RunFailureNeed: (need) =>
       RunFailureNeed.make({

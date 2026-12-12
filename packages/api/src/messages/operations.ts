@@ -37,6 +37,7 @@ const operationLabelData = {
     /** Whether the failure is a question of the agent, which a member answers. */
     question: Schema.Boolean,
   }),
+  "usine.retry_effect": Schema.Struct({ labels: Schema.Boolean }),
   "usine.apply_ci_labels": NoData,
   "usine.pick_outcome": Schema.Struct({ outcome: Schema.String }),
   "usine.run_again": NoData,
@@ -76,6 +77,9 @@ export const operationEntries: {
   "usine.retry_with_current_agent": { template: "Retry with current agent" },
   "usine.resolve_failure": {
     template: "{question, select, true {Mark answered} other {Mark resolved}}",
+  },
+  "usine.retry_effect": {
+    template: "{labels, select, true {Retry label change} other {Send again}}",
   },
   "usine.apply_ci_labels": { template: "Apply CI labels" },
   "usine.pick_outcome": { template: "Pick {outcome}" },

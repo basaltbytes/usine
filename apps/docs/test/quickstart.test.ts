@@ -6,6 +6,7 @@ import { ConfigurationFolder } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { EffectRegistry } from "@usine/config/effect";
 import { StreamCatalog } from "@usine/config/stream";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { schedulePlugin } from "@usine/plugin-schedule";
@@ -25,7 +26,10 @@ const example = InstanceDirectory.make(
 const bundledStreams = StreamCatalog.make([
   ...gitHubPlugin.streams,
   ...schedulePlugin.streams,
-]).pipe(Layer.orDie);
+]).pipe(
+  Layer.orDie,
+  Layer.merge(Layer.succeed(EffectRegistry, { specs: gitHubPlugin.effects ?? [] })),
+);
 
 const folderLayer = ConfigurationFolder.layer.pipe(
   Layer.provide(

@@ -39,9 +39,22 @@ export const needRow = (need: NeedView): NeedRow =>
       loop,
       description: approvalReason,
     }),
-    RunFailureNeed: ({ loop, fixRun, labelChangeFailure, notice }) => ({
+    EffectExpansionFailureNeed: ({ loop, notice }) => ({
       loop,
-      description: fixRun !== null || labelChangeFailure !== undefined ? notice.message : null,
+      heading: notice.title,
+      description: messageText(notice.message),
+    }),
+    EffectFailureNeed: ({ loop, notice }) => ({
+      loop,
+      heading: notice.title,
+      description: notice.message,
+    }),
+    RunFailureNeed: ({ loop, fixRun, labelChangeFailure, effectFailures, notice }) => ({
+      loop,
+      description:
+        fixRun !== null || labelChangeFailure !== undefined || effectFailures !== undefined
+          ? notice.message
+          : null,
     }),
     UnconfirmedStopNeed: ({ loop }) => ({ loop }),
     CycleBudgetNeed: ({ ask, itemLabel }) => ({ heading: itemLabel, loop: ask.blockedLoop }),
