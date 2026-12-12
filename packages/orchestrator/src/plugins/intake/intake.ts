@@ -11,8 +11,8 @@ import { StreamCatalog } from "@usine/config/stream";
 import { AttemptTask } from "@usine/core/attempt";
 import type { CycleGeneration } from "@usine/core/cycle-budget";
 import { DedupKey } from "@usine/core/event";
-import { factorySource, isFactoryStream } from "@usine/core/factory-event";
-import { isSourceItemKey, type ItemKey, type ItemRef, rawItemRef } from "@usine/core/item";
+import type { FactoryDepth } from "@usine/core/factory-event";
+import { isSourceItemKey, type ItemKey, type ItemRef } from "@usine/core/item";
 import { GitHubItemKey } from "@usine/github/item";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidItemLabelsError, type RepositoryLabel } from "@usine/core/label";
@@ -81,8 +81,8 @@ import { evaluateTrigger, type LabelsReader } from "./evaluation.ts";
 
 /** The handlers of a source that the intake calls while it evaluates the source's observations. */
 export interface SourceHandlers {
-  readonly describe?: (observation: Observation) => Option.Option<ItemRef>;
-  readonly factoryDepth?: number;
+  readonly describe: (observation: Observation) => Option.Option<ItemRef>;
+  readonly factoryDepth: (observation: Observation) => Effect.Effect<FactoryDepth>;
   readonly labels: TriggerSource["labels"];
   readonly approval: TriggerSource["approval"];
 }
@@ -523,7 +523,7 @@ const makeIntakes = Effect.gen(function* () {
     /** Evaluates one loop on the observation: a failure, a revoke, or a submission. */
     const evaluateLoop = Effect.fn("TriggerIntake.evaluateLoop")(function* (
       observation: Observation,
-      stream: StreamDescriptor,
+      stream: StreamDescriptor & { readonly projectsItem: boolean },
       repository: ManagedRepo | undefined,
       { agent, loop }: ResolvedLoop,
       subscription: SubscribedLoop,
@@ -557,8 +557,7 @@ const makeIntakes = Effect.gen(function* () {
         } as const;
       }
       if (matches.success !== "matched") {
-        // Without an item there is nothing to revoke, and a tick that doesn't match is routine.
-        if (stream.subject === "none" || plugin === factorySource) {
+        if (!stream.projectsItem) {
           yield* Effect.logDebug("Observation did not match its loop trigger", {
             ...fields,
             reason: matches.success,
@@ -610,13 +609,11 @@ const makeIntakes = Effect.gen(function* () {
           ? Option.getOrElse(observation.revision, () => DEFAULT_BRANCH_REVISION)
           : DEFAULT_BRANCH_REVISION;
       const subject =
-        stream.subject === "none"
-          ? Option.none<ItemRef>()
-          : (handlers.describe?.(observation) ??
-            Option.some(rawItemRef(observation.item, plugin, stream.name)));
+        stream.subject === "none" ? Option.none<ItemRef>() : handlers.describe(observation);
+      const factoryDepth = yield* handlers.factoryDepth(observation);
       const submission = yield* triggerSubmission(expressions, {
         subject,
-        factoryDepth: handlers.factoryDepth ?? 0,
+        factoryDepth,
         source: plugin,
         agent,
         loop,
@@ -666,9 +663,9 @@ const makeIntakes = Effect.gen(function* () {
         item: observation.item,
       });
       const stream = yield* descriptorOf(observation.stream);
-      if (isFactoryStream(stream.name) !== (plugin === factorySource))
-        return yield* PluginError.make({ message: "Only the core produces factory observations" });
-      if (plugin !== factorySource) yield* checkKey(observation.item);
+      if (stream.owner !== plugin)
+        return yield* PluginError.make({ message: `${plugin} cannot observe ${stream.name}` });
+      if (stream.ownsKey) yield* checkKey(observation.item);
       if (!Schema.is(Schema.Int)(observation.ordinal))
         return yield* PluginError.make({
           message: `Observation on ${stream.name} needs an integer ordinal`,
@@ -683,8 +680,7 @@ const makeIntakes = Effect.gen(function* () {
             message: `The observation of ${observation.item} on ${observation.stream} has no changedAt, which every item stream needs`,
           });
         }
-        if (plugin !== factorySource)
-          yield* upsertProjection(observation, observation.changedAt.value);
+        if (stream.projectsItem) yield* upsertProjection(observation, observation.changedAt.value);
       }
       const empty: IntakeResult = { submissions: [], revokedRuns: 0, failures: [] };
       const repository = Option.flatMap(observation.repository, (name) =>

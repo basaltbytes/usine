@@ -1,4 +1,4 @@
-import { RunClosed } from "@usine/core/factory-event";
+import { FactoryDepth, RunClosed } from "@usine/core/factory-event";
 import { jsonKey } from "@usine/core/json-key";
 import { effectMoments } from "../../database/schema.ts";
 import type { EffectMoment } from "@usine/core/effect";
@@ -85,7 +85,7 @@ export const runSelection = {
 const recordClosure = Effect.fn("FactoryEvents.recordClosure")(function* (
   database: RunDatabaseClient,
   payload: typeof RunClosed.Type,
-  depth: number,
+  depth: FactoryDepth,
 ) {
   const payloadJson = yield* Schema.encodeEffect(RunClosed)(payload);
   const { id, closedAt } = payloadJson.run;
@@ -256,7 +256,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
                 : Option.none(),
           },
         },
-        closed.factoryDepth + 1,
+        FactoryDepth.make(closed.factoryDepth + 1),
       );
     }
     yield* changedRun(runId);

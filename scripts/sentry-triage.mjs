@@ -278,7 +278,7 @@ const check = Effect.gen(function* () {
   const echo = loads.find((load) => load.plugin.name === "echo").plugin;
   assert.deepEqual((yield* manifestJson(echo)).factoryEvents, ["run.closed"]);
   const sentry = loads.find((load) => load.plugin.name === "sentry").plugin;
-  const registry = PluginRegistry.loaded.pipe(Layer.provide(LoadedPlugins.layer(loads)));
+  const registry = PluginRegistry.loaded.pipe(Layer.provideMerge(LoadedPlugins.layer(loads)));
   const parser = ConfigParser.layer.pipe(
     Layer.provideMerge(MarcbachmannCelLayer),
     Layer.provideMerge(registry),
@@ -338,10 +338,12 @@ const check = Effect.gen(function* () {
     get: Effect.succeed(instance),
     changes: Stream.concat(Stream.make(instance), Stream.never),
   });
+  const database = localSqliteLayer(directory + "/triage");
+  const outbox = FactoryEvents.layer.pipe(Layer.provide(database));
   const sources = TriggerSources.layer.pipe(
+    Layer.provide(Layer.merge(outbox, CursorStore.layer.pipe(Layer.provide(database)))),
     Layer.provideMerge(Layer.mergeAll(parser, SourceStatus.layer, SourceFailures.layer)),
   );
-  const database = localSqliteLayer(directory + "/triage");
   const tools = attemptToolsLayer.pipe(
     Layer.provide(ToolCalls.layer.pipe(Layer.provide(database))),
     Layer.provide(sources),
@@ -366,7 +368,7 @@ const check = Effect.gen(function* () {
   ]);
   const dependencies = Layer.mergeAll(
     engine,
-    FactoryEvents.layer.pipe(Layer.provide(database)),
+    outbox,
     Layer.succeed(OverviewReader, {
       read: () => Effect.succeed({ needsYou: [], dismissedNeeds: [] }),
     }),

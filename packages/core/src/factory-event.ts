@@ -1,3 +1,4 @@
+import { AttentionRevision } from "./attention.ts";
 import { Data, Schema } from "effect";
 import { ItemRef } from "./item.ts";
 import { LoopName, OutcomeName } from "./loop.ts";
@@ -16,6 +17,16 @@ export const FactoryEventSequence = Schema.Int.check(Schema.isGreaterThan(0)).pi
   Schema.brand("FactoryEventSequence"),
 );
 export type FactoryEventSequence = typeof FactoryEventSequence.Type;
+export const FactoryEventCursor = Schema.Union([Schema.Literal(0), FactoryEventSequence]);
+export type FactoryEventCursor = typeof FactoryEventCursor.Type;
+export const FactoryDepth = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
+  Schema.brand("FactoryDepth"),
+);
+export type FactoryDepth = typeof FactoryDepth.Type;
+export const NeedId = Schema.NonEmptyString.pipe(Schema.brand("NeedId"));
+export type NeedId = typeof NeedId.Type;
+export const NeedKind = Schema.NonEmptyString.pipe(Schema.brand("NeedKind"));
+export type NeedKind = typeof NeedKind.Type;
 export const ClosedRun = Schema.Struct({
   id: RunId,
   loop: LoopName,
@@ -36,9 +47,9 @@ export const RunClosed = Schema.Struct({
   repository: RepositoryName,
 });
 export const NeedClosed = Schema.Struct({
-  id: Schema.String,
-  revision: Schema.String,
-  kind: Schema.String,
+  id: NeedId,
+  revision: AttentionRevision,
+  kind: NeedKind,
 });
 export const NeedOpened = Schema.Struct({
   ...NeedClosed.fields,
@@ -49,7 +60,7 @@ export const NeedOpened = Schema.Struct({
 const recorded = {
   sequence: FactoryEventSequence,
   recordedAt: Schema.DateTimeUtcFromString,
-  depth: Schema.Int.check(Schema.isGreaterThan(0)),
+  depth: FactoryDepth.check(Schema.isGreaterThan(0)),
 };
 export const FactoryEventSchema = Schema.Union([
   Schema.TaggedStruct("RunClosed", { ...recorded, ...RunClosed.fields }),

@@ -1,3 +1,4 @@
+import { FactoryDepth } from "@usine/core/factory-event";
 import { CheckRunName } from "@usine/core/check-run";
 import { jsonKey } from "@usine/core/json-key";
 import { CiHandoff, CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
@@ -24,8 +25,8 @@ export class Submission extends Schema.Class<
    * The trigger match and its dedup key, recorded before the engine decides whether to open a run.
    */
   event: Event,
-  factoryDepth: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
-    Schema.withConstructorDefault(Effect.succeed(0)),
+  factoryDepth: FactoryDepth.pipe(
+    Schema.withConstructorDefault(Effect.succeed(FactoryDepth.make(0))),
     Schema.withDecodingDefaultKey(Effect.succeed(0)),
   ),
   /** The item identity used to serialize runs of this loop and apply its cycle budget. */

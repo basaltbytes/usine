@@ -171,7 +171,7 @@ export const pluginCursors = (
  * report's data doesn't decode or render, or a repair names an operation that `operations`
  * doesn't declare or parameters that don't decode.
  */
-const buildFailure = Effect.fn("PluginFailures.buildFailure")(function* (
+export const buildFailure = Effect.fn("PluginFailures.buildFailure")(function* (
   { messages, operations }: Pick<HostedPlugin, "messages" | "operations">,
   report: SourceFailureReport,
 ) {

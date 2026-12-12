@@ -367,6 +367,33 @@ describe("A preflight on demand", () => {
             needs: [{ key: "supervisor:preflight", code: pluginPreflightDegraded.code }],
           },
         );
+        const plugin = PluginName.make("probe");
+        const repair = {
+          _tag: "Open" as const,
+          label: "Settings",
+          url: new URL("https://probe.test/"),
+        };
+        const finding = {
+          ...probeFailed.findings[0],
+          data: { host: "probe.test", attempts: 1 },
+          source: { key: "token", repairs: [repair] },
+        };
+        yield* Ref.set(outcome, { _tag: "Degraded", findings: [finding, ...probeFailed.findings] });
+        yield* supervisor.preflight(plugin);
+        const failures = yield* SourceFailures;
+        const mixed = yield* failures.current;
+        assert.deepStrictEqual(
+          mixed.map(({ failure }) => failure.key),
+          ["token", "supervisor:preflight"],
+        );
+        assert.deepStrictEqual(mixed[0]?.failure.repairs, [repair]);
+        yield* Ref.set(outcome, { _tag: "Degraded", findings: [finding] });
+        yield* supervisor.preflight(plugin);
+        const repaired = yield* failuresOf("probe");
+        assert.deepStrictEqual(repaired, [{ key: "token", code: "probe.unreachable" }]);
+        yield* failures.replace(plugin, []);
+        const cleared = yield* failuresOf("probe");
+        assert.deepStrictEqual(cleared, []);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

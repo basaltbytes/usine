@@ -1,7 +1,7 @@
-import { FactoryEventListener } from "@usine/plugin/factory-events";
-import { FactoryEvents } from "@usine/engine/factory-events";
-import { initializeListener, listen, listenerKey } from "../factory/listener.ts";
-import { LoadedPlugins } from "./loaded/loaded.ts";
+import { StreamCatalog } from "@usine/config/stream";
+import { factorySource, FactoryDepth } from "@usine/core/factory-event";
+import { factoryHandlers, FactoryStreams } from "../factory/trigger.ts";
+import { factoryListeners, unservedListener } from "../factory/listener.ts";
 import { ToolHandlers, type ToolHandler, type ToolName } from "@usine/plugin/tool";
 import { EffectHandlers, type EffectHandler, type EffectName } from "@usine/plugin/effect";
 import { type PluginDispatch, pluginDispatch } from "./dispatch.ts";
@@ -182,12 +182,21 @@ const unavailable = (
  */
 const makeSources = Effect.gen(function* () {
   const registry = yield* PluginRegistry;
+  const factory = yield* FactoryStreams;
+  const core = new Map([[factorySource, { source: factory, handlers: factoryHandlers }]]);
+  const streams = yield* StreamCatalog;
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
   // The plugins that run, by name, with their handlers; read synchronously by `approval` and `describe`.
   const running = yield* SubscriptionRef.make<ReadonlyMap<PluginName, RunningPlugin>>(new Map());
   const runningPlugin = (plugin: PluginName) =>
     Option.fromUndefinedOr(SubscriptionRef.getUnsafe(running).get(plugin));
+  const owner = (stream: StreamName) =>
+    Option.map(streams.get(stream), (descriptor) => descriptor.owner);
+  const sourceFor = (plugin: PluginName) =>
+    Option.orElse(Option.fromUndefinedOr(core.get(plugin)?.source), () =>
+      Option.flatMap(runningPlugin(plugin), ({ source }) => source),
+    );
   const handlerOutcomes = yield* Queue.unbounded<HandlerOutcome>();
   const trackApproval = trackHandler(handlerOutcomes, "approval");
 
@@ -258,7 +267,7 @@ const makeSources = Effect.gen(function* () {
 
   /** The running source of the plugin that declares `stream`. */
   const sourceOf = (stream: StreamName, handler: SourceHandler) =>
-    Option.match(registry.owner(stream), {
+    Option.match(owner(stream), {
       onNone: () =>
         Effect.fail(
           unavailable(
@@ -267,7 +276,7 @@ const makeSources = Effect.gen(function* () {
             `No plugin declares ${stream}`,
           ),
         ),
-      onSome: (plugin) => runningSource(plugin.name, handler, Option.some(stream)),
+      onSome: (plugin) => runningSource(plugin, handler, Option.some(stream)),
     });
 
   const runningSource = (
@@ -275,20 +284,17 @@ const makeSources = Effect.gen(function* () {
     handler: SourceHandler,
     stream: Option.Option<StreamName> = Option.none(),
   ) =>
-    Option.match(
-      Option.flatMap(runningPlugin(plugin), ({ source }) => source),
-      {
-        onNone: () =>
-          Effect.fail(
-            unavailable(
-              { plugin: Option.some(plugin), stream },
-              handler,
-              `The ${plugin} plugin isn't running`,
-            ),
+    Option.match(sourceFor(plugin), {
+      onNone: () =>
+        Effect.fail(
+          unavailable(
+            { plugin: Option.some(plugin), stream },
+            handler,
+            `The ${plugin} plugin isn't running`,
           ),
-        onSome: (source) => Effect.succeed({ plugin, source }),
-      },
-    );
+        ),
+      onSome: (source) => Effect.succeed({ plugin, source }),
+    });
 
   const refresh = Effect.fn("TriggerSources.refresh")(function* (
     plugin: PluginName,
@@ -304,7 +310,7 @@ const makeSources = Effect.gen(function* () {
     stream: StreamName,
     hint: RefreshHint,
   ) {
-    const plugin = yield* Effect.fromOption(registry.owner(stream)).pipe(
+    const plugin = yield* Effect.fromOption(owner(stream)).pipe(
       Effect.mapError(() =>
         unavailable(
           { plugin: Option.none(), stream: Option.some(stream) },
@@ -313,7 +319,7 @@ const makeSources = Effect.gen(function* () {
         ),
       ),
     );
-    yield* refresh(plugin.name, hint);
+    yield* refresh(plugin, hint);
   });
 
   const delivered = Effect.fn("TriggerSources.delivered")(function* (
@@ -385,10 +391,7 @@ const makeSources = Effect.gen(function* () {
     policy: Source,
     payload: Schema.Json,
   ): ApprovalNotes => {
-    const approval = Option.flatMap(
-      Option.flatMap(runningPlugin(plugin), ({ source }) => source),
-      ({ approval: handler }) => handler,
-    );
+    const approval = Option.flatMap(sourceFor(plugin), ({ approval: handler }) => handler);
     if (Option.isNone(approval)) return noApprovalNotes(policy);
     const answered = trackApproval(
       plugin,
@@ -418,12 +421,13 @@ const makeSources = Effect.gen(function* () {
       },
     });
 
-  const describe = describeWith(handlerOutcomes, (source) =>
-    Option.flatMap(runningPlugin(source), (plugin) => plugin.source),
-  );
+  const describe = describeWith(handlerOutcomes, sourceFor);
   const handlers = (plugin: PluginName): SourceHandlers => {
-    const source = Option.flatMap(runningPlugin(plugin), (value) => value.source);
+    const registered = core.get(plugin);
+    if (registered !== undefined) return registered.handlers;
+    const source = sourceFor(plugin);
     return {
+      factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
       describe: ({ stream, item, payload }) => describe(plugin, stream, item, payload),
       labels: Option.map(
         Option.flatMap(source, (value) => value.labels),
@@ -441,8 +445,6 @@ const makeSources = Effect.gen(function* () {
       ),
     };
   };
-
-  const owner = (stream: StreamName) => Option.map(registry.owner(stream), ({ name }) => name);
 
   // This fiber reports and clears failures from synchronous handlers.
   yield* Queue.take(handlerOutcomes).pipe(
@@ -510,8 +512,7 @@ const makeSupervisor = Effect.gen(function* () {
   const { entries } = yield* HostServices;
   const settingsSource = yield* PluginSettingsSource;
   const cursors = yield* CursorStore;
-  const outbox = yield* Effect.serviceOption(FactoryEvents);
-  const loaded = yield* Effect.serviceOption(LoadedPlugins);
+  const listeners = yield* factoryListeners;
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
   const http = yield* HttpClient.HttpClient;
@@ -615,13 +616,6 @@ const makeSupervisor = Effect.gen(function* () {
           onSome: ({ name }): Stopped => ({ _tag: "Undeclared", service: name }),
         });
       }
-      const listener = Context.getOption(exit.value, FactoryEventListener);
-      if (plugin.factoryEvents.length > 0 !== Option.isSome(listener))
-        return {
-          _tag: "Refused",
-          reason:
-            "The factoryEvents declaration and FactoryEventListener must be provided together",
-        } as const;
       const source = Context.get(exit.value, Sources).source;
       const operations = Context.get(exit.value, Operations).handlers;
       const tools = Context.get(exit.value, ToolHandlers);
@@ -630,6 +624,7 @@ const makeSupervisor = Effect.gen(function* () {
         Option.orElse(() => unservedTools(plugin, tools)),
         Option.orElse(() => unservedStreams(plugin, source)),
         Option.orElse(() => unservedOperations(plugin, operations)),
+        Option.orElse(() => unservedListener(plugin, exit.value)),
       );
       if (Option.isSome(unserved)) return { _tag: "Refused", reason: unserved.value } as const;
       const preflight = Context.get(exit.value, Preflight).check;
@@ -639,15 +634,7 @@ const makeSupervisor = Effect.gen(function* () {
       }
       const preflightFailed = yield* preflights.whileRunning(plugin, entry);
       yield* attach({ plugin, source, operations, preflight, effects, tools });
-      if (Option.isSome(listener) && Option.isSome(outbox))
-        yield* listen(
-          outbox.value,
-          cursors,
-          failures,
-          plugin.name,
-          plugin.factoryEvents,
-          listener.value,
-        ).pipe(Effect.forkScoped);
+      yield* listeners.start(plugin, exit.value);
       yield* settled(plugin.name);
       yield* failures.clear(plugin.name, [STOPPED_KEY]);
       yield* Effect.logInfo("Plugin started", {
@@ -802,31 +789,7 @@ const makeSupervisor = Effect.gen(function* () {
     yield* Effect.logInfo("Supervising plugins", {
       plugins: registry.plugins.map(({ name }) => name),
     });
-    if (Option.isSome(outbox)) {
-      const retained = new Set<string>();
-      for (const plugin of registry.plugins) {
-        if (plugin.factoryEvents.length === 0) continue;
-        retained.add(listenerKey(plugin.name));
-        yield* initializeListener(outbox.value, cursors, plugin.name).pipe(
-          Effect.catch((error) =>
-            Effect.logError("Could not initialize the listener cursor", {
-              plugin: plugin.name,
-              message: error.message,
-            }),
-          ),
-        );
-      }
-      if (Option.isSome(loaded))
-        for (const load of loaded.value.loads)
-          if (load._tag !== "Loaded") retained.add(listenerKey(load.origin.name));
-      yield* outbox.value
-        .prune(retained)
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logError("Could not prune factory listener cursors", { message: error.message }),
-          ),
-        );
-    }
+    yield* listeners.initialize(registry.plugins);
     return yield* Effect.forEach(registry.plugins, supervise, {
       concurrency: "unbounded",
       discard: true,
@@ -901,16 +864,9 @@ export class TriggerSources extends Context.Service<
     readonly attachedChanges: Stream.Stream<ReadonlySet<PluginName>>;
   }
 >()("@usine/orchestrator/plugins/supervisor/TriggerSources") {
-  /**
-   * Provides the handlers of the sources that `PluginSupervisor` runs, and `RunningSources`, where
-   * the supervisor attaches them. It needs no engine service, so the engine's trigger recheck can
-   * read sources that the supervisor, which needs the engine, starts later.
-   */
-  static readonly layer: Layer.Layer<
-    TriggerSources | RunningSources,
-    never,
-    PluginRegistry | SourceFailures | SourceStatus
-  > = Layer.effectContext(makeSources);
+  static readonly layer = Layer.effectContext(makeSources).pipe(
+    Layer.provideMerge(FactoryStreams.layer),
+  );
 
   /** Calls no source: every call fails as `unavailable`. */
   static readonly empty: Layer.Layer<TriggerSources> = Layer.succeed(TriggerSources, {
@@ -957,7 +913,12 @@ export class TriggerSources extends Context.Service<
         ),
       ),
     approval: (_loop, policy) => noApprovalNotes(policy),
-    handlers: () => ({ labels: Option.none(), approval: Option.none() }),
+    handlers: () => ({
+      describe: () => Option.none(),
+      factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
+      labels: Option.none(),
+      approval: Option.none(),
+    }),
     takesDeliveries: () => Effect.succeedNone,
     attached: Effect.succeed(new Set<PluginName>()),
     attachedChanges: Stream.make(new Set<PluginName>()),

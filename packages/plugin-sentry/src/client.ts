@@ -13,6 +13,15 @@ export class SentryError extends Schema.TaggedError<SentryError, Brand.Brand<"Se
       : `Sentry returned HTTP ${this.status}.`;
   }
 }
+class InvalidIssue extends Schema.TaggedError<InvalidIssue, Brand.Brand<"InvalidIssue">>()(
+  "InvalidIssue",
+  { id: Schema.String },
+) {
+  override get message() {
+    return "Sentry returned an unsupported issue.";
+  }
+}
+const decodeIssue = Schema.decodeUnknownOption(Issue);
 const unavailable = () => SentryError.make({ status: 0 });
 const nextCursor = (link: string | undefined) => {
   const next = link
@@ -59,7 +68,7 @@ const makeClient = Effect.gen(function* () {
     const response = yield* request(id + "/", retry);
     const issue = yield* response.json.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Issue)),
-      Effect.mapError(unavailable),
+      Effect.mapError(() => InvalidIssue.make({ id })),
     );
     if (issue.id !== id || !settings.projects.includes(issue.project.slug))
       return yield* SentryError.make({ status: 404 });
@@ -70,12 +79,24 @@ const makeClient = Effect.gen(function* () {
     for (const project of settings.projects) params.append("project", project);
     if (cursor !== undefined) params.set("cursor", cursor);
     const response = yield* request("?" + params.toString(), true);
-    const issues = yield* response.json.pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Issue))),
+    const entries = yield* response.json.pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Unknown))),
       Effect.mapError(unavailable),
     );
+    const issues: Issue[] = [];
+    for (const [index, entry] of entries.entries()) {
+      const issue = decodeIssue(entry);
+      if (Option.isNone(issue)) {
+        yield* Effect.logWarning("Skipping an unsupported Sentry issue", {
+          organization: settings.organization,
+          index,
+        });
+        continue;
+      }
+      if (settings.projects.includes(issue.value.project.slug)) issues.push(issue.value);
+    }
     return {
-      issues: issues.filter((issue) => settings.projects.includes(issue.project.slug)),
+      issues,
       next: nextCursor(response.headers.link),
     };
   });

@@ -1,3 +1,4 @@
+import { FactoryDepth } from "@usine/core/factory-event";
 import { gitHubPluginName } from "@usine/github/items";
 import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
@@ -161,6 +162,8 @@ for (const scenario of [
       const identity = "identity" in scenario ? scenario.identity : "app";
       const options = {
         source: gitHubPluginName,
+        subject: Option.none(),
+        factoryDepth: FactoryDepth.make(0),
         loop,
         agent: agent.agent,
         repository: yield* Schema.decodeEffect(ManagedRepo)({ name: "acme/project" }),

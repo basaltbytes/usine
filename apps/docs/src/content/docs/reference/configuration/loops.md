@@ -350,7 +350,7 @@ The core reserves the `usine.` prefix. Both streams require an `if` condition an
 - `usine.run` uses the closed run's repository. Expressions can read `run`, `repository`, and `subject`. The state is `Succeeded`, `Failed`, `Canceled`, or `HandedOff`. For a handoff, `run.handoff.fixRun` identifies the CI fix run.
 - `usine.need` requires a work `repository`. Expressions can read `kind`, `need`, `run` (a run ID or null), and `subject`. The stream covers the instance before member filters. Each revision can open one run. If the need closes while queued, usine skips the event.
 
-Set `backfill: true` to include retained run closures or still-open needs, including needs present when watching began. The outbox retains events for 30 days.
+Set `backfill: true` to include retained run closures or still-open needs, including needs present when watching began. The outbox retains events for 30 days. It keeps older opening events while their needs remain open.
 
 ```yaml
 trigger: { on: usine.run, if: 'run.state == "Failed"' }

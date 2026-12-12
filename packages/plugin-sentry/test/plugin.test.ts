@@ -11,7 +11,7 @@ import { checkSettings, recheck } from "../src/messages.ts";
 import { Settings, token } from "../src/model.ts";
 import plugin from "../src/plugin.ts";
 
-const host = (respond: (url: URL) => Response) =>
+const host = (respond: (url: URL) => Response | "hang") =>
   testLayer(plugin, {
     settings: {
       organization: "acme",
@@ -21,10 +21,13 @@ const host = (respond: (url: URL) => Response) =>
     },
     secrets: new Map([[token, "secret"]]),
     http: HttpClient.make((request, url) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         assert.strictEqual(request.headers.authorization, "Bearer secret");
         assert.strictEqual(url.pathname, "/api/0/organizations/acme/issues/");
-        return HttpClientResponse.fromWeb(request, respond(url));
+        const response = respond(url);
+        return response === "hang"
+          ? Effect.never
+          : Effect.succeed(HttpClientResponse.fromWeb(request, response));
       }),
     ),
   });
@@ -70,9 +73,11 @@ it.effect("offers both token repairs and clears the failure on a successful rech
     const result = yield* check.check.value;
     assert.strictEqual(result._tag, "Degraded");
     const recorded = yield* TestHost;
-    const calls = yield* recorded.failures;
+    const reports = yield* recorded.failures;
+    assert.deepStrictEqual(reports, []);
+    assert(result._tag === "Degraded");
     assert.deepStrictEqual(
-      calls[0]?.[0]?.repairs.map((repair) => repair._tag),
+      result.findings[0].source?.repairs.map((repair) => repair._tag),
       ["Open", "Operation"],
     );
     const handler = (yield* Operations).handlers.get(recheck);
@@ -121,3 +126,22 @@ it.effect("retries the same page at the reset time", () => {
     ),
   );
 });
+
+it.effect("lets a save through at eight seconds and fails a hung read at fifteen", () =>
+  Effect.gen(function* () {
+    const client = yield* SentryClient;
+    const save = yield* Effect.forkScoped(checkSettings);
+    const read = yield* client.page().pipe(Effect.flip, Effect.forkScoped);
+    yield* TestClock.adjust("7999 millis");
+    assert.isUndefined(save.pollUnsafe());
+    yield* TestClock.adjust("1 milli");
+    assert.isDefined(save.pollUnsafe());
+    const problems = yield* Fiber.join(save);
+    assert.deepStrictEqual(problems, []);
+    yield* TestClock.adjust("6999 millis");
+    assert.isUndefined(read.pollUnsafe());
+    yield* TestClock.adjust("1 milli");
+    assert.isDefined(read.pollUnsafe());
+    assert.strictEqual((yield* Fiber.join(read)).status, 0);
+  }).pipe(Effect.provide(SentryClient.layer.pipe(Layer.provideMerge(host(() => "hang"))))),
+);

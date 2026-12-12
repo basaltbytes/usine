@@ -21,8 +21,8 @@ export interface PreflightFailed {
 }
 
 /** The findings of a preflight as one clause. */
-const findingsText = (result: PreflightResult) =>
-  result.findings.map(({ message }) => message).join("; ");
+const findingsText = (findings: PreflightResult["findings"]) =>
+  findings.map(({ message }) => message).join("; ");
 
 /** A plugin that runs, with its preflight, if it has one. */
 interface RunningPreflight {
@@ -47,19 +47,18 @@ export const preflightSupervision = Effect.gen(function* () {
     plugin: AnyPlugin,
     result: PreflightResult,
   ) {
-    // A plugin can already have reported these findings with repair buttons.
-    const current = yield* failures.current;
-    if (
-      result.outcome !== "Degraded" ||
-      result.findings.every(({ code }) =>
-        current.some((entry) => entry.plugin === plugin.name && entry.failure.code === code),
-      )
-    ) {
+    const degraded = result.outcome === "Degraded" ? result.findings : [];
+    yield* failures.preflight(
+      plugin.name,
+      degraded.flatMap(({ source }) => Option.toArray(source)),
+    );
+    const remaining = degraded.filter(({ source }) => Option.isNone(source));
+    if (remaining.length === 0) {
       return yield* failures.clear(plugin.name, [PREFLIGHT_KEY]);
     }
     const failure = yield* coreFailure(
       pluginPreflightDegraded,
-      { plugin: plugin.name, findings: findingsText(result) },
+      { plugin: plugin.name, findings: findingsText(remaining) },
       { key: PREFLIGHT_KEY, severity: "warning" },
     );
     yield* failures.report(plugin.name, failure);
@@ -110,7 +109,7 @@ export const preflightSupervision = Effect.gen(function* () {
       pluginPreflightFailed,
       {
         plugin: plugin.name,
-        findings: findingsText(stopped.result),
+        findings: findingsText(stopped.result.findings),
         retrySeconds: Math.round(delayMs / 1_000),
       },
       { key: PREFLIGHT_KEY },

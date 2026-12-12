@@ -1,3 +1,4 @@
+import { CursorStore } from "@usine/engine/cursor";
 import { attemptToolsLayer } from "./tools.ts";
 import { ToolCalls } from "@usine/engine/effects";
 import type { CodeHost } from "@usine/executor";
@@ -293,16 +294,22 @@ export const runtimeLayer = (
   // The plugins that the server bundles, checked once, the catalog of their streams, and the
   // optional host services that the supervisor lends them.
   const registry = pluginRegistryLayer(gitHubHostServices.pipe(Layer.provide(pluginGitHub)));
-  // The handlers of the sources that the supervisor runs, which the engine's recheck reads.
+  const outbox = FactoryEvents.layer.pipe(Layer.provide(database));
   const sources = TriggerSources.layer.pipe(
-    Layer.provide(Layer.mergeAll(registry, SourceStatus.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        registry,
+        SourceStatus.layer,
+        outbox,
+        CursorStore.layer.pipe(Layer.provide(database)),
+      ),
+    ),
   );
   const projections = ItemProjectionReader.layer.pipe(Layer.provide(database));
-  const outbox = FactoryEvents.layer.pipe(Layer.provide(database));
   const itemChecks = engineItemChecksLayer(
     instanceId,
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
-  ).pipe(Layer.provide(Layer.mergeAll(registry, sources, projections, credentials, outbox)));
+  ).pipe(Layer.provide(Layer.mergeAll(registry, sources, projections, credentials)));
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(

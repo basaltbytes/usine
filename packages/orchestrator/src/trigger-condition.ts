@@ -1,7 +1,3 @@
-import { isFactoryStream, runStream } from "@usine/core/factory-event";
-import { FactoryEvents } from "@usine/engine/factory-events";
-import { CurrentItem } from "@usine/plugin/source";
-import { Schema } from "effect";
 import { CodeHost } from "@usine/executor";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import type { ManagedRepo } from "@usine/config/factory";
@@ -59,7 +55,6 @@ export const triggerConditionLayer: Layer.Layer<
     const streams = yield* StreamCatalog;
     const sources = yield* TriggerSources;
     const projections = yield* ItemProjectionReader;
-    const outbox = yield* Effect.serviceOption(FactoryEvents);
     const host = yield* CodeHost;
     const ciFixes = yield* CiFixRecheck;
     const instances = yield* CurrentInstance;
@@ -116,7 +111,9 @@ export const triggerConditionLayer: Layer.Layer<
       const undetermined = TriggerRecheck.Undetermined({ settings });
       const stream = yield* descriptorOf(loop);
       if (stream.subject === "none") return matches;
-      const projection = yield* Effect.result(projections.get(submission.itemKey));
+      const projection = yield* Effect.result(
+        stream.projectsItem ? projections.get(submission.itemKey) : Effect.succeedNone,
+      );
       if (Result.isFailure(projection)) {
         yield* Effect.logWarning("Could not read the queued item projection", {
           ...fields,
@@ -126,7 +123,7 @@ export const triggerConditionLayer: Layer.Layer<
       }
       const observed = Option.flatMap(projection.success, (item) => item.repository);
       if (
-        !isFactoryStream(stream.name) &&
+        stream.projectsItem &&
         stream.repository === "source" &&
         Option.isNone(observed) &&
         Option.isSome(loop.repository)
@@ -134,35 +131,15 @@ export const triggerConditionLayer: Layer.Layer<
         yield* Effect.logWarning("The queued item's source repository is unknown", fields);
         return undetermined;
       }
-      const source = isFactoryStream(stream.name)
-        ? repository.name
-        : Option.getOrElse(observed, () => repository.name);
-      const factoryCurrent = Effect.gen(function* () {
-        const saved = Schema.decodeUnknownOption(Schema.Struct({ sequence: Schema.Int }))(
-          submission.event.payload,
-        );
-        if (Option.isNone(outbox) || Option.isNone(saved))
-          return CurrentItem.Unknown({ reason: "Missing factory event reference" });
-        const payload = yield* outbox.value.current(
-          saved.value.sequence,
-          stream.name === runStream ? "run.closed" : "need.opened",
-        );
-        return Option.match(payload, {
-          onNone: () => CurrentItem.Gone(),
-          onSome: (payload) => CurrentItem.Present({ payload }),
-        });
-      }).pipe(
-        Effect.catch((error) => Effect.succeed(CurrentItem.Unknown({ reason: error.message }))),
-      );
+      const source = Option.getOrElse(observed, () => repository.name);
       const read = yield* Effect.result(
-        isFactoryStream(stream.name)
-          ? factoryCurrent
-          : sources.current({
-              stream: loop.trigger.on,
-              repository: source,
-              item: submission.itemKey,
-              observedAt: submission.event.receivedAt,
-            }),
+        sources.current({
+          stream: loop.trigger.on,
+          repository: source,
+          item: submission.itemKey,
+          observedAt: submission.event.receivedAt,
+          payload: submission.event.payload,
+        }),
       );
       if (Result.isFailure(read)) {
         yield* Effect.logWarning("Trigger re-check could not read the Item's current state", {

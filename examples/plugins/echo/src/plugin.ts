@@ -1,5 +1,5 @@
 import { definePlugin, PluginName, StreamName } from "@usine/plugin";
-import { FactoryEventListener } from "@usine/plugin/factory-events";
+import { FactoryEventListener, FactoryEventSequence } from "@usine/plugin/factory-events";
 import {
   CursorKey,
   PluginCursors,
@@ -314,7 +314,7 @@ const listener = Layer.effect(
   Effect.gen(function* () {
     const cursors = yield* PluginCursors;
     const key = CursorKey.make("closed-runs");
-    const counter = Schema.Struct({ sequence: Schema.Int, count: Schema.Int });
+    const counter = Schema.Struct({ sequence: FactoryEventSequence, count: Schema.Int });
     return {
       handle: Effect.fn("Echo.countClosedRuns")(function* (event) {
         if (event._tag !== "RunClosed") return;

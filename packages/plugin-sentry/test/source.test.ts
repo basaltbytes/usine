@@ -9,7 +9,7 @@ import {
   type SourceContext,
   type SubscribedLoop,
 } from "@usine/plugin/source";
-import { testLayer } from "@usine/plugin/testing";
+import { TestHost, testLayer } from "@usine/plugin/testing";
 import { DateTime, Effect, Option, Queue } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -44,7 +44,8 @@ const loop = (backfill: boolean): SubscribedLoop => ({
 it.effect(
   "baselines old issues, catches up once, and counts transitions even without deliveries",
   () => {
-    const backlog = ["1", "2", "3"].map((id) => issue(id));
+    const backlog = [{ ...issue("1"), substatus: "regressed" }, issue("2"), issue("3")];
+    let more = false;
     const requests: string[] = [];
     const host = testLayer(plugin, {
       settings: {
@@ -60,11 +61,22 @@ it.effect(
           const id = url.pathname.split("/").at(-2);
           const data =
             id === "issues"
-              ? backlog.filter((item) => item.status === "unresolved")
-              : backlog.find((item) => item.id === id);
+              ? [
+                  { ...issue("8"), status: "reprocessing" },
+                  ...backlog.filter((item) => item.status === "unresolved"),
+                ]
+              : id === "9"
+                ? { ...issue(id), status: "pending_deletion" }
+                : backlog.find((item) => item.id === id);
           return HttpClientResponse.fromWeb(
             request,
-            Response.json(data ?? {}, { status: data !== undefined ? 200 : 404 }),
+            Response.json(data ?? {}, {
+              status: data !== undefined ? 200 : 404,
+              headers:
+                more && id === "issues" && !url.searchParams.has("cursor")
+                  ? { Link: '<next>; rel="next"; results="true"; cursor="older"' }
+                  : {},
+            }),
           );
         }),
       ),
@@ -88,7 +100,8 @@ it.effect(
               return { submissions: [], revokedRuns: 0, failures: [] };
             }),
           gone: () => Effect.void,
-          unsettled: () => Effect.succeed([]),
+          unsettled: () =>
+            Effect.succeed([{ itemKey: sourceItemKey(sentry, ["acme", "9"]), payload: {} }]),
           resets: Effect.succeed([]),
           acknowledge: () => Effect.void,
           labelCatalog: () => Effect.void,
@@ -108,6 +121,9 @@ it.effect(
       loops.push(loop(false));
       const baseline = yield* poll;
       assert.deepStrictEqual(baseline, []);
+      assert.strictEqual(observations.length, 3);
+      const failures = yield* (yield* TestHost).failures;
+      assert.deepStrictEqual(failures, [[]]);
       loops.push(loop(true));
       const caught = yield* poll;
       assert.deepStrictEqual(
@@ -134,6 +150,7 @@ it.effect(
         repository: RepositoryName.make("acme/api"),
         stream,
         observedAt: DateTime.makeUnsafe(0),
+        payload: {},
       };
       for (const [status, substatus, comeback, episode] of [
         ["resolved", null, "regressed", 1],
@@ -150,6 +167,9 @@ it.effect(
           [["acme", "4", episode]],
         );
       }
+      more = true;
+      const pages = () => requests.filter((path) => path.endsWith("/issues/")).length;
+      const before = pages();
       const fifth = { ...issue("5"), substatus: "regressed", lastSeen: fourth.lastSeen };
       backlog.unshift(fifth);
       const changed = yield* poll;
@@ -160,6 +180,7 @@ it.effect(
           ["acme", "4", 2],
         ],
       );
+      assert.strictEqual(pages() - before, 1);
       const count = requests.length;
       yield* delivered.value({
         body: new Uint8Array(),

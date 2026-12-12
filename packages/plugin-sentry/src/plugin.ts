@@ -19,19 +19,14 @@ const layer = Layer.effectContext(
     const polling = yield* SentrySource;
     const failures = yield* PluginFailures;
     const check: Effect.Effect<PluginPreflight> = client.probe().pipe(
-      Effect.matchEffect({
-        onSuccess: () => Effect.succeed({ _tag: "Passed" } as const),
+      Effect.match({
+        onSuccess: () => ({ _tag: "Passed" }) as const,
         onFailure: (error) => {
-          const report = failure(client.settings, error);
-          return failures.replace([report]).pipe(
-            Effect.catch((cause) =>
-              Effect.logError("Could not report Sentry preflight", { message: cause.message }),
-            ),
-            Effect.as({
-              _tag: "Degraded",
-              findings: [{ code: MessageCode.make(report.code), data: report.data }],
-            } as const),
-          );
+          const { key, repairs, code, data } = failure(client.settings, error);
+          return {
+            _tag: "Degraded",
+            findings: [{ code: MessageCode.make(code), data, source: { key, repairs } }],
+          } as const;
         },
       }),
     );

@@ -329,6 +329,7 @@ describe("PluginSupervisor", () => {
               repository,
               item: ItemKey.make("hanging:1"),
               observedAt: DateTime.makeUnsafe(0),
+              payload: {},
             })
             .pipe(Effect.flip, Effect.forkChild);
           yield* settle;
@@ -629,6 +630,7 @@ describe("PluginSupervisor restarts", () => {
         repository,
         item: ItemKey.make("shaky:1"),
         observedAt: DateTime.makeUnsafe(0),
+        payload: {},
       };
       yield* Effect.gen(function* () {
         yield* Effect.forkScoped((yield* PluginSupervisor).run);
@@ -688,6 +690,7 @@ describe("TriggerSources.current", () => {
             repository,
             item: ItemKey.make("stuck:1"),
             observedAt: DateTime.makeUnsafe(0),
+            payload: {},
           }),
         );
         yield* Deferred.await(called);

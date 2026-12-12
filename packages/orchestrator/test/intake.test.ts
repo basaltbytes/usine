@@ -1,3 +1,4 @@
+import { FactoryDepth } from "@usine/core/factory-event";
 import { Selector } from "@usine/config/selector";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentFile } from "@usine/config/agent";
@@ -57,7 +58,12 @@ import { emptyCycleBudgets } from "./support/polling.ts";
 const repository = RepositoryName.make("BasaltBytes/Usine");
 const schedulePluginName = schedulePlugin.name;
 /** The schedule source reads no labels and adds nothing to an approval. */
-const scheduleHandlers = { labels: Option.none(), approval: Option.none() };
+const scheduleHandlers = {
+  describe: () => Option.none(),
+  factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
+  labels: Option.none(),
+  approval: Option.none(),
+};
 const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),

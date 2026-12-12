@@ -49,6 +49,7 @@ export interface ObservedItem {
   readonly repository: RepositoryName;
   readonly item: ItemKey;
   readonly observedAt: DateTime.Utc;
+  readonly payload: Schema.Json;
 }
 
 /**

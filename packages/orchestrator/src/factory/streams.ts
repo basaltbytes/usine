@@ -1,4 +1,4 @@
-import { needStream, runStream } from "@usine/core/factory-event";
+import { FactoryDepth, needStream, runStream } from "@usine/core/factory-event";
 import {
   Environment,
   ObjectField,
@@ -10,7 +10,7 @@ import {
 import { Effect, Schema } from "effect";
 
 export const FactorySettings = Schema.Struct({
-  depth: Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  depth: FactoryDepth.check(Schema.isGreaterThan(0)).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(1)),
   ),
 });

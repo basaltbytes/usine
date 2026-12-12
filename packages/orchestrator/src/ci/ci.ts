@@ -721,6 +721,7 @@ export class CiMonitor extends Context.Service<
         );
         const submission = yield* triggerSubmission(expressions, {
           source: observation.projection.source,
+          factoryDepth: wait.factoryDepth,
           subject: Option.some(
             rawItemRef(
               observation.projection.itemKey,
@@ -755,7 +756,6 @@ export class CiMonitor extends Context.Service<
           Submission.make({
             ...submission,
             ciFailureHead: Option.some(head),
-            factoryDepth: wait.factoryDepth,
             ciOnGreen: inherited,
             ciInheritedMissingLabels: inheritedMissing,
           }),

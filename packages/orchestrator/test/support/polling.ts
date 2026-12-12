@@ -1,3 +1,4 @@
+import { FactoryDepth } from "@usine/core/factory-event";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { ConfigParser } from "@usine/config/parser";
 import { CursorStore } from "@usine/engine/cursor";
@@ -552,6 +553,8 @@ export const testPollingLayer = (settings: GitHubSettings = testGitHubSettings) 
       const status = yield* SourceStatus;
       const github = yield* PluginGitHub;
       const sourceHandlers = () => ({
+        describe: () => Option.none(),
+        factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
         labels: source.labels,
         approval: Option.some(gitHubApproval(github.kind)),
       });

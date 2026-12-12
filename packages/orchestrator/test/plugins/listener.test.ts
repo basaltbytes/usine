@@ -1,5 +1,13 @@
 import { assert, it } from "@effect/vitest";
-import { FactoryEvent, FactoryEventSequence } from "@usine/core/factory-event";
+import { AttentionRevision } from "@usine/core/attention";
+import {
+  FactoryDepth,
+  NeedId,
+  NeedKind,
+  FactoryEvent,
+  FactoryEventSequence,
+  type FactoryEventCursor,
+} from "@usine/core/factory-event";
 import { PluginName } from "@usine/core/plugin";
 import { PluginError } from "@usine/plugin";
 import { DateTime, Effect, Fiber } from "effect";
@@ -12,19 +20,19 @@ const plugin = PluginName.make("metrics");
 const row = (sequence: number, baseline = false) => ({
   event: FactoryEvent.NeedClosed({
     sequence: FactoryEventSequence.make(sequence),
-    depth: 3,
+    depth: FactoryDepth.make(3),
     recordedAt: DateTime.makeUnsafe(0),
-    id: "failure",
-    revision: String(sequence),
-    kind: "RunFailureNeed",
+    id: NeedId.make("failure"),
+    revision: AttentionRevision.make(String(sequence)),
+    kind: NeedKind.make("RunFailureNeed"),
   }),
   kind: "need.closed" as const,
   baseline,
   payload: {},
 });
 const outbox = {
-  latest: Effect.succeed(1),
-  after: (sequence: number) =>
+  latest: Effect.succeed(FactoryEventSequence.make(1)),
+  after: (sequence: FactoryEventCursor) =>
     Effect.succeed(
       [row(1), row(2, true), row(3), row(4)].filter(({ event }) => event.sequence > sequence),
     ),

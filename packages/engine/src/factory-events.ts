@@ -1,4 +1,8 @@
 import {
+  FactoryDepth,
+  type FactoryEvent,
+  FactoryEventCursor,
+  type FactoryEventSequence,
   FactoryEventSchema,
   type FactoryEventKind,
   NeedClosed,
@@ -7,11 +11,12 @@ import {
 import { jsonKey } from "@usine/core/json-key";
 import { ItemRef } from "@usine/core/item";
 import type { RunId } from "@usine/core/run";
-import { and, desc, eq, gt, inArray, like, lt, notExists } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, like, lt, ne, or, not, notExists } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase, type RunDatabaseClient } from "./database/database.ts";
 import { cursors, factoryEvents as rows, runs, triggerEvents } from "./database/schema.ts";
+import type { RunStoreError } from "./engine/error.ts";
 import { persistence } from "./store/codec.ts";
 
 const tags = {
@@ -50,7 +55,7 @@ const origin = Effect.fn("FactoryEvents.origin")(function* (db: RunDatabaseClien
   const subject = yield* Schema.decodeUnknownEffect(Schema.OptionFromNullOr(ItemRef))(
     row?.subject ?? null,
   );
-  return { depth: (row?.depth ?? 0) + 1, subject };
+  return { depth: FactoryDepth.make((row?.depth ?? 0) + 1), subject };
 });
 const make = Effect.gen(function* () {
   const db = yield* RunDatabase;
@@ -62,10 +67,11 @@ const make = Effect.gen(function* () {
     .execute()
     .pipe(
       Effect.map((entries) => entries[0]?.sequence ?? 0),
+      Effect.flatMap(Schema.decodeUnknownEffect(FactoryEventCursor)),
       persistence("read factory event tail"),
     );
   const after = Effect.fn("FactoryEvents.after")(function* (
-    sequence: number,
+    sequence: FactoryEventCursor,
     kinds: ReadonlyArray<FactoryEventKind>,
   ) {
     yield* Effect.annotateCurrentSpan({ sequence });
@@ -79,7 +85,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.forEach(batch, decode);
   }, persistence("read factory events"));
   const current = Effect.fn("FactoryEvents.current")(function* (
-    sequence: number,
+    sequence: FactoryEventSequence,
     kind: "run.closed" | "need.opened",
   ) {
     yield* Effect.annotateCurrentSpan({ sequence, kind });
@@ -120,7 +126,7 @@ const make = Effect.gen(function* () {
           if (remaining.delete(subjectKey)) continue;
           const { depth, subject } = Option.isSome(need.run)
             ? yield* origin(tx, need.run.value)
-            : { depth: 1, subject: need.subject };
+            : { depth: FactoryDepth.make(1), subject: need.subject };
           const payloadJson = yield* Schema.encodeEffect(NeedOpened)({ ...need, subject });
           yield* tx
             .insert(rows)
@@ -172,18 +178,51 @@ const make = Effect.gen(function* () {
   const sweep = Effect.gen(function* () {
     const now = yield* DateTime.now;
     const before = DateTime.formatIso(DateTime.subtract(now, { days: 30 }));
-    yield* db.delete(rows).where(lt(rows.recordedAt, before)).execute();
+    yield* db
+      .delete(rows)
+      .where(and(lt(rows.recordedAt, before), or(ne(rows.kind, "need.opened"), not(stillOpen(db)))))
+      .execute();
     yield* Effect.logInfo("Expired factory events", { before });
   }).pipe(persistence("expire factory events"), Effect.withSpan("FactoryEvents.sweep"));
   const unwatch = db
     .delete(cursors)
     .where(eq(cursors.cursorKey, marker))
+    .returning({ key: cursors.cursorKey })
     .execute()
-    .pipe(Effect.asVoid, persistence("stop watching needs"));
+    .pipe(
+      Effect.flatMap((removed) =>
+        removed.length > 0 ? Effect.logInfo("Stopped watching needs", { marker }) : Effect.void,
+      ),
+      persistence("stop watching needs"),
+    );
   return { after, latest, current, reconcile, unwatch, prune, sweep };
 });
-export class FactoryEvents extends Context.Service<FactoryEvents, Effect.Success<typeof make>>()(
-  "@usine/engine/factory-events/FactoryEvents",
-) {
+interface OutboxRow {
+  readonly event: FactoryEvent;
+  readonly kind: FactoryEventKind;
+  readonly baseline: boolean;
+  readonly payload: Schema.JsonObject;
+}
+
+export class FactoryEvents extends Context.Service<
+  FactoryEvents,
+  {
+    readonly latest: Effect.Effect<FactoryEventCursor, RunStoreError>;
+    readonly after: (
+      sequence: FactoryEventCursor,
+      kinds: ReadonlyArray<FactoryEventKind>,
+    ) => Effect.Effect<ReadonlyArray<OutboxRow>, RunStoreError>;
+    readonly current: (
+      sequence: FactoryEventSequence,
+      kind: "run.closed" | "need.opened",
+    ) => Effect.Effect<Option.Option<Schema.JsonObject>, RunStoreError>;
+    readonly reconcile: (
+      needs: ReadonlyArray<typeof NeedOpened.Type>,
+    ) => Effect.Effect<void, RunStoreError>;
+    readonly unwatch: Effect.Effect<void, RunStoreError>;
+    readonly prune: (keep: ReadonlySet<string>) => Effect.Effect<void, RunStoreError>;
+    readonly sweep: Effect.Effect<void, RunStoreError>;
+  }
+>()("@usine/engine/factory-events/FactoryEvents") {
   static readonly layer = Layer.effect(FactoryEvents, make);
 }

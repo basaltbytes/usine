@@ -57,7 +57,7 @@ export const EventRouteRow = Schema.Struct({
   effectInstructions: Schema.NullOr(Schema.NonEmptyString),
   cycleLimit: Schema.NullOr(CycleLimit),
   cycleGeneration: CycleGeneration,
-  factoryDepth: Schema.Int,
+  factoryDepth: Submission.fields.factoryDepth,
   subject: Submission.fields.subject,
   repository: RepositoryName,
   revision: RepositoryRevision,

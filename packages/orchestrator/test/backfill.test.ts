@@ -1,3 +1,4 @@
+import { FactoryDepth } from "@usine/core/factory-event";
 import { EffectRegistry } from "@usine/config/effect";
 import { configurationCodeHost } from "../src/credentials.ts";
 import { NodeServices } from "@effect/platform-node";
@@ -84,7 +85,12 @@ const alertStream: StreamDescriptor = {
 };
 
 const testPlugin = PluginName.make("test");
-const testHandlers: SourceHandlers = { labels: Option.none(), approval: Option.none() };
+const testHandlers: SourceHandlers = {
+  describe: () => Option.none(),
+  factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
+  labels: Option.none(),
+  approval: Option.none(),
+};
 
 const agent = AgentFile.make({
   name: AgentName.make("responder"),

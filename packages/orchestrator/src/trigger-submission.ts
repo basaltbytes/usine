@@ -190,8 +190,8 @@ export const readBoardLanes = Effect.fn("TriggerRouting.readBoardLanes")(functio
 });
 
 interface TriggerSubmissionOptions extends ResolvedLoop {
-  readonly subject?: Submission["subject"];
-  readonly factoryDepth?: number;
+  readonly subject: Submission["subject"];
+  readonly factoryDepth: Submission["factoryDepth"];
   readonly source: PluginName;
   readonly dedupKey: DedupKey;
   readonly cycleGeneration: CycleGeneration;
@@ -474,8 +474,8 @@ export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function
       receivedAt: options.receivedAt,
     }),
     itemKey: options.itemKey,
-    subject: options.subject ?? Option.none(),
-    factoryDepth: options.factoryDepth ?? 0,
+    subject: options.subject,
+    factoryDepth: options.factoryDepth,
     source: Option.some(options.source),
     cycleGeneration: options.cycleGeneration,
     loop: options.loop.name,

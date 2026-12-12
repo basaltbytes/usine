@@ -70,7 +70,7 @@ const makeSource = Effect.gen(function* () {
     return yield* client.read(id, retry).pipe(
       Effect.asSome,
       Effect.catchIf(
-        (error) => error.status === 404,
+        (error) => error._tag === "SentryError" && error.status === 404,
         () => cursors.remove(episodeKey(id)).pipe(Effect.as(Option.none<Issue>())),
       ),
     );
@@ -81,7 +81,7 @@ const makeSource = Effect.gen(function* () {
   ) {
     const { loops } = yield* context.subscriptions;
     if (loops.length === 0) {
-      yield* Effect.logDebug("No Sentry subscriptions");
+      yield* Effect.logInfo("No Sentry subscriptions", { organization });
       yield* cursors.remove(active);
       return false;
     }
@@ -126,11 +126,16 @@ const makeSource = Effect.gen(function* () {
         revokeScope: "all",
       });
     });
-    const refresh = Effect.fn("Sentry.refresh")(function* (id: string) {
-      const issue = yield* lookup(id, true);
-      if (Option.isNone(issue)) return yield* intake.gone(stream, Option.none(), key(id));
-      yield* observe(issue.value);
-    });
+    const refresh = Effect.fn("Sentry.refresh")(
+      function* (id: string) {
+        const issue = yield* lookup(id, true);
+        if (Option.isNone(issue)) return yield* intake.gone(stream, Option.none(), key(id));
+        yield* observe(issue.value);
+      },
+      Effect.catchTag("InvalidIssue", ({ id }) =>
+        Effect.logWarning("Skipping an unsupported Sentry issue", { organization, id }),
+      ),
+    );
     for (const id of new Set(ids)) yield* refresh(id);
     if (!full && ids.length > 0) return false;
     const saved = yield* cursors.read(watermark, Schema.Finite);
@@ -210,7 +215,10 @@ const makeSource = Effect.gen(function* () {
     ),
     delivered: Option.some(({ body, headers }) => {
       if (headers["sentry-hook-resource"] !== "issue")
-        return Effect.logDebug("Ignoring a non-issue Sentry delivery");
+        return Effect.logInfo("Ignoring a non-issue Sentry delivery", {
+          organization,
+          resource: headers["sentry-hook-resource"],
+        });
       const parsed = deliveryId(new TextDecoder().decode(body));
       return Option.isNone(parsed)
         ? Effect.fail(DeliveryRefused.make({ message: "Expected data.issue.id" }))
