@@ -10,8 +10,16 @@ import { type EffectContext, EffectHandlers, EffectKey, EffectName } from "@usin
 import { PluginHttp, SecretId } from "@usine/plugin/host";
 import { manifestJson } from "@usine/plugin/manifest";
 import { testLayer } from "@usine/plugin/testing";
-import { Effect, Option, Result, Schema } from "effect";
-import { HttpServer, HttpServerRequest, HttpServerResponse, HttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
+import { Clock, Effect, Fiber, Option, Result, Schema } from "effect";
+import {
+  HttpServer,
+  HttpServerRequest,
+  HttpServerResponse,
+  HttpClient,
+  HttpClientError,
+  HttpClientResponse,
+} from "effect/http";
 import { webhookPlugin } from "../src/plugin.ts";
 
 const context: EffectContext = {
@@ -124,4 +132,42 @@ it.live("sends a handoff, retries a 500 three times with one delivery key and st
       ),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([
+  ["timeout", [0, 10_250]],
+  ["transport error", [0, 250]],
+  ["three 503 responses", [0, 250, 750, 1_750]],
+] as const)("retries a webhook after %s at the scheduled times", ([failure, expected]) =>
+  Effect.gen(function* () {
+    const times: Array<number> = [];
+    const http = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        times.push(now);
+        if (times.length === 1) {
+          if (failure === "timeout") return yield* Effect.never;
+          if (failure === "transport error")
+            return yield* new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({ request }),
+            });
+        }
+        const status = failure === "three 503 responses" && times.length <= 3 ? 503 : 204;
+        return HttpClientResponse.fromWeb(request, new Response(null, { status }));
+      }),
+    );
+    const settings = yield* Schema.decodeEffect(webhookPlugin.settings)({
+      endpoints: { ops: { url: "https://ops.example.org/notify" } },
+    });
+    yield* Effect.gen(function* () {
+      const handler = (yield* EffectHandlers).get(EffectName.make("webhook.post"));
+      assert(handler !== undefined);
+      const bound = handler.bind({ endpoint: "ops" }, context);
+      assert(Result.isSuccess(bound));
+      const delivery = yield* Effect.forkScoped(handler.apply(bound.success, context));
+      yield* TestClock.adjust("11 seconds");
+      assert.deepStrictEqual(times, [...expected]);
+      yield* Fiber.join(delivery);
+    }).pipe(Effect.provide(testLayer(webhookPlugin, { settings, http })));
+  }).pipe(Effect.scoped),
 );
