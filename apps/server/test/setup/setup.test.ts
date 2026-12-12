@@ -1,3 +1,4 @@
+import { authPageChecks } from "../support/auth-page.ts";
 import { browserPage } from "../support/browser.ts";
 import { plainText } from "@usine/core/message";
 import { allowed } from "@usine/core/can";
@@ -1137,6 +1138,8 @@ it(
       const url = new URL(start);
       const form = yield* f.request(url.pathname + url.search, undefined, {});
       assert.equal(form.status, 200);
+      const checkPage = yield* authPageChecks(page);
+      yield* checkPage(form.clone(), "Create the GitHub App", ["Continue to GitHub"]);
       const body = yield* Effect.promise(() => form.text());
       yield* Effect.promise(() =>
         page.route(start, (route) =>
@@ -1156,6 +1159,12 @@ it(
       assert.equal(submission.method(), "POST");
       assert.isUndefined(submission.headers().referer);
       assert.equal(new URLSearchParams(submission.postData() ?? "").get("manifest"), manifest);
+      const callback = yield* f.request(
+        "/api/setup/callback" + url.search + "&code=ok",
+        undefined,
+        {},
+      );
+      yield* checkPage(callback, "GitHub App was created", ["usine"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise),
   45000,
 );

@@ -1,6 +1,7 @@
 import { AppRequestUnknown } from "@usine/api/errors";
 import { apiError, coreMessage } from "@usine/api/messages";
 import { plainText } from "@usine/core/message";
+import { logo, stylesheet } from "@usine/web/auth-page";
 import { Option, Redacted } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { randomSecret } from "./crypto.ts";
@@ -34,7 +35,22 @@ export const page = (sentence: string, content: Content = { status: 200 }) => {
   const refresh = target === undefined ? "" : `<meta http-equiv="refresh" content="0;url=${url}">`;
   const link = target === undefined ? "" : `<a href="${url}">${escapeHtml(target.label)}</a>`;
   return HttpServerResponse.text(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${refresh}<title>usine</title><style nonce="${nonce}">body{font:1rem/1.6 system-ui;max-width:36rem;margin:10vh auto;padding:1rem;overflow-wrap:anywhere}h1{font-size:1.4rem}button,input{font:inherit;margin:1rem .5rem 0 0;padding:.4rem}input{display:block;width:90%}</style></head><body><main><h1>${text}</h1>${"body" in content ? content.body : ""}${link}</main></body></html>`,
+    `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+${refresh}<title>usine</title>
+<style nonce="${nonce}">${stylesheet}</style>
+</head>
+<body>
+<main>
+<header><span aria-hidden="true">${logo}</span>usine</header>
+<h1>${text}</h1>
+${"body" in content ? content.body : ""}${link}
+</main>
+</body>
+</html>`,
     {
       contentType: "text/html; charset=utf-8",
       status: "status" in content ? content.status : 200,

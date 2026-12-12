@@ -1,10 +1,12 @@
-import { ServerOrigin } from "../../src/deployment.ts";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { InstanceDirectory } from "@usine/core/instance";
 import { ConfigProvider, Console, Context, Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { webRequest } from "../../../../tooling/test/http.mts";
+import { ServerOrigin } from "../../src/deployment.ts";
+import { browserPage } from "../support/browser.ts";
+import { authPageChecks } from "../support/auth-page.ts";
 import { SignInCommand } from "../../src/cli.ts";
 import { signIn } from "../../src/auth/cli.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
@@ -86,13 +88,17 @@ it.live.each(["approve", "deny"])(
         body: new URLSearchParams({ request, csrf, decision: "approve" }),
       });
       assert.equal(repeated.status, 404);
-      const body = yield* Effect.promise(() => answer.text());
+      const body = yield* Effect.promise(() => answer.clone().text());
       const target = new URL((/href="([^"]+)"/u.exec(body)?.[1] ?? "").replaceAll("&amp;", "&"));
       assert.equal(target.hostname, "127.0.0.1");
       const wrong = yield* webRequest(target.origin + "/return?request=wrong&code=wrong");
       assert.equal(wrong.status, 400);
       const complete = yield* webRequest(target);
       assert.equal(complete.status, 200);
+      const page = yield* browserPage;
+      const checkPage = yield* authPageChecks(page);
+      yield* checkPage(answer, decision === "deny" ? "denied" : "approved", ["usine CLI"]);
+      yield* checkPage(complete, decision === "deny" ? "denied" : "terminal is signed in", []);
       if (decision === "deny") {
         assert.equal(target.searchParams.get("error"), "denied");
         assert.isFalse(target.searchParams.has("code"));

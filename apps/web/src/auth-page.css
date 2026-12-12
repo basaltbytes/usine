@@ -1,0 +1,172 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: 100svh;
+  padding: 1.5rem;
+  color-scheme: light dark;
+  color: var(--foreground);
+  background: var(--background);
+  font:
+    var(--text-sm) / var(--text-sm--line-height) system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+main {
+  display: grid;
+  gap: 1.5rem;
+  width: 100%;
+  max-width: 24rem;
+  min-width: 0;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+svg {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: var(--text-xl--line-height);
+  letter-spacing: var(--text-xl--letter-spacing);
+  font-weight: 600;
+}
+
+dl {
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+
+dl > div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding-block: 0.625rem;
+  border-bottom: 1px solid var(--border);
+}
+
+dt {
+  color: var(--muted-foreground);
+}
+
+dd {
+  margin: 0;
+  unicode-bidi: isolate;
+}
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+label {
+  display: grid;
+  gap: 0.5rem;
+  width: 100%;
+  font-weight: 500;
+}
+
+button,
+input,
+a {
+  font: inherit;
+  color: inherit;
+  border-radius: var(--radius-md);
+}
+
+button,
+a {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button,
+input {
+  min-height: 1.75rem;
+  border: 1px solid transparent;
+}
+
+button {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  padding: 0 0.625rem;
+}
+
+button:hover {
+  background: color-mix(in oklab, var(--primary) 88%, transparent);
+}
+
+button[value="deny"] {
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+button[value="deny"]:hover {
+  background: var(--accent);
+}
+
+a {
+  color: var(--primary);
+  text-decoration: none;
+  text-underline-offset: 0.25rem;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.125rem 0.5rem;
+  font-weight: 400;
+  background: var(--card);
+  border-color: var(--input);
+  caret-color: var(--primary);
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
+}
+
+input:focus-visible {
+  border-color: color-mix(in oklab, var(--ring) 70%, transparent);
+  outline-color: color-mix(in oklab, var(--ring) 25%, transparent);
+}
+
+:disabled {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+@media (width < 40rem), (pointer: coarse) {
+  input {
+    font-size: var(--text-lg);
+  }
+
+  input,
+  button,
+  a {
+    min-height: 44px;
+  }
+}

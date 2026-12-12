@@ -11,14 +11,20 @@ import { SignInCommand } from "../../src/cli.ts";
 import { ServerOrigin } from "../../src/deployment.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { verifierChallenge } from "../../src/auth/crypto.ts";
+import { GitHubUser, type Member } from "../../src/auth/model.ts";
 import { securityMiddleware } from "../../src/security.ts";
-import { alice, authFixture, localSecret } from "./fixture.ts";
+import { authPageChecks } from "../support/auth-page.ts";
+import { browserPage } from "../support/browser.ts";
+import { alice, bob, authFixture, localSecret } from "./fixture.ts";
 import { cookie, linkToken } from "./requests.ts";
 
 const origin = "https://usine.example";
 const verifier = "v".repeat(43);
-const fixture = Effect.fn("App.fixture")(function* (empty: boolean = false) {
-  const services = yield* authFixture(empty ? [] : [alice]);
+const fixture = Effect.fn("App.fixture")(function* (
+  members: ReadonlyArray<Member> = [alice],
+  uiUrl = Option.some(origin),
+) {
+  const services = yield* authFixture(members, alice, undefined, undefined, [], origin, uiUrl);
   const currentClock = yield* Clock.Clock;
   const clock = Context.make(Clock.Clock, currentClock);
   const peer = HttpRouter.middleware(
@@ -89,6 +95,59 @@ const read = <A, I>(response: Response, schema: Schema.Codec<A, I>) =>
 const text = (response: Response) => Effect.promise(() => response.text());
 const exchangePath = "/api/auth/app/token";
 const authorize = "/api/auth/app/authorize";
+it.live(
+  "keeps authorization, refusal and callback pages on the web theme and keyboard accessible without a local UI",
+  () =>
+    Effect.gen(function* () {
+      const page = yield* browserPage;
+      const checkPage = yield* authPageChecks(page);
+      const { services, send, create, signIn } = yield* fixture(
+        [alice],
+        Option.some("https://ui.usine.example"),
+      );
+      const request = yield* create(DESKTOP_APP_RETURN);
+      const path = authorize + "?request=" + request;
+      const unsigned = yield* send(path);
+      yield* checkPage(unsigned, "Sign in to authorize", [
+        "Sign in with GitHub",
+        "link",
+        "Sign in",
+      ]);
+      const { headers } = yield* signIn;
+      const confirmation = yield* send(path, undefined, headers);
+      yield* checkPage(confirmation, "Authorize this app?", ["Approve", "Deny"]);
+      const details = yield* Effect.promise(() => page.locator("dd").allTextContents());
+      assert.deepEqual(details, [
+        "<script>alert(1)</script>",
+        "alice",
+        origin,
+        "the usine desktop app on this computer",
+        "read (Instance)",
+        "When you revoke the token",
+      ]);
+      const setup = yield* send(path, undefined, { authorization: "Bearer " + localSecret });
+      yield* checkPage(setup, "Finish setup", []);
+      yield* services.authentication.setSoleMember(
+        Option.some(GitHubUser.make({ id: bob.id, login: bob.login })),
+      );
+      const refused = yield* send(path, undefined, headers);
+      yield* checkPage(refused, "only bob can sign in", []);
+      const expired = yield* send(authorize + "?request=expired");
+      assert.equal(expired.status, 404);
+      yield* checkPage(expired, "request expired", []);
+      const api = yield* fixture([alice], Option.none());
+      const start = yield* api.send("/api/auth/github");
+      const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
+      const callback = yield* api.send(
+        "/api/auth/callback?state=" + state + "&code=ok",
+        undefined,
+        { cookie: cookie(start) },
+      );
+      yield* checkPage(callback, "serves no web UI", []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  45000,
+);
+
 it.live.each([DESKTOP_APP_RETURN, "http://127.0.0.1:8123/return", "http://[::1]:9090/cb"])(
   "signs in, approves and redeems once at %s",
   (returnTo) =>
@@ -210,7 +269,7 @@ it.live.each(["cookie", "bearer"])(
   "requires setup authority on the app request for first enrollment with a %s",
   (credential) =>
     Effect.gen(function* () {
-      const { send, create, services, signIn } = yield* fixture(true);
+      const { send, create, services, signIn } = yield* fixture([]);
       const setupLink = yield* services.authentication.link;
       const refused = yield* send("/api/auth/link/consume", {
         token: linkToken(setupLink),
@@ -435,7 +494,7 @@ it.effect(
   "limits pending requests per address and globally without evicting setup or other clients",
   () =>
     Effect.gen(function* () {
-      const { send, create, start } = yield* fixture(true);
+      const { send, create, start } = yield* fixture([]);
       const peer = (i: number) => ({ "test-peer": "192.0.2." + i });
       const setup = yield* create(DESKTOP_APP_RETURN, {
         ...peer(1),
@@ -486,7 +545,7 @@ it.effect("rejects expired codes and requests", () =>
 
 it.effect("refuses an expired setup request even when its GitHub state is still valid", () =>
   Effect.gen(function* () {
-    const { create, send, services } = yield* fixture(true);
+    const { create, send, services } = yield* fixture([]);
     const id = yield* create(DESKTOP_APP_RETURN, { authorization: "Bearer " + localSecret });
     yield* TestClock.adjust("1 minute");
     const start = yield* send("/api/auth/github?app_request=" + id);

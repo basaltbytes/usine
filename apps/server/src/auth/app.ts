@@ -133,31 +133,34 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     const { name, returnTo, scopes, expiresAt } = pending.value.details;
     const grants =
       scopes === undefined ? access.permissions : intersectPermissions(access.permissions, scopes);
-    const details = coreMessage("auth.app_details", {
-      name,
-      origin: auth.origin,
-      login: access.member.value.login,
-      returnTo: destination(returnTo),
-      expiry:
-        expiresAt === undefined
-          ? coreMessage("auth.app_forever", {}).message
-          : Option.match(DateTime.make(expiresAt), {
-              onSome: DateTime.formatIso,
-              onNone: () => String(expiresAt),
-            }),
-    });
-    const permissions = coreMessage("auth.app_scopes", {
-      scopes:
-        grants
-          .map(
-            ({ permission, scope }) =>
-              `${permission} (${scope._tag === "Project" ? scope.project : scope._tag})`,
-          )
-          .join(", ") || "—",
-    });
+    const expiry =
+      expiresAt === undefined
+        ? coreMessage("auth.app_forever", {}).message
+        : Option.match(DateTime.make(expiresAt), {
+            onSome: DateTime.formatIso,
+            onNone: () => String(expiresAt),
+          });
+    const permissions = grants.map(
+      ({ permission, scope }) =>
+        `${permission} (${scope._tag === "Project" ? scope.project : scope._tag})`,
+    );
+    const details = [
+      [coreMessage("auth.app_name", {}).message, name],
+      [coreMessage("auth.app_account", {}).message, access.member.value.login],
+      [coreMessage("auth.app_instance", {}).message, auth.origin],
+      [coreMessage("auth.app_destination", {}).message, destination(returnTo)],
+      [
+        coreMessage("auth.app_permissions", {}).message,
+        permissions.join(", ") || coreMessage("auth.app_none", {}).message,
+      ],
+      [coreMessage("auth.app_expiry", {}).message, expiry],
+    ] as const;
+    const rows = details.map(
+      ([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`,
+    );
     return page(coreMessage("auth.app_confirm", {}).message, {
       formAction: "self",
-      body: `<p>${escapeHtml(plainText(details.message))}</p><p>${escapeHtml(plainText(permissions.message))}</p>
+      body: `<dl>${rows.join("")}</dl>
  <form method="post" action="${routes.decide.path}">${hidden("request", id)}${hidden("csrf", access.csrf)}
  <button name="decision" value="approve">${escapeHtml(coreMessage("auth.app_approve", {}).message)}</button>
  <button name="decision" value="deny">${escapeHtml(coreMessage("auth.app_deny", {}).message)}</button></form>`,
@@ -237,7 +240,8 @@ export const appSignIn = (auth: Authentication["Service"]) => {
       decision,
       memberId: found.value.member.value.id,
     });
-    return page(coreMessage("auth.app_return", {}).message, {
+    const result = decision === "approve" ? "auth.app_approved_return" : "auth.app_denied_return";
+    return page(coreMessage(result, {}).message, {
       redirect: { url: `${details.returnTo}?${params}`, label: details.name },
     });
   });
