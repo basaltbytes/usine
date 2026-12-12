@@ -16,6 +16,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
+import { AgentSessionId, BackgroundWork } from "@usine/core/agent/session";
+import { ParentTarget } from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
 import { AgentName } from "@usine/core/agent";
 import { rawItemRef, ItemKey, PullRequestNumber } from "@usine/core/item";
@@ -40,6 +42,7 @@ import {
 } from "@usine/api/run";
 import {
   ApprovalNeed,
+  BackgroundWaitNeed,
   OutcomePickView,
   RunFailureNeed,
   CycleBudgetNeed,
@@ -52,7 +55,7 @@ import { BoardItemLink, BoardView } from "@usine/api/board";
 import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { OperationAction } from "@usine/core/display";
 import { OperationName } from "@usine/core/plugin";
-import { Option, Schema } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -517,6 +520,38 @@ const replaceNeeds = async (
   );
   await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
 };
+
+it("shows the waiting work and only offers to return the answer with permission", async () => {
+  const id = "background-wait:attempt:parent";
+  const need = BackgroundWaitNeed.make({
+    id,
+    loop,
+    repository,
+    runId,
+    itemKey: running.itemKey,
+    attemptId: AttemptId.make("attempt"),
+    sessionId: AgentSessionId.make("parent"),
+    target: ParentTarget.make(),
+    since: DateTime.makeUnsafe("2026-10-21T14:40:00Z"),
+    work: [BackgroundWork.make({ id: "checks", kind: "command", description: "Watch CI" })],
+    ...completion(id, {
+      severity: "warning",
+      title: "start-dev is waiting for background work",
+      message:
+        "The session has answered. Returning the answer stops the remaining work. command — Watch CI",
+    }),
+  });
+  await replaceNeeds([need], [running]);
+  const button = needs.getByRole("button", { name: "Return the answer now" });
+  await expect.element(needs.getByText(/command — Watch CI/)).toBeVisible();
+  await expect.element(button).toBeEnabled();
+  const readOnly = BackgroundWaitNeed.make({
+    ...need,
+    can: { ...need.can, intervene: runCan({ intervene: false }).intervene },
+  });
+  await replaceNeeds([readOnly], [running]);
+  await expect.element(button).not.toBeInTheDocument();
+});
 
 it("opens cycle-budget loop counts from Overview and the tray with the keyboard", async () => {
   await page.viewport(1280, 844);

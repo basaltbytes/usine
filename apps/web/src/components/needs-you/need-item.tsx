@@ -108,7 +108,13 @@ export const NeedItem = ({ need, item, open, actions, dismiss, menu, error }: Ne
           )}
         </div>
       </div>
-      <p className="truncate text-xs text-muted-foreground">
+      <p
+        className={
+          need._tag === "BackgroundWaitNeed"
+            ? "text-xs text-muted-foreground wrap-anywhere"
+            : "truncate text-xs text-muted-foreground"
+        }
+      >
         {lead !== null && (
           <TextTooltip text={copy.detail} repeats={lead === copy.detail}>
             <span>{lead}</span>

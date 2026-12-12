@@ -754,7 +754,7 @@ describe("background work", () => {
     assert.deepStrictEqual(notes(chapter.rows), [
       "plain: Background work: Watch CI (command), Review the diff (agent), nightly-sync",
       "plain: No background work",
-      "warning: Its background work outlasted the wait limit, so usine returned its last answer",
+      "warning: usine returned the last answer before background work finished",
     ]);
   });
 

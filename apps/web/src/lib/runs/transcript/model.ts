@@ -285,8 +285,7 @@ const sessionEntries = (
             : {
                 kind: "status",
                 label: `${group.session.agent} finished`,
-                detail:
-                  "Its background work outlasted the wait limit, so usine returned its last answer",
+                detail: "usine returned the last answer before background work finished",
                 format: "plain",
                 tone: "warning",
               },
