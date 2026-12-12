@@ -316,6 +316,8 @@ export const needNotice = (
         itemAction(item?.url),
       );
     },
+    EffectExpansionFailureNeed: ({ moment, message }) =>
+      notice("usine.effect_expansion_failed", "error", { moment, message: sentence(message) }),
     EffectFailureNeed: ({ failure, labelChangeFailure }) =>
       notice("usine.effect_failed", "error", {
         ...labelChange(labelChangeFailure),

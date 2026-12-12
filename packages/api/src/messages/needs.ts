@@ -135,6 +135,10 @@ export const needData = {
     usedPercent: Schema.Int,
     resetsAt: Schema.String,
   }),
+  "usine.effect_expansion_failed": Schema.Struct({
+    moment: Schema.Literals(EFFECT_MOMENTS),
+    message: Schema.NonEmptyString,
+  }),
   "usine.effect_failed": Schema.Struct({
     ...labelFields,
     effect: Schema.String,
@@ -288,6 +292,10 @@ export const needEntries: {
   "usine.pool_limit": {
     title: "{label}: rate window at {usedPercent}%",
     template: "{signedIn, select, true {{login}} other {Login unavailable}} · {window} window",
+  },
+  "usine.effect_expansion_failed": {
+    title: "Loop effects skipped",
+    template: `usine couldn't prepare the loop's effects ${momentPart("moment")}. {message}`,
   },
   "usine.effect_failed": {
     title: "{labelChange, select, none {{effect} failed} other {Label change failed}}",

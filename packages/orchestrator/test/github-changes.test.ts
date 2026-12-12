@@ -315,6 +315,7 @@ const testLayer = (
   });
   const loopLabels = Layer.succeed(EffectApplications)({
     history: () => Effect.succeed([]),
+    expansionFailures: Effect.succeed([]),
     failures: Effect.succeed([]),
     failed: () => Effect.die("unused"),
     onItem: (key, since) =>

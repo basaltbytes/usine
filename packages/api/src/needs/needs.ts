@@ -183,6 +183,21 @@ export class EffectFailureNeed extends Schema.TaggedClass<
   can: Schema.Struct({ ...dismissal, retryEffect: Can }),
 }) {}
 
+/** The worker could not prepare any of the effects for this moment. */
+export class EffectExpansionFailureNeed extends Schema.TaggedClass<
+  EffectExpansionFailureNeed,
+  Brand.Brand<"EffectExpansionFailureNeed">
+>()("EffectExpansionFailureNeed", {
+  id: Schema.String,
+  runId: RunId,
+  attemptId: AttemptId,
+  repository: RepositoryName,
+  loop: LoopName,
+  moment: EffectMoment,
+  message: Schema.NonEmptyString,
+  ...completion,
+}) {}
+
 export class RunFailureNeed extends Schema.TaggedClass<
   RunFailureNeed,
   Brand.Brand<"@usine/api/needs/RunFailureNeed">
@@ -546,6 +561,7 @@ export const KnownNeedView = Schema.Union([
   BoardProjectionNeed,
   RunFailureNeed,
   EffectFailureNeed,
+  EffectExpansionFailureNeed,
   SourceFailureNeed,
   ConfigFileNeed,
   UnconfiguredWorkerNeed,

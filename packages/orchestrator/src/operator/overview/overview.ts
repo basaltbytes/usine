@@ -71,6 +71,7 @@ import {
   BoardProjectionFact,
   ConfigFileFact,
   CycleBudgetFact,
+  EffectExpansionFailureFact,
   GitHubTokenFact,
   type NeedFact,
   RunFailureFact,
@@ -465,6 +466,12 @@ const makeOverviewReader = Effect.gen(function* () {
     const fixRuns = yield* reader.ciFixRuns(
       managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
+    for (const { momentId, ...failure } of yield* applications.expansionFailures) {
+      if (!managed.has(canonicalRepositoryName(failure.repository))) continue;
+      needsYou.push(
+        EffectExpansionFailureFact.make({ id: `effect-moment:${momentId}`, ...failure }),
+      );
+    }
     for (const row of yield* applications.failures) {
       if (!managed.has(canonicalRepositoryName(row.repository))) continue;
       needsYou.push(effectFailureNeed(row));

@@ -12,13 +12,23 @@ import { ItemKey, ItemRef } from "@usine/core/item";
 import { RunId } from "@usine/core/run";
 import { RepositoryName } from "@usine/core/repository";
 import { LoopName, OutcomeName, LoopLabelChange } from "@usine/core/loop";
-import { and, asc, eq, gt, gte, inArray, ne, notExists } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, ne, notExists } from "drizzle-orm";
 import { Array as Arr, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
-import { effectApplications as table } from "../database/schema.ts";
+import { effectApplications as table, effectMoments, runs } from "../database/schema.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
 import { encodeDateTime } from "../store/codec.ts";
 import { LoopLabelRecord } from "./model.ts";
+
+const FailedExpansion = Schema.Struct({
+  momentId: Schema.Int,
+  runId: RunId,
+  attemptId: AttemptId,
+  loop: LoopName,
+  repository: RepositoryName,
+  moment: EffectMoment,
+  message: Schema.NonEmptyString,
+});
 
 const fields = {
   applicationId: Schema.Int,
@@ -112,6 +122,26 @@ const make = Effect.gen(function* () {
   const newer = alias(table, "newer_application");
   return {
     history,
+    expansionFailures: database
+      .select({
+        momentId: effectMoments.momentId,
+        runId: effectMoments.runId,
+        attemptId: effectMoments.attemptId,
+        loop: runs.loopName,
+        repository: runs.repository,
+        moment: effectMoments.moment,
+        message: effectMoments.expansionFailure,
+      })
+      .from(effectMoments)
+      .innerJoin(runs, eq(runs.runId, effectMoments.runId))
+      .where(isNotNull(effectMoments.expansionFailure))
+      .orderBy(asc(effectMoments.momentId))
+      .execute()
+      .pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(FailedExpansion))),
+        persist,
+        Effect.withSpan("EffectApplications.expansionFailures"),
+      ),
     // Failed deliveries can outlive the overview's window of recent closed runs.
     failures: database
       .select()
@@ -175,6 +205,10 @@ const make = Effect.gen(function* () {
 export class EffectApplications extends Context.Service<
   EffectApplications,
   {
+    readonly expansionFailures: Effect.Effect<
+      ReadonlyArray<typeof FailedExpansion.Type>,
+      EnginePersistenceError
+    >;
     readonly failures: Effect.Effect<ReadonlyArray<FailedApplication>, EnginePersistenceError>;
     readonly history: (
       attempts: ReadonlyArray<AttemptId>,

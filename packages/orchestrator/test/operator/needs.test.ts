@@ -1,4 +1,4 @@
-import { EffectFailureFact } from "../../src/operator/needs/fact.ts";
+import { EffectExpansionFailureFact, EffectFailureFact } from "../../src/operator/needs/fact.ts";
 import { EffectFailureView } from "@usine/api/needs";
 import { EffectName } from "@usine/core/effect";
 import { assert, describe, it } from "@effect/vitest";
@@ -227,6 +227,7 @@ describe("needProjects", () => {
 /** The severity of each need kind, from what it means for work. */
 const severities = {
   RunFailureNeed: "error",
+  EffectExpansionFailureNeed: "error",
   EffectFailureNeed: "error",
   UnconfirmedStopNeed: "error",
   GitHubAccessNeed: "error",
@@ -319,6 +320,15 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
         itemKey,
         message: "The stored item has no number.",
       }),
+    }),
+    EffectExpansionFailureFact.make({
+      id: "effect-moment:12",
+      repository: alphaRepository,
+      runId,
+      attemptId: AttemptId.make("attempt-1"),
+      loop,
+      moment: "succeeded",
+      message: "Template engine failed",
     }),
     EffectFailureFact.make({
       id: "effect",

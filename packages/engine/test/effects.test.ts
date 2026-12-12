@@ -1,3 +1,4 @@
+import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { AttemptId } from "@usine/core/attempt";
 import { QuestionFailure, BlockedFailure } from "@usine/core/attempt/failure";
 import { LoopOutcome, OutcomeName } from "@usine/core/loop";
@@ -917,8 +918,38 @@ it.live.each(["invalid delivery context", "expansion defect"] as const)(
             assert(closed !== undefined);
             assert.isNotNull(closed.expandedAt);
             assert.include(closed.expansionFailure ?? "", "template engine bug");
+            const failures = yield* (yield* EffectApplications).expansionFailures;
+            assert.deepStrictEqual(
+              failures.find((failure) => failure.runId === first.runId),
+              {
+                momentId: closed.momentId,
+                runId: first.runId,
+                attemptId: attempt.id,
+                repository: done.repository,
+                loop: done.run.loop,
+                moment: "succeeded",
+                message: "template engine bug",
+              },
+            );
+            const { history } = yield* (yield* ChangeBus).open;
+            assert.includeDeepMembers(
+              history.flatMap(({ changes }) => changes),
+              [
+                {
+                  audience: { _tag: "Repository", repository: done.repository },
+                  target: { kind: "attention", id: `effect-moment:${closed.momentId}` },
+                },
+              ],
+            );
           }
-        }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            engineLayer(directory, executorLayer(plans), undefined, host).pipe(
+              Layer.provideMerge(changeBusLayer),
+            ),
+          ),
+        );
       }),
     ),
 );

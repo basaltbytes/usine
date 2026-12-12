@@ -2039,7 +2039,7 @@ describe("Operator", () => {
     }),
   );
 
-  it.effect("shows inline refusals on the question and a refused closing label only once", () =>
+  it.effect("separates inline refusals, failed deliveries and skipped moments", () =>
     Effect.gen(function* () {
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
@@ -2071,7 +2071,22 @@ describe("Operator", () => {
         EffectApplications.layer.pipe(Layer.provideMerge(database)),
       );
       const sql = Context.get(services, SqlClient.SqlClient);
-      const records = Layer.succeed(EffectApplications, Context.get(services, EffectApplications));
+      const expansion = {
+        momentId: 7,
+        runId: failed.run.id,
+        attemptId: original.id,
+        loop: loopName,
+        repository,
+        moment: "failed",
+        message: "Template engine failed",
+      } as const;
+      const records = Layer.succeed(EffectApplications, {
+        ...Context.get(services, EffectApplications),
+        expansionFailures: Effect.succeed([
+          expansion,
+          { ...expansion, momentId: 8, repository: RepositoryName.make("other/project") },
+        ]),
+      });
       const refuse = (effect: string, moment: string, message: string) =>
         sql`INSERT INTO usine_effect_applications
           (application_key,run_id,attempt_id,loop_name,repository,effect,origin,moment,target_key,
@@ -2087,6 +2102,9 @@ describe("Operator", () => {
           return {
             need,
             deliveries: overview.needsYou.filter((entry) => entry._tag === "EffectFailureNeed"),
+            expansions: overview.needsYou.filter(
+              (entry) => entry._tag === "EffectExpansionFailureNeed",
+            ),
           };
         }).pipe(
           Effect.provide(
@@ -2113,7 +2131,16 @@ describe("Operator", () => {
         );
 
       yield* refuse("github.labels", "failed", "Closing change refused");
-      const { need: applied, deliveries } = yield* overviewFor(failed);
+      const { need: applied, deliveries, expansions } = yield* overviewFor(failed);
+      assert.strictEqual(expansions.length, 1);
+      const [skipped] = expansions;
+      assert(skipped !== undefined);
+      assert.strictEqual(skipped.runId, failed.run.id);
+      assert.strictEqual(skipped.attemptId, original.id);
+      assert.strictEqual(skipped.id, "effect-moment:7");
+      assert.include(skipped.notice.message, "when the run failed");
+      assert.include(skipped.notice.message, "Template engine failed");
+      assert.deepStrictEqual(skipped.notice.actions, []);
       assert.strictEqual(deliveries.length, 1);
       assert.strictEqual(deliveries[0]?.labelChangeFailure?.message, "Closing change refused");
       assert.include(

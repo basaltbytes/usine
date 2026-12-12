@@ -239,6 +239,8 @@ Each entry of `needsYou` and `dismissedNeeds` on `/api/overview` is a typed need
 - `projects`: the IDs of the projects that the need affects, among those that the caller can read. A GitHub token entry, a GitHub access entry whose problem names no repository, and failing access checks affect every project; another need that names no repository affects none. A project's `status` is `needs-you` when a need that the caller receives lists it.
 - `notice`: what to show for the need: a `code`, the `data` that its text is built from, a `severity` (`error`, `warning`, or `information`), a `title`, a `message`, and `actions`, its buttons. An `Open` button has a `label` and the `url` that it opens. An `Operation` button has a `label`, the `operation`, its `parameters`, the `repository` that the call names (or `null`), `confirm`, and a `can` entry for the caller; a client calls it through [the operations route](#calling-an-operation) with these fields as they are. The buttons of the core's operations come first. A client that doesn't know a need's kind draws it from its notice, as [Open kinds](#open-kinds) describes.
 
+`EffectExpansionFailureNeed` identifies the run, attempt, and moment whose effects usine could not prepare. Its `message` explains the failure. You can dismiss this need. It has no retry action because usine saved no delivery arguments.
+
 `GET /api/github/access`, `POST /api/github/access/check`, and setup's access problems answer each problem as `{ problem, notice }`.
 
 ## Calling an operation

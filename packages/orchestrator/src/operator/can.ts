@@ -51,6 +51,7 @@ import {
   PoolLimitNeed,
   ProviderCapacityNeed,
   RunFailureNeed,
+  EffectExpansionFailureNeed,
   EffectFailureNeed,
   SourceFailureNeed,
   UnconfiguredWorkerNeed,
@@ -494,6 +495,8 @@ const needCan = (viewer: Viewer, need: KnownNeedView): KnownNeedView => {
         ...need,
         can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
       }),
+    EffectExpansionFailureNeed: (need) =>
+      EffectExpansionFailureNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
     EffectFailureNeed: (need) =>
       EffectFailureNeed.make({
         ...need,

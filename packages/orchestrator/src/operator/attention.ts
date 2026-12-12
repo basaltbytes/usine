@@ -83,6 +83,7 @@ export const needRepositories = (need: NeedFact) =>
     GitHubAccessCheckFailedNeed: () => [],
     GitHubTokenNeed: () => [],
     ApprovalNeed: ({ repository }) => [repository],
+    EffectExpansionFailureNeed: ({ repository }) => [repository],
     EffectFailureNeed: ({ repository }) => [repository],
     RunFailureNeed: ({ repository }) => [repository],
     UnconfirmedStopNeed: ({ repository }) => [repository],

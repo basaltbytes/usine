@@ -14,6 +14,7 @@ import { Effect, Layer } from "effect";
 /** Records no loop label change, for operator tests whose Loops declare none. */
 export const noEffectApplications = Layer.succeed(EffectApplications)({
   history: () => Effect.succeed([]),
+  expansionFailures: Effect.succeed([]),
   failures: Effect.succeed([]),
   onItem: () => Effect.succeed([]),
   failed: () => Effect.succeed([]),

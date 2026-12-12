@@ -101,6 +101,7 @@ const RecordedContext = Schema.Struct({
 const interrupted = "Delivery was interrupted and may have applied";
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 const refused = (message: string) => EffectRefusedError.make({ message });
+const encodingRefusal = Effect.mapError(() => refused("Could not encode the effect context"));
 const storage = Effect.mapError((cause: unknown) =>
   EnginePersistenceError.make({ operation: "record an effect application", cause }),
 );
@@ -109,7 +110,7 @@ const asRefusal = Effect.mapError((error: EnginePersistenceError) =>
 );
 
 type ApplicationRow = typeof table.$inferSelect;
-type MomentRow = typeof moments.$inferSelect;
+type MomentRow = typeof moments.$inferSelect & Pick<ApplicationRow, "repository">;
 export type AppliedEffects = Array<ApplicationRow>;
 const canResumeStart = (row: ApplicationRow, snapshot: RunSnapshot) =>
   row.moment === "start" &&
@@ -171,7 +172,7 @@ const makeRunner = Effect.gen(function* () {
         onNone: () => ({ state: deferred ? ("pending" as const) : ("applying" as const) }),
       }),
     };
-  }, storage);
+  }, encodingRefusal);
   const latest = (key: EffectKey) =>
     database
       .select()
@@ -274,7 +275,7 @@ const makeRunner = Effect.gen(function* () {
     }
     yield* end(row, Option.some(interrupted));
   });
-  const deliver = Effect.fn("EffectRunner.deliver")(function* (
+  const invoke = Effect.fn("EffectRunner.invoke")(function* (
     row: ApplicationRow,
     run: TemplateRun,
     context: BindingContext,
@@ -296,10 +297,8 @@ const makeRunner = Effect.gen(function* () {
       key: row.applicationKey,
       outputs: readOutputs(run),
     };
-    const finish = (failure: Option.Option<string>) =>
-      end(row, failure).pipe(retryingStore(row.runId, "record the result of an effect"));
     const call = Effect.suspend(() => host.apply(bound, request, row.reverts !== null));
-    const result = yield* restore(call).pipe(
+    return yield* restore(call).pipe(
       Effect.onInterrupt(() =>
         recordInterruption(row).pipe(
           retryingStore(row.runId, "record an interrupted delivery"),
@@ -321,11 +320,20 @@ const makeRunner = Effect.gen(function* () {
       ),
       Effect.result,
     );
-    yield* result.pipe(
-      Result.getFailure,
-      Option.map((error) => error.message),
-      finish,
-    );
+  });
+  const finish = (row: ApplicationRow, result: Result.Result<void, EffectRefusedError>) =>
+    end(
+      row,
+      Option.map(Result.getFailure(result), (error) => error.message),
+    ).pipe(retryingStore(row.runId, "record the result of an effect"));
+  const deliver = Effect.fn("EffectRunner.deliver")(function* (
+    row: ApplicationRow,
+    run: TemplateRun,
+    context: BindingContext,
+    restore: typeof Effect.interruptible,
+  ) {
+    const result = yield* invoke(row, run, context, restore);
+    yield* finish(row, result);
     return result;
   });
   const revert = Effect.fn("EffectRunner.revert")(function* (
@@ -352,9 +360,14 @@ const makeRunner = Effect.gen(function* () {
     }
   }, Effect.uninterruptible);
   const contextFor = Effect.fn("EffectRunner.context")(function* (row: MomentRow | ApplicationRow) {
-    const snapshot = yield* store
-      .snapshot(row.runId)
-      .pipe(retryingStore(row.runId, "load an effect's run"), storage);
+    const snapshot = yield* store.snapshot(row.runId).pipe(
+      retryingStore(row.runId, "load an effect's run"),
+      Effect.mapError((error) =>
+        error._tag === "EnginePersistenceError"
+          ? error
+          : refused("Could not load the effect's run"),
+      ),
+    );
     const run = templateRun(snapshot, row.attemptId);
     const outcome = Option.fromNullOr(row.outcome);
     const context: BindingContext =
@@ -403,17 +416,30 @@ const makeRunner = Effect.gen(function* () {
       error.message.length > 0
         ? error.message
         : "Could not expand the effect moment";
-    yield* database
+    const [updated] = yield* database
       .update(moments)
       .set({ expandedAt: yield* now, expansionFailure })
       .where(and(eq(moments.momentId, row.momentId), isNull(moments.expandedAt)))
+      .returning({ id: moments.momentId })
       .execute()
       .pipe(storage, retryingStore(row.runId, "record a failed effect moment"));
+    if (updated !== undefined)
+      yield* bus.publish([
+        {
+          audience: { _tag: "Repository", repository: row.repository },
+          target: { kind: "attention", id: `effect-moment:${row.momentId}` },
+        },
+      ]);
   });
   const isolate = <E>(work: Effect.Effect<void, E>, row: MomentRow | ApplicationRow) =>
     work.pipe(
       Effect.catchCauseIf(
-        (cause) => !Cause.hasInterrupts(cause),
+        (cause) =>
+          cause.reasons.every(
+            (reason) =>
+              Cause.isDieReason(reason) ||
+              (Cause.isFailReason(reason) && Schema.is(EffectRefusedError)(reason.error)),
+          ),
         (cause) => recordFailure(row, cause),
       ),
     );
@@ -461,6 +487,8 @@ const makeRunner = Effect.gen(function* () {
     isolate,
     storage,
   );
+  // Once the handler has answered, retry only the result write, even for a non-idempotent delivery.
+  const unsavedResults = new Map<ItemKey, Effect.Effect<void, EnginePersistenceError>>();
   const process = Effect.fn("EffectRunner.process")(
     function* (row: ApplicationRow) {
       if (row.state === "applying" && !row.idempotent)
@@ -483,14 +511,27 @@ const makeRunner = Effect.gen(function* () {
         .where(and(eq(table.applicationId, row.applicationId), eq(table.state, row.state)))
         .returning()
         .execute();
-      if (claimed !== undefined) yield* deliver(claimed, run, context, Effect.interruptible);
+      if (claimed === undefined)
+        return yield* Effect.logInfo("Skipped an effect application whose state changed", {
+          runId: row.runId,
+          applicationId: row.applicationId,
+        });
+      const result = yield* invoke(claimed, run, context, Effect.interruptible);
+      const save = finish(claimed, result);
+      yield* save.pipe(
+        Effect.tapError(() =>
+          Effect.sync(() => {
+            unsavedResults.set(run.itemKey, save);
+          }),
+        ),
+      );
     },
     isolate,
     storage,
     Effect.uninterruptible,
   );
   const itemsByRun = database
-    .select({ runId: runs.runId, itemKey: triggerEvents.itemKey })
+    .select({ runId: runs.runId, repository: runs.repository, itemKey: triggerEvents.itemKey })
     .from(runs)
     .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))
     .as("items_by_run");
@@ -527,6 +568,12 @@ const makeRunner = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ itemKey });
       const lock = yield* RcMap.get(locks, itemKey);
       yield* lock.takeScoped(1);
+      const save = unsavedResults.get(itemKey);
+      if (save !== undefined) {
+        yield* Effect.logInfo("Retrying an effect result write", { itemKey });
+        yield* save;
+        unsavedResults.delete(itemKey);
+      }
       const recovery = interruptedAtStartup.get(itemKey) ?? [];
       for (const row of recovery) {
         const newest = yield* latest(row.applicationKey);
@@ -541,7 +588,7 @@ const makeRunner = Effect.gen(function* () {
       interruptedAtStartup.delete(itemKey);
       const onItem = eq(itemsByRun.itemKey, itemKey);
       const due = yield* database
-        .select(getColumns(moments))
+        .select({ ...getColumns(moments), repository: itemsByRun.repository })
         .from(moments)
         .innerJoin(itemsByRun, eq(itemsByRun.runId, moments.runId))
         .where(and(onItem, unexpanded))
@@ -593,7 +640,7 @@ const makeRunner = Effect.gen(function* () {
       .innerJoin(itemsByRun, eq(itemsByRun.runId, table.runId))
       .where(queued)
       .execute();
-    const items = new Set(interruptedAtStartup.keys());
+    const items = new Set([...interruptedAtStartup.keys(), ...unsavedResults.keys()]);
     for (const row of [...due, ...pending]) items.add(row.itemKey);
     for (const itemKey of items)
       yield* FiberMap.run(
@@ -630,7 +677,7 @@ const makeRunner = Effect.gen(function* () {
       yield* lock.takeScoped(1);
     }
     for (const entry of effects) {
-      const data = yield* values(entry, context, origin, false).pipe(asRefusal);
+      const data = yield* values(entry, context, origin, false);
       const previous = yield* latest(data.applicationKey).pipe(asRefusal);
       if (Option.isSome(previous)) {
         const prior = previous.value;
