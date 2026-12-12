@@ -25,6 +25,7 @@ import {
   Effect,
   Layer,
   Option,
+  Fiber,
   FiberMap,
   RcMap,
   Semaphore,
@@ -103,6 +104,12 @@ const asRefusal = Effect.mapError((error: EnginePersistenceError) =>
 
 type ApplicationRow = typeof table.$inferSelect;
 export type AppliedEffects = Array<ApplicationRow>;
+const canResumeStart = (row: ApplicationRow, snapshot: RunSnapshot) =>
+  row.moment === "start" &&
+  row.reverts === null &&
+  snapshot.run.state._tag === "Running" &&
+  snapshot.attempts.at(-1)?.id === row.attemptId;
+
 const makeRunner = Effect.gen(function* () {
   const database = yield* RunDatabase;
   const bus = yield* ChangeBus;
@@ -226,6 +233,27 @@ const makeRunner = Effect.gen(function* () {
     },
     Effect.mapError(() => refused("Could not read the attempt's outputs")),
   );
+  const recordInterruption = Effect.fn("EffectRunner.recordInterruption")(function* (
+    row: ApplicationRow,
+  ) {
+    const fields = { runId: row.runId, applicationId: row.applicationId, moment: row.moment };
+    yield* Effect.annotateCurrentSpan(fields);
+    if (row.idempotent && row.deferred) {
+      yield* database
+        .update(table)
+        .set({ state: "pending" })
+        .where(and(eq(table.applicationId, row.applicationId), eq(table.state, "applying")))
+        .execute()
+        .pipe(storage);
+      return yield* Effect.logInfo("Requeued interrupted effect", fields);
+    }
+    if (row.idempotent && row.moment === "start") {
+      const snapshot = yield* store.snapshot(row.runId);
+      if (canResumeStart(row, snapshot))
+        return yield* Effect.logInfo("Left interrupted start effect for startup recovery", fields);
+    }
+    yield* end(row, Option.some(interrupted));
+  });
   const deliver = Effect.fn("EffectRunner.deliver")(function* (
     row: ApplicationRow,
     run: TemplateRun,
@@ -252,7 +280,8 @@ const makeRunner = Effect.gen(function* () {
     const call = Effect.suspend(() => host.apply(bound, request, row.reverts !== null));
     const result = yield* (row.reverts === null ? Effect.interruptible(call) : call).pipe(
       Effect.onInterrupt(() =>
-        finish(Option.some(interrupted)).pipe(
+        recordInterruption(row).pipe(
+          retryingStore(row.runId, "record an interrupted delivery"),
           Effect.catch((error) =>
             Effect.logError("Could not record interrupted delivery", {
               applicationId: row.applicationId,
@@ -397,13 +426,7 @@ const makeRunner = Effect.gen(function* () {
         return yield* end(row, Option.some(interrupted));
       const { run, context, snapshot } = yield* contextFor(row);
       // Outcome picks and CI writes resume through the operator or the next poll.
-      if (
-        !row.deferred &&
-        (row.moment !== "start" ||
-          snapshot.run.state._tag !== "Running" ||
-          snapshot.attempts.at(-1)?.id !== row.attemptId ||
-          row.reverts !== null)
-      ) {
+      if (!row.deferred && !canResumeStart(row, snapshot)) {
         yield* Effect.logInfo("Skipped interrupted inline effect", {
           runId: row.runId,
           attemptId: row.attemptId,
@@ -508,6 +531,15 @@ const makeRunner = Effect.gen(function* () {
     Effect.scoped,
     storage,
   );
+  const scope = yield* Effect.scope;
+  const awaitDrain = Effect.fn("EffectRunner.awaitDrain")(function* (
+    runId: RunId,
+    before?: AttemptId,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId });
+    const worker = yield* Effect.forkIn(drainRun(runId, before), scope);
+    yield* Fiber.join(worker);
+  });
   const workers = yield* FiberMap.make<RunId>();
   const slots = yield* Semaphore.make(8);
   const schedule = Effect.fn("EffectRunner.schedule")(function* () {
@@ -616,7 +648,7 @@ const makeRunner = Effect.gen(function* () {
       origin,
     );
   });
-  return { apply, revert, schedule: schedule(), drainRun, retry, green };
+  return { apply, revert, schedule: schedule(), drainRun: awaitDrain, retry, green };
 });
 
 export class EffectRunner extends Context.Service<
