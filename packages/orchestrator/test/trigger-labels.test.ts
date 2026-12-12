@@ -24,7 +24,7 @@ import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { observedGitHubItem } from "./support/observations.ts";
 import { issueStream } from "@usine/plugin-github";
 import { TestPolling } from "./support/polling.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { gitHubItemKey } from "@usine/github/item";
 import { emptyCycleBudgets } from "./support/polling.ts";
 import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";
 import {

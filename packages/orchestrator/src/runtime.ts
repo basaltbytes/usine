@@ -47,7 +47,8 @@ import { GitHubLabelWriter } from "@usine/github/label-writer";
 import { GitHubPolling } from "@usine/github/polling";
 import { Effect, Layer, Option } from "effect";
 import type { SqlClient } from "effect/sql";
-import { gitHubCredentialLayer } from "./credentials.ts";
+import { ItemProjectionReader } from "@usine/engine/item-projection";
+import { gitHubCodeHostLayer } from "./credentials.ts";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { GitHubAccess } from "./github-access/github-access.ts";
 import { externalHttpClientLayer } from "./http-client.ts";
@@ -231,10 +232,7 @@ export const runtimeLayer = (
     onSome: ({ inspector }) =>
       GitHubAccess.layer.pipe(Layer.provide(Layer.succeed(GitHubAccessInspector, inspector))),
   });
-  const credentials = gitHubCredentialLayer.pipe(
-    Layer.provide(github),
-    Layer.provide(githubAccess),
-  );
+  const credentials = gitHubCodeHostLayer.pipe(Layer.provide(github), Layer.provide(githubAccess));
   const polling = GitHubPolling.layer.pipe(
     Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
@@ -279,9 +277,10 @@ export const runtimeLayer = (
   const sources = TriggerSources.layer.pipe(
     Layer.provide(Layer.mergeAll(registry, SourceStatus.layer)),
   );
+  const projections = ItemProjectionReader.layer.pipe(Layer.provide(database));
   const itemChecks = engineItemChecksLayer(
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
-  ).pipe(Layer.provide(Layer.merge(registry, sources)));
+  ).pipe(Layer.provide(Layer.mergeAll(registry, sources, projections, credentials)));
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(
@@ -309,6 +308,7 @@ export const runtimeLayer = (
     Layer.provide(credentials),
     Layer.provide(github),
     Layer.provide(itemChecks),
+    Layer.provide(projections),
     Layer.provide(sources),
     Layer.provide(attemptRuntime),
     Layer.provide(MarcbachmannCelLayer),
@@ -329,6 +329,7 @@ export const runtimeLayer = (
     Layer.provide(registry),
   );
   const dependencies = Layer.mergeAll(
+    credentials,
     engine,
     itemWriter,
     MarcbachmannCelLayer,

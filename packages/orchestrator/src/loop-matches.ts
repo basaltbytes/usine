@@ -2,7 +2,7 @@ import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
 import { matchesLoop } from "@usine/config/project";
-import { type ItemProjection, ItemProjectionSource } from "@usine/engine/item-projection";
+import { type ItemProjection } from "@usine/engine/item-projection";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Array as Arr, Context, Effect, Layer, Option, Result } from "effect";
 import { evaluateTriggerOnEach } from "./plugins/intake/evaluation.ts";
@@ -58,9 +58,7 @@ export class LoopMatches extends Context.Service<
           const matched = new Map<LoopFile, ReadonlySet<ItemProjection>>();
           let failures = 0;
           for (const loop of loops) {
-            const candidates = present.filter(
-              ({ source }) => source === ItemProjectionSource.make(loop.trigger.on),
-            );
+            const candidates = present.filter(({ stream }) => stream === loop.trigger.on);
             if (candidates.length === 0) continue;
             const evaluated = yield* Effect.result(
               evaluateTriggerOnEach(
@@ -93,7 +91,7 @@ export class LoopMatches extends Context.Service<
               yield* Effect.logDebug("Loop trigger could not be evaluated on a stored Item", {
                 repository: repository.name,
                 loop: loop.name,
-                item: item.number,
+                item: item.ordinal,
                 errorTag: result.failure._tag,
                 message: result.failure.message,
               });

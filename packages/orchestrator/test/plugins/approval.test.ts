@@ -55,7 +55,9 @@ const observeThroughGate = (approval: TriggerSource["approval"], pings = 1) =>
                 for (let count = 1; count <= pings; count++) {
                   const result = yield* context.intake.observe({
                     stream: ping,
-                    repository,
+                    repository: Option.some(repository),
+                    ordinal: 0,
+                    settledAt: Option.none(),
                     item: ItemKey.make(`gate:${count}`),
                     cycleGeneration: CycleGeneration.make(0),
                     payload: { message: `ping ${count}` },

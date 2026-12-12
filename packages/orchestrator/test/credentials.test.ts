@@ -3,7 +3,7 @@ import { AttemptId } from "@usine/core/attempt";
 import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName, type WorkerKind } from "@usine/core/worker";
-import { CredentialProvider, type CredentialWorker } from "@usine/executor";
+import { CodeHost, type CredentialWorker } from "@usine/executor";
 import { GitHubApiError } from "@usine/github/github-app";
 import {
   type GitHubError,
@@ -12,7 +12,7 @@ import {
   RepositoryUnreachableError,
 } from "@usine/github/identity";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
-import { gitHubCredentialLayer } from "../src/credentials.ts";
+import { gitHubCodeHostLayer } from "../src/credentials.ts";
 import { accessProblemText } from "../src/github-access/explanation.ts";
 import { PERSONAL_TOKEN, testPersonalIdentity } from "./support/github-app.ts";
 import {
@@ -27,7 +27,7 @@ const repository = RepositoryName.make("acme/demo");
 const local: CredentialWorker = { name: WorkerName.make("local"), kind: "local" };
 
 const provider = (repositoryToken: GitHubIdentity["Service"]["repositoryToken"]) =>
-  gitHubCredentialLayer.pipe(
+  gitHubCodeHostLayer.pipe(
     Layer.provide(Layer.mock(GitHubIdentity)({ kind: "app", repositoryToken })),
   );
 
@@ -36,17 +36,22 @@ describe("GitHub credential provider", () => {
     Effect.gen(function* () {
       const requested: Array<LoopPermissions> = [];
       return yield* Effect.gen(function* () {
-        const credentials = yield* CredentialProvider;
-        const read = yield* credentials.issue(
+        const credentials = yield* CodeHost;
+        const read = yield* credentials.credential(
           repository,
           AttemptId.make("review/1"),
           "read",
           local,
         );
-        const write = yield* credentials.issue(repository, AttemptId.make("implement/1"), "write", {
-          name: WorkerName.make("eu-one"),
-          kind: "ssh",
-        });
+        const write = yield* credentials.credential(
+          repository,
+          AttemptId.make("implement/1"),
+          "write",
+          {
+            name: WorkerName.make("eu-one"),
+            kind: "ssh",
+          },
+        );
         assert.deepStrictEqual(requested, ["read", "write"]);
         assert.strictEqual(Redacted.value(read.value), "ghs_read");
         assert.strictEqual(Redacted.value(write.value), "ghs_write");
@@ -75,8 +80,8 @@ describe("GitHub credential provider with a personal identity", () => {
     () => {
       const personal = testPersonalIdentity();
       return Effect.gen(function* () {
-        const credentials = yield* CredentialProvider;
-        const credential = yield* credentials.issue(
+        const credentials = yield* CodeHost;
+        const credential = yield* credentials.credential(
           repository,
           AttemptId.make("implement/1"),
           "write",
@@ -84,7 +89,7 @@ describe("GitHub credential provider with a personal identity", () => {
         );
         assert.strictEqual(Redacted.value(credential.value), PERSONAL_TOKEN);
         assert.strictEqual(credential.username, "octocat");
-      }).pipe(Effect.provide(gitHubCredentialLayer.pipe(Layer.provide(personal.layer))));
+      }).pipe(Effect.provide(gitHubCodeHostLayer.pipe(Layer.provide(personal.layer))));
     },
   );
 
@@ -93,9 +98,9 @@ describe("GitHub credential provider with a personal identity", () => {
     () => {
       const personal = testPersonalIdentity();
       return Effect.gen(function* () {
-        const credentials = yield* CredentialProvider;
+        const credentials = yield* CodeHost;
         const identity = yield* GitHubIdentity;
-        const first = yield* credentials.issue(
+        const first = yield* credentials.credential(
           repository,
           AttemptId.make("implement/1"),
           "write",
@@ -106,7 +111,7 @@ describe("GitHub credential provider with a personal identity", () => {
         assert.throws(() => Redacted.value(first.value));
         const next = yield* identity.repositoryToken(repository, "write");
         assert.strictEqual(Redacted.value(next.value), PERSONAL_TOKEN);
-        const second = yield* credentials.issue(
+        const second = yield* credentials.credential(
           repository,
           AttemptId.make("implement/2"),
           "write",
@@ -114,7 +119,7 @@ describe("GitHub credential provider with a personal identity", () => {
         );
         assert.strictEqual(Redacted.value(second.value), PERSONAL_TOKEN);
         assert.strictEqual(Redacted.value((yield* identity.token).value), PERSONAL_TOKEN);
-      }).pipe(Effect.provide(gitHubCredentialLayer.pipe(Layer.provideMerge(personal.layer))));
+      }).pipe(Effect.provide(gitHubCodeHostLayer.pipe(Layer.provideMerge(personal.layer))));
     },
   );
 
@@ -123,8 +128,8 @@ describe("GitHub credential provider with a personal identity", () => {
     (kind) => {
       const personal = testPersonalIdentity();
       return Effect.gen(function* () {
-        const failure = yield* CredentialProvider.use((credentials) =>
-          credentials.issue(repository, AttemptId.make("implement/1"), "write", {
+        const failure = yield* CodeHost.use((credentials) =>
+          credentials.credential(repository, AttemptId.make("implement/1"), "write", {
             name: WorkerName.make("remote"),
             kind,
           }),
@@ -136,7 +141,7 @@ describe("GitHub credential provider with a personal identity", () => {
         );
         // Building the identity read the account; the refusal read no repository.
         assert.deepStrictEqual(personal.requests, ["/user"]);
-      }).pipe(Effect.provide(gitHubCredentialLayer.pipe(Layer.provide(personal.layer))));
+      }).pipe(Effect.provide(gitHubCodeHostLayer.pipe(Layer.provide(personal.layer))));
     },
   );
 });
@@ -146,8 +151,8 @@ describe("GitHub credential provider failures", () => {
     failure: GitHubError | RepositoryUnreachableError,
     access: Layer.Layer<never> = Layer.empty,
   ) =>
-    CredentialProvider.use((credentials) =>
-      credentials.issue(repository, AttemptId.make("implement/1"), "write", local),
+    CodeHost.use((credentials) =>
+      credentials.credential(repository, AttemptId.make("implement/1"), "write", local),
     ).pipe(
       Effect.flip,
       Effect.provide(provider(() => Effect.fail(failure)).pipe(Layer.provide(access))),

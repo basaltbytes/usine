@@ -19,7 +19,8 @@ import {
 import { StepName } from "@usine/core/step";
 import { type Brand, Effect, Option, Predicate, Schema } from "effect";
 import { ExpressionEngine, ExpressionEvaluationError } from "@usine/expression/expression-engine";
-import type { Environment } from "@usine/core/expression";
+import { RepositoryName } from "@usine/core/repository";
+import { Source, type Environment } from "@usine/core/expression";
 import { InstancePath, ConfigFileError } from "./file.ts";
 import { ConfigurationEntity } from "./configuration/entity.ts";
 import { disjointLabelChanges } from "./checks.ts";
@@ -116,6 +117,9 @@ export const declaredLabelNames = (
     });
 };
 
+/** A registered repository name or the expression that selects one for each event. */
+export const WorkRepository = Schema.Union([RepositoryName, Schema.Struct({ expression: Source })]);
+
 /**
  * A parsed loop definition from `projects/<project>/loops/<loop>.md` or the legacy
  * `loops/<name>.md` format.
@@ -126,6 +130,10 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
   Schema.Struct({
     /** The loop identifier derived from its path; version 2 uses `project/loop`. */
     name: LoopFileName,
+    repository: Schema.Option(WorkRepository).pipe(
+      Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+      Schema.withConstructorDefault(Effect.succeedNone),
+    ),
     /**
      * The stream and condition checked before opening a run. Decoding checks its structure;
      * `ConfigParser` checks it against its stream's descriptor.

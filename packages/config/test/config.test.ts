@@ -1759,6 +1759,13 @@ workers:
         );
         expect(pr.check).toEqual(Option.some("usine/walkthrough"));
         expect(formatLoop(pr)).toContain(check);
+        const invalidRepository = yield* parser
+          .parseLoopFile(
+            InstancePath.make("loops/walkthrough.md"),
+            formatLoop(pr).replace(check, `${check}repository: acme/other\n`),
+          )
+          .pipe(Effect.flip);
+        expect(invalidRepository.message).toContain("must use the trigger repository");
         const reparsed = yield* parser.parseLoopFile(
           InstancePath.make("loops/walkthrough.md"),
           formatLoop(pr),

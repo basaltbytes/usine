@@ -15,7 +15,8 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { latestPollAt } from "@usine/github/failure";
 import { GitHubApp, GitHubRateLimitError } from "@usine/github/github-app";
 import { GitHubIdentity } from "@usine/github/identity";
-import { gitHubItemKey, gitHubPluginName, labelNotCreatedCode } from "@usine/github/items";
+import { gitHubPluginName, labelNotCreatedCode } from "@usine/github/items";
+import { gitHubItemKey } from "@usine/github/item";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
 import { type DeliveryPage, PluginGitHub, RepositoryDelivery } from "@usine/github/plugin";
@@ -122,7 +123,7 @@ export const alwaysHoldsLayer = Layer.succeed(TriggerCondition)({
 export const emptyCycleBudgets: CycleBudgets["Service"] = {
   generation: () => Effect.succeed(CycleGeneration.make(0)),
   asks: Effect.succeed([]),
-  answeredAskRepository: () => Effect.succeedNone,
+  resetRepository: () => Effect.succeedNone,
   pendingResets: Effect.succeed([]),
   reset: () => Effect.die("unused cycle reset"),
   close: () => Effect.die("unused cycle ask closure"),
@@ -453,11 +454,13 @@ const polledCycle = Effect.fn("TestPolling.polledCycle")(function* (
   const completed = (repository: RepositoryName) =>
     recorded.completed.has(canonicalRepositoryName(repository));
   const order = ({ observation }: Recording["observed"][number]) => [
-    recorded.repositories.indexOf(canonicalRepositoryName(observation.repository)),
+    recorded.repositories.indexOf(
+      observation.repository.pipe(Option.getOrThrow, canonicalRepositoryName),
+    ),
     recorded.fetched.get(observation.item) ?? Number.MAX_SAFE_INTEGER,
   ];
   const observed = recorded.observed
-    .filter(({ observation }) => completed(observation.repository))
+    .filter(({ observation }) => Option.exists(observation.repository, completed))
     .sort((left, right) => {
       const [leftRepository = 0, leftItem = 0] = order(left);
       const [rightRepository = 0, rightItem = 0] = order(right);

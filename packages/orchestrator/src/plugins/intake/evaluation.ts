@@ -1,6 +1,6 @@
+import { workContext } from "../../credentials.ts";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
-import { repositoryContext } from "@usine/config/payload-slices";
 import {
   type StreamCatalog,
   triggerLabelMatch,
@@ -51,7 +51,7 @@ const labelMatch = <E>(
  */
 export const evaluateTrigger = <E>(
   loop: LoopFile,
-  repository: Pick<ManagedRepo, "name">,
+  repository: Pick<ManagedRepo, "name"> | undefined,
   payload: Schema.JsonObject,
   labels: LabelsReader<E>,
 ): Effect.Effect<TriggerVerdict, ExpressionError | E, ExpressionEngine | StreamCatalog> =>
@@ -61,10 +61,13 @@ export const evaluateTrigger = <E>(
     if (loop.trigger.if === undefined) return "matched";
     const expressions = yield* ExpressionEngine;
     const environment = yield* streamEnvironment(loop.trigger.on);
-    const holds = yield* expressions.evaluateBoolean(loop.trigger.if, environment, {
-      repo: repositoryContext(repository),
-      item: payload,
-    });
+    const holds = yield* expressions.evaluateBoolean(
+      loop.trigger.if,
+      environment,
+      repository === undefined
+        ? { item: payload }
+        : { repo: yield* workContext(repository), item: payload },
+    );
     return holds ? "matched" : "condition-false";
   });
 
@@ -95,7 +98,7 @@ export const evaluateTriggerOnEach = (
         : Result.failVoid,
     );
     const expressions = yield* ExpressionEngine;
-    const repo = repositoryContext(repository);
+    const repo = yield* workContext(repository);
     const environment = yield* streamEnvironment(loop.trigger.on);
     const evaluated = yield* expressions.evaluateBooleanEach(
       condition,

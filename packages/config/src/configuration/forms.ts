@@ -178,6 +178,7 @@ const loopFile = (value: Schema.JsonObject): string => {
     maxCycles,
     outcomeLabels,
     selector,
+    repository,
     priority,
     ci,
     check,
@@ -185,6 +186,7 @@ const loopFile = (value: Schema.JsonObject): string => {
     ...rest
   } = value;
   const selected = objectValue(selector);
+  const work = objectValue(repository);
   const ranked = objectValue(priority);
   const configured = objectValue(ci);
   const named = objectValue(check);
@@ -196,6 +198,7 @@ const loopFile = (value: Schema.JsonObject): string => {
   if (!unset) frontmatter = { ...frontmatter, outcome_labels: outcomeLabels };
   if (selected._tag === "Some")
     frontmatter = { ...frontmatter, selector: objectValue(selected.value) };
+  if (work._tag === "Some") frontmatter = { ...frontmatter, repository: work.value ?? "" };
   if (ranked._tag === "Some") frontmatter = { ...frontmatter, priority: ranked.value ?? 1 };
   if (configured._tag === "Some")
     frontmatter = {

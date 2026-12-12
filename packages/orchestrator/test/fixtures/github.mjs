@@ -15,6 +15,24 @@ if (
   throw new Error("Expected a live credential for comment harvesting");
 if (args[0] !== "api" || args[1] === "graphql")
   throw new Error("Expected structured GitHub REST access");
+const issue = /^repos\/acme\/demo\/issues\/(\d+)$/u.exec(args[1]);
+if (issue !== null) {
+  const number = Number(issue[1]);
+  if (number === 9) {
+    process.stderr.write("gh: Internal Server Error (HTTP 500)");
+    process.exit(1);
+  }
+  process.stdout.write(
+    JSON.stringify({
+      number,
+      title: "Follow up",
+      user: { login: "usine-test[bot]" },
+      html_url: `https://github.com/acme/demo/issues/${number}`,
+      created_at: number === 8 ? "2025-01-01T00:00:00Z" : new Date().toISOString(),
+    }),
+  );
+  process.exit(0);
+}
 if (!args.includes("--paginate") || !args.includes("--slurp"))
   throw new Error("Expected all pages");
 const listed = /^repos\/acme\/demo\/(?:issues|pulls)\/71\/(comments|reviews)\?/u.exec(args[1]);

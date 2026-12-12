@@ -1,3 +1,4 @@
+import { ItemProjectionReader } from "@usine/engine/item-projection";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
@@ -46,6 +47,7 @@ export const triggerConditionLayer: Layer.Layer<
     const expressions = yield* ExpressionEngine;
     const streams = yield* StreamCatalog;
     const sources = yield* TriggerSources;
+    const projections = yield* Effect.serviceOption(ItemProjectionReader);
     const ciFixes = yield* CiFixRecheck;
     const instances = yield* CurrentInstance;
 
@@ -101,10 +103,22 @@ export const triggerConditionLayer: Layer.Layer<
       const undetermined = TriggerRecheck.Undetermined({ settings });
       const stream = yield* descriptorOf(loop);
       if (stream.subject === "none") return matches;
+      const projection = Option.isSome(projections)
+        ? yield* projections.value.get(submission.itemKey).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Could not read the queued item projection", { ...fields, error }),
+            ),
+            Effect.orElseSucceed(() => Option.none()),
+          )
+        : Option.none();
+      const source = Option.getOrElse(
+        Option.flatMap(projection, (item) => item.repository),
+        () => repository.name,
+      );
       const read = yield* Effect.result(
         sources.current({
           stream: loop.trigger.on,
-          repository: repository.name,
+          repository: source,
           item: submission.itemKey,
           observedAt: submission.event.receivedAt,
         }),
@@ -136,7 +150,7 @@ export const triggerConditionLayer: Layer.Layer<
       }
       const verdict = yield* evaluateTrigger(
         loop,
-        repository,
+        stream.repository === "none" ? undefined : { name: source },
         current.payload,
         sources.labels,
       ).pipe(

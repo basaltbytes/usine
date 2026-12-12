@@ -73,7 +73,7 @@ export const cloudflareWorkerAddressesOf = Effect.fn("Orchestrator.cloudflareWor
 /**
  * Provides the full engine and `WorkerStatus` for Cloudflare Workers. The executor reads its
  * workers' secrets when a revision adds or changes a worker. Attempts retain their original client.
- * Requires `CredentialProvider`, `GitHubIdentity`, `TriggerCondition`,
+ * Requires `CodeHost`, `GitHubIdentity`, `TriggerCondition`,
  * `LoopLabelWriter`, `AttemptRuntime` (built before the engine), `Harnesses`, and
  * `CurrentInstance`.
  */

@@ -1,3 +1,4 @@
+import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
@@ -347,6 +348,7 @@ export const stepExecutorLayer = (
       const machines = options.machines;
       const declaredWorkers = yield* Ref.make(workers);
       // The machine of each Run's lease, which `execute` gives to the Run's Attempt.
+      const projections = yield* Effect.serviceOption(ItemProjectionReader);
       const runMachines = yield* Ref.make<ReadonlyMap<RunId, RunMachine>>(new Map());
       const provisioning = yield* provisioningPausesFor(instances, (worker) =>
         Effect.gen(function* () {
@@ -356,9 +358,26 @@ export const stepExecutorLayer = (
           for (const [runId, lease] of yield* Ref.get(runMachines)) {
             if (lease.worker !== worker) continue;
             const audience = { _tag: "Loop", loop: lease.loop } as const;
+            const projection = Option.isSome(projections)
+              ? yield* projections.value.get(lease.itemKey).pipe(
+                  Effect.tapError((error) =>
+                    Effect.logWarning("Could not read the changed item repository", {
+                      item: lease.itemKey,
+                      error,
+                    }),
+                  ),
+                  Effect.orElseSucceed(() => Option.none()),
+                )
+              : Option.none();
+            const repository = Option.flatMap(projection, (item) => item.repository);
             changes.push(
               { audience, target: { kind: "run", id: runId } },
-              { audience, target: { kind: "item", id: lease.itemKey } },
+              {
+                audience,
+                target: Option.isSome(repository)
+                  ? { kind: "item", id: lease.itemKey, repository: repository.value }
+                  : { kind: "item", id: lease.itemKey },
+              },
             );
           }
           yield* bus.publish(changes);

@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { catalog } from "@usine/agents/harness";
@@ -20,8 +21,8 @@ import type { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import { RunEngine } from "@usine/engine/engine";
-import { ItemProjectionReader, ItemProjectionSource } from "@usine/engine/item-projection";
-import { gitHubItemKey } from "@usine/github/items";
+import { ItemProjectionReader } from "@usine/engine/item-projection";
+import { gitHubItemKey } from "@usine/github/item";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Source } from "@usine/expression/expression-engine";
@@ -247,8 +248,9 @@ describe("TestPolling open-issue check", () => {
           assert.deepStrictEqual(board.lanes[0]?.items, []);
           assert.strictEqual(board.lanes[1]?.items[0]?.state, "issue-closed");
           const currentOpenIssues = yield* items.unsettled(
-            repository,
-            ItemProjectionSource.make("github.issue"),
+            PluginName.make("github"),
+            StreamName.make("github.issue"),
+            Option.some(repository),
           );
           assert.deepStrictEqual(currentOpenIssues, []);
         }).pipe(Effect.provide(processLayer(directory, github)));

@@ -21,7 +21,7 @@ import { type StubParent, stubAttemptRuntime, StubStorage } from "@usine/durable
 import { RunEngine, Submission } from "@usine/engine/engine";
 import {
   hostLoginLockLayer,
-  CredentialProvider,
+  CodeHost,
   CredentialUnavailableError,
   Executor,
 } from "@usine/executor";
@@ -45,7 +45,7 @@ import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { gitHubCredentialLayer } from "../../src/credentials.ts";
+import { gitHubCodeHostLayer } from "../../src/credentials.ts";
 import { layer as sshLayer, sshWorkerAddressesOf } from "../../src/ssh.ts";
 import { fixedConfigLayer } from "../support/current-instance.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
@@ -295,7 +295,7 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
           Layer.provide(catalogPools),
           Layer.provide(harnessesLive),
           Layer.provide(celWithSources),
-          Layer.provide(gitHubCredentialLayer.pipe(Layer.provide(app))),
+          Layer.provide(gitHubCodeHostLayer.pipe(Layer.provide(app))),
           Layer.provide(alwaysHoldsLayer),
           Layer.provide(LoopLabelWriter.none),
           Layer.provide(stubAttemptRuntime(new StubStorage(), parent)),
@@ -407,8 +407,10 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
       Effect.gen(function* () {
         const values = yield* settings;
         const config = yield* configFor(values);
-        const unused = Layer.succeed(CredentialProvider)({
-          issue: (repository) =>
+        const unused = Layer.succeed(CodeHost)({
+          cloneUrl: (name) => `https://github.com/${name}.git`,
+          webUrl: (name) => `https://github.com/${name}`,
+          credential: (repository) =>
             Effect.fail(
               CredentialUnavailableError.make({
                 repository,
@@ -687,7 +689,7 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
           Layer.provide(catalogPools),
           Layer.provide(harnessesLive),
           Layer.provide(celWithSources),
-          Layer.provide(gitHubCredentialLayer.pipe(Layer.provide(app))),
+          Layer.provide(gitHubCodeHostLayer.pipe(Layer.provide(app))),
           Layer.provide(alwaysHoldsLayer),
           Layer.provide(LoopLabelWriter.none),
           Layer.provide(stubAttemptRuntime(new StubStorage(), parent)),
@@ -766,8 +768,10 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
       Effect.gen(function* () {
         const values = yield* gatewaySettings;
         const config = yield* gatewayConfigFor(values);
-        const unused = Layer.succeed(CredentialProvider)({
-          issue: (repository) =>
+        const unused = Layer.succeed(CodeHost)({
+          cloneUrl: (name) => `https://github.com/${name}.git`,
+          webUrl: (name) => `https://github.com/${name}`,
+          credential: (repository) =>
             Effect.fail(
               CredentialUnavailableError.make({
                 repository,

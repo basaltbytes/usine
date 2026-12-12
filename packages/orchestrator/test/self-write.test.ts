@@ -16,7 +16,6 @@ import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
@@ -53,7 +52,8 @@ import {
 import { BoardLaneId, BoardMove } from "@usine/api/board";
 import { Operator } from "../src/operator/operator.ts";
 import { TestPolling, testPollingLayer } from "./support/polling.ts";
-import { gitHubItemKey, gitHubPluginName } from "@usine/github/items";
+import { gitHubPluginName } from "@usine/github/items";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { SourceStatus } from "../src/plugins/source/status.ts";
 import { pollingSourcesLayer } from "./support/sources.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
@@ -267,7 +267,7 @@ describe("Board self-writes", () => {
             assert.strictEqual(changeRequests, 1);
             const move = BoardMove.make({
               repository,
-              item: ItemNumber.make(74),
+              item: GitHubItemNumber.make(74),
               toLane: BoardLaneId.make("authored:Ready"),
             });
             const applyMove = Effect.gen(function* () {

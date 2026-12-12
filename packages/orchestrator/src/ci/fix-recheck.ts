@@ -2,7 +2,7 @@ import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
 import { StreamCatalog } from "@usine/config/stream";
-import { GitHubItemKey } from "@usine/core/item";
+import { GitHubItemKey } from "@usine/github/item";
 import type { CommitSha } from "@usine/core/repository";
 import type { Submission } from "@usine/engine/engine";
 import { type AdmissionSettings, TriggerRecheck } from "@usine/engine/trigger-condition";

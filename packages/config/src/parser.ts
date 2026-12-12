@@ -40,6 +40,7 @@ import { disjointLabelChanges } from "./checks.ts";
 import {
   declaredLabelNames,
   LoopFile,
+  WorkRepository,
   LoopLabels,
   loopPath,
   LoopApproval,
@@ -144,6 +145,7 @@ class LoopFrontmatter extends Schema.Class<
         }),
       ),
     ),
+    repository: Schema.OptionFromOptionalKey(WorkRepository),
     check: Schema.OptionFromOptionalKey(CheckRunName),
     labels: Schema.OptionFromOptionalKey(LoopLabelsFromYaml),
     priority: Schema.OptionFromOptionalKey(LoopPriority),
@@ -793,6 +795,7 @@ const checkExpressions = (
   body: Option.Option<PromptTemplate>,
   priority: Option.Option<LoopPriority>,
   approval: Option.Option<LoopApproval>,
+  repository: Option.Option<typeof WorkRepository.Type>,
 ) =>
   Effect.gen(function* () {
     const failures: Array<ConfigFileError> = [];
@@ -806,6 +809,13 @@ const checkExpressions = (
       const checked = yield* engine.checkBoolean(condition.value, environment).pipe(Effect.result);
       if (Result.isFailure(checked))
         failures.push(expressionError(file, checked.failure, ["trigger", "if"]));
+    }
+    if (Option.isSome(repository) && !Predicate.isString(repository.value)) {
+      const checked = yield* engine
+        .checkScalar(repository.value.expression, environment)
+        .pipe(Effect.result);
+      if (Result.isFailure(checked))
+        failures.push(expressionError(file, checked.failure, ["repository", "expression"]));
     }
     if (Option.isSome(priority) && Predicate.isString(priority.value)) {
       const checked = yield* engine.checkInteger(priority.value, environment).pipe(Effect.result);
@@ -942,6 +952,7 @@ const makeCheckLoopDraft = (
         Option.map(body, ({ body }) => body),
         Option.flatMap(priority, ({ priority }) => priority),
         Option.map(approval, ({ approval }) => approval),
+        Result.isSuccess(parsed) ? parsed.success.repository : Option.none(),
       )),
     );
     const agent = Schema.decodeUnknownOption(Schema.Struct({ agent: AgentName }))(value);
@@ -990,6 +1001,7 @@ const makeParseLoopFile = (
           Option.some(loop.body),
           loop.priority,
           Option.some(loop.approval),
+          loop.repository,
         );
         if (Arr.isArrayNonEmpty(failures)) return yield* expressionFailures(file, failures);
         return loop;

@@ -5,7 +5,7 @@ import type { ConfigFileError } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
 import type { ManagedRepo, UsineConfig } from "@usine/config/factory";
-import { boardRepositories } from "@usine/config/project";
+import { matchesLoop, boardRepositories } from "@usine/config/project";
 import { Agent, AgentName } from "@usine/core/agent";
 import { AttemptTask } from "@usine/core/attempt";
 import { Event, DedupKey, EventId } from "@usine/core/event";
@@ -20,14 +20,74 @@ import {
 } from "@usine/core/repository";
 import { Submission, type SubmissionResult } from "@usine/engine/engine";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
+import { LoopEvaluationFailure, type Observation } from "@usine/plugin/source";
+import { streamEnvironment } from "./stream-environment.ts";
+import { workContext } from "./credentials.ts";
 import type { StreamDescriptor } from "@usine/plugin/stream";
-import { type Brand, type DateTime, Effect, Match, Option, Result, Schema } from "effect";
+import {
+  type Brand,
+  type DateTime,
+  Effect,
+  Match,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+} from "effect";
 
 /**
  * The revision for issue and schedule Attempts, which resolve the remote's default branch at
  * prepare time.
  */
 export const DEFAULT_BRANCH_REVISION = RepositoryRevision.make("HEAD");
+
+/** Resolves the checkout only after the source trigger matches. */
+export const resolveWorkRepository = Effect.fn("TriggerRouting.resolveWorkRepository")(function* (
+  expressions: ExpressionEngine["Service"],
+  config: UsineConfig,
+  loop: LoopFile,
+  source: ManagedRepo | undefined,
+  payload: Observation["payload"],
+) {
+  yield* Effect.annotateCurrentSpan({ loop: loop.name, source: source?.name });
+  const setting = Option.getOrUndefined(loop.repository);
+  const expression =
+    setting !== undefined && !Predicate.isString(setting)
+      ? Option.some(setting.expression)
+      : Option.none();
+  const failed = (message: string, errorTag = "InvalidRepository") =>
+    LoopEvaluationFailure.make({
+      loop: loop.name,
+      stage: "repository",
+      expression,
+      errorTag,
+      message,
+    });
+  let name: unknown = setting ?? source?.name;
+  if (Option.isSome(expression)) {
+    const environment = yield* streamEnvironment(loop.trigger.on);
+    const context =
+      source === undefined
+        ? { item: payload }
+        : { item: payload, repo: yield* workContext(source) };
+    name = yield* expressions
+      .evaluateScalar(expression.value, environment, context)
+      .pipe(Effect.mapError((error) => failed(error.message, error._tag)));
+  }
+  const repository = config.repos.find(
+    (repo) =>
+      Predicate.isString(name) &&
+      canonicalRepositoryName(repo.name) === name.toLowerCase() &&
+      matchesLoop(config, loop, repo),
+  );
+  if (repository === undefined)
+    return yield* Effect.fail(
+      failed(
+        `Expected a repository selected by loop ${loop.name} in its project, got ${String(name)}`,
+      ),
+    );
+  return repository;
+});
 
 export interface ResolvedLoop {
   readonly agent: Agent;
@@ -221,10 +281,13 @@ const outcomeInstructions = (outcomes: LoopOutcomes, ending: RunEnding): Option.
       );
 };
 
+export const ISSUE_INSTRUCTIONS =
+  "\n\nIf you open a GitHub issue during this run, add a line [usine:issue <number>] to your final report for each issue you opened.";
+
 /**
  * Returns `prompt` followed by the instructions that usine generates for `loop`: the label sentence
  * when the loop declares `labels`, the outcome list when it declares two or more outcomes or any
- * outcome with a `ci` policy, then the CI instructions of its `ci` policy. Also returns the
+ * outcome with a `ci` policy, then the CI instructions and the issue reporting sentence. Also returns the
  * outcome list and the CI instructions.
  */
 export const withGeneratedInstructions = (
@@ -239,7 +302,7 @@ export const withGeneratedInstructions = (
   const instructions = Option.map(loop.ci, () => CI_INSTRUCTIONS);
   return {
     task: AttemptTask.make(
-      `${prompt}${labels}${Option.getOrElse(outcomes, () => "")}${Option.getOrElse(instructions, () => "")}`,
+      `${prompt}${labels}${Option.getOrElse(outcomes, () => "")}${Option.getOrElse(instructions, () => "")}${ISSUE_INSTRUCTIONS}`,
     ),
     outcomeInstructions: outcomes,
     ciInstructions: instructions,
@@ -273,6 +336,9 @@ export const recordedPrompt = (
   readonly removed: RemovedCiInstructions;
   readonly removedLabelInstructions: boolean;
 } => {
+  const task = submission.task.endsWith(ISSUE_INSTRUCTIONS)
+    ? submission.task.slice(0, -ISSUE_INSTRUCTIONS.length)
+    : submission.task;
   const suffix = Option.match(submission.ciInstructions, {
     onSome: (instructions) => Option.some<RecordedSuffix>({ instructions, removed: "recorded" }),
     onNone: () =>
@@ -282,11 +348,11 @@ export const recordedPrompt = (
       })),
   });
   const { prompt, removed } = Option.match(
-    Option.filter(suffix, ({ instructions }) => submission.task.endsWith(instructions)),
+    Option.filter(suffix, ({ instructions }) => task.endsWith(instructions)),
     {
-      onNone: () => ({ prompt: submission.task, removed: "none" as const }),
+      onNone: () => ({ prompt: task, removed: "none" as const }),
       onSome: ({ instructions, removed }) => ({
-        prompt: submission.task.slice(0, -instructions.length),
+        prompt: task.slice(0, -instructions.length),
         removed,
       }),
     },

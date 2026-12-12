@@ -1,3 +1,4 @@
+import { rawItemRef } from "@usine/core/item";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { InvalidItemLabelsError } from "@usine/core/label";
 import type { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
@@ -107,6 +108,7 @@ const isGitHubStream = (stream: StreamName) => gitHubSourceStreams.some((name) =
 const sourcesWith = (
   refresh: TriggerSources["Service"]["refreshStream"],
 ): TriggerSources["Service"] => ({
+  describe: () => Option.none(),
   owner: () => Option.none(),
   refresh: () => Effect.die("unused"),
   refreshStream: refresh,
@@ -194,6 +196,7 @@ export const gitHubTestSource = (
   plugin: gitHubPlugin,
   source: {
     streams: gitHubSourceStreams,
+    describe: (key, stream) => rawItemRef(key, undefined, stream),
     run: () => Effect.never,
     current: Option.some(gitHubCurrent(github)),
     labels: Option.some(gitHubLabels),

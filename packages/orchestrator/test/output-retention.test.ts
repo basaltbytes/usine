@@ -1,8 +1,8 @@
+import { gitHubItemKey } from "@usine/github/item";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { AttemptId } from "@usine/core/attempt";
-import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
@@ -30,9 +30,9 @@ const output = StepOutput.make({
   sha256: StepOutputSha256.make("c".repeat(64)),
 });
 // Item 42 closed at the test clock's start, and item 43 five days later.
-const closedAt: ReadonlyMap<number, DateTime.Utc> = new Map([
-  [42, DateTime.makeUnsafe(0)],
-  [43, DateTime.makeUnsafe(5 * 86_400_000)],
+const closedAt: ReadonlyMap<string, DateTime.Utc> = new Map([
+  [gitHubItemKey(repository, 42), DateTime.makeUnsafe(0)],
+  [gitHubItemKey(repository, 43), DateTime.makeUnsafe(5 * 86_400_000)],
 ]);
 const attemptOf = (item: number) => AttemptId.make(`attempt-${item}`);
 
@@ -64,7 +64,7 @@ const storeLayer = (failures: number) =>
     Layer.provide(
       memoryStepOutputLayer(
         () => Effect.succeed(true),
-        (_, item) => Effect.succeed(Option.fromUndefinedOr(closedAt.get(item))),
+        (item) => Effect.succeed(Option.fromUndefinedOr(closedAt.get(item))),
       ),
     ),
   );
@@ -116,7 +116,7 @@ const writeOutputs = Effect.gen(function* () {
         runId: RunId.make(`run-${item}`),
         stepName: StepName.make("run"),
         repository,
-        itemNumber: Option.some(ItemNumber.make(item)),
+        itemKey: gitHubItemKey(repository, item),
       }),
       [output],
     );
@@ -169,8 +169,7 @@ describe("OutputRetention", () => {
       const afterSecond = yield* keptItems;
       assert.deepStrictEqual(afterSecond, []);
       const refs = yield* (yield* StepOutputStore).list(
-        repository,
-        ItemNumber.make(42),
+        gitHubItemKey(repository, 42),
         Option.none(),
       );
       assert.deepStrictEqual(

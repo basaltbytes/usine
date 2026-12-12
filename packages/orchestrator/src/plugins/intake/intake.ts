@@ -1,14 +1,16 @@
+import { CodeHost } from "@usine/executor";
+import { workContext } from "../../credentials.ts";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { repositoryContext } from "@usine/config/payload-slices";
 import { matchesLoop } from "@usine/config/project";
 import { StreamCatalog } from "@usine/config/stream";
 import { AttemptTask } from "@usine/core/attempt";
 import type { CycleGeneration } from "@usine/core/cycle-budget";
 import { DedupKey } from "@usine/core/event";
-import { GitHubItemKey, type ItemKey } from "@usine/core/item";
+import { type ItemKey } from "@usine/core/item";
+import { GitHubItemKey } from "@usine/github/item";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidItemLabelsError, type RepositoryLabel } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
@@ -25,7 +27,6 @@ import {
   ItemContentHash,
   ItemProjection,
   ItemProjectionReader,
-  ItemProjectionSource,
   ItemProjectionWriter,
 } from "@usine/engine/item-projection";
 import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
@@ -67,6 +68,7 @@ import {
   resolveTriggerLoop,
   submissionLogFields,
   triggerSubmission,
+  resolveWorkRepository,
 } from "../../trigger-submission.ts";
 import { coreFailure, loopEvaluationFailed } from "../core-messages.ts";
 import { SourceFailures } from "../source/failures.ts";
@@ -114,12 +116,12 @@ export interface SourceIntake {
   readonly observe: (observation: Observation) => Effect.Effect<IntakeResult, IntakeError>;
   readonly gone: (
     stream: StreamName,
-    repository: RepositoryName,
+    repository: Option.Option<RepositoryName>,
     item: ItemKey,
   ) => Effect.Effect<GoneItem, IntakeError>;
   readonly unsettled: (
     stream: StreamName,
-    repository: RepositoryName,
+    repository: Option.Option<RepositoryName>,
   ) => Effect.Effect<ReadonlyArray<ItemKey>, EnginePersistenceError>;
   readonly resets: Effect.Effect<ReadonlyArray<PendingReset>, EnginePersistenceError>;
   readonly acknowledge: (
@@ -168,9 +170,10 @@ export const observationDedupKey = (
  * Returns the key that changes when `loop`'s trigger changes: its stream, `if`, `label`,
  * `without`, `backfill`, or settings.
  */
-const triggerKey = ({ trigger }: LoopFile): string =>
+const triggerKey = ({ trigger, repository }: LoopFile): string =>
   jsonKey([
     trigger.on,
+    Option.getOrNull(repository),
     trigger.if ?? null,
     trigger.label,
     trigger.without,
@@ -213,7 +216,6 @@ interface ReportedFailure {
 }
 
 const decodeGitHubItemKey = Schema.decodeUnknownOption(GitHubItemKey);
-const decodeStreamName = Schema.decodeUnknownOption(StreamName);
 
 /** Names an item in a sentence: `#28` for an issue or pull request, else its repository. */
 const itemReference = (item: ItemKey, repository: RepositoryName): string =>
@@ -223,19 +225,21 @@ const itemReference = (item: ItemKey, repository: RepositoryName): string =>
   });
 
 const failedPart = (failure: LoopEvaluationFailure): string =>
-  failure.stage === "labels"
-    ? "reading the item's labels"
-    : failure.stage === "if"
-      ? "if:"
-      : Option.match(failure.expression, {
-          onNone: () => "prompt",
-          onSome: (expression) => `prompt {{ ${expression} }}`,
-        });
+  failure.stage === "repository"
+    ? "repository"
+    : failure.stage === "labels"
+      ? "reading the item's labels"
+      : failure.stage === "if"
+        ? "if:"
+        : Option.match(failure.expression, {
+            onNone: () => "prompt",
+            onSome: (expression) => `prompt {{ ${expression} }}`,
+          });
 
 /** Returns the source failure of a loop that couldn't evaluate an item of `stream`. */
 const evaluationSourceFailure = (
   stream: StreamDescriptor,
-  repository: RepositoryName,
+  repository: Option.Option<RepositoryName>,
   item: ItemKey,
   failure: LoopEvaluationFailure,
 ) =>
@@ -243,29 +247,29 @@ const evaluationSourceFailure = (
     loopEvaluationFailed,
     {
       loop: failure.loop,
-      repository,
+      repository: Option.getOrElse(repository, () => ""),
       item,
       stream: stream.name,
       streamLabel: stream.label,
       stage: failure.stage,
       part: failedPart(failure),
-      reference: itemReference(item, repository),
+      reference: Option.match(repository, {
+        onNone: () => item,
+        onSome: (repo) => itemReference(item, repo),
+      }),
       expression: Option.getOrNull(failure.expression),
       errorTag: failure.errorTag,
       error: failure.message,
     },
     {
       key: evaluationFailureKey(failure.loop, item),
-      repository,
+      repository: Option.getOrUndefined(repository),
       loop: failure.loop,
     },
   );
 
 const toPluginError = (error: IntakeError): PluginError =>
   error._tag === "PluginError" ? error : PluginError.make({ message: error.message, cause: error });
-
-/** The plugin whose items every cycle-budget row holds, which is the only one with resets. */
-const RESET_PLUGIN = "github";
 
 const makeIntakes = Effect.gen(function* () {
   const budgets = yield* CycleBudgets;
@@ -284,7 +288,9 @@ const makeIntakes = Effect.gen(function* () {
   const reported = yield* Ref.make<ReadonlyMap<PluginName, ReadonlyMap<string, ReportedFailure>>>(
     new Map(),
   );
+  const host = yield* Effect.serviceOption(CodeHost);
   const services = Context.make(StreamCatalog, catalog).pipe(
+    (context) => (Option.isSome(host) ? Context.add(context, CodeHost, host.value) : context),
     Context.add(ExpressionEngine, expressions),
     Context.add(RepositoryLabelProjectionReader, repositoryLabels),
   );
@@ -435,7 +441,7 @@ const makeIntakes = Effect.gen(function* () {
   const routedLoops = (
     { instance, loops }: IntakeSubscriptions,
     stream: StreamName,
-    repository: ManagedRepo,
+    repository: ManagedRepo | undefined,
     named: Option.Option<ReadonlyArray<LoopName>>,
   ) => {
     const subscribed = new Map(loops.map((loop) => [loop.name, loop]));
@@ -443,7 +449,7 @@ const makeIntakes = Effect.gen(function* () {
       const subscription = subscribed.get(loop.name);
       return subscription !== undefined &&
         loop.trigger.on === stream &&
-        matchesLoop(instance.config, loop, repository) &&
+        (repository === undefined || matchesLoop(instance.config, loop, repository)) &&
         Option.match(named, { onNone: () => true, onSome: (names) => names.includes(loop.name) })
         ? Result.succeed({ loop, subscription })
         : Result.failVoid;
@@ -475,18 +481,13 @@ const makeIntakes = Effect.gen(function* () {
     const upsertProjection = Effect.fn("TriggerIntake.upsertProjection")(function* (
       observation: Observation,
     ) {
-      const number = decodeGitHubItemKey(observation.item);
-      if (Option.isNone(number)) {
-        return yield* PluginError.make({
-          message: `The item ${observation.item} of ${observation.stream} has no GitHub item key, which an item projection needs`,
-        });
-      }
-      const [, , itemNumber] = number.value;
       const projection = ItemProjection.make({
         itemKey: observation.item,
         repository: observation.repository,
-        source: ItemProjectionSource.make(observation.stream),
-        number: itemNumber,
+        source: plugin,
+        stream: observation.stream,
+        ordinal: observation.ordinal,
+        settledAt: observation.settledAt,
         contentHash: ItemContentHash.make(jsonKey(observation.fingerprint)),
         payload: observation.payload,
       });
@@ -503,7 +504,7 @@ const makeIntakes = Effect.gen(function* () {
     const evaluateLoop = Effect.fn("TriggerIntake.evaluateLoop")(function* (
       observation: Observation,
       stream: StreamDescriptor,
-      repository: ManagedRepo,
+      repository: ManagedRepo | undefined,
       { agent, loop }: ResolvedLoop,
       subscription: SubscribedLoop,
     ) {
@@ -511,7 +512,7 @@ const makeIntakes = Effect.gen(function* () {
       const { payload } = observation;
       const fields = {
         plugin,
-        repository: repository.name,
+        repository: repository?.name,
         loop: loop.name,
         agent: agent.name,
         item: observation.item,
@@ -558,7 +559,18 @@ const makeIntakes = Effect.gen(function* () {
         }
         return { _tag: "Revoked", runs: revoked.length } as const;
       }
-      const context = { repo: repositoryContext(repository), item: payload };
+      const resolved = yield* Effect.result(
+        resolveWorkRepository(
+          expressions,
+          subscriptions.instance.config,
+          loop,
+          repository,
+          payload,
+        ),
+      );
+      if (Result.isFailure(resolved)) return { _tag: "Failed", failure: resolved.failure } as const;
+      const work = resolved.success;
+      const context = { repo: yield* workContext(work), item: payload };
       const rendered = yield* Effect.result(config.renderPrompt(loop, context));
       if (Result.isFailure(rendered)) {
         return {
@@ -572,16 +584,21 @@ const makeIntakes = Effect.gen(function* () {
           }),
         } as const;
       }
-      const revision = Option.getOrElse(observation.revision, () => DEFAULT_BRANCH_REVISION);
+      const revision =
+        repository !== undefined &&
+        canonicalRepositoryName(work.name) === canonicalRepositoryName(repository.name)
+          ? Option.getOrElse(observation.revision, () => DEFAULT_BRANCH_REVISION)
+          : DEFAULT_BRANCH_REVISION;
       const submission = yield* triggerSubmission(expressions, {
         agent,
         loop,
         dedupKey: observationDedupKey(loop.name, observation),
         cycleGeneration: observation.cycleGeneration,
         itemKey: observation.item,
-        lanes: stream.labels
-          ? yield* readBoardLanes(boardRepository(subscriptions.instance.config, repository.name))
-          : Option.none(),
+        lanes:
+          stream.labels && repository !== undefined
+            ? yield* readBoardLanes(boardRepository(subscriptions.instance.config, repository.name))
+            : Option.none(),
         labels: stream.labels
           ? yield* labelsReader(stream.name, payload).pipe(
               Effect.tapError((error) =>
@@ -598,7 +615,7 @@ const makeIntakes = Effect.gen(function* () {
         approvalNotes: approvalNotes(subscription, payload),
         payload,
         receivedAt: yield* DateTime.now,
-        repository,
+        repository: work,
         revision,
         task: AttemptTask.make(rendered.success),
       });
@@ -621,6 +638,10 @@ const makeIntakes = Effect.gen(function* () {
         item: observation.item,
       });
       const stream = yield* descriptorOf(observation.stream);
+      if ((stream.repository === "source") !== Option.isSome(observation.repository))
+        return yield* PluginError.make({
+          message: `Observation on ${stream.name} has the wrong repository scope`,
+        });
       if (stream.subject === "item") {
         if (Option.isNone(observation.changedAt)) {
           return yield* PluginError.make({
@@ -630,8 +651,10 @@ const makeIntakes = Effect.gen(function* () {
         yield* upsertProjection(observation);
       }
       const empty: IntakeResult = { submissions: [], revokedRuns: 0, failures: [] };
-      const repository = registeredRepository(subscriptions.instance, observation.repository);
-      if (Option.isNone(repository)) {
+      const repository = Option.flatMap(observation.repository, (name) =>
+        registeredRepository(subscriptions.instance, name),
+      );
+      if (Option.isSome(observation.repository) && Option.isNone(repository)) {
         yield* Effect.logInfo("Observation of an unregistered repository; no loop evaluates it", {
           plugin,
           repository: observation.repository,
@@ -642,7 +665,7 @@ const makeIntakes = Effect.gen(function* () {
       const loops = routedLoops(
         subscriptions,
         observation.stream,
-        repository.value,
+        Option.getOrUndefined(repository),
         observation.loops,
       );
       if (loops.length === 0) {
@@ -690,7 +713,7 @@ const makeIntakes = Effect.gen(function* () {
         const outcome = yield* evaluateLoop(
           observation,
           stream,
-          repository.value,
+          Option.getOrUndefined(repository),
           resolved.success,
           subscription,
         );
@@ -710,7 +733,7 @@ const makeIntakes = Effect.gen(function* () {
 
     const gone = Effect.fn("TriggerIntake.gone")(function* (
       streamName: StreamName,
-      repositoryName: RepositoryName,
+      repositoryName: Option.Option<RepositoryName>,
       item: ItemKey,
     ) {
       yield* Effect.annotateCurrentSpan({
@@ -720,13 +743,18 @@ const makeIntakes = Effect.gen(function* () {
         item,
       });
       const stream = yield* descriptorOf(streamName);
-      const repository = registeredRepository(subscriptions.instance, repositoryName);
+      const repository = Option.flatMap(repositoryName, (name) =>
+        registeredRepository(subscriptions.instance, name),
+      );
       let revokedRuns = 0;
-      if (Option.isSome(repository) && stream.subject === "item") {
+      if (
+        (Option.isSome(repository) || stream.repository === "none") &&
+        stream.subject === "item"
+      ) {
         for (const { loop } of routedLoops(
           subscriptions,
           streamName,
-          repository.value,
+          Option.getOrUndefined(repository),
           Option.none(),
         )) {
           const revoked = yield* runs.revoke(loop.name, item);
@@ -755,21 +783,20 @@ const makeIntakes = Effect.gen(function* () {
 
     const unsettled = Effect.fn("TriggerIntake.unsettled")(function* (
       stream: StreamName,
-      repository: RepositoryName,
+      repository: Option.Option<RepositoryName>,
     ) {
       yield* Effect.annotateCurrentSpan({ plugin, stream, repository });
-      return yield* projections.unsettled(repository, ItemProjectionSource.make(stream));
+      return yield* projections.unsettled(plugin, stream, repository);
     });
 
     const resets = Effect.gen(function* () {
-      if (plugin !== RESET_PLUGIN) return [];
       const registered = new Set(
         subscriptions.instance.config.repos.map(({ name }) => canonicalRepositoryName(name)),
       );
       // A reset is handed to the source, or acknowledged for a repository that is no longer
       // registered, once the core's CI reconcile has seen it, so that the CI fixes it replayed are
       // admitted first.
-      const pending = yield* budgets.pendingResets;
+      const pending = (yield* budgets.pendingResets).filter((reset) => reset.source === plugin);
       const unseen = pending.filter(({ ciSeen }) => !ciSeen);
       if (unseen.length > 0) {
         yield* Effect.logInfo("Cycle budget resets wait for the CI reconcile", {
@@ -777,43 +804,39 @@ const makeIntakes = Effect.gen(function* () {
           itemKeys: unseen.map(({ itemKey }) => itemKey).join(", "),
         });
       }
-      const seen = pending.filter(({ ciSeen }) => ciSeen);
-      const unregistered = seen.filter(
-        (reset) => !registered.has(canonicalRepositoryName(reset.repository)),
-      );
-      if (unregistered.length > 0) {
-        yield* Effect.logInfo(
-          "Cycle budget reset names a repository that is no longer registered; acknowledged without a refresh",
-          {
+      const resets: Array<PendingReset> = [];
+      for (const reset of pending) {
+        if (!reset.ciSeen) continue;
+        const projection = yield* projections.get(reset.itemKey);
+        const repository = Option.flatMap(projection, (item) => item.repository);
+        if (
+          Option.isSome(repository) &&
+          !registered.has(canonicalRepositoryName(repository.value))
+        ) {
+          yield* Effect.logInfo("Acknowledging reset for an unregistered repository", {
             plugin,
-            repositories: [...new Set(unregistered.map(({ repository }) => repository))].join(", "),
-            itemKeys: unregistered.map(({ itemKey }) => itemKey).join(", "),
-          },
-        );
-        yield* Effect.forEach(unregistered, budgets.acknowledgeReset, { discard: true }).pipe(
-          Effect.tapError((error) =>
-            Effect.logWarning(
-              "Could not acknowledge the cycle budget resets of unregistered repositories; the next read retries",
-              { plugin, errorTag: error._tag, message: error.message },
-            ),
-          ),
-          Effect.ignore,
-        );
-      }
-      return yield* Effect.forEach(
-        seen.filter((reset) => registered.has(canonicalRepositoryName(reset.repository))),
-        (reset) =>
-          projections.get(reset.itemKey).pipe(
-            Effect.map((projection): PendingReset => ({
-              item: reset.itemKey,
-              repository: reset.repository,
-              generation: reset.generation,
-              stored: Option.flatMap(projection, ({ source, payload }) =>
-                Option.map(decodeStreamName(source), (stream) => ({ stream, payload })),
+            repository: repository.value,
+            item: reset.itemKey,
+          });
+          yield* budgets.acknowledgeReset(reset).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning(
+                "Could not acknowledge an unregistered repository's reset. The next read retries",
+                { plugin, item: reset.itemKey, errorTag: error._tag, message: error.message },
               ),
-            })),
-          ),
-      );
+            ),
+            Effect.ignore,
+          );
+          continue;
+        }
+        resets.push({
+          item: reset.itemKey,
+          repository,
+          generation: reset.generation,
+          stored: Option.map(projection, ({ stream, payload }) => ({ stream, payload })),
+        });
+      }
+      return resets;
     }).pipe(Effect.withSpan("TriggerIntake.resets", { attributes: { plugin } }));
 
     const acknowledge = Effect.fn("TriggerIntake.acknowledge")(function* (
@@ -822,11 +845,11 @@ const makeIntakes = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ plugin, resets: acknowledged.length });
       yield* Effect.forEach(
         acknowledged,
-        ({ item, repository, generation }) =>
+        ({ item, generation }) =>
           // The intake hands out only resets that the CI reconcile has seen; the store leaves an
           // unseen one pending.
           budgets.acknowledgeReset(
-            CycleBudgetReset.make({ itemKey: item, repository, generation, ciSeen: true }),
+            CycleBudgetReset.make({ itemKey: item, source: plugin, generation, ciSeen: true }),
           ),
         { discard: true },
       );

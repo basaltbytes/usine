@@ -40,7 +40,9 @@ describe("A test plugin", () => {
                     for (const { repository: name } of repositories) {
                       yield* context.intake.observe({
                         stream: ping,
-                        repository: name,
+                        repository: Option.some(name),
+                        ordinal: 0,
+                        settledAt: Option.none(),
                         item: ItemKey.make(`test:${name}`),
                         cycleGeneration: CycleGeneration.make(0),
                         payload: { message: "ping 1" },

@@ -34,7 +34,7 @@ it.effect.each([
   Effect.gen(function* () {
     const key = entityKey("loop", "daily-check");
     const text =
-      '---\ntrigger: { on: schedule, cron: "0 9 * * *", tz: Europe/Paris, if: "item.tick.cron != unknown" }\nagent: developer\nselector: { repos: [acme/project], tags: [app] }\napproval: required\nstep: inspect\nmax_cycles: 7\npermissions: read\npriority: 10\n---\n# Inspect\nReview {{ repo.name }} at {{ item.tick.scheduledAt }}.\n';
+      '---\ntrigger: { on: schedule, cron: "0 9 * * *", tz: Europe/Paris, if: "item.tick.cron != unknown" }\nagent: developer\nrepository: { expression: "repo.name" }\nselector: { repos: [acme/project], tags: [app] }\napproval: required\nstep: inspect\nmax_cycles: 7\npermissions: read\npriority: 10\n---\n# Inspect\nReview {{ repo.name }} at {{ item.tick.scheduledAt }}.\n';
     const value = yield* parseConfigurationForm(
       key,
       text.replace("priority: 10", `${ci}priority: ${priority}`),
@@ -42,6 +42,7 @@ it.effect.each([
     const formatted = formatConfigurationForm(key, value);
     expect(formatted).toContain("max_cycles: 7");
     expect(formatted).toContain("priority:");
+    expect(formatted).toContain("expression: repo.name");
     expect(formatted).not.toContain("outcomes");
     const reread1 = yield* parseConfigurationForm(key, formatted);
     expect(reread1).toEqual(value);

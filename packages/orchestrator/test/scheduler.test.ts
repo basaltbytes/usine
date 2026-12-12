@@ -9,7 +9,7 @@ import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { Attempt, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ItemKey } from "@usine/core/item";
+import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { Run, RunId } from "@usine/core/run";
@@ -652,6 +652,7 @@ const logged = (lines: ReadonlyArray<ReadonlyArray<unknown>>, message: string) =
 /** The GitHub source with only its `labels` handler, which a Run's position reads. */
 const gitHubLabelsSource: TriggerSource = {
   streams: gitHubSourceStreams,
+  describe: (key, stream) => rawItemRef(key, undefined, stream),
   run: () => Effect.never,
   current: Option.some(() => Effect.die("unused")),
   labels: Option.some(gitHubLabels),

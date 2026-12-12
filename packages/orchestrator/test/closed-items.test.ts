@@ -1,3 +1,4 @@
+import { StreamName, PluginName } from "@usine/core/plugin";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
@@ -23,7 +24,6 @@ import { Harness, ModelId } from "@usine/core/agent/brain";
 import { QuestionFailure } from "@usine/core/attempt/failure";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
@@ -34,7 +34,6 @@ import {
   ItemContentHash,
   ItemProjection,
   ItemProjectionReader,
-  ItemProjectionSource,
   ItemProjectionWriter,
 } from "@usine/engine/item-projection";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
@@ -61,7 +60,7 @@ import { DateTime, Effect, FileSystem, Layer, Option, Schedule, Schema } from "e
 import { Operator } from "../src/operator/operator.ts";
 import { BoardLaneId, BoardMove } from "@usine/api/board";
 import { TestPolling, testPollingLayer } from "./support/polling.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { pollingSourcesLayer } from "./support/sources.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import {
@@ -429,7 +428,7 @@ describe("Items no Loop acts on", () => {
           assert(cards.some(({ number }) => number === 195));
           assert(!cards.some(({ number }) => number === 202));
           for (const number of [182, 195]) {
-            const task = yield* operator.task(repository, ItemNumber.make(number));
+            const task = yield* operator.task(repository, GitHubItemNumber.make(number));
             assert.strictEqual(task.number, number);
             assert.strictEqual(task.lane.name, "Ready");
             assert.strictEqual(task.runs[0]?.state._tag, "Waiting");
@@ -437,7 +436,7 @@ describe("Items no Loop acts on", () => {
           yield* operator.moveBoardItem(
             BoardMove.make({
               repository,
-              item: ItemNumber.make(195),
+              item: GitHubItemNumber.make(195),
               toLane: BoardLaneId.make("authored:Triage"),
             }),
           );
@@ -445,8 +444,8 @@ describe("Items no Loop acts on", () => {
           const approvals = overview.needsYou.filter((need) => need._tag === "ApprovalNeed");
           assert.lengthOf(approvals, 2);
           assert.deepStrictEqual(approvals.map(({ item }) => item?.number).sort(), [
-            ItemNumber.make(182),
-            ItemNumber.make(195),
+            GitHubItemNumber.make(182),
+            GitHubItemNumber.make(195),
           ]);
           for (const approval of approvals) {
             assert(approval.item !== null);
@@ -462,7 +461,7 @@ describe("Items no Loop acts on", () => {
           const writer = yield* ItemProjectionWriter;
           const history = yield* reader.list(repository, { limit: 500 });
           assert.lengthOf(history, 500);
-          assert(history.every(({ number }) => number >= 203));
+          assert(history.every(({ ordinal }) => ordinal >= 203));
           const stored = yield* reader.get(gitHubItemKey(repository, 182));
           assert(Option.isSome(stored));
           yield* writer.upsert(
@@ -475,15 +474,16 @@ describe("Items no Loop acts on", () => {
               },
             }),
           );
-          const relabeled = yield* operator.task(repository, ItemNumber.make(182));
+          const relabeled = yield* operator.task(repository, GitHubItemNumber.make(182));
           assert.strictEqual(relabeled.lane.name, "Triage");
           assert.strictEqual(relabeled.runs[0]?.state._tag, "Waiting");
           yield* writer.upsert(
             ItemProjection.make({
               itemKey: gitHubItemKey(repository, 702),
-              repository,
-              source: ItemProjectionSource.make("github.pr"),
-              number: ItemNumber.make(702),
+              repository: Option.some(repository),
+              source: PluginName.make("github"),
+              stream: StreamName.make("github.pr"),
+              ordinal: GitHubItemNumber.make(702),
               contentHash: ItemContentHash.make("linked-pr"),
               payload: pullRequestPayload({
                 kind: "pr",
@@ -514,7 +514,7 @@ describe("Items no Loop acts on", () => {
               },
             }),
           );
-          const linked = yield* operator.task(repository, ItemNumber.make(702));
+          const linked = yield* operator.task(repository, GitHubItemNumber.make(702));
           assert.deepStrictEqual(
             linked.items.map(({ number }) => number),
             [182, 702],
@@ -555,7 +555,9 @@ describe("Items no Loop acts on", () => {
               board.lanes.some(({ items }) => items.some(({ number }) => number === 195)),
             ),
           );
-          const missing = yield* operator.task(repository, ItemNumber.make(195)).pipe(Effect.flip);
+          const missing = yield* operator
+            .task(repository, GitHubItemNumber.make(195))
+            .pipe(Effect.flip);
           assert.strictEqual(missing._tag, "BoardItemNotFoundError");
         }),
       );

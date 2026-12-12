@@ -17,7 +17,7 @@ import { RunEngine, Submission } from "@usine/engine/engine";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
 import { HarnessReady } from "@usine/core/agent/capability";
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
-import { hostLoginLockLayer, CredentialProvider, WorkerCredential } from "@usine/executor";
+import { hostLoginLockLayer, CodeHost, WorkerCredential } from "@usine/executor";
 import type { HarnessProbe, LocalExecutorOptions } from "@usine/executor/local";
 import { DateTime, Effect, FileSystem, Layer, Option, Path, Redacted, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -93,8 +93,10 @@ export const workerCredential = (value: Redacted.Redacted<string>) =>
     expiresAt: DateTime.makeUnsafe(DateTime.toEpochMillis(DateTime.nowUnsafe()) + 3600000),
   });
 
-export const credentialLayer = Layer.succeed(CredentialProvider)({
-  issue: () => Redacted.make(TOKEN).pipe(workerCredential, Effect.succeed),
+export const credentialLayer = Layer.succeed(CodeHost)({
+  cloneUrl: (name) => `https://github.com/${name}.git`,
+  webUrl: (name) => `https://github.com/${name}`,
+  credential: () => Redacted.make(TOKEN).pipe(workerCredential, Effect.succeed),
 });
 
 export const run = Effect.fn("test.git")(function* (
@@ -211,7 +213,7 @@ export const waitForSalvage = Effect.fn("test.waitForSalvage")(function* (
 export interface LocalRuntimeOptions {
   readonly attemptRuntime?: Layer.Layer<AttemptRuntime>;
   readonly platform?: Layer.Layer<NodeServices.NodeServices>;
-  readonly credentials?: Layer.Layer<CredentialProvider>;
+  readonly credentials?: Layer.Layer<CodeHost>;
   readonly executor?: Omit<LocalExecutorOptions, "instanceDirectory">;
   /** The instance's `settings` block. */
   readonly settings?: SettingsInput;

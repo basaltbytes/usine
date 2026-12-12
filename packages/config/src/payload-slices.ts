@@ -37,11 +37,14 @@ export const loopEnvironment = (environment: Environment): Environment => {
 };
 
 /** Returns the value of the CEL `repo` variable; its fields must match the `RepoContext` type. */
-export const repositoryContext = (repository: Pick<ManagedRepo, "name">): Schema.JsonObject => {
+export const repositoryContext = (
+  repository: Pick<ManagedRepo, "name">,
+  url: string,
+): Schema.JsonObject => {
   const { owner } = splitRepositoryName(repository.name);
   return {
     name: repository.name,
     owner,
-    url: `https://github.com/${repository.name}`,
+    url,
   };
 };

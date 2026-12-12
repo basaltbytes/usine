@@ -1,3 +1,4 @@
+import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -331,7 +332,7 @@ describe("The schedule plugin in the core", () => {
     }),
   );
 
-  it.effect("keeps the dedup key and item key that a scheduled Event had before the intake", () =>
+  it.effect("keeps the scheduled event dedup key and uses a schedule item key", () =>
     Effect.gen(function* () {
       const config = yield* configWith([{ name: "BasaltBytes/Usine" }]);
       const loop = yield* scheduleLoop(config, { cron: "0 9 * * *", name: "nightly" });
@@ -352,7 +353,7 @@ describe("The schedule plugin in the core", () => {
           itemKey,
           cycleLimit,
         ]),
-        [[key, key, '["github","basaltbytes/usine"]', Option.none()]],
+        [[key, key, '["schedule","basaltbytes/usine"]', Option.none()]],
       );
     }),
   );
@@ -394,12 +395,15 @@ describe("The schedule plugin in the core", () => {
           ],
         );
         for (const submission of captured) {
-          assert.strictEqual(submission.task, `Run maintenance for ${submission.repository}.`);
+          assert.strictEqual(
+            submission.task,
+            `Run maintenance for ${submission.repository}.${ISSUE_INSTRUCTIONS}`,
+          );
           assert.strictEqual(submission.agent.name, agent.name);
           assert.strictEqual(submission.agent.brain.model, agent.model);
           assert.strictEqual(
             submission.itemKey,
-            jsonKey(["github", submission.repository.toLowerCase()]),
+            jsonKey(["schedule", submission.repository.toLowerCase()]),
           );
         }
       }),
@@ -475,7 +479,7 @@ describe("The schedule plugin in the core", () => {
         const captured = yield* awaitSubmissions(submissions, 1);
         assert.deepStrictEqual(
           captured.map(({ loop, task }) => ({ loop, task })),
-          [{ loop: healthy.name, task: `Rendered ${healthy.name}.` }],
+          [{ loop: healthy.name, task: `Rendered ${healthy.name}.${ISSUE_INSTRUCTIONS}` }],
         );
         // The intake reports the loop's failure as a failure of the schedule source.
         const failures = yield* SourceFailures.use(({ current }) => current);

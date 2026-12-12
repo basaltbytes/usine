@@ -42,7 +42,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
-import { gitHubCredentialLayer } from "../../src/credentials.ts";
+import { gitHubCodeHostLayer } from "../../src/credentials.ts";
 import { TestPolling, testPollingLayer } from "../support/polling.ts";
 import { CiFixRecheck } from "../../src/ci/fix-recheck.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
@@ -208,7 +208,7 @@ const runtimeLayer = (
     ),
   );
   const current = fixedInstanceLayer(instance);
-  const credentials = gitHubCredentialLayer.pipe(Layer.provide(app), Layer.provide(current));
+  const credentials = gitHubCodeHostLayer.pipe(Layer.provide(app), Layer.provide(current));
   const polling = GitHubPolling.layer.pipe(
     Layer.provide(app),
     Layer.provide(FetchHttpClient.layer),

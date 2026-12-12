@@ -1,3 +1,4 @@
+import { repositoryWebUrl } from "../credentials.ts";
 import { PriorityValue, evaluateLoopPriority } from "@usine/config/loop";
 import { boardRepositories } from "@usine/config/project";
 import { repositoryContext } from "@usine/config/payload-slices";
@@ -42,13 +43,14 @@ export const positionFor = (
       ({ name }) =>
         canonicalRepositoryName(name) === canonicalRepositoryName(submission.repository),
     );
+    const url = yield* repositoryWebUrl(submission.repository);
     const priority =
       loop === undefined
         ? PriorityValue.make(0)
         : yield* streamEnvironment(loop.trigger.on).pipe(
             Effect.flatMap((environment) =>
               evaluateLoopPriority(expressions, loop, environment, {
-                repo: repositoryContext({ name: submission.repository }),
+                repo: repositoryContext({ name: submission.repository }, url),
                 item: submission.event.payload,
               }),
             ),

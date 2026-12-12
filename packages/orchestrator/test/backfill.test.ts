@@ -45,7 +45,8 @@ import { gitHubPluginName } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
 import { issueStream } from "@usine/plugin-github";
 import { type SourceHandlers, TriggerIntakes } from "../src/plugins/intake/intake.ts";
-import { gitHubItemKey } from "@usine/github/items";
+import { sourceItemKey } from "@usine/core/item";
+import { gitHubItemKey } from "@usine/github/item";
 import { gitHubHandlers, sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
 import {
   emptyCycleBudgets,
@@ -71,6 +72,7 @@ const alertStream: StreamDescriptor = {
     variables: [Variable.make({ name: "item", type: TypeReference.make("Alert") })],
   }),
   condition: "unless-labels",
+  repository: "none",
   subject: "item",
   labels: false,
   pullRequest: false,
@@ -93,6 +95,7 @@ const agent = AgentFile.make({
 const loopOn = (stream: StreamName, backfill: Option.Option<boolean> = Option.none()) =>
   LoopFile.make({
     name: LoopName.make("respond"),
+    repository: stream === alertStream.name ? Option.some(repository) : Option.none(),
     trigger: Option.match(backfill, {
       onNone: () => Trigger.make({ on: stream, if: Source.make("true") }),
       onSome: (value) => Trigger.make({ on: stream, if: Source.make("true"), backfill: value }),
@@ -109,9 +112,10 @@ const setTime = (iso: string) => TestClock.setTime(DateTime.makeUnsafe(iso).epoc
 /** The test source's observation of alert `number` as it last changed at `changedAt`. */
 const alert = (number: number, changedAt: string): Observation => ({
   stream: alertStream.name,
-  repository,
-  // The intake stores an item projection only under a GitHub item key until #1636.
-  item: gitHubItemKey(repository, number),
+  repository: Option.none(),
+  ordinal: number,
+  settledAt: Option.none(),
+  item: sourceItemKey(testPlugin, [number]),
   cycleGeneration: CycleGeneration.make(0),
   payload: { number, title: "Disk full", changedAt },
   changedAt: Option.some(DateTime.makeUnsafe(changedAt)),
@@ -230,14 +234,14 @@ describe("Backfill", () => {
           // The item's projection is still written.
           assert.deepStrictEqual(
             projections.map(({ itemKey }) => itemKey),
-            [gitHubItemKey(repository, 7)],
+            [sourceItemKey(testPlugin, [7])],
           );
 
           const changed = yield* intake.observe(alert(7, "2026-12-10T10:30:00Z"));
           assert.strictEqual(changed.submissions.length, 1);
           assert.deepStrictEqual(
             submitted.map(({ loop, itemKey }) => [loop, itemKey]),
-            [["respond", gitHubItemKey(repository, 7)]],
+            [["respond", sourceItemKey(testPlugin, [7])]],
           );
         }),
       ),
@@ -252,6 +256,7 @@ describe("Backfill", () => {
           const intake = yield* openAlertIntake(loopOn(alertStream.name, Option.some(true)));
           const result = yield* intake.observe(alert(7, "2026-12-10T09:00:00Z"));
           assert.strictEqual(result.submissions.length, 1);
+          assert.strictEqual(submitted[0]?.repository, repository);
           assert.strictEqual(submitted.length, 1);
         }),
       ),

@@ -11,7 +11,7 @@ import { sqliteAttemptJournalLayer } from "@usine/durable/coordinator/sqlite";
 import { RunEngine } from "@usine/engine/engine";
 import { backup as backupRuntimeStore, localSqliteLayer } from "@usine/engine/local-sqlite";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
-import { hostLoginLockLayer, CredentialProvider, WorkerCredential } from "@usine/executor";
+import { hostLoginLockLayer, CodeHost, WorkerCredential } from "@usine/executor";
 import {
   Clock,
   Context,
@@ -63,7 +63,7 @@ import { celWithSources } from "../support/sources.ts";
 const durableRuntime = (
   instance: InstanceDirectory,
   remote: string,
-  credentials: Layer.Layer<CredentialProvider> = credentialLayer,
+  credentials: Layer.Layer<CodeHost> = credentialLayer,
 ) =>
   Effect.gen(function* () {
     const decodedValue7 = yield* config;
@@ -268,8 +268,10 @@ describe("local worker restart", () => {
         // replied, the first renewal blocks the harvest until the process stops.
         const holdRenewals = yield* Ref.make(false);
         const harvesting = yield* Deferred.make<void>();
-        const holdingCredentials = Layer.succeed(CredentialProvider)({
-          issue: () =>
+        const holdingCredentials = Layer.succeed(CodeHost)({
+          cloneUrl: (name) => `https://github.com/${name}.git`,
+          webUrl: (name) => `https://github.com/${name}`,
+          credential: () =>
             Effect.gen(function* () {
               if (yield* Ref.get(holdRenewals)) {
                 yield* Deferred.succeed(harvesting, undefined);

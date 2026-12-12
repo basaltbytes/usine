@@ -4,6 +4,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Settings, UsineConfig } from "@usine/config/factory";
+import { RunReader } from "@usine/engine/run-reader";
 import { githubSignature } from "@usine/core/agent";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { ChildSessionBudget } from "@usine/core/agent/session";
@@ -21,7 +22,7 @@ import { WorkerName, WriterAccount, WriterAccountId } from "@usine/core/worker";
 import {
   hostLoginLockLayer,
   CheckoutRequest,
-  CredentialProvider,
+  CodeHost,
   CredentialUnavailableError,
   type CredentialUnavailableReason,
   Executor,
@@ -106,8 +107,10 @@ const harnessUnavailable: HarnessProbe = (brain) =>
 
 /** Fails every mint for the Attempt's repository with `reason` and `message`. */
 const failingCredentials = (reason: CredentialUnavailableReason, message: string) =>
-  Layer.succeed(CredentialProvider)({
-    issue: (repository) =>
+  Layer.succeed(CodeHost)({
+    cloneUrl: (name) => `https://github.com/${name}.git`,
+    webUrl: (name) => `https://github.com/${name}`,
+    credential: (repository) =>
       Effect.fail(
         CredentialUnavailableError.make({ repository, reason, message, cause: new Error(message) }),
       ),
@@ -202,6 +205,7 @@ const withGitHubEngine = <A, E, R>(
   lookup: "answers" | "fails",
   use: (options: {
     readonly engine: RunEngine["Service"];
+    readonly reader: RunReader["Service"];
     readonly remote: string;
   }) => Effect.Effect<A, E, R>,
 ) =>
@@ -250,11 +254,52 @@ const withGitHubEngine = <A, E, R>(
       Layer.provide(LoopLabelWriter.none),
     );
     return yield* Effect.gen(function* () {
-      return yield* use({ engine: yield* RunEngine, remote });
+      return yield* use({ engine: yield* RunEngine, reader: yield* RunReader, remote });
     }).pipe(Effect.provide(engine));
   }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 describe("local worker", () => {
+  it.live.each([
+    { number: 7, state: "Succeeded", reason: "" },
+    { number: 8, state: "Failed", reason: "creation time" },
+    { number: 9, state: "Failed", reason: "a second time" },
+  ] as const)(
+    "verifies reported issue #$number before recording the step and its origin",
+    ({ number, state, reason }) =>
+      withGitHubEngine(
+        pullRequestParent("update", () => `[usine:issue 7]\n[usine:issue ${number}]`),
+        "answers",
+        ({ engine, reader }) =>
+          Effect.gen(function* () {
+            const input = submission(1);
+            const accepted = yield* engine.submit(input);
+            assert(accepted._tag === "Claimed");
+            const snapshot = yield* waitFor(engine, accepted.runId, state);
+            assert.strictEqual(snapshot.attempts.length, 1);
+            const origin = yield* reader.issueOrigin(input.repository, 7);
+            if (state === "Failed") {
+              const [failure] = attemptFailures(snapshot.attempts);
+              assert.strictEqual(failure?.[0], "AgentFailure");
+              assert.include(failure?.[1] ?? "", `#${number}`);
+              assert.include(failure?.[1] ?? "", reason);
+              assert.isTrue(Option.isNone(snapshot.step.result));
+              assert.isTrue(Option.isNone(origin));
+              return;
+            }
+            const view = runView(snapshot, new Set(), declaredWorkers([]));
+            assert.deepStrictEqual(
+              view.issues.map((issue) => issue.number),
+              [7],
+            );
+            assert.deepStrictEqual(
+              origin,
+              Option.some({ runId: accepted.runId, itemKey: input.itemKey }),
+            );
+          }),
+      ),
+    LIVE_TEST_TIMEOUT,
+  );
+
   it.live(
     "does not spend infrastructure retries or prepare a checkout on a harness gap",
     () =>
@@ -449,8 +494,10 @@ describe("local worker", () => {
         }).pipe(
           Layer.provide(harnessesLive),
           Layer.provide(
-            Layer.succeed(CredentialProvider)({
-              issue: () => credential.pipe(workerCredential, Effect.succeed),
+            Layer.succeed(CodeHost)({
+              cloneUrl: (name) => `https://github.com/${name}.git`,
+              webUrl: (name) => `https://github.com/${name}`,
+              credential: () => credential.pipe(workerCredential, Effect.succeed),
             }),
           ),
           Layer.provide(stubAttemptRuntime(new StubStorage())),
@@ -585,8 +632,10 @@ describe("local worker", () => {
             Layer.provide(harnessesLive),
             Layer.provide(
               Layer.mergeAll(
-                Layer.succeed(CredentialProvider)({
-                  issue: () =>
+                Layer.succeed(CodeHost)({
+                  cloneUrl: (name) => `https://github.com/${name}.git`,
+                  webUrl: (name) => `https://github.com/${name}`,
+                  credential: () =>
                     phase === "credential"
                       ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
                       : credential.pipe(workerCredential, Effect.succeed),
@@ -666,8 +715,10 @@ describe("local worker", () => {
         const prHead = (yield* output("git", ["rev-parse", "HEAD"], seed)).trim();
         yield* run("git", ["push", "origin", "HEAD:refs/pull/63/head"], seed);
         const issued: Array<Redacted.Redacted<string>> = [];
-        const credentials = Layer.succeed(CredentialProvider)({
-          issue: () =>
+        const credentials = Layer.succeed(CodeHost)({
+          cloneUrl: (name) => `https://github.com/${name}.git`,
+          webUrl: (name) => `https://github.com/${name}`,
+          credential: () =>
             Effect.sync(() => {
               const token = Redacted.make(TOKEN);
               issued.push(token);
@@ -1235,8 +1286,10 @@ describe("local worker", () => {
         const minting = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         let first = true;
-        const credentials = Layer.succeed(CredentialProvider)({
-          issue: () =>
+        const credentials = Layer.succeed(CodeHost)({
+          cloneUrl: (name) => `https://github.com/${name}.git`,
+          webUrl: (name) => `https://github.com/${name}`,
+          credential: () =>
             Effect.gen(function* () {
               if (first) {
                 first = false;

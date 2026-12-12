@@ -263,7 +263,7 @@ describe("TriggerCondition", () => {
         });
         const submission = submissionFor(
           fixtureScheduleLoop.name,
-          '["github","basaltbytes/usine"]',
+          '["schedule","basaltbytes/usine"]',
         );
         yield* Effect.gen(function* () {
           const condition = yield* TriggerCondition;
