@@ -1,4 +1,4 @@
-import type { AttemptId } from "@usine/core/attempt";
+import { AttemptId } from "@usine/core/attempt";
 import { ChangeBus } from "@usine/core/changes";
 import { EffectKey, EffectName } from "@usine/core/effect";
 import { ItemRef, type ItemKey } from "@usine/core/item";
@@ -7,7 +7,7 @@ import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import { INTERRUPTED_TOOL_ACTION, type ToolName } from "@usine/core/tool";
 import { and, eq, sql } from "drizzle-orm";
-import { Context, DateTime, Effect, Layer, Option, Predicate, Schema } from "effect";
+import { type Brand, Context, DateTime, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import {
   attempts,
@@ -15,7 +15,12 @@ import {
   runs,
   triggerEvents,
 } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { EnginePersistenceError, RunNotFoundError } from "../engine/error.ts";
+
+export class AttemptNotFoundError extends Schema.TaggedError<
+  AttemptNotFoundError,
+  Brand.Brand<"@usine/engine/effects/tools/AttemptNotFoundError">
+>()("AttemptNotFoundError", { attemptId: AttemptId }) {}
 
 interface Invocation {
   readonly runId: RunId;
@@ -69,17 +74,19 @@ const make = Effect.gen(function* () {
       .set({ toolCalls: sql`${attempts.toolCalls} + 1` })
       .where(eq(attempts.attemptId, attemptId))
       .returning({ runId: attempts.runId, count: attempts.toolCalls })
-      .execute();
-    if (attempt === undefined) return yield* Effect.fail("Unknown attempt");
+      .execute()
+      .pipe(storage);
+    if (attempt === undefined) return yield* AttemptNotFoundError.make({ attemptId });
     const [run] = yield* db
       .select({ loopName: runs.loopName, itemKey: triggerEvents.itemKey })
       .from(runs)
       .innerJoin(triggerEvents, eq(runs.eventId, triggerEvents.eventId))
       .where(eq(runs.runId, attempt.runId))
-      .execute();
-    if (run === undefined) return yield* Effect.fail("Unknown run");
+      .execute()
+      .pipe(storage);
+    if (run === undefined) return yield* RunNotFoundError.make({ runId: attempt.runId });
     return { ...run, ...attempt };
-  }, storage);
+  });
 
   const lookup = Effect.fn("ToolCalls.lookup")(function* (key: EffectKey) {
     yield* Effect.annotateCurrentSpan({ key });
@@ -184,7 +191,12 @@ const make = Effect.gen(function* () {
 export class ToolCalls extends Context.Service<
   ToolCalls,
   {
-    readonly count: (attemptId: AttemptId) => Effect.Effect<Invocation, EnginePersistenceError>;
+    readonly count: (
+      attemptId: AttemptId,
+    ) => Effect.Effect<
+      Invocation,
+      EnginePersistenceError | AttemptNotFoundError | RunNotFoundError
+    >;
     readonly record: (
       action: Action,
       invoke: Effect.Effect<Answer>,
