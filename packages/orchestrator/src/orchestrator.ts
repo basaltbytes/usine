@@ -1,4 +1,5 @@
-import { Context, Effect, Layer } from "effect";
+import { FactorySource } from "./factory/source.ts";
+import { Context, Effect, Layer, Option } from "effect";
 import { CiReconciler } from "./ci/reconciler.ts";
 import { PluginSupervisor } from "./plugins/supervisor.ts";
 
@@ -21,8 +22,13 @@ export class Orchestrator extends Context.Service<
     Effect.gen(function* () {
       const supervisor = yield* PluginSupervisor;
       const ci = yield* CiReconciler;
+      const source = yield* Effect.serviceOption(FactorySource);
       return {
-        run: Effect.raceAllFirst([supervisor.run, ci.run]),
+        run: Effect.raceAllFirst([
+          supervisor.run,
+          ci.run,
+          ...Option.toArray(Option.map(source, (value) => value.run)),
+        ]),
       };
     }),
   );

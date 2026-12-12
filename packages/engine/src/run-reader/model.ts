@@ -25,6 +25,10 @@ export class RunSnapshot extends Schema.Class<
 >("@usine/engine/RunSnapshot")({
   /** The event that opened the run, including its saved payload slice. */
   event: Event,
+  factoryDepth: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
+    Schema.withConstructorDefault(Effect.succeed(0)),
+    Schema.withDecodingDefaultKey(Effect.succeed(0)),
+  ),
   /** The item identity associated with this run. */
   itemKey: ItemKey,
   /** The saved run identity and lifecycle state. */

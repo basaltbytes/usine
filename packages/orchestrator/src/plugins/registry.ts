@@ -1,3 +1,4 @@
+import { factoryStreams } from "../factory/streams.ts";
 import { acceptsPluginTool } from "@usine/agents/harness";
 import { ToolRegistry } from "@usine/config/tool";
 import { EffectRegistry } from "@usine/config/effect";
@@ -267,9 +268,10 @@ const registryContext = Effect.fn("PluginRegistry.context")(function* (
   plugins: ReadonlyArray<AnyPlugin>,
   known: KnownPlugins,
 ) {
-  const catalog = yield* makeStreamCatalog(plugins.flatMap(({ streams }) => streams)).pipe(
-    Effect.orDie,
-  );
+  const catalog = yield* makeStreamCatalog([
+    ...plugins.flatMap(({ streams }) => streams),
+    ...factoryStreams,
+  ]).pipe(Effect.orDie);
   const owners = new Map<string, AnyPlugin>(
     plugins.flatMap((plugin) => plugin.streams.map(({ name }) => [name, plugin] as const)),
   );

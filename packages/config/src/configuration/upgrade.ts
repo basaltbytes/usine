@@ -1,3 +1,4 @@
+import { isFactoryStream } from "@usine/core/factory-event";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import type { ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
@@ -89,6 +90,33 @@ const ciWithoutGreenLabels = (
  * is registered again. The quarantined loop keeps its stored value, which the operator reads and
  * replaces as a change of that loop.
  */
+export const depthQuarantine = (entities: ReadonlyArray<ConfigurationEntity>) => {
+  const raw = entities.find(({ key }) => key.kind === "settings")?.value;
+  const limit = Schema.decodeUnknownOption(
+    Schema.Struct({ settings: Schema.Struct({ max_factory_depth: Schema.Int }) }),
+  )(raw).pipe(
+    Option.map(({ settings }) => settings.max_factory_depth),
+    Option.getOrElse(() => 5),
+  );
+  return (entity: ConfigurationEntity) => {
+    if (entity.key.kind !== "loop") return Option.none<ConfigFileError>();
+    const loop = Schema.decodeOption(Schema.toCodecJson(LoopFile))(entity.value);
+    if (Option.isNone(loop) || !isFactoryStream(loop.value.trigger.on))
+      return Option.none<ConfigFileError>();
+    const depth = loop.value.trigger.settings.depth;
+    if (typeof depth !== "number" || depth <= limit) return Option.none<ConfigFileError>();
+    const message = `Expected trigger.depth at most settings.max_factory_depth (${limit})`;
+    return Option.some(
+      ConfigFileError.make({
+        file: loopPath(loop.value.name),
+        stage: "reference",
+        message,
+        expression: Option.none(),
+        details: [{ path: ["trigger", "depth"], message }],
+      }),
+    );
+  };
+};
 export const retiredLoops = (
   entities: ReadonlyArray<ConfigurationEntity>,
   parser: Pick<ConfigParser["Service"], "unknownStream" | "invalidEffects">,
@@ -100,6 +128,7 @@ export const retiredLoops = (
         : [],
     ),
   );
+  const tooDeep = depthQuarantine(entities);
   const kept: Array<ConfigurationEntity> = [];
   const quarantined: Array<QuarantinedStoredLoop> = [];
   for (const entity of entities) {
@@ -107,6 +136,7 @@ export const retiredLoops = (
     const retired =
       entity.key.kind === "loop"
         ? retiredLoopKeys(file, entity.value, "stored").pipe(
+            Option.orElse(() => tooDeep(entity)),
             Option.orElse(() => parser.unknownStream(file, entity.value)),
             Option.orElse(() =>
               Option.flatMap(

@@ -6,7 +6,7 @@ import { CycleGeneration, CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cy
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { PluginName } from "@usine/core/plugin";
-import { ItemKey } from "@usine/core/item";
+import { ItemKey, ItemRef } from "@usine/core/item";
 import { LoopName, ApprovalRequirement, LoopPermissions } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -24,8 +24,16 @@ export class Submission extends Schema.Class<
    * The trigger match and its dedup key, recorded before the engine decides whether to open a run.
    */
   event: Event,
+  factoryDepth: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
+    Schema.withConstructorDefault(Effect.succeed(0)),
+    Schema.withDecodingDefaultKey(Effect.succeed(0)),
+  ),
   /** The item identity used to serialize runs of this loop and apply its cycle budget. */
   itemKey: ItemKey,
+  subject: Schema.OptionFromNullOr(ItemRef).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   /** The submitting plugin. Replayed events recover ownership from the projection or budget. */
   source: Schema.Option(PluginName).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeedNone)),
   /** The qualified loop identity for the match. */

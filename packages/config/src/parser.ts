@@ -1024,6 +1024,7 @@ const makeCheckLoopDraft = (
         file,
         {
           agent: Option.getOrUndefined(Option.map(agent, ({ agent }) => agent)),
+          ...(Result.isSuccess(parsed) ? { trigger: parsed.success.trigger } : {}),
           selector: Option.flatMap(selector, ({ selector }) => selector),
         },
         index,

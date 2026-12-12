@@ -1,3 +1,4 @@
+import { isFactoryStream } from "@usine/core/factory-event";
 import { AgentName } from "@usine/core/agent";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import { Option } from "effect";
@@ -9,6 +10,7 @@ import type { AgentFile } from "../agent.ts";
 /** The names a loop can reference in a loaded instance. */
 export interface ReferenceIndex {
   /** The names of valid agents available to loops. */
+  readonly maxFactoryDepth?: number;
   readonly plugins?: UsineConfig["plugins"];
   readonly agentNames: ReadonlySet<AgentName>;
   /** The tags declared by at least one registered repository. */
@@ -26,6 +28,7 @@ export const referenceIndex = (
   agents: ReadonlyArray<AgentFile>,
 ): ReferenceIndex => ({
   plugins: config.plugins,
+  maxFactoryDepth: config.settings.maxFactoryDepth,
   agentNames: new Set(agents.map(({ name }) => name)),
   registryTags: new Set(config.repos.flatMap(({ tags }) => tags)),
   repoNames: new Set(config.repos.map(({ name }) => canonicalRepositoryName(name))),
@@ -40,7 +43,11 @@ const quoted = (names: ReadonlyArray<string>): string =>
  */
 export const loopReferenceFailure = (
   file: InstancePath,
-  loop: { readonly agent: AgentName | undefined; readonly selector: LoopFile["selector"] },
+  loop: {
+    readonly trigger?: LoopFile["trigger"];
+    readonly agent: AgentName | undefined;
+    readonly selector: LoopFile["selector"];
+  },
   references: ReferenceIndex,
 ): Option.Option<ConfigFileError> => {
   const problems: Array<{ readonly path: ReadonlyArray<string>; readonly message: string }> = [];
@@ -56,6 +63,15 @@ export const loopReferenceFailure = (
             details: problems,
           }),
         );
+  if (loop.trigger !== undefined && isFactoryStream(loop.trigger.on)) {
+    const depth = loop.trigger.settings.depth;
+    const limit = references.maxFactoryDepth ?? 5;
+    if (typeof depth === "number" && depth > limit)
+      problems.push({
+        path: ["trigger", "depth"],
+        message: `Expected trigger.depth at most settings.max_factory_depth (${limit})`,
+      });
+  }
   if (loop.agent !== undefined && !references.agentNames.has(loop.agent)) {
     problems.push({
       path: ["agent"],

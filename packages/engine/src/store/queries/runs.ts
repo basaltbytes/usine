@@ -1,3 +1,4 @@
+import { recordClosure } from "../../factory-events.ts";
 import { effectMoments } from "../../database/schema.ts";
 import type { EffectMoment } from "@usine/core/effect";
 import type { OutcomeName } from "@usine/core/loop";
@@ -117,6 +118,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     }
     return RunSnapshot.make({
       event: eventFromRow(route),
+      factoryDepth: route.factoryDepth,
       itemKey: route.itemKey,
       run: runFromRow(storedRun),
       step: stepFromRow(storedRun),
@@ -193,6 +195,41 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       case "HandedOff":
         yield* recordMoment(runId, "handed_off");
         break;
+    }
+    if (!RunState.isOpen(state)) {
+      const closed = yield* snapshot(runId);
+      const [route] = yield* eventRouteByRun(runId);
+      const last = closed.attempts.at(-1);
+      const failure = Option.flatMap(last?.outcome ?? Option.none(), (outcome) =>
+        outcome._tag === "Failed" ? Option.some(outcome.failure.message) : Option.none(),
+      );
+      yield* recordClosure(
+        database,
+        {
+          repository: closed.repository,
+          subject: route?.subject ?? Option.none(),
+          run: {
+            id: runId,
+            loop: closed.run.loop,
+            state: state._tag,
+            openedAt: closed.run.openedAt,
+            closedAt: yield* Effect.fromOption(closed.closedAt).pipe(Effect.orDie),
+            outcome: Option.flatMap(closed.step.result, (result) => result.outcome),
+            failure,
+            attempts: closed.attempts.length,
+            handoff:
+              state._tag === "HandedOff"
+                ? Option.some({
+                    fixRun: state.fixRunId,
+                    fixLoop: state.fixLoop,
+                    head: state.head,
+                    reason: state.reason,
+                  })
+                : Option.none(),
+          },
+        },
+        closed.factoryDepth + 1,
+      );
     }
     yield* changedRun(runId);
   });

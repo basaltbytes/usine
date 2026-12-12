@@ -85,6 +85,11 @@ import { OperatorConfiguration } from "./operator/configuration/configuration.ts
 import { Operator, OperatorObservation } from "./operator/operator.ts";
 import { Orchestrator } from "./orchestrator.ts";
 import { CiReconciler } from "./ci/reconciler.ts";
+import { FactorySource } from "./factory/source.ts";
+import { FactoryEvents } from "@usine/engine/factory-events";
+import { OverviewReader } from "./operator/overview/overview.ts";
+import { LoopMatches } from "./loop-matches.ts";
+import { RunUsageReader } from "./operator/usage/usage.ts";
 import { triggerConditionLayer } from "./trigger-condition.ts";
 import { workerEngineLayer } from "./worker-engine.ts";
 
@@ -293,10 +298,11 @@ export const runtimeLayer = (
     Layer.provide(Layer.mergeAll(registry, SourceStatus.layer)),
   );
   const projections = ItemProjectionReader.layer.pipe(Layer.provide(database));
+  const outbox = FactoryEvents.layer.pipe(Layer.provide(database));
   const itemChecks = engineItemChecksLayer(
     instanceId,
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
-  ).pipe(Layer.provide(Layer.mergeAll(registry, sources, projections, credentials)));
+  ).pipe(Layer.provide(Layer.mergeAll(registry, sources, projections, credentials, outbox)));
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(
@@ -350,6 +356,7 @@ export const runtimeLayer = (
     Layer.provide(registry),
   );
   const dependencies = Layer.mergeAll(
+    outbox,
     credentials,
     engine,
     itemWriter,
@@ -419,7 +426,18 @@ export const runtimeLayer = (
   const services = Layer.mergeAll(
     Operator.layer,
     OperatorConfiguration.layer,
-    Orchestrator.layer,
+    Orchestrator.layer.pipe(
+      Layer.provide(
+        FactorySource.layer.pipe(
+          Layer.provide(intakes),
+          Layer.provide(
+            OverviewReader.layer.pipe(
+              Layer.provide(Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer)),
+            ),
+          ),
+        ),
+      ),
+    ),
   ).pipe(
     Layer.provide(
       Layer.mergeAll(

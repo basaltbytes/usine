@@ -26,7 +26,7 @@ import {
 import { Submission, type SubmissionResult } from "@usine/engine/engine";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { LoopEvaluationFailure, type Observation } from "@usine/plugin/source";
-import { streamEnvironment } from "./stream-environment.ts";
+import { streamEnvironment, streamValues } from "./stream-environment.ts";
 import { workContext } from "./credentials.ts";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import {
@@ -73,8 +73,8 @@ export const resolveWorkRepository = Effect.fn("TriggerRouting.resolveWorkReposi
     const environment = yield* streamEnvironment(loop.trigger.on);
     const context =
       source === undefined
-        ? { item: payload }
-        : { item: payload, repo: yield* workContext(source) };
+        ? { ...streamValues(loop.trigger.on, payload) }
+        : { ...streamValues(loop.trigger.on, payload), repo: yield* workContext(source) };
     name = yield* expressions
       .evaluateScalar(expression.value, environment, context)
       .pipe(Effect.mapError((error) => failed(error.message, error._tag)));
@@ -190,6 +190,8 @@ export const readBoardLanes = Effect.fn("TriggerRouting.readBoardLanes")(functio
 });
 
 interface TriggerSubmissionOptions extends ResolvedLoop {
+  readonly subject?: Submission["subject"];
+  readonly factoryDepth?: number;
   readonly source: PluginName;
   readonly dedupKey: DedupKey;
   readonly cycleGeneration: CycleGeneration;
@@ -472,6 +474,8 @@ export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function
       receivedAt: options.receivedAt,
     }),
     itemKey: options.itemKey,
+    subject: options.subject ?? Option.none(),
+    factoryDepth: options.factoryDepth ?? 0,
     source: Option.some(options.source),
     cycleGeneration: options.cycleGeneration,
     loop: options.loop.name,

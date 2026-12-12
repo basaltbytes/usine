@@ -131,7 +131,7 @@ describe("PluginRegistry", () => {
       const { registry, catalog } = yield* load([testPlugin("alpha"), testPlugin("beta")]);
       assert.deepStrictEqual(
         catalog.streams.map(({ name }) => name),
-        ["alpha.ping", "beta.ping"],
+        ["alpha.ping", "beta.ping", "usine.run", "usine.need"],
       );
       assert.strictEqual(
         Option.getOrUndefined(registry.owner(StreamName.make("beta.ping")))?.name,
@@ -239,7 +239,7 @@ describe("PluginRegistry", () => {
       ]);
       assert.deepStrictEqual(
         catalog.streams.map(({ name }) => name),
-        ["schedule"],
+        ["schedule", "usine.run", "usine.need"],
       );
       const refused = yield* refusal([testPlugin("alpha", { streams: [pingStream("schedule")] })]);
       assert.strictEqual(refused.message, "The stream schedule of alpha doesn't start with alpha.");
@@ -373,7 +373,7 @@ describe("The bundled plugins", () => {
       const catalog = yield* StreamCatalog;
       assert.deepStrictEqual(
         catalog.streams.map(({ name }) => name),
-        ["github.issue", "github.pr", "schedule"],
+        ["github.issue", "github.pr", "schedule", "usine.run", "usine.need"],
       );
     }).pipe(
       Effect.provide(

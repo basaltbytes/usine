@@ -10,7 +10,7 @@ import { Effect, Option } from "effect";
 import type { CurrentInstance } from "../current-instance/current-instance.ts";
 import { pipelinePosition, type PipelinePosition } from "../lease-order.ts";
 import { StreamCatalog } from "@usine/config/stream";
-import { streamEnvironment } from "../stream-environment.ts";
+import { streamEnvironment, streamValues } from "../stream-environment.ts";
 import type { TriggerSources } from "../plugins/supervisor.ts";
 import type { PluginName } from "@usine/core/plugin";
 
@@ -52,7 +52,7 @@ export const positionFor = (
             Effect.flatMap((environment) =>
               evaluateLoopPriority(expressions, loop, environment, {
                 repo: repositoryContext({ name: submission.repository }, url),
-                item: submission.event.payload,
+                ...streamValues(loop.trigger.on, submission.event.payload),
               }),
             ),
             Effect.provideService(StreamCatalog, streams),

@@ -3,7 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import type { Client } from "./client.ts";
 import { IssueId, Slug, stream } from "./model.ts";
 
-const Bounds = Schema.Struct({ projects: Schema.NonEmptyArray(Slug) });
+const Bounds = Schema.Struct({ projects: Schema.optionalKey(Schema.NonEmptyArray(Slug)) });
 const issue = Schema.Struct({ id: Schema.optionalKey(IssueId) });
 const event = Schema.Struct({
   ...issue.fields,
@@ -56,7 +56,7 @@ export const handlers = (client: Client) =>
             yield* Effect.annotateCurrentSpan({ id, tool: name, callId: context.callId });
             const allowed = Option.match(context.bounds, {
               onNone: () => client.settings.projects,
-              onSome: (b) => b.projects,
+              onSome: (b) => b.projects ?? client.settings.projects,
             });
             if (allowed.some((project) => !client.settings.projects.includes(project)))
               return yield* refuse("The loop lists an unconfigured Sentry project.");

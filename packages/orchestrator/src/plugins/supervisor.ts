@@ -1,3 +1,7 @@
+import { FactoryEventListener } from "@usine/plugin/factory-events";
+import { FactoryEvents } from "@usine/engine/factory-events";
+import { listen, listenerKey } from "../factory/listener.ts";
+import { LoadedPlugins } from "./loaded/loaded.ts";
 import { ToolHandlers, type ToolHandler, type ToolName } from "@usine/plugin/tool";
 import { EffectHandlers, type EffectHandler, type EffectName } from "@usine/plugin/effect";
 import { type PluginDispatch, pluginDispatch } from "./dispatch.ts";
@@ -414,9 +418,13 @@ const makeSources = Effect.gen(function* () {
       },
     });
 
+  const describe = describeWith(handlerOutcomes, (source) =>
+    Option.flatMap(runningPlugin(source), (plugin) => plugin.source),
+  );
   const handlers = (plugin: PluginName): SourceHandlers => {
     const source = Option.flatMap(runningPlugin(plugin), (value) => value.source);
     return {
+      describe: ({ stream, item, payload }) => describe(plugin, stream, item, payload),
       labels: Option.map(
         Option.flatMap(source, (value) => value.labels),
         () => (stream: StreamName, payload: Schema.Json) =>
@@ -472,9 +480,7 @@ const makeSources = Effect.gen(function* () {
       refreshStream,
       delivered,
       current,
-      describe: describeWith(handlerOutcomes, (source) =>
-        Option.flatMap(runningPlugin(source), (plugin) => plugin.source),
-      ),
+      describe,
       labels,
       approval,
       handlers,
@@ -504,6 +510,8 @@ const makeSupervisor = Effect.gen(function* () {
   const { entries } = yield* HostServices;
   const settingsSource = yield* PluginSettingsSource;
   const cursors = yield* CursorStore;
+  const outbox = yield* Effect.serviceOption(FactoryEvents);
+  const loaded = yield* Effect.serviceOption(LoadedPlugins);
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
   const http = yield* HttpClient.HttpClient;
@@ -607,6 +615,13 @@ const makeSupervisor = Effect.gen(function* () {
           onSome: ({ name }): Stopped => ({ _tag: "Undeclared", service: name }),
         });
       }
+      const listener = Context.getOption(exit.value, FactoryEventListener);
+      if (plugin.factoryEvents.length > 0 !== Option.isSome(listener))
+        return {
+          _tag: "Refused",
+          reason:
+            "The factoryEvents declaration and FactoryEventListener must be provided together",
+        } as const;
       const source = Context.get(exit.value, Sources).source;
       const operations = Context.get(exit.value, Operations).handlers;
       const tools = Context.get(exit.value, ToolHandlers);
@@ -624,6 +639,15 @@ const makeSupervisor = Effect.gen(function* () {
       }
       const preflightFailed = yield* preflights.whileRunning(plugin, entry);
       yield* attach({ plugin, source, operations, preflight, effects, tools });
+      if (Option.isSome(listener) && Option.isSome(outbox))
+        yield* listen(
+          outbox.value,
+          cursors,
+          failures,
+          plugin.name,
+          plugin.factoryEvents,
+          listener.value,
+        ).pipe(Effect.forkScoped);
       yield* settled(plugin.name);
       yield* failures.clear(plugin.name, [STOPPED_KEY]);
       yield* Effect.logInfo("Plugin started", {
@@ -778,6 +802,23 @@ const makeSupervisor = Effect.gen(function* () {
     yield* Effect.logInfo("Supervising plugins", {
       plugins: registry.plugins.map(({ name }) => name),
     });
+    if (Option.isSome(outbox)) {
+      const retained = new Set<string>(
+        registry.plugins
+          .filter((plugin) => plugin.factoryEvents.length > 0)
+          .map((plugin) => listenerKey(plugin.name)),
+      );
+      if (Option.isSome(loaded))
+        for (const load of loaded.value.loads)
+          if (load._tag !== "Loaded") retained.add(listenerKey(load.origin.name));
+      yield* outbox.value
+        .prune(retained)
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logError("Could not prune factory listener cursors", { message: error.message }),
+          ),
+        );
+    }
     return yield* Effect.forEach(registry.plugins, supervise, {
       concurrency: "unbounded",
       discard: true,

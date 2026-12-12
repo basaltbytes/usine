@@ -59,7 +59,19 @@ const serviceSentences: ReadonlyMap<string, MessageEntry<object>> = new Map([
  * The sentence of each kind of the factory's events, which a plugin receives when its manifest
  * lists the kind in `factoryEvents`. A new kind doesn't type-check until it has its sentence.
  */
-const factoryEventSentences: { readonly [K in FactoryEventKind]: MessageEntry<object> } = {};
+const factoryEventSentences: { readonly [K in FactoryEventKind]: MessageEntry<object> } = {
+  "run.closed": entry(
+    "plugin.run_closed",
+    NoData,
+    "Receives the end of every run of this instance.",
+  ),
+  "need.opened": entry("plugin.need_opened", NoData, "Receives every need of this instance."),
+  "need.closed": entry(
+    "plugin.need_closed",
+    NoData,
+    "Receives a notification when any need of this instance closes.",
+  ),
+};
 
 /** Builds the sentence of `entry`, whose data is `data`. A core entry that doesn't render dies. */
 export const sentence = <Data>(entry: MessageEntry<Data>, data: Schema.JsonObject) =>

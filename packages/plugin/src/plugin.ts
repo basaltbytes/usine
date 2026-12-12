@@ -25,7 +25,7 @@ export type SecretDeclaration = typeof SecretDeclaration.Type;
 
 /**
  * The required handler services. The layer can also provide ToolHandlers, EffectHandlers,
- * and Preflight. These references have defaults for plugins without those extensions.
+ * FactoryEventListener, and Preflight. These references have defaults for plugins without those extensions.
  */
 export type PluginHandlers = Sources | Operations;
 
@@ -47,7 +47,7 @@ export interface Plugin<Settings = unknown, Uses = never, Facts = never> {
   /** The optional host services that its layer needs, such as `github`. */
   readonly uses: ReadonlyArray<HostServiceName>;
   readonly streams: ReadonlyArray<StreamDescriptor>;
-  /** The factory's events that it receives; empty until #1638 declares their kinds. */
+  /** The factory's events that it receives; empty for plugins without a listener. */
   readonly factoryEvents: ReadonlyArray<FactoryEventKind>;
   /** One entry for each code that the plugin emits. */
   readonly messages: ReadonlyArray<MessageDeclaration>;
@@ -75,10 +75,14 @@ export const definePlugin = <
   Facts = never,
   Check extends SettingsCheck<Settings, Facts> = SettingsCheck<Settings, Facts>,
 >(
-  plugin: Omit<Plugin<Settings, NoInfer<Uses>, NoInfer<Facts>>, "checkSettings"> & {
+  plugin: Omit<
+    Plugin<Settings, NoInfer<Uses>, NoInfer<Facts>>,
+    "checkSettings" | "factoryEvents"
+  > & {
+    readonly factoryEvents?: ReadonlyArray<FactoryEventKind>;
     readonly checkSettings: Option.Option<Check>;
   },
-): Plugin<Settings, Uses, Facts> => plugin;
+): Plugin<Settings, Uses, Facts> => ({ factoryEvents: [], ...plugin });
 
 export { PluginError } from "./error.ts";
 export { HostServiceName, PluginName, SourceFailure, StreamName } from "@usine/core/plugin";

@@ -697,6 +697,10 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
     Schema.withDecodingDefaultKey(Effect.succeed(60)),
     Schema.withConstructorDefault(Effect.succeed(60)),
   ),
+  maxFactoryDepth: PositiveInt.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(5)),
+    Schema.withConstructorDefault(Effect.succeed(5)),
+  ),
   /** The maximum number of child sessions per attempt, counting sequential spawns. */
   maxChildren: ChildSessionBudget.pipe(Schema.withDecodingDefaultKey(Effect.succeed(4))),
   /** The wall-clock limit per attempt, in minutes, or `None` for no limit. */
@@ -804,6 +808,7 @@ const SettingsFromYaml = Settings.pipe(
     upgradeMode: "upgrade_mode",
     ciPollInterval: "ci_poll_interval",
     maxChildren: "max_children",
+    maxFactoryDepth: "max_factory_depth",
     maxAttemptMinutes: "max_attempt_minutes",
     maxAttemptTokens: "max_attempt_tokens",
     maxBackgroundWaitMinutes: "max_background_wait_minutes",
