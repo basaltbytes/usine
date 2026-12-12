@@ -1,5 +1,4 @@
-import { LoopEffects, EffectRunner } from "../src/effects/effects.ts";
-import { BoundEffect, EffectName, type EffectContext } from "@usine/core/effect";
+import { head, policy, pushed, required } from "./ci-fixtures.ts";
 import { ciLabels } from "./label-writer.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { DatabaseSync } from "node:sqlite";
@@ -7,22 +6,13 @@ import { DatabaseSync } from "node:sqlite";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { assert, it } from "@effect/vitest";
-import {
-  CiFailed,
-  CiHandedOff,
-  CiPassed,
-  CiPolicy,
-  CiSuperseded,
-  CiTimedOut,
-} from "@usine/core/ci";
+import { CiFailed, CiPassed, CiSuperseded, CiTimedOut } from "@usine/core/ci";
 import { WorkerName } from "@usine/core/worker";
 import { BlockedFailure } from "@usine/core/attempt/failure";
-import { ItemKey, PullRequestNumber } from "@usine/core/item";
+import { PullRequestNumber } from "@usine/core/item";
 import { CycleLimit } from "@usine/core/cycle-budget";
-import * as RunState from "@usine/core/run/state";
 import { CycleBudgets } from "../src/cycle-budget/cycle-budget.ts";
 import { CommitSha } from "@usine/core/repository";
-import { LoopName } from "@usine/core/loop";
 import { PullRequest, StepResult } from "@usine/core/step/result";
 import { Context, Deferred, Effect, Exit, Option, Ref, Result, Scope, Layer, TxRef } from "effect";
 import { Event, type EventId } from "@usine/core/event";
@@ -45,28 +35,11 @@ import {
   stillMatches,
   submission,
   polling,
-  progressTimeout,
   waitFor,
   withInstance,
   undeclaredPools,
 } from "./support.ts";
 import { noGreenLabels } from "./store/fixtures.ts";
-
-const head = CommitSha.make("a".repeat(40));
-const policy = CiPolicy.make({ fixLoop: LoopName.make("fix"), timeoutSeconds: 3600 });
-const pushed = StepResult.make({
-  message: "Finished the change.",
-  facts: [
-    PullRequest.make({
-      number: 815,
-      url: new URL("https://github.com/basaltbytes/usine/pull/815"),
-      base: Option.some(CommitSha.make("0".repeat(40))),
-      head: Option.some(head),
-    }),
-  ],
-});
-const required = () =>
-  Submission.make({ ...submission({ number: 1 }), ciPolicy: Option.some(policy) });
 
 /** Returns the pending queues whose newest Event is a CI fix. */
 const ciFixQueues = (store: RunStore["Service"]) =>
@@ -333,123 +306,6 @@ it.live("operator cancellation settles the ended CI attempt and rejects late com
       }).pipe(Effect.provide(engineLayer(directory, worker.executor)));
     }),
   ),
-);
-
-it.live.each([1, 2])(
-  "a same-loop CI fix settles the source neutrally only when admitted with a cycle limit of %s",
-  (limit) =>
-    withInstance((directory) =>
-      Effect.gen(function* () {
-        const worker = yield* slottedExecutor([
-          Effect.succeed(pushed),
-          Effect.succeed(stepResult("Fixed")),
-        ]);
-        const closed: Array<EffectContext> = [];
-        const host = Layer.succeed(LoopEffects)({
-          ...LoopEffects.empty,
-          declared: (_run, { moment }, deferred) =>
-            Effect.succeedSome(
-              deferred && ["handed_off", "failed", "succeeded"].includes(moment)
-                ? [
-                    {
-                      bound: BoundEffect.make({
-                        effect: EffectName.make("fixture.close"),
-                        args: {},
-                        target: Option.none(),
-                      }),
-                      idempotent: false,
-                      refusal: Option.none(),
-                    },
-                  ]
-                : [],
-            ),
-          apply: (_bound, ctx) =>
-            Effect.sync(() => {
-              closed.push(ctx);
-            }),
-        });
-        yield* Effect.gen(function* () {
-          const engine = yield* RunEngine;
-          const source = Submission.make({
-            ...required(),
-            loop: policy.fixLoop,
-            cycleLimit: Option.some(CycleLimit.make(limit)),
-          });
-          const accepted = yield* engine.submit(source);
-          assert(accepted._tag === "Claimed");
-          const waiting = yield* waitFor(
-            engine,
-            accepted.runId,
-            ({ run }) => run.state._tag === "AwaitingCi",
-          );
-          const fix = yield* engine.submit(
-            Submission.make({
-              ...submission({ number: 2 }),
-              loop: policy.fixLoop,
-              cycleLimit: source.cycleLimit,
-              ciFailureHead: Option.some(head),
-            }),
-          );
-          assert.strictEqual(fix._tag, limit === 1 ? "CycleBlocked" : "Claimed");
-          const reason = "CI failed: ci.";
-          yield* engine.settleCi(
-            accepted.runId,
-            head,
-            fix._tag === "Claimed"
-              ? CiHandedOff.make({ reason, fixRunId: fix.runId })
-              : CiFailed.make({ message: reason }),
-          );
-          const settled = yield* engine.inspect(accepted.runId);
-          assert.deepStrictEqual(settled.attempts[0]?.endedAt, waiting.attempts[0]?.endedAt);
-          assert(Option.isSome(settled.closedAt));
-          if (fix._tag === "Claimed") {
-            assert.deepStrictEqual(
-              settled.run.state,
-              RunState.HandedOff.make({
-                reason,
-                fixRunId: fix.runId,
-                head,
-                fixLoop: policy.fixLoop,
-              }),
-            );
-            assert.strictEqual(RunState.operatorActions(settled.run.state).resolveFailure, false);
-            assert.strictEqual(
-              Option.getOrNull(settled.attempts[0]?.outcome ?? Option.none())?._tag,
-              "HandedOff",
-            );
-            yield* engine.settleCi(
-              accepted.runId,
-              head,
-              CiFailed.make({ message: "late observation" }),
-            );
-            assert.strictEqual((yield* engine.inspect(accepted.runId)).run.state._tag, "HandedOff");
-            yield* waitFor(engine, fix.runId, ({ run }) => run.state._tag === "Succeeded");
-          } else {
-            assert.strictEqual(settled.run.state._tag, "Failed");
-            assert.strictEqual(RunState.operatorActions(settled.run.state).resolveFailure, true);
-            // Red CI isn't unfinished CI, so no completion labels wait for a later green run.
-            assert.strictEqual(RunState.operatorActions(settled.run.state).applyCiLabels, false);
-            assert.strictEqual((yield* (yield* CycleBudgets).asks).length, 1);
-          }
-          const runner = yield* EffectRunner;
-          yield* runner.drain(false);
-          const sourceEffects = closed.filter(({ run }) => run.id === accepted.runId);
-          assert.deepStrictEqual(
-            sourceEffects.map(({ moment }) => moment),
-            [fix._tag === "Claimed" ? "handed_off" : "failed"],
-          );
-          if (fix._tag === "Claimed") {
-            const [context] = sourceEffects;
-            assert(context !== undefined);
-            assert.deepStrictEqual(context.pullRequest, Option.some(815));
-            assert.deepStrictEqual(
-              Option.map(context.handoff, (handoff) => handoff.fixRun),
-              Option.some(fix.runId),
-            );
-          }
-        }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
-      }),
-    ),
 );
 
 it.live(
@@ -946,65 +802,6 @@ it.live.each([
             yield* engine.drain;
           }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), condition))),
         );
-      }),
-    ),
-);
-
-it.live(
-  "keeps a pull request's inherited and declared change once and delivers ci_green on settlement",
-  () =>
-    withInstance((directory) =>
-      Effect.gen(function* () {
-        const worker = yield* slottedExecutor([Effect.succeed(pushed)]);
-        const change = ciLabels({ item: 815, add: ["tested"], remove: [] });
-        const notified = yield* Deferred.make<EffectContext>();
-        const host = Layer.succeed(LoopEffects)({
-          ...LoopEffects.empty,
-          declared: (_run, { moment }, deferred) =>
-            Effect.succeedSome(
-              moment !== "ci_green"
-                ? []
-                : [
-                    {
-                      bound: deferred
-                        ? BoundEffect.make({
-                            effect: EffectName.make("fixture.post"),
-                            args: {},
-                            target: Option.none(),
-                          })
-                        : change,
-                      idempotent: !deferred,
-                      refusal: Option.none(),
-                    },
-                  ],
-            ),
-          apply: (_, context) => Deferred.succeed(notified, context).pipe(Effect.asVoid),
-        });
-        yield* Effect.gen(function* () {
-          const engine = yield* RunEngine;
-          const accepted = yield* engine.submit(
-            Submission.make({
-              ...required(),
-              itemKey: ItemKey.make(jsonKey(["github", "basaltbytes/usine", 815])),
-              ciOnGreen: [change],
-            }),
-          );
-          assert(accepted._tag === "Claimed");
-          const waiting = yield* waitFor(
-            engine,
-            accepted.runId,
-            ({ run }) => run.state._tag === "AwaitingCi",
-          );
-          assert(waiting.run.state._tag === "AwaitingCi");
-          assert.deepStrictEqual(waiting.run.state.handoff.onGreen, [change]);
-          const sent = yield* Deferred.isDone(notified);
-          assert.isFalse(sent);
-          yield* engine.settleCi(accepted.runId, head, CiPassed.make());
-          const context = yield* Deferred.await(notified).pipe(Effect.timeout(progressTimeout));
-          assert.strictEqual(context.moment, "ci_green");
-          assert.strictEqual(context.run.attempt, waiting.attempts[0]?.id);
-          assert.deepStrictEqual(context.pullRequest, Option.some(PullRequestNumber.make(815)));
-        }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
       }),
     ),
 );
