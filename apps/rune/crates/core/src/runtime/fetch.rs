@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use futures_util::future::join_all;
 use serde_json::Value;
 use tokio::sync::mpsc;
-use tracing::{debug, info, warn};
+use tracing::{debug, warn};
 
 use crate::api::client::{ApiError, UsineClient};
 use crate::api::types::{
@@ -16,8 +16,12 @@ use crate::api::types::{
     LoopPreviewRequest, PullRequestMergeCheckView, RunDetailView, StatisticsWindow, TaskView,
     is_open_item_state, is_pr_kind,
 };
+use crate::auth_flow::LoopbackCallbackServer;
 use crate::commands::{
     BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, TaskKey,
+};
+use crate::runtime::browser_auth::{
+    BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
 use crate::runtime::refresh::RefreshSlot;
 
@@ -94,6 +98,38 @@ pub(crate) enum InternalEvent {
     },
     ConfigWriteDone {
         generation: u64,
+    },
+    RemoteUnauthorized {
+        generation: u64,
+        message: String,
+    },
+    VersionMismatch {
+        generation: u64,
+        server: String,
+        client: String,
+    },
+    IncomingCallbackUrl {
+        generation: u64,
+        url: RedactedUrl,
+    },
+    BrowserAuthPrepared {
+        generation: u64,
+        seq: u64,
+        prepared: Box<BrowserAuthPreparedEvent>,
+    },
+    BrowserAuthExchanged {
+        generation: u64,
+        seq: u64,
+        exchanged: Box<BrowserAuthExchangedEvent>,
+    },
+    SetupManifestPrepared {
+        generation: u64,
+        seq: u64,
+        result: Result<(String, Option<LoopbackCallbackServer>), String>,
+    },
+    SetupStateObserved {
+        generation: u64,
+        tag: String,
     },
 }
 
@@ -412,6 +448,18 @@ impl FetchCtx {
         }
     }
 
+    /// Surfaces terminal HTTP `401` (remote) and `426 api.version_mismatch` errors to the actor so
+    /// stale tokens are purged and incompatible connections stop immediately.
+    pub(crate) fn observe_api_error(&self, err: &ApiError) {
+        notify_terminal_api_error(
+            err,
+            self.client.is_remote(),
+            &self.generation,
+            self.my_gen,
+            &self.internal_tx,
+        );
+    }
+
     pub async fn ensure_member_session(&self) -> bool {
         if self.client.member_login().is_some() {
             return true;
@@ -452,6 +500,7 @@ impl FetchCtx {
                 Some(overview)
             }
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/views/overview");
                 self.emit(BackendEvent::ErrorBanner(Some(err.to_string())));
                 None
@@ -474,6 +523,7 @@ impl FetchCtx {
                 Some(overview)
             }
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/views/navigation");
                 self.emit(BackendEvent::ErrorBanner(Some(err.to_string())));
                 None
@@ -489,21 +539,10 @@ impl FetchCtx {
                     dismissed_needs: attention.dismissed_needs,
                 });
             }
-            Err(err) => warn!(error = %err, "Failed to fetch /api/views/attention"),
-        }
-    }
-
-    pub async fn fetch_versions(&self) {
-        match self.client.versions().await {
-            Ok(versions) => {
-                info!(
-                    release = %versions.release,
-                    api = %versions.api,
-                    "Connected to usine server API"
-                );
-                self.emit(BackendEvent::VersionsLoaded(versions));
+            Err(err) => {
+                self.observe_api_error(&err);
+                warn!(error = %err, "Failed to fetch /api/views/attention");
             }
-            Err(err) => debug!(error = %err, "Failed to fetch /api/versions"),
         }
     }
 
@@ -512,6 +551,7 @@ impl FetchCtx {
         let result = match self.client.configuration_plugins().await {
             Ok(plugins) => Ok(plugins),
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/configuration/plugins");
                 Err(err.to_string())
             }
@@ -522,28 +562,40 @@ impl FetchCtx {
     pub async fn fetch_plugin_operations(&self) {
         match self.client.plugin_operations().await {
             Ok(ops) => self.emit(BackendEvent::PluginOperationsLoaded(ops)),
-            Err(err) => debug!(error = %err, "Failed to fetch /api/operations"),
+            Err(err) => {
+                self.observe_api_error(&err);
+                debug!(error = %err, "Failed to fetch /api/operations");
+            }
         }
     }
 
     pub async fn fetch_desk(&self) {
         match self.client.desk().await {
             Ok(desk) => self.emit(BackendEvent::DeskLoaded(desk)),
-            Err(err) => warn!(error = %err, "Failed to fetch /api/desk"),
+            Err(err) => {
+                self.observe_api_error(&err);
+                warn!(error = %err, "Failed to fetch /api/desk");
+            }
         }
     }
 
     pub async fn fetch_project(&self, project: &str) {
         match self.client.project(project).await {
             Ok(view) => self.emit(BackendEvent::ProjectLoaded(view)),
-            Err(err) => warn!(project = %project, error = %err, "Failed to fetch project board"),
+            Err(err) => {
+                self.observe_api_error(&err);
+                warn!(project = %project, error = %err, "Failed to fetch project board");
+            }
         }
     }
 
     pub async fn fetch_project_full(&self, project: &str) {
         match self.client.project_full(project).await {
             Ok(view) => self.emit(BackendEvent::ProjectFullLoaded(view)),
-            Err(err) => warn!(project = %project, error = %err, "Failed to fetch full project view"),
+            Err(err) => {
+                self.observe_api_error(&err);
+                warn!(project = %project, error = %err, "Failed to fetch full project view");
+            }
         }
     }
 
@@ -828,7 +880,10 @@ impl FetchCtx {
     pub async fn fetch_configuration(&self) {
         match self.client.configuration().await {
             Ok(config) => self.emit(BackendEvent::ConfigurationLoaded(config)),
-            Err(err) => warn!(error = %err, "Failed to fetch /api/configuration"),
+            Err(err) => {
+                self.observe_api_error(&err);
+                warn!(error = %err, "Failed to fetch /api/configuration");
+            }
         }
         self.fetch_capabilities().await;
     }
@@ -1003,14 +1058,20 @@ impl FetchCtx {
     pub async fn fetch_conversation_status(&self) {
         match self.client.conversation_status().await {
             Ok(status) => self.emit(BackendEvent::ConversationStatusLoaded(status)),
-            Err(err) => debug!(error = %err, "Failed to fetch /api/conversations/status"),
+            Err(err) => {
+                self.observe_api_error(&err);
+                debug!(error = %err, "Failed to fetch /api/conversations/status");
+            }
         }
     }
 
     pub async fn fetch_conversations(&self) {
         match self.client.conversations().await {
             Ok(list) => self.emit(BackendEvent::ConversationsLoaded(list)),
-            Err(err) => debug!(error = %err, "Failed to fetch /api/conversations"),
+            Err(err) => {
+                self.observe_api_error(&err);
+                debug!(error = %err, "Failed to fetch /api/conversations");
+            }
         }
     }
 
@@ -1050,6 +1111,7 @@ impl FetchCtx {
     pub async fn fetch_setup(&self) {
         match self.client.setup_state().await {
             Ok(setup) => {
+                let tag = setup.tag().to_owned();
                 let providers = match self.client.providers().await {
                     Ok(p) => {
                         self.send_internal(InternalEvent::ProviderLoginsActive {
@@ -1059,6 +1121,7 @@ impl FetchCtx {
                         Some(p)
                     }
                     Err(err) => {
+                        self.observe_api_error(&err);
                         debug!(error = %err, "Provider status unavailable during setup read");
                         self.send_internal(InternalEvent::ProviderLoginsActive {
                             generation: self.my_gen,
@@ -1067,9 +1130,16 @@ impl FetchCtx {
                         None
                     }
                 };
+                self.send_internal(InternalEvent::SetupStateObserved {
+                    generation: self.my_gen,
+                    tag,
+                });
                 self.emit(BackendEvent::SetupLoaded { setup, providers });
             }
-            Err(err) => warn!(error = %err, "Failed to fetch /api/setup"),
+            Err(err) => {
+                self.observe_api_error(&err);
+                warn!(error = %err, "Failed to fetch /api/setup");
+            }
         }
     }
 
@@ -1083,6 +1153,7 @@ impl FetchCtx {
                 Ok(providers)
             }
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/providers");
                 Err(err.to_string())
             }
@@ -1093,7 +1164,10 @@ impl FetchCtx {
     pub async fn fetch_session(&self) {
         match self.client.session().await {
             Ok(session) => self.emit(BackendEvent::SessionLoaded(session)),
-            Err(err) => debug!(error = %err, "Failed to fetch /api/auth/session"),
+            Err(err) => {
+                self.observe_api_error(&err);
+                debug!(error = %err, "Failed to fetch /api/auth/session");
+            }
         }
     }
 
@@ -1101,6 +1175,7 @@ impl FetchCtx {
         let result = match self.client.statistics(window).await {
             Ok(stats) => Ok(stats),
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(window = window.as_query_str(), error = %err, "Failed to fetch /api/statistics");
                 Err(err.to_string())
             }
@@ -1112,6 +1187,7 @@ impl FetchCtx {
         let result = match self.client.run_statistics(window).await {
             Ok(stats) => Ok(stats),
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(window = window.as_query_str(), error = %err, "Failed to fetch /api/statistics/runs");
                 Err(err.to_string())
             }
@@ -1227,6 +1303,7 @@ impl FetchCtx {
         let result = match self.client.workers().await {
             Ok(workers) => Ok(workers),
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/workers");
                 Err(err.to_string())
             }
@@ -1239,6 +1316,7 @@ impl FetchCtx {
         let result = match self.client.members().await {
             Ok(members) => Ok(members),
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/members");
                 Err(err.to_string())
             }
@@ -1250,6 +1328,7 @@ impl FetchCtx {
         let result = match self.client.github_identity().await {
             Ok(identity) => Ok(identity),
             Err(err) => {
+                self.observe_api_error(&err);
                 debug!(error = %err, "Failed to fetch /api/github");
                 Err(err.to_string())
             }
@@ -1261,6 +1340,7 @@ impl FetchCtx {
         let result = match self.client.upgrade().await {
             Ok(upgrade) => Ok(upgrade),
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/upgrade");
                 Err(err.to_string())
             }
@@ -1273,6 +1353,7 @@ impl FetchCtx {
         let result = match self.client.supervisor_grants().await {
             Ok(grants) => Ok(grants),
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/supervisor/grants");
                 Err(err.to_string())
             }
@@ -1285,6 +1366,7 @@ impl FetchCtx {
         let result = match self.client.supervisor_actions().await {
             Ok(actions) => Ok(actions),
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/supervisor/actions");
                 Err(err.to_string())
             }
@@ -1297,11 +1379,45 @@ impl FetchCtx {
         let result = match self.client.tokens().await {
             Ok(tokens) => Ok(tokens),
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/tokens");
                 Err(err.to_string())
             }
         };
         self.emit(BackendEvent::TokensLoaded(result));
+    }
+}
+
+pub(crate) fn notify_terminal_api_error(
+    err: &ApiError,
+    is_remote: bool,
+    generation: &AtomicU64,
+    my_gen: u64,
+    internal_tx: &mpsc::UnboundedSender<InternalEvent>,
+) {
+    if generation.load(Ordering::Acquire) != my_gen {
+        return;
+    }
+    let event = match err {
+        ApiError::VersionMismatch { server, client, .. } => Some(InternalEvent::VersionMismatch {
+            generation: my_gen,
+            server: server.clone(),
+            client: client.clone(),
+        }),
+        ApiError::Http {
+            status: 401,
+            message,
+            ..
+        } if is_remote => Some(InternalEvent::RemoteUnauthorized {
+            generation: my_gen,
+            message: message.clone(),
+        }),
+        _ => None,
+    };
+    if let Some(ev) = event
+        && internal_tx.send(ev).is_err()
+    {
+        debug!("Runtime actor internal channel closed before terminal API error notice");
     }
 }
 
@@ -1534,6 +1650,10 @@ fn max_transcript_seq(detail: &RunDetailView) -> u64 {
 }
 
 trait RunFetcher: Send + Sync + 'static {
+    fn is_remote(&self) -> bool {
+        false
+    }
+
     fn fetch_run_detail(
         &self,
         run_id: &str,
@@ -1547,6 +1667,10 @@ trait RunFetcher: Send + Sync + 'static {
 }
 
 impl RunFetcher for UsineClient {
+    fn is_remote(&self) -> bool {
+        UsineClient::is_remote(self)
+    }
+
     async fn fetch_run_detail(&self, run_id: &str) -> Result<RunDetailView, ApiError> {
         self.run_detail(run_id).await
     }
@@ -1574,6 +1698,7 @@ async fn fetch_run_with<F: RunFetcher>(
     let mut detail = match result {
         Ok(detail) => detail,
         Err(err) => {
+            notify_terminal_api_error(&err, fetcher.is_remote(), &generation, my_gen, &internal_tx);
             warn!(run_id = %run_id, append_tail, error = %err, "Failed to fetch run detail");
             return;
         }
@@ -1645,6 +1770,10 @@ async fn fetch_run_with<F: RunFetcher>(
 }
 
 trait TaskFetcher: Send + Sync + 'static {
+    fn is_remote(&self) -> bool {
+        false
+    }
+
     fn fetch_task_view(
         &self,
         repository: String,
@@ -1666,6 +1795,10 @@ trait TaskFetcher: Send + Sync + 'static {
 }
 
 impl TaskFetcher for UsineClient {
+    fn is_remote(&self) -> bool {
+        UsineClient::is_remote(self)
+    }
+
     async fn fetch_task_view(&self, repository: String, number: u64) -> Result<TaskView, ApiError> {
         self.task(&repository, number).await
     }
@@ -1705,6 +1838,7 @@ async fn fetch_task_with<F: TaskFetcher>(
     {
         Ok(task) => task,
         Err(err) => {
+            notify_terminal_api_error(&err, fetcher.is_remote(), &generation, my_gen, &internal_tx);
             warn!(
                 repository = %key.repository,
                 number = key.number,

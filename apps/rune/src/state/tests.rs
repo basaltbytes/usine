@@ -422,3 +422,297 @@ fn contract_backend_events_update_versions_plugins_operations_and_reset_clears_t
     assert!(state.plugin_operations.is_empty());
     assert!(state.pending_operation_confirm.is_none());
 }
+
+#[test]
+fn desktop_auth_connection_and_setup_backend_events_update_state_and_open_urls_once() {
+    use rune::{Cx, El, Env, Runtime, col};
+    use tokio::sync::mpsc;
+    use usine_rune_core::api::types::{
+        AuthInfoView, InstanceTokenView, SetupIdentityOutcome, SetupIdentityRefusedRepo,
+    };
+    use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState};
+    use usine_rune_core::config::SavedConnection;
+    use usine_rune_core::keychain::KeychainStatus;
+    use usine_rune_core::version_gate::VersionGateState;
+
+    fn empty_view(_: &AppState, _cx: &mut Cx<AppState>) -> El {
+        col().w(320.0).h(200.0)
+    }
+
+    let state = AppState::new(PathBuf::from("/tmp/usine-1634-events"), None);
+    let mut rt = Runtime::new(state, empty_view, (320.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    // 1. ConnectionsUpdated updates connections, active id, keychain status, and clears
+    //    `add_remote_error` only when the connections list grows.
+    let local_conn = SavedConnection::local(PathBuf::from("/tmp/usine-1634-local"));
+    let remote_conn = SavedConnection::remote(
+        "https://usine.example.com".to_owned(),
+        Some("Prod".to_owned()),
+    );
+    rt.state.add_remote_error = Some("Invalid origin".to_owned());
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::ConnectionsUpdated {
+                connections: vec![local_conn.clone()],
+                active_connection_id: Some(local_conn.id.clone()),
+                keychain_status: KeychainStatus::Available,
+            },
+            tx,
+        );
+    });
+    assert_eq!(rt.state.connections.len(), 1);
+    assert_eq!(
+        rt.state.active_connection().map(|c| c.id.as_str()),
+        Some(local_conn.id.as_str())
+    );
+    assert_eq!(rt.state.add_remote_error, None);
+
+    // Re-emitting without growth preserves `add_remote_error`.
+    rt.state.add_remote_error = Some("Must be https://".to_owned());
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::ConnectionsUpdated {
+                connections: vec![local_conn.clone()],
+                active_connection_id: Some(local_conn.id.clone()),
+                keychain_status: KeychainStatus::Unavailable("locked".to_owned()),
+            },
+            tx,
+        );
+    });
+    assert_eq!(
+        rt.state.add_remote_error.as_deref(),
+        Some("Must be https://")
+    );
+    assert_eq!(
+        rt.state.keychain_status,
+        KeychainStatus::Unavailable("locked".to_owned())
+    );
+
+    // Growing from 1 -> 2 clears `add_remote_error` and updates active connection.
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::ConnectionsUpdated {
+                connections: vec![local_conn.clone(), remote_conn.clone()],
+                active_connection_id: Some(remote_conn.id.clone()),
+                keychain_status: KeychainStatus::Available,
+            },
+            tx,
+        );
+    });
+    assert_eq!(rt.state.add_remote_error, None);
+    assert_eq!(
+        rt.state.active_connection().and_then(SavedConnection::origin),
+        Some("https://usine.example.com")
+    );
+
+    // 2. AuthInfoLoaded updates `auth_info` and `ui_url()`.
+    assert_eq!(rt.state.ui_url(), None);
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::AuthInfoLoaded(AuthInfoView {
+                github: true,
+                ui_url: Some("https://ui.usine.example.com".to_owned()),
+            }),
+            tx,
+        );
+    });
+    assert_eq!(rt.state.ui_url(), Some("https://ui.usine.example.com"));
+
+    // 3. VersionGateChanged updates gate and sets `tx.instant()` only when blocking.
+    let mut tx_checking = Tx::at(1.0);
+    rt.state.apply_backend_event(
+        BackendEvent::VersionGateChanged(VersionGateState::Checking),
+        &mut tx_checking,
+    );
+    assert!(!tx_checking.requested().instant());
+    assert_eq!(rt.state.version_gate, VersionGateState::Checking);
+
+    let mut tx_blocked = Tx::at(1.1);
+    rt.state.apply_backend_event(
+        BackendEvent::VersionGateChanged(VersionGateState::Mismatched {
+            server: "0.15.0".to_owned(),
+            client: "0.14.0".to_owned(),
+        }),
+        &mut tx_blocked,
+    );
+    assert!(tx_blocked.requested().instant());
+    assert!(rt.state.version_gate.blocks_connection());
+
+    // 4. BrowserAuthStateChanged opens `authorize_url` once per Waiting transition,
+    //    suppresses duplicate opens, and resets on Idle / Failed.
+    let auth_url = "https://usine.example.com/api/auth/app/authorize?request=req-1".to_owned();
+    let waiting_auth = BrowserAuthState::Waiting {
+        connection_id: remote_conn.id.clone(),
+        origin: "https://usine.example.com".to_owned(),
+        request_id: "req-1".to_owned(),
+        authorize_url: auth_url.clone(),
+        enrolling_first_member: false,
+        expires_at_ms: 1_900_000_000_000,
+    };
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::BrowserAuthStateChanged(waiting_auth.clone()),
+            tx,
+        );
+    });
+    assert_eq!(rt.take_url_requests(), vec![auth_url.clone()]);
+    assert_eq!(rt.state.last_opened_auth_url.as_deref(), Some(auth_url.as_str()));
+    assert_eq!(rt.state.browser_auth, waiting_auth);
+
+    // Repeating Waiting with the same URL does NOT re-open the browser.
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::BrowserAuthStateChanged(waiting_auth.clone()),
+            tx,
+        );
+    });
+    assert!(rt.take_url_requests().is_empty());
+
+    // Failed clears `last_opened_auth_url` so a subsequent retry opens the browser again.
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed {
+                connection_id: remote_conn.id.clone(),
+                origin: "https://usine.example.com".to_owned(),
+                message: "Denied".to_owned(),
+            }),
+            tx,
+        );
+    });
+    assert_eq!(rt.state.last_opened_auth_url, None);
+    rt.update(|s, tx| {
+        s.apply_backend_event(BackendEvent::BrowserAuthStateChanged(waiting_auth), tx);
+    });
+    assert_eq!(rt.take_url_requests(), vec![auth_url]);
+
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle),
+            tx,
+        );
+    });
+    assert_eq!(rt.state.last_opened_auth_url, None);
+
+    // 5. CurrentDeviceTokenLoaded stores and clears current device token metadata.
+    let device_tok = InstanceTokenView {
+        id: "tok-1".to_owned(),
+        name: "usine desktop on dev".to_owned(),
+        created_at: 1_700_000_000_000,
+        last_used_at: Some(1_700_000_001_000),
+        kind: "device".to_owned(),
+        scopes: Vec::new(),
+        operations: None,
+        plugin_operations: Vec::new(),
+        unknown_operations: None,
+        expires_at: None,
+    };
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::CurrentDeviceTokenLoaded(Some(device_tok.clone())),
+            tx,
+        );
+    });
+    assert_eq!(rt.state.current_device_token, Some(device_tok));
+
+    // 6. SetupManifestStateChanged opens `start_url` once per Waiting transition and clears
+    //    `last_opened_setup_url` on non-Waiting transitions.
+    let start_url = "http://127.0.0.1:17332/api/setup/manifest/start?token=abc".to_owned();
+    let waiting_setup = SetupManifestState::Waiting {
+        start_url: start_url.clone(),
+        expires_at_ms: 1_900_000_000_000,
+    };
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::SetupManifestStateChanged(waiting_setup.clone()),
+            tx,
+        );
+    });
+    assert_eq!(rt.take_url_requests(), vec![start_url.clone()]);
+    assert_eq!(
+        rt.state.last_opened_setup_url.as_deref(),
+        Some(start_url.as_str())
+    );
+    // Duplicate Waiting with same URL does NOT re-open.
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::SetupManifestStateChanged(waiting_setup.clone()),
+            tx,
+        );
+    });
+    assert!(rt.take_url_requests().is_empty());
+
+    // Expired clears `last_opened_setup_url` so restarting opens again.
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::SetupManifestStateChanged(SetupManifestState::Expired {
+                message: "Expired".to_owned(),
+            }),
+            tx,
+        );
+    });
+    assert_eq!(rt.state.last_opened_setup_url, None);
+    rt.update(|s, tx| {
+        s.apply_backend_event(BackendEvent::SetupManifestStateChanged(waiting_setup), tx);
+    });
+    assert_eq!(rt.take_url_requests(), vec![start_url]);
+
+    // 7. SetupIdentityOutcomeLoaded populates refusals and clears them on Saved.
+    let refused = vec![SetupIdentityRefusedRepo {
+        repository: "acme/private".to_owned(),
+        message: "Missing write access".to_owned(),
+    }];
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::SetupIdentityOutcomeLoaded(SetupIdentityOutcome::AccessRefused {
+                repositories: refused.clone(),
+            }),
+            tx,
+        );
+    });
+    assert_eq!(rt.state.setup_identity_refusal, Some(refused.clone()));
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::SetupIdentityOutcomeLoaded(SetupIdentityOutcome::Saved),
+            tx,
+        );
+    });
+    assert_eq!(rt.state.setup_identity_refusal, None);
+
+    // 8. `reset_instance_state` clears transient instance fields WITHOUT wiping
+    //    connections, active_connection_id, keychain_status, or version_gate.
+    rt.state.setup_identity_refusal = Some(refused);
+    rt.state.reset_instance_state();
+    assert_eq!(rt.state.auth_info, None);
+    assert_eq!(rt.state.current_device_token, None);
+    assert_eq!(rt.state.setup_manifest, SetupManifestState::Idle);
+    assert_eq!(rt.state.setup_identity_refusal, None);
+    assert_eq!(rt.state.last_opened_setup_url, None);
+    assert_eq!(rt.state.connections.len(), 2);
+    assert_eq!(
+        rt.state.active_connection_id.as_deref(),
+        Some(remote_conn.id.as_str())
+    );
+    assert_eq!(rt.state.keychain_status, KeychainStatus::Available);
+    assert!(rt.state.version_gate.blocks_connection());
+
+    // 9. `handle_incoming_url` ignores blanks, buffers before `set_cmd_tx`, and dispatches once attached.
+    let mut url_tx = Tx::at(2.0);
+    rt.state.handle_incoming_url("   ", &mut url_tx);
+    rt.state
+        .handle_incoming_url("usine-desktop://auth?request=r1&code=c1", &mut url_tx);
+    let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+    rt.state.set_cmd_tx(cmd_tx);
+    assert!(matches!(
+        cmd_rx.try_recv(),
+        Ok(AppCommand::HandleIncomingUrl(ref u)) if u == "usine-desktop://auth?request=r1&code=c1"
+    ));
+
+    rt.state
+        .handle_incoming_url("usine-desktop://setup?result=created", &mut url_tx);
+    assert!(matches!(
+        cmd_rx.try_recv(),
+        Ok(AppCommand::HandleIncomingUrl(ref u)) if u == "usine-desktop://setup?result=created"
+    ));
+    assert!(cmd_rx.try_recv().is_err());
+}

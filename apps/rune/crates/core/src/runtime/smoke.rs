@@ -15,6 +15,7 @@ use crate::config::{
 };
 use crate::server::{ManagedServer, ServerLaunchSpec};
 use crate::shell_env::{load_runtime_env, resolve_node_binary};
+use crate::version_gate::CLIENT_VERSION;
 
 const SSE_INITIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -64,8 +65,10 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
             .ok_or_else(|| {
                 "USINE_TOKEN (or --token-file) is required with --origin".to_owned()
             })?;
+        let client_version = (!options.allow_version_mismatch).then(|| CLIENT_VERSION.to_owned());
         let client = UsineClient::new_remote(&origin, token)
-            .map_err(|err| format!("failed to build remote client: {err}"))?;
+            .map_err(|err| format!("failed to build remote client: {err}"))?
+            .with_client_version(client_version);
         let session = client
             .verify_session()
             .await
@@ -142,7 +145,8 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
     let base_url = server.base_url().to_owned();
     let admin_token = server.admin_token().to_owned();
 
-    let probe_result = verify_live_endpoints(&base_url, &admin_token).await;
+    let client_version = (!options.allow_version_mismatch).then(|| CLIENT_VERSION.to_owned());
+    let probe_result = verify_live_endpoints(&base_url, &admin_token, client_version).await;
 
     // Always terminate the managed server cleanly before returning.
     let exit_status = server.stop_with_status().await;
@@ -185,9 +189,14 @@ struct VerifiedLiveState {
     sse_reset: bool,
 }
 
-async fn verify_live_endpoints(base_url: &str, admin_token: &str) -> Result<VerifiedLiveState, String> {
+async fn verify_live_endpoints(
+    base_url: &str,
+    admin_token: &str,
+    client_version: Option<String>,
+) -> Result<VerifiedLiveState, String> {
     let client = UsineClient::new(base_url, admin_token)
-        .map_err(|err| format!("failed to build loopback client: {err}"))?;
+        .map_err(|err| format!("failed to build loopback client: {err}"))?
+        .with_client_version(client_version);
     verify_live_client(&client, true).await
 }
 

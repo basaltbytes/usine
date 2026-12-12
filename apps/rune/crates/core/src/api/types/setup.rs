@@ -78,6 +78,48 @@ impl SetupStateView {
         self.tag() == "Repositories"
     }
 
+    /// Returns whether a `Repositories` setup state still requires the first member to sign in.
+    pub fn needs_sign_in(&self) -> bool {
+        self.raw.get("signIn").and_then(Value::as_bool) == Some(true)
+    }
+
+    /// Returns whether GitHub sign-in is configured on a `Repositories` setup state.
+    pub fn github_available(&self) -> bool {
+        self.raw.get("github").and_then(Value::as_bool) == Some(true)
+    }
+
+    /// Returns whether a `NoApp` setup state has previously replaced GitHub App credentials.
+    pub fn replaced(&self) -> bool {
+        self.raw.get("replaced").and_then(Value::as_bool) == Some(true)
+    }
+
+    /// Returns registry repository names (`owner/repo`) listed on `NoApp` or `MissingKey` states.
+    pub fn repositories(&self) -> Vec<String> {
+        self.raw
+            .get("repositories")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Returns distinct GitHub account owners listed on `NoApp` or `MissingKey` states.
+    pub fn owners(&self) -> Vec<SetupGitHubAccount> {
+        self.raw
+            .get("owners")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| serde_json::from_value::<SetupGitHubAccount>(v.clone()).ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Decodes `problems` entries from setup state, supporting both `{ problem, notice }` entries
     /// (`#1664`) and legacy flat problem objects.
     pub fn problems(&self) -> Vec<AccessProblemEntry> {
@@ -148,21 +190,43 @@ impl SetupStateView {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// GitHub user or organization account returned in `NoApp` and `MissingKey` setup states.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SetupGitHubAccount {
+    pub login: String,
+    #[serde(rename = "type", default)]
+    pub account_type: String,
+}
+
+/// Response returned by `POST /api/setup/manifest`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SetupManifestResponse {
+    pub action: String,
+    pub manifest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+}
+
+/// Result of choosing how the instance acts on GitHub (`POST /api/setup/identity`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "_tag")]
 pub enum SetupIdentityOutcome {
     Saved,
     AccessRefused {
         #[serde(default)]
-        repositories: Vec<SetupRepoRefusal>,
+        repositories: Vec<SetupIdentityRefusedRepo>,
     },
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct SetupRepoRefusal {
+/// Registry repository that the operator's personal identity cannot access during setup.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SetupIdentityRefusedRepo {
     pub repository: String,
     pub message: String,
 }
+
+/// Compatibility alias for [`SetupIdentityRefusedRepo`].
+pub type SetupRepoRefusal = SetupIdentityRefusedRepo;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct SetupRuntimeResponse {
@@ -282,6 +346,27 @@ mod tests {
             raw: json!({ "_tag": "Repositories", "signIn": true, "github": true, "problems": [] }),
         };
         assert!(!repos_needs_signin.can_activate());
+        assert!(repos_needs_signin.needs_sign_in());
+        assert!(repos_needs_signin.github_available());
+
+        let no_app = SetupStateView {
+            raw: json!({
+                "_tag": "NoApp",
+                "owners": [{ "login": "acme", "type": "Organization" }],
+                "repositories": ["acme/core", "acme/web"],
+                "replaced": true,
+                "personal": { "_tag": "PersonalUnavailable", "message": "gh not signed in" }
+            }),
+        };
+        assert!(no_app.replaced());
+        assert_eq!(no_app.repositories(), vec!["acme/core", "acme/web"]);
+        assert_eq!(
+            no_app.owners(),
+            vec![SetupGitHubAccount {
+                login: "acme".to_owned(),
+                account_type: "Organization".to_owned(),
+            }]
+        );
 
         let ready = SetupStateView {
             raw: json!({ "_tag": "Ready", "problems": [] }),

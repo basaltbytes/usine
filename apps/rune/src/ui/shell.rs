@@ -27,8 +27,8 @@ use crate::ui::{
         empty_state, keycap, open_external_url, repository_mark_with_pixels, toast_stack_overlay,
         usine_mark_el,
     },
-    conversations, loops, notification_tray, overview, palette, run_detail, run_drawer, run_parts,
-    settings, setup, task_detail, tasks,
+    conversations, connections, loops, notification_tray, overview, palette, run_detail, run_drawer,
+    run_parts, settings, setup, task_detail, tasks,
 };
 
 const LIVE_DOT_STOPS: &[(f32, f32)] = &[(0.0, 1.0), (0.5, 0.45), (1.0, 1.0)];
@@ -40,15 +40,29 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let theme = &state.theme;
     let mut overlays = Vec::new();
 
-    if state.signed_out || (state.server.phase != ServerPhase::Ready && state.overview.is_none()) {
+    if state.version_gate.blocks_connection() {
+        let body = connections::version_gate_view(state, theme, &mut overlays);
+        mount_sign_out_dialog(state, theme, &mut overlays);
         if let Some(toasts) = toast_stack_overlay(state, theme) {
             overlays.push(toasts);
         }
+        let tree = root(body, overlays)
+            .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+        state.live_clocks.end_frame();
+        return tree;
+    }
+
+    if state.signed_out || (state.server.phase != ServerPhase::Ready && state.overview.is_none()) {
         let body = if state.signed_out {
             boot::signed_out_view(state, theme)
         } else {
             boot::view(state, theme)
         };
+        connections::mount_connections_modal(state, theme, &mut overlays);
+        mount_sign_out_dialog(state, theme, &mut overlays);
+        if let Some(toasts) = toast_stack_overlay(state, theme) {
+            overlays.push(toasts);
+        }
         let tree = root(body, overlays)
             .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
         state.live_clocks.end_frame();
@@ -71,6 +85,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if state.palette_open {
         overlays.push(palette::overlay(state, theme));
     }
+    connections::mount_connections_modal(state, theme, &mut overlays);
     mount_sign_out_dialog(state, theme, &mut overlays);
     mount_entity_leave_guard_dialog(state, theme, &mut overlays);
     mount_operation_confirm_dialog(state, theme, &mut overlays);
@@ -130,6 +145,7 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.is_command('k') {
         state.palette_open = !state.palette_open;
         if state.palette_open {
+            state.connections_modal_open = false;
             state.sign_out_confirm_open = false;
             state.notification_tray_open = false;
             state.tray_confirm_cancel = None;
@@ -163,6 +179,11 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         if state.entity_editor.leave_guard.is_some() {
             state.entity_editor.leave_guard = None;
+            return true;
+        }
+        if state.connections_modal_open {
+            state.connections_modal_open = false;
+            state.add_remote_error = None;
             return true;
         }
         if state.sign_out_confirm_open {
@@ -401,6 +422,10 @@ fn main_content(
         .shrink()
         .min_h(0.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
+
+    if let Some(banner) = connections::version_compatibility_banner(state, theme) {
+        container = container.child(banner);
+    }
 
     if let Some(err) = &state.error_banner {
         container = container.child(
@@ -1535,6 +1560,17 @@ fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
 
     sb = sb.footer(status_row);
 
+    let connections_row = SidebarRow::new("Connections…")
+        .icon(&icons::SERVER)
+        .height(28.0)
+        .on_select(|s: &mut AppState, _| {
+            s.add_remote_error = None;
+            s.connections_modal_open = true;
+        })
+        .build(k)
+        .key("sidebar-connections-btn");
+    sb = sb.footer(connections_row);
+
     if state.server.remote_origin.is_none() {
         let switch_row = SidebarRow::new("Switch folder…")
             .icon(&icons::FOLDER)
@@ -1909,7 +1945,7 @@ fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         )
     };
 
-    Dialog::new("sign-out-confirm-dialog", title)
+    let mut dialog = Dialog::new("sign-out-confirm-dialog", title)
         .open(true)
         .width(440.0)
         .fit()
@@ -1924,9 +1960,11 @@ fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.subtext0)
                 .wrap(),
-        )
-        .footer(footer)
-        .build(&theme.kit, overlays);
+        );
+    if is_remote && let Some(tok) = &state.current_device_token {
+        dialog = dialog.child(connections::device_token_metadata_row(tok, state, theme));
+    }
+    dialog.footer(footer).build(&theme.kit, overlays);
 }
 
 fn overview_summary_badges(state: &AppState, theme: &UsineTheme) -> El {

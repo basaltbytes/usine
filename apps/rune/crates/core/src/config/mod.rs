@@ -12,6 +12,12 @@ use thiserror::Error;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+mod connections;
+
+pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
+
+const DEEP_LINK_SCHEME_PREFIX: &str = "usine-desktop://";
+
 /// Preferred loopback port for the local `@usine/server` managed by `usine-rune`.
 ///
 /// Distinct from the CLI default (`17330`) and Electron (`17331`) to avoid port contention.
@@ -75,6 +81,7 @@ pub struct LaunchOptions {
     pub preferred_port: u16,
     pub server_entry: Option<PathBuf>,
     pub smoke_test: bool,
+    pub allow_version_mismatch: bool,
 }
 
 impl Default for LaunchOptions {
@@ -86,6 +93,7 @@ impl Default for LaunchOptions {
             preferred_port: DEFAULT_PORT,
             server_entry: None,
             smoke_test: false,
+            allow_version_mismatch: false,
         }
     }
 }
@@ -124,6 +132,21 @@ impl LaunchOptions {
             }
             if !positional_only && arg == "--smoke-test" {
                 opts.smoke_test = true;
+                continue;
+            }
+            if !positional_only && arg == "--allow-version-mismatch" {
+                opts.allow_version_mismatch = true;
+                continue;
+            }
+            if !positional_only && arg.starts_with("-psn_") {
+                debug!(
+                    arg,
+                    "Ignoring macOS LaunchServices process serial number argument"
+                );
+                continue;
+            }
+            if !positional_only && is_deep_link_arg(arg) {
+                debug!("Ignoring desktop deep-link URL argument during CLI option parsing");
                 continue;
             }
             if !positional_only && arg == "--port" {
@@ -250,6 +273,11 @@ pub fn display_origin_host(origin: &str) -> String {
         .to_owned()
 }
 
+fn is_deep_link_arg(arg: &str) -> bool {
+    arg.get(..DEEP_LINK_SCHEME_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(DEEP_LINK_SCHEME_PREFIX))
+}
+
 fn parse_port(raw: &str) -> Result<u16, ConfigError> {
     raw.parse::<u16>()
         .map_err(|_| ConfigError::InvalidArgument(format!("invalid port `{raw}`")))
@@ -325,6 +353,10 @@ pub struct PersistedConfig {
     pub recent_instances: Vec<PathBuf>,
     #[serde(default)]
     pub folded_lanes: BTreeMap<String, bool>,
+    #[serde(default)]
+    pub connections: Vec<SavedConnection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_connection_id: Option<String>,
 }
 
 impl PersistedConfig {
@@ -450,6 +482,12 @@ pub fn resolve_instance_dir(
 ) -> PathBuf {
     if let Some(dir) = &options.instance_dir {
         return dir.clone();
+    }
+    if let Some(dir) = persisted
+        .active_connection()
+        .and_then(SavedConnection::instance_dir)
+    {
+        return dir.to_path_buf();
     }
     if let Some(dir) = &persisted.instance_dir {
         return dir.clone();
@@ -623,3 +661,67 @@ pub fn pick_loopback_port(preferred: u16) -> Result<u16, ConfigError> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod launch_options_tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn parse_args_handles_allow_version_mismatch_deep_link_and_psn() {
+        let tmp = TempDir::new().expect("temp dir");
+        let opts = LaunchOptions::parse_args_from_cwd(
+            [
+                "-psn_0_12345",
+                "usine-desktop://auth?request=abc&code=xyz",
+                "--allow-version-mismatch",
+            ],
+            tmp.path(),
+        )
+        .expect("parse args");
+
+        assert!(opts.allow_version_mismatch);
+        assert_eq!(opts.instance_dir, None);
+        assert_eq!(opts.origin, None);
+    }
+
+    #[test]
+    fn parse_args_ignores_case_insensitive_deep_link_alongside_origin() {
+        let tmp = TempDir::new().expect("temp dir");
+        let opts = LaunchOptions::parse_args_from_cwd(
+            [
+                "--origin",
+                "https://usine.example.com/",
+                "USINE-DESKTOP://auth?request=abc&code=xyz",
+                "-psn_0_98765",
+            ],
+            tmp.path(),
+        )
+        .expect("parse remote args with deep link");
+
+        assert!(!opts.allow_version_mismatch);
+        assert_eq!(opts.origin.as_deref(), Some("https://usine.example.com"));
+        assert_eq!(opts.instance_dir, None);
+    }
+
+    #[test]
+    fn parse_args_keeps_real_instance_dir_when_psn_and_deep_link_present() {
+        let tmp = TempDir::new().expect("temp dir");
+        let opts = LaunchOptions::parse_args_from_cwd(
+            [
+                "-psn_0_12345",
+                "Usine-Desktop://auth?request=1",
+                "my-factory",
+            ],
+            tmp.path(),
+        )
+        .expect("parse local args with psn and deep link");
+
+        assert_eq!(
+            opts.instance_dir,
+            Some(normalize_path(Path::new("my-factory"), tmp.path()))
+        );
+    }
+}

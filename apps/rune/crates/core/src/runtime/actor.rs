@@ -1,6 +1,6 @@
 //! Main background Tokio actor loop, command dispatch, and SSE invalidation routing.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -9,7 +9,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
 
-use crate::api::client::UsineClient;
+use crate::api::client::{ApiError, UsineClient};
 use crate::api::types::ChangeNotice;
 use crate::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, EventSink, ServerPhase,
@@ -18,6 +18,11 @@ use crate::commands::{
 use crate::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, lane_fold_key, resolve_instance_dir,
 };
+use crate::keychain::SecretStore;
+use crate::runtime::ActorStartConfig;
+use crate::runtime::browser_auth::PendingBrowserAuth;
+use crate::runtime::connections::{ActiveTarget, resolve_initial_target};
+use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::fetch::{
     ActiveView, FetchCtx, InternalEvent, RevisionsFilter, build_avatar_http_client,
     fetch_owner_avatar, is_valid_github_owner,
@@ -26,6 +31,7 @@ use crate::runtime::invalidation::{RefreshPlan, plan_invalidation};
 use crate::runtime::mutations::run_action_label;
 use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, SlotOptions};
 use crate::server::{CrashWindow, ManagedServer};
+use crate::version_gate::VersionGateState;
 use crate::walkthrough::WalkthroughReviewState;
 
 const SSE_COALESCE_WINDOW: std::time::Duration = std::time::Duration::from_millis(250);
@@ -148,6 +154,7 @@ pub(super) enum BootOutcome {
     Started,
     Failed,
     SwitchInstance(PathBuf),
+    RebootActiveTarget,
     Shutdown,
 }
 
@@ -155,6 +162,10 @@ pub(super) struct RuntimeActor {
     pub(super) options: LaunchOptions,
     pub(super) paths: DesktopPaths,
     pub(super) persisted: PersistedConfig,
+    pub(super) secret_store: Arc<dyn SecretStore>,
+    pub(super) client_version: String,
+    pub(super) supported_api_major: Option<u64>,
+    pub(super) active_target: ActiveTarget,
     pub(super) instance_dir: PathBuf,
     pub(super) sink: Arc<dyn EventSink>,
     pub(super) active_pid: Arc<AtomicU32>,
@@ -172,6 +183,14 @@ pub(super) struct RuntimeActor {
     pub(super) allow_volatile_fallback: bool,
     pub(super) bootstrap_member_absent: bool,
     pub(super) provider_login_polling: bool,
+    pub(super) url_scheme_registered: bool,
+    pub(super) version_gate: Option<VersionGateState>,
+    pub(super) browser_auth_seq: u64,
+    pub(super) pending_browser_auth: Option<PendingBrowserAuth>,
+    pub(super) setup_manifest_seq: u64,
+    pub(super) pending_setup_manifest: Option<PendingSetupManifest>,
+    pub(super) setup_needs_installation: bool,
+    pub(super) last_setup_tag: Option<String>,
     pub(super) pending_loop_checks: HashMap<String, JoinHandle<()>>,
     pub(super) review_saves: ReviewSaveQueue,
     pub(super) refreshes: RefreshCoordinator,
@@ -182,28 +201,37 @@ pub(super) struct RuntimeActor {
     pub(super) avatar_client: Option<reqwest::Client>,
     pub(super) in_flight_avatars: HashSet<String>,
     pub(super) config_save_in_flight: usize,
+    pub(super) deferred_commands: VecDeque<AppCommand>,
+    #[cfg(test)]
+    pub(super) preconnected_local: Option<(String, String)>,
 }
 
 pub(crate) async fn run_actor(
-    options: LaunchOptions,
-    sink: Arc<dyn EventSink>,
+    config: ActorStartConfig,
     mut cmd_rx: mpsc::UnboundedReceiver<AppCommand>,
     active_pid: Arc<AtomicU32>,
 ) {
     let mut allow_volatile_fallback = false;
-    let paths = DesktopPaths::discover().unwrap_or_else(|err| {
-        warn!(error = %err, "Platform directories unavailable; falling back to temp directory");
-        allow_volatile_fallback = true;
-        let root = std::env::temp_dir().join("usine-rune");
-        DesktopPaths::from_roots(
-            root.join("config"),
-            root.join("cache"),
-            root.join("data"),
-            root.join("instance"),
-        )
-    });
-    let persisted = PersistedConfig::load_or_default(&paths.config_file);
-    let instance_dir = resolve_instance_dir(&options, &persisted, &paths);
+    let paths = match config.paths_override {
+        Some(paths) => paths,
+        None => DesktopPaths::discover().unwrap_or_else(|err| {
+            warn!(error = %err, "Platform directories unavailable; falling back to temp directory");
+            allow_volatile_fallback = true;
+            let root = std::env::temp_dir().join("usine-rune");
+            DesktopPaths::from_roots(
+                root.join("config"),
+                root.join("cache"),
+                root.join("data"),
+                root.join("instance"),
+            )
+        }),
+    };
+    let mut persisted = PersistedConfig::load_or_default(&paths.config_file);
+    let active_target = resolve_initial_target(&config.options, &mut persisted, &paths);
+    let instance_dir = match &active_target {
+        ActiveTarget::Local { instance_dir, .. } => instance_dir.clone(),
+        _ => resolve_instance_dir(&config.options, &persisted, &paths),
+    };
     let (internal_tx, mut internal_rx) = mpsc::unbounded_channel();
 
     let mut initial_view = ActiveView::default();
@@ -217,12 +245,17 @@ pub(crate) async fn run_actor(
         }
     }
 
+    let setup_poll_interval = config.setup_poll_interval;
     let mut actor = RuntimeActor {
-        options,
+        options: config.options,
         paths,
         persisted,
+        secret_store: config.secret_store,
+        client_version: config.client_version,
+        supported_api_major: config.supported_api_major,
+        active_target,
         instance_dir: instance_dir.clone(),
-        sink,
+        sink: config.sink,
         active_pid,
         generation: Arc::new(AtomicU64::new(0)),
         server: None,
@@ -238,6 +271,14 @@ pub(crate) async fn run_actor(
         allow_volatile_fallback,
         bootstrap_member_absent: false,
         provider_login_polling: false,
+        url_scheme_registered: false,
+        version_gate: None,
+        browser_auth_seq: 0,
+        pending_browser_auth: None,
+        setup_manifest_seq: 0,
+        pending_setup_manifest: None,
+        setup_needs_installation: false,
+        last_setup_tag: None,
         pending_loop_checks: HashMap::new(),
         review_saves: ReviewSaveQueue::default(),
         refreshes: RefreshCoordinator::default(),
@@ -248,9 +289,13 @@ pub(crate) async fn run_actor(
         avatar_client: None,
         in_flight_avatars: HashSet::new(),
         config_save_in_flight: 0,
+        deferred_commands: VecDeque::new(),
+        #[cfg(test)]
+        preconnected_local: config.preconnected_local,
     };
 
     actor.emit_snapshot();
+    actor.emit_connections_updated();
     actor.sink.emit(BackendEvent::PreferencesLoaded {
         folded_lanes: actor.persisted.folded_lanes.clone(),
     });
@@ -260,13 +305,19 @@ pub(crate) async fn run_actor(
         return;
     }
 
-    let mut provider_poll_tick = tokio::time::interval(std::time::Duration::from_secs(2));
-    provider_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut setup_poll_tick = tokio::time::interval(setup_poll_interval);
+    setup_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut config_write_poll_tick =
         tokio::time::interval(std::time::Duration::from_millis(750));
     config_write_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
+        while let Some(cmd) = actor.deferred_commands.pop_front() {
+            if !actor.handle_command(cmd, &mut cmd_rx).await {
+                actor.shutdown().await;
+                return;
+            }
+        }
         let sse_flush_fut = async {
             match actor.sse_flush_deadline {
                 Some(deadline) => tokio::time::sleep_until(deadline).await,
@@ -297,12 +348,8 @@ pub(crate) async fn run_actor(
                 info!("Received OS termination signal; shutting down managed local server");
                 break;
             }
-            _ = provider_poll_tick.tick(), if actor.provider_login_polling && (actor.active_view.setup_open || actor.active_view.is_providers_active()) => {
-                if actor.active_view.setup_open {
-                    actor.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
-                } else {
-                    actor.dispatch_refresh_slot(RefreshSlot::Providers, SlotOptions::default());
-                }
+            _ = setup_poll_tick.tick(), if actor.should_poll_setup_or_providers() => {
+                actor.on_setup_poll_tick();
             }
             _ = config_write_poll_tick.tick(), if actor.config_save_in_flight > 0 => {
                 if let Some(ctx) = actor.fetch_ctx() {
@@ -1223,12 +1270,63 @@ impl RuntimeActor {
                         .emit(BackendEvent::PluginOperationsLoaded(Vec::new()));
                 }
             }
+            AppCommand::SetUrlSchemeRegistered(registered) => {
+                self.url_scheme_registered = registered;
+            }
+            AppCommand::HandleIncomingUrl(url) => {
+                self.handle_incoming_url(url);
+            }
+            AppCommand::AddLocalConnection { instance_dir, name } => {
+                if self.apply_add_local_connection(instance_dir, name) {
+                    return self.boot_loop(0, cmd_rx).await;
+                }
+            }
+            AppCommand::AddRemoteConnection { origin, name } => {
+                if self.apply_add_remote_connection(origin, name) {
+                    return self.boot_loop(0, cmd_rx).await;
+                }
+            }
+            AppCommand::SelectConnection { id } => {
+                if self.apply_select_connection(&id) {
+                    return self.boot_loop(0, cmd_rx).await;
+                }
+            }
+            AppCommand::RenameConnection { id, name } => {
+                self.apply_rename_connection(&id, name);
+            }
+            AppCommand::RemoveConnection { id } => {
+                if self.apply_remove_connection(&id).await {
+                    return self.boot_loop(0, cmd_rx).await;
+                }
+            }
+            AppCommand::StartRemoteBrowserSignIn { connection_id } => {
+                self.start_remote_browser_sign_in(connection_id);
+            }
+            AppCommand::StartSetupMemberSignIn => {
+                self.start_setup_member_sign_in();
+            }
+            AppCommand::CancelBrowserSignIn => {
+                self.cancel_browser_sign_in();
+            }
+            AppCommand::StartSetupManifest { name, organization } => {
+                self.start_setup_manifest(name, organization);
+            }
+            AppCommand::CancelSetupManifest => {
+                self.cancel_setup_manifest();
+            }
             AppCommand::SignOut { revoke_remote } => {
                 if let Some(ctx) = self.fetch_ctx() {
                     tokio::spawn(async move {
                         let is_remote = ctx.client.is_remote();
                         let error = if revoke_remote {
-                            ctx.client.sign_out().await.err().map(|err| err.to_string())
+                            match ctx.client.sign_out().await {
+                                Ok(_) => None,
+                                Err(ApiError::Http { status: 401, .. }) => {
+                                    ctx.client.clear_session();
+                                    None
+                                }
+                                Err(err) => Some(err.to_string()),
+                            }
                         } else {
                             ctx.client.clear_session();
                             None
@@ -1242,8 +1340,10 @@ impl RuntimeActor {
                         });
                     });
                 } else {
+                    self.delete_active_remote_keychain_token();
                     self.snapshot.member_login = None;
                     self.emit_snapshot();
+                    self.sink.emit(BackendEvent::CurrentDeviceTokenLoaded(None));
                     self.sink.emit(BackendEvent::SignedOut {
                         error: None,
                         disconnected: true,
@@ -1703,11 +1803,13 @@ impl RuntimeActor {
                 disconnected,
             } if generation == current => {
                 if disconnected {
+                    self.delete_active_remote_keychain_token();
                     self.snapshot.member_login = None;
                     self.stop_sse_nowait();
                     self.clear_in_flight_review_saves();
                     self.clear_refresh_state();
                     self.sink.emit(BackendEvent::SseConnectionChanged(false));
+                    self.sink.emit(BackendEvent::CurrentDeviceTokenLoaded(None));
                     if disconnect_remote {
                         self.client = None;
                         self.snapshot.phase = ServerPhase::Idle;
@@ -1721,6 +1823,45 @@ impl RuntimeActor {
             }
             InternalEvent::ConfigWriteDone { generation } if generation == current => {
                 self.config_save_in_flight = self.config_save_in_flight.saturating_sub(1);
+            }
+            InternalEvent::RemoteUnauthorized { generation, message } if generation == current => {
+                self.handle_remote_unauthorized(message);
+            }
+            InternalEvent::VersionMismatch {
+                generation,
+                server,
+                client,
+            } if generation == current => {
+                self.handle_version_mismatch(server, client);
+            }
+            InternalEvent::IncomingCallbackUrl { generation, url } if generation == current => {
+                self.handle_incoming_url(url.into_inner());
+            }
+            InternalEvent::BrowserAuthPrepared {
+                generation,
+                seq,
+                prepared,
+            } if generation == current => {
+                self.on_browser_auth_prepared(seq, *prepared);
+            }
+            InternalEvent::BrowserAuthExchanged {
+                generation,
+                seq,
+                exchanged,
+            } if generation == current => {
+                return self
+                    .on_browser_auth_exchanged(seq, *exchanged, cmd_rx)
+                    .await;
+            }
+            InternalEvent::SetupManifestPrepared {
+                generation,
+                seq,
+                result,
+            } if generation == current => {
+                self.on_setup_manifest_prepared(seq, result);
+            }
+            InternalEvent::SetupStateObserved { generation, tag } if generation == current => {
+                self.on_setup_state_observed(tag);
             }
             _ => {
                 debug!("Ignoring stale internal event from previous generation");
@@ -1788,8 +1929,11 @@ impl RuntimeActor {
         let Some(next_options) = self.refreshes.complete(&slot) else {
             return;
         };
+        let relevant = self.active_view.is_slot_relevant(&slot)
+            || (matches!(slot, RefreshSlot::Setup)
+                && (self.pending_setup_manifest.is_some() || self.setup_needs_installation));
         if let Some(ctx) = self.fetch_ctx()
-            && self.active_view.is_slot_relevant(&slot)
+            && relevant
         {
             self.spawn_refresh_slot(ctx, slot, next_options);
         } else {
@@ -2212,6 +2356,8 @@ mod tests {
     use tokio::sync::{Notify, mpsc};
 
     use super::*;
+    use crate::keychain::MemorySecretStore;
+    use crate::version_gate::CLIENT_VERSION;
 
     struct RecordingSink {
         events: Mutex<Vec<BackendEvent>>,
@@ -2458,6 +2604,13 @@ mod tests {
             options: LaunchOptions::default(),
             paths,
             persisted: PersistedConfig::default(),
+            secret_store: Arc::new(MemorySecretStore::persistent()),
+            client_version: CLIENT_VERSION.to_owned(),
+            supported_api_major: None,
+            active_target: ActiveTarget::Local {
+                connection_id: None,
+                instance_dir: root.join("instance"),
+            },
             instance_dir: root.join("instance"),
             sink,
             active_pid: Arc::new(AtomicU32::new(0)),
@@ -2475,6 +2628,14 @@ mod tests {
             allow_volatile_fallback: true,
             bootstrap_member_absent: false,
             provider_login_polling: false,
+            url_scheme_registered: false,
+            version_gate: None,
+            browser_auth_seq: 0,
+            pending_browser_auth: None,
+            setup_manifest_seq: 0,
+            pending_setup_manifest: None,
+            setup_needs_installation: false,
+            last_setup_tag: None,
             pending_loop_checks: HashMap::new(),
             review_saves: ReviewSaveQueue::default(),
             refreshes: RefreshCoordinator::default(),
@@ -2485,6 +2646,8 @@ mod tests {
             avatar_client: None,
             in_flight_avatars: HashSet::new(),
             config_save_in_flight: 0,
+            deferred_commands: VecDeque::new(),
+            preconnected_local: None,
         };
 
         // Initial reset frame is consumed without arming a refresh.
@@ -2648,6 +2811,13 @@ mod tests {
             options: LaunchOptions::default(),
             paths,
             persisted: PersistedConfig::default(),
+            secret_store: Arc::new(MemorySecretStore::persistent()),
+            client_version: CLIENT_VERSION.to_owned(),
+            supported_api_major: None,
+            active_target: ActiveTarget::Local {
+                connection_id: None,
+                instance_dir: root.join("instance"),
+            },
             instance_dir: root.join("instance"),
             sink: sink.clone(),
             active_pid: Arc::new(AtomicU32::new(0)),
@@ -2665,6 +2835,14 @@ mod tests {
             allow_volatile_fallback: true,
             bootstrap_member_absent: false,
             provider_login_polling: false,
+            url_scheme_registered: false,
+            version_gate: None,
+            browser_auth_seq: 0,
+            pending_browser_auth: None,
+            setup_manifest_seq: 0,
+            pending_setup_manifest: None,
+            setup_needs_installation: false,
+            last_setup_tag: None,
             pending_loop_checks: HashMap::new(),
             review_saves: ReviewSaveQueue::default(),
             refreshes: RefreshCoordinator::default(),
@@ -2675,6 +2853,8 @@ mod tests {
             avatar_client: None,
             in_flight_avatars: HashSet::new(),
             config_save_in_flight: 0,
+            deferred_commands: VecDeque::new(),
+            preconnected_local: None,
         };
         let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let gen0 = actor.current_gen();
@@ -2836,6 +3016,13 @@ mod tests {
             options: LaunchOptions::default(),
             paths,
             persisted: PersistedConfig::default(),
+            secret_store: Arc::new(MemorySecretStore::persistent()),
+            client_version: CLIENT_VERSION.to_owned(),
+            supported_api_major: None,
+            active_target: ActiveTarget::Local {
+                connection_id: None,
+                instance_dir: root.join("instance"),
+            },
             instance_dir: root.join("instance"),
             sink: sink.clone(),
             active_pid: Arc::new(AtomicU32::new(0)),
@@ -2853,6 +3040,14 @@ mod tests {
             allow_volatile_fallback: true,
             bootstrap_member_absent: false,
             provider_login_polling: false,
+            url_scheme_registered: false,
+            version_gate: None,
+            browser_auth_seq: 0,
+            pending_browser_auth: None,
+            setup_manifest_seq: 0,
+            pending_setup_manifest: None,
+            setup_needs_installation: false,
+            last_setup_tag: None,
             pending_loop_checks: HashMap::new(),
             review_saves: ReviewSaveQueue::default(),
             refreshes: RefreshCoordinator::default(),
@@ -2863,6 +3058,8 @@ mod tests {
             avatar_client: None,
             in_flight_avatars: HashSet::new(),
             config_save_in_flight: 0,
+            deferred_commands: VecDeque::new(),
+            preconnected_local: None,
         };
         let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let gen0 = actor.current_gen();
@@ -3072,6 +3269,15 @@ mod tests {
             options,
             paths,
             persisted: PersistedConfig::default(),
+            secret_store: Arc::new(MemorySecretStore::persistent()),
+            client_version: CLIENT_VERSION.to_owned(),
+            supported_api_major: None,
+            active_target: ActiveTarget::Remote {
+                connection_id: None,
+                origin: "http://127.0.0.1:4190".to_owned(),
+                cli_token: None,
+                cli_token_error: None,
+            },
             instance_dir: root.join("instance"),
             sink: sink.clone(),
             active_pid: Arc::new(AtomicU32::new(0)),
@@ -3101,6 +3307,14 @@ mod tests {
             allow_volatile_fallback: true,
             bootstrap_member_absent: false,
             provider_login_polling: false,
+            url_scheme_registered: false,
+            version_gate: None,
+            browser_auth_seq: 0,
+            pending_browser_auth: None,
+            setup_manifest_seq: 0,
+            pending_setup_manifest: None,
+            setup_needs_installation: false,
+            last_setup_tag: None,
             pending_loop_checks: HashMap::new(),
             review_saves: ReviewSaveQueue::default(),
             refreshes: RefreshCoordinator::default(),
@@ -3111,6 +3325,8 @@ mod tests {
             avatar_client: None,
             in_flight_avatars: HashSet::new(),
             config_save_in_flight: 2,
+            deferred_commands: VecDeque::new(),
+            preconnected_local: None,
         };
         let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
 

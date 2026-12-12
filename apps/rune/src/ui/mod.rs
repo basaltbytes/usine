@@ -3,6 +3,7 @@
 pub mod board;
 pub mod boot;
 pub mod components;
+pub mod connections;
 pub mod conversations;
 pub mod live_clock;
 pub mod loops;

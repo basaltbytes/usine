@@ -28,13 +28,18 @@ use rune_kit::shell::PaneState;
 use tokio::sync::mpsc::UnboundedSender;
 
 use usine_rune_core::api::types::{
-    Action, ApiVersions, ConfigurationCapabilitiesView, ConfigurationView, ConversationEventEntry,
-    ConversationListEntry, ConversationStatusView, ConversationView, DeskView, FactoryOverview,
-    NeedView, OperatorView, PermissionGrant, PluginOperationView, PluginsView, ProjectView,
-    ProviderStatusView, SetupStateView,
+    Action, ApiVersions, AuthInfoView, ConfigurationCapabilitiesView, ConfigurationView,
+    ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
+    DeskView, FactoryOverview, NeedView, OperatorView, PermissionGrant, PluginOperationView,
+    PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
 };
-use usine_rune_core::commands::{AppCommand, LogLine, ServerSnapshot};
+use usine_rune_core::commands::{
+    AppCommand, BrowserAuthState, LogLine, ServerSnapshot, SetupManifestState, TokenView,
+};
+use usine_rune_core::config::SavedConnection;
+use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::references::ReferenceCatalog;
+use usine_rune_core::version_gate::VersionGateState;
 
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::LiveClockStore;
@@ -92,6 +97,24 @@ pub struct AppState {
     pub sign_out_confirm_open: bool,
     pub signing_out: bool,
     pub signed_out: bool,
+    pub connections: Vec<SavedConnection>,
+    pub active_connection_id: Option<String>,
+    pub keychain_status: KeychainStatus,
+    pub auth_info: Option<AuthInfoView>,
+    pub version_gate: VersionGateState,
+    pub browser_auth: BrowserAuthState,
+    pub current_device_token: Option<TokenView>,
+    pub setup_manifest: SetupManifestState,
+    pub setup_identity_refusal: Option<Vec<SetupIdentityRefusedRepo>>,
+    pub connections_modal_open: bool,
+    pub add_remote_origin: TextEdit,
+    pub add_remote_name: TextEdit,
+    pub add_remote_error: Option<String>,
+    pub setup_app_name: TextEdit,
+    pub setup_app_org: TextEdit,
+    pub last_opened_auth_url: Option<String>,
+    pub last_opened_setup_url: Option<String>,
+    pending_incoming_urls: Vec<String>,
     pub sidebar: PaneState,
     pub route: Route,
     pub overview: Option<FactoryOverview>,
@@ -191,6 +214,24 @@ impl AppState {
             sign_out_confirm_open: false,
             signing_out: false,
             signed_out: false,
+            connections: Vec::new(),
+            active_connection_id: None,
+            keychain_status: KeychainStatus::Available,
+            auth_info: None,
+            version_gate: VersionGateState::Compatible,
+            browser_auth: BrowserAuthState::Idle,
+            current_device_token: None,
+            setup_manifest: SetupManifestState::Idle,
+            setup_identity_refusal: None,
+            connections_modal_open: false,
+            add_remote_origin: TextEdit::default(),
+            add_remote_name: TextEdit::default(),
+            add_remote_error: None,
+            setup_app_name: TextEdit::default(),
+            setup_app_org: TextEdit::default(),
+            last_opened_auth_url: None,
+            last_opened_setup_url: None,
+            pending_incoming_urls: Vec::new(),
             sidebar: PaneState::new(244.0).range(188.0, 340.0),
             route: Route::Overview,
             overview: None,
@@ -288,6 +329,11 @@ impl AppState {
         self.sign_out_confirm_open = false;
         self.signing_out = false;
         self.signed_out = false;
+        self.auth_info = None;
+        self.current_device_token = None;
+        self.setup_manifest = SetupManifestState::Idle;
+        self.setup_identity_refusal = None;
+        self.last_opened_setup_url = None;
         self.route = Route::Overview;
         self.overview = None;
         self.desk = DeskView::default();

@@ -577,7 +577,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   const watchdog = workflow.jobs.watchdog;
   assert.ok(watchdog, "watchdog job exists to bound queued runs");
   assert.equal(watchdog.needs, undefined);
-  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "flake", "packed", "latency"]);
+  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "flake", "packed", "latency", "rune"]);
 
   const workerImage = parse(
     readFileSync(new URL("../../.github/workflows/worker-image.yml", import.meta.url), "utf8"),
@@ -699,7 +699,6 @@ test("the CI aggregate fails for failed or cancelled dependencies, including mat
     }
   }
 });
-
 const assertTimingLegs = (job) => {
   const legs = job.strategy.matrix.include;
   assert.equal(job.container, "${{ matrix.container }}");
@@ -744,4 +743,29 @@ test("nightly timing tests run at 03:00 UTC on main and allow manual dispatch", 
   assert.match(report.run, /node scripts\/ci\/flaky-issues\.mjs/u);
   assert.match(report.if, /failure\(\)/u);
   assert.equal(report.env.GITHUB_TOKEN, "${{ secrets.GITHUB_TOKEN }}");
+});
+
+test("the rune job verifies clippy, workspace tests, pin alignment, and app-audit with SHA-pinned actions", () => {
+  const job = workflow.jobs.rune;
+  assert.ok(job, "rune job exists");
+  assert.equal(job["runs-on"], "ubuntu-latest");
+  assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 25);
+  assert.equal(job.permissions, undefined, "rune inherits read-only workflow permissions");
+
+  const actions = job.steps.filter(({ uses }) => uses).map(({ uses }) => uses);
+  assert.ok(actions.length >= 3, "rune uses checkout, toolchain, and rust-cache actions");
+  for (const action of actions) {
+    assert.match(action, /^[^@]+@[0-9a-f]{40}$/u, `action must be pinned by commit SHA: ${action}`);
+  }
+  const cacheStep = job.steps.find(({ uses }) => uses?.startsWith("Swatinem/rust-cache@"));
+  assert.equal(cacheStep.with.workspaces, "apps/rune -> target");
+
+  const runs = job.steps.map(({ run }) => run ?? "").join("\n");
+  assert.match(
+    runs,
+    /cargo clippy --manifest-path apps\/rune\/Cargo\.toml --workspace --all-targets -- -D warnings/u,
+  );
+  assert.match(runs, /cargo test --manifest-path apps\/rune\/Cargo\.toml --workspace/u);
+  assert.match(runs, /scripts\/check_rune_pins\.py/u);
+  assert.match(runs, /scripts\/app-audit.*--strict apps\/rune/u);
 });

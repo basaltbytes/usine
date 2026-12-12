@@ -7,17 +7,63 @@ use std::fmt;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::PermissionGrant;
+
+/// Request payload for `POST /api/auth/link/consume`.
 #[derive(Clone, Serialize)]
 pub struct ConsumeLinkRequest {
     pub token: String,
+    #[serde(rename = "as", skip_serializing_if = "Option::is_none")]
+    pub as_mode: Option<String>,
 }
 
 impl fmt::Debug for ConsumeLinkRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ConsumeLinkRequest")
             .field("token", &"[REDACTED]")
+            .field("as_mode", &self.as_mode)
             .finish()
     }
+}
+
+/// Request payload for `POST /api/auth/app/requests`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppAuthRequestPayload {
+    pub name: String,
+    pub challenge: String,
+    pub return_to: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<Vec<PermissionGrant>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+}
+
+/// Request payload for `POST /api/auth/app/token`.
+#[derive(Clone, Serialize)]
+pub struct AppAuthTokenPayload {
+    pub code: String,
+    pub verifier: String,
+}
+
+impl fmt::Debug for AppAuthTokenPayload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppAuthTokenPayload")
+            .field("code", &"[REDACTED]")
+            .field("verifier", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Request payload for `POST /api/setup/manifest`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupManifestRequest {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub return_to: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -240,8 +286,59 @@ mod tests {
 
         let link_req = ConsumeLinkRequest {
             token: "secret-one-time-token".to_owned(),
+            as_mode: Some("token".to_owned()),
         };
         assert!(!format!("{link_req:?}").contains("secret-one-time-token"));
+
+        let app_tok_req = AppAuthTokenPayload {
+            code: "secret-exchange-code".to_owned(),
+            verifier: "secret-pkce-verifier".to_owned(),
+        };
+        let app_tok_dbg = format!("{app_tok_req:?}");
+        assert!(!app_tok_dbg.contains("secret-exchange-code"));
+        assert!(!app_tok_dbg.contains("secret-pkce-verifier"));
+    }
+
+    #[test]
+    fn desktop_auth_and_setup_payloads_omit_none_optional_fields() {
+        let consume_cookie = ConsumeLinkRequest {
+            token: "tok".to_owned(),
+            as_mode: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&consume_cookie).expect("serialize"),
+            r#"{"token":"tok"}"#
+        );
+
+        let consume_token = ConsumeLinkRequest {
+            token: "tok".to_owned(),
+            as_mode: Some("token".to_owned()),
+        };
+        assert_eq!(
+            serde_json::to_string(&consume_token).expect("serialize"),
+            r#"{"token":"tok","as":"token"}"#
+        );
+
+        let app_req = AppAuthRequestPayload {
+            name: "usine desktop on dev".to_owned(),
+            challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM".to_owned(),
+            return_to: "usine-desktop://auth".to_owned(),
+            scopes: None,
+            expires_at: None,
+        };
+        let encoded_app = serde_json::to_string(&app_req).expect("serialize app req");
+        assert!(!encoded_app.contains("scopes"));
+        assert!(!encoded_app.contains("expiresAt"));
+        assert!(encoded_app.contains(r#""returnTo":"usine-desktop://auth""#));
+
+        let manifest_req = SetupManifestRequest {
+            name: "usine-local".to_owned(),
+            organization: None,
+            return_to: Some("usine-desktop://setup".to_owned()),
+        };
+        let encoded_manifest = serde_json::to_string(&manifest_req).expect("serialize manifest");
+        assert!(!encoded_manifest.contains("organization"));
+        assert!(encoded_manifest.contains(r#""returnTo":"usine-desktop://setup""#));
     }
 
     #[test]

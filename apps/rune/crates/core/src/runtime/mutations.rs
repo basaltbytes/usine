@@ -103,6 +103,7 @@ impl FetchCtx {
                     });
                 }
                 Err(err) => {
+                    self.observe_api_error(&err);
                     warn!(
                         project = %project,
                         repository = %repository,
@@ -143,6 +144,9 @@ impl FetchCtx {
                 head,
             } => {
                 let res = self.client.merge_pull(&repository, pull_number, &head).await;
+                if let Err(ref err) = res {
+                    self.observe_api_error(err);
+                }
                 let error = res.as_ref().err().map(ToString::to_string);
                 self.emit(BackendEvent::MergePullFinished {
                     repository,
@@ -204,6 +208,7 @@ impl FetchCtx {
                             None
                         }
                         Err(err) => {
+                            self.observe_api_error(&err);
                             warn!(action = label, run_id = %run_id, error = %err, "Run action failed");
                             Some(err.to_string())
                         }
@@ -728,6 +733,9 @@ impl FetchCtx {
                     .client
                     .replace_configuration_entity(&kind, &identifier, &replacement)
                     .await;
+                if let Err(ref err) = res {
+                    self.observe_api_error(err);
+                }
                 let succeeded = res.is_ok();
                 let is_stale = matches!(res, Err(ApiError::StaleRevision { .. }));
                 let mapped = res.map_err(|err| ConfigurationWriteError::from_api_error(&err));
@@ -785,6 +793,9 @@ impl FetchCtx {
                     .client
                     .delete_configuration_entity(&kind, &identifier, &write)
                     .await;
+                if let Err(ref err) = res {
+                    self.observe_api_error(err);
+                }
                 let succeeded = res.is_ok();
                 let mapped = res.map_err(|err| ConfigurationWriteError::from_api_error(&err));
                 self.emit(BackendEvent::ConfigurationEntityDeleted {
@@ -1054,6 +1065,7 @@ impl FetchCtx {
                 None
             }
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(
                     run_id = %run_id,
                     output = %name,
@@ -1067,27 +1079,55 @@ impl FetchCtx {
     }
 
     async fn execute_save_setup_identity(&self, identity: &str) {
-        match self.client.save_setup_identity(identity).await {
-            Ok(SetupIdentityOutcome::Saved) => {
-                self.finish_action("Save GitHub identity", Ok(()));
-            }
-            Ok(SetupIdentityOutcome::AccessRefused { repositories }) => {
-                let details = repositories
-                    .iter()
-                    .map(|r| format!("{}: {}", r.repository, r.message))
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                self.emit(BackendEvent::ActionFinished {
-                    label: "Save GitHub identity".to_owned(),
-                    error: Some(if details.is_empty() {
-                        "Repository access refused".to_owned()
-                    } else {
-                        details
-                    }),
-                });
+        match self.client.save_setup_identity_outcome(identity).await {
+            Ok(outcome) => {
+                self.emit(BackendEvent::SetupIdentityOutcomeLoaded(outcome.clone()));
+                match outcome {
+                    SetupIdentityOutcome::Saved => {
+                        if identity == "personal" && self.client.is_local_admin_mode() {
+                            match self.client.upgrade_to_member_session().await {
+                                Ok(Some(login)) => {
+                                    self.send_internal(InternalEvent::MemberUpgraded {
+                                        generation: self.my_gen,
+                                        login,
+                                    });
+                                }
+                                Ok(None) => {
+                                    debug!(
+                                        "Personal identity saved without immediate member upgrade"
+                                    );
+                                }
+                                Err(err) => {
+                                    self.observe_api_error(&err);
+                                    warn!(
+                                        error = %err,
+                                        "Failed to upgrade local admin token after personal identity save"
+                                    );
+                                }
+                            }
+                        }
+                        self.finish_action("Save GitHub identity", Ok(()));
+                    }
+                    SetupIdentityOutcome::AccessRefused { repositories } => {
+                        let details = repositories
+                            .iter()
+                            .map(|r| format!("{}: {}", r.repository, r.message))
+                            .collect::<Vec<_>>()
+                            .join("; ");
+                        self.emit(BackendEvent::ActionFinished {
+                            label: "Save GitHub identity".to_owned(),
+                            error: Some(if details.is_empty() {
+                                "Repository access refused".to_owned()
+                            } else {
+                                details
+                            }),
+                        });
+                    }
+                }
             }
             Err(err) => self.finish_action("Save GitHub identity", Err(err)),
         }
+        self.fetch_session().await;
         self.fetch_setup().await;
         self.fetch_overview(false).await;
     }
@@ -1185,6 +1225,7 @@ impl FetchCtx {
                 });
             }
             Err(err) => {
+                self.observe_api_error(&err);
                 warn!(action = label, error = %err, "Operator action failed");
                 self.emit(BackendEvent::ActionFinished {
                     label: label.to_owned(),

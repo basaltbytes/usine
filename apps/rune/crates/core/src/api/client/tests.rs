@@ -33,11 +33,6 @@ impl MockResponse {
             body: value.to_string(),
         }
     }
-
-    fn with_header(mut self, name: &str, value: &str) -> Self {
-        self.headers.push((name.to_owned(), value.to_owned()));
-        self
-    }
 }
 
 async fn spawn_mock_http<F>(handler: F) -> (String, Arc<Mutex<Vec<RecordedRequest>>>)
@@ -307,30 +302,62 @@ async fn sends_views_routes_without_view_header_strict_json_and_splits_loop_path
 }
 
 #[tokio::test]
-async fn upgrades_member_session_and_respects_bootstrap_mode() {
-    let bootstrap_flag = Arc::new(Mutex::new(false));
-    let bootstrap_flag_clone = Arc::clone(&bootstrap_flag);
+async fn upgrades_member_session_with_token_mode_and_respects_bootstrap_and_not_a_member() {
+    #[derive(Clone, Copy)]
+    enum Mode {
+        BootstrapTrue,
+        NotAMember403,
+        MemberFragmentUrl,
+        MemberBareNoWeb,
+    }
+
+    let mode = Arc::new(Mutex::new(Mode::BootstrapTrue));
+    let mode_clone = Arc::clone(&mode);
 
     let (base_url, recorded) = spawn_mock_http(move |req| {
+        let current = *mode_clone.lock().expect("lock");
         match (req.method.as_str(), req.target.as_str()) {
-            ("POST", "/api/auth/link") => MockResponse::json(
-                200,
-                &json!({ "url": "http://127.0.0.1:17332/sign-in#link=one-time-tok" }),
-            ),
-            ("POST", "/api/auth/link/consume") => {
-                let is_bootstrap = *bootstrap_flag_clone.lock().expect("lock");
-                MockResponse::json(200, &json!({ "ok": true, "bootstrap": is_bootstrap }))
-                    .with_header("Set-Cookie", "usine_csrf=csrf123; Path=/; SameSite=Lax")
-                    .with_header(
-                        "Set-Cookie",
-                        "usine_session=member-session-secret; Path=/; HttpOnly",
-                    )
-            }
+            ("POST", "/api/auth/link") => match current {
+                Mode::MemberBareNoWeb => MockResponse::json(200, &json!({ "url": "bare-link-tok" })),
+                _ => MockResponse::json(
+                    200,
+                    &json!({ "url": "http://127.0.0.1:17332/sign-in#link=one%2Btime-tok" }),
+                ),
+            },
+            ("POST", "/api/auth/link/consume") => match current {
+                Mode::BootstrapTrue => {
+                    MockResponse::json(200, &json!({ "ok": true, "bootstrap": true }))
+                }
+                Mode::NotAMember403 => MockResponse::json(
+                    403,
+                    &json!({
+                        "code": "auth.not_a_member",
+                        "data": {},
+                        "message": "No enrolled members yet"
+                    }),
+                ),
+                Mode::MemberFragmentUrl => MockResponse::json(
+                    200,
+                    &json!({
+                        "ok": true,
+                        "bootstrap": false,
+                        "token": "member-device-secret"
+                    }),
+                ),
+                Mode::MemberBareNoWeb => MockResponse::json(
+                    200,
+                    &json!({
+                        "ok": true,
+                        "bootstrap": false,
+                        "token": "bare-member-secret"
+                    }),
+                ),
+            },
             ("GET", "/api/auth/session") => MockResponse::json(
                 200,
                 &json!({
                     "member": { "id": 7, "login": "octocat" },
-                    "csrf": "csrf123"
+                    "csrf": "unused"
                 }),
             ),
             _ => MockResponse::json(
@@ -342,38 +369,79 @@ async fn upgrades_member_session_and_respects_bootstrap_mode() {
     .await;
 
     // 1. Bootstrap mode keeps admin token and returns Ok(None).
-    *bootstrap_flag.lock().expect("lock") = true;
+    *mode.lock().expect("lock") = Mode::BootstrapTrue;
     let bootstrap_client = UsineClient::new(&base_url, "admin-tok").expect("client");
-    let upgraded = bootstrap_client
-        .upgrade_to_member_session()
-        .await
-        .expect("bootstrap consume");
-    assert_eq!(upgraded, None);
+    assert_eq!(
+        bootstrap_client
+            .upgrade_to_member_session()
+            .await
+            .expect("bootstrap consume"),
+        None
+    );
     assert_eq!(bootstrap_client.active_bearer(), "admin-tok");
 
-    // 2. Normal mode upgrades to member session token.
-    *bootstrap_flag.lock().expect("lock") = false;
+    // 2. 403 auth.not_a_member (0 members with as:"token") keeps local admin token and returns Ok(None).
+    *mode.lock().expect("lock") = Mode::NotAMember403;
+    let setup_client = UsineClient::new(&base_url, "admin-tok").expect("client");
+    assert_eq!(
+        setup_client
+            .upgrade_to_member_session()
+            .await
+            .expect("not a member stays on admin"),
+        None
+    );
+    assert_eq!(setup_client.active_bearer(), "admin-tok");
+
+    // 3. Normal mode upgrades via JSON token (no Set-Cookie) and percent-decodes #link=.
+    *mode.lock().expect("lock") = Mode::MemberFragmentUrl;
     let client = UsineClient::new(&base_url, "admin-tok").expect("client");
     let login = client
         .upgrade_to_member_session()
         .await
         .expect("member upgrade");
     assert_eq!(login.as_deref(), Some("octocat"));
-    assert_eq!(client.active_bearer(), "member-session-secret");
+    assert_eq!(client.active_bearer(), "member-device-secret");
     assert_eq!(client.member_login().as_deref(), Some("octocat"));
 
-    // Verify /api/auth/session was queried using the member session bearer.
+    // 4. Bare token from --no-web server upgrades cleanly as well.
+    *mode.lock().expect("lock") = Mode::MemberBareNoWeb;
+    let bare_client = UsineClient::new(&base_url, "admin-tok").expect("client");
+    assert_eq!(
+        bare_client
+            .upgrade_to_member_session()
+            .await
+            .expect("bare token upgrade")
+            .as_deref(),
+        Some("octocat")
+    );
+    assert_eq!(bare_client.active_bearer(), "bare-member-secret");
+
+    // Verify ConsumeLink payloads sent `as: "token"` and decoded tokens, and session used member token.
     let reqs = recorded.lock().expect("lock").clone();
+    let consume_reqs: Vec<&RecordedRequest> = reqs
+        .iter()
+        .filter(|r| r.target == "/api/auth/link/consume")
+        .collect();
+    assert_eq!(consume_reqs.len(), 4);
+    assert_eq!(
+        serde_json::from_str::<Value>(&consume_reqs[2].body).expect("parse fragment consume"),
+        json!({ "token": "one+time-tok", "as": "token" })
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&consume_reqs[3].body).expect("parse bare consume"),
+        json!({ "token": "bare-link-tok", "as": "token" })
+    );
+
     let session_req = reqs
         .iter()
         .find(|r| r.target == "/api/auth/session")
         .expect("session call");
     assert_eq!(
         session_req.headers.get("authorization").map(String::as_str),
-        Some("Bearer member-session-secret")
+        Some("Bearer member-device-secret")
     );
 
-    // 3. Structured HTTP error decoding.
+    // 5. Structured HTTP error decoding.
     let err = client.overview().await.expect_err("409 error");
     match err {
         ApiError::Http {
@@ -2125,4 +2193,240 @@ async fn versions_operations_and_plugins_endpoints_match_wire_contract() {
     assert_eq!(reqs[7].target, "/api/views/configuration");
     assert!(!reqs[7].headers.contains_key("x-usine-view"));
     assert_eq!(reqs[8].target, "/api/configuration/capabilities");
+}
+
+#[tokio::test]
+async fn desktop_auth_info_pkce_setup_manifest_and_identity_endpoints_match_1645() {
+    use crate::api::types::{
+        AppAuthRequestPayload, AppAuthTokenPayload, SetupIdentityOutcome, SetupIdentityRefusedRepo,
+        SetupManifestRequest,
+    };
+
+    let info_with_ui = Arc::new(Mutex::new(true));
+    let info_with_ui_clone = Arc::clone(&info_with_ui);
+
+    let (base_url, recorded) = spawn_mock_http(move |req| {
+        match (req.method.as_str(), req.target.as_str()) {
+            ("GET", "/api/auth/info") => {
+                if *info_with_ui_clone.lock().expect("lock") {
+                    MockResponse::json(
+                        200,
+                        &json!({ "github": true, "uiUrl": "https://ui.example.com" }),
+                    )
+                } else {
+                    MockResponse::json(200, &json!({ "github": false, "uiUrl": null }))
+                }
+            }
+            ("POST", "/api/auth/app/requests") => {
+                MockResponse::json(200, &json!({ "request": "app-req-42" }))
+            }
+            ("POST", "/api/auth/app/token") => {
+                if req.body.contains("bad-code") {
+                    MockResponse::json(
+                        401,
+                        &json!({
+                            "code": "auth.app_code_refused",
+                            "data": {},
+                            "message": "Authorization code refused"
+                        }),
+                    )
+                } else {
+                    MockResponse::json(200, &json!({ "token": "issued-device-token" }))
+                }
+            }
+            ("POST", "/api/setup/manifest") => MockResponse::json(
+                200,
+                &json!({
+                    "action": "https://github.com/settings/apps/new",
+                    "manifest": "{\"name\":\"usine\"}",
+                    "start": "http://127.0.0.1:7331/api/setup/app/start?state=st-1"
+                }),
+            ),
+            ("POST", "/api/setup/identity") => {
+                if req.body.contains("personal") {
+                    MockResponse::json(
+                        200,
+                        &json!({
+                            "_tag": "AccessRefused",
+                            "repositories": [
+                                { "repository": "acme/private", "message": "Grant push access" }
+                            ]
+                        }),
+                    )
+                } else {
+                    MockResponse::json(200, &json!({ "_tag": "Saved" }))
+                }
+            }
+            _ => MockResponse::json(
+                404,
+                &json!({ "code": "http.not_found", "data": {}, "message": req.target }),
+            ),
+        }
+    })
+    .await;
+
+    // 1. Public client: GET /api/auth/info (uiUrl present and null), no Authorization header.
+    let public = UsineClient::new_public(&base_url).expect("public client");
+    assert!(public.is_public());
+    assert!(!public.is_remote());
+    assert!(!public.is_local_admin_mode());
+    assert_eq!(public.auth_mode(), AuthMode::Public);
+
+    let info1 = public.auth_info().await.expect("auth info with uiUrl");
+    assert!(info1.github);
+    assert_eq!(info1.ui_url.as_deref(), Some("https://ui.example.com"));
+
+    *info_with_ui.lock().expect("lock") = false;
+    let info2 = public.auth_info().await.expect("auth info null uiUrl");
+    assert!(!info2.github);
+    assert_eq!(info2.ui_url, None);
+
+    // 2. POST /api/auth/app/requests via Public omits Authorization; via LocalAdmin includes Bearer.
+    let app_payload = AppAuthRequestPayload {
+        name: "usine desktop on mac".to_owned(),
+        challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM".to_owned(),
+        return_to: "usine-desktop://auth".to_owned(),
+        scopes: None,
+        expires_at: None,
+    };
+    let pub_req = public
+        .create_app_auth_request(&app_payload)
+        .await
+        .expect("public app request");
+    assert_eq!(pub_req.request, "app-req-42");
+
+    let local = UsineClient::new(&base_url, "local-admin-secret").expect("local client");
+    assert!(local.is_local_admin_mode());
+    let local_req = local
+        .create_app_auth_request(&app_payload)
+        .await
+        .expect("local admin app request");
+    assert_eq!(local_req.request, "app-req-42");
+
+    // 3. POST /api/auth/app/token succeeds (200) and decodes 401 auth.app_code_refused.
+    let token_ok = public
+        .exchange_app_auth_token(&AppAuthTokenPayload {
+            code: "good-code".to_owned(),
+            verifier: "good-verifier".to_owned(),
+        })
+        .await
+        .expect("exchange ok");
+    assert_eq!(token_ok.token, "issued-device-token");
+
+    let token_err = public
+        .exchange_app_auth_token(&AppAuthTokenPayload {
+            code: "bad-code".to_owned(),
+            verifier: "bad-verifier".to_owned(),
+        })
+        .await
+        .expect_err("exchange refused");
+    assert!(matches!(
+        token_err,
+        ApiError::Http { status: 401, code: Some(ref c), .. } if c == "auth.app_code_refused"
+    ));
+
+    // 4. POST /api/setup/manifest with returnTo and POST /api/setup/identity (Saved & AccessRefused).
+    let manifest = local
+        .create_setup_manifest(&SetupManifestRequest {
+            name: "usine-dev".to_owned(),
+            organization: None,
+            return_to: Some("usine-desktop://setup".to_owned()),
+        })
+        .await
+        .expect("setup manifest");
+    assert_eq!(manifest.action, "https://github.com/settings/apps/new");
+    assert_eq!(
+        manifest.start.as_deref(),
+        Some("http://127.0.0.1:7331/api/setup/app/start?state=st-1")
+    );
+
+    assert_eq!(
+        local
+            .save_setup_identity_outcome("app")
+            .await
+            .expect("saved"),
+        SetupIdentityOutcome::Saved
+    );
+    assert_eq!(
+        local
+            .save_setup_identity_outcome("personal")
+            .await
+            .expect("access refused"),
+        SetupIdentityOutcome::AccessRefused {
+            repositories: vec![SetupIdentityRefusedRepo {
+                repository: "acme/private".to_owned(),
+                message: "Grant push access".to_owned(),
+            }],
+        }
+    );
+
+    let reqs = recorded.lock().expect("lock").clone();
+    // Public requests never send Authorization.
+    assert!(!reqs[0].headers.contains_key("authorization"));
+    assert!(!reqs[2].headers.contains_key("authorization"));
+    assert!(!reqs[4].headers.contains_key("authorization"));
+    // LocalAdmin app request sends Authorization: Bearer <local_admin_token> for first-member enrolment.
+    assert_eq!(
+        reqs[3].headers.get("authorization").map(String::as_str),
+        Some("Bearer local-admin-secret")
+    );
+}
+
+#[tokio::test]
+async fn sends_api_version_header_decodes_426_and_never_follows_redirects() {
+    let (other_base, other_recorded) =
+        spawn_mock_http(|_| MockResponse::json(200, &json!({ "stolen": true }))).await;
+    let redirect_target = format!("{other_base}/steal");
+
+    let (base_url, recorded) = spawn_mock_http(move |req| match req.target.as_str() {
+        "/api/views/overview" => MockResponse::json(
+            426,
+            &json!({
+                "code": "api.version_mismatch",
+                "data": { "server": "0.15.0", "client": "0.14.0" },
+                "message": "Client 0\\.14\\.0 cannot talk to server 0\\.15\\.0"
+            }),
+        ),
+        "/api/views/desk" => MockResponse {
+            status: 302,
+            headers: vec![("location".to_owned(), redirect_target.clone())],
+            body: String::new(),
+        },
+        _ => MockResponse::json(404, &json!({ "code": "http.not_found", "data": {}, "message": "not found" })),
+    })
+    .await;
+
+    let client = UsineClient::new_remote(&base_url, "super-secret-bearer")
+        .expect("remote client")
+        .with_client_version(Some("0.14.0".to_owned()));
+    assert_eq!(client.client_version(), Some("0.14.0"));
+
+    // 1. 426 api.version_mismatch decodes cleanly and x-usine-api-version header was sent.
+    let err = client.overview().await.expect_err("426 mismatch");
+    assert!(matches!(
+        err,
+        ApiError::VersionMismatch {
+            ref server,
+            ref client,
+            ..
+        } if server == "0.15.0" && client == "0.14.0"
+    ));
+
+    // 2. 302 redirect to another host is NOT followed and never leaks Authorization.
+    let redir_err = client.desk().await.expect_err("302 not followed");
+    assert!(matches!(redir_err, ApiError::Http { status: 302, .. }));
+    assert!(
+        other_recorded.lock().expect("lock").is_empty(),
+        "redirect target host must never receive forwarded request or Authorization header"
+    );
+
+    let reqs = recorded.lock().expect("lock").clone();
+    assert_eq!(
+        reqs[0].headers.get("x-usine-api-version").map(String::as_str),
+        Some("0.14.0")
+    );
+    assert_eq!(
+        reqs[1].headers.get("x-usine-api-version").map(String::as_str),
+        Some("0.14.0")
+    );
 }

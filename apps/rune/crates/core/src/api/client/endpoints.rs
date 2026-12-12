@@ -5,28 +5,30 @@ use serde_json::{Map, Value};
 
 use crate::api::client::{ApiError, UsineClient, split_repository};
 use crate::api::types::{
-    AddMemberRequest, AnswerPermissionRequest, ApiVersions, AttemptPayloadRequest,
-    AttentionKeyRequest, AttentionView, AuthSessionResponse, ConfigurationCapabilitiesView,
-    ConfigurationEntityView, ConfigurationHeadResponse, ConfigurationReplacement,
-    ConfigurationRevisionDetailView, ConfigurationRevisionPage, ConfigurationRevisionView,
-    ConfigurationView, ConfigurationWrite, ConfigurationWriteProgress, ConversationAnchorPayload,
-    ConversationEventsResponse, ConversationListEntry, ConversationListResponse,
-    ConversationScopePayload, ConversationStatusView, ConversationView, CreateConversationRequest,
-    CreateTokenRequest, CreatedTokenResponse, CycleBudgetResetRequest, CycleBudgetResetView,
-    DeskView, DisconnectProviderRequest, EditAndRetryRequest, FactoryOverview, FileChangesScope,
-    FileChangesView, GitHubIdentityView, InstanceTokenView, InterveneRequest, InterventionTarget,
-    ItemView, LaneItemsPage, LaneMoveRequest, LoopCheckResponse, LoopDraftRequest,
-    LoopPreviewRequest, LoopPreviewResponse, MarkReadRequest, MemberView, MergePullRequest,
-    Message, OkResponse, OperationCallRequest, OperatorActionPayload, PermissionRequestView,
-    PickOutcomeRequest, PluginOperationView, PluginPreflightView, PluginsView, ProjectView,
-    ProviderLoginView, ProviderStatusView, PullRequestMergeCheckView, PullRequestMergedView,
-    RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
-    RunTextPageView, SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest,
-    SetTokenScopesRequest, SetupIdentityOutcome, SetupRuntimeResponse, SetupStateView,
-    StandingGrantView, StandingGrantsView, StartProviderLoginRequest, StatisticsView,
-    StatisticsWindow, SubmitProviderCodeRequest, SupervisorActionsView, TaskDetailView,
-    TaskRunsPageView, TaskView, TurnView, UpgradeRequest, UpgradeView, WorkerPreflightView,
-    WorkersResponse,
+    AddMemberRequest, AnswerPermissionRequest, ApiVersions, AppAuthRequestPayload,
+    AppAuthRequestResponse, AppAuthTokenPayload, AppAuthTokenResponse, AttemptPayloadRequest,
+    AttentionKeyRequest, AttentionView, AuthInfoView, AuthSessionResponse,
+    ConfigurationCapabilitiesView, ConfigurationEntityView, ConfigurationHeadResponse,
+    ConfigurationReplacement, ConfigurationRevisionDetailView, ConfigurationRevisionPage,
+    ConfigurationRevisionView, ConfigurationView, ConfigurationWrite, ConfigurationWriteProgress,
+    ConversationAnchorPayload, ConversationEventsResponse, ConversationListEntry,
+    ConversationListResponse, ConversationScopePayload, ConversationStatusView, ConversationView,
+    CreateConversationRequest, CreateTokenRequest, CreatedTokenResponse, CycleBudgetResetRequest,
+    CycleBudgetResetView, DeskView, DisconnectProviderRequest, EditAndRetryRequest,
+    FactoryOverview, FileChangesScope, FileChangesView, GitHubIdentityView, InstanceTokenView,
+    InterveneRequest, InterventionTarget, ItemView, LaneItemsPage, LaneMoveRequest,
+    LoopCheckResponse, LoopDraftRequest, LoopPreviewRequest, LoopPreviewResponse, MarkReadRequest,
+    MemberView, MergePullRequest, Message, OkResponse, OperationCallRequest,
+    OperatorActionPayload, PermissionRequestView, PickOutcomeRequest, PluginOperationView,
+    PluginPreflightView, PluginsView, ProjectView, ProviderLoginView, ProviderStatusView,
+    PullRequestMergeCheckView, PullRequestMergedView, RepositoryLabelView, RunAgainResult,
+    RunDetailView, RunGitHubChangesView, RunStatisticsView, RunTextPageView,
+    SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest, SetTokenScopesRequest,
+    SetupIdentityOutcome, SetupManifestRequest, SetupManifestResponse, SetupRuntimeResponse,
+    SetupStateView, StandingGrantView, StandingGrantsView, StartProviderLoginRequest,
+    StatisticsView, StatisticsWindow, SubmitProviderCodeRequest, SupervisorActionsView,
+    TaskDetailView, TaskRunsPageView, TaskView, TurnView, UpgradeRequest, UpgradeView,
+    WorkerPreflightView, WorkersResponse,
 };
 use crate::commands::{InterveneKind, PermissionAnswer, RunActionKind};
 use crate::walkthrough::WalkthroughReviewState;
@@ -1030,6 +1032,34 @@ impl UsineClient {
     // Session, Members, GitHub Identity & Tokens
     // -----------------------------------------------------------------------
 
+    /// Reads sign-in availability and optional public UI origin from `GET /api/auth/info`.
+    pub async fn auth_info(&self) -> Result<AuthInfoView, ApiError> {
+        self.get_public(&["api", "auth", "info"]).await
+    }
+
+    /// Starts a browser PKCE app authorization request via `POST /api/auth/app/requests`.
+    ///
+    /// Attaches `Authorization: Bearer` only when the client holds a token (for example, the local
+    /// admin token during first-member GitHub App enrollment); omits `Authorization` in
+    /// [`AuthMode::Public`](crate::api::client::AuthMode::Public).
+    pub async fn create_app_auth_request(
+        &self,
+        payload: &AppAuthRequestPayload,
+    ) -> Result<AppAuthRequestResponse, ApiError> {
+        self.send_json_optional_auth(Method::POST, &["api", "auth", "app", "requests"], payload)
+            .await
+    }
+
+    /// Exchanges a one-time PKCE authorization code and verifier for a member device token via
+    /// `POST /api/auth/app/token`.
+    pub async fn exchange_app_auth_token(
+        &self,
+        payload: &AppAuthTokenPayload,
+    ) -> Result<AppAuthTokenResponse, ApiError> {
+        self.post_public(&["api", "auth", "app", "token"], payload)
+            .await
+    }
+
     /// Reads the current authenticated session, effective permissions, and operation ceiling.
     pub async fn session(&self) -> Result<AuthSessionResponse, ApiError> {
         self.get_json(&["api", "auth", "session"], &[]).await
@@ -1120,6 +1150,24 @@ impl UsineClient {
             },
         )
         .await
+    }
+
+    /// Alias for [`Self::save_setup_identity`] returning the structured [`SetupIdentityOutcome`].
+    pub async fn save_setup_identity_outcome(
+        &self,
+        identity: &str,
+    ) -> Result<SetupIdentityOutcome, ApiError> {
+        self.save_setup_identity(identity).await
+    }
+
+    /// Prepares a GitHub App manifest form and optional cookie-free browser start URL via
+    /// `POST /api/setup/manifest`.
+    pub async fn create_setup_manifest(
+        &self,
+        payload: &SetupManifestRequest,
+    ) -> Result<SetupManifestResponse, ApiError> {
+        self.send_json(Method::POST, &["api", "setup", "manifest"], payload)
+            .await
     }
 
     pub async fn activate_setup(&self) -> Result<OkResponse, ApiError> {

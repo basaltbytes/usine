@@ -1,7 +1,12 @@
 //! Shared Catppuccin Mocha UI primitives and reusable view helpers.
 
+mod link_routing;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
+pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};
+pub(crate) use link_routing::{is_http_or_https_url, is_root_relative_link};
 
 use rune::{
     Area, Color, Cursor, Cycle, El, FillRule, Icon, MotionIntent, Path, ScrollSpec, Shadow, Shape,
@@ -411,7 +416,7 @@ pub fn item_mark_el(
         "Issue"
     };
     let tip = format!("{kind_word} #{number}, {state_word}");
-    let href = url.filter(|u| u.starts_with("http://") || u.starts_with("https://"));
+    let href = url.filter(|u| is_http_or_https_url(u));
 
     let num_font = rune::TextStyle::new(12.0, 400.0)
         .mono()
@@ -721,17 +726,6 @@ pub fn page_scroll(key: &str, content: El, theme: &UsineTheme) -> El {
         })
         .child(content.w_full().px(24.0).py(20.0).gap(20.0))
         .scroll_bar(&theme.kit)
-}
-
-/// Opens an external HTTP(S) URL via Rune's host launcher, surfacing errors as a toast.
-pub fn open_external_url(state: &mut AppState, url: &str, tx: &mut Tx) {
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        state.push_toast_tx("Refused to open non-HTTP(S) link", true, tx);
-        return;
-    }
-    if let Err(err) = tx.open_url(url) {
-        state.push_toast_tx(format!("Could not open link: {err}"), true, tx);
-    }
 }
 
 /// Floating dismissible toast stack rendered in the overlay layer with auto-dismissal and

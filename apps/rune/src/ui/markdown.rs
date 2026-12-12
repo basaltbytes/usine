@@ -21,7 +21,8 @@ use usine_rune_core::references::{
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    github_label_chip_with_max_w, item_state_icon, open_external_url, usine_mark_running_el,
+    github_label_chip_with_max_w, is_http_or_https_url, is_root_relative_link, item_state_icon,
+    open_external_url, open_markdown_link, usine_mark_running_el,
 };
 
 const MAX_SENTENCE_TITLE_WIDTH: f32 = 160.0;
@@ -48,6 +49,7 @@ struct MarkdownStructure {
 
 #[derive(Clone)]
 enum LinkAction {
+    MarkdownUrl(String),
     ExternalUrl(String),
     Loop { project_id: String, name: String },
     Agent(String),
@@ -190,7 +192,7 @@ pub fn plain_markdown_el(
         } else {
             "mocha-code-frame-v1"
         })
-        .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx));
+        .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_markdown_link(s, url, tx));
     if streaming {
         md = md.reveal(0.16);
     }
@@ -396,7 +398,7 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
             } else {
                 src.clone()
             };
-            if src.starts_with("http://") || src.starts_with("https://") {
+            if is_http_or_https_url(src) {
                 let href = src.clone();
                 row()
                     .key(block_key.to_owned())
@@ -874,7 +876,7 @@ fn render_inline_el(
             segment_links.push((oa, ob));
             let lid = format!("md-link-{next_link_id}");
             *next_link_id += 1;
-            link_actions.insert(lid.clone(), LinkAction::ExternalUrl(url.clone()));
+            link_actions.insert(lid.clone(), LinkAction::MarkdownUrl(url.clone()));
             out_spans.push(
                 Span::new(oa, ob)
                     .color(theme.colors.mauve)
@@ -882,8 +884,10 @@ fn render_inline_el(
             );
             let mut link = Link::new(oa..ob, lid)
                 .hover(LinkPaint::default().color(theme.colors.mauve).underline(theme.colors.mauve));
-            if url.starts_with("http://") || url.starts_with("https://") {
+            if is_http_or_https_url(url) {
                 link = link.href(url.clone()).help(url.clone());
+            } else if is_root_relative_link(url) {
+                link = link.help(url.clone());
             }
             out_links.push(link);
         }
@@ -1124,6 +1128,7 @@ fn render_inline_el(
                 return;
             };
             match action {
+                LinkAction::MarkdownUrl(url) => open_markdown_link(s, url, tx),
                 LinkAction::ExternalUrl(url) => open_external_url(s, url, tx),
                 LinkAction::Loop { project_id, name } => activate_loop_link(s, project_id, name),
                 LinkAction::Agent(name) => {
@@ -2152,5 +2157,181 @@ mod tests {
                 worker: "local-worker".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn markdown_links_route_ui_url_and_relative_in_place_and_block_non_http_schemes() {
+        use usine_rune_core::api::types::AuthInfoView;
+
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-md-links"), Some(tx));
+        seed_ready_base(&mut state);
+        state.auth_info = Some(AuthInfoView {
+            github: true,
+            ui_url: Some("https://usine.example.com".to_owned()),
+        });
+
+        fn render_links_md(s: &AppState, _cx: &mut Cx<AppState>) -> El {
+            let scope = ReferenceScope {
+                project: Some("core"),
+                repository: Some("acme/core"),
+                sources: &[],
+            };
+            // Top block uses `plain_markdown_el` (no reference candidates); bottom block includes
+            // `#142` so it exercises `usine_markdown_el`'s custom `render_inline_el` path too!
+            col()
+                .w(680.0)
+                .h(420.0)
+                .padding(16.0)
+                .gap(12.0)
+                .child(super::plain_markdown_el(
+                    "[Open task](https://usine.example.com/projects/p/tasks/12?repository=o/r)\n\n\
+                     [Open run](/runs/run-42)\n\n\
+                     [GitHub PR](https://github.com/o/r/pull/3)\n\n\
+                     [Local file](file:///etc/passwd)\n\n\
+                     [Script link](javascript:alert(1))",
+                    "plain-links",
+                    false,
+                    false,
+                    &s.theme,
+                ))
+                .child(usine_markdown_el(
+                    "See #142\n\n\
+                     [Rich run](/runs/run-99)\n\n\
+                     [Rich task](https://usine.example.com/projects/p/tasks/12?repository=o/r)\n\n\
+                     [Rich PR](https://github.com/o/r/pull/3)\n\n\
+                     [Rich file](file:///etc/passwd)",
+                    scope,
+                    s,
+                    "rich-links",
+                    false,
+                    false,
+                    &s.theme,
+                ))
+        }
+
+        let mut rt = Runtime::new(state, render_links_md, (680.0, 420.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let click_link_text = |rt: &mut Runtime<AppState>, label: &str| {
+            let rect = rt
+                .elements()
+                .into_iter()
+                .find(|el| el.text.as_deref() == Some(label))
+                .map(|el| el.rect)
+                .unwrap_or_else(|| panic!("expected rendered link text `{label}`"));
+            let (x, y) = (rect[0] + 16.0, rect[1] + rect[3] * 0.5);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+        };
+
+        // --- plain_markdown_el path ---
+        // 1. `<uiUrl>/projects/p/tasks/12?repository=o/r` navigates in place with 0 open_url calls.
+        click_link_text(&mut rt, "Open task");
+        assert_eq!(
+            rt.state.route,
+            Route::TaskDetail {
+                project: "p".to_owned(),
+                repository: "o/r".to_owned(),
+                number: 12,
+            }
+        );
+        assert!(rt.take_url_requests().is_empty());
+
+        // 2. Root-relative `/runs/run-42` navigates in place with 0 open_url calls.
+        click_link_text(&mut rt, "Open run");
+        assert_eq!(
+            rt.state.route,
+            Route::RunDetail {
+                project: None,
+                run_id: "run-42".to_owned(),
+            }
+        );
+        assert!(rt.take_url_requests().is_empty());
+
+        // 3. External `https://github.com/o/r/pull/3` keeps route and records URL request.
+        click_link_text(&mut rt, "GitHub PR");
+        assert_eq!(
+            rt.state.route,
+            Route::RunDetail {
+                project: None,
+                run_id: "run-42".to_owned(),
+            }
+        );
+        assert_eq!(
+            rt.take_url_requests(),
+            vec!["https://github.com/o/r/pull/3".to_owned()]
+        );
+
+        // 4. `file:///etc/passwd` and `javascript:alert(1)` refuse with error toast & 0 open_url.
+        for label in ["Local file", "Script link"] {
+            rt.state.toast_stack = rune_kit::ToastStack::default();
+            click_link_text(&mut rt, label);
+            assert_eq!(
+                rt.state.route,
+                Route::RunDetail {
+                    project: None,
+                    run_id: "run-42".to_owned(),
+                }
+            );
+            assert!(rt.take_url_requests().is_empty());
+            assert!(
+                rt.state.has_error_toast("non-HTTP(S)"),
+                "expected non-HTTP(S) error toast for {label}"
+            );
+        }
+
+        // --- usine_markdown_el custom render_inline_el path ---
+        click_link_text(&mut rt, "Rich run");
+        assert_eq!(
+            rt.state.route,
+            Route::RunDetail {
+                project: None,
+                run_id: "run-99".to_owned(),
+            }
+        );
+        assert!(rt.take_url_requests().is_empty());
+
+        click_link_text(&mut rt, "Rich task");
+        assert_eq!(
+            rt.state.route,
+            Route::TaskDetail {
+                project: "p".to_owned(),
+                repository: "o/r".to_owned(),
+                number: 12,
+            }
+        );
+        assert!(rt.take_url_requests().is_empty());
+
+        click_link_text(&mut rt, "Rich PR");
+        assert_eq!(
+            rt.state.route,
+            Route::TaskDetail {
+                project: "p".to_owned(),
+                repository: "o/r".to_owned(),
+                number: 12,
+            }
+        );
+        assert_eq!(
+            rt.take_url_requests(),
+            vec!["https://github.com/o/r/pull/3".to_owned()]
+        );
+
+        rt.state.toast_stack = rune_kit::ToastStack::default();
+        click_link_text(&mut rt, "Rich file");
+        assert_eq!(
+            rt.state.route,
+            Route::TaskDetail {
+                project: "p".to_owned(),
+                repository: "o/r".to_owned(),
+                number: 12,
+            }
+        );
+        assert!(rt.take_url_requests().is_empty());
+        assert!(rt.state.has_error_toast("non-HTTP(S)"));
     }
 }

@@ -25,6 +25,11 @@ use crate::ui::scenes_full::{
     scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
 
+#[path = "scenes_desktop.rs"]
+mod scenes_desktop;
+
+use self::scenes_desktop::{scene_browser_sign_in, scene_connections, scene_version_mismatch};
+
 type SceneEntry = (&'static str, fn(&mut AppState));
 
 static SCENES: &[SceneEntry] = &[
@@ -58,9 +63,12 @@ static SCENES: &[SceneEntry] = &[
     ("history", scene_history),
     ("members", scene_members),
     ("tokens", scene_tokens),
+    ("connections", scene_connections),
+    ("browser-sign-in", scene_browser_sign_in),
+    ("version-mismatch", scene_version_mismatch),
 ];
 
-/// Returns all 30 deterministic headless scenes for `--scene` / `--snap` and tests.
+/// Returns all 33 deterministic headless scenes for `--scene` / `--snap` and tests.
 pub fn scenes() -> &'static [SceneEntry] {
     SCENES
 }

@@ -11,37 +11,24 @@ use usine_rune_core::commands::{AppCommand, LogStream, ServerPhase};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{status_badge, usine_mark_el, usine_mark_running_el};
+use crate::ui::connections;
 
 /// Dedicated screen shown after the operator signs out so no stale private data or connecting
 /// spinner remains visible.
 pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
-    let is_remote = state.server.remote_origin.is_some();
-    let origin_url = state
-        .server
-        .url
-        .clone()
-        .or_else(|| state.server.remote_origin.clone())
-        .unwrap_or_else(|| "https://your-usine-host".to_owned());
-
-    let subtitle = if is_remote {
-        "You signed out of this remote usine instance. If you revoked the device token, relaunch Rune with a new USINE_TOKEN. If you disconnected locally, you can reconnect below or switch to a local folder."
+    let card = if connections::is_remote_connection(state) {
+        col()
+            .key("signed-out-card")
+            .w_full()
+            .max_w(640.0)
+            .padding(24.0)
+            .gap(16.0)
+            .radius(theme.kit.radius.lg)
+            .fill(theme.colors.mantle)
+            .border(1.0, theme.colors.border_subtle)
+            .child(connections::remote_sign_in_panel(state, theme))
     } else {
-        "You signed out of the current session. Sign back in to resume working on this local instance, or switch to another instance folder."
-    };
-
-    let primary_btn = if is_remote {
-        Button::new("Reconnect")
-            .icon(&icons::REFRESH)
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Large)
-            .on_press(|s: &mut AppState| {
-                s.signed_out = false;
-                s.send(AppCommand::RetryServer);
-            })
-            .build(&theme.kit)
-            .key("signed-out-reconnect-btn")
-    } else {
-        Button::new("Sign in")
+        let sign_in_btn = Button::new("Sign in")
             .icon(&icons::KEY)
             .variant(ButtonVariant::Contrast)
             .control_size(ControlSize::Large)
@@ -54,150 +41,116 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
                 }
             })
             .build(&theme.kit)
-            .key("signed-out-sign-in-btn")
-    };
+            .key("signed-out-sign-in-btn");
 
-    let switch_folder_btn = Button::new("Switch folder…")
-        .icon(&icons::FOLDER)
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Large)
-        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-            let opts = FileDialogOptions {
-                title: "Choose usine instance folder".to_owned(),
-                directory: Some(state.server.instance_dir.clone()),
-                ..Default::default()
-            };
-            tx.open_folder(opts, |s: &mut AppState, res, _| {
-                if let Ok(Some(path)) = res {
-                    s.switch_instance(path);
-                }
-            });
-        })
-        .build(&theme.kit)
-        .key("signed-out-switch-folder");
+        let connections_btn = Button::new("Connections…")
+            .icon(&icons::SERVER)
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::Large)
+            .on_press(|s: &mut AppState| {
+                s.add_remote_error = None;
+                s.connections_modal_open = true;
+            })
+            .build(&theme.kit)
+            .key("signed-out-connections-btn");
 
-    let header = col()
-        .w_full()
-        .gap(10.0)
-        .items_center()
-        .child(
-            row()
-                .size(56.0, 56.0)
-                .radius(14.0)
-                .center()
-                .fill(theme.colors.base)
-                .border(1.0, theme.colors.border_strong)
-                .child(usine_mark_el(32.0)),
-        )
-        .child(status_badge("paused", Some("Signed out"), theme))
-        .child(
-            text("Signed out")
-                .font(theme.heading_xl())
-                .color(theme.colors.text),
-        )
-        .child(
-            text(subtitle)
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
-                .wrap()
-                .max_w(520.0),
-        )
-        .child(
-            row()
-                .pt(4.0)
-                .gap(8.0)
-                .center_y()
-                .flex_wrap()
-                .child(primary_btn)
-                .child(switch_folder_btn),
-        );
+        let switch_folder_btn = Button::new("Switch folder…")
+            .icon(&icons::FOLDER)
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Large)
+            .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
+                let opts = FileDialogOptions {
+                    title: "Choose usine instance folder".to_owned(),
+                    directory: Some(state.server.instance_dir.clone()),
+                    ..Default::default()
+                };
+                tx.open_folder(opts, |s: &mut AppState, res, _| {
+                    if let Ok(Some(path)) = res {
+                        s.switch_instance(path);
+                    }
+                });
+            })
+            .build(&theme.kit)
+            .key("signed-out-switch-folder");
 
-    let target_heading = if is_remote {
-        "Remote origin"
-    } else {
-        "Instance folder"
-    };
-    let target_value = if is_remote {
-        origin_url.clone()
-    } else {
-        state.server.instance_dir.display().to_string()
-    };
-
-    let target_row = row()
-        .w_full()
-        .px(14.0)
-        .py(10.0)
-        .gap(10.0)
-        .center_y()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            icon(
-                if is_remote {
-                    &icons::EXTERNAL
-                } else {
-                    &icons::FOLDER
-                },
-                15.0,
+        let header = col()
+            .w_full()
+            .gap(10.0)
+            .items_center()
+            .child(
+                row()
+                    .size(56.0, 56.0)
+                    .radius(14.0)
+                    .center()
+                    .fill(theme.colors.base)
+                    .border(1.0, theme.colors.border_strong)
+                    .child(usine_mark_el(32.0)),
             )
-            .color(theme.colors.mauve),
-        )
-        .child(
-            col()
-                .gap(2.0)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    text(target_heading)
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
-                )
-                .child(
-                    text(target_value)
-                        .font(theme.kit.ty.mono)
-                        .color(theme.colors.text)
-                        .truncate(),
-                ),
-        );
+            .child(status_badge("paused", Some("Signed out"), theme))
+            .child(
+                text("Signed out")
+                    .font(theme.heading_xl())
+                    .color(theme.colors.text),
+            )
+            .child(
+                text("You signed out of the current session. Sign back in to resume working on this local instance, or switch to another connection.")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.subtext0)
+                    .wrap()
+                    .max_w(520.0),
+            )
+            .child(
+                row()
+                    .pt(4.0)
+                    .gap(8.0)
+                    .center_y()
+                    .flex_wrap()
+                    .child(sign_in_btn)
+                    .child(connections_btn)
+                    .child(switch_folder_btn),
+            );
 
-    let mut card = col()
-        .key("signed-out-card")
-        .w_full()
-        .max_w(640.0)
-        .padding(24.0)
-        .gap(16.0)
-        .radius(theme.kit.radius.lg)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
-        .child(header)
-        .child(target_row);
+        let target_row = row()
+            .w_full()
+            .px(14.0)
+            .py(10.0)
+            .gap(10.0)
+            .center_y()
+            .radius(theme.kit.radius.md)
+            .fill(theme.colors.base)
+            .border(1.0, theme.colors.border_subtle)
+            .child(icon(&icons::FOLDER, 15.0).color(theme.colors.mauve).a11y_hidden())
+            .child(
+                col()
+                    .gap(2.0)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .child(
+                        text("Instance folder")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    )
+                    .child(
+                        text(state.server.instance_dir.display().to_string())
+                            .font(theme.kit.ty.mono)
+                            .color(theme.colors.text)
+                            .truncate(),
+                    ),
+            );
 
-    if is_remote {
-        let relaunch_cmd = format!("USINE_TOKEN=<new-token> usine-rune --origin {origin_url}");
-        card = card.child(
-            col()
-                .key("signed-out-relaunch-hint")
-                .w_full()
-                .padding(12.0)
-                .gap(6.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.crust)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text("Relaunch with a new device token")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
-                )
-                .child(
-                    text(relaunch_cmd)
-                        .font(theme.kit.ty.mono)
-                        .color(theme.colors.text)
-                        .wrap(),
-                ),
-        );
-    }
+        col()
+            .key("signed-out-card")
+            .w_full()
+            .max_w(640.0)
+            .padding(24.0)
+            .gap(16.0)
+            .radius(theme.kit.radius.lg)
+            .fill(theme.colors.mantle)
+            .border(1.0, theme.colors.border_subtle)
+            .child(header)
+            .child(target_row)
+    };
 
     col()
         .key("signed-out-screen")
@@ -243,7 +196,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
 
     let subtitle = match (is_remote, phase) {
         (true, ServerPhase::Error) => {
-            "Check the origin URL and USINE_TOKEN, retry the connection, or switch to a local instance folder."
+            "Check the instance origin URL, retry the connection, or open Connections to switch instances."
         }
         (true, _) => "Verifying your device token and opening the live change stream.",
         (false, ServerPhase::Error) => {
@@ -349,24 +302,42 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 ),
         )
         .child(
-            Button::new("Switch folder…")
-                .icon(&icons::FOLDER)
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Regular)
-                .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-                    let opts = FileDialogOptions {
-                        title: "Choose usine instance folder".to_owned(),
-                        directory: Some(state.server.instance_dir.clone()),
-                        ..Default::default()
-                    };
-                    tx.open_folder(opts, |s: &mut AppState, res, _| {
-                        if let Ok(Some(path)) = res {
-                            s.switch_instance(path);
-                        }
-                    });
-                })
-                .build(&theme.kit)
-                .key("boot-switch-folder"),
+            row()
+                .gap(6.0)
+                .center_y()
+                .shrink_by(0.0)
+                .child(
+                    Button::new("Connections…")
+                        .icon(&icons::SERVER)
+                        .variant(ButtonVariant::Neutral)
+                        .control_size(ControlSize::Regular)
+                        .on_press(|s: &mut AppState| {
+                            s.add_remote_error = None;
+                            s.connections_modal_open = true;
+                        })
+                        .build(&theme.kit)
+                        .key("boot-connections-btn"),
+                )
+                .child(
+                    Button::new("Switch folder…")
+                        .icon(&icons::FOLDER)
+                        .variant(ButtonVariant::Neutral)
+                        .control_size(ControlSize::Regular)
+                        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
+                            let opts = FileDialogOptions {
+                                title: "Choose usine instance folder".to_owned(),
+                                directory: Some(state.server.instance_dir.clone()),
+                                ..Default::default()
+                            };
+                            tx.open_folder(opts, |s: &mut AppState, res, _| {
+                                if let Ok(Some(path)) = res {
+                                    s.switch_instance(path);
+                                }
+                            });
+                        })
+                        .build(&theme.kit)
+                        .key("boot-switch-folder"),
+                ),
         );
 
     let mut actions = row().gap(8.0).center_y().flex_wrap();

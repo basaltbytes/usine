@@ -8,22 +8,25 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, info, warn};
 
-use crate::api::client::UsineClient;
-use crate::api::sse::run_change_stream;
+use crate::api::client::{ApiError, UsineClient};
+use crate::api::sse::{ChangeStreamEvent, SseConfig, run_change_stream_with_events};
 use crate::bootstrap::ensure_essential_instance;
-use crate::commands::{AppCommand, BackendEvent, ServerPhase, ServerSnapshot};
+use crate::commands::{
+    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot,
+};
 use crate::config::{
-    REMOTE_TOKEN_ENV, discover_server_entry, display_origin_host, normalize_path,
-    pick_loopback_port,
+    discover_server_entry, display_origin_host, normalize_path, pick_loopback_port,
 };
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
-use crate::runtime::fetch::{ActiveView, InternalEvent};
+use crate::runtime::connections::ActiveTarget;
+use crate::runtime::fetch::InternalEvent;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
+use crate::runtime::setup_flow::PreflightOutcome;
 use crate::server::{CrashDecision, ManagedServer, ServerError, ServerLaunchSpec};
 use crate::shell_env::{load_runtime_env, resolve_node_binary};
 
 impl RuntimeActor {
-    /// Runs server boot, handling immediate `SwitchInstance` chains and returning `false` on shutdown.
+    /// Runs server boot, handling immediate connection switches and returning `false` on shutdown.
     pub(super) async fn boot_loop(
         &mut self,
         mut restart_attempt: u32,
@@ -36,6 +39,9 @@ impl RuntimeActor {
                     self.prepare_switch_instance(new_dir).await;
                     restart_attempt = 0;
                 }
+                BootOutcome::RebootActiveTarget => {
+                    restart_attempt = 0;
+                }
                 BootOutcome::Shutdown => return false,
             }
         }
@@ -46,18 +52,57 @@ impl RuntimeActor {
         restart_attempt: u32,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
     ) -> BootOutcome {
-        if let Some(origin) = self.options.origin.clone() {
-            return self
-                .connect_remote(origin, restart_attempt, cmd_rx)
-                .await;
+        match self.active_target.clone() {
+            ActiveTarget::None => {
+                self.stop_active_server().await;
+                self.snapshot = ServerSnapshot::idle(self.instance_dir.clone());
+                self.emit_snapshot();
+                BootOutcome::Started
+            }
+            ActiveTarget::Remote {
+                connection_id,
+                origin,
+                cli_token,
+                cli_token_error,
+            } => {
+                self.connect_remote(
+                    connection_id,
+                    origin,
+                    cli_token,
+                    cli_token_error,
+                    restart_attempt,
+                    cmd_rx,
+                )
+                .await
+            }
+            ActiveTarget::Local { instance_dir, .. } => {
+                self.instance_dir = instance_dir;
+                #[cfg(test)]
+                if let Some((base_url, admin_token)) = self.preconnected_local.clone() {
+                    return crate::runtime::setup_flow::boot_preconnected_local_for_test(
+                        self,
+                        base_url,
+                        admin_token,
+                    )
+                    .await;
+                }
+                self.boot_local_server(restart_attempt, cmd_rx).await
+            }
         }
+    }
 
+    async fn boot_local_server(
+        &mut self,
+        restart_attempt: u32,
+        cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+    ) -> BootOutcome {
         self.stop_active_server().await;
         let gen_id = self.bump_gen();
         self.seen_initial_sse_reset = false;
         self.had_sse_disconnect = false;
         self.bootstrap_member_absent = false;
         self.provider_login_polling = false;
+        self.version_gate = None;
 
         self.snapshot = ServerSnapshot {
             phase: ServerPhase::Bootstrapping,
@@ -94,12 +139,8 @@ impl RuntimeActor {
                 tokio::select! {
                     env = &mut env_fut => break env,
                     maybe_cmd = cmd_rx.recv() => {
-                        match maybe_cmd {
-                            None | Some(AppCommand::Shutdown) => return BootOutcome::Shutdown,
-                            Some(AppCommand::SwitchInstance(new_dir)) => {
-                                return BootOutcome::SwitchInstance(new_dir);
-                            }
-                            Some(other) => self.record_view_intent(&other),
+                        if let Some(outcome) = self.handle_boot_interrupt(maybe_cmd).await {
+                            return outcome;
                         }
                     }
                 }
@@ -145,47 +186,71 @@ impl RuntimeActor {
             Some(cancel_rx),
         ));
 
-        let mut pending_switch: Option<PathBuf> = None;
+        let mut interrupt_outcome: Option<BootOutcome> = None;
 
         let start_result = loop {
             tokio::select! {
                 res = &mut start_fut => break res,
                 maybe_cmd = cmd_rx.recv() => {
-                    match maybe_cmd {
-                        None | Some(AppCommand::Shutdown) => {
-                            if cancel_tx.send(true).is_err() {
-                                debug!("Cancel channel closed during startup");
-                            }
-                            if let Ok(server) = start_fut.await {
-                                server.stop().await;
-                            }
-                            return BootOutcome::Shutdown;
+                    if let Some(outcome) = self.handle_boot_interrupt(maybe_cmd).await {
+                        interrupt_outcome = Some(outcome);
+                        if cancel_tx.send(true).is_err() {
+                            debug!("Cancel channel closed during server startup");
                         }
-                        Some(AppCommand::SwitchInstance(new_dir)) => {
-                            pending_switch = Some(new_dir);
-                            if cancel_tx.send(true).is_err() {
-                                debug!("Cancel channel closed during instance switch");
-                            }
-                            if let Ok(server) = start_fut.await {
-                                server.stop().await;
-                            }
-                            break Err(ServerError::Cancelled);
+                        if let Ok(server) = start_fut.await {
+                            server.stop().await;
                         }
-                        Some(other) => {
-                            self.record_view_intent(&other);
-                        }
+                        break Err(ServerError::Cancelled);
                     }
                 }
             }
         };
 
-        if let Some(new_dir) = pending_switch {
-            return BootOutcome::SwitchInstance(new_dir);
+        if let Some(outcome) = interrupt_outcome {
+            return outcome;
         }
 
         match start_result {
             Ok(server) => {
-                let client = match UsineClient::new(server.base_url(), server.admin_token()) {
+                let base_url = server.base_url().to_owned();
+                let preflight = self.preflight_local_version_and_auth_info(&base_url).await;
+                let preflight_version = match preflight {
+                    PreflightOutcome::Passed { versions, .. } => versions.map(|v| v.release),
+                    PreflightOutcome::Blocked { versions, .. } => {
+                        let log_file = server.log_file().to_path_buf();
+                        let server_port = server.port();
+                        let fallback_ver = server.version().map(ToOwned::to_owned);
+                        server.stop().await;
+                        self.active_pid.store(0, Ordering::SeqCst);
+                        self.snapshot = ServerSnapshot {
+                            phase: ServerPhase::Idle,
+                            instance_dir: self.instance_dir.clone(),
+                            remote_origin: None,
+                            url: Some(base_url),
+                            port: Some(server_port),
+                            version: versions.map(|v| v.release).or(fallback_ver),
+                            pid: None,
+                            log_file: Some(log_file),
+                            error: None,
+                            restart_attempt: 0,
+                            member_login: None,
+                        };
+                        self.emit_snapshot();
+                        return BootOutcome::Failed;
+                    }
+                    PreflightOutcome::Error(err) => {
+                        server.stop().await;
+                        self.enter_terminal_error(err, restart_attempt);
+                        return BootOutcome::Failed;
+                    }
+                    PreflightOutcome::Interrupted(outcome) => {
+                        server.stop().await;
+                        return outcome;
+                    }
+                };
+
+                let client = match self.build_local_client(server.base_url(), server.admin_token())
+                {
                     Ok(client) => Arc::new(client),
                     Err(err) => {
                         server.stop().await;
@@ -200,9 +265,9 @@ impl RuntimeActor {
                     phase: ServerPhase::Ready,
                     instance_dir: self.instance_dir.clone(),
                     remote_origin: None,
-                    url: Some(server.base_url().to_owned()),
+                    url: Some(base_url),
                     port: Some(server.port()),
-                    version: server.version().map(ToOwned::to_owned),
+                    version: preflight_version.or_else(|| server.version().map(ToOwned::to_owned)),
                     pid: server.pid(),
                     log_file: Some(server.log_file().to_path_buf()),
                     error: None,
@@ -227,7 +292,10 @@ impl RuntimeActor {
 
     async fn connect_remote(
         &mut self,
+        connection_id: Option<String>,
         origin: String,
+        cli_token: Option<String>,
+        cli_token_error: Option<String>,
         restart_attempt: u32,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
     ) -> BootOutcome {
@@ -237,6 +305,7 @@ impl RuntimeActor {
         self.had_sse_disconnect = false;
         self.bootstrap_member_absent = true;
         self.provider_login_polling = false;
+        self.version_gate = None;
 
         let host_label = display_origin_host(&origin);
         self.snapshot = ServerSnapshot {
@@ -254,24 +323,66 @@ impl RuntimeActor {
         };
         self.emit_snapshot();
 
-        let token = match self.options.resolve_remote_token() {
-            Ok(Some(token)) => token,
-            Ok(None) => {
+        if let Some(err) = cli_token_error {
+            self.enter_terminal_error(err, restart_attempt);
+            return BootOutcome::Failed;
+        }
+
+        let server_release = match self
+            .preflight_remote_version_and_auth_info(&origin, cmd_rx)
+            .await
+        {
+            PreflightOutcome::Passed { versions, .. } => versions.map(|v| v.release),
+            PreflightOutcome::Blocked { versions, .. } => {
+                self.snapshot = ServerSnapshot {
+                    phase: ServerPhase::Idle,
+                    instance_dir: self.instance_dir.clone(),
+                    remote_origin: Some(host_label),
+                    url: Some(origin),
+                    port: None,
+                    version: versions.map(|v| v.release),
+                    pid: None,
+                    log_file: None,
+                    error: None,
+                    restart_attempt: 0,
+                    member_login: None,
+                };
+                self.emit_snapshot();
+                return BootOutcome::Failed;
+            }
+            PreflightOutcome::Error(err) => {
                 self.enter_terminal_error(
-                    format!(
-                        "{REMOTE_TOKEN_ENV} is required with --origin. Create a device token under Tokens in your usine instance and launch with: {REMOTE_TOKEN_ENV}=<token> usine-rune --origin {origin}"
-                    ),
+                    format!("Could not connect to {origin}: {err}"),
                     restart_attempt,
                 );
                 return BootOutcome::Failed;
             }
-            Err(err) => {
-                self.enter_terminal_error(err.to_string(), restart_attempt);
-                return BootOutcome::Failed;
-            }
+            PreflightOutcome::Interrupted(outcome) => return outcome,
         };
 
-        let client = match UsineClient::new_remote(&origin, token) {
+        let keychain_key = connection_id.as_deref().map(|id| format!("connection:{id}"));
+        let (token, from_keychain) = if let Some(tok) = cli_token {
+            (tok, false)
+        } else if let Some(ref key) = keychain_key {
+            match self.secret_store.get(key) {
+                Ok(Some(tok)) if !tok.trim().is_empty() => (tok, true),
+                Ok(_) => {
+                    self.emit_remote_signed_out(host_label, origin, server_release, None);
+                    return BootOutcome::Started;
+                }
+                Err(err) => {
+                    warn!(key = %key, error = %err, "Failed to read remote token from secret store");
+                    self.emit_connections_updated();
+                    self.emit_remote_signed_out(host_label, origin, server_release, None);
+                    return BootOutcome::Started;
+                }
+            }
+        } else {
+            self.emit_remote_signed_out(host_label, origin, server_release, None);
+            return BootOutcome::Started;
+        };
+
+        let client = match self.build_remote_client(&origin, token) {
             Ok(client) => Arc::new(client),
             Err(err) => {
                 self.enter_terminal_error(err.to_string(), restart_attempt);
@@ -285,12 +396,8 @@ impl RuntimeActor {
                 tokio::select! {
                     res = &mut verify_fut => break res,
                     maybe_cmd = cmd_rx.recv() => {
-                        match maybe_cmd {
-                            None | Some(AppCommand::Shutdown) => return BootOutcome::Shutdown,
-                            Some(AppCommand::SwitchInstance(new_dir)) => {
-                                return BootOutcome::SwitchInstance(new_dir);
-                            }
-                            Some(other) => self.record_view_intent(&other),
+                        if let Some(outcome) = self.handle_boot_interrupt(maybe_cmd).await {
+                            return outcome;
                         }
                     }
                 }
@@ -305,18 +412,14 @@ impl RuntimeActor {
                     return BootOutcome::Failed;
                 }
                 let login = session.member.as_ref().map(|m| m.login.clone());
-                info!(
-                    origin = %origin,
-                    login = ?login,
-                    "Connected to remote usine instance"
-                );
+                info!(origin = %origin, login = ?login, "Connected to remote usine instance");
                 self.snapshot = ServerSnapshot {
                     phase: ServerPhase::Ready,
                     instance_dir: self.instance_dir.clone(),
                     remote_origin: Some(host_label),
                     url: Some(origin),
                     port: None,
-                    version: None,
+                    version: server_release,
                     pid: None,
                     log_file: None,
                     error: None,
@@ -330,7 +433,32 @@ impl RuntimeActor {
 
                 self.start_sse_stream(gen_id, Arc::clone(&client));
                 self.spawn_initial_load();
+                self.spawn_current_device_token_fetch();
                 BootOutcome::Started
+            }
+            Err(ApiError::VersionMismatch {
+                server,
+                client: client_ver,
+                ..
+            }) => {
+                self.handle_version_mismatch(server, client_ver);
+                BootOutcome::Failed
+            }
+            Err(ApiError::Http { status: 401, .. }) => {
+                warn!(origin = %origin, "Stored remote token rejected with HTTP 401; clearing");
+                if from_keychain && let Some(ref key) = keychain_key {
+                    if let Err(err) = self.secret_store.delete(key) {
+                        warn!(key = %key, error = %err, "Failed to delete rejected remote token");
+                    }
+                    self.emit_connections_updated();
+                }
+                self.emit_remote_signed_out(
+                    host_label,
+                    origin,
+                    server_release,
+                    Some("Session expired. Please sign in again.".to_owned()),
+                );
+                BootOutcome::Failed
             }
             Err(err) => {
                 warn!(origin = %origin, error = %err, "Failed to verify remote usine session");
@@ -343,18 +471,43 @@ impl RuntimeActor {
         }
     }
 
-    fn spawn_initial_load(&mut self) {
+    fn emit_remote_signed_out(
+        &mut self,
+        host_label: String,
+        origin: String,
+        version: Option<String>,
+        error: Option<String>,
+    ) {
+        self.snapshot = ServerSnapshot {
+            phase: ServerPhase::Idle,
+            instance_dir: self.instance_dir.clone(),
+            remote_origin: Some(host_label),
+            url: Some(origin),
+            port: None,
+            version,
+            pid: None,
+            log_file: None,
+            error: None,
+            restart_attempt: 0,
+            member_login: None,
+        };
+        self.emit_snapshot();
+        self.sink.emit(BackendEvent::CurrentDeviceTokenLoaded(None));
+        self.sink.emit(BackendEvent::SignedOut {
+            error,
+            disconnected: true,
+        });
+        self.sink
+            .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle));
+    }
+
+    pub(super) fn spawn_initial_load(&mut self) {
         let Some(client) = self.client.as_ref() else {
             return;
         };
         let is_remote = client.is_remote();
         self.overview_loaded = false;
         self.initial_load_pending = true;
-        if let Some(ctx) = self.fetch_ctx() {
-            tokio::spawn(async move {
-                ctx.fetch_versions().await;
-            });
-        }
         if !is_remote {
             self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
         }
@@ -459,32 +612,41 @@ impl RuntimeActor {
     pub(super) fn start_sse_stream(&mut self, gen_id: u64, client: Arc<UsineClient>) {
         self.stop_sse_nowait();
         let (tx, rx) = watch::channel(false);
-        let internal_tx_notice = self.internal_tx.clone();
-        let internal_tx_conn = self.internal_tx.clone();
+        let internal_tx = self.internal_tx.clone();
+        let config = SseConfig {
+            client_version: self.effective_client_version(),
+        };
 
-        let task = tokio::spawn(run_change_stream(
+        let task = tokio::spawn(run_change_stream_with_events(
             client,
+            config,
             rx,
-            move |notice| {
-                if internal_tx_notice
-                    .send(InternalEvent::SseNotice {
-                        generation: gen_id,
-                        notice,
-                    })
-                    .is_err()
-                {
-                    debug!("Actor closed while forwarding SSE notice");
-                }
-            },
-            move |connected| {
-                if internal_tx_conn
-                    .send(InternalEvent::SseConnected {
+            move |event| {
+                let mapped = match event {
+                    ChangeStreamEvent::Connected(connected) => InternalEvent::SseConnected {
                         generation: gen_id,
                         connected,
-                    })
-                    .is_err()
-                {
-                    debug!("Actor closed while forwarding SSE connection state");
+                    },
+                    ChangeStreamEvent::Notice(notice) => InternalEvent::SseNotice {
+                        generation: gen_id,
+                        notice,
+                    },
+                    ChangeStreamEvent::Unauthorized { message } => {
+                        InternalEvent::RemoteUnauthorized {
+                            generation: gen_id,
+                            message,
+                        }
+                    }
+                    ChangeStreamEvent::VersionMismatch { server, client, .. } => {
+                        InternalEvent::VersionMismatch {
+                            generation: gen_id,
+                            server,
+                            client,
+                        }
+                    }
+                };
+                if internal_tx.send(mapped).is_err() {
+                    debug!("Actor closed while forwarding SSE stream event");
                 }
             },
         ));
@@ -525,20 +687,7 @@ impl RuntimeActor {
             "Switching active usine instance directory"
         );
         self.stop_active_server().await;
-        self.options.origin = None;
-        self.options.token_file = None;
-        self.crash_window.reset();
-        self.active_view = ActiveView::default();
-        self.instance_dir = normalized.clone();
-        self.persisted.record_instance(normalized);
-        if let Err(err) = self.persisted.save(&self.paths.config_file) {
-            warn!(
-                path = %self.paths.config_file.display(),
-                error = %err,
-                "Failed to persist selected instance directory"
-            );
-        }
-        self.sink.emit(BackendEvent::ErrorBanner(None));
+        let _ = self.apply_add_local_connection(normalized, None);
     }
 
     pub(super) async fn handle_unexpected_exit(
@@ -616,6 +765,8 @@ impl RuntimeActor {
     pub(super) async fn shutdown(&mut self) {
         self.snapshot.phase = ServerPhase::Stopping;
         self.emit_snapshot();
+        self.cancel_pending_browser_auth_silent();
+        self.cancel_pending_setup_manifest_silent();
         self.bump_gen();
         self.stop_active_server().await;
         info!("Background runtime actor shut down cleanly");
