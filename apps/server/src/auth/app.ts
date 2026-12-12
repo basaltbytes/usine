@@ -58,6 +58,9 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     const entry = requests.get(id);
     if (entry === undefined || entry.expires <= now) {
       requests.delete(id);
+      yield* Effect.logWarning("App sign-in request unavailable", {
+        reason: entry === undefined ? "unknown" : "expired",
+      });
       return yield* apiError(AppRequestUnknown, {});
     }
     return entry;
@@ -92,11 +95,28 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     if (Option.isNone(pending)) return expiredPage();
     const github = yield* auth.githubAvailable;
     const found = yield* session(request);
-    if (Option.isNone(found)) return signInPage(id, github);
+    if (Option.isNone(found)) {
+      yield* Effect.logInfo("App authorization needs a browser session");
+      return signInPage(id, github);
+    }
     const access = found.value;
-    if (Option.isNone(access.member)) return page(coreMessage("auth.app_setup", {}).message);
-    if (Option.isSome(access.refusal)) return page(plainText(access.refusal.value.message));
-    if (!Option.exists(access.token, (t) => t.kind === "session")) return signInPage(id, github);
+    if (Option.isNone(access.member)) {
+      yield* Effect.logInfo("App authorization requires enrollment", {
+        credential: access.credential,
+      });
+      return page(coreMessage("auth.app_setup", {}).message);
+    }
+    yield* Effect.annotateCurrentSpan({ memberId: access.member.value.id });
+    if (Option.isSome(access.refusal)) {
+      yield* Effect.logWarning("App authorization refused", { code: access.refusal.value.code });
+      return page(plainText(access.refusal.value.message));
+    }
+    if (!Option.exists(access.token, (t) => t.kind === "session")) {
+      yield* Effect.logWarning("App authorization requires a browser session", {
+        credential: access.credential,
+      });
+      return signInPage(id, github);
+    }
     const { name, returnTo, scopes, expiresAt } = pending.value.details;
     const grants =
       scopes === undefined ? access.permissions : intersectPermissions(access.permissions, scopes);
@@ -144,6 +164,10 @@ export const appSignIn = (auth: Authentication["Service"]) => {
       : input;
     const result = yield* auth.consumeLink(token).pipe(Effect.result);
     if (result._tag === "Failure") {
+      yield* Effect.logWarning("Sign-in request refused", {
+        operation: "authentication.authorizeSignIn",
+        code: result.failure.code,
+      });
       const github = yield* auth.githubAvailable;
       return signInPage(id, github, plainText(result.failure.message));
     }
@@ -173,7 +197,13 @@ export const appSignIn = (auth: Authentication["Service"]) => {
     const now = yield* Clock.currentTimeMillis;
     const pending = requests.get(id);
     requests.delete(id);
-    if (pending === undefined || pending.expires <= now) return expiredPage();
+    if (pending === undefined || pending.expires <= now) {
+      yield* Effect.logWarning("App sign-in decision refused", {
+        memberId: found.value.member.value.id,
+        reason: pending === undefined ? "unknown" : "expired",
+      });
+      return expiredPage();
+    }
     const { details } = pending;
     const params = new URLSearchParams({ request: id });
     if (decision === "approve") {

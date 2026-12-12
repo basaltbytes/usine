@@ -14,6 +14,8 @@ import { AccountApi } from "@usine/api";
 import { Setup } from "./control.ts";
 
 const COOKIE = "usine_app_state";
+const logCallbackFailure = ({ code }: { readonly code: string }) =>
+  Effect.logWarning("GitHub App setup callback failed", { code });
 
 /**
  * Returns the browser to setup or shows the result when there is no UI. Expires the state cookie
@@ -105,7 +107,12 @@ export const setupHandlers = (origin: string, uiUrl: Option.Option<string>) =>
         Effect.gen(function* () {
           const setup = yield* setupService;
           const found = yield* setup.prepared(query.state);
-          if (Option.isNone(found) || Option.isNone(found.value.returnTo)) return expiredPage();
+          if (Option.isNone(found) || Option.isNone(found.value.returnTo)) {
+            yield* Effect.logWarning("GitHub App setup start refused", {
+              reason: Option.isNone(found) ? "unknown-or-expired" : "cookie-required",
+            });
+            return expiredPage();
+          }
           const { name, action, manifest } = found.value;
           return page(plainText(coreMessage("auth.app_manifest", { name, origin }).message), {
             github: true,
@@ -118,7 +125,9 @@ export const setupHandlers = (origin: string, uiUrl: Option.Option<string>) =>
           const setup = yield* setupService;
           const found = yield* setup.prepared(query.state);
           if (Option.isSome(found) && Option.isSome(found.value.returnTo)) {
-            const result = yield* setup.exchange(query.state, query.code).pipe(Effect.result);
+            const result = yield* setup
+              .exchange(query.state, query.code)
+              .pipe(Effect.tapError(logCallbackFailure), Effect.result);
             const message =
               result._tag === "Success"
                 ? coreMessage("auth.app_created", {}).message
@@ -137,7 +146,7 @@ export const setupHandlers = (origin: string, uiUrl: Option.Option<string>) =>
           return appCreationRedirect(uiUrl, Option.none());
         }).pipe(
           Effect.catch((error) =>
-            Effect.logWarning("GitHub App setup callback failed", { code: error.code }).pipe(
+            logCallbackFailure(error).pipe(
               Effect.as(appCreationRedirect(uiUrl, Option.some(error.message))),
             ),
           ),
