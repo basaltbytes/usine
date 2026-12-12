@@ -23,7 +23,6 @@ export const backgroundEvents = new Set([
   "SessionStarted",
   "SessionFinished",
   "SessionIdle",
-  "SessionResumed",
   "BackgroundWorkUpdated",
 ]);
 

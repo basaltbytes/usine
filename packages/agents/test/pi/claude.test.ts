@@ -2383,7 +2383,9 @@ describe("Claude child backend", () => {
             [
               "SessionStarted",
               "BackgroundWorkUpdated",
+              "AnswerWaiting",
               "BackgroundWorkUpdated",
+              "AnswerWaitEnded",
               "ProviderAnswered",
               "TextOutput",
               "SessionFinished",
