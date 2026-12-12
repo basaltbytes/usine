@@ -44,7 +44,7 @@ The `@usine/core/tool` entry defines `ToolName`, the bare and bounded forms of `
 | `@usine/core/checks` | `nonBlankString`, a string schema that rejects text without a non-whitespace character with a given message |
 | `@usine/core/pull-request` | `ReviewState`, the state of a submitted pull request review |
 | `@usine/core/worker`, `/item`, `/loop`, `/instance` | `WorkerName`, `WorkerKind`, `GatewayCredentialKind`, `ContainerId`; `ItemKey`, `sourceItemKey`, `ItemRef`, `PullRequestNumber`; `LoopName`, `ApprovalRequirement`, `LoopFileName`, `PromptTemplate`, `PriorityValue`, `LoopPriority`, `LoopApproval`; `InstanceDirectory`, `InstanceId` |
-| `@usine/core/cycle-budget` | `CycleLimit`, `CycleGeneration`, `CycleCount`, `LoopCycleCount`, `CycleBudgetBlock`, `CycleBudgetAsk` |
+| `@usine/core/cycle-budget` | `CycleRefund`, `CycleLimit`, `CycleGeneration`, `CycleCount`, `LoopCycleCount`, `CycleBudgetBlock`, `CycleBudgetAsk` |
 | `@usine/core/merge` | `MergeMethod`, `BranchPattern` and `matchesBranchPattern` (`*` matches any characters except `/`, `**` any characters), and the `MergeRefusal` union of the reasons usine refuses a pull request merge, whose sentences are in the catalog of `@usine/api/messages` |
 | `@usine/core/message` | `MessageCode` and `Message`: a text that usine writes for a person, as a code, its data, and a default English sentence |
 | `@usine/core/can` | `Can`, whether one action on an object is allowed now for the member who read it, with the `Message` that says why when it is refused; `allowed`, `refused`, and `refusal` |
@@ -61,6 +61,8 @@ Branded schemas are exported under their brand name, as a value and a type. `Pul
 Parent and child sessions record the resolved `pool` at launch. API-key sessions can also record an `endpoint` provider name. Both keys are optional in serialized records, so older transcripts remain readable. `sessionPool` reads the recorded pool and applies the historical harness and model rule only when it is absent.
 
 `Started.parentModel` is `None` for every new attempt. A `Started` that an earlier version stored for an attempt with a Pi parent session has that parent's model. A stored `Started` without the key decodes as `None`.
+
+`AnswerWaiting` records when a session began waiting for background work. `AnswerWaitEnded` clears a wait that ends without a returned answer. `ReturnAnswer` asks the session to finish the wait as if the configured limit had passed.
 
 `SessionStarted.prompt` records the exact initial prompt sent to a child. It is `None` for parents and older transcripts.
 

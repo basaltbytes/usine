@@ -44,6 +44,7 @@ export const needKindLabel = {
   UpgradeDrainNeed: "Upgrade waiting",
   ProviderCapacityNeed: "Provider at capacity",
   PoolLimitNeed: "Pool rate window",
+  BackgroundWaitNeed: "Waiting for background work",
   ApprovalNeed: "Approval needed",
   CycleBudgetNeed: "Cycle budget exhausted",
   WorkerPreflightNeed: "Worker preflight failed",
@@ -62,6 +63,7 @@ export const needKindLabel = {
   Unknown: "Other",
 } satisfies Record<NeedView["_tag"], string>;
 
+export const returnAnswerLabel = "Return the answer now";
 export const needDetailsLabel = "Details";
 /** Shows the whole notice of a need, with its sentence and buttons. */
 export const needNoticeLabel = "Explanation";

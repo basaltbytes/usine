@@ -1,11 +1,14 @@
 import {
   type AgentSession,
+  AnswerWaiting,
+  AnswerWaitEnded,
   type BackgroundWork,
   BackgroundWorkUpdated,
 } from "@usine/core/agent/session";
 import {
   Array as Arr,
   Data,
+  DateTime,
   Duration,
   Effect,
   Equal,
@@ -15,7 +18,7 @@ import {
   type Scope,
   type Semaphore,
 } from "effect";
-import type { AgentSessionError } from "../../runtime.ts";
+import { type AgentSessionError, SessionOperationError } from "../../runtime.ts";
 import type { SessionChannel } from "../session.ts";
 
 /**
@@ -125,51 +128,72 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
   }));
 
   /**
-   * Ends the wait for background work when `timer` passes: the wait limit, or the grace period
-   * after the work ended. The limit passed only if the latest snapshot still lists work. Finishes
+   * Ends the wait under the conversation lock when a timer passes or an operator asks for the
+   * answer. The limit passed only if the latest snapshot still lists work. Finishes
    * with the waiting answer if the session is neither held nor paused. Otherwise keeps the answer,
    * without reporting the session idle, for a later Release or for the recovery after a process
    * restart. An answer that replaces or drops the waiting one stops its timers under the mutex, so
    * a timer that gets the mutex ends its own wait.
    */
-  const endWait = Effect.fn("SessionConversation.endWait")(function* (timer: WaitTimer) {
-    yield* Effect.annotateCurrentSpan({ sessionId: session.id, endedBy: timer });
+  const endWait = Effect.fn("SessionConversation.endWait")(function* (
+    endedBy: WaitTimer | "operator",
+  ) {
+    yield* Effect.annotateCurrentSpan({ sessionId: session.id, endedBy });
     const { answer, held, paused, background } = yield* Ref.get(state);
     const waiting = Option.filter(answer, Answer.$is("Waiting"));
-    if (Option.isNone(waiting)) return;
+    if (Option.isNone(waiting)) {
+      if (endedBy !== "operator") return;
+      yield* Effect.logInfo("Return answer rejected because the wait ended", {
+        sessionId: session.id,
+      });
+      return yield* SessionOperationError.make({
+        operation: "steer",
+        sessionId: Option.some(session.id),
+        message: "This session has no waiting answer",
+        cause: new Error("no waiting answer"),
+      });
+    }
     const { message } = waiting.value;
-    const limitPassed = timer === "limit" && !Option.exists(background, Arr.isReadonlyArrayEmpty);
-    const { why } = waitEnded(limitPassed);
+    const limitPassed = endedBy !== "grace" && !Option.exists(background, Arr.isReadonlyArrayEmpty);
+    const why =
+      endedBy === "operator"
+        ? "The operator requested the waiting answer"
+        : waitEnded(limitPassed).why;
     const fields = {
       ...(yield* backgroundFields),
-      endedBy: timer,
+      endedBy,
       grace: Duration.format(BACKGROUND_TURN_GRACE),
     };
+    const running = endedBy === "operator" ? undefined : endedBy;
     if (held || paused) {
       yield* transition(
         (current) => ({
           ...current,
           answer: Option.some(Answer.Kept({ message, limitPassed })),
         }),
-        timer,
+        running,
       );
+      yield* channel.emit(AnswerWaitEnded.make({ session }));
       yield* Effect.logInfo(
         `${why}; the operator's Hold or pause keeps its answer until a Release`,
         fields,
       );
       return;
     }
-    yield* transition((current) => ({ ...current, answer: Option.none() }), timer);
+    yield* transition((current) => ({ ...current, answer: Option.none() }), running);
     yield* (limitPassed ? Effect.logWarning : Effect.logInfo)(
       `${why}; returning its answer`,
       fields,
     );
     yield* finish(message, limitPassed);
-  }, mutex.withPermits(1));
+  });
 
   /** Starts `timer`, which ends the waiting answer once `after` passes. The caller holds the mutex. */
   const startTimer = (timer: WaitTimer, after: Duration.Duration) =>
-    Effect.sleep(after).pipe(Effect.andThen(endWait(timer)), Effect.forkIn(scope));
+    Effect.sleep(after).pipe(
+      Effect.andThen(mutex.withPermits(1)(endWait(timer))),
+      Effect.forkIn(scope),
+    );
 
   /**
    * Waits for background work after `answer`, which replaces the unreturned answer. With a
@@ -195,6 +219,7 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
         }),
       ),
     }));
+    yield* channel.emit(AnswerWaiting.make({ session, since: yield* DateTime.now }));
     yield* Effect.flatMap(backgroundFields, (fields) =>
       Effect.logInfo("Session is waiting for its background work", fields),
     );
@@ -221,6 +246,7 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     yield* Answer.$match(answer.value, {
       Waiting: ({ timers }) =>
         Effect.gen(function* () {
+          yield* channel.emit(AnswerWaitEnded.make({ session }));
           if (Option.isSome(timers.limit))
             yield* Effect.logInfo(
               "Session cancelled the wait limit for its background work",
@@ -292,5 +318,5 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     );
   });
 
-  return { awaitBackgroundWork, cancelWait, reportBackground };
+  return { awaitBackgroundWork, cancelWait, reportBackground, returnAnswer: endWait("operator") };
 };

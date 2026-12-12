@@ -11,7 +11,8 @@ import {
   administratorPermissions,
 } from "@usine/core/access";
 import { BillingPool } from "@usine/core/agent/pool";
-import { PoolLogin } from "@usine/core/agent/session";
+import { ChildTarget } from "@usine/core/attempt/channel";
+import { BackgroundWork, AgentSessionId, PoolLogin } from "@usine/core/agent/session";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentName } from "@usine/core/agent";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
@@ -55,6 +56,7 @@ import { partitionNeeds, projectAttention } from "../../src/operator/attention.t
 import { accessCheckNeeds, accessNeeds } from "../../src/operator/github-access/projection.ts";
 import {
   ApprovalFact,
+  BackgroundWaitFact,
   BoardProjectionFact,
   CheckRunsWithheldFact,
   ConfigFileFact,
@@ -247,6 +249,7 @@ const severities = {
   PoolLimitNeed: "warning",
   ProviderCapacityNeed: "warning",
   UpgradeDrainNeed: "warning",
+  BackgroundWaitNeed: "warning",
   ApprovalNeed: "information",
   CycleBudgetNeed: "information",
 } satisfies Record<KnownNeedView["_tag"], NoticeSeverity>;
@@ -311,6 +314,18 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
       }),
       itemLabel: "acme/alpha#7",
       itemUrl: "https://github.com/acme/alpha/issues/7",
+    }),
+    BackgroundWaitFact.make({
+      id: "background",
+      repository: alphaRepository,
+      runId,
+      loop,
+      itemKey,
+      attemptId: AttemptId.make("attempt-1"),
+      sessionId: AgentSessionId.make("child"),
+      target: ChildTarget.make({ sessionId: AgentSessionId.make("child") }),
+      since: DateTime.makeUnsafe(since),
+      work: [BackgroundWork.make({ id: "lint", kind: "command", description: "Run lint" })],
     }),
     ApprovalFact.make({ id: "approval", repository: alphaRepository, runId, loop, item: null }),
     BoardProjectionFact.make({

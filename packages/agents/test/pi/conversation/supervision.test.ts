@@ -122,7 +122,7 @@ describe("session supervision", () => {
         assert.isFalse(idle);
         assert.deepStrictEqual(
           events.map((event) => event._tag),
-          ["BackgroundWorkUpdated", "OperatorMessageRead"],
+          ["BackgroundWorkUpdated", "AnswerWaiting", "OperatorMessageRead", "AnswerWaitEnded"],
         );
 
         yield* controls.intervene(Release.make(), noDelivery);

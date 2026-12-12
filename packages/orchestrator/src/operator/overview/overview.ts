@@ -223,7 +223,7 @@ const makeOverviewReader = Effect.gen(function* () {
     acknowledgements,
   );
   const workerStatus = yield* WorkerStatus;
-  const workerAttention = workerAttentionFor(reader, acknowledgements, workerStatus);
+  const workerAttention = yield* workerAttentionFor(reader, acknowledgements, workerStatus);
   const pools = yield* BillingPools;
   const poolAttention = poolAttentionFor(reader, acknowledgements, pools);
   const identity = yield* Effect.serviceOption(GitHubIdentity);

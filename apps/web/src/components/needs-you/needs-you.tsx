@@ -1,3 +1,4 @@
+import { BackgroundWaitAsk } from "./background-wait-ask";
 import { WorkerQuotaAsk } from "./worker-quota-ask";
 import { OpenWorker } from "./open-worker";
 import { useShowsView } from "~/hooks/use-web-pages";
@@ -152,6 +153,8 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
           }
         />
       );
+    case "BackgroundWaitNeed":
+      return <BackgroundWaitAsk need={need} dismiss={dismiss} />;
     case "ApprovalNeed":
       return <ApprovalAsk need={need} dismiss={dismiss} />;
     case "CycleBudgetNeed":

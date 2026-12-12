@@ -472,7 +472,7 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     yield* channel.finish(session, message, answeredOperator, limitPassed);
   });
 
-  const { awaitBackgroundWork, cancelWait, reportBackground } = backgroundWait({
+  const { awaitBackgroundWork, cancelWait, reportBackground, returnAnswer } = backgroundWait({
     session,
     channel,
     state,
@@ -634,11 +634,13 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       });
     }
     const taken: MessageTaken | "unsent" =
-      action._tag === "Release"
-        ? yield* release
-        : action._tag === "Interrupt"
-          ? yield* interrupt
-          : yield* message(action, onDelivery);
+      action._tag === "ReturnAnswer"
+        ? yield* Effect.as(returnAnswer, "read" as const)
+        : action._tag === "Release"
+          ? yield* release
+          : action._tag === "Interrupt"
+            ? yield* interrupt
+            : yield* message(action, onDelivery);
     const { held, paused } = yield* Ref.get(state);
     yield* Effect.logInfo("Session intervention applied", {
       sessionId: session.id,

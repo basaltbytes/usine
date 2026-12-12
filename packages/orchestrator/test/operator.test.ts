@@ -108,6 +108,10 @@ import { LocalWorker, Settings, UsineConfig } from "@usine/config/factory";
 import { ActingMember, OperatorLogin, type OperatorActor } from "@usine/core/operator";
 import {
   AgentSessionId,
+  AnswerWaiting,
+  BackgroundWork,
+  BackgroundWorkUpdated,
+  SessionFinished,
   ChildSession,
   ParentSession,
   PoolLogin,
@@ -664,6 +668,8 @@ const testLayer = (
       Match.valueTags(query, {
         TranscriptAllQuery: () => transcript,
         TranscriptSessionsQuery: () => [],
+        TranscriptBackgroundQuery: ({ attemptId }) =>
+          laterReports.filter((entry) => entry.attemptId === attemptId),
         TranscriptWorkerQuery: ({ attemptId: attempt }) =>
           [...transcript, ...laterReports]
             .filter(
@@ -1384,6 +1390,103 @@ describe("Operator", () => {
               undefined,
               {},
               quotaStatus,
+            ).pipe(Layer.provide(fixtureCurrentInstance)),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "shows the latest work at 15 minutes on a cached overview until the answer returns",
+    () =>
+      Effect.gen(function* () {
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const notices: Array<TranscriptEntry> = [];
+        const current = RunSnapshot.make({
+          ...snapshot,
+          run: Run.make({ ...snapshot.run, state: RunState.Running.make() }),
+        });
+        const append = (payload: AttemptChannel.OutboundPayload) =>
+          notices.push(
+            TranscriptEntry.make({
+              sequence: TranscriptSequence.make(3000 + notices.length),
+              attemptId,
+              direction: "outbound",
+              receivedAt: now,
+              envelope: AttemptChannel.OutboundEnvelope.make({
+                version: AttemptChannel.PROTOCOL_VERSION,
+                attemptId,
+                sequence: AttemptChannel.Sequence.make(3000 + notices.length),
+                sentAt: now,
+                payload,
+              }),
+            }),
+          );
+        yield* now.pipe(DateTime.toEpochMillis, TestClock.setTime);
+        yield* Effect.gen(function* () {
+          const operator = yield* Operator;
+          const waits = Effect.map(operator.overview, (view) =>
+            view.needsYou.filter((need) => need._tag === "BackgroundWaitNeed"),
+          );
+          const report = (description: string) =>
+            append(
+              AttemptChannel.SessionEvent.make({
+                event: BackgroundWorkUpdated.make({
+                  session: child,
+                  work: Option.some([
+                    BackgroundWork.make({ id: "check", kind: "command", description }),
+                  ]),
+                }),
+              }),
+            );
+          report("Running checks");
+          append(
+            AttemptChannel.SessionEvent.make({
+              event: AnswerWaiting.make({ session: child, since: now }),
+            }),
+          );
+          yield* TestClock.adjust("14 minutes");
+          const early = yield* waits;
+          assert.deepStrictEqual(early, []);
+          report("Waiting for CI");
+          yield* TestClock.adjust("1 minute");
+          const pending = yield* waits;
+          assert.lengthOf(pending, 1);
+          const need = pending[0];
+          assert(need !== undefined);
+          assert.strictEqual(need.attemptId, attemptId);
+          assert.strictEqual(need.runId, current.run.id);
+          assert.strictEqual(need.itemKey, current.itemKey);
+          assert.deepStrictEqual(
+            need.target,
+            AttemptChannel.ChildTarget.make({ sessionId: child.id }),
+          );
+          assert.deepStrictEqual(need.since, now);
+          assert.deepStrictEqual(
+            need.work.map(({ kind, description }) => [kind, description]),
+            [["command", "Waiting for CI"]],
+          );
+          assert.include(need.notice.message, "Waiting for CI");
+          append(
+            AttemptChannel.SessionEvent.make({ event: SessionFinished.make({ session: child }) }),
+          );
+          const finished = yield* waits;
+          assert.deepStrictEqual(finished, []);
+        }).pipe(
+          Effect.provide(
+            testLayer(
+              approved,
+              moved,
+              reads,
+              revision,
+              current,
+              noCycleBudgets,
+              undefined,
+              [],
+              notices,
             ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );

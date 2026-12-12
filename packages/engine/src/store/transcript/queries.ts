@@ -13,7 +13,7 @@ import {
   transcriptSeals,
 } from "../../database/schema.ts";
 
-import { sealedTranscript } from "./segments.ts";
+import { backgroundEvents, sealedTranscript } from "./segments.ts";
 import type { TranscriptCodec } from "./codec.ts";
 
 import { TranscriptQuery } from "../../transcript.ts";
@@ -214,6 +214,26 @@ export const transcriptQueries = (
             ),
           )
           .execute(),
+      TranscriptBackgroundQuery: () => {
+        const latest = database
+          .select({ sequence: sql<number>`max(${attemptTranscripts.sequence})`.as("sequence") })
+          .from(attemptTranscripts)
+          .where(
+            and(
+              attempt,
+              eq(attemptTranscripts.payloadTag, "SessionEvent"),
+              inArray(attemptTranscripts.eventTag, [...backgroundEvents]),
+            ),
+          )
+          .groupBy(
+            attemptTranscripts.sessionId,
+            sql`${attemptTranscripts.eventTag} = 'BackgroundWorkUpdated'`,
+          );
+        return selection
+          .where(inArray(attemptTranscripts.sequence, latest))
+          .orderBy(asc(attemptTranscripts.sequence))
+          .execute();
+      },
       TranscriptSessionsQuery: () => {
         const latestSessions = database
           .select({

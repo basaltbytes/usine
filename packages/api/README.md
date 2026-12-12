@@ -1,5 +1,7 @@
 # @usine/api
 
+`BackgroundWaitNeed` identifies the run, item, attempt, and session, with the time the session answered and its latest background work. With `can.intervene.allowed`, send `ReturnAnswer` to the run’s `intervene` endpoint using the need’s `attemptId` and `target`. Cycle budget needs and desk entries report refunded runs separately in each loop’s counts.
+
 Run history includes `EffectAppliedView` and GitHub label changes. `EffectFailureNeed` can offer `usine.retry_effect`, also available as `retryEffect` with run ID and application ID. HTTP 409 `effect.not_retryable` reports the latest state.
 
 The HTTP contract of a [usine](https://github.com/basaltbytes/usine) server: the API groups, the view schemas, and the wire errors that every client uses. The server implements this contract, and clients such as the web UI and the CLI build their typed clients from it.

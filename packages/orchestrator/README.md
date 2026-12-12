@@ -400,6 +400,8 @@ The Node runtime and worker compositions accept a supplied `RunDatabase` layer. 
 
 `Operator.dismissNeed(key)` and `Operator.undoDismissNeed(key)` record or remove an acknowledgement for the entry ID and revision returned by `attentionKey(need)`. The HTTP endpoints are `POST /api/attention/dismiss` and `POST /api/attention/undo`, each with `{ "id": "...", "revision": "..." }`.
 
+For a running attempt, the overview checks the latest background work for each session with a waiting answer. After 15 minutes, `BackgroundWaitNeed` lists the remaining work. The threshold refreshes attention and leaves the session running.
+
 The overview returns visible entries in `needsYou` and matching acknowledged entries in `dismissedNeeds`. Project status and task and board attention badges use the visible list. A change to the entry's content makes it visible again, except for pool usage updates within a threshold band; a later failed attempt has its own entry identity. Dismissal preserves approval gates, unresolved failures, and cycle-budget asks.
 
 After polling and schedule triggers each report their first cycle, and the CI reconcile its first reconcile, the overview prunes acknowledgements on refresh for entries it no longer reports or whose content revision changed. Before both reports arrive, including in setup mode, it retains acknowledgements because an empty source can still be uninitialized. It retains acknowledgements for current dismissed entries. If an entry disappears during a refresh and later returns with the same content, it needs a new dismissal. Each failed schedule tick and each change to an unconfigured worker's attempt counts still produces a new revision.

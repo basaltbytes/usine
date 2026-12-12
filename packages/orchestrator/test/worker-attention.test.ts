@@ -11,7 +11,7 @@ const upgrade = "Gateway usine-gateway is older than this orchestrator";
 
 it.effect("asks for a gateway upgrade once for each declared worker whose gateway is older", () =>
   Effect.gen(function* () {
-    const refresh = workerAttentionFor(
+    const refresh = yield* workerAttentionFor(
       { transcript: () => Effect.die("unused") },
       { list: Effect.succeed([]) },
       {

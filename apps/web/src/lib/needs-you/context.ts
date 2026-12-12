@@ -14,6 +14,7 @@ const none: NeedContext = { repository: null, runId: null };
 /** Returns the repository and the run that `need` is about, from its typed fields. */
 export const needContext = (need: NeedView): NeedContext =>
   Match.valueTags(need, {
+    BackgroundWaitNeed: ({ repository, runId }) => ({ repository, runId }),
     ApprovalNeed: ({ repository, runId }) => ({ repository, runId }),
     EffectExpansionFailureNeed: ({ repository, runId }) => ({ repository, runId }),
     EffectFailureNeed: ({ repository, runId }) => ({ repository, runId }),

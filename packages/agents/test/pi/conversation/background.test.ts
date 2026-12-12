@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { BackgroundWork } from "@usine/core/agent/session";
-import { Interrupt, OperatorMessage, Release, Steer } from "@usine/core/attempt/channel";
+import {
+  Interrupt,
+  OperatorMessage,
+  Release,
+  ReturnAnswer,
+  Steer,
+} from "@usine/core/attempt/channel";
 import { Clock, Deferred, Duration, Effect, Fiber, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { RestartState } from "../../../src/runtime.ts";
@@ -32,6 +38,26 @@ describe("background work", () => {
         ? [event.backgroundWaitLimitPassed]
         : [],
     );
+
+  it.effect("waits without a default limit until the operator returns the stored answer", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("return-answer"));
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("Watching CI");
+      const emitted = yield* session.emitted;
+      assert.deepStrictEqual(emitted, ["BackgroundWorkUpdated", "AnswerWaiting"]);
+      yield* TestClock.adjust("2 hours");
+      assert.isUndefined(session.result.pollUnsafe());
+      const stoppedBefore = yield* session.stopped;
+      assert.isFalse(stoppedBefore);
+      yield* session.intervene(ReturnAnswer.make(), noDelivery);
+      assert.strictEqual((yield* Fiber.join(session.result)).message, "Watching CI");
+      const stoppedAfter = yield* session.stopped;
+      const events = yield* session.events;
+      assert.isTrue(stoppedAfter);
+      assert.deepStrictEqual(limitsPassed(events), [true]);
+    }),
+  );
 
   it.effect.each([
     { limit: Option.none<number>(), label: "no limit", returnsAfter: BACKGROUND_TURN_GRACE },
@@ -370,7 +396,7 @@ describe("background work", () => {
         yield* session.finish("Watching CI");
         yield* session.intervene(Release.make(), noDelivery);
         const reported = yield* session.emitted;
-        assert.deepStrictEqual(reported, ["SessionIdle", "BackgroundWorkUpdated"]);
+        assert.deepStrictEqual(reported, ["SessionIdle", "BackgroundWorkUpdated", "AnswerWaiting"]);
         const inputs: Array<string> = [];
         const send = (message: string) =>
           Effect.sync(() => {
@@ -398,7 +424,7 @@ describe("background work", () => {
       yield* session.reportBackground(Option.some([ciWatch]));
       yield* session.finish("Watching CI");
       const reported = yield* session.emitted;
-      assert.deepStrictEqual(reported, ["SessionIdle", "BackgroundWorkUpdated"]);
+      assert.deepStrictEqual(reported, ["SessionIdle", "BackgroundWorkUpdated", "AnswerWaiting"]);
       yield* session.intervene(OperatorMessage.make({ message: "Is CI green?" }), noDelivery);
       const resumed = yield* session.emitted;
       assert.deepStrictEqual(
@@ -410,7 +436,7 @@ describe("background work", () => {
       yield* session.turnStarted;
       yield* session.intervene(OperatorMessage.make({ message: "And the lint?" }), noDelivery);
       const again = yield* session.emitted;
-      assert.deepStrictEqual(again, [], "the session already resumed");
+      assert.deepStrictEqual(again, ["AnswerWaitEnded"], "the session already resumed");
     }),
   );
 

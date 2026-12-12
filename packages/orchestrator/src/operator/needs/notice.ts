@@ -299,6 +299,13 @@ export const needNotice = (
         },
         itemAction(itemUrl),
       ),
+    BackgroundWaitNeed: ({ loop, work }) =>
+      notice("run.background_wait", "warning", {
+        loop,
+        work: work
+          .map(({ kind, description }) => (description === "" ? kind : `${kind} — ${description}`))
+          .join(", "),
+      }),
     ApprovalNeed: ({ loop, repository, runId, item, approvalReason }) => {
       const reason = approvalReason === null || approvalReason === "" ? null : approvalReason;
       const title = item === null || item.title === "" ? null : item.title;

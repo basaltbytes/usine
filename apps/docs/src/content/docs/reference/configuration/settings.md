@@ -42,6 +42,8 @@ When a runaway limit is set, usine sends a warning at 80% and fails the attempt 
 
 When a harness that reports background work (such as Claude Code running tests or a CI watch) answers while background tasks are still running, usine keeps the child session open until the tasks finish and any triggered follow-up turn completes (or until five minutes pass after background work ends with no new turn). Codex and Pi report no background work and return immediately.
 
+After 15 minutes, **Needs attention** lists each remaining task with its kind and description. Select **Return the answer now** to stop the background work and return the stored answer. This has the same effect as reaching the configured wait limit. By default the session can wait indefinitely.
+
 Set `max_background_wait_minutes` to cap that wait. When the limit expires while background work is still running, usine returns the child's last answer, stops the background tasks, logs a warning, and salvages uncommitted work on write-access checkouts. Changes apply to new attempts; operator holds and pauses keep the child open past the limit.
 
 ### Usage credits
