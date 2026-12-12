@@ -961,7 +961,6 @@ const testLayer = (
       apply: () => Effect.die("unused"),
       green: () => Effect.die("unused"),
       schedule: Effect.die("unused"),
-      drainRun: () => Effect.die("unused"),
       revert: () => Effect.die("unused"),
       retry: () => Effect.void,
     }),

@@ -1,10 +1,10 @@
 import { LoopEffects, EffectRunner, EffectApplications } from "../src/effects/effects.ts";
-import { BoundEffect, EffectName, type EffectContext } from "@usine/core/effect";
+import { BoundEffect, EffectName, GITHUB_LABELS, type EffectContext } from "@usine/core/effect";
 import { ciLabels } from "./label-writer.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
 import { CiFailed, CiHandedOff, CiPassed } from "@usine/core/ci";
-import { ItemKey, PullRequestNumber } from "@usine/core/item";
+import { ItemKey, PullRequestNumber, rawItemRef } from "@usine/core/item";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import * as RunState from "@usine/core/run/state";
 import { CycleBudgets } from "../src/cycle-budget/cycle-budget.ts";
@@ -16,6 +16,7 @@ import {
   slottedExecutor,
   stepResult,
   submission,
+  polling,
   progressTimeout,
   waitFor,
   withInstance,
@@ -118,8 +119,9 @@ it.live.each([1, 2])(
             assert.strictEqual(RunState.operatorActions(settled.run.state).applyCiLabels, false);
             assert.strictEqual((yield* (yield* CycleBudgets).asks).length, 1);
           }
-          const runner = yield* EffectRunner;
-          yield* runner.drainRun(accepted.runId);
+          yield* Effect.sync(() => closed.some(({ run }) => run.id === accepted.runId)).pipe(
+            Effect.repeat({ until: Boolean, schedule: polling }),
+          );
           const sourceEffects = closed.filter(({ run }) => run.id === accepted.runId);
           assert.deepStrictEqual(
             sourceEffects.map(({ moment }) => moment),
@@ -245,4 +247,63 @@ it.live("records a refused CI binding once and keeps only bound changes on the w
       }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
     }),
   ),
+);
+
+it.live(
+  "applies a pull request's closing labels before an issue's CI changes that pull request",
+  () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const worker = yield* slottedExecutor([
+          Effect.succeed(pushed),
+          Effect.succeed(stepResult("Done")),
+        ]);
+        const pr = ItemKey.make(jsonKey(["github", "basaltbytes/usine", 815]));
+        const issue = ItemKey.make(jsonKey(["github", "basaltbytes/usine", 10]));
+        const labels = (key: ItemKey, item: number, label: string) =>
+          BoundEffect.make({
+            effect: GITHUB_LABELS,
+            target: Option.some(rawItemRef(key)),
+            args: { item, add: [label], remove: [] },
+          });
+        const changes = [labels(issue, 10, "done"), labels(pr, 815, "tested")];
+        const writes: Array<[string, ItemKey]> = [];
+        const host = Layer.succeed(LoopEffects)({
+          ...LoopEffects.empty,
+          declared: (_run, { moment }, deferred) =>
+            Effect.succeedSome(
+              deferred && moment === "succeeded"
+                ? [{ bound: labels(pr, 815, "reviewed"), idempotent: true, refusal: Option.none() }]
+                : [],
+            ),
+          apply: ({ target }, { moment }) =>
+            Effect.sync(() => {
+              if (Option.isSome(target)) writes.push([moment, target.value.key]);
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const source = yield* engine.submit(
+            Submission.make({ ...required(), itemKey: issue, ciOnGreen: changes }),
+          );
+          assert(source._tag === "Claimed");
+          const wait = yield* waitFor(
+            engine,
+            source.runId,
+            ({ run }) => run.state._tag === "AwaitingCi",
+          );
+          assert(wait.run.state._tag === "AwaitingCi");
+          const review = yield* engine.submit(submission({ number: 2, item: pr }));
+          assert(review._tag === "Claimed");
+          yield* waitFor(engine, review.runId, ({ run }) => run.state._tag === "Succeeded");
+          const { onGreen, pullRequest } = wait.run.state.handoff;
+          yield* (yield* EffectRunner).green(wait, onGreen, "ci", pullRequest);
+          assert.deepStrictEqual(writes, [
+            ["succeeded", pr],
+            ["ci_green", issue],
+            ["ci_green", pr],
+          ]);
+        }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
+      }),
+    ),
 );

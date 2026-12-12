@@ -306,7 +306,6 @@ const makeRunEngine = Effect.gen(function* () {
     const run = templateRun(current, attemptId);
     const context = yield* labelWriter.context(run, "outcome", Option.some(outcome));
     const effects = yield* labelWriter.declared(run, context, false);
-    yield* runner.drainRun(runId);
     yield* runner
       .apply(
         Option.getOrElse(effects, () => []),

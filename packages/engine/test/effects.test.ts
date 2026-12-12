@@ -14,7 +14,8 @@ import { localSqliteLayer } from "../src/database/local-sqlite.ts";
 import { effectMoments, effectApplications } from "../src/database/schema.ts";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { EffectKey } from "@usine/core/effect";
+import { rawItemRef } from "@usine/core/item";
+import { EffectKey, GITHUB_LABELS } from "@usine/core/effect";
 import { assert, it } from "@effect/vitest";
 import {
   BoundEffect,
@@ -722,13 +723,69 @@ it.live(
     ),
 );
 
-it.live("a slow delivery does not hold a later run's closing changes", () =>
+it.live("finishes closing labels before a queued event starts a new run on the item", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const finish = yield* Deferred.make<void>();
+      const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+        Deferred.await(finish).pipe(Effect.as(stepResult("First"))),
+        Effect.never,
+      ]);
+      const writes: Array<[RunId, string]> = [];
+      const next = yield* Deferred.make<RunId>();
+      const host = Layer.succeed(LoopEffects)({
+        ...LoopEffects.empty,
+        declared: (run, { moment }, deferred) =>
+          Effect.succeedSome(
+            (moment === "start" && !deferred) || (moment === "succeeded" && deferred)
+              ? [
+                  {
+                    bound: BoundEffect.make({
+                      effect: GITHUB_LABELS,
+                      target: Option.some(rawItemRef(run.itemKey)),
+                      args: { add: [moment === "start" ? "in-progress" : "done"] },
+                    }),
+                    idempotent: true,
+                    refusal: Option.none(),
+                  },
+                ]
+              : [],
+          ),
+        apply: (_bound, { run, moment }) =>
+          Effect.gen(function* () {
+            writes.push([run.id, moment]);
+            if (moment === "start" && writes.length > 1) yield* Deferred.succeed(next, run.id);
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const first = yield* engine.submit(submission({ number: 1 }));
+        assert(first._tag === "Claimed");
+        yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Running");
+        const queued = yield* engine.submit(submission({ number: 2 }));
+        assert.strictEqual(queued._tag, "Queued");
+        yield* Deferred.succeed(finish, undefined);
+        const second = yield* Deferred.await(next).pipe(Effect.timeout(progressTimeout));
+        assert.notStrictEqual(second, first.runId);
+        assert.deepStrictEqual(writes, [
+          [first.runId, "start"],
+          [first.runId, "succeeded"],
+          [second, "start"],
+        ]);
+      }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
+    }),
+  ),
+);
+
+it.live("orders closing changes across runs on the same item while another item progresses", () =>
   withInstance((directory) =>
     Effect.gen(function* () {
       const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
         Effect.succeed(stepResult("First")),
         Effect.succeed(stepResult("Second")),
+        Effect.succeed(stepResult("Other item")),
       ]);
+      const closed: Array<RunId> = [];
       const pending = yield* Deferred.make<void>();
       const delivered = yield* Deferred.make<RunId>();
       const release = yield* Deferred.make<void>();
@@ -739,18 +796,29 @@ it.live("a slow delivery does not hold a later run's closing changes", () =>
         apply: (_bound, { run }) =>
           Effect.gen(function* () {
             if (yield* Deferred.succeed(pending, undefined)) yield* Deferred.await(release);
-            else yield* Deferred.succeed(delivered, run.id);
+            closed.push(run.id);
+            yield* Deferred.succeed(delivered, run.id);
           }),
       });
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
-        yield* engine.submit(submission({ number: 1 }));
+        const first = yield* engine.submit(submission({ number: 1 }));
+        assert(first._tag === "Claimed");
         yield* Deferred.await(pending).pipe(Effect.timeout(progressTimeout));
-        const second = yield* engine.submit(submission({ number: 2, item: "item-2" }));
+        const second = yield* engine.submit(submission({ number: 2 }));
         assert(second._tag === "Claimed");
+        yield* waitFor(engine, second.runId, ({ run }) => run.state._tag === "Succeeded");
+        const runner = yield* EffectRunner;
+        yield* runner.schedule;
+        const other = yield* engine.submit(submission({ number: 3, item: "item-2" }));
+        assert(other._tag === "Claimed");
         const done = yield* Deferred.await(delivered).pipe(Effect.timeout(progressTimeout));
         yield* Deferred.succeed(release, undefined);
-        assert.strictEqual(done, second.runId);
+        assert.strictEqual(done, other.runId);
+        yield* Effect.sync(() => closed.length === 3).pipe(
+          Effect.repeat({ until: Boolean, schedule: polling }),
+        );
+        assert.deepStrictEqual(closed, [other.runId, first.runId, second.runId]);
       }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
     }),
   ),

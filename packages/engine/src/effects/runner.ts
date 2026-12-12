@@ -12,10 +12,10 @@ import {
   type EffectOrigin,
   EffectRefusedError,
 } from "@usine/core/effect";
-import { ItemRef, PullRequestNumber } from "@usine/core/item";
+import { type ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { RunId } from "@usine/core/run";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, getColumns, isNull } from "drizzle-orm";
 import {
   Array as Arr,
   type Brand,
@@ -23,19 +23,24 @@ import {
   Context,
   DateTime,
   Effect,
-  Layer,
-  Option,
   Fiber,
   FiberMap,
+  Layer,
+  Option,
   RcMap,
-  Semaphore,
   Result,
   Schema,
+  Semaphore,
 } from "effect";
 import { Digest } from "effect/crypto";
 import { Hex } from "effect/encoding";
 import { RunDatabase } from "../database/database.ts";
-import { effectApplications as table, effectMoments as moments } from "../database/schema.ts";
+import {
+  effectApplications as table,
+  effectMoments as moments,
+  runs,
+  triggerEvents,
+} from "../database/schema.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import { StepOutputStore } from "../step-outputs/store.ts";
@@ -308,42 +313,6 @@ const makeRunner = Effect.gen(function* () {
     );
     return result;
   });
-  const apply = Effect.fn("EffectRunner.apply")(function* (
-    effects: ReadonlyArray<PreparedEffect>,
-    run: TemplateRun,
-    context: BindingContext,
-    origin: EffectOrigin,
-    applied: AppliedEffects = [],
-  ) {
-    for (const entry of effects) {
-      const data = yield* values(entry, context, origin, false).pipe(asRefusal);
-      const previous = yield* latest(data.applicationKey).pipe(asRefusal);
-      if (Option.isSome(previous)) {
-        const prior = previous.value;
-        if (prior.state === "applied") {
-          yield* Effect.logInfo("Skipped an applied effect", { key: data.applicationKey });
-          continue;
-        }
-        if (prior.state === "applying" && !prior.idempotent) {
-          yield* end(prior, Option.some(interrupted)).pipe(asRefusal);
-          return yield* refused(interrupted);
-        }
-      }
-      yield* Effect.uninterruptibleMask((restore) =>
-        Effect.gen(function* () {
-          const row = yield* insert(data).pipe(asRefusal);
-          if (Option.isSome(entry.refusal)) {
-            yield* publish(row, "unbound", entry.refusal);
-            return yield* refused(entry.refusal.value);
-          }
-          applied.push(row);
-          const result = yield* deliver(row, run, context, restore).pipe(asRefusal);
-          if (Result.isFailure(result)) return yield* result.failure;
-        }),
-      );
-    }
-    return applied;
-  });
   const revert = Effect.fn("EffectRunner.revert")(function* (
     applied: AppliedEffects,
     run: TemplateRun,
@@ -450,11 +419,17 @@ const makeRunner = Effect.gen(function* () {
     storage,
     Effect.uninterruptible,
   );
+  const itemsByRun = database
+    .select({ runId: runs.runId, itemKey: triggerEvents.itemKey })
+    .from(runs)
+    .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))
+    .as("items_by_run");
   // Capture interrupted writes before the driver starts. The worker can run after a new
   // attempt has already started writing.
   const interruptedAtStartup = yield* database
-    .select()
+    .select({ itemKey: itemsByRun.itemKey, application: table })
     .from(table)
+    .innerJoin(itemsByRun, eq(itemsByRun.runId, table.runId))
     .where(eq(table.state, "applying"))
     .orderBy(asc(table.applicationId))
     .execute()
@@ -465,109 +440,154 @@ const makeRunner = Effect.gen(function* () {
         ),
       ),
       Effect.map((rows) => {
-        const byRun = new Map<RunId, Array<ApplicationRow>>();
-        for (const row of rows) {
-          const group = byRun.get(row.runId);
-          if (group === undefined) byRun.set(row.runId, [row]);
-          else group.push(row);
+        const byItem = new Map<ItemKey, Array<ApplicationRow>>();
+        for (const { itemKey, application } of rows) {
+          const group = byItem.get(itemKey);
+          if (group === undefined) byItem.set(itemKey, [application]);
+          else group.push(application);
         }
-        return byRun;
+        return byItem;
       }),
     );
-  const locks = yield* RcMap.make({ lookup: (_runId: RunId) => Semaphore.make(1) });
-  const isolate = (
-    message: string,
-    fields: { applicationId: number } | { momentId: number } | { runId: RunId },
-  ) =>
-    Effect.catchCause((cause) =>
-      Cause.hasInterrupts(cause)
-        ? Effect.interrupt
-        : Effect.logError(message, { ...fields, cause }),
-    );
-  const drainRun = Effect.fn("EffectRunner.drainRun")(
-    function* (runId: RunId, before?: AttemptId) {
-      yield* Effect.annotateCurrentSpan({ runId });
-      const lock = yield* RcMap.get(locks, runId);
-      yield* lock.withPermit(
-        Effect.gen(function* () {
-          const recovery = interruptedAtStartup.get(runId) ?? [];
-          for (const row of recovery) {
-            const newest = yield* latest(row.applicationKey);
-            if (
-              Option.exists(
-                newest,
-                (entry) => entry.applicationId === row.applicationId && entry.state === "applying",
-              )
-            )
-              yield* process(row).pipe(
-                isolate("Could not recover application", { applicationId: row.applicationId }),
-              );
-          }
-          interruptedAtStartup.delete(runId);
-          const due = yield* database
-            .select()
-            .from(moments)
-            .where(and(eq(moments.runId, runId), isNull(moments.expandedAt)))
-            .orderBy(asc(moments.momentId))
-            .execute();
-          for (const row of due) {
-            if (row.attemptId === before) continue;
-            yield* expand(row).pipe(isolate("Could not expand moment", { momentId: row.momentId }));
-          }
-          const pending = yield* database
-            .select()
-            .from(table)
-            .where(
-              and(eq(table.runId, runId), eq(table.deferred, true), eq(table.state, "pending")),
-            )
-            .orderBy(asc(table.applicationId))
-            .execute();
-          for (const row of pending) {
-            if (row.attemptId === before) continue;
-            yield* process(row).pipe(
-              isolate("Could not process effect", { applicationId: row.applicationId }),
-            );
-          }
-        }),
-      );
+  const locks = yield* RcMap.make({ lookup: (_itemKey: ItemKey) => Semaphore.make(1) });
+  const unexpanded = isNull(moments.expandedAt);
+  const queued = and(eq(table.deferred, true), eq(table.state, "pending"));
+  const drainItem = Effect.fn("EffectRunner.drainItem")(
+    function* (itemKey: ItemKey, starting: Option.Option<AttemptId>) {
+      yield* Effect.annotateCurrentSpan({ itemKey });
+      const lock = yield* RcMap.get(locks, itemKey);
+      yield* lock.takeScoped(1);
+      const recovery = interruptedAtStartup.get(itemKey) ?? [];
+      for (const row of recovery) {
+        const newest = yield* latest(row.applicationKey);
+        if (
+          Option.exists(
+            newest,
+            (entry) => entry.applicationId === row.applicationId && entry.state === "applying",
+          )
+        )
+          yield* process(row);
+      }
+      interruptedAtStartup.delete(itemKey);
+      const onItem = eq(itemsByRun.itemKey, itemKey);
+      const due = yield* database
+        .select(getColumns(moments))
+        .from(moments)
+        .innerJoin(itemsByRun, eq(itemsByRun.runId, moments.runId))
+        .where(and(onItem, unexpanded))
+        .orderBy(asc(moments.momentId))
+        .execute();
+      for (const row of due) {
+        if (Option.contains(starting, row.attemptId)) continue;
+        yield* expand(row);
+      }
+      const pending = yield* database
+        .select(getColumns(table))
+        .from(table)
+        .innerJoin(itemsByRun, eq(itemsByRun.runId, table.runId))
+        .where(and(onItem, queued))
+        .orderBy(asc(table.applicationId))
+        .execute();
+      for (const row of pending) {
+        if (Option.contains(starting, row.attemptId)) continue;
+        yield* process(row);
+      }
     },
     Effect.scoped,
     storage,
   );
   const scope = yield* Effect.scope;
   const awaitDrain = Effect.fn("EffectRunner.awaitDrain")(function* (
-    runId: RunId,
-    before?: AttemptId,
+    itemKey: ItemKey,
+    starting: Option.Option<AttemptId>,
   ) {
-    yield* Effect.annotateCurrentSpan({ runId });
-    const worker = yield* Effect.forkIn(drainRun(runId, before), scope);
+    yield* Effect.annotateCurrentSpan({ itemKey });
+    // Canceling the attempt interrupts its wait, but the worker still owns the item permit.
+    const worker = yield* Effect.forkIn(drainItem(itemKey, starting), scope);
     yield* Fiber.join(worker);
   });
-  const workers = yield* FiberMap.make<RunId>();
+  const workers = yield* FiberMap.make<ItemKey>();
   const slots = yield* Semaphore.make(8);
   const schedule = Effect.fn("EffectRunner.schedule")(function* () {
     const due = yield* database
-      .select({ runId: moments.runId })
+      .select({ itemKey: itemsByRun.itemKey })
       .from(moments)
-      .where(isNull(moments.expandedAt))
+      .innerJoin(itemsByRun, eq(itemsByRun.runId, moments.runId))
+      .where(unexpanded)
       .orderBy(asc(moments.momentId))
       .limit(100)
       .execute();
     const pending = yield* database
-      .select({ runId: table.runId })
+      .select({ itemKey: itemsByRun.itemKey })
       .from(table)
-      .where(and(eq(table.deferred, true), eq(table.state, "pending")))
+      .innerJoin(itemsByRun, eq(itemsByRun.runId, table.runId))
+      .where(queued)
       .execute();
-    const runs = new Set(interruptedAtStartup.keys());
-    for (const row of [...due, ...pending]) runs.add(row.runId);
-    for (const runId of runs)
+    const items = new Set(interruptedAtStartup.keys());
+    for (const row of [...due, ...pending]) items.add(row.itemKey);
+    for (const itemKey of items)
       yield* FiberMap.run(
         workers,
-        runId,
-        slots.withPermit(drainRun(runId)).pipe(isolate("Could not process run effects", { runId })),
+        itemKey,
+        slots.withPermit(drainItem(itemKey, Option.none())).pipe(
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterrupts(cause),
+            (cause) => Effect.logError("Could not process item effects", { itemKey, cause }),
+          ),
+        ),
         { onlyIfMissing: true },
       );
   }, storage);
+  const apply = Effect.fn("EffectRunner.apply")(function* (
+    effects: ReadonlyArray<PreparedEffect>,
+    run: TemplateRun,
+    context: BindingContext,
+    origin: EffectOrigin,
+    applied: AppliedEffects = [],
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId: run.id, itemKey: run.itemKey });
+    const starting = context.moment === "start" ? Option.some(run.attempt) : Option.none();
+    const items = new Set<ItemKey>();
+    for (const { bound } of effects)
+      items.add(
+        Option.match(bound.target, { onNone: () => run.itemKey, onSome: (target) => target.key }),
+      );
+    if (origin === "operator" && context.moment === "outcome") items.add(run.itemKey);
+    // A CI wait can change both an issue and a pull request. Acquire their permits in a fixed order.
+    for (const itemKey of [...items].sort()) {
+      yield* awaitDrain(itemKey, starting).pipe(asRefusal);
+      const lock = yield* RcMap.get(locks, itemKey);
+      yield* lock.takeScoped(1);
+    }
+    for (const entry of effects) {
+      const data = yield* values(entry, context, origin, false).pipe(asRefusal);
+      const previous = yield* latest(data.applicationKey).pipe(asRefusal);
+      if (Option.isSome(previous)) {
+        const prior = previous.value;
+        if (prior.state === "applied") {
+          yield* Effect.logInfo("Skipped an applied effect", { key: data.applicationKey });
+          continue;
+        }
+        if (prior.state === "applying" && !prior.idempotent) {
+          yield* end(prior, Option.some(interrupted)).pipe(asRefusal);
+          return yield* refused(interrupted);
+        }
+      }
+      yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const row = yield* insert(data).pipe(asRefusal);
+          if (Option.isSome(entry.refusal)) {
+            yield* publish(row, "unbound", entry.refusal);
+            return yield* refused(entry.refusal.value);
+          }
+          applied.push(row);
+          const result = yield* deliver(row, run, context, restore).pipe(asRefusal);
+          if (Result.isFailure(result)) return yield* result.failure;
+        }),
+      );
+    }
+    return applied;
+  }, Effect.scoped);
   const retry = Effect.fn("EffectRunner.retry")(function* (runId: RunId, applicationId: number) {
     yield* Effect.annotateCurrentSpan({ runId, applicationId });
     const [selected] = yield* database
@@ -651,7 +671,7 @@ const makeRunner = Effect.gen(function* () {
       origin,
     );
   });
-  return { apply, revert, schedule: schedule(), drainRun: awaitDrain, retry, green };
+  return { apply, revert, schedule: schedule(), retry, green };
 });
 
 export class EffectRunner extends Context.Service<
@@ -675,10 +695,6 @@ export class EffectRunner extends Context.Service<
       origin: "ci" | "operator",
       pr: PullRequestNumber,
     ) => Effect.Effect<void, EffectRefusedError>;
-    readonly drainRun: (
-      runId: RunId,
-      before?: AttemptId,
-    ) => Effect.Effect<void, EnginePersistenceError>;
     readonly schedule: Effect.Effect<void, EnginePersistenceError>;
     readonly retry: (
       run: RunId,

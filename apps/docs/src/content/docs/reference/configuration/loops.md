@@ -255,7 +255,9 @@ effects:
 
 Each entry selects one or more moments in `on`. The available moments are `start` for each attempt, `question`, `blocked`, `outcome` for any named outcome, `outcome.<name>` for one outcome, `ci_green`, and the four closing moments. A run closes as `succeeded`, `failed`, `canceled`, or `handed_off`. The last means CI failed and an admitted fix run took over. A run canceled before its first attempt has no effects.
 
-The `failed` moment fires when a run closes as failed, even if you later retry the run or pick an outcome. A retry applies the previous attempt’s closing changes before its new start changes. A later success leaves failure labels in place unless you remove them explicitly. For example, remove `agent-failed` at `start` and `succeeded` to cover both retries and outcome picks.
+The `failed` moment fires when a run closes as failed, even if you later retry the run or pick an outcome. A later success leaves failure labels in place unless you remove them explicitly. For example, remove `agent-failed` at `start` and `succeeded` to cover both retries and outcome picks.
+
+For each item, usine applies closing changes in the order it records them. A new run or retry waits for earlier closing changes on that item before it applies its start labels. If you pick an outcome and disconnect during the label change, usine finishes the pick when the write succeeds.
 
 **Needs attention** shows refused inline effects with the unresolved run failure, including the effect name and the reason the plugin refused it. For label changes, it shows the labels GitHub refused.
 
