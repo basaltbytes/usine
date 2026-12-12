@@ -80,6 +80,12 @@ it.live.each(["approve", "deny"])(
         headers,
         body: new URLSearchParams({ request, csrf, decision }),
       });
+      const repeated = yield* webRequest(origin + "/api/auth/app/authorize", {
+        method: "POST",
+        headers,
+        body: new URLSearchParams({ request, csrf, decision: "approve" }),
+      });
+      assert.equal(repeated.status, 404);
       const body = yield* Effect.promise(() => answer.text());
       const target = new URL((/href="([^"]+)"/u.exec(body)?.[1] ?? "").replaceAll("&amp;", "&"));
       assert.equal(target.hostname, "127.0.0.1");

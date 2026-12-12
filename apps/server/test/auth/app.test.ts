@@ -107,7 +107,6 @@ it.live.each([DESKTOP_APP_RETURN, "http://127.0.0.1:8123/return", "http://[::1]:
       assert.equal(wrong.status, 403);
       const approved = yield* send(authorize, consent, headers);
       const answer = yield* text(approved);
-      assert.equal((yield* send(authorize, consent, headers)).status, 404);
       assert.include(answer, returnTo + "?request=" + request);
       const code = /code=([\w-]+)/u.exec(answer)?.[1] ?? "";
       const exchange = send(exchangePath, { code, verifier });
@@ -170,6 +169,7 @@ it.live.each([DESKTOP_APP_ORIGIN, "myapp://client"])(
         "OPTIONS",
       );
       assert.equal(preflight.status, 204);
+      assert.equal(preflight.headers.get("access-control-allow-origin"), appOrigin);
       assert.isNull(preflight.headers.get("access-control-allow-credentials"));
       const link = yield* services.authentication.link;
       const signed = yield* send("/api/auth/link/consume", { token: linkToken(link) });
@@ -186,9 +186,9 @@ it.live.each([DESKTOP_APP_ORIGIN, "myapp://client"])(
     }).pipe(Effect.scoped),
 );
 
-it.live(
-  "requires setup authority on the app request for first enrollment and refreshes after GitHub",
-  () =>
+it.live.each(["cookie", "bearer"])(
+  "requires setup authority on the app request for first enrollment with a %s",
+  (credential) =>
     Effect.gen(function* () {
       const { send, create, services, signIn } = yield* fixture(true);
       const setupLink = yield* services.authentication.link;
@@ -199,10 +199,13 @@ it.live(
       assert.equal(refused.status, 403);
       assert.isNull(refused.headers.get("set-cookie"));
       const { headers, csrf } = yield* signIn;
+      const authorized =
+        credential === "cookie"
+          ? { ...headers, "x-usine-csrf": csrf }
+          : { authorization: "Bearer " + localSecret };
       for (const [credentials, admin] of [
-        [{}, false],
-        [headers, false],
-        [{ ...headers, "x-usine-csrf": csrf }, true],
+        [credential === "cookie" ? headers : {}, false],
+        [authorized, true],
       ] as const) {
         const id = yield* create(DESKTOP_APP_RETURN, credentials);
         const start = yield* send("/api/auth/github?app_request=" + id);
