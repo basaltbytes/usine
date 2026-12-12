@@ -300,6 +300,8 @@ Run `pnpm --filter @usine/server check` after building dependencies to check Typ
 
 ## Tests
 
+`test/http.test.ts` discovers credential writes from the payload fields of the authentication and operator APIs. It checks each limit separately with a read-only device and an admin device. Both have an operation ceiling and an expiry. Only the admin device can create tokens and edit scopes.
+
 `pnpm turbo run test --filter=@usine/server` builds the server and runs the functional Vitest project. `pnpm --filter @usine/server test:latency` runs the latency project, the 500 ms concurrent overview and desk read budget; its result depends on the machine, so it isn't part of the local gate. CI runs the functional project on pull requests and `main`, and the latency project in a separate job on `main`.
 
 The upgrade helper shell scenarios require GNU coreutils, GNU findutils, and `flock` on PATH. They skip when these tools are unavailable, including on a standard macOS checkout. The upgrade HTTP health checks run independently of these tools.
