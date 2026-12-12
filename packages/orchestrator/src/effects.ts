@@ -159,7 +159,9 @@ export const loopEffectsLayer = (instance: InstanceId) =>
                 Effect.mapError((error) => EffectRefusedError.make({ message: error.message })),
               );
               const plan = registry.handler(entry.use);
-              if (Option.isSome(plan))
+              // A stopped plugin still needs a frozen payload for a later operator retry.
+              const owner = PluginName.make(entry.use.split(".")[0] ?? "");
+              if (Option.isSome(plan) && Option.isNone(supervisor.running(owner)))
                 return yield* Effect.try({
                   try: () => plan.value.bind(decoded, context),
                   catch: () => EffectRefusedError.make({ message: `Could not bind ${entry.use}` }),

@@ -31,7 +31,7 @@ const STOP_MOMENTS = {
 export interface PickedOutcome {
   readonly name: OutcomeName;
 
-  /** The Loop's outcomes, which the operator can pick from if usine can't apply `change`. */
+  /** The Loop's outcomes, which the operator can pick from after a refusal. */
   readonly outcomes: readonly [OutcomeName, ...Array<OutcomeName>];
 }
 
@@ -132,7 +132,7 @@ export const effectsFor = (
    * won't record the result. A refused change is recorded and logged; the Attempt keeps its
    * question or blocker.
    */
-  const finishStop = Effect.fn("RunDriver.finishWithStopLabels")(function* (
+  const finishStop = Effect.fn("RunDriver.finishWithStopEffects")(function* (
     stop: OperatorStop,
     attempt: Attempt,
     result: AttemptResult,
@@ -142,18 +142,18 @@ export const effectsFor = (
     const moment = STOP_MOMENTS[stop];
     const prepared = yield* prepare(moment, attempt, submission);
     if (prepared.entries.length === 0) return yield* commit(result, "UnlessUnmatched");
-    const reason = yield* discarded(attempt, "read the run before applying the loop's stop labels");
+    const reason = yield* discarded(
+      attempt,
+      "read the run before applying the loop's stop effects",
+    );
     if (Option.isSome(reason)) {
-      yield* Effect.logInfo(
-        "Changed no labels: the Run doesn't record this Attempt's question or blocker",
-        {
-          runId: attempt.runId,
-          attemptId: attempt.id,
-          loop: submission.loop,
-          moment,
-          reason: reason.value,
-        },
-      );
+      yield* Effect.logInfo("Skipped stop effects because the run dropped the result", {
+        runId: attempt.runId,
+        attemptId: attempt.id,
+        loop: submission.loop,
+        moment,
+        reason: reason.value,
+      });
       return yield* commit(result, "UnlessUnmatched");
     }
     return yield* commitAfter(
@@ -170,11 +170,9 @@ export const effectsFor = (
   });
 
   /**
-   * For a success with the Loop outcome `picked`, first applies the outcome's labels, unless the
-   * Run won't record the success. When GitHub refuses them, records a failure that keeps the
-   * report and offers the Loop's outcomes to the operator instead.
+   * An inline refusal keeps the report and offers the loop's outcomes for an operator pick.
    */
-  const finishOutcome = Effect.fn("RunDriver.finishWithOutcomeLabels")(function* (
+  const finishOutcome = Effect.fn("RunDriver.finishWithOutcomeEffects")(function* (
     picked: PickedOutcome,
     attempt: Attempt,
     result: StepResult,
@@ -192,7 +190,7 @@ export const effectsFor = (
     const succeeded = Result.succeed(result);
     const reason = yield* discarded(attempt, "read the run before applying the outcome's labels");
     if (Option.isSome(reason)) {
-      yield* Effect.logInfo("Changed no labels: the Run doesn't record this Attempt's success", {
+      yield* Effect.logInfo("Skipped outcome effects because the run dropped the result", {
         ...fields,
         reason: reason.value,
       });
@@ -206,12 +204,12 @@ export const effectsFor = (
       Effect.gen(function* () {
         const applied = yield* prepared.apply.pipe(Effect.result);
         if (Result.isSuccess(applied)) {
-          yield* Effect.logInfo("Applied the outcome's labels; the Run succeeds with it", fields);
+          yield* Effect.logInfo("Applied the outcome effects", fields);
           const decision = yield* commit(succeeded, "UnlessUnmatched");
           return { decision, recorded: decision._tag === "RunSucceeded" };
         }
         yield* Effect.logWarning(
-          "The Attempt fails: usine couldn't apply its outcome's labels; the operator can pick the outcome again",
+          "An outcome effect failed and the operator can pick the outcome again",
           { ...fields, message: applied.failure.message },
         );
         const decision = yield* commit(
@@ -226,7 +224,7 @@ export const effectsFor = (
           ),
           "UnlessUnmatched",
         );
-        // Earlier label requests may have applied; the failed Run keeps them for the operator.
+        // Keep earlier applications so the operator's next pick skips their keys.
         return { decision, recorded: decision._tag === "RunFailed" };
       }),
       ({ recorded }) => recorded,
@@ -235,12 +233,10 @@ export const effectsFor = (
   });
 
   /**
-   * Records `result` with `commit`, after applying the Loop's label change for it: the change of a
-   * question or blocker, or the labels of `picked`, the outcome of a success. When the Run doesn't
-   * record the result after the change, because another operation closed it during the write,
-   * reverts the change.
+   * Apply inline stop or outcome effects before recording the result. A concurrent cancellation
+   * can discard the result, in which case the driver reverses those effects.
    */
-  const finish = Effect.fn("RunDriver.finishWithLoopLabels")(function* (
+  const finish = Effect.fn("RunDriver.finishWithEffects")(function* (
     attempt: Attempt,
     result: AttemptResult,
     picked: Option.Option<PickedOutcome>,

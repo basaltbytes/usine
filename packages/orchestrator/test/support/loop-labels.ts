@@ -1,3 +1,4 @@
+import { webhookPlugin } from "@usine/plugin-webhook";
 import { InstanceId } from "@usine/core/instance";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { gitHubPlugin, gitHubLabelHandler } from "@usine/plugin-github";
@@ -13,6 +14,7 @@ import { Effect, Layer } from "effect";
 /** Records no loop label change, for operator tests whose Loops declare none. */
 export const noEffectApplications = Layer.succeed(EffectApplications)({
   history: () => Effect.succeed([]),
+  failures: Effect.succeed([]),
   record: () => Effect.void,
   onItem: () => Effect.succeed([]),
   failed: () => Effect.succeed([]),
@@ -37,6 +39,6 @@ export const testLoopEffects = loopEffectsLayer(
     ),
   ),
   Layer.provide(TriggerSources.empty),
-  Layer.provide(bundledRegistry([gitHubPlugin, schedulePlugin])),
+  Layer.provide(bundledRegistry([gitHubPlugin, schedulePlugin, webhookPlugin])),
   Layer.provide(celWithStreams),
 );

@@ -1,3 +1,4 @@
+import { retryingStore } from "../engine/store-retry.ts";
 import { ChangeBus } from "@usine/core/changes";
 import { InstanceId } from "@usine/core/instance";
 import { CommitSha } from "@usine/core/repository";
@@ -241,7 +242,7 @@ const makeRunner = Effect.gen(function* () {
     yield* end(
       row,
       Option.map(Result.getFailure(result), (error) => error.message),
-    );
+    ).pipe(retryingStore(row.runId, "record the result of an effect"));
     return result;
   });
   const apply = Effect.fn("EffectRunner.apply")(function* (
@@ -350,12 +351,13 @@ const makeRunner = Effect.gen(function* () {
       return yield* end(row, Option.some(interrupted));
     const { run, context } = yield* contextFor(row);
     const startedAt = yield* now;
-    yield* database
+    const [claimed] = yield* database
       .update(table)
       .set({ state: "applying", startedAt })
-      .where(eq(table.applicationId, row.applicationId))
+      .where(and(eq(table.applicationId, row.applicationId), eq(table.state, row.state)))
+      .returning()
       .execute();
-    yield* deliver(row, run, context);
+    if (claimed !== undefined) yield* deliver(claimed, run, context);
   }, storage);
   const drain = Effect.fn("EffectRunner.drain")(function* (recover: boolean) {
     // Take the recovery snapshot before expanding a moment can wait for plugin startup.

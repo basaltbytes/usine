@@ -1,8 +1,9 @@
+import { alias } from "drizzle-orm/sqlite-core";
 import type { AttemptId } from "@usine/core/attempt";
 import { EffectKey, GITHUB_LABELS } from "@usine/core/effect";
 import type { ItemKey } from "@usine/core/item";
 import { LoopLabelChange } from "@usine/core/loop";
-import { and, asc, eq, gte, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, ne, notExists } from "drizzle-orm";
 import { Array as Arr, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { effectApplications as table } from "../database/schema.ts";
@@ -53,8 +54,32 @@ const make = Effect.gen(function* () {
   }, persist);
   const labels = (rows: ReadonlyArray<Application>) =>
     Effect.forEach(rows, labelRecord).pipe(Effect.map(Arr.getSomes));
+  const newer = alias(table, "newer_application");
   return {
     history,
+    // Failed deliveries can outlive the overview's window of recent closed runs.
+    failures: database
+      .select()
+      .from(table)
+      .where(
+        and(
+          eq(table.state, "failed"),
+          notExists(
+            database
+              .select({ id: newer.applicationId })
+              .from(newer)
+              .where(
+                and(
+                  eq(newer.applicationKey, table.applicationKey),
+                  gt(newer.applicationId, table.applicationId),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(table.applicationId))
+      .execute()
+      .pipe(persist, Effect.withSpan("EffectApplications.failures")),
     record: Effect.fn("EffectApplications.record")(function* (change: LoopLabelRecord) {
       const at = encodeDateTime(change.at);
       yield* database
@@ -110,6 +135,7 @@ const make = Effect.gen(function* () {
 export class EffectApplications extends Context.Service<
   EffectApplications,
   {
+    readonly failures: Effect.Effect<ReadonlyArray<Application>, EnginePersistenceError>;
     readonly history: (
       attempts: ReadonlyArray<AttemptId>,
     ) => Effect.Effect<ReadonlyArray<Application>, EnginePersistenceError>;

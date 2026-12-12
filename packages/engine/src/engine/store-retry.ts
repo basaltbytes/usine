@@ -14,7 +14,7 @@ const STORE_RETRY_DELAY = "100 millis";
  */
 export const retryingStore =
   (runId: RunId, operation: string) =>
-  <A>(effect: Effect.Effect<A, RunStoreError>): Effect.Effect<A, RunStoreError> =>
+  <A, E extends RunStoreError>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
     effect.pipe(
       Effect.tapError((error) =>
         error._tag === "EnginePersistenceError"

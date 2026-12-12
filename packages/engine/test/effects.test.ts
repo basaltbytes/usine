@@ -89,6 +89,11 @@ it.live(
           );
           const [first] = rows;
           assert(first !== undefined);
+          const failures = yield* records.failures;
+          assert.deepStrictEqual(
+            failures.map((row) => row.applicationId),
+            [first.applicationId],
+          );
           edited = true;
           yield* runner.retry(runId, first.applicationId);
           const refused = yield* Effect.flip(runner.retry(runId, first.applicationId));
@@ -101,6 +106,8 @@ it.live(
               ["applied", "operator"],
             ],
           );
+          const remaining = yield* records.failures;
+          assert.deepStrictEqual(remaining, []);
           assert.strictEqual(sent.length, 3);
           assert.strictEqual(sent[2]?.key, first.applicationKey);
           assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "Succeeded");

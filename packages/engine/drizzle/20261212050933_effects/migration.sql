@@ -50,3 +50,12 @@ SELECT 'legacy:' || change_id,run_id,attempt_id,loop_name,'github.labels',moment
 FROM usine_loop_label_changes ORDER BY change_id;
 --> statement-breakpoint
 DROP TABLE `usine_loop_label_changes`;
+--> statement-breakpoint
+CREATE TRIGGER `usine_projection_effect_insert` AFTER INSERT ON `usine_effect_applications` BEGIN
+  UPDATE `usine_projection_revision` SET `revision` = `revision` + 1 WHERE `singleton` = 1;
+END;
+
+--> statement-breakpoint
+CREATE TRIGGER `usine_projection_effect_update` AFTER UPDATE ON `usine_effect_applications` BEGIN
+  UPDATE `usine_projection_revision` SET `revision` = `revision` + 1 WHERE `singleton` = 1;
+END;

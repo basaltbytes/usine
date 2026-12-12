@@ -1,3 +1,4 @@
+import { DeclaredEffect, EffectName } from "@usine/core/effect";
 import { AttemptId } from "@usine/core/attempt";
 import { RunId } from "@usine/core/run";
 import { EffectKey } from "@usine/core/effect";
@@ -50,6 +51,25 @@ const loop = LoopFile.make({
   step: StepName.make("run"),
   agent: AgentName.make("developer"),
   body: PromptTemplate.make("Implement the issue."),
+  effects: [
+    DeclaredEffect.make({
+      use: EffectName.make("github.labels"),
+      on: ["blocked"],
+      with: { add: ["needs-human"] },
+    }),
+    DeclaredEffect.make({ use: EffectName.make("github.labels"), on: ["ci_green"], with: {} }),
+    DeclaredEffect.make({
+      use: EffectName.make("webhook.post"),
+      on: ["failed"],
+      with: {
+        endpoint: "ops",
+        body: {
+          text: "{{ run.loop }} {{ run.moment }} on {{ repo.name }}",
+          info: ["{{ item.title }}"],
+        },
+      },
+    }),
+  ],
 });
 
 // A schedule loop with a CI policy can't declare labels, so its CI wait changes no label.
@@ -122,7 +142,7 @@ const run = {
   event: Event.make({
     id: EventId.make("event"),
     dedupKey: DedupKey.make("event"),
-    payload: {},
+    payload: { title: 'A "quoted" title' },
     receivedAt: DateTime.makeUnsafe(0),
   }),
   pullRequest: Option.none(),
@@ -175,4 +195,30 @@ it.effect("reports GitHub's refusal", () =>
     const failure = yield* applyStart.pipe(Effect.flip);
     assert.strictEqual(failure.message, "GitHub refused the label change");
   }).pipe(provide([], true)),
+);
+
+it.effect(
+  "binds a blocker, skips an empty on_green and renders nested body strings before JSON encoding",
+  () =>
+    Effect.gen(function* () {
+      const effects = yield* LoopEffects;
+      const context = yield* effects.context(run, "blocked", Option.none());
+      const blocked = yield* effects.declared(run, context, false);
+      assert(Option.isSome(blocked));
+      assert.deepStrictEqual(blocked.value[0]?.bound.args, {
+        repository,
+        item: 7,
+        add: ["needs-human"],
+        remove: [],
+      });
+      const empty = yield* effects.declared(run, { ...context, moment: "ci_green" }, false);
+      assert.deepStrictEqual(empty, Option.some([]));
+      const failed = yield* effects.declared(run, { ...context, moment: "failed" }, true);
+      assert(Option.isSome(failed));
+      assert.deepStrictEqual(failed.value[0]?.refusal, Option.none());
+      assert.deepStrictEqual(failed.value[0]?.bound.args, {
+        endpoint: "ops",
+        body: { text: "implement failed on basaltbytes/usine", info: ['A "quoted" title'] },
+      });
+    }).pipe(provide([])),
 );

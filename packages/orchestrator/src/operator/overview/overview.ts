@@ -1,5 +1,4 @@
 import { Schema } from "effect";
-import { latestApplications } from "@usine/engine/effects";
 import { EffectFailureView } from "@usine/api/needs";
 import { GITHUB_LABELS } from "@usine/core/effect";
 import { LoopLabelChange } from "@usine/core/loop";
@@ -470,11 +469,8 @@ const makeOverviewReader = Effect.gen(function* () {
     const fixRuns = yield* reader.ciFixRuns(
       managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
-    const history = yield* loopLabels.history(
-      managedRuns.flatMap((run) => run.attempts.map((attempt) => attempt.id)),
-    );
-    for (const row of latestApplications(history)) {
-      if (row.state !== "failed" || row.failure === null) continue;
+    for (const row of yield* loopLabels.failures) {
+      if (!managed.has(canonicalRepositoryName(row.repository)) || row.failure === null) continue;
       const {
         applicationId,
         runId,

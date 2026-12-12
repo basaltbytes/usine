@@ -2075,6 +2075,7 @@ describe("Operator", () => {
       const records = (found: ReadonlyArray<LoopLabelRecord>) =>
         Layer.succeed(EffectApplications)({
           history: () => Effect.succeed([]),
+          failures: Effect.succeed([]),
           record: () => Effect.void,
           onItem: () => Effect.succeed([]),
           failed: (attemptIds) =>
