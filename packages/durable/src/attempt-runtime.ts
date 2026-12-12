@@ -69,7 +69,8 @@ const issueChecks = {
   NotFound: "GitHub found no such issue in the work repository",
   IsPullRequest: "this number belongs to a pull request",
   OtherAuthor: "another GitHub account created this issue",
-  OutsideWindows: "the creation time falls outside this attempt's own work windows",
+  OutsideWindows:
+    "the creation time falls outside this run's attempts or overlaps another run by the same agent on this item",
   ReadFailed: "usine couldn't read GitHub",
 } satisfies Record<UnverifiedIssue["check"], string>;
 
