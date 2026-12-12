@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
+import { LoopEffects } from "../src/effects/effects.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
@@ -96,7 +96,7 @@ describe("Run evidence reader", () => {
               Effect.succeed(TriggerRecheck.Matches({ settings: savedSettings(submission) })),
           }),
         ),
-        Layer.provide(LoopLabelWriter.none),
+        Layer.provide(LoopEffects.none),
       );
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;

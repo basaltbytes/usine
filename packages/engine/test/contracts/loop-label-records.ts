@@ -5,7 +5,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { RunId } from "@usine/core/run";
 import { DateTime, Effect, Option } from "effect";
 
-import { LoopLabelRecord, LoopLabelRecords } from "../../src/loop-labels/loop-labels.ts";
+import { LoopLabelRecord, EffectApplications } from "../../src/effects/effects.ts";
 import { lifecycleSubmission } from "../store/fixtures.ts";
 import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
 
@@ -25,12 +25,12 @@ const started = LoopLabelRecord.make({
 });
 
 export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
-  describe(`${adapter.name} LoopLabelRecords contract`, () => {
+  describe(`${adapter.name} EffectApplications contract`, () => {
     it.effect("returns an Item's changes from the cutoff on, oldest first, then by insertion", () =>
       withPersistence(
         adapter,
         Effect.gen(function* () {
-          const records = yield* LoopLabelRecords;
+          const records = yield* EffectApplications;
           const asked = LoopLabelRecord.make({
             ...started,
             moment: "question",
@@ -70,7 +70,7 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
       withPersistence(
         adapter,
         Effect.gen(function* () {
-          const records = yield* LoopLabelRecords;
+          const records = yield* EffectApplications;
           const refusedLater = LoopLabelRecord.make({
             ...started,
             attemptId: AttemptId.make("attempt-2"),

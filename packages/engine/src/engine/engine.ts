@@ -10,7 +10,7 @@ import { Event } from "@usine/core/event";
 import { AttemptId } from "@usine/core/attempt";
 import { Intervention } from "@usine/core/attempt/channel";
 import { ItemKey } from "@usine/core/item";
-import { LoopName, type OutcomeName, outcomeLabelChange } from "@usine/core/loop";
+import { LoopName, type OutcomeName } from "@usine/core/loop";
 import type { OperatorActor } from "@usine/core/operator";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
@@ -57,8 +57,8 @@ import { LoopSubscriptions } from "../loop-subscriptions/loop-subscriptions.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
 import { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
-import { LoopLabelRecords, LoopLabelWriter } from "../loop-labels/loop-labels.ts";
-import { loopLabelsFor } from "./loop-labels.ts";
+import { EffectApplications, LoopEffects } from "../effects/effects.ts";
+import { EffectRunner, templateRun } from "../effects/runner.ts";
 import { pickableAttempt } from "./lifecycle.ts";
 import { AttemptAdmission } from "./admission.ts";
 import { type CapacityWait, ProviderCapacity } from "./capacity/capacity.ts";
@@ -80,9 +80,8 @@ const makeRunEngine = Effect.gen(function* () {
   const capacity = yield* ProviderCapacity;
   const stepExecutor = yield* StepExecutor;
   const digests = yield* Digest.Digest;
-  const labelWriter = yield* LoopLabelWriter;
-  const labelRecords = yield* LoopLabelRecords;
-  const loopLabels = loopLabelsFor(labelWriter, labelRecords, store);
+  const labelWriter = yield* LoopEffects;
+  const runner = yield* EffectRunner;
 
   const submit = Effect.fn("RunEngine.submit")(function* (submission: Submission) {
     const requestedRunId = yield* runIdFor(submission).pipe(
@@ -303,11 +302,16 @@ const makeRunEngine = Effect.gen(function* () {
       Option.fromUndefinedOr(declaredOutcomes[outcome]),
     );
     if (Option.isNone(declared)) return yield* rejected("The Loop no longer declares the outcome");
-    yield* loopLabels
-      .apply("outcome", outcomeLabelChange(declared.value), picked.success.attempt, {
-        loop: current.run.loop,
-        itemKey: current.itemKey,
-      })
+    const run = templateRun(current, attemptId);
+    const context = yield* labelWriter.context(run, "outcome", Option.some(outcome));
+    const effects = yield* labelWriter.declared(run, context, false);
+    yield* runner
+      .apply(
+        Option.getOrElse(effects, () => []),
+        run,
+        context,
+        "operator",
+      )
       .pipe(
         Effect.mapError(({ message }) =>
           OutcomeLabelsRefusedError.make({
@@ -362,6 +366,16 @@ const makeRunEngine = Effect.gen(function* () {
   // Startup reconciliation runs here because this layer is memoized; `Layer.tap` would run it
   // once per service the engine is provided to.
   yield* driver.recoverWorkspaces;
+  const recover = runner
+    .drain(true)
+    .pipe(Effect.catch((error) => Effect.logError("Could not recover effects", { error })));
+  yield* Effect.sleep("1 second").pipe(
+    Effect.andThen(runner.drain(false)),
+    Effect.catch((error) => Effect.logError("Could not process effects", { error })),
+    Effect.forever,
+    (worker) => Effect.andThen(recover, worker),
+    Effect.forkScoped,
+  );
   yield* driver.reconcile;
   const interval = yield* ReconcileInterval;
   yield* Effect.sleep(interval).pipe(
@@ -534,7 +548,7 @@ export class RunEngine extends Context.Service<
 /**
  * Returns the engine layers on `database`, which stores all durable Run state. Requires `Digest`
  * for Run IDs, `StepExecutor` for Workers, `TriggerCondition` to re-check queued Events, and
- * `LoopLabelWriter` to read Loops' label changes and outcomes and apply them.
+ * `LoopEffects` to read Loops' label changes and outcomes and apply them.
  */
 export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   database: Layer.Layer<
@@ -551,7 +565,8 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   | ItemProjectionReader
   | ItemProjectionWriter
   | LoopControl
-  | LoopLabelRecords
+  | EffectApplications
+  | EffectRunner
   | LoopSubscriptions
   | RepositoryLabelProjectionReader
   | RepositoryLabelProjectionWriter
@@ -562,7 +577,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   RunEngineError | DatabaseError,
   | BillingPools
   | Digest.Digest
-  | LoopLabelWriter
+  | LoopEffects
   | StepExecutor
   | TriggerCondition
   | DatabaseRequirements
@@ -570,8 +585,10 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   const store = RunStore.layer.pipe(Layer.provide(database));
   const itemWriter = ItemProjectionWriter.layer.pipe(Layer.provide(database));
   const controls = LoopControl.layer.pipe(Layer.provide(database));
-  const labelRecords = LoopLabelRecords.layer.pipe(Layer.provide(database));
+  const labelRecords = EffectApplications.layer.pipe(Layer.provide(database));
+  const runner = EffectRunner.layer.pipe(Layer.provide(store), Layer.provide(database));
   const driver = RunDriver.layer.pipe(
+    Layer.provide(runner),
     Layer.provideMerge(store),
     Layer.provideMerge(AttemptAdmission.layer),
     Layer.provideMerge(ProviderCapacity.layer),
@@ -589,9 +606,10 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
         return UnconfirmedStops.of({ list: running.unconfirmedStops });
       }),
     ),
-  ).pipe(Layer.provide(driver), Layer.provide(labelRecords));
+  ).pipe(Layer.provide(driver), Layer.provide(runner));
   return Layer.mergeAll(
     runEngine,
+    runner,
     Layer.effect(StepOutputStore, StepOutputStore).pipe(Layer.provide(database)),
     AttentionAcknowledgements.layer.pipe(Layer.provide(database)),
     BoardMoves.layer.pipe(Layer.provide(database)),

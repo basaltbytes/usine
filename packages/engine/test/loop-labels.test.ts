@@ -1,4 +1,5 @@
-import { numberIn, labelApply, labelRepository } from "./label-writer.ts";
+import { testEffectsLayer } from "./label-writer.ts";
+import { testEffects, labelApply } from "./label-writer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type AttemptFailure,
@@ -29,8 +30,8 @@ import {
 } from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
 import { runIdFor } from "../src/engine/submission.ts";
-import { LoopLabelRecords, LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
-import { LoopLabelWriteError } from "../src/loop-labels/model.ts";
+import { EffectApplications, LoopEffects } from "../src/effects/effects.ts";
+import { EffectRefusedError } from "@usine/core/effect";
 import { StepExecutor } from "../src/step-executor.ts";
 import { savedSettings, TriggerRecheck } from "../src/trigger-condition.ts";
 import {
@@ -58,7 +59,9 @@ const declared = {
   blocked: LoopLabelChange.make({ remove: [label("agent-in-progress")] }),
 } satisfies Record<LoopStageMoment, LoopLabelChange>;
 const momentOf = (change: LoopLabelChange) =>
-  (["start", "question", "blocked"] as const).find((moment) => declared[moment] === change);
+  (["start", "question", "blocked"] as const).find(
+    (moment) => jsonKey(declared[moment]) === jsonKey(change),
+  );
 
 const githubItem = (number: number) => jsonKey(["github", "basaltbytes/usine", number]);
 
@@ -68,20 +71,18 @@ const githubItem = (number: number) => jsonKey(["github", "basaltbytes/usine", n
  */
 const writerLayer = (log: Ref.Ref<ReadonlyArray<string>>, failures = 0) =>
   Layer.effect(
-    LoopLabelWriter,
+    LoopEffects,
     Effect.gen(function* () {
       const remaining = yield* Ref.make(failures);
-      return LoopLabelWriter.of({
+      return testEffects({
         declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
         outcomes: () => Effect.succeedNone,
         onGreen: () => Effect.succeedNone,
-        numberIn,
         apply: labelApply((_repository, item, change) =>
           Effect.gen(function* () {
             const fail = yield* Ref.modify(remaining, (left) => [left > 0, Math.max(0, left - 1)]);
             if (fail)
-              return yield* LoopLabelWriteError.make({
-                repository: labelRepository,
+              return yield* EffectRefusedError.make({
                 message: "GitHub returned 502",
               });
             yield* Ref.update(log, (entries) => [...entries, `${momentOf(change)}:${item}`]);
@@ -146,11 +147,10 @@ const labeledItem = Effect.fn("test.labeledItem")(function* (
       ),
     ),
   );
-  const writer = Layer.succeed(LoopLabelWriter)({
+  const writer = testEffectsLayer({
     declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
     outcomes: () => Effect.succeedNone,
     onGreen: () => Effect.succeedNone,
-    numberIn,
     apply: labelApply((_repository, _item, change) =>
       Effect.gen(function* () {
         yield* Ref.update(labels, (current) => {
@@ -163,7 +163,7 @@ const labeledItem = Effect.fn("test.labeledItem")(function* (
           ...entries,
           `+[${change.add.join()}] -[${change.remove.join()}]`,
         ]);
-        if (change === declared.question) yield* afterQuestion;
+        if (momentOf(change) === "question") yield* afterQuestion;
       }),
     ),
   });
@@ -197,7 +197,7 @@ describe("Label changes that a Loop declares", () => {
           ]);
           yield* Effect.gen(function* () {
             const engine = yield* RunEngine;
-            const records = yield* LoopLabelRecords;
+            const records = yield* EffectApplications;
             const claimed = yield* engine.submit(submission({ number: 1, item: githubItem(7) }));
             assert(claimed._tag === "Claimed");
             const finished = yield* waitFor(
@@ -273,7 +273,9 @@ describe("Label changes that a Loop declares", () => {
           const next = submission({ number: 4, item: githubItem(9) });
           const queued = yield* engine.submit(next);
           assert.strictEqual(queued._tag, "Queued");
-          const logged4 = yield* Ref.get(log);
+          const logged4 = yield* Ref.get(log).pipe(
+            Effect.repeat({ until: (entries) => entries.includes("agent"), schedule: polling }),
+          );
           assert.deepStrictEqual(logged4, ["start:9", "agent"]);
           yield* Deferred.succeed(release, undefined);
           yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Succeeded");
@@ -339,7 +341,7 @@ describe("Label changes that a Loop declares", () => {
         const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([agentRuns(log)]);
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const records = yield* LoopLabelRecords;
+          const records = yield* EffectApplications;
           const claimed = yield* engine.submit(submission({ number: 7, item: githubItem(12) }));
           assert(claimed._tag === "Claimed");
           const finished = yield* waitFor(
@@ -385,22 +387,20 @@ describe("Label changes that a Loop declares", () => {
           }),
         ]);
         const failing = Layer.effect(
-          LoopLabelWriter,
+          LoopEffects,
           Effect.gen(function* () {
             const writes = yield* Ref.make(0);
-            return LoopLabelWriter.of({
+            return testEffects({
               declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
               outcomes: () => Effect.succeedNone,
               onGreen: () => Effect.succeedNone,
-              numberIn,
               apply: labelApply(() =>
                 Ref.getAndUpdate(writes, (count) => count + 1).pipe(
                   Effect.flatMap((count) =>
                     count === 0
                       ? Effect.void
                       : Effect.fail(
-                          LoopLabelWriteError.make({
-                            repository: labelRepository,
+                          EffectRefusedError.make({
                             message: "Label not found",
                           }),
                         ),
@@ -412,7 +412,7 @@ describe("Label changes that a Loop declares", () => {
         );
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const records = yield* LoopLabelRecords;
+          const records = yield* EffectApplications;
           const claimed = yield* engine.submit(submission({ number: 8, item: githubItem(13) }));
           assert(claimed._tag === "Claimed");
           const failed = yield* waitFor(
@@ -567,18 +567,16 @@ describe("Label changes that a Loop declares", () => {
             agentRuns(log, Deferred.await(release).pipe(Effect.andThen(question))),
           ]);
           // GitHub applies the added label, then refuses a later request of the change.
-          const refusing = Layer.succeed(LoopLabelWriter)({
+          const refusing = testEffectsLayer({
             declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
             outcomes: () => Effect.succeedNone,
             onGreen: () => Effect.succeedNone,
-            numberIn,
             apply: labelApply((_repository, item, change) =>
               Ref.update(log, (entries) => [...entries, `${momentOf(change)}:${item}`]).pipe(
                 Effect.andThen(
-                  change === declared.question
+                  momentOf(change) === "question"
                     ? Effect.fail(
-                        LoopLabelWriteError.make({
-                          repository: labelRepository,
+                        EffectRefusedError.make({
                           message: "GitHub returned 502",
                         }),
                       )
@@ -589,7 +587,7 @@ describe("Label changes that a Loop declares", () => {
           });
           yield* Effect.gen(function* () {
             const engine = yield* RunEngine;
-            const records = yield* LoopLabelRecords;
+            const records = yield* EffectApplications;
             const item = githubItem(24);
             const asked = yield* engine.submit(submission({ number: 24, item }));
             assert(asked._tag === "Claimed");
@@ -650,7 +648,7 @@ describe("Label changes that a Loop declares", () => {
         });
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const records = yield* LoopLabelRecords;
+          const records = yield* EffectApplications;
           const item = githubItem(26);
           const asked = yield* engine.submit(submission({ number: 26, item }));
           assert(asked._tag === "Claimed");
@@ -702,7 +700,7 @@ describe("Label changes that a Loop declares", () => {
           );
           yield* Effect.gen(function* () {
             const engine = yield* RunEngine;
-            const records = yield* LoopLabelRecords;
+            const records = yield* EffectApplications;
             const asked = yield* engine.submit(submission({ number: 30, item }));
             assert(asked._tag === "Claimed");
             const runId = asked.runId;
@@ -737,6 +735,7 @@ describe("Label changes that a Loop declares", () => {
               recorded.map(({ moment, added, removed }) => ({ moment, added, removed })),
               [
                 { moment: "start", added: declared.start.add, removed: declared.start.remove },
+                { moment: "question", added: [trigger], removed: [] },
                 { moment: "question", added: [], removed: [trigger] },
               ],
             );
@@ -786,7 +785,7 @@ describe("Label changes that a Loop declares", () => {
           });
           yield* Effect.gen(function* () {
             const engine = yield* RunEngine;
-            const records = yield* LoopLabelRecords;
+            const records = yield* EffectApplications;
             const asked = yield* engine.submit(submission({ number: 40, item }));
             assert(asked._tag === "Claimed");
             const runId = asked.runId;
@@ -869,17 +868,19 @@ describe("Label changes that a Loop declares", () => {
               ),
           });
           // The first question write applies, then the response doesn't arrive before shutdown.
-          const writer = Layer.succeed(LoopLabelWriter)({
+          const writer = testEffectsLayer({
             declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
             outcomes: () => Effect.succeedNone,
             onGreen: () => Effect.succeedNone,
-            numberIn,
             apply: labelApply((_repository, item, change) =>
               Effect.gen(function* () {
                 const entry =
                   momentOf(change) ?? `+[${change.add.join()}] -[${change.remove.join()}]`;
                 yield* Ref.update(log, (entries) => [...entries, `${entry}:${item}`]);
-                if (change === declared.question && (yield* Deferred.succeed(writing, undefined)))
+                if (
+                  momentOf(change) === "question" &&
+                  (yield* Deferred.succeed(writing, undefined))
+                )
                   return yield* Effect.never;
               }),
             ),

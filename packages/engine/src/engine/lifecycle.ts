@@ -1,5 +1,6 @@
+import type { BoundEffect } from "@usine/core/effect";
 import { type Agent, sameAgent } from "@usine/core/agent";
-import type { LoopGreenLabels, OutcomeName } from "@usine/core/loop";
+import type { OutcomeName } from "@usine/core/loop";
 import type { CommitSha } from "@usine/core/repository";
 import { PullRequestNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
@@ -13,11 +14,9 @@ import {
 } from "@usine/core/attempt";
 import {
   CiHandoff,
-  type CiLabelMutation,
   type CiMissingLoopLabels,
   type CiPolicy,
-  distinctLabelMutations,
-  greenLabelMutations,
+  distinctEffects,
   unverifiedHandoffFailure,
 } from "@usine/core/ci";
 import {
@@ -185,10 +184,9 @@ const failRunningAttempt = (
  * a Run without a CI policy, which starts no wait.
  */
 export interface CiGreenLabels {
-  readonly inherited: ReadonlyArray<CiLabelMutation>;
+  readonly inherited: ReadonlyArray<BoundEffect>;
   readonly inheritedMissing: Option.Option<CiMissingLoopLabels>;
-  readonly loop: Option.Option<LoopGreenLabels>;
-  readonly item: Option.Option<PullRequestNumber>;
+  readonly loop: Option.Option<ReadonlyArray<BoundEffect>>;
 }
 
 /**
@@ -207,14 +205,8 @@ const ciWaitLoopLabels = (
       });
 
 /** Returns the label changes of `labels` for a CI wait on `pullRequest`, without repeats. */
-const ciWaitLabels = (labels: CiGreenLabels, pullRequest: PullRequestNumber) =>
-  distinctLabelMutations([
-    ...labels.inherited,
-    ...Option.match(labels.loop, {
-      onNone: () => [],
-      onSome: (declared) => greenLabelMutations(declared, labels.item, pullRequest),
-    }),
-  ]);
+const ciWaitLabels = (labels: CiGreenLabels) =>
+  distinctEffects([...labels.inherited, ...Option.getOrElse(labels.loop, () => [])]);
 
 /**
  * Returns the changes for the executor result of `attemptId`. Infrastructure failures retry up to
@@ -292,7 +284,7 @@ export const finishAttempt = Effect.fn("Run.finishAttempt")(function* (
         ...policy.value,
         pullRequest,
         head: pushed.head.value,
-        onGreen: ciWaitLabels(greenLabels, pullRequest),
+        onGreen: ciWaitLabels(greenLabels),
         ...ciWaitLoopLabels(greenLabels),
       }),
     }),

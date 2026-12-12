@@ -4,7 +4,7 @@ import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
-import { LoopGreenLabels, LoopName } from "@usine/core/loop";
+import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import { DateTime, Option } from "effect";
@@ -44,6 +44,5 @@ export const lifecycleSubmission = Submission.make({
 export const noGreenLabels: CiGreenLabels = {
   inherited: [],
   inheritedMissing: Option.none(),
-  loop: Option.some(LoopGreenLabels.make({})),
-  item: Option.none(),
+  loop: Option.some([]),
 };

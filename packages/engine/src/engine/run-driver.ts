@@ -1,3 +1,4 @@
+import { PullRequestNumber } from "@usine/core/item";
 import { StepOutputContext, StepOutputStore } from "../step-outputs/store.ts";
 import { ChangeBus } from "@usine/core/changes";
 import type { Attempt, AttemptId } from "@usine/core/attempt";
@@ -19,7 +20,7 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 import { ItemProjectionWriter } from "../item-projection/item-projection.ts";
-import { LoopLabelRecords, LoopLabelWriter } from "../loop-labels/loop-labels.ts";
+import { EffectRunner, LoopEffects } from "../effects/effects.ts";
 import { type StepExecution, StepExecutor, type WorkerLease } from "../step-executor.ts";
 import { RunStore } from "../store/store.ts";
 import type { PendingQueue, QueuedEvents } from "../store/queries/queue.ts";
@@ -37,7 +38,7 @@ import type {
   RunStoreError,
 } from "./error.ts";
 import type { CiGreenLabels, FinishDecision } from "./lifecycle.ts";
-import { loopLabelsFor } from "./loop-labels.ts";
+import { effectsFor } from "./effects.ts";
 import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
 import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
@@ -140,9 +141,9 @@ export class RunDriver extends Context.Service<
       const digests = yield* Digest.Digest;
       const fibers = yield* FiberMap.make<RunId>();
       const checkouts = yield* checkoutRecoveryFor(store, executor);
-      const labelWriter = yield* LoopLabelWriter;
-      const labelRecords = yield* LoopLabelRecords;
-      const loopLabels = loopLabelsFor(labelWriter, labelRecords, store);
+      const labelWriter = yield* LoopEffects;
+      const runner = yield* EffectRunner;
+      const loopEffects = effectsFor(labelWriter, runner, store);
       const outcomeResult = outcomeResultFor(labelWriter);
       const pauseHold = loopPauseHoldFor(controls, capacity, store);
       // Pending stops block admission; reconcile retries failed stops after their run fiber ends.
@@ -460,12 +461,6 @@ export class RunDriver extends Context.Service<
         submission: Submission,
       ) {
         yield* Effect.annotateCurrentSpan({ attemptId: attempt.id, runId: attempt.runId });
-        const item = labelWriter.numberIn(submission.itemKey, submission.repository);
-        if (Option.isSome(submission.ciPolicy) && Option.isNone(item))
-          yield* Effect.logInfo(
-            "Skipped on-green item labels because the item is outside the work repository",
-            { itemKey: submission.itemKey, repository: submission.repository },
-          );
         if (Result.isSuccess(completion) && completion.success.outputs.length > 0) {
           yield* outputs
             .write(
@@ -481,15 +476,29 @@ export class RunDriver extends Context.Service<
             .pipe(retryingStore(attempt.runId, "write the step outputs"));
         }
         const { result, picked } = yield* outcomeResult(attempt, completion, submission);
+        const pushed = Result.isSuccess(completion)
+          ? completion.success.result.facts.find(
+              (fact) => fact._tag === "PullRequest" && Option.isSome(fact.head),
+            )
+          : undefined;
+        const prepared =
+          Option.isSome(submission.ciPolicy) && pushed?._tag === "PullRequest"
+            ? yield* loopEffects.prepare(
+                "ci_green",
+                attempt,
+                submission,
+                Option.none(),
+                Option.some(PullRequestNumber.make(pushed.number)),
+              )
+            : undefined;
         const greenLabels: CiGreenLabels = {
           inherited: submission.ciOnGreen,
           inheritedMissing: submission.ciInheritedMissingLabels,
-          loop: Option.isSome(submission.ciPolicy)
-            ? yield* labelWriter.onGreen(submission.loop)
-            : Option.none(),
-          item,
+          loop: Option.map(prepared?.declared ?? Option.none(), (effects) =>
+            effects.map((entry) => entry.bound),
+          ),
         };
-        return yield* loopLabels.finish(
+        return yield* loopEffects.finish(
           attempt,
           result,
           picked,
@@ -583,7 +592,7 @@ export class RunDriver extends Context.Service<
         const result = yield* (
           started.execution.reattach
             ? Effect.void
-            : loopLabels.start(started.execution.attempt, submission)
+            : loopEffects.start(started.execution.attempt, submission)
         ).pipe(Effect.andThen(executeStep(runId, started.execution, observe)), Effect.result);
         if (started.execution.reattach && Result.isFailure(result)) {
           // Reconcile a reattach that failed before acquiring the kept checkout, such as on a

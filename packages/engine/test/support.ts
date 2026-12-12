@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
+import { LoopEffects } from "../src/effects/effects.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
@@ -54,13 +54,13 @@ export const stillMatches = (submission: Submission) =>
 /**
  * Returns the local engine over a scripted `StepExecutor`. Queued Events still match unless the
  * test provides a `TriggerCondition`, and Loops declare no label changes or outcomes unless it
- * provides a `LoopLabelWriter`.
+ * provides a `LoopEffects`.
  */
 export const engineLayer = (
   directory: InstanceDirectory,
   executor: Layer.Layer<StepExecutor>,
   condition: Layer.Layer<TriggerCondition> = conditionLayer(stillMatches),
-  labels: Layer.Layer<LoopLabelWriter> = LoopLabelWriter.none,
+  labels: Layer.Layer<LoopEffects> = LoopEffects.none,
 ) =>
   layer(directory).pipe(
     Layer.provide(executor),

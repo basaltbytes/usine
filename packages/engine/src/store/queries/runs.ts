@@ -1,3 +1,6 @@
+import { effectMoments } from "../../database/schema.ts";
+import type { EffectMoment } from "@usine/core/effect";
+import type { OutcomeName } from "@usine/core/loop";
 import type { RecordChange } from "../changes.ts";
 import { changeRecorder } from "../changes.ts";
 import type { AttemptContext, AttemptId, FailureResolution } from "@usine/core/attempt";
@@ -134,6 +137,32 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     });
   });
 
+  const recordMoment = Effect.fn("RunStore.recordMoment")(function* (
+    runId: RunId,
+    moment: EffectMoment,
+    outcome: Option.Option<OutcomeName> = Option.none(),
+  ) {
+    const [last] = yield* database
+      .select({ attemptId: attempts.attemptId })
+      .from(attempts)
+      .where(eq(attempts.runId, runId))
+      .orderBy(desc(attempts.attemptNumber))
+      .limit(1)
+      .execute();
+    if (last === undefined) return;
+    const at = yield* DateTime.now;
+    yield* database
+      .insert(effectMoments)
+      .values({
+        runId,
+        attemptId: last.attemptId,
+        moment,
+        outcome: Option.getOrNull(outcome),
+        recordedAt: encodeDateTime(at),
+      })
+      .execute();
+  });
+
   // A closed state sets `closedAt` to `at` or now; an open state clears it.
   const updateState = Effect.fn("RunStoreQueries.updateState")(function* (
     runId: RunId,
@@ -150,6 +179,20 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       .execute();
     if (updated.length === 0) {
       return yield* RunNotFoundError.make({ runId });
+    }
+    switch (state._tag) {
+      case "Succeeded":
+        yield* recordMoment(runId, "succeeded");
+        break;
+      case "Canceled":
+        yield* recordMoment(runId, "canceled");
+        break;
+      case "Failed":
+        yield* recordMoment(runId, "failed");
+        break;
+      case "HandedOff":
+        yield* recordMoment(runId, "handed_off");
+        break;
     }
     yield* changedRun(runId);
   });
@@ -406,6 +449,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     snapshot,
     createRun,
     updateState,
+    recordMoment,
     nextStart,
     setNextStart,
     amend,

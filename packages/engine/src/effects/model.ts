@@ -1,7 +1,8 @@
+import { EffectMoment } from "@usine/core/effect";
 import { AttemptId } from "@usine/core/attempt";
 import { ItemKey } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopLabelMoment, LoopName } from "@usine/core/loop";
+import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { type Brand, Schema } from "effect";
@@ -13,7 +14,7 @@ import { type Brand, Schema } from "effect";
  */
 export class LoopLabelRecord extends Schema.Class<
   LoopLabelRecord,
-  Brand.Brand<"@usine/engine/loop-labels/model/LoopLabelRecord">
+  Brand.Brand<"@usine/engine/effects/model/LoopLabelRecord">
 >("@usine/engine/LoopLabelRecord")({
   /** The Run whose Item changed. */
   runId: RunId,
@@ -26,7 +27,7 @@ export class LoopLabelRecord extends Schema.Class<
   /** The Run's Item. */
   itemKey: ItemKey,
   /** When usine applied the change. */
-  moment: LoopLabelMoment,
+  moment: EffectMoment,
   /**
    * The UTC time before the first label request, so GitHub's change times are at or after it,
    * within clock skew.
@@ -38,14 +39,4 @@ export class LoopLabelRecord extends Schema.Class<
   removed: Schema.Array(GitHubLabelName),
   /** Why GitHub refused the change, or `None` once every label request succeeded. */
   failure: Schema.Option(Schema.NonEmptyString),
-}) {}
-
-/** GitHub refused a label change that a Loop declares; earlier label requests may have applied. */
-export class LoopLabelWriteError extends Schema.TaggedError<
-  LoopLabelWriteError,
-  Brand.Brand<"@usine/engine/loop-labels/model/LoopLabelWriteError">
->("@usine/engine/LoopLabelWriteError")("LoopLabelWriteError", {
-  /** The operator-facing reason, such as GitHub's response. */
-  repository: RepositoryName,
-  message: Schema.NonEmptyString,
 }) {}

@@ -118,6 +118,7 @@ export const operatorActions = Effect.gen(function* () {
         yield* tx.resolveFailure(runId, attemptId, resolution);
         yield* tx.recordAttemptResult(attempt.id, recorded);
         yield* tx.updateStepResult(runId, attempt.stepName, recorded);
+        yield* tx.recordMoment(runId, "outcome", Option.some(outcome));
         yield* tx.updateState(runId, RunState.pickOutcome(state), resolution.resolvedAt);
         yield* Effect.logInfo("The operator picked the Run's outcome; the Run succeeded", {
           runId,

@@ -1,3 +1,6 @@
+import { LoopEffects, EffectRunner } from "../src/effects/effects.ts";
+import { BoundEffect, EffectName, type EffectContext } from "@usine/core/effect";
+import { ciLabels } from "./label-writer.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { DatabaseSync } from "node:sqlite";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
@@ -7,7 +10,6 @@ import { assert, it } from "@effect/vitest";
 import {
   CiFailed,
   CiHandedOff,
-  CiLabelMutation,
   CiPassed,
   CiPolicy,
   CiSuperseded,
@@ -90,7 +92,7 @@ it.live(
           const services = yield* Scope.provide(Layer.build(runtime), firstScope);
           const first = Context.get(services, RunEngine);
           const ciOnGreen = [
-            CiLabelMutation.make({
+            ciLabels({
               item: PullRequestNumber.make(811),
               add: ["implemented"],
               remove: ["agent-in-progress"],
@@ -341,6 +343,30 @@ it.live.each([1, 2])(
           Effect.succeed(pushed),
           Effect.succeed(stepResult("Fixed")),
         ]);
+        const closed: Array<EffectContext> = [];
+        const host = Layer.succeed(LoopEffects)({
+          ...LoopEffects.empty,
+          declared: (_run, { moment }, deferred) =>
+            Effect.succeedSome(
+              deferred && ["handed_off", "failed", "succeeded"].includes(moment)
+                ? [
+                    {
+                      bound: BoundEffect.make({
+                        effect: EffectName.make("fixture.close"),
+                        args: {},
+                        target: Option.none(),
+                      }),
+                      idempotent: false,
+                      refusal: Option.none(),
+                    },
+                  ]
+                : [],
+            ),
+          apply: (_bound, ctx) =>
+            Effect.sync(() => {
+              closed.push(ctx);
+            }),
+        });
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
           const source = Submission.make({
@@ -404,7 +430,23 @@ it.live.each([1, 2])(
             assert.strictEqual(RunState.operatorActions(settled.run.state).applyCiLabels, false);
             assert.strictEqual((yield* (yield* CycleBudgets).asks).length, 1);
           }
-        }).pipe(Effect.provide(engineLayer(directory, worker.executor)));
+          const runner = yield* EffectRunner;
+          yield* runner.drain(false);
+          const sourceEffects = closed.filter(({ run }) => run.id === accepted.runId);
+          assert.deepStrictEqual(
+            sourceEffects.map(({ moment }) => moment),
+            [fix._tag === "Claimed" ? "handed_off" : "failed"],
+          );
+          if (fix._tag === "Claimed") {
+            const [context] = sourceEffects;
+            assert(context !== undefined);
+            assert.deepStrictEqual(context.pullRequest, Option.some(815));
+            assert.deepStrictEqual(
+              Option.map(context.handoff, (handoff) => handoff.fixRun),
+              Option.some(fix.runId),
+            );
+          }
+        }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
       }),
     ),
 );
@@ -415,7 +457,7 @@ it.live(
     withInstance((directory) =>
       Effect.gen(function* () {
         const actions = [
-          CiLabelMutation.make({
+          ciLabels({
             item: PullRequestNumber.make(811),
             add: ["implemented"],
             remove: ["agent-in-progress"],

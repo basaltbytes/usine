@@ -5,16 +5,15 @@ import {
   type LoopOutcomes,
   markedOutcome,
   type OutcomeName,
-  outcomeLabelChange,
   outcomeMarker,
   outcomeNames,
 } from "@usine/core/loop";
 import { CommitSha } from "@usine/core/repository";
 import { type StepCompletion, StepResult } from "@usine/core/step/result";
 import { Array as Arr, Data, Effect, Option, Result, Schema } from "effect";
-import type { LoopLabelWriter } from "../loop-labels/loop-labels.ts";
+import type { LoopEffects } from "../effects/effects.ts";
 import { type AttemptResult, RejectedCompletion } from "./lifecycle.ts";
-import type { PickedOutcome } from "./loop-labels.ts";
+import type { PickedOutcome } from "./effects.ts";
 import type { Submission } from "./submission.ts";
 
 /** The outcome of a Loop that a successful report ends with, and how usine read it. */
@@ -156,7 +155,7 @@ const ciEnd = (submission: Submission, report: StepResult): CiEnd => {
  * outcome, even for a Loop with one outcome, and the result fails without one. Otherwise an
  * outcome marker is ignored.
  */
-export const outcomeResultFor = (labelWriter: LoopLabelWriter["Service"]) =>
+export const outcomeResultFor = (labelWriter: LoopEffects["Service"]) =>
   Effect.fn("RunDriver.outcomeResult")(function* (
     attempt: Attempt,
     completion: Result.Result<StepCompletion, AttemptFailure>,
@@ -244,7 +243,7 @@ export const outcomeResultFor = (labelWriter: LoopLabelWriter["Service"]) =>
         picked: Option.none<PickedOutcome>(),
       };
     }
-    const { name, outcome, by } = decided.picked.success;
+    const { name, by } = decided.picked.success;
     yield* Effect.logInfo("The Attempt's report picked an outcome of the Loop", {
       ...fields,
       outcome: name,
@@ -254,7 +253,7 @@ export const outcomeResultFor = (labelWriter: LoopLabelWriter["Service"]) =>
       result: Result.succeed(StepResult.make({ ...report, outcome: Option.some(name) })),
       picked: Option.some<PickedOutcome>({
         name,
-        change: outcomeLabelChange(outcome),
+
         outcomes: decided.outcomes,
       }),
     };

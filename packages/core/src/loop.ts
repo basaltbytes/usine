@@ -25,18 +25,7 @@ export const LOOP_PERMISSIONS = ["write", "read"] as const;
 export const LoopPermissions = Schema.Literals(LOOP_PERMISSIONS);
 export type LoopPermissions = typeof LoopPermissions.Type;
 
-/**
- * The moments when usine applies a loop's declared label changes to the run's item: when an
- * attempt starts, when an attempt ends with a question or a blocker, and when a run ends with one
- * of the loop's named outcomes.
- */
-export const LOOP_LABEL_MOMENTS = ["start", "question", "blocked", "outcome"] as const;
-/** A moment when usine applies a loop's declared label change. */
-export const LoopLabelMoment = Schema.Literals(LOOP_LABEL_MOMENTS);
-export type LoopLabelMoment = typeof LoopLabelMoment.Type;
-
-/** A moment whose label change a loop declares once: an attempt's start, question, or blocker. */
-export type LoopStageMoment = Exclude<LoopLabelMoment, "outcome">;
+export type LoopStageMoment = "start" | "question" | "blocked";
 
 const ChangedLabels = Schema.Array(GitHubLabelName).pipe(
   Schema.check(uniqueLabelNames((label) => label)),

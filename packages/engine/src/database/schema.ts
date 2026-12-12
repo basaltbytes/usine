@@ -1,3 +1,4 @@
+import { EFFECT_MOMENTS, type EffectName, type EffectKey, EffectOrigin } from "@usine/core/effect";
 import {
   CHECK_RUN_STATES,
   type CheckRunId,
@@ -21,8 +22,7 @@ import {
   LoopName,
   APPROVAL_REQUIREMENTS,
   type ApprovalRequirement,
-  LOOP_LABEL_MOMENTS,
-  type LoopLabelMoment,
+  type OutcomeName,
   LOOP_PERMISSIONS,
   type LoopPermissions,
 } from "@usine/core/loop";
@@ -606,32 +606,58 @@ export const pullRequestMerges = snakeCase.table(
   (table) => [index("usine_pull_request_merges_item").on(table.itemKey, table.mergedAt)],
 );
 
-/**
- * The label changes that usine applied, or failed to apply, to a Run's Item for its Loop's
- * `labels`, so that the operator surfaces tell them apart from the Agent's changes.
- */
-export const loopLabelChanges = snakeCase.table(
-  "usine_loop_label_changes",
+const momentFields = () => ({
+  runId: text().$type<RunId>().notNull(),
+  attemptId: text().$type<AttemptId>().notNull(),
+  moment: text({ enum: EFFECT_MOMENTS }).notNull(),
+  outcome: text().$type<OutcomeName>(),
+});
+
+export const effectMoments = snakeCase.table(
+  "usine_effect_moments",
   {
-    changeId: integer({ mode: "number" }).primaryKey({ autoIncrement: true }),
-    runId: text().$type<RunId>().notNull(),
-    attemptId: text().$type<AttemptId>().notNull(),
+    momentId: integer().primaryKey({ autoIncrement: true }),
+    ...momentFields(),
+    recordedAt: text().notNull(),
+    expandedAt: text(),
+  },
+  (table) => [index("usine_effect_moments_due").on(table.expandedAt, table.momentId)],
+);
+
+export const effectApplications = snakeCase.table(
+  "usine_effect_applications",
+  {
+    applicationId: integer().primaryKey({ autoIncrement: true }),
+    applicationKey: text().$type<EffectKey>().notNull(),
+    ...momentFields(),
     loopName: text().$type<LoopName>().notNull(),
+    effect: text().$type<EffectName>().notNull(),
+    origin: text({ enum: EffectOrigin.literals }).notNull(),
+    targetKey: text().$type<ItemKey>(),
+    targetJson: text({ mode: "json" }).$type<Schema.Json>(),
+    contextJson: text({ mode: "json" }).$type<Schema.Json>(),
     repository: text().$type<RepositoryName>().notNull(),
-    itemKey: text().$type<ItemKey>().notNull(),
-    moment: text({ enum: LOOP_LABEL_MOMENTS }).$type<LoopLabelMoment>().notNull(),
-    /** The time before the first label request. */
-    changedAt: text().notNull(),
-    addedJson: text({ mode: "json" }).$type<unknown>().notNull(),
-    removedJson: text({ mode: "json" }).$type<unknown>().notNull(),
-    /** The reason GitHub refused the change, or `null` once every label request succeeded. */
+    argsJson: text({ mode: "json" }).$type<Schema.Json>().notNull(),
+    state: text({ enum: ["pending", "applying", "applied", "failed", "reverted"] }).notNull(),
+    deferred: integer({ mode: "boolean" }).notNull().default(false),
+    idempotent: integer({ mode: "boolean" }).notNull().default(true),
     failure: text(),
+    startedAt: text().notNull(),
+    endedAt: text(),
+    resultJson: text({ mode: "json" }).$type<Schema.Json>(),
+    reverts: integer(),
   },
   (table) => [
-    check("usine_loop_label_changes_added_json_valid", jsonValid(table.addedJson)),
-    check("usine_loop_label_changes_removed_json_valid", jsonValid(table.removedJson)),
-    index("usine_loop_label_changes_item").on(table.itemKey, table.changedAt),
-    index("usine_loop_label_changes_attempt").on(table.attemptId),
+    foreignKey({ columns: [table.reverts], foreignColumns: [table.applicationId] }),
+    check("usine_effect_applications_args_valid", jsonValid(table.argsJson)),
+    check(
+      "usine_effect_applications_result_valid",
+      sql`${table.resultJson} is null or ${jsonValid(table.resultJson)}`,
+    ),
+    index("usine_effect_applications_target").on(table.targetKey, table.startedAt),
+    index("usine_effect_applications_attempt").on(table.attemptId),
+    index("usine_effect_applications_key").on(table.applicationKey),
+    index("usine_effect_applications_state").on(table.state, table.applicationId),
   ],
 );
 

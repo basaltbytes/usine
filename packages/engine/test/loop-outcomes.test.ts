@@ -1,4 +1,4 @@
-import { numberIn, labelApply, labelRepository } from "./label-writer.ts";
+import { testEffects, labelApply } from "./label-writer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubPushFailure, InfraFailure } from "@usine/core/attempt/failure";
 import { SalvageRetained } from "@usine/core/attempt/salvage";
@@ -11,8 +11,8 @@ import { StepCompletion } from "@usine/core/step/result";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Result } from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
 import { decideOutcome } from "../src/engine/outcome.ts";
-import { LoopLabelRecords, LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
-import { LoopLabelWriteError } from "../src/loop-labels/model.ts";
+import { EffectApplications, LoopEffects } from "../src/effects/effects.ts";
+import { EffectRefusedError } from "@usine/core/effect";
 import { StepExecutor } from "../src/step-executor.ts";
 import {
   type AttemptPlan,
@@ -116,20 +116,18 @@ const writerLayer = (
   declared: Effect.Effect<Record<string, LoopOutcome>> = Effect.succeed(outcomes),
 ) =>
   Layer.effect(
-    LoopLabelWriter,
+    LoopEffects,
     Effect.gen(function* () {
       const remaining = yield* Ref.make(failures);
-      return LoopLabelWriter.of({
+      return testEffects({
         declared: () => Effect.succeedNone,
         outcomes: () => Effect.asSome(declared),
         onGreen: () => Effect.succeedNone,
-        numberIn,
         apply: labelApply((_repository, _item, change) =>
           Effect.gen(function* () {
             const fail = yield* Ref.modify(remaining, (left) => [left > 0, Math.max(0, left - 1)]);
             if (fail)
-              return yield* LoopLabelWriteError.make({
-                repository: labelRepository,
+              return yield* EffectRefusedError.make({
                 message: "GitHub returned 502",
               });
             yield* Ref.update(log, (entries) => [...entries, change]);
@@ -154,7 +152,7 @@ const run = <A, E>(
   failures: number,
   test: (
     log: Ref.Ref<ReadonlyArray<LoopLabelChange>>,
-  ) => Effect.Effect<A, E, RunEngine | LoopLabelRecords>,
+  ) => Effect.Effect<A, E, RunEngine | EffectApplications>,
   declared?: Effect.Effect<Record<string, LoopOutcome>>,
 ) =>
   withInstance((directory) =>
@@ -182,7 +180,7 @@ describe("Outcomes that a Loop declares", () => {
       (log) =>
         Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const records = yield* LoopLabelRecords;
+          const records = yield* EffectApplications;
           const claimed = yield* engine.submit(submission({ number: 1, item: githubItem(7) }));
           assert(claimed._tag === "Claimed");
           const finished = yield* waitFor(
@@ -306,7 +304,7 @@ describe("Outcomes that a Loop declares", () => {
     run(reporting("[usine:outcome head-moved]\nThe head moved."), 1, (log) =>
       Effect.gen(function* () {
         const engine = yield* RunEngine;
-        const records = yield* LoopLabelRecords;
+        const records = yield* EffectApplications;
         const claimed = yield* engine.submit(submission({ number: 4, item: githubItem(10) }));
         assert(claimed._tag === "Claimed");
         const failed = yield* waitFor(
@@ -359,22 +357,20 @@ const pausingWriter = (
   refuse = false,
 ) =>
   Layer.effect(
-    LoopLabelWriter,
+    LoopEffects,
     Effect.gen(function* () {
       const writes = yield* Ref.make(0);
-      return LoopLabelWriter.of({
+      return testEffects({
         declared: () => Effect.succeedNone,
         outcomes: () => Effect.succeedSome(outcomes),
         onGreen: () => Effect.succeedNone,
-        numberIn,
         apply: labelApply((_repository, _item, change) =>
           Effect.gen(function* () {
             yield* Ref.update(log, (entries) => [...entries, change]);
             if ((yield* Ref.getAndUpdate(writes, (count) => count + 1)) > 0) return;
             yield* first;
             if (refuse)
-              return yield* LoopLabelWriteError.make({
-                repository: labelRepository,
+              return yield* EffectRefusedError.make({
                 message: "GitHub returned 502",
               });
           }),
