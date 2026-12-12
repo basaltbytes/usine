@@ -1,3 +1,4 @@
+import { ToolName } from "@usine/core/tool";
 import { assert, it } from "@effect/vitest";
 import { DeclaredEffect, EffectName, GITHUB_LABELS } from "@usine/core/effect";
 import { LoopLabels } from "@usine/config/loop";
@@ -260,4 +261,16 @@ it("replaces a plugin's recorded instructions once when a queued CI fix is reche
     withCiInstructions(recorded.prompt, ci).task,
     withCiInstructions(prompt, ci).task,
   );
+});
+
+it("adds the tool naming instruction only for loops with tools and strips it on CI recheck", () => {
+  const loop = { ci, labels: Option.none() };
+  const without = withGeneratedInstructions(prompt, { ...loop, tools: [] });
+  assert.equal(without.task, `${prompt}${CI_INSTRUCTIONS}${ISSUE_INSTRUCTIONS}`);
+  const listed = withGeneratedInstructions(prompt, {
+    ...loop,
+    tools: [ToolName.make("test.read")],
+  });
+  assert.include(listed.task, "Tools written as <plugin>.<tool>");
+  assert.equal(recordedPrompt({ ...listed, ciPolicy: ci }).prompt, prompt);
 });

@@ -994,7 +994,19 @@ export const stepExecutorLayer = (
             permissions: execution.permissions,
             reattach: execution.reattach,
           });
-          const { settings } = (yield* instances.get).config;
+          const {
+            config: { settings },
+            loops,
+          } = yield* instances.get;
+          const loop = loops.find((entry) => entry.name === execution.run.loop);
+          const toolOptions =
+            loop === undefined || loop.tools.length === 0
+              ? {}
+              : {
+                  tools: loop.tools,
+                  toolBudget: loop.toolBudget,
+                  toolStream: Option.some(loop.trigger.on),
+                };
           const { commitAuthor, writerLogin } = yield* writerFor(execution.attempt.id);
           yield* machineForAttempt(execution);
           const prepared = yield* executor
@@ -1018,6 +1030,7 @@ export const stepExecutorLayer = (
                 resume: execution.resume,
                 reattach: execution.reattach,
                 writerLogin: Option.some(writerLogin),
+                ...toolOptions,
                 requiresCi: execution.requiresCi,
                 commitAuthor,
               }),
