@@ -18,6 +18,10 @@ Agent files and agent configuration values validate their harness ID against `@u
 
 `settings.supervisor_limits` accepts positive, possibly fractional `cpus`. The remaining values are integers: `memory_mib` must be at least 256, `pids` at least 64, and `tmpfs_size_mib`, `conversation_size_mib`, `model_request_mib` and `protocol_frame_mib` at least 1. Decoded `Settings.supervisorLimits` uses camelCase fields. Omission preserves the default limits in `SupervisorLimits`; it does not disable protection. See the [settings reference](https://docs.usine.dev/reference/configuration/settings/#host-limits) for defaults and storage prerequisites.
 
+## Agent tools
+
+A loop lists plugin tools by name or as `{ use, with }`. `ConfigParser` checks each entry against the registered tools, including stream restrictions and bounds. For a bare name the plugin’s bounds schema must accept `{}`. Missing plugins quarantine affected loops. Older stored loops decode with an empty list and a `tool_budget` of 200 calls per attempt.
+
 ## Work repository
 
 A loop's optional `repository` holds a registered name or `{ expression: <CEL> }`. The parser checks the expression in the trigger stream's environment. Streams without repository scope require this field. Loops that post a `check` must omit it.
