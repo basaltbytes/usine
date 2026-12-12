@@ -8,22 +8,22 @@ use std::fmt;
 use std::sync::RwLock;
 use std::time::Duration;
 
-use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderName, HeaderValue, SET_COOKIE};
+use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderValue, SET_COOKIE};
 use reqwest::{Method, Response, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use thiserror::Error;
 use tracing::{debug, info};
 
 use crate::api::types::{
     ApiErrorBody, AuthLinkResponse, AuthSessionResponse, ConfigurationEntityKey,
-    ConsumeLinkRequest, ConsumeLinkResponse, EntityConfigProblem, ReloadPreflightCause,
+    ConsumeLinkRequest, ConsumeLinkResponse, EntityConfigProblem, ReloadPreflightCause, plain_text,
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REMOTE_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const VIEW_HEADER: HeaderName = HeaderName::from_static("x-usine-view");
 
 #[derive(Debug, Error)]
 pub enum ApiError {
@@ -37,6 +37,12 @@ pub enum ApiError {
     Http {
         status: u16,
         code: Option<String>,
+        message: String,
+    },
+    #[error("API version mismatch (server {server}, client {client}): {message}")]
+    VersionMismatch {
+        server: String,
+        client: String,
         message: String,
     },
     #[error("configuration changed (expected revision {expected}, current {current}): {message}")]
@@ -376,38 +382,33 @@ impl UsineClient {
         decode_json_response(resp).await
     }
 
-    pub(super) async fn get_view<T: DeserializeOwned>(
+    pub(super) async fn get_json<T: DeserializeOwned>(
         &self,
         segments: &[&str],
         query: &[(&str, &str)],
-        view: Option<&'static str>,
     ) -> Result<T, ApiError> {
         let url = self.endpoint_url(segments, query)?;
         let had_member = self.member_login().is_some();
-        let mut req = self
+        let resp = self
             .http
             .get(url.clone())
             .timeout(REQUEST_TIMEOUT)
-            .header(AUTHORIZATION, bearer_header(&self.active_bearer())?);
-        if let Some(view_mode) = view {
-            req = req.header(VIEW_HEADER, HeaderValue::from_static(view_mode));
-        }
-        let resp = req.send().await?;
+            .header(AUTHORIZATION, bearer_header(&self.active_bearer())?)
+            .send()
+            .await?;
         if resp.status().as_u16() == 401 && had_member && self.auth_mode == AuthMode::LocalAdmin {
             debug!("Member session returned 401 on GET; clearing and retrying");
             self.clear_member_session();
             if let Err(err) = self.upgrade_to_member_session().await {
                 debug!(error = %err, "Re-upgrading member session after 401 failed; falling back to admin token");
             }
-            let mut retry = self
+            let retry_resp = self
                 .http
                 .get(url)
                 .timeout(REQUEST_TIMEOUT)
-                .header(AUTHORIZATION, bearer_header(&self.active_bearer())?);
-            if let Some(view_mode) = view {
-                retry = retry.header(VIEW_HEADER, HeaderValue::from_static(view_mode));
-            }
-            let retry_resp = retry.send().await?;
+                .header(AUTHORIZATION, bearer_header(&self.active_bearer())?)
+                .send()
+                .await?;
             return decode_json_response(retry_resp).await;
         }
         decode_json_response(resp).await
@@ -682,33 +683,31 @@ async fn decode_text_response(resp: Response) -> Result<String, ApiError> {
 }
 
 #[derive(Deserialize)]
-struct StaleRevisionBody {
-    error: String,
-    message: String,
+struct VersionMismatchData {
+    server: String,
+    client: String,
+}
+
+#[derive(Deserialize)]
+struct StaleRevisionData {
     expected: u64,
     current: u64,
 }
 
 #[derive(Deserialize)]
-struct ConfigurationInvalidBody {
-    error: String,
-    message: String,
+struct ConfigurationInvalidData {
     #[serde(default)]
     problems: Vec<EntityConfigProblem>,
 }
 
 #[derive(Deserialize)]
-struct ConfigurationRevertBlockedBody {
-    error: String,
-    message: String,
+struct ConfigurationRevertBlockedData {
     #[serde(default)]
     entities: Vec<ConfigurationEntityKey>,
 }
 
 #[derive(Deserialize)]
-struct RestartRequiredBody {
-    error: String,
-    message: String,
+struct RestartRequiredData {
     #[serde(default)]
     blocks: Vec<String>,
     #[serde(default)]
@@ -716,9 +715,7 @@ struct RestartRequiredBody {
 }
 
 #[derive(Deserialize)]
-struct ReloadPreflightBody {
-    error: String,
-    message: String,
+struct ReloadPreflightData {
     #[serde(default)]
     agents: Vec<String>,
     #[serde(default)]
@@ -728,9 +725,7 @@ struct ReloadPreflightBody {
 }
 
 #[derive(Deserialize)]
-struct FactoryConfigBody {
-    error: String,
-    message: String,
+struct FactoryConfigData {
     #[serde(default)]
     file: String,
     #[serde(default)]
@@ -744,80 +739,34 @@ async fn decode_http_error(status: reqwest::StatusCode, resp: Response) -> ApiEr
 
 pub(crate) fn decode_http_error_body(status: reqwest::StatusCode, text: &str) -> ApiError {
     let status_code = status.as_u16();
-    if status_code == 409
-        && let Ok(stale) = serde_json::from_str::<StaleRevisionBody>(text)
-        && stale.error == "StaleRevision"
-    {
-        return ApiError::StaleRevision {
-            expected: stale.expected,
-            current: stale.current,
-            message: stale.message,
-        };
-    }
-    if status_code == 422
-        && let Ok(invalid) = serde_json::from_str::<ConfigurationInvalidBody>(text)
-        && invalid.error == "ConfigurationInvalid"
-    {
-        return ApiError::ConfigurationInvalid {
-            message: invalid.message,
-            problems: invalid.problems,
-        };
-    }
-    if status_code == 409
-        && let Ok(blocked) = serde_json::from_str::<ConfigurationRevertBlockedBody>(text)
-        && blocked.error == "ConfigurationRevertBlocked"
-    {
-        return ApiError::ConfigurationRevertBlocked {
-            message: blocked.message,
-            entities: blocked.entities,
-        };
-    }
-    if status_code == 409
-        && let Ok(restart) = serde_json::from_str::<RestartRequiredBody>(text)
-        && restart.error == "RestartRequiredError"
-    {
-        return ApiError::RestartRequired {
-            message: restart.message,
-            blocks: restart.blocks,
-            fields: restart.fields,
-        };
-    }
-    if status_code == 409
-        && let Ok(preflight) = serde_json::from_str::<ReloadPreflightBody>(text)
-        && preflight.error == "ReloadPreflightError"
-    {
-        return ApiError::ReloadPreflight {
-            message: preflight.message,
-            agents: preflight.agents,
-            workers: preflight.workers,
-            cause: Box::new(preflight.cause),
-        };
-    }
-    if status_code == 422
-        && let Ok(config_err) = serde_json::from_str::<FactoryConfigBody>(text)
-        && config_err.error == "FactoryConfigError"
-    {
-        return ApiError::FactoryConfig {
-            message: config_err.message,
-            file: config_err.file,
-            stage: config_err.stage,
-        };
-    }
 
-    if let Ok(parsed) = serde_json::from_str::<ApiErrorBody>(text) {
-        let message = parsed
+    if let Ok(parsed) = serde_json::from_str::<ApiErrorBody>(text)
+        && (parsed.code.is_some() || parsed.error.is_some() || parsed.message.is_some())
+    {
+        let code = parsed.code.or(parsed.error);
+        let raw_message = parsed
             .message
             .filter(|m| !m.trim().is_empty())
-            .or_else(|| parsed.error.clone())
+            .or_else(|| code.clone())
             .unwrap_or_else(|| {
                 status
                     .canonical_reason()
                     .unwrap_or("request failed")
                     .to_owned()
             });
+        let message = plain_text(&raw_message);
+        let data = parsed.data.unwrap_or(Value::Null);
+
+        if let Some(code_str) = code.as_deref()
+            && let Some(structured) =
+                decode_structured_error(status_code, code_str, data, &message)
+        {
+            return structured;
+        }
+
         return ApiError::Http {
             status: status_code,
-            code: parsed.error,
+            code,
             message,
         };
     }
@@ -842,5 +791,71 @@ pub(crate) fn decode_http_error_body(status: reqwest::StatusCode, text: &str) ->
         status: status_code,
         code: None,
         message,
+    }
+}
+
+fn decode_structured_error(
+    status_code: u16,
+    code: &str,
+    data: Value,
+    message: &str,
+) -> Option<ApiError> {
+    match (status_code, code) {
+        (426, "api.version_mismatch") => {
+            let parsed: VersionMismatchData = serde_json::from_value(data).ok()?;
+            Some(ApiError::VersionMismatch {
+                server: parsed.server,
+                client: parsed.client,
+                message: message.to_owned(),
+            })
+        }
+        (409, "configuration.stale_revision") => {
+            let parsed: StaleRevisionData = serde_json::from_value(data).ok()?;
+            Some(ApiError::StaleRevision {
+                expected: parsed.expected,
+                current: parsed.current,
+                message: message.to_owned(),
+            })
+        }
+        (422, "configuration.invalid") => {
+            let parsed: ConfigurationInvalidData = serde_json::from_value(data).ok()?;
+            Some(ApiError::ConfigurationInvalid {
+                message: message.to_owned(),
+                problems: parsed.problems,
+            })
+        }
+        (409, "configuration.revert_blocked") => {
+            let parsed: ConfigurationRevertBlockedData = serde_json::from_value(data).ok()?;
+            Some(ApiError::ConfigurationRevertBlocked {
+                message: message.to_owned(),
+                entities: parsed.entities,
+            })
+        }
+        (409, "configuration.restart_required") => {
+            let parsed: RestartRequiredData = serde_json::from_value(data).ok()?;
+            Some(ApiError::RestartRequired {
+                message: message.to_owned(),
+                blocks: parsed.blocks,
+                fields: parsed.fields,
+            })
+        }
+        (409, "configuration.reload_preflight_failed") => {
+            let parsed: ReloadPreflightData = serde_json::from_value(data).ok()?;
+            Some(ApiError::ReloadPreflight {
+                message: message.to_owned(),
+                agents: parsed.agents,
+                workers: parsed.workers,
+                cause: Box::new(parsed.cause),
+            })
+        }
+        (422, "configuration.load_failed") => {
+            let parsed: FactoryConfigData = serde_json::from_value(data).ok()?;
+            Some(ApiError::FactoryConfig {
+                message: message.to_owned(),
+                file: parsed.file,
+                stage: parsed.stage,
+            })
+        }
+        _ => None,
     }
 }

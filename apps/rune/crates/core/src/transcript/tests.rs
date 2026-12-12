@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 
 use crate::api::types::{
     AgentBrain, AgentSessionView, AttemptGitHubChangesView, AttemptOutcomeView, AttemptView,
-    EarlierTranscriptCursor, FailureView, GitHubChangeView, LabelView, RunDetailView,
-    RunDurationView, RunGitHubChangesView, RunUsageView, RunView, TranscriptEventView,
+    EarlierTranscriptCursor, FailureView, GitHubChangeView, LabelView, RunCan, RunDetailView,
+    RunDurationView, RunGitHubChangesView, RunStateView, RunUsageView, RunView,
+    TranscriptEventView,
 };
 use crate::transcript::{
     AnswerMarker, AttemptEnd, ChapterParent, ChapterRow, CheckpointKind, ConnectivitySignal,
@@ -105,6 +106,7 @@ fn sample_detail(
         run: RunView {
             id: "run-1".to_owned(),
             item_key: "acme/repo#1".to_owned(),
+            item: None,
             loop_name: "proj/work".to_owned(),
             repository: "acme/repo".to_owned(),
             agent: "developer".to_owned(),
@@ -113,7 +115,7 @@ fn sample_detail(
                 model: "model-1".to_owned(),
                 effort: "medium".to_owned(),
             },
-            state: "Running".to_owned(),
+            state: RunStateView::from("Running"),
             ci_wait: None,
             handoff: None,
             upgrade_wait: None,
@@ -129,13 +131,10 @@ fn sample_detail(
             run_again: None,
             result_message: None,
             pull_request_url: None,
-            can_approve: false,
-            can_retry: false,
-            can_resolve_failure: false,
-            can_apply_ci_labels: false,
+            issues: Vec::new(),
+            failure_unresolved: false,
             pickable_outcomes: None,
-            can_cancel: false,
-            can_run_again: false,
+            can: RunCan::default(),
         },
         agent_definition_changed: false,
         event_dedup_key: "ev-1".to_owned(),
@@ -149,6 +148,7 @@ fn sample_detail(
         usage: RunUsageView::default(),
         unconfirmed_stop: None,
         machine: None,
+        personal_token: None,
     }
 }
 

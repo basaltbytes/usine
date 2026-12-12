@@ -19,8 +19,9 @@ use crate::ui::components::{
 use crate::ui::run_outline;
 use crate::ui::run_parts::{
     RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
-    event_document_for_target, resolve_run_task_heading, result_message_el, run_markdown_el,
-    run_summary_el, run_verdict_el, run_who_el, short_loop_name, usage_fact_el, verdict_for_run,
+    event_document_for_target, personal_token_badge_el, resolve_run_task_heading,
+    result_message_el, run_issues_strip_el, run_item_ref_el, run_markdown_el, run_summary_el,
+    run_verdict_el, run_who_el, short_loop_name, usage_fact_el, verdict_for_run,
 };
 use crate::ui::transcript::{
     ConversationParams, SessionComposerParams, active_composer_session, conversation_view,
@@ -180,6 +181,7 @@ fn workspace_header(
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(top_row);
 
+    let has_task_heading = task_heading.is_some();
     if let Some(task) = task_heading {
         let proj = state
             .project_for_repository(&task.repository)
@@ -215,6 +217,13 @@ fn workspace_header(
                         .shrink()
                 })),
         );
+    }
+
+    if let Some(item_ref) = &run.item
+        && (!has_task_heading || item_ref.source != "github")
+        && let Some(chip) = run_item_ref_el(item_ref, "run-page-item-ref", theme)
+    {
+        header = header.child(row().w_full().child(chip));
     }
 
     let mut facts = row()
@@ -275,7 +284,15 @@ fn workspace_header(
         );
     }
 
+    if let Some(pt) = &detail.personal_token {
+        facts = facts.child(personal_token_badge_el(pt, "run-page-personal-token", theme));
+    }
+
     header = header.child(facts);
+
+    if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-page", theme) {
+        header = header.child(issues_strip);
+    }
 
     if run.loop_paused {
         header = header.child(
@@ -687,11 +704,13 @@ mod tests {
             run: RunView {
                 id: "run-ws-1".to_owned(),
                 item_key: "acme/core#142".to_owned(),
+                item: None,
+                issues: Vec::new(),
                 loop_name: "core/implement".to_owned(),
                 repository: "acme/core".to_owned(),
                 agent: "coding-agent".to_owned(),
                 agent_brain: brain.clone(),
-                state: "Running".to_owned(),
+                state: usine_rune_core::api::types::RunStateView::from("Running"),
                 ci_wait: None,
                 handoff: None,
                 upgrade_wait: None,
@@ -758,13 +777,12 @@ mod tests {
                 run_again: None,
                 result_message: None,
                 pull_request_url: None,
-                can_approve: false,
-                can_retry: false,
-                can_resolve_failure: false,
-                can_apply_ci_labels: false,
+                failure_unresolved: false,
+                can: usine_rune_core::api::types::RunCan {
+                    cancel: usine_rune_core::api::types::Can::allowed(),
+                    ..usine_rune_core::api::types::RunCan::default()
+                },
                 pickable_outcomes: None,
-                can_cancel: true,
-                can_run_again: false,
             },
             agent_definition_changed: false,
             event_dedup_key: "dedup-ws-1".to_owned(),
@@ -900,6 +918,7 @@ mod tests {
             usage: RunUsageView::default(),
             unconfirmed_stop: None,
             machine: None,
+            personal_token: None,
         }
     }
 
@@ -927,7 +946,10 @@ mod tests {
             supervisor_harnesses: Vec::new(),
             efforts: Vec::new(),
             pools: Vec::new(),
+            form_kinds: Vec::new(),
             streams: Vec::new(),
+            worker_kinds: Vec::new(),
+            keyed_providers: Vec::new(),
         };
 
         let detail = rich_workspace_detail();
@@ -1907,7 +1929,7 @@ mod tests {
 
         let (mut rt, _rx) = setup_workspace_runtime();
         let mut settled = rich_workspace_detail();
-        settled.run.state = "Succeeded".to_owned();
+        settled.run.state = usine_rune_core::api::types::RunStateView::from("Succeeded");
         settled.run.closed_at = Some("2026-12-08T21:40:00Z".to_owned());
         settled.duration.running_since = None;
         for attempt in &mut settled.run.attempts {
@@ -2101,6 +2123,55 @@ mod tests {
                 .current_text("activity-conn-att-2-1")
                 .is_some(),
             "activity-conn-att-2-1 (ProviderRetrying) must survive begin_frame/end_frame pruning"
+        );
+    }
+
+    #[test]
+    fn run_detail_renders_non_github_item_verified_issues_and_personal_token() {
+        use usine_rune_core::api::types::{ItemRef, PersonalTokenNotice, VerifiedIssueView};
+
+        let mut detail = rich_workspace_detail();
+        detail.run.item = Some(ItemRef {
+            key: "linear:LIN-88".to_owned(),
+            source: "linear".to_owned(),
+            stream: "issues".to_owned(),
+            label: "LIN-88 · Migrate worker snapshots".to_owned(),
+            url: Some("https://tracker.example/LIN-88".to_owned()),
+        });
+        detail.run.issues = vec![VerifiedIssueView {
+            tag: "VerifiedIssue".to_owned(),
+            number: 309,
+            title: "Follow up on snapshot pruning".to_owned(),
+            url: "https://github.com/acme/core/issues/309".to_owned(),
+            at: "2026-12-08T21:38:00Z".to_owned(),
+        }];
+        detail.personal_token = Some(PersonalTokenNotice {
+            login: "alice".to_owned(),
+            permissions: "write".to_owned(),
+        });
+
+        let (mut rt, _rx) = setup_workspace_runtime();
+        rt.state.active_run = Some(RunState::from_detail(detail));
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        assert!(rt.find("run-page-item-ref").is_some());
+        assert!(rt.find("run-page-issues").is_some());
+        assert!(rt.find("run-page-issue-0").is_some());
+        assert!(rt.find("run-page-personal-token").is_some());
+
+        let texts = collect_text(&rt);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "LIN-88 · Migrate worker snapshots")
+        );
+        assert!(texts.iter().any(|t| t == "#309"));
+        assert!(texts.iter().any(|t| t == "Follow up on snapshot pruning"));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Personal token @alice · write")
         );
     }
 }

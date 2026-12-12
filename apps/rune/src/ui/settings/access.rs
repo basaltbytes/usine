@@ -1751,6 +1751,7 @@ mod tests {
             text: "name: ada-admin\n".to_owned(),
             number: 5,
             quarantine: None,
+            can: None,
         });
 
         let binding_host = |s: &AppState, _cx: &mut Cx<AppState>| -> El {

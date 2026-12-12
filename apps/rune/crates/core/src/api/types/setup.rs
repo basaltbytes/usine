@@ -3,7 +3,16 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::BrandMark;
+use super::{BrandMark, Notice, plain_text};
+
+/// One GitHub access problem paired with its rendered [`Notice`] (`@usine/api/AccessProblemEntry`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct AccessProblemEntry {
+    #[serde(default)]
+    pub problem: Value,
+    #[serde(default)]
+    pub notice: Notice,
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(transparent)]
@@ -69,21 +78,73 @@ impl SetupStateView {
         self.tag() == "Repositories"
     }
 
-    pub fn problem_messages(&self) -> Vec<String> {
-        self.raw
-            .get("problems")
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|p| {
-                        p.get("message")
-                            .and_then(Value::as_str)
-                            .or_else(|| p.get("_tag").and_then(Value::as_str))
-                            .map(ToOwned::to_owned)
-                    })
-                    .collect()
+    /// Decodes `problems` entries from setup state, supporting both `{ problem, notice }` entries
+    /// (`#1664`) and legacy flat problem objects.
+    pub fn problems(&self) -> Vec<AccessProblemEntry> {
+        let Some(arr) = self.raw.get("problems").and_then(Value::as_array) else {
+            return Vec::new();
+        };
+        arr.iter()
+            .map(|entry| {
+                if entry.get("notice").is_some()
+                    && let Ok(parsed) = serde_json::from_value::<AccessProblemEntry>(entry.clone())
+                {
+                    return parsed;
+                }
+                let title = entry
+                    .get("_tag")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let message = entry
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                AccessProblemEntry {
+                    problem: entry.clone(),
+                    notice: Notice {
+                        title,
+                        message,
+                        ..Notice::default()
+                    },
+                }
             })
-            .unwrap_or_default()
+            .collect()
+    }
+
+    /// Returns the rendered [`Notice`] for each access problem reported on the setup state.
+    pub fn problem_notices(&self) -> Vec<Notice> {
+        self.problems()
+            .into_iter()
+            .map(|entry| entry.notice)
+            .collect()
+    }
+
+    /// Returns plain-text descriptions of each access problem from its [`Notice`] title and message.
+    pub fn problem_messages(&self) -> Vec<String> {
+        self.problems()
+            .into_iter()
+            .filter_map(|entry| {
+                let title = entry.notice.title_plain();
+                let msg = entry.notice.message_plain();
+                let title_trimmed = title.trim();
+                let msg_trimmed = msg.trim();
+                match (!title_trimmed.is_empty(), !msg_trimmed.is_empty()) {
+                    (true, true) if title_trimmed != msg_trimmed => {
+                        Some(format!("{title_trimmed}: {msg_trimmed}"))
+                    }
+                    (_, true) => Some(msg_trimmed.to_owned()),
+                    (true, false) => Some(title_trimmed.to_owned()),
+                    (false, false) => entry
+                        .problem
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .or_else(|| entry.problem.get("_tag").and_then(Value::as_str))
+                        .map(plain_text),
+                }
+            })
+            .collect()
     }
 }
 
@@ -254,5 +315,55 @@ mod tests {
         };
         assert!(!failed.is_in_progress());
         assert_eq!(failed.failure_message(), Some("Timed out"));
+    }
+
+    #[test]
+    fn setup_problems_decode_access_problem_entries_and_unescape_notice_text() {
+        let state = SetupStateView {
+            raw: json!({
+                "_tag": "Repositories",
+                "signIn": false,
+                "problems": [
+                    {
+                        "problem": { "_tag": "RepositoryNotFound", "repository": "acme/missing" },
+                        "notice": {
+                            "code": "github.repo_missing",
+                            "data": { "repository": "acme/missing" },
+                            "severity": "error",
+                            "title": "Repository acme\\/missing unavailable",
+                            "message": "Check access to acme\\_missing\\.",
+                            "actions": [{
+                                "_tag": "Open",
+                                "label": "Open settings",
+                                "url": "https://github.com/settings/installations"
+                            }]
+                        }
+                    },
+                    {
+                        "_tag": "LegacyFlatProblem",
+                        "message": "Legacy error"
+                    }
+                ]
+            }),
+        };
+
+        let entries = state.problems();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].notice.code, "github.repo_missing");
+        assert_eq!(entries[0].notice.actions.len(), 1);
+        assert_eq!(entries[1].notice.title, "LegacyFlatProblem");
+
+        let notices = state.problem_notices();
+        assert_eq!(notices.len(), 2);
+        assert_eq!(notices[0].severity, "error");
+
+        let messages = state.problem_messages();
+        assert_eq!(
+            messages,
+            vec![
+                "Repository acme\\/missing unavailable: Check access to acme_missing.",
+                "LegacyFlatProblem: Legacy error",
+            ]
+        );
     }
 }

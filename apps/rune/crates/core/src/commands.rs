@@ -3,18 +3,19 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::api::client::ApiError;
 use crate::api::types::{
-    AuthSessionResponse, ConfigProblem, ConfigurationCapabilitiesView, ConfigurationEntityKey,
-    ConfigurationEntityView, ConfigurationReplacement, ConfigurationRevisionPage,
-    ConfigurationRevisionView, ConfigurationView, ConfigurationWrite, ConfigurationWriteProgress,
-    ConversationAnchorPayload, ConversationEventEntry, ConversationListEntry,
-    ConversationStatusView, ConversationView, CreateTokenRequest, CreatedTokenResponse, DeskView,
-    EntityConfigProblem, FactoryOverview, FileChangesScope, FileChangesView, GitHubIdentityView,
-    InstanceTokenView, InterventionTarget, ItemView, LoopPreviewResponse, MemberView, NeedView,
-    ProjectView, ProviderStatusView, PullRequestMergeCheckView, ReloadPreflightCause,
+    ApiVersions, AuthSessionResponse, ConfigProblem, ConfigurationCapabilitiesView,
+    ConfigurationEntityKey, ConfigurationEntityView, ConfigurationReplacement,
+    ConfigurationRevisionPage, ConfigurationRevisionView, ConfigurationView, ConfigurationWrite,
+    ConfigurationWriteProgress, ConversationAnchorPayload, ConversationEventEntry,
+    ConversationListEntry, ConversationStatusView, ConversationView, CreateTokenRequest,
+    CreatedTokenResponse, DeskView, EntityConfigProblem, FactoryOverview, FileChangesScope,
+    FileChangesView, GitHubIdentityView, InstanceTokenView, InterventionTarget, ItemView,
+    LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView, PluginPreflightView,
+    PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView, ReloadPreflightCause,
     RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
     RunSummaryView, SetTokenScopesRequest, SetupStateView, StandingGrantView, StandingGrantsView,
     StatisticsView, StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView,
@@ -645,6 +646,17 @@ pub enum AppCommand {
     RevokeToken {
         id: String,
     },
+    CallOperation {
+        operation: String,
+        parameters: Map<String, Value>,
+        repository: Option<String>,
+        label: String,
+    },
+    LoadPlugins,
+    RunPluginPreflight {
+        name: String,
+    },
+    LoadPluginOperations,
     SignOut {
         revoke_remote: bool,
     },
@@ -664,9 +676,9 @@ pub enum BackendEvent {
         dismissed_needs: Vec<NeedView>,
     },
     DeskLoaded(DeskView),
-    /// Lightweight `X-Usine-View: board` project view (omits folded history lane items).
+    /// Lightweight `/api/views/projects/:project/board` view (omits folded history lane items).
     ProjectLoaded(ProjectView),
-    /// Complete `X-Usine-View: full` project view (includes folded lanes, full runs, and labels).
+    /// Complete `/api/views/projects/:project` view (includes folded lanes, full runs, and labels).
     ProjectFullLoaded(ProjectView),
     FoldedLaneLoaded {
         project: String,
@@ -979,6 +991,18 @@ pub enum BackendEvent {
         error: Option<String>,
         disconnected: bool,
     },
+    VersionsLoaded(ApiVersions),
+    OperationResult {
+        operation: String,
+        label: String,
+        result: Result<Message, String>,
+    },
+    PluginsLoaded(Result<PluginsView, String>),
+    PluginPreflightLoaded {
+        name: String,
+        result: Result<Option<PluginPreflightView>, String>,
+    },
+    PluginOperationsLoaded(Vec<PluginOperationView>),
     ActionFinished {
         label: String,
         error: Option<String>,
@@ -1445,6 +1469,23 @@ impl std::fmt::Debug for AppCommand {
                 .field("scopes_len", &request.scopes.len())
                 .finish(),
             Self::RevokeToken { id } => f.debug_struct("RevokeToken").field("id", id).finish(),
+            Self::CallOperation {
+                operation,
+                repository,
+                label,
+                ..
+            } => f
+                .debug_struct("CallOperation")
+                .field("operation", operation)
+                .field("repository", repository)
+                .field("label", label)
+                .finish(),
+            Self::LoadPlugins => f.write_str("LoadPlugins"),
+            Self::RunPluginPreflight { name } => f
+                .debug_struct("RunPluginPreflight")
+                .field("name", name)
+                .finish(),
+            Self::LoadPluginOperations => f.write_str("LoadPluginOperations"),
             Self::SignOut { revoke_remote } => f
                 .debug_struct("SignOut")
                 .field("revoke_remote", revoke_remote)

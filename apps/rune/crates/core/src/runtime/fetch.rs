@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use futures_util::future::join_all;
 use serde_json::Value;
 use tokio::sync::mpsc;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use crate::api::client::{ApiError, UsineClient};
 use crate::api::types::{
@@ -321,7 +321,9 @@ impl ActiveView {
             | RefreshSlot::Attention
             | RefreshSlot::Desk
             | RefreshSlot::Capabilities
-            | RefreshSlot::Agents => true,
+            | RefreshSlot::Agents
+            | RefreshSlot::PluginOperations => true,
+            RefreshSlot::Plugins => true,
             RefreshSlot::Project(project) => {
                 self.conversations_open
                     || self.conversation_id.is_some()
@@ -450,7 +452,7 @@ impl FetchCtx {
                 Some(overview)
             }
             Err(err) => {
-                warn!(error = %err, "Failed to fetch /api/overview");
+                warn!(error = %err, "Failed to fetch /api/views/overview");
                 self.emit(BackendEvent::ErrorBanner(Some(err.to_string())));
                 None
             }
@@ -472,7 +474,7 @@ impl FetchCtx {
                 Some(overview)
             }
             Err(err) => {
-                warn!(error = %err, "Failed to fetch /api/overview (shell)");
+                warn!(error = %err, "Failed to fetch /api/views/navigation");
                 self.emit(BackendEvent::ErrorBanner(Some(err.to_string())));
                 None
             }
@@ -481,14 +483,46 @@ impl FetchCtx {
 
     pub async fn fetch_attention(&self) {
         match self.client.overview_attention().await {
-            Ok(overview) => {
-                let (needs_you, dismissed_needs) = overview.into_attention();
+            Ok(attention) => {
                 self.emit(BackendEvent::AttentionLoaded {
-                    needs_you,
-                    dismissed_needs,
+                    needs_you: attention.needs_you,
+                    dismissed_needs: attention.dismissed_needs,
                 });
             }
-            Err(err) => warn!(error = %err, "Failed to fetch /api/overview (attention)"),
+            Err(err) => warn!(error = %err, "Failed to fetch /api/views/attention"),
+        }
+    }
+
+    pub async fn fetch_versions(&self) {
+        match self.client.versions().await {
+            Ok(versions) => {
+                info!(
+                    release = %versions.release,
+                    api = %versions.api,
+                    "Connected to usine server API"
+                );
+                self.emit(BackendEvent::VersionsLoaded(versions));
+            }
+            Err(err) => debug!(error = %err, "Failed to fetch /api/versions"),
+        }
+    }
+
+    pub async fn fetch_plugins(&self) {
+        let _ = self.ensure_member_session().await;
+        let result = match self.client.configuration_plugins().await {
+            Ok(plugins) => Ok(plugins),
+            Err(err) => {
+                warn!(error = %err, "Failed to fetch /api/configuration/plugins");
+                Err(err.to_string())
+            }
+        };
+        self.emit(BackendEvent::PluginsLoaded(result));
+    }
+
+    pub async fn fetch_plugin_operations(&self) {
+        match self.client.plugin_operations().await {
+            Ok(ops) => self.emit(BackendEvent::PluginOperationsLoaded(ops)),
+            Err(err) => debug!(error = %err, "Failed to fetch /api/operations"),
         }
     }
 
@@ -637,7 +671,10 @@ impl FetchCtx {
                 let stale = matches!(
                     &err,
                     ApiError::Http { status: 409, code, .. }
-                        if code.as_deref().is_none_or(|c| c == "PullRequestFilesChangedError")
+                        if code.as_deref().is_none_or(|c| {
+                            c == "code_host.pull_request_files_changed"
+                                || c == "PullRequestFilesChangedError"
+                        })
                 );
                 warn!(
                     project = %project,
@@ -1153,8 +1190,8 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_configuration_revision(&self, number: u64) {
-        let result = match self.client.configuration_revision(number).await {
+    pub async fn fetch_configuration_revision(&self, number: u64, project: Option<&str>) {
+        let result = match self.client.configuration_revision(number, project).await {
             Ok(rev) => Ok(rev),
             Err(err) => {
                 warn!(revision = number, error = %err, "Failed to fetch configuration revision");
@@ -1543,10 +1580,10 @@ async fn fetch_run_with<F: RunFetcher>(
     };
 
     // End-of-run drain loop matching `apps/web/src/lib/runs/transcript/fetch.ts:14-28`: when a
-    // tail read sees `!can_cancel`, drain remaining pages until empty so >500-event bursts aren't
-    // truncated when live tailing stops.
+    // tail read sees `!can.cancel.allowed`, drain remaining pages until empty so >500-event bursts
+    // aren't truncated when live tailing stops.
     if let Some(after) = tail_cursor
-        && !detail.run.can_cancel
+        && !detail.run.can.cancel.allowed
         && !detail.transcript.is_empty()
     {
         let mut last_seq = max_transcript_seq(&detail).max(after);
@@ -1563,7 +1600,7 @@ async fn fetch_run_with<F: RunFetcher>(
                         transcript: Vec::new(),
                         ..next_page
                     };
-                    if done || detail.run.can_cancel {
+                    if done || detail.run.can.cancel.allowed {
                         break;
                     }
                     last_seq = next_max;
@@ -1821,8 +1858,8 @@ mod tests {
 
     use super::*;
     use crate::api::types::{
-        AgentBrain, RunDurationView, RunUsageView, RunView, TaskItemView, TaskLaneRef,
-        TaskPullRequestMeta, TranscriptEventView,
+        AgentBrain, Can, MergeCan, RunCan, RunDurationView, RunStateView, RunUsageView, RunView,
+        TaskItemView, TaskLaneRef, TaskPullRequestMeta, TranscriptEventView,
     };
     use std::collections::VecDeque;
 
@@ -1928,10 +1965,11 @@ mod tests {
             self.release_secondary.notified().await;
             Ok(PullRequestMergeCheckView {
                 pull_request: pull_number,
-                head: head.unwrap_or_else(|| "deadbeef".to_owned()),
+                head: Some(head.unwrap_or_else(|| "deadbeef".to_owned())),
                 method: Some("squash".to_owned()),
-                refusal: None,
-                reason: None,
+                can: MergeCan {
+                    merge: Can::allowed(),
+                },
             })
         }
     }
@@ -1979,6 +2017,8 @@ mod tests {
             runs: Vec::new(),
             runs_total: Some(0),
             comment_runs: Vec::new(),
+            opened_by: None,
+            issues: Vec::new(),
             comments: Vec::new(),
             attempt_changes: Vec::new(),
             run_lanes: Vec::new(),
@@ -2067,7 +2107,7 @@ mod tests {
                 repository,
                 pull_number: 188,
                 merge,
-            } if repository == "acme/core" && merge.head == "a91f4c82"
+            } if repository == "acme/core" && merge.head.as_deref() == Some("a91f4c82")
         )));
     }
 
@@ -2131,14 +2171,16 @@ mod tests {
             run: RunView {
                 id: "run-1".to_owned(),
                 item_key: "acme/core#1".to_owned(),
+                item: None,
+                issues: Vec::new(),
                 loop_name: "core/work".to_owned(),
                 repository: "acme/core".to_owned(),
                 agent: "builder".to_owned(),
                 agent_brain: AgentBrain::default(),
                 state: if can_cancel {
-                    "Running".to_owned()
+                    RunStateView::from("Running")
                 } else {
-                    "Succeeded".to_owned()
+                    RunStateView::from("Succeeded")
                 },
                 ci_wait: None,
                 handoff: None,
@@ -2155,13 +2197,21 @@ mod tests {
                 run_again: None,
                 result_message: None,
                 pull_request_url: None,
-                can_approve: false,
-                can_retry: false,
-                can_resolve_failure: false,
-                can_apply_ci_labels: false,
+                failure_unresolved: false,
+                can: RunCan {
+                    cancel: if can_cancel {
+                        Can::allowed()
+                    } else {
+                        Can::denied()
+                    },
+                    run_again: if !can_cancel {
+                        Can::allowed()
+                    } else {
+                        Can::denied()
+                    },
+                    ..RunCan::default()
+                },
                 pickable_outcomes: None,
-                can_cancel,
-                can_run_again: !can_cancel,
             },
             agent_definition_changed: false,
             event_dedup_key: String::new(),
@@ -2189,6 +2239,7 @@ mod tests {
             },
             unconfirmed_stop: None,
             machine: None,
+            personal_token: None,
         }
     }
 

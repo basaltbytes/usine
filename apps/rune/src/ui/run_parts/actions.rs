@@ -92,21 +92,27 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
         .and_then(AttemptOutcomeView::failure);
 
     let mut allowed: Vec<PlannedAction> = Vec::new();
-    if run.can_approve {
+    if run.can.approve.allowed {
         allowed.push(PlannedAction::Approve);
     }
-    if run.can_retry && detail.agent_definition_changed {
+    let retry_current_allowed = run.can.retry_with_current_agent.allowed
+        || (run.can.retry.allowed
+            && detail.agent_definition_changed
+            && run.can.retry_with_current_agent.reason.is_none());
+    if retry_current_allowed {
         allowed.push(PlannedAction::RetryCurrentAgent);
     }
-    if run.can_retry {
+    if run.can.retry.allowed {
         allowed.push(PlannedAction::Retry);
+    }
+    if run.can.edit_and_retry.allowed {
         allowed.push(PlannedAction::EditRetry);
     }
-    if run.can_run_again {
+    if run.can.run_again.allowed {
         allowed.push(PlannedAction::RunAgain);
         allowed.push(PlannedAction::EditRunAgain);
     }
-    if run.can_resolve_failure
+    if run.can.resolve_failure.allowed
         && let Some(att) = latest
     {
         allowed.push(PlannedAction::Resolve {
@@ -114,7 +120,7 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
             question: failure.is_some_and(FailureView::is_question),
         });
     }
-    if run.can_cancel {
+    if run.can.cancel.allowed {
         allowed.push(PlannedAction::Cancel);
     }
 
@@ -130,12 +136,12 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
         picked
     };
 
-    let (primary, secondary, mut more) = if run.can_approve {
+    let (primary, secondary, mut more) = if run.can.approve.allowed {
         let primary = pick(&["Approve"]).into_iter().next();
         let more = pick(&["Cancel"]);
         (primary, None, more)
     } else if run.state == "Failed" {
-        let resolving = run.can_resolve_failure
+        let resolving = run.can.resolve_failure.allowed
             && failure.is_some_and(FailureView::is_operator_resolvable_tag);
         let order: &[&str] = if resolving {
             &["Resolve", "EditRetry", "Retry"]
@@ -150,7 +156,7 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
         let more: Vec<PlannedAction> = picked.collect();
         (primary, secondary, more)
     } else {
-        let order: &[&str] = if run.can_run_again {
+        let order: &[&str] = if run.can.run_again.allowed {
             &["RunAgain", "EditRunAgain"]
         } else {
             &["Cancel"]
@@ -192,10 +198,13 @@ pub fn contextual_actions_el(
     let run = &detail.run;
     let plan = action_plan(detail);
     let latest_attempt_id = run.attempts.last().map(|a| a.id.clone());
-    let has_ci_labels = run.can_apply_ci_labels && latest_attempt_id.is_some();
+    let has_ci_labels = run.can.apply_ci_labels.allowed && latest_attempt_id.is_some();
     let pickable = run
-        .pickable_outcomes
-        .as_deref()
+        .can
+        .pick_outcome
+        .allowed
+        .then_some(run.pickable_outcomes.as_deref())
+        .flatten()
         .filter(|list| !list.is_empty() && latest_attempt_id.is_some());
 
     let has_any_action = plan.primary.is_some()
@@ -403,7 +412,10 @@ pub fn contextual_actions_el(
     }
 
     // Retry definition helper notes.
-    if run.can_retry {
+    if run.can.retry.allowed
+        || run.can.retry_with_current_agent.allowed
+        || run.can.edit_and_retry.allowed
+    {
         let harness_label = harness_label_for(state, &run.agent_brain.harness);
         let retry_desc = format!(
             "Retry uses {harness_label} · {} from the saved agent definition.",

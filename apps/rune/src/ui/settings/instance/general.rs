@@ -1,13 +1,13 @@
 //! Structured instance settings form: orchestrator limits, interface/upgrade policy,
-//! supervisor brain, webhooks, and OpenTelemetry tracing.
+//! supervisor brain, and OpenTelemetry tracing.
 
-use rune::{El, TextEdit, col, icon, row, text};
-use rune_kit::{Callout, TextInput};
+use rune::{El, TextEdit, Tx, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::ConfigurationCapabilitiesView;
 
 use super::serialize::{string_field_from_value, value_at};
-use crate::state::AppState;
+use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -165,11 +165,11 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .child(col().grow(1.0).shrink().min_w(240.0).child(
                     settings_text_field(
                         state,
-                        "settings.poll_interval",
-                        &["settings", "poll_interval"],
-                        "Poll interval (seconds)",
+                        "settings.ci_poll_interval",
+                        &["settings", "ci_poll_interval"],
+                        "CI poll interval (seconds)",
                         "60",
-                        Some("Seconds between the starts of two GitHub poll cycles."),
+                        Some("Seconds between CI status checks for pull requests waiting on checks."),
                         disabled,
                         theme,
                     ),
@@ -569,89 +569,74 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         theme,
     );
 
-    // 4. Webhooks & Tracing
-    let webhooks_mode = value_at(val, &["webhooks", "mode"])
-        .and_then(Value::as_str)
-        .unwrap_or("off");
+    // 4. Tracing & plugins notice
     let tracing_enabled = val.get("tracing").is_some_and(Value::is_object);
 
-    let mut telemetry_body = col().w_full().gap(12.0).child(field_row(
-        "Webhooks mode",
-        Some("Deliveries polls webhook summaries every 10 seconds; Endpoint receives signed deliveries."),
-        choice_pills(
-            "instance-webhooks-mode",
-            &[
-                ("off".to_owned(), "Off".to_owned()),
-                ("deliveries".to_owned(), "Deliveries".to_owned()),
-                ("endpoint".to_owned(), "Endpoint".to_owned()),
-            ],
-            webhooks_mode,
-            disabled,
-            |s: &mut AppState, next: String| {
-                let next_obj = if next == "endpoint" {
-                    let existing_url = s
-                        .entity_editor
-                        .form_inputs
-                        .get("webhooks.public_url")
-                        .map(|e| e.text.clone())
-                        .unwrap_or_else(|| {
-                            string_field_from_value(
-                                &s.entity_editor.form_value,
-                                &["webhooks", "public_url"],
-                            )
-                        });
-                    json!({ "mode": "endpoint", "public_url": existing_url })
-                } else {
-                    s.entity_editor.form_inputs.remove("webhooks.public_url");
-                    json!({ "mode": next })
-                };
-                let root = ensure_root_object(s);
-                root.insert("webhooks".to_owned(), next_obj);
-                s.entity_editor.dirty = true;
-            },
-            theme,
-        ),
-        theme,
-    ));
-
-    if webhooks_mode == "endpoint" {
-        telemetry_body = telemetry_body.child(settings_text_field(
-            state,
-            "webhooks.public_url",
-            &["webhooks", "public_url"],
-            "Public URL",
-            "https://usine.example.com/webhooks/github",
-            Some("Full public webhook URL including /webhooks/github."),
-            disabled,
-            theme,
-        ));
+    let mut plugins_note_row = row()
+        .key("instance-plugins-note")
+        .w_full()
+        .justify_between()
+        .center_y()
+        .flex_wrap()
+        .gap(8.0)
+        .child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .shrink()
+                .min_w(0.0)
+                .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
+                .child(
+                    text("Source polling and webhook delivery settings are configured under Plugins.")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0)
+                        .wrap(),
+                ),
+        );
+    if state.is_admin() {
+        plugins_note_row = plugins_note_row.child(
+            Button::new("Open Plugins")
+                .icon(&icons::PLUG)
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                    s.request_navigate_tx(Route::Plugins, tx);
+                })
+                .build(&theme.kit)
+                .key("instance-open-plugins-link"),
+        );
     }
 
-    telemetry_body = telemetry_body.child(field_divider(theme)).child(field_row(
-        "Enable OpenTelemetry tracing",
-        Some("Export orchestrator spans to an OTLP/HTTP protobuf collector."),
-        toggle_switch(
-            "instance-tracing-enabled",
-            tracing_enabled,
-            disabled,
-            move |s: &mut AppState| {
-                let root = ensure_root_object(s);
-                if tracing_enabled {
-                    root.remove("tracing");
-                } else {
-                    root.insert(
-                        "tracing".to_owned(),
-                        json!({ "otlp_url": "", "service_name": "usine" }),
-                    );
-                }
-                s.entity_editor.form_inputs.remove("tracing.otlp_url");
-                s.entity_editor.form_inputs.remove("tracing.service_name");
-                s.entity_editor.dirty = true;
-            },
+    let mut telemetry_body = col()
+        .w_full()
+        .gap(12.0)
+        .child(plugins_note_row)
+        .child(field_divider(theme))
+        .child(field_row(
+            "Enable OpenTelemetry tracing",
+            Some("Export orchestrator spans to an OTLP/HTTP protobuf collector."),
+            toggle_switch(
+                "instance-tracing-enabled",
+                tracing_enabled,
+                disabled,
+                move |s: &mut AppState| {
+                    let root = ensure_root_object(s);
+                    if tracing_enabled {
+                        root.remove("tracing");
+                    } else {
+                        root.insert(
+                            "tracing".to_owned(),
+                            json!({ "otlp_url": "", "service_name": "usine" }),
+                        );
+                    }
+                    s.entity_editor.form_inputs.remove("tracing.otlp_url");
+                    s.entity_editor.form_inputs.remove("tracing.service_name");
+                    s.entity_editor.dirty = true;
+                },
+                theme,
+            ),
             theme,
-        ),
-        theme,
-    ));
+        ));
 
     if tracing_enabled {
         telemetry_body = telemetry_body.child(
@@ -700,7 +685,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             .center_y()
             .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
             .child(
-                text("Changes to webhooks or OpenTelemetry tracing require a server restart.")
+                text("Changes to OpenTelemetry tracing require a server restart.")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.subtext0)
                     .wrap(),
@@ -708,8 +693,8 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
     );
 
     let telemetry_card = settings_card(
-        "Webhooks & tracing",
-        Some("Early-poll webhook hints and OpenTelemetry span export."),
+        "Tracing & plugins",
+        Some("OpenTelemetry span export and plugin configuration."),
         None,
         telemetry_body,
         theme,

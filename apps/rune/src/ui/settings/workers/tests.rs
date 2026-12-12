@@ -319,6 +319,7 @@ fn worker_detail_renders_operational_read_view_machines_and_findings() {
         text: "name: eu-1\nkind: ssh\n".to_owned(),
         number: 7,
         quarantine: None,
+        can: None,
     });
     state.entity_editor.form_value = state
         .entity_editor
@@ -406,6 +407,7 @@ fn worker_detail_edit_switches_to_cloudflare_and_suggests_dynamic_providers() {
         text: "name: cf-sandbox\nkind: local\n".to_owned(),
         number: 2,
         quarantine: None,
+        can: None,
     });
     state.entity_editor.form_value = json!({
         "name": "cf-sandbox",
@@ -515,6 +517,7 @@ fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
         text: "name: ssh-box\nkind: ssh\n".to_owned(),
         number: 5,
         quarantine: None,
+        can: None,
     });
     state.entity_editor.form_value = initial_val;
     state.entity_editor.form_inputs.insert(

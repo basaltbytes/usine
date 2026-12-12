@@ -12,7 +12,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     AttemptOutcomeView, BoardItemLink, DeskView, FactoryOverview, LastOutcomeView, OperatorView,
     PollStatusView, PreflightCheckView, ProjectView, ProvisioningPauseView, RunSummaryView,
-    RunningAttemptView, RunningWarning, StalledItemView, WorkerDeskView, run_verdict,
+    RunningAttemptView, RunningWarning, StalledItemView, WorkerDeskView, run_verdict_view,
 };
 
 use crate::state::{
@@ -991,7 +991,7 @@ fn recent_runs_section(
             .last()
             .and_then(|att| att.outcome.as_ref())
             .and_then(AttemptOutcomeView::succeeded_outcome);
-        let verdict = run_verdict(&run.state, ended_outcome);
+        let verdict = run_verdict_view(&run.state, ended_outcome);
         let dur_label = attempts_duration_ms(run, now)
             .map(duration_label_web)
             .unwrap_or_else(|| "—".to_owned());
@@ -1792,7 +1792,10 @@ mod tests {
             supervisor_harnesses: Vec::new(),
             efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
             pools: Vec::new(),
+            form_kinds: Vec::new(),
             streams: Vec::new(),
+            worker_kinds: Vec::new(),
+            keyed_providers: Vec::new(),
         };
         state.capabilities_revision = state.capabilities_revision.wrapping_add(1);
 
@@ -1819,7 +1822,7 @@ mod tests {
                     repository: "acme/core".to_owned(),
                     agent: "developer".to_owned(),
                     agent_brain: brain.clone(),
-                    state: "Running".to_owned(),
+                    state: usine_rune_core::api::types::RunStateView::from("Running"),
                     ci_wait: None,
                     handoff: None,
                     upgrade_wait: None,
@@ -1833,13 +1836,12 @@ mod tests {
                     approval_reason: None,
                     run_again: None,
                     pull_request_url: None,
-                    can_approve: false,
-                    can_retry: false,
-                    can_resolve_failure: false,
-                    can_apply_ci_labels: false,
+                    failure_unresolved: false,
+                    can: usine_rune_core::api::types::RunCan {
+                        cancel: usine_rune_core::api::types::Can::allowed(),
+                        ..usine_rune_core::api::types::RunCan::default()
+                    },
                     pickable_outcomes: None,
-                    can_cancel: true,
-                    can_run_again: false,
                 },
                 attempt: AttemptSummaryView {
                     id: format!("att-{id}"),
@@ -2317,5 +2319,149 @@ mod tests {
         assert!(rt.panic_report().is_none());
         assert!(rt.live_only_warnings().is_empty());
         assert_eq!(rt.paint_keep_mismatches(), 0);
+    }
+
+    #[test]
+    fn source_failure_need_dismisses_with_server_attention_and_triggers_notice_and_stall_actions() {
+        use serde_json::{Map, json};
+        use usine_rune_core::api::types::{
+            Action, BoardItemLink, Can, FactoryOverview, NeedView, StallReasonView, StalledItemView,
+        };
+
+        let (mut rt, mut rx) = build_overview_runtime();
+        while rx.try_recv().is_ok() {}
+
+        let source_need = NeedView::from_raw(json!({
+            "_tag": "SourceFailureNeed",
+            "id": "legacy-need-id",
+            "source": "github",
+            "repository": "acme/core",
+            "attention": {
+                "id": "server-att-source-1",
+                "revision": "rev-server-42"
+            },
+            "projects": ["core"],
+            "notice": {
+                "code": "source.auth",
+                "data": {},
+                "severity": "error",
+                "title": "GitHub source authentication expired",
+                "message": "Re-authenticate the github plugin to resume polling.",
+                "actions": [
+                    {
+                        "_tag": "Operation",
+                        "label": "Retry source check",
+                        "operation": "github.recheck",
+                        "parameters": { "force": true },
+                        "repository": "acme/core",
+                        "confirm": false,
+                        "can": { "allowed": true }
+                    }
+                ]
+            },
+            "can": {
+                "dismissNeed": { "allowed": true },
+                "undoDismissNeed": { "allowed": true }
+            }
+        }));
+
+        if let Some(FactoryOverview::Ready { needs_you, .. }) = rt.state.overview.as_mut() {
+            *needs_you = vec![source_need];
+        }
+        rt.state.desk.not_moving = vec![StalledItemView {
+            repository: "acme/core".to_owned(),
+            loop_name: "core/triage".to_owned(),
+            item: BoardItemLink {
+                item_key: "acme/core#205".to_owned(),
+                kind: "issue".to_owned(),
+                number: 205,
+                title: "Verify stalled operation action button".to_owned(),
+                url: "https://github.com/acme/core/issues/205".to_owned(),
+                state: "issue-open".to_owned(),
+                labels: vec!["triage".to_owned()],
+                conflicting: false,
+            },
+            reason: StallReasonView::AwaitingPoll,
+            action: Some(Action::Operation {
+                label: "Poll now".to_owned(),
+                operation: "github.poll".to_owned(),
+                parameters: Map::new(),
+                repository: Some("acme/core".to_owned()),
+                confirm: true,
+                can: Can::allowed(),
+            }),
+        }];
+
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+
+        let texts = collect_text(&rt);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "GitHub source authentication expired"),
+            "expected SourceFailureNeed notice title; got: {texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Re-authenticate the github plugin to resume polling.")
+        );
+        assert!(texts.iter().any(|t| t == "github"));
+        assert!(texts.iter().any(|t| t == "Retry source check"));
+        assert!(texts.iter().any(|t| t == "Poll now"));
+
+        // Clicking notice action button dispatches AppCommand::CallOperation.
+        let (ax, ay) = rt
+            .find("need-notice-action-legacy-need-id-0")
+            .expect("notice action button");
+        rt.pointer_down(ax, ay);
+        rt.pointer_up(ax, ay);
+        rt.frame(1.0 / 60.0);
+        let op_cmd = rx.try_recv().expect("notice CallOperation command");
+        assert!(matches!(
+            op_cmd,
+            AppCommand::CallOperation {
+                ref operation,
+                ref label,
+                ref repository,
+                ..
+            } if operation == "github.recheck"
+                && label == "Retry source check"
+                && repository.as_deref() == Some("acme/core")
+        ));
+
+        // Clicking Dismiss sends server-computed attention.id and attention.revision.
+        let (dx, dy) = rt
+            .find("need-dismiss-legacy-need-id")
+            .expect("dismiss button");
+        rt.pointer_down(dx, dy);
+        rt.pointer_up(dx, dy);
+        rt.frame(1.0 / 60.0);
+        let dismiss_cmd = rx.try_recv().expect("DismissNeed command");
+        assert!(matches!(
+            dismiss_cmd,
+            AppCommand::DismissNeed {
+                ref id,
+                ref revision,
+            } if id == "server-att-source-1" && revision == "rev-server-42"
+        ));
+
+        // Clicking stalled item's confirmed Action::Operation opens pending_operation_confirm.
+        let (sx, sy) = rt
+            .find("row-stall-action-acme/core#205-core/triage")
+            .expect("stalled item action button");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(1.0 / 60.0);
+        let pending = rt
+            .state
+            .pending_operation_confirm
+            .as_ref()
+            .expect("confirmed stall action must open confirmation dialog");
+        assert_eq!(pending.operation, "github.poll");
+        assert_eq!(pending.label, "Poll now");
+        assert_eq!(pending.repository.as_deref(), Some("acme/core"));
     }
 }

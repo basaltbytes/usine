@@ -64,7 +64,7 @@ pub fn mount_card_menu(
 ) {
     let run = current_run(item);
     let past_count = item.run_count.saturating_sub(u64::from(run.is_some()));
-    let ended = item.run.as_ref().filter(|r| r.can_run_again);
+    let ended = item.run.as_ref().filter(|r| r.can.run_again.allowed);
 
     let mut groups: Vec<El> = Vec::new();
 
@@ -127,12 +127,14 @@ pub fn mount_card_menu(
             .pending_run_actions
             .contains_key(&item.item_key);
     let offered = ended.is_some()
-        || run.is_some_and(|r| r.can_approve || r.can_retry || r.can_cancel);
+        || run.is_some_and(|r| {
+            r.can.approve.allowed || r.can.retry.allowed || r.can.cancel.allowed
+        });
 
     if !read_only && !sending && offered {
         let mut actions_col = col().w_full().gap(1.0);
         if let Some(current) = run {
-            if current.can_approve {
+            if current.can.approve.allowed {
                 let rid = current.id.clone();
                 actions_col = actions_col.child(menu_row(
                     "card-menu-approve",
@@ -153,7 +155,7 @@ pub fn mount_card_menu(
                     },
                 ));
             }
-            if current.can_retry {
+            if current.can.retry.allowed {
                 let rid = current.id.clone();
                 let tip = retry_description(&current.agent_brain, state);
                 actions_col = actions_col.child(menu_row(
@@ -204,7 +206,7 @@ pub fn mount_card_menu(
             ));
         }
         if let Some(current) = run
-            && current.can_cancel
+            && current.can.cancel.allowed
         {
             let confirm = BoardCancelConfirm {
                 run_id: current.id.clone(),
@@ -466,7 +468,7 @@ fn run_history_section(
                 } else {
                     el().size(6.0, 6.0)
                         .radius(3.0)
-                        .fill(theme.colors.state_tone(&r.state))
+                        .fill(theme.colors.state_tone(r.state.as_str()))
                         .a11y_hidden()
                 };
                 sub_list = sub_list.child(
@@ -497,7 +499,7 @@ fn run_history_section(
                                 .center_y()
                                 .child(indicator)
                                 .child(
-                                    text(r.state.clone())
+                                    text(r.state.label_text())
                                         .font(theme.kit.ty.small)
                                         .color(theme.colors.subtext0),
                                 )

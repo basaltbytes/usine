@@ -5,6 +5,7 @@
 use std::fmt;
 
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 #[derive(Clone, Serialize)]
 pub struct ConsumeLinkRequest {
@@ -189,6 +190,16 @@ impl fmt::Debug for SaveProviderKeyRequest {
 pub struct DisconnectProviderRequest {
     pub target: String,
     pub provider: String,
+}
+
+/// Request payload for `POST /api/operations/:operation`.
+///
+/// `repository` is always serialized (`null` for instance-scoped operations) to match
+/// `OperationCallPayload` (`Schema.NullOr(RepositoryName)`).
+#[derive(Clone, Debug, Serialize)]
+pub struct OperationCallRequest {
+    pub parameters: Map<String, Value>,
+    pub repository: Option<String>,
 }
 
 #[cfg(test)]

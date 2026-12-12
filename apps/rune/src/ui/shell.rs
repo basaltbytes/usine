@@ -73,6 +73,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     mount_sign_out_dialog(state, theme, &mut overlays);
     mount_entity_leave_guard_dialog(state, theme, &mut overlays);
+    mount_operation_confirm_dialog(state, theme, &mut overlays);
     if let Some(toasts) = toast_stack_overlay(state, theme) {
         overlays.push(toasts);
     }
@@ -156,6 +157,10 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if ev.key == Key::Escape {
+        if state.pending_operation_confirm.is_some() {
+            state.pending_operation_confirm = None;
+            return true;
+        }
         if state.entity_editor.leave_guard.is_some() {
             state.entity_editor.leave_guard = None;
             return true;
@@ -368,6 +373,10 @@ fn main_content(
             Route::Workers => settings::workers::list_view(state, theme, overlays),
             Route::WorkerDetail { worker } => {
                 settings::workers::detail_view(state, worker, theme, overlays)
+            }
+            Route::Plugins => settings::plugins::list_view(state, theme, overlays),
+            Route::PluginDetail { name } => {
+                settings::plugins::detail_view(state, name, theme, overlays)
             }
             Route::Members => settings::members::view(state, theme, overlays),
             Route::InstanceSettings => settings::instance::settings_view(state, theme, overlays),
@@ -1067,6 +1076,32 @@ fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .truncate()
                 .shrink()
         }
+        Route::Plugins => {
+            lead = lead
+                .child(breadcrumb_section_label("Instance", theme))
+                .child(breadcrumb_sep(theme));
+            text("Plugins")
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.text)
+                .truncate()
+                .shrink()
+        }
+        Route::PluginDetail { name } => {
+            lead = lead
+                .child(breadcrumb_section_label("Instance", theme))
+                .child(breadcrumb_sep(theme))
+                .child(breadcrumb_link(
+                    "Plugins".to_owned(),
+                    Route::Plugins,
+                    theme,
+                ))
+                .child(breadcrumb_sep(theme));
+            text(name.clone())
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.text)
+                .truncate()
+                .shrink()
+        }
         Route::Members => {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
@@ -1326,9 +1361,10 @@ fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     if !state.in_setup() {
         let show_agents = state.shows_view(OperatorView::Configuration) && state.is_admin();
         let show_workers = state.shows_view(OperatorView::Configuration) && state.is_admin();
+        let show_plugins = state.shows_view(OperatorView::Configuration) && state.is_admin();
         let show_members = state.shows_view(OperatorView::Members) && state.is_admin();
         let show_instance_settings = state.shows_view(OperatorView::Configuration);
-        if show_agents || show_workers || show_members || show_instance_settings {
+        if show_agents || show_workers || show_plugins || show_members || show_instance_settings {
             let mut instance_sec = SidebarSection::new("Instance").key("section-instance");
             if show_agents {
                 let sel = matches!(state.route, Route::Agents | Route::AgentDetail { .. });
@@ -1353,6 +1389,18 @@ fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
                     row_b = row_b.title_style(k.ty.ui_medium);
                 }
                 instance_sec = instance_sec.row(row_b.build(k).key("nav-workers"));
+            }
+            if show_plugins {
+                let sel = matches!(state.route, Route::Plugins | Route::PluginDetail { .. });
+                let mut row_b = SidebarRow::new("Plugins")
+                    .icon(&icons::PLUG)
+                    .height(28.0)
+                    .selected(sel)
+                    .on_select(|s: &mut AppState, tx| s.request_navigate_tx(Route::Plugins, tx));
+                if sel {
+                    row_b = row_b.title_style(k.ty.ui_medium);
+                }
+                instance_sec = instance_sec.row(row_b.build(k).key("nav-plugins"));
             }
             if show_members {
                 let sel = state.route == Route::Members;
@@ -1728,6 +1776,72 @@ fn mount_entity_leave_guard_dialog(
         .build(&theme.kit, overlays);
 }
 
+fn mount_operation_confirm_dialog(
+    state: &AppState,
+    theme: &UsineTheme,
+    overlays: &mut Vec<El>,
+) {
+    let Some(pending) = state.pending_operation_confirm.clone() else {
+        return;
+    };
+    let title = if pending.label.trim().is_empty() {
+        "Confirm operation".to_owned()
+    } else {
+        pending.label.clone()
+    };
+    let description = match &pending.repository {
+        Some(repo) => format!("Run operation `{}` on `{repo}`?", pending.operation),
+        None => format!("Run operation `{}`?", pending.operation),
+    };
+    let confirm_label = if pending.label.trim().is_empty() {
+        "Confirm".to_owned()
+    } else {
+        pending.label.clone()
+    };
+
+    let footer = row()
+        .gap(8.0)
+        .child(
+            Button::new("Cancel")
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Regular)
+                .on_press(|s: &mut AppState| s.pending_operation_confirm = None)
+                .build(&theme.kit)
+                .key("operation-confirm-cancel-btn"),
+        )
+        .child(
+            Button::new(confirm_label)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Regular)
+                .on_press(move |s: &mut AppState| {
+                    s.pending_operation_confirm = None;
+                    s.send(AppCommand::CallOperation {
+                        operation: pending.operation.clone(),
+                        parameters: pending.parameters.clone(),
+                        repository: pending.repository.clone(),
+                        label: pending.label.clone(),
+                    });
+                })
+                .build(&theme.kit)
+                .key("operation-confirm-submit-btn"),
+        );
+
+    Dialog::new("operation-confirm-dialog", title)
+        .open(true)
+        .width(420.0)
+        .fit()
+        .body_padded(true)
+        .on_close(|s: &mut AppState| s.pending_operation_confirm = None)
+        .child(
+            text(description)
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.subtext0)
+                .wrap(),
+        )
+        .footer(footer)
+        .build(&theme.kit, overlays);
+}
+
 fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     if !state.sign_out_confirm_open {
         return;
@@ -1937,6 +2051,166 @@ mod tests {
                 repository: "acme/core".to_owned(),
                 number: 142,
             }
+        );
+    }
+
+    #[test]
+    fn operation_action_handles_refusal_immediate_dispatch_and_confirm_dialog() {
+        use serde_json::{Map, json};
+        use usine_rune_core::api::types::{Action, Can, Message};
+        use usine_rune_core::commands::{AppCommand, BackendEvent};
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-shell-op-test"), Some(tx));
+        let (_, setup_fn) = scenes()
+            .iter()
+            .find(|(name, _)| *name == "overview")
+            .expect("overview scene");
+        setup_fn(&mut state);
+        while rx.try_recv().is_ok() {}
+
+        let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.on_key = Some(on_key);
+        rt.frame(0.0);
+        rt.settle_all();
+
+        let mut params = Map::new();
+        params.insert("scope".to_owned(), json!("all"));
+
+        // 1. Refused operation pushes an error toast and dispatches nothing.
+        let refused_action = Action::Operation {
+            label: "Sync webhooks".to_owned(),
+            operation: "github.sync_webhooks".to_owned(),
+            parameters: params.clone(),
+            repository: Some("acme/core".to_owned()),
+            confirm: true,
+            can: Can::refused(Message {
+                code: "forbidden".to_owned(),
+                data: json!({}),
+                message: "Admin permission required.".to_owned(),
+            }),
+        };
+        rt.update(|s, rtx| s.trigger_operation_action(refused_action.clone(), rtx));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pending_operation_confirm.is_none());
+        assert!(rx.try_recv().is_err());
+        assert!(
+            rt.state
+                .toast_stack
+                .entries()
+                .iter()
+                .any(|t| t.options.is_error && t.options.title == "Admin permission required.")
+        );
+
+        // 2. Non-confirmed operation dispatches AppCommand::CallOperation immediately.
+        let immediate_action = Action::Operation {
+            label: "Refresh source".to_owned(),
+            operation: "github.poll".to_owned(),
+            parameters: params.clone(),
+            repository: Some("acme/core".to_owned()),
+            confirm: false,
+            can: Can::allowed(),
+        };
+        rt.update(|s, rtx| s.trigger_operation_action(immediate_action.clone(), rtx));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pending_operation_confirm.is_none());
+        let cmd = rx.try_recv().expect("immediate CallOperation command");
+        assert!(matches!(
+            cmd,
+            AppCommand::CallOperation {
+                ref operation,
+                ref label,
+                ref repository,
+                ..
+            } if operation == "github.poll"
+                && label == "Refresh source"
+                && repository.as_deref() == Some("acme/core")
+        ));
+
+        // 3. Confirmed operation opens dialog; Cancel clears without dispatching.
+        let confirmed_action = Action::Operation {
+            label: "Reset source cursor".to_owned(),
+            operation: "github.reset_cursor".to_owned(),
+            parameters: params.clone(),
+            repository: Some("acme/core".to_owned()),
+            confirm: true,
+            can: Can::allowed(),
+        };
+        rt.update(|s, rtx| s.trigger_operation_action(confirmed_action.clone(), rtx));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        assert!(rt.find("operation-confirm-cancel-btn").is_some());
+        assert!(rt.find("operation-confirm-submit-btn").is_some());
+        assert!(rx.try_recv().is_err());
+
+        let (cx, cy) = rt
+            .find("operation-confirm-cancel-btn")
+            .expect("cancel button");
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pending_operation_confirm.is_none());
+        assert!(rx.try_recv().is_err());
+
+        // 4. Re-open and Confirm -> dispatches CallOperation & clears pending state.
+        rt.update(|s, rtx| s.trigger_operation_action(confirmed_action.clone(), rtx));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        let (sx, sy) = rt
+            .find("operation-confirm-submit-btn")
+            .expect("submit button");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pending_operation_confirm.is_none());
+        let cmd = rx.try_recv().expect("confirmed CallOperation command");
+        assert!(matches!(
+            cmd,
+            AppCommand::CallOperation {
+                ref operation,
+                ref label,
+                ref repository,
+                ..
+            } if operation == "github.reset_cursor"
+                && label == "Reset source cursor"
+                && repository.as_deref() == Some("acme/core")
+        ));
+
+        // 5. OperationResult events surface success and error toasts.
+        rt.update(|s, rtx| {
+            s.apply_backend_event(
+                BackendEvent::OperationResult {
+                    operation: "github.reset_cursor".to_owned(),
+                    label: "Reset source cursor".to_owned(),
+                    result: Ok(Message {
+                        code: "ok".to_owned(),
+                        data: json!({}),
+                        message: "Cursor reset for acme/core.".to_owned(),
+                    }),
+                },
+                rtx,
+            );
+            s.apply_backend_event(
+                BackendEvent::OperationResult {
+                    operation: "github.reset_cursor".to_owned(),
+                    label: "Reset source cursor".to_owned(),
+                    result: Err("upstream timeout".to_owned()),
+                },
+                rtx,
+            );
+        });
+        assert!(
+            rt.state
+                .toast_stack
+                .entries()
+                .iter()
+                .any(|t| !t.options.is_error && t.options.title == "Cursor reset for acme/core.")
+        );
+        assert!(
+            rt.state.toast_stack.entries().iter().any(|t| {
+                t.options.is_error
+                    && t.options.title == "Reset source cursor failed: upstream timeout"
+            })
         );
     }
 }

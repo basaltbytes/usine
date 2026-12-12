@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use serde_json::json;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, BoardLaneSource,
-    BoardLaneView, BoardTaskView, BoardView, CostView, CycleBudgetAskView, DeskView,
+    BoardLaneView, BoardTaskView, BoardView, Can, CostView, CycleBudgetAskView, DeskView,
     FactoryOverview, FailureView, LabelView, LastOutcomeView, LoopStateEntry, LoopView, NeedView,
-    PollStatusView, PreflightCheckView, ProjectView, PullRequestRef, ResumeCommandView,
-    RunSummaryView, RunningAttemptView, StallReasonView, StalledItemView, TaskPoolUsageView,
-    UsageSummary, WorkerDeskView, WorkerSlots,
+    PollStatusView, PreflightCheckView, ProjectView, PullRequestRef, ResumeCommandView, RunCan,
+    RunStateView, RunSummaryView, RunningAttemptView, StallReasonView, StalledItemView,
+    TaskPoolUsageView, UsageSummary, WorkerDeskView, WorkerSlots,
 };
 use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot};
 
@@ -21,8 +21,8 @@ use crate::ui::scenes_detail::{
 };
 use crate::ui::scenes_full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
-    scene_members, scene_overview_stats, scene_project_access, scene_project_settings,
-    scene_tokens, scene_worker_detail, scene_workers,
+    scene_members, scene_overview_stats, scene_plugins, scene_project_access,
+    scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
 
 type SceneEntry = (&'static str, fn(&mut AppState));
@@ -51,6 +51,7 @@ static SCENES: &[SceneEntry] = &[
     ("agent-detail", scene_agent_detail),
     ("workers", scene_workers),
     ("worker-detail", scene_worker_detail),
+    ("plugins", scene_plugins),
     ("instance-settings", scene_instance_settings),
     ("access", scene_access),
     ("project-access", scene_project_access),
@@ -59,7 +60,7 @@ static SCENES: &[SceneEntry] = &[
     ("tokens", scene_tokens),
 ];
 
-/// Returns all 29 deterministic headless scenes for `--scene` / `--snap` and tests.
+/// Returns all 30 deterministic headless scenes for `--scene` / `--snap` and tests.
 pub fn scenes() -> &'static [SceneEntry] {
     SCENES
 }
@@ -110,7 +111,7 @@ pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunS
         repository: "acme/core".to_owned(),
         agent: "coding-agent".to_owned(),
         agent_brain: demo_brain(),
-        state: state.to_owned(),
+        state: RunStateView::from(state),
         ci_wait: None,
         handoff: None,
         upgrade_wait: None,
@@ -139,13 +140,52 @@ pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunS
         approval_reason: None,
         run_again: None,
         pull_request_url: Some("https://github.com/acme/core/pull/188".to_owned()),
-        can_approve: state == "Waiting",
-        can_retry: state == "Failed",
-        can_resolve_failure: state == "Failed",
-        can_apply_ci_labels: false,
+        failure_unresolved: state == "Failed",
+        can: RunCan {
+            approve: if state == "Waiting" {
+                Can::allowed()
+            } else {
+                Can::denied()
+            },
+            retry: if state == "Failed" {
+                Can::allowed()
+            } else {
+                Can::denied()
+            },
+            retry_with_current_agent: if state == "Failed" {
+                Can::allowed()
+            } else {
+                Can::denied()
+            },
+            edit_and_retry: if state == "Failed" {
+                Can::allowed()
+            } else {
+                Can::denied()
+            },
+            resolve_failure: if state == "Failed" {
+                Can::allowed()
+            } else {
+                Can::denied()
+            },
+            apply_ci_labels: Can::denied(),
+            pick_outcome: Can::denied(),
+            cancel: if state == "Running" {
+                Can::allowed()
+            } else {
+                Can::denied()
+            },
+            run_again: if state == "Succeeded" {
+                Can::allowed()
+            } else {
+                Can::denied()
+            },
+            intervene: if state == "Running" {
+                Can::allowed()
+            } else {
+                Can::denied()
+            },
+        },
         pickable_outcomes: None,
-        can_cancel: state == "Running",
-        can_run_again: state == "Succeeded",
     }
 }
 
@@ -169,7 +209,7 @@ fn build_task_card(seed: TaskCardSeed<'_>) -> BoardTaskView {
         .iter()
         .map(|(name, st)| LoopStateEntry {
             loop_name: (*name).to_owned(),
-            state: (*st).to_owned(),
+            state: RunStateView::from(*st),
         })
         .collect();
     let run_count = if seed.run_state.is_some() {
@@ -235,6 +275,7 @@ fn build_task_card(seed: TaskCardSeed<'_>) -> BoardTaskView {
                 estimate: false,
             }),
         },
+        can: None,
     }
 }
 
@@ -385,6 +426,7 @@ fn sample_project() -> ProjectView {
             label("reliability", "f38ba8"),
         ]),
         preflight_findings: Vec::new(),
+        can: None,
     }
 }
 
@@ -410,18 +452,21 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 trigger: "label:ready".to_owned(),
                 agent: "coding-agent".to_owned(),
                 paused: false,
+                can: None,
             },
             LoopView {
                 name: "core/review".to_owned(),
                 trigger: "label:review".to_owned(),
                 agent: "reviewer-agent".to_owned(),
                 paused: false,
+                can: None,
             },
             LoopView {
                 name: "core/nightly-audit".to_owned(),
                 trigger: "0 4 * * *".to_owned(),
                 agent: "audit-agent".to_owned(),
                 paused: true,
+                can: None,
             },
         ],
         needs_you: vec![
@@ -510,6 +555,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                     blocks: Vec::new(),
                 },
             },
+            action: None,
         }],
         last_outcomes: vec![LastOutcomeView {
             run: sample_run_summary("run-129", "core/implement", "Succeeded"),
@@ -588,6 +634,9 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         ],
         pools: Vec::new(),
         streams: Vec::new(),
+        form_kinds: Vec::new(),
+        worker_kinds: Vec::new(),
+        keyed_providers: Vec::new(),
     };
 }
 

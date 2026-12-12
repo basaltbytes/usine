@@ -1262,7 +1262,10 @@ mod tests {
             supervisor_harnesses: Vec::new(),
             efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
             pools: Vec::new(),
+            form_kinds: Vec::new(),
             streams: Vec::new(),
+            worker_kinds: Vec::new(),
+            keyed_providers: Vec::new(),
         }
     }
 
@@ -1406,6 +1409,7 @@ mod tests {
             text: "---\nharness: harness-alpha\n---\n# Builder\n".to_owned(),
             number: 6,
             quarantine: None,
+            can: None,
         });
         state.entity_editor.form_value = state
             .entity_editor

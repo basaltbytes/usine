@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{
-    AttemptOutcomeView, AttemptSummaryView, BoardItemLink, FailureView, ProjectView,
-    RunSummaryView, UnconfirmedStopView,
+    Action, AttentionRef, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, Can, FailureView,
+    LoopCan, Notice, ProjectView, RunSummaryView, UnconfirmedStopView, plain_text,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -179,7 +179,7 @@ impl FactoryOverview {
         }
     }
 
-    /// Merges an `X-Usine-View: shell` overview into an existing snapshot.
+    /// Merges a `/api/views/navigation` overview into an existing snapshot.
     ///
     /// Updates variant (`Ready` / `NeedsSetup`), `projects` metadata and runs, `loops`,
     /// `identities`, and `web_pages`, while preserving `needs_you`, `dismissed_needs`, and any
@@ -257,6 +257,8 @@ pub struct LoopView {
     pub trigger: String,
     pub agent: String,
     pub paused: bool,
+    #[serde(default)]
+    pub can: Option<LoopCan>,
 }
 
 /// Response returned by `POST /api/cycle-budgets/reset`.
@@ -303,6 +305,89 @@ impl NeedView {
         self.raw.get("id").and_then(Value::as_str).unwrap_or("")
     }
 
+    /// Returns the server-computed [`AttentionRef`] (`attention: { id, revision }`) when present.
+    pub fn attention(&self) -> Option<AttentionRef> {
+        let field = self.raw.get("attention")?;
+        serde_json::from_value::<AttentionRef>(field.clone()).ok()
+    }
+
+    /// Returns the projects affected by this need, as computed by the server.
+    pub fn projects(&self) -> Vec<String> {
+        self.raw
+            .get("projects")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Returns the server-rendered [`Notice`] attached to this need when present.
+    pub fn notice(&self) -> Option<Notice> {
+        let field = self.raw.get("notice")?;
+        serde_json::from_value::<Notice>(field.clone()).ok()
+    }
+
+    /// Returns the raw `can` JSON map attached to this need, if present.
+    pub fn can_raw(&self) -> Option<&Value> {
+        self.raw.get("can")
+    }
+
+    /// Reads one capability entry from `can.<key>` (for example `"dismissNeed"`, `"approve"`, or
+    /// `"retry"`).
+    pub fn can_entry(&self, key: &str) -> Option<Can> {
+        let entry = self.raw.get("can")?.get(key)?;
+        serde_json::from_value::<Can>(entry.clone()).ok()
+    }
+
+    /// Returns whether this member may dismiss the need now (defaults to allowed for legacy payloads).
+    pub fn can_dismiss(&self) -> Can {
+        self.can_entry("dismissNeed").unwrap_or_else(Can::allowed)
+    }
+
+    /// Returns whether this member may undo dismissal of the need now.
+    pub fn can_undo_dismiss(&self) -> Can {
+        self.can_entry("undoDismissNeed")
+            .unwrap_or_else(Can::allowed)
+    }
+
+    /// Returns interactive repair [`Action`] buttons from the need's [`Notice`].
+    pub fn actions(&self) -> Vec<Action> {
+        self.notice().map(|n| n.actions).unwrap_or_default()
+    }
+
+    /// Returns the notice severity (`"information" | "warning" | "error"`), if present.
+    pub fn severity(&self) -> Option<String> {
+        self.notice()
+            .map(|n| n.severity)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.raw
+                    .get("failure")
+                    .and_then(|f| f.get("severity"))
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned)
+            })
+    }
+
+    /// Returns the reporting plugin name on a `SourceFailureNeed`.
+    pub fn source(&self) -> Option<&str> {
+        self.str_field("source")
+    }
+
+    /// Returns the attention dismissal ID: prefers `attention.id` (`#1664`), falling back to `id`.
+    pub fn attention_id(&self) -> String {
+        if let Some(att) = self.attention()
+            && !att.id.is_empty()
+        {
+            return att.id;
+        }
+        self.id().to_owned()
+    }
+
     pub fn str_field(&self, key: &str) -> Option<&str> {
         self.raw.get(key).and_then(Value::as_str)
     }
@@ -329,12 +414,19 @@ impl NeedView {
     }
 
     pub fn loop_name(&self) -> Option<&str> {
-        self.str_field("loop").or_else(|| {
-            self.raw
-                .get("ask")
-                .and_then(|v| v.get("loop"))
-                .and_then(Value::as_str)
-        })
+        self.str_field("loop")
+            .or_else(|| {
+                self.raw
+                    .get("ask")
+                    .and_then(|v| v.get("loop"))
+                    .and_then(Value::as_str)
+            })
+            .or_else(|| {
+                self.raw
+                    .get("failure")
+                    .and_then(|v| v.get("loop"))
+                    .and_then(Value::as_str)
+            })
     }
 
     pub fn ask_id(&self) -> Option<&str> {
@@ -478,6 +570,12 @@ impl NeedView {
     }
 
     pub fn title(&self) -> String {
+        if let Some(notice) = self.notice() {
+            let title = notice.title_plain();
+            if !title.trim().is_empty() {
+                return title;
+            }
+        }
         match self.tag() {
             "ApprovalNeed" => {
                 let lp = self.loop_name().unwrap_or("loop");
@@ -486,6 +584,19 @@ impl NeedView {
             "RunFailureNeed" => {
                 let lp = self.loop_name().unwrap_or("loop");
                 format!("Run failed in {lp}")
+            }
+            "SourceFailureNeed" => {
+                if let Some(title) = self
+                    .raw
+                    .get("failure")
+                    .and_then(|f| f.get("title"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    return plain_text(title);
+                }
+                let src = self.source().unwrap_or("source");
+                format!("Source failure in {src}")
             }
             "CycleBudgetNeed" => {
                 let item = self.str_field("itemLabel").unwrap_or("item");
@@ -586,6 +697,12 @@ impl NeedView {
     }
 
     pub fn summary(&self) -> String {
+        if let Some(notice) = self.notice() {
+            let msg = notice.message_plain();
+            if !msg.trim().is_empty() {
+                return msg;
+            }
+        }
         match self.tag() {
             "ApprovalNeed" => {
                 if let Some(reason) = self.str_field("approvalReason") {
@@ -651,10 +768,15 @@ impl NeedView {
         }
     }
 
-    /// Computes the exact `AttentionKey.revision` string expected by `POST /api/attention/dismiss`
-    /// and `/undo`, matching `packages/orchestrator/src/operator/attention.ts` and
-    /// `packages/orchestrator/src/operator/github-access.ts`.
+    /// Returns the `AttentionKey.revision` string expected by `POST /api/attention/dismiss` and
+    /// `/undo`: prefers server-provided `attention.revision` (`#1664`), falling back to local
+    /// computation for legacy fixtures without `attention`.
     pub fn attention_revision(&self) -> String {
+        if let Some(att) = self.attention()
+            && !att.revision.is_empty()
+        {
+            return att.revision;
+        }
         match self.tag() {
             "PoolLimitNeed" => {
                 let used = self
@@ -1147,6 +1269,8 @@ pub struct StalledItemView {
     pub loop_name: String,
     pub item: BoardItemLink,
     pub reason: StallReasonView,
+    #[serde(default)]
+    pub action: Option<Action>,
 }
 
 impl StalledItemView {
@@ -1703,5 +1827,81 @@ mod tests {
 
         assert!(!shows_view("essential", OperatorView::Conversations, false));
         assert!(shows_view("essential", OperatorView::Conversations, true));
+    }
+
+    #[test]
+    fn need_view_prefers_server_attention_notice_can_and_supports_source_failure() {
+        let need = NeedView::from_raw(json!({
+            "_tag": "SourceFailureNeed",
+            "id": "legacy-id",
+            "source": "sentry",
+            "attention": { "id": "source-failure:sentry:core", "revision": "srv-rev-9" },
+            "projects": ["core", "web"],
+            "failure": {
+                "loop": "core/sentry",
+                "repository": "acme/core",
+                "severity": "error"
+            },
+            "notice": {
+                "code": "sentry.auth",
+                "data": {},
+                "severity": "error",
+                "title": "Sentry auth failed in core\\_app",
+                "message": "Renew `SENTRY\\_TOKEN` and retry\\.",
+                "actions": [{
+                    "_tag": "Operation",
+                    "label": "Check again",
+                    "operation": "sentry.check",
+                    "parameters": {},
+                    "repository": "acme/core",
+                    "confirm": false,
+                    "can": { "allowed": true }
+                }]
+            },
+            "can": {
+                "dismissNeed": {
+                    "allowed": false,
+                    "reason": {
+                        "code": "access.denied",
+                        "data": {},
+                        "message": "Read-only member\\."
+                    }
+                }
+            }
+        }));
+
+        assert_eq!(need.attention_id(), "source-failure:sentry:core");
+        assert_eq!(need.attention_revision(), "srv-rev-9");
+        assert_eq!(need.projects(), vec!["core", "web"]);
+        assert_eq!(need.source(), Some("sentry"));
+        assert_eq!(need.loop_name(), Some("core/sentry"));
+        assert_eq!(need.repository().as_deref(), Some("acme/core"));
+        assert_eq!(need.severity().as_deref(), Some("error"));
+        assert_eq!(need.title(), "Sentry auth failed in core_app");
+        assert_eq!(need.summary(), "Renew `SENTRY_TOKEN` and retry.");
+        assert_eq!(need.actions().len(), 1);
+        assert!(!need.can_dismiss().allowed);
+        assert_eq!(
+            need.can_dismiss().reason_plain().as_deref(),
+            Some("Read-only member.")
+        );
+        assert!(need.can_undo_dismiss().allowed);
+
+        // Unknown/plugin need with notice renders cleanly without falling back to empty strings.
+        let plugin_need = NeedView::from_raw(json!({
+            "_tag": "PluginCustomNeed",
+            "attention": { "id": "plugin:custom:1", "revision": "r1" },
+            "notice": {
+                "code": "plugin.custom",
+                "data": {},
+                "severity": "warning",
+                "title": "Custom plugin warning",
+                "message": "Take action\\."
+            }
+        }));
+        assert_eq!(plugin_need.attention_id(), "plugin:custom:1");
+        assert_eq!(plugin_need.attention_revision(), "r1");
+        assert_eq!(plugin_need.title(), "Custom plugin warning");
+        assert_eq!(plugin_need.summary(), "Take action.");
     }
 }

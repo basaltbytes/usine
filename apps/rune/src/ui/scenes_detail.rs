@@ -5,19 +5,19 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::json;
 use usine_rune_core::api::types::{
     AgentConfigSummary, AgentSessionView, AttemptGitHubChangesView, AttemptOutcomeView,
-    AttemptView, AuthMember, BoardLaneView, ChangedFileView, ConfigLaneSourceView, ConfigLaneView,
-    ConfigProjectView, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView,
-    ConversationEventEntry, ConversationListEntry, ConversationMessageView, ConversationRecord,
-    ConversationStatusView, ConversationView, CostView, DeclaredLabelView, EarlierTranscriptCursor,
-    FactoryOverview, FailureView, FileChangesScope, FileChangesView, FilePatchView,
-    GitHubChangeView, InstanceSettingsView, ItemEntryView, ItemView, LabelView, LoopFileView,
-    PermissionRequestView, PermissionScope, PreflightCheckView, ProviderAccepts,
-    ProviderEntryView, ProviderStatusView, ProviderTargetView, PullRequestMergeCheckView,
-    RepositoryConfigView, RoleBindingView, RunDetailView, RunDurationView, RunGitHubChangesView,
-    RunPoolUsageView, RunUsageView, RunView, SetupStateView, SupervisorSettingsView,
-    TaskAttemptChangesView, TaskCommentView, TaskItemView, TaskLaneRef, TaskOutputView,
-    TaskPullRequestMeta, TaskRunLaneView, TaskView, TranscriptEventView, TurnSourceView, TurnView,
-    WorkerConfigurationView, WorkerSlots,
+    AttemptView, AuthMember, BoardLaneView, Can, ChangedFileView, ConfigLaneSourceView,
+    ConfigLaneView, ConfigProjectView, ConfigurationEntityKey, ConfigurationEntityView,
+    ConfigurationView, ConversationEventEntry, ConversationListEntry, ConversationMessageView,
+    ConversationRecord, ConversationStatusView, ConversationView, CostView, DeclaredLabelView,
+    EarlierTranscriptCursor, FactoryOverview, FailureView, FileChangesScope, FileChangesView,
+    FilePatchView, GitHubChangeView, InstanceSettingsView, ItemEntryView, ItemView, LabelView,
+    LoopFileView, MergeCan, PermissionRequestView, PermissionScope, PreflightCheckView,
+    ProviderAccepts, ProviderEntryView, ProviderStatusView, ProviderTargetView,
+    PullRequestMergeCheckView, RepositoryConfigView, RoleBindingView, RunCan, RunDetailView,
+    RunDurationView, RunGitHubChangesView, RunPoolUsageView, RunStateView, RunUsageView, RunView,
+    SetupStateView, SupervisorSettingsView, TaskAttemptChangesView, TaskCommentView, TaskItemView,
+    TaskLaneRef, TaskOutputView, TaskPullRequestMeta, TaskRunLaneView, TaskView,
+    TranscriptEventView, TurnSourceView, TurnView, WorkerConfigurationView, WorkerSlots,
 };
 use usine_rune_core::commands::TaskKey;
 use usine_rune_core::flow::same_label;
@@ -126,6 +126,8 @@ pub(crate) fn scene_task(state: &mut AppState) {
                 stale: false,
             }],
             merges: Vec::new(),
+            opened_by: None,
+            issues: Vec::new(),
         },
         Some(ItemView {
             item_key: "acme/core#142".to_owned(),
@@ -167,10 +169,11 @@ pub(crate) fn scene_task(state: &mut AppState) {
         }),
         Some(PullRequestMergeCheckView {
             pull_request: 188,
-            head: "a91f4c82d1b20e31".to_owned(),
+            head: Some("a91f4c82d1b20e31".to_owned()),
             method: Some("squash".to_owned()),
-            refusal: None,
-            reason: None,
+            can: MergeCan {
+                merge: Can::allowed(),
+            },
         }),
     ));
     if let Some(ts) = state.active_task.as_mut() {
@@ -558,11 +561,13 @@ pub(crate) fn scene_run(state: &mut AppState) {
             run: RunView {
                 id: "run-142".to_owned(),
                 item_key: "acme/core#142".to_owned(),
+                item: None,
+                issues: Vec::new(),
                 loop_name: "core/implement".to_owned(),
                 repository: "acme/core".to_owned(),
                 agent: "coding-agent".to_owned(),
                 agent_brain: demo_brain(),
-                state: "Running".to_owned(),
+                state: RunStateView::from("Running"),
                 ci_wait: None,
                 handoff: None,
                 upgrade_wait: None,
@@ -619,15 +624,16 @@ pub(crate) fn scene_run(state: &mut AppState) {
                 run_again: None,
                 result_message: None,
                 pull_request_url: Some("https://github.com/acme/core/pull/188".to_owned()),
-                can_approve: false,
-                can_retry: false,
-                can_resolve_failure: false,
-                can_apply_ci_labels: false,
+                failure_unresolved: false,
+                can: RunCan {
+                    cancel: Can::allowed(),
+                    intervene: Can::allowed(),
+                    ..RunCan::default()
+                },
                 pickable_outcomes: None,
-                can_cancel: true,
-                can_run_again: false,
             },
             agent_definition_changed: false,
+            personal_token: None,
             event_dedup_key: "run-142:att-142-2:4".to_owned(),
             event_payload: serde_json::Value::Null,
             transcript: vec![
@@ -852,6 +858,9 @@ pub(crate) fn scene_loops(state: &mut AppState) {
         ],
         pools: Vec::new(),
         streams: Vec::new(),
+        form_kinds: Vec::new(),
+        worker_kinds: Vec::new(),
+        keyed_providers: Vec::new(),
     };
 
     let decl_label = |name: &str, color: &str, desc: &str| DeclaredLabelView {
@@ -1054,10 +1063,9 @@ pub(crate) fn scene_loops(state: &mut AppState) {
             ..RepositoryConfigView::default()
         }],
         settings: Some(InstanceSettingsView {
-            poll_interval: 30,
+            ci_poll_interval: Some(30),
             max_children: 4,
             web_pages: "essential".to_owned(),
-            webhooks: "off".to_owned(),
             supervisor: Some(SupervisorSettingsView {
                 harness: "default".to_owned(),
                 model: "primary-model".to_owned(),
@@ -1087,6 +1095,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
         text: "id: core\nname: Core\n".to_owned(),
         number: 12,
         quarantine: None,
+        can: None,
     };
 
     let loop_entities = vec![
@@ -1130,6 +1139,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
             text: format!("---\ntrigger:\n  on: issue\n  label: [ready]\nagent: coding-agent\n---\n\n{implement_prompt}\n"),
             number: 12,
             quarantine: None,
+            can: None,
         },
         ConfigurationEntityView {
             key: ConfigurationEntityKey::new("loop", "core/review"),
@@ -1174,6 +1184,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
             text: format!("---\ntrigger:\n  on: pr\n  label: [review]\nagent: reviewer-agent\n---\n\n{review_prompt}\n"),
             number: 12,
             quarantine: None,
+            can: None,
         },
         ConfigurationEntityView {
             key: ConfigurationEntityKey::new("loop", "core/fix-ci"),
@@ -1212,6 +1223,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
             text: format!("---\ntrigger:\n  on: pr\n  label: [changes-requested, ci-failed]\nagent: coding-agent\n---\n\n{fix_ci_prompt}\n"),
             number: 12,
             quarantine: None,
+            can: None,
         },
         ConfigurationEntityView {
             key: ConfigurationEntityKey::new("loop", "core/nightly-audit"),
@@ -1238,6 +1250,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
             text: "---\ntrigger:\n  on: schedule\n  if: \"true\"\n  cron: \"0 4 * * *\"\n  tz: UTC\nagent: audit-agent\n---\n\nSummarize stale pull requests and open maintenance issues for the morning standup.\n".to_owned(),
             number: 12,
             quarantine: None,
+            can: None,
         },
     ];
 
@@ -1379,10 +1392,9 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
             ..RepositoryConfigView::default()
         }],
         settings: Some(InstanceSettingsView {
-            poll_interval: 30,
+            ci_poll_interval: Some(30),
             max_children: 4,
             web_pages: "essential".to_owned(),
-            webhooks: "off".to_owned(),
             supervisor: Some(SupervisorSettingsView {
                 harness: "default".to_owned(),
                 model: "primary-model".to_owned(),

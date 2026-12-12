@@ -310,7 +310,9 @@ impl FlowSaveBackend for UsineClient {
                 status: 404,
                 code,
                 ..
-            }) if code.as_deref() == Some("ConfigurationNotFound") || code.is_none() => {
+            }) if code.as_deref().is_none_or(|c| {
+                c == "configuration.not_found" || c == "ConfigurationNotFound"
+            }) => {
                 let head = self.configuration_head().await?;
                 Ok(StoreRead {
                     value: None,

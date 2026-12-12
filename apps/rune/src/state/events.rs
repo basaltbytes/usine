@@ -602,6 +602,21 @@ impl AppState {
                     self.push_toast(format!("Sign out: {err}"), true);
                 }
             }
+            BackendEvent::VersionsLoaded(versions) => {
+                self.server_versions = Some(versions);
+            }
+            BackendEvent::OperationResult {
+                operation: _,
+                label,
+                result,
+            } => self.on_operation_result(label, result),
+            BackendEvent::PluginsLoaded(result) => self.on_plugins_loaded(result),
+            BackendEvent::PluginPreflightLoaded { name, result } => {
+                self.on_plugin_preflight_loaded(name, result);
+            }
+            BackendEvent::PluginOperationsLoaded(ops) => {
+                self.plugin_operations = ops;
+            }
             BackendEvent::ActionFinished { label, error } => match error {
                 Some(msg) => self.push_toast(format!("{label}: {msg}"), true),
                 None => self.push_toast(label, false),

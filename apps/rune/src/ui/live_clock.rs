@@ -726,8 +726,8 @@ mod tests {
         use rune::{Env, Runtime};
         use serde_json::json;
         use usine_rune_core::api::types::{
-            AgentBrain, AttemptOutcomeView, AttemptView, DeskView, PollStatusView, RunDetailView,
-            RunDurationView, RunUsageView, RunView,
+            AgentBrain, AttemptOutcomeView, AttemptView, Can, DeskView, PollStatusView, RunCan,
+            RunDetailView, RunDurationView, RunStateView, RunUsageView, RunView,
         };
         use usine_rune_core::commands::{BackendEvent, ServerPhase};
 
@@ -789,11 +789,13 @@ mod tests {
             run: RunView {
                 id: "run-wake-1".to_owned(),
                 item_key: "acme/core#10".to_owned(),
+                item: None,
+                issues: Vec::new(),
                 loop_name: "core/implement".to_owned(),
                 repository: "acme/core".to_owned(),
                 agent: "coding-agent".to_owned(),
                 agent_brain: brain.clone(),
-                state: "Running".to_owned(),
+                state: RunStateView::from("Running"),
                 ci_wait: None,
                 handoff: None,
                 upgrade_wait: None,
@@ -825,15 +827,15 @@ mod tests {
                 run_again: None,
                 result_message: None,
                 pull_request_url: None,
-                can_approve: false,
-                can_retry: false,
-                can_resolve_failure: false,
-                can_apply_ci_labels: false,
+                failure_unresolved: false,
+                can: RunCan {
+                    cancel: Can::allowed(),
+                    ..RunCan::default()
+                },
                 pickable_outcomes: None,
-                can_cancel: true,
-                can_run_again: false,
             },
             agent_definition_changed: false,
+            personal_token: None,
             event_dedup_key: "dedup-wake".to_owned(),
             event_payload: json!({}),
             transcript: Vec::new(),
@@ -874,9 +876,9 @@ mod tests {
 
         // Stop the run -> view prunes live clocks and Cycle loops -> next poll cancels wake.
         let mut stopped_detail = running_detail;
-        stopped_detail.run.state = "Succeeded".to_owned();
+        stopped_detail.run.state = RunStateView::from("Succeeded");
         stopped_detail.run.closed_at = Some(now_iso.clone());
-        stopped_detail.run.can_cancel = false;
+        stopped_detail.run.can.cancel = Can::denied();
         stopped_detail.run.attempts[0].outcome = Some(AttemptOutcomeView::Succeeded {
             outcome: None,
         });
@@ -972,8 +974,8 @@ mod tests {
     #[test]
     fn expected_live_clock_cadence_covers_overview_and_folded_lanes() {
         use usine_rune_core::api::types::{
-            AgentBrain, AttemptSummaryView, BoardTaskView, DeskView, LastOutcomeView,
-            RunSummaryView, RunningAttemptView, UsageSummary,
+            AgentBrain, AttemptSummaryView, BoardTaskView, Can, DeskView, LastOutcomeView, RunCan,
+            RunStateView, RunSummaryView, RunningAttemptView, UsageSummary,
         };
 
         use crate::state::{FoldedLaneState, Route};
@@ -990,7 +992,7 @@ mod tests {
             repository: "org/repo".to_owned(),
             agent: "coder".to_owned(),
             agent_brain: brain.clone(),
-            state: "Running".to_owned(),
+            state: RunStateView::from("Running"),
             ci_wait: None,
             handoff: None,
             upgrade_wait: None,
@@ -1004,13 +1006,12 @@ mod tests {
             approval_reason: None,
             run_again: None,
             pull_request_url: None,
-            can_approve: false,
-            can_retry: false,
-            can_resolve_failure: false,
-            can_apply_ci_labels: false,
+            failure_unresolved: false,
+            can: RunCan {
+                cancel: Can::allowed(),
+                ..RunCan::default()
+            },
             pickable_outcomes: None,
-            can_cancel: true,
-            can_run_again: false,
         };
 
         let mut state = AppState::new(PathBuf::from("/tmp/usine-cadence"), None);
@@ -1083,6 +1084,7 @@ mod tests {
                 running_since: vec!["2026-12-08T21:00:00Z".to_owned()],
                 ..UsageSummary::default()
             },
+            can: None,
         };
         state.folded_lanes.insert(
             ("alpha".to_owned(), "closed".to_owned()),

@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use crate::api::types::{
     AgentBrain, AgentConfigSummary, BoardItemLink, BoardLaneView, BoardTaskView, BoardView,
     ConfigProjectView, ConfigurationView, DeskView, FactoryOverview, LabelView, LoopFileView,
-    LoopView, ProjectView, PullRequestRef, RunSummaryView, StallReasonView, StalledItemView,
-    TurnSourceView, UsageSummary, WorkerConfigurationView, WorkerDeskView, WorkerSlots,
+    LoopView, ProjectView, PullRequestRef, RunCan, RunStateView, RunSummaryView, StallReasonView,
+    StalledItemView, TurnSourceView, UsageSummary, WorkerConfigurationView, WorkerDeskView,
+    WorkerSlots,
 };
 use crate::references::{
     RawReference, ReferenceCatalog, ReferenceScope, ResolvedExternalIssueRef, ResolvedLabelRef,
@@ -182,7 +183,7 @@ fn sample_run(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
         repository: "basaltbytes/usine".to_owned(),
         agent: "developer".to_owned(),
         agent_brain: AgentBrain::default(),
-        state: state.to_owned(),
+        state: RunStateView::from(state),
         ci_wait: None,
         handoff: None,
         upgrade_wait: None,
@@ -196,13 +197,9 @@ fn sample_run(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
         approval_reason: None,
         run_again: None,
         pull_request_url: None,
-        can_approve: false,
-        can_retry: false,
-        can_resolve_failure: false,
-        can_apply_ci_labels: false,
+        failure_unresolved: false,
         pickable_outcomes: None,
-        can_cancel: false,
-        can_run_again: false,
+        can: RunCan::default(),
     }
 }
 
@@ -252,6 +249,7 @@ fn sample_project() -> ProjectView {
         conflicting: false,
         loops: vec!["fix-ci".to_owned()],
         usage: UsageSummary::default(),
+        can: None,
     };
 
     let done_task = BoardTaskView {
@@ -281,6 +279,7 @@ fn sample_project() -> ProjectView {
         conflicting: false,
         loops: Vec::new(),
         usage: UsageSummary::default(),
+        can: None,
     };
 
     ProjectView {
@@ -309,6 +308,7 @@ fn sample_project() -> ProjectView {
             description: None,
         }]),
         preflight_findings: Vec::new(),
+        can: None,
     }
 }
 
@@ -664,6 +664,7 @@ fn disambiguates_multi_repo_tasks_and_uses_desk_stall_and_overview_loops() {
         conflicting: false,
         loops: Vec::new(),
         usage: UsageSummary::default(),
+        can: None,
     };
     if let BoardLaneView::WritableBoardLane { items, .. } = &mut project.board.lanes[0] {
         items.push(acme_task);
@@ -677,6 +678,7 @@ fn disambiguates_multi_repo_tasks_and_uses_desk_stall_and_overview_loops() {
             trigger: "issue".to_owned(),
             agent: "developer".to_owned(),
             paused: false,
+            can: None,
         }],
         needs_you: Vec::new(),
         dismissed_needs: Vec::new(),
@@ -688,6 +690,7 @@ fn disambiguates_multi_repo_tasks_and_uses_desk_stall_and_overview_loops() {
             loop_name: "web/review".to_owned(),
             item: item_link("acme/web", "issue", 7, "issue-open", "Port the reader"),
             reason: StallReasonView::LoopPaused,
+            action: None,
         }],
         ..DeskView::default()
     };

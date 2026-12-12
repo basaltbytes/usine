@@ -14,7 +14,7 @@ use rune_kit::{
 use usine_rune_core::api::types::{
     AttemptOutcomeView, FailureView, FileChangesScope, ProjectView, RunSummaryView,
     TaskAttemptChangesView, TaskCommentView, TaskItemView, TaskRunLaneView, TaskView, result_parts,
-    run_verdict,
+    run_verdict_view,
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
@@ -393,7 +393,7 @@ fn render_step(params: StepParams<'_>) -> El {
     let parsed_outcome = parsed_result
         .as_ref()
         .and_then(|p| p.outcome.as_deref());
-    let verdict = run_verdict(&run.state, ended_outcome.or(parsed_outcome));
+    let verdict = run_verdict_view(&run.state, ended_outcome.or(parsed_outcome));
 
     let latest_brain = run
         .attempts
@@ -954,11 +954,12 @@ fn step_menu_trigger_and_popover(
             },
         ));
 
-        let has_actions = run.can_approve
-            || run.can_retry
-            || run.can_run_again
-            || run.can_resolve_failure
-            || run.can_cancel;
+        let has_actions = run.can.approve.allowed
+            || run.can.retry.allowed
+            || run.can.edit_and_retry.allowed
+            || run.can.run_again.allowed
+            || run.can.resolve_failure.allowed
+            || run.can.cancel.allowed;
 
         if has_actions {
             menu = menu.child(
@@ -970,7 +971,7 @@ fn step_menu_trigger_and_popover(
             );
         }
 
-        if run.can_approve {
+        if run.can.approve.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
                 &format!("step-menu-approve-{}", run.id),
@@ -988,7 +989,7 @@ fn step_menu_trigger_and_popover(
             ));
         }
 
-        if run.can_retry {
+        if run.can.retry.allowed {
             let rid = run.id.clone();
             let tip = retry_description(&run.agent_brain, state);
             menu = menu.child(step_menu_item(
@@ -1005,7 +1006,9 @@ fn step_menu_trigger_and_popover(
                     });
                 },
             ));
+        }
 
+        if run.can.edit_and_retry.allowed {
             let rid_edit = run.id.clone();
             let agent = run.agent.clone();
             menu = menu.child(step_menu_item(
@@ -1038,7 +1041,7 @@ fn step_menu_trigger_and_popover(
             ));
         }
 
-        if run.can_run_again {
+        if run.can.run_again.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
                 &format!("step-menu-run-again-{}", run.id),
@@ -1088,7 +1091,7 @@ fn step_menu_trigger_and_popover(
             ));
         }
 
-        if run.can_resolve_failure
+        if run.can.resolve_failure.allowed
             && let Some(latest) = run.attempts.last()
         {
             let is_question = latest
@@ -1120,7 +1123,7 @@ fn step_menu_trigger_and_popover(
             ));
         }
 
-        if run.can_cancel {
+        if run.can.cancel.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
                 &format!("step-menu-cancel-{}", run.id),

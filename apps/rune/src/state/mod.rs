@@ -21,16 +21,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rune::{Image, ImageCache, Pixels, TextEdit};
+use rune::{Image, ImageCache, Pixels, TextEdit, Tx};
 use rune_kit::ToastStack;
 use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
 use tokio::sync::mpsc::UnboundedSender;
 
 use usine_rune_core::api::types::{
-    ConfigurationCapabilitiesView, ConfigurationView, ConversationEventEntry,
+    Action, ApiVersions, ConfigurationCapabilitiesView, ConfigurationView, ConversationEventEntry,
     ConversationListEntry, ConversationStatusView, ConversationView, DeskView, FactoryOverview,
-    NeedView, OperatorView, PermissionGrant, ProjectView, ProviderStatusView, SetupStateView,
+    NeedView, OperatorView, PermissionGrant, PluginOperationView, PluginsView, ProjectView,
+    ProviderStatusView, SetupStateView,
 };
 use usine_rune_core::commands::{AppCommand, LogLine, ServerSnapshot};
 use usine_rune_core::references::ReferenceCatalog;
@@ -56,8 +57,8 @@ pub use run::{
 };
 pub use settings::{
     AccessUiState, ConfigCatalogState, CreateEntityStep, EntityEditorState, HistoryUiState,
-    MembersUiState, PendingEditorLeave, StatisticsBreakdownTab, StatisticsUiState,
-    TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
+    MembersUiState, PendingEditorLeave, PendingOperationConfirm, StatisticsBreakdownTab,
+    StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 pub use task::{
     BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
@@ -113,6 +114,13 @@ pub struct AppState {
     pub configuration: Option<ConfigurationView>,
     pub capabilities: ConfigurationCapabilitiesView,
     pub capabilities_revision: u64,
+    pub server_versions: Option<ApiVersions>,
+    pub plugins: Option<PluginsView>,
+    pub plugins_loading: bool,
+    pub plugins_error: Option<String>,
+    pub plugin_preflight_busy: HashSet<String>,
+    pub plugin_operations: Vec<PluginOperationView>,
+    pub pending_operation_confirm: Option<PendingOperationConfirm>,
     pub agents: Vec<String>,
     pub last_updated: Option<String>,
     pub selected_loop: Option<String>,
@@ -202,6 +210,13 @@ impl AppState {
             configuration: None,
             capabilities: ConfigurationCapabilitiesView::default(),
             capabilities_revision: 0,
+            server_versions: None,
+            plugins: None,
+            plugins_loading: false,
+            plugins_error: None,
+            plugin_preflight_busy: HashSet::new(),
+            plugin_operations: Vec::new(),
+            pending_operation_confirm: None,
             agents: Vec::new(),
             last_updated: None,
             selected_loop: None,
@@ -291,6 +306,13 @@ impl AppState {
         self.configuration = None;
         self.capabilities = ConfigurationCapabilitiesView::default();
         self.capabilities_revision = self.capabilities_revision.wrapping_add(1);
+        self.server_versions = None;
+        self.plugins = None;
+        self.plugins_loading = false;
+        self.plugins_error = None;
+        self.plugin_preflight_busy.clear();
+        self.plugin_operations.clear();
+        self.pending_operation_confirm = None;
         self.agents.clear();
         self.last_updated = None;
         self.selected_loop = None;
@@ -364,6 +386,47 @@ impl AppState {
             && let Err(err) = tx.send(cmd)
         {
             tracing::warn!("failed to enqueue backend command: {err}");
+        }
+    }
+
+    /// Executes an interactive [`Action`] attached to a [`Notice`] or [`StalledItemView`].
+    pub fn trigger_operation_action(&mut self, action: Action, tx: &mut Tx) {
+        match action {
+            Action::Open { url, .. } => {
+                crate::ui::components::open_external_url(self, &url, tx);
+            }
+            Action::Operation {
+                label,
+                operation,
+                parameters,
+                repository,
+                confirm,
+                can,
+            } => {
+                if !can.allowed {
+                    let reason = can
+                        .reason_plain()
+                        .unwrap_or_else(|| "Action is not permitted".to_owned());
+                    self.push_toast_tx(reason, true, tx);
+                    return;
+                }
+                if confirm {
+                    self.pending_operation_confirm = Some(PendingOperationConfirm {
+                        label,
+                        operation,
+                        parameters,
+                        repository,
+                    });
+                } else {
+                    self.send(AppCommand::CallOperation {
+                        operation,
+                        parameters,
+                        repository,
+                        label,
+                    });
+                }
+            }
+            Action::Unknown => {}
         }
     }
 
@@ -478,6 +541,8 @@ impl AppState {
             | Route::AgentDetail { .. }
             | Route::Workers
             | Route::WorkerDetail { .. }
+            | Route::Plugins
+            | Route::PluginDetail { .. }
             | Route::Members
             | Route::InstanceSettings
             | Route::InstanceRepository { .. }
@@ -649,6 +714,13 @@ impl AppState {
 }
 
 fn need_matches_project(need: &NeedView, project: &ProjectView) -> bool {
+    let server_projects = need.projects();
+    if !server_projects.is_empty() {
+        let project_id = project.project_id();
+        return server_projects
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case(project_id.as_ref()));
+    }
     let Some(repo) = need.repository() else {
         return false;
     };

@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{CostView, MachineView, UpgradeWaitView};
+use super::{
+    CostView, ItemRef, MachineView, RunCan, RunStateView, UpgradeWaitView, VerifiedIssueView,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct AgentBrain {
@@ -625,7 +627,7 @@ pub struct RunSummaryView {
     pub repository: String,
     pub agent: String,
     pub agent_brain: AgentBrain,
-    pub state: String,
+    pub state: RunStateView,
     #[serde(default)]
     pub ci_wait: Option<CiHandoffView>,
     #[serde(default)]
@@ -652,19 +654,11 @@ pub struct RunSummaryView {
     #[serde(default)]
     pub pull_request_url: Option<String>,
     #[serde(default)]
-    pub can_approve: bool,
+    pub failure_unresolved: bool,
     #[serde(default)]
-    pub can_retry: bool,
-    #[serde(default)]
-    pub can_resolve_failure: bool,
-    #[serde(default)]
-    pub can_apply_ci_labels: bool,
+    pub can: RunCan,
     #[serde(default)]
     pub pickable_outcomes: Option<Vec<String>>,
-    #[serde(default)]
-    pub can_cancel: bool,
-    #[serde(default)]
-    pub can_run_again: bool,
 }
 
 impl RunSummaryView {
@@ -716,12 +710,16 @@ pub struct AttemptSummaryView {
 pub struct RunView {
     pub id: String,
     pub item_key: String,
+    #[serde(default)]
+    pub item: Option<ItemRef>,
+    #[serde(default)]
+    pub issues: Vec<VerifiedIssueView>,
     #[serde(rename = "loop")]
     pub loop_name: String,
     pub repository: String,
     pub agent: String,
     pub agent_brain: AgentBrain,
-    pub state: String,
+    pub state: RunStateView,
     #[serde(default)]
     pub ci_wait: Option<CiHandoffView>,
     #[serde(default)]
@@ -752,19 +750,11 @@ pub struct RunView {
     #[serde(default)]
     pub pull_request_url: Option<String>,
     #[serde(default)]
-    pub can_approve: bool,
+    pub failure_unresolved: bool,
     #[serde(default)]
-    pub can_retry: bool,
-    #[serde(default)]
-    pub can_resolve_failure: bool,
-    #[serde(default)]
-    pub can_apply_ci_labels: bool,
+    pub can: RunCan,
     #[serde(default)]
     pub pickable_outcomes: Option<Vec<String>>,
-    #[serde(default)]
-    pub can_cancel: bool,
-    #[serde(default)]
-    pub can_run_again: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -796,6 +786,14 @@ pub struct AttemptView {
     pub out_of_memory: Option<OutOfMemoryKillsView>,
 }
 
+/// Notice identifying the operator's personal GitHub token used by a run's attempts.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalTokenNotice {
+    pub login: String,
+    pub permissions: String,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunDetailView {
@@ -822,6 +820,8 @@ pub struct RunDetailView {
     pub unconfirmed_stop: Option<UnconfirmedStopView>,
     #[serde(default)]
     pub machine: Option<MachineView>,
+    #[serde(default)]
+    pub personal_token: Option<PersonalTokenNotice>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -943,6 +943,16 @@ pub fn result_parts(raw: &str) -> ResultParts {
         headline,
         rest,
     }
+}
+
+/// Returns the run's verdict from a [`RunStateView`], using the server-provided state label for
+/// unknown future states.
+pub fn run_verdict_view(run_state: &RunStateView, outcome: Option<&str>) -> RunVerdict {
+    let mut verdict = run_verdict(run_state.as_str(), outcome);
+    if verdict.state == "Unknown" {
+        verdict.label = run_state.label_text();
+    }
+    verdict
 }
 
 /// Returns the run's verdict: its named outcome if it succeeded with one, else its lifecycle state.

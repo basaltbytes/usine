@@ -41,6 +41,7 @@ fn make_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
         text: "---\nharness: harness-a\nmodel: model-1\n---\nPrompt body\n".to_owned(),
         number: 4,
         quarantine: None,
+        can: None,
     });
     state.entity_editor.source_input =
         TextEdit::new("---\nharness: harness-a\nmodel: model-1\n---\nPrompt body\n");
@@ -191,6 +192,7 @@ fn entity_editor_conflict_shows_diff_and_reloads_latest() {
         text: "---\nharness: harness-a\nmodel: model-2\n---\nPrompt body\n".to_owned(),
         number: 5,
         quarantine: None,
+        can: None,
     });
 
     let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
@@ -433,6 +435,7 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
         text: "---\nmodel: server-model-v5\n---\n\nServer persona.\n".to_owned(),
         number: 5,
         quarantine: None,
+        can: None,
     });
     rt.invalidate();
     rt.frame(1.0 / 60.0);

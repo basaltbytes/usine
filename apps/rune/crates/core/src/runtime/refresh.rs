@@ -41,6 +41,8 @@ pub(crate) enum RefreshSlot {
     ConfigRevisions,
     ConfigRepositories,
     RepoLabels(String),
+    Plugins,
+    PluginOperations,
 }
 
 /// Per-slot refresh flags merged across coalesced requests while a slot is in flight.

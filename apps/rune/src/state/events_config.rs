@@ -142,6 +142,9 @@ impl AppState {
                         (Route::Workers, "worker") => Some(Route::WorkerDetail {
                             worker: identifier.clone(),
                         }),
+                        (Route::Plugins, "plugin") => Some(Route::PluginDetail {
+                            name: identifier.clone(),
+                        }),
                         (Route::ProjectAccess { project }, "binding") => {
                             Some(Route::ProjectBinding {
                                 project: project.clone(),
@@ -227,6 +230,9 @@ impl AppState {
                     }
                     (Route::WorkerDetail { worker }, "worker") if worker == &identifier => {
                         Some(Route::Workers)
+                    }
+                    (Route::PluginDetail { name }, "plugin") if name == &identifier => {
+                        Some(Route::Plugins)
                     }
                     (Route::ProjectSettings { project }, "project") if project == &identifier => {
                         Some(Route::Overview)

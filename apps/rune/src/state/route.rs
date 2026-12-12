@@ -29,6 +29,8 @@ pub enum Route {
     AgentDetail { agent: String },
     Workers,
     WorkerDetail { worker: String },
+    Plugins,
+    PluginDetail { name: String },
     Members,
     InstanceSettings,
     InstanceRepository { repository: String },
@@ -59,6 +61,8 @@ impl Route {
             | Self::AgentDetail { .. }
             | Self::Workers
             | Self::WorkerDetail { .. }
+            | Self::Plugins
+            | Self::PluginDetail { .. }
             | Self::Members
             | Self::InstanceSettings
             | Self::InstanceRepository { .. }
@@ -89,6 +93,8 @@ impl Route {
             | Self::AgentDetail { .. }
             | Self::Workers
             | Self::WorkerDetail { .. }
+            | Self::Plugins
+            | Self::PluginDetail { .. }
             | Self::InstanceSettings
             | Self::InstanceRepository { .. }
             | Self::InstanceAccess
@@ -108,6 +114,8 @@ impl Route {
                 | Self::AgentDetail { .. }
                 | Self::Workers
                 | Self::WorkerDetail { .. }
+                | Self::Plugins
+                | Self::PluginDetail { .. }
                 | Self::Members
                 | Self::InstanceSettings
                 | Self::InstanceRepository { .. }
@@ -505,6 +513,34 @@ impl AppState {
                     self.send(AppCommand::LoadProviders);
                 }
             }
+            Route::Plugins => {
+                self.entity_editor.reset();
+                self.plugins_loading = self.plugins.is_none();
+                self.plugins_error = None;
+                self.send(AppCommand::EnterConfigSection {
+                    section: ConfigSection::Configuration,
+                });
+                self.send(AppCommand::LoadPlugins);
+                if self.configuration.is_none() {
+                    self.send(AppCommand::LoadConfiguration);
+                }
+            }
+            Route::PluginDetail { name } => {
+                self.entity_editor.open_for("plugin", name.clone(), false);
+                self.entity_editor.text_mode = true;
+                self.send(AppCommand::EnterConfigSection {
+                    section: ConfigSection::Configuration,
+                });
+                self.send(AppCommand::LoadConfigurationEntity {
+                    kind: "plugin".to_owned(),
+                    identifier: name.clone(),
+                });
+                if self.plugins.is_none() {
+                    self.plugins_loading = true;
+                    self.plugins_error = None;
+                    self.send(AppCommand::LoadPlugins);
+                }
+            }
             Route::Members => {
                 self.members_ui.loading = self.members_ui.members.is_empty();
                 self.send(AppCommand::EnterConfigSection {
@@ -600,6 +636,7 @@ impl AppState {
                 self.send(AppCommand::EnterConfigSection {
                     section: ConfigSection::Tokens,
                 });
+                self.send(AppCommand::LoadPluginOperations);
             }
         }
         self.route = route;

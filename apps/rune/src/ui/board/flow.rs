@@ -61,7 +61,9 @@ pub fn lane_flows(lanes: &[BoardLaneView], loops: &[LoopView]) -> HashMap<String
         let mut has_open = false;
         for task in lane.items() {
             for run in task.board_task_runs() {
-                if is_at_work_state(&run.state) && watching.contains(run.loop_name.as_str()) {
+                if is_at_work_state(run.state.as_str())
+                    && watching.contains(run.loop_name.as_str())
+                {
                     has_open = true;
                     if run.state != "Waiting" {
                         has_non_waiting = true;

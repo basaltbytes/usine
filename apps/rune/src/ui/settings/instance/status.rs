@@ -34,12 +34,17 @@ pub(super) fn readonly_settings_body(state: &AppState, theme: &UsineTheme) -> El
     };
     let mono_val = |v: String| text(v).font(theme.mono_sm()).color(theme.colors.text);
 
+    let ci_poll = settings
+        .ci_poll_interval
+        .or(settings.poll_interval)
+        .unwrap_or(60);
+
     let mut body = col()
         .w_full()
         .gap(2.0)
         .child(fact_row(
-            "Poll interval",
-            mono_val(format!("{}s", settings.poll_interval)),
+            "CI poll interval",
+            mono_val(format!("{ci_poll}s")),
             theme,
         ))
         .child(field_divider(theme))
@@ -75,13 +80,15 @@ pub(super) fn readonly_settings_body(state: &AppState, theme: &UsineTheme) -> El
             "Web pages",
             mono_val(settings.web_pages.clone()),
             theme,
-        ))
-        .child(field_divider(theme))
-        .child(fact_row(
+        ));
+
+    if let Some(webhooks) = &settings.webhooks {
+        body = body.child(field_divider(theme)).child(fact_row(
             "Webhooks mode",
-            mono_val(settings.webhooks.clone()),
+            mono_val(webhooks.clone()),
             theme,
         ));
+    }
 
     if let Some(sup) = &settings.supervisor {
         body = body.child(field_divider(theme)).child(fact_row(

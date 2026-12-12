@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use rune::TextEdit;
+use serde_json::{Map, Value};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionSummary,
     ConfigurationRevisionView, GitHubIdentityView, InstanceTokenView, MemberView, PermissionGrant,
@@ -351,6 +352,7 @@ pub struct TokensUiState {
     pub create_name: TextEdit,
     pub create_scopes: Vec<PermissionGrant>,
     pub create_operations: TextEdit,
+    pub create_plugin_operations: Vec<String>,
     pub create_expires: TextEdit,
     pub creating: bool,
     pub create_error: Option<String>,
@@ -359,10 +361,21 @@ pub struct TokensUiState {
     pub edit_scopes: Vec<PermissionGrant>,
     pub edit_operations: TextEdit,
     pub edit_operations_mode: TokenOperationsEditMode,
+    pub edit_plugin_operations: Vec<String>,
+    pub edit_initial_plugin_operations: Vec<String>,
     pub updating: bool,
     pub update_error: Option<String>,
     pub confirm_revoke: Option<String>,
     pub revoking: HashSet<String>,
+}
+
+/// Pending plugin operation awaiting explicit operator confirmation in a modal dialog.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingOperationConfirm {
+    pub label: String,
+    pub operation: String,
+    pub parameters: Map<String, Value>,
+    pub repository: Option<String>,
 }
 
 /// Cached repository catalog and GitHub label listings used by project/repository editors.

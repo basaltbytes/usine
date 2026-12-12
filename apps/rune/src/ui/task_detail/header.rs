@@ -3,16 +3,19 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{Cursor, El, col, icon, row, text};
+use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover};
 use usine_rune_core::api::types::{
-    BoardLaneSource, FactoryOverview, ProjectView, TaskItemView, TaskView,
+    BoardLaneSource, FactoryOverview, ProjectView, TaskItemView, TaskOpenedByView, TaskView,
 };
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, BoardMovePhase, TaskState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{github_label_chip, item_mark_el, status_badge};
+use crate::ui::components::{
+    github_label_chip, item_mark_el, open_external_url, panel_card, section_heading, status_badge,
+};
+use crate::ui::run_parts::short_prefix;
 use crate::ui::task_detail::merge;
 
 /// Resolves the task's current item number for lane moves (matching Board move semantics):
@@ -124,43 +127,67 @@ pub fn view(
     linked_prs.sort_by_key(|p| p.number);
 
     let mut title_row = row()
+        .key("task-header-title-row")
         .gap(10.0)
-        .center_y()
-        .flex_wrap()
+        .items_start()
         .grow(1.0)
         .shrink()
-        .min_w(0.0);
+        .min_w(360.0);
 
-    if let Some(orig) = origin {
-        title_row = title_row.child(item_mark_el(
+    let mark_el = if let Some(orig) = origin {
+        item_mark_el(
             &orig.kind,
             &orig.state,
             orig.number,
             Some(&orig.url),
             theme,
-        ));
+        )
     } else {
-        title_row = title_row.child(
-            text(format!("#{}", task.number))
-                .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+        text(format!("#{}", task.number))
+            .font(theme.mono_sm())
+            .color(theme.colors.subtext0)
+    };
+    title_row = title_row
+        .child(
+            row()
+                .key("task-header-mark")
+                .h(28.0)
+                .center_y()
+                .shrink_by(0.0)
+                .child(mark_el),
+        )
+        .child(
+            text(task.title.clone())
+                .key("task-header-title")
+                .font(theme.heading_xl())
+                .color(theme.colors.text)
+                .wrap()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
         );
-    }
-    title_row = title_row.child(
-        text(task.title.clone())
-            .font(theme.heading_xl())
-            .color(theme.colors.text)
-            .wrap()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0),
-    );
 
-    // Actions on the right: per-open-PR auto-checked Merge buttons + Move to dropdown.
-    let mut actions = row().gap(8.0).center_y().flex_wrap();
-    for ctrl in merge::merge_controls(task, task_state, disabled, theme, overlays) {
-        actions = actions.child(ctrl);
-    }
+    // Actions on the right: per-open-PR auto-checked Merge buttons (for maintainers) + Move to
+    // dropdown (when the placed card's `can.move` / operate permission allows it).
+    let resolved_project_id = project.map_or(std::borrow::Cow::Borrowed(project_id), ProjectView::project_id);
+    let can_maintain = state.can("maintain", Some(resolved_project_id.as_ref()));
+    let mut action_items: Vec<El> = if can_maintain {
+        merge::merge_controls(task, task_state, disabled, theme, overlays)
+    } else {
+        Vec::new()
+    };
+
+    let placed_card = project.and_then(|p| {
+        p.board
+            .lanes
+            .iter()
+            .flat_map(|l| l.items().iter())
+            .find(|card| card.item_key == task.current)
+    });
+    let card_allows_move = placed_card
+        .and_then(|card| card.can.as_ref())
+        .map(|can| can.move_lane.allowed)
+        .unwrap_or_else(|| state.can("operate", Some(resolved_project_id.as_ref())));
 
     let writable_targets: Vec<(String, String)> = project
         .map(|p| {
@@ -173,8 +200,8 @@ pub fn view(
         })
         .unwrap_or_default();
 
-    if !disabled && pending_move.is_none() && !writable_targets.is_empty() {
-        actions = actions.child(move_to_dropdown(
+    if !disabled && card_allows_move && pending_move.is_none() && !writable_targets.is_empty() {
+        action_items.push(move_to_dropdown(
             task,
             task_state.move_menu_open,
             project_id,
@@ -231,21 +258,31 @@ pub fn view(
         facts = facts.child(status_badge("needs-you", None, theme));
     }
 
+    let mut top_bar = row()
+        .w_full()
+        .items_start()
+        .justify_between()
+        .gap(14.0)
+        .flex_wrap()
+        .child(title_row);
+    if !action_items.is_empty() {
+        let mut actions = row().gap(8.0).center_y().flex_wrap().shrink_by(0.0);
+        for item in action_items {
+            actions = actions.child(item);
+        }
+        top_bar = top_bar.child(actions);
+    }
+
     let mut header = col()
         .key("task-header")
         .w_full()
         .gap(10.0)
-        .child(
-            row()
-                .w_full()
-                .items_start()
-                .justify_between()
-                .gap(14.0)
-                .flex_wrap()
-                .child(title_row)
-                .child(actions),
-        )
+        .child(top_bar)
         .child(facts);
+
+    if let Some(opened_by) = &task.opened_by {
+        header = header.child(opened_by_line(opened_by, theme));
+    }
 
     if let Some(move_err) = state.board_ui.move_errors.get(project_id) {
         header = header.child(
@@ -399,4 +436,191 @@ fn move_to_dropdown(
         })
         .build(&theme.kit)
         .key(trigger_key)
+}
+
+fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
+    let mut line = row()
+        .key("task-header-opened-by")
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .flex_wrap()
+        .child(
+            text("Opened by")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        );
+
+    let item_label = opened_by.item.label.trim();
+    if !item_label.is_empty() {
+        if let Some(url) = opened_by
+            .item
+            .url
+            .as_deref()
+            .filter(|u| !u.trim().is_empty())
+        {
+            let href = url.to_owned();
+            line = line.child(
+                row()
+                    .key("task-opened-by-item-link")
+                    .role("button")
+                    .label(item_label.to_owned())
+                    .h(20.0)
+                    .px(6.0)
+                    .gap(4.0)
+                    .center_y()
+                    .radius(4.0)
+                    .fill(theme.colors.surface0.alpha(0.70))
+                    .hover(theme.colors.surface0)
+                    .cursor(Cursor::Pointer)
+                    .help(format!("Open {item_label}"))
+                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        open_external_url(s, &href, tx);
+                    })
+                    .child(
+                        text(item_label.to_owned())
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext1),
+                    )
+                    .child(
+                        icon(&icons::EXTERNAL, 10.0)
+                            .color(theme.colors.overlay0)
+                            .a11y_hidden(),
+                    ),
+            );
+        } else {
+            line = line.child(
+                text(item_label.to_owned())
+                    .font(theme.kit.ty.small_medium)
+                    .color(theme.colors.subtext1),
+            );
+        }
+    }
+
+    let rid = opened_by.run_id.clone();
+    let short_run = short_prefix(&opened_by.run_id, 8);
+    line.child(
+        row()
+            .key("task-opened-by-run-link")
+            .role("button")
+            .label(format!("Run {short_run}"))
+            .h(20.0)
+            .px(6.0)
+            .center_y()
+            .radius(4.0)
+            .fill(theme.colors.surface0.alpha(0.70))
+            .hover(theme.colors.surface0)
+            .cursor(Cursor::Pointer)
+            .help(format!("Open originating run {}", opened_by.run_id))
+            .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
+            .child(
+                text(format!("Run {short_run}"))
+                    .font(theme.mono_sm())
+                    .color(theme.colors.mauve),
+            ),
+    )
+}
+
+/// Renders the compact "Opened issues" section listing verified issues opened by this task's runs (`#1670`).
+pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> {
+    if task.issues.is_empty() {
+        return None;
+    }
+
+    let mut card = panel_card(theme).padding(0.0).gap(0.0);
+    for (idx, link) in task.issues.iter().enumerate() {
+        let issue = &link.issue;
+        let href = issue.url.clone();
+        let rid = link.run_id.clone();
+        let short_run = short_prefix(&link.run_id, 8);
+        let issue_label = format!("#{} {}", issue.number, issue.title);
+
+        let mut issue_el = row()
+            .key(format!("task-opened-issue-{idx}"))
+            .gap(6.0)
+            .center_y()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .child(
+                text(format!("#{}", issue.number))
+                    .font(theme.mono_sm())
+                    .color(theme.colors.mauve),
+            )
+            .child(
+                text(issue.title.clone())
+                    .font(theme.kit.ty.ui_medium)
+                    .color(theme.colors.text)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0),
+            );
+        if !href.trim().is_empty() {
+            issue_el = issue_el
+                .role("button")
+                .label(issue_label.clone())
+                .px(4.0)
+                .py(2.0)
+                .radius(4.0)
+                .hover(theme.colors.surface0)
+                .cursor(Cursor::Pointer)
+                .help(format!("Open {issue_label}"))
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    open_external_url(s, &href, tx);
+                })
+                .child(
+                    icon(&icons::EXTERNAL, 11.0)
+                        .color(theme.colors.overlay0)
+                        .a11y_hidden(),
+                );
+        }
+
+        let run_pill = row()
+            .key(format!("task-opened-issue-run-{idx}"))
+            .role("button")
+            .label(format!("Run {short_run}"))
+            .h(22.0)
+            .px(7.0)
+            .center_y()
+            .shrink_by(0.0)
+            .radius(4.0)
+            .fill(theme.colors.surface0)
+            .hover(theme.colors.surface1)
+            .cursor(Cursor::Pointer)
+            .help(format!("Open run {}", link.run_id))
+            .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
+            .child(
+                text(format!("Run {short_run}"))
+                    .font(theme.mono_sm())
+                    .color(theme.colors.subtext1),
+            );
+
+        let mut entry = row()
+            .w_full()
+            .px(12.0)
+            .py(9.0)
+            .gap(10.0)
+            .center_y()
+            .justify_between()
+            .child(issue_el)
+            .child(run_pill);
+        if idx > 0 {
+            entry = entry.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
+        }
+        card = card.child(entry);
+    }
+
+    Some(
+        col()
+            .key("task-opened-issues-section")
+            .w_full()
+            .gap(10.0)
+            .child(section_heading(
+                "Opened issues",
+                Some(task.issues.len()),
+                None,
+                theme,
+            ))
+            .child(card),
+    )
 }

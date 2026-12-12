@@ -15,8 +15,8 @@ use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, inline_error_el};
 /// Returns whether `run` still permits editing with `intent`.
 pub fn edit_applies(run: &RunView, intent: RunEditIntent) -> bool {
     match intent {
-        RunEditIntent::Retry => run.can_retry,
-        RunEditIntent::RunAgain => run.can_run_again,
+        RunEditIntent::Retry => run.can.edit_and_retry.allowed,
+        RunEditIntent::RunAgain => run.can.run_again.allowed,
     }
 }
 

@@ -17,9 +17,10 @@ use crate::ui::components::{
 };
 use crate::ui::run_parts::{
     ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
-    event_document_el, latest_run_message_el, provider_retry_banner_el, resolve_run_task_heading,
-    result_message_el, run_markdown_el, run_summary_el, run_verdict_el, run_who_el,
-    short_loop_name, usage_fact_el, verdict_for_run,
+    event_document_el, latest_run_message_el, personal_token_badge_el, provider_retry_banner_el,
+    resolve_run_task_heading, result_message_el, run_issues_strip_el, run_item_ref_el,
+    run_markdown_el, run_summary_el, run_verdict_el, run_who_el, short_loop_name, usage_fact_el,
+    verdict_for_run,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, current_activity_el, reader_document_for,
@@ -170,6 +171,13 @@ fn loaded_drawer_card(
         header = header.child(clickable_task_heading(task, state, theme));
     }
 
+    if let Some(item_ref) = &run.item
+        && (task_heading.is_none() || item_ref.source != "github")
+        && let Some(chip) = run_item_ref_el(item_ref, "run-drawer-item-ref", theme)
+    {
+        header = header.child(row().w_full().child(chip));
+    }
+
     let mut facts = row()
         .key("run-drawer-facts")
         .w_full()
@@ -200,7 +208,14 @@ fn loaded_drawer_card(
             Some(drawer_overlays),
         ));
     }
+    if let Some(pt) = &detail.personal_token {
+        facts = facts.child(personal_token_badge_el(pt, "run-drawer-personal-token", theme));
+    }
     header = header.child(facts);
+
+    if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-drawer", theme) {
+        header = header.child(issues_strip);
+    }
 
     if run.loop_paused {
         header = header.child(
@@ -766,11 +781,13 @@ mod tests {
             run: RunView {
                 id: id.to_owned(),
                 item_key: "acme/core#142".to_owned(),
+                item: None,
+                issues: Vec::new(),
                 loop_name: "core/implement".to_owned(),
                 repository: "acme/core".to_owned(),
                 agent: "coding-agent".to_owned(),
                 agent_brain: brain.clone(),
-                state: state_name.to_owned(),
+                state: usine_rune_core::api::types::RunStateView::from(state_name),
                 ci_wait: None,
                 handoff: None,
                 upgrade_wait: None,
@@ -804,13 +821,41 @@ mod tests {
                 result_message: (state_name == "Succeeded")
                     .then(|| "[usine:outcome ready-to-merge]\nAll checks green.".to_owned()),
                 pull_request_url: None,
-                can_approve: state_name == "Waiting",
-                can_retry: state_name == "Failed",
-                can_resolve_failure: state_name == "Failed",
-                can_apply_ci_labels: false,
+                failure_unresolved: state_name == "Failed",
+                can: usine_rune_core::api::types::RunCan {
+                    approve: if state_name == "Waiting" {
+                        usine_rune_core::api::types::Can::allowed()
+                    } else {
+                        usine_rune_core::api::types::Can::denied()
+                    },
+                    retry: if state_name == "Failed" {
+                        usine_rune_core::api::types::Can::allowed()
+                    } else {
+                        usine_rune_core::api::types::Can::denied()
+                    },
+                    edit_and_retry: if state_name == "Failed" {
+                        usine_rune_core::api::types::Can::allowed()
+                    } else {
+                        usine_rune_core::api::types::Can::denied()
+                    },
+                    resolve_failure: if state_name == "Failed" {
+                        usine_rune_core::api::types::Can::allowed()
+                    } else {
+                        usine_rune_core::api::types::Can::denied()
+                    },
+                    cancel: if state_name == "Running" {
+                        usine_rune_core::api::types::Can::allowed()
+                    } else {
+                        usine_rune_core::api::types::Can::denied()
+                    },
+                    run_again: if state_name == "Succeeded" {
+                        usine_rune_core::api::types::Can::allowed()
+                    } else {
+                        usine_rune_core::api::types::Can::denied()
+                    },
+                    ..usine_rune_core::api::types::RunCan::default()
+                },
                 pickable_outcomes: None,
-                can_cancel: state_name == "Running",
-                can_run_again: state_name == "Succeeded",
             },
             agent_definition_changed: false,
             event_dedup_key: format!("dedup-{id}"),
@@ -937,6 +982,7 @@ mod tests {
             },
             unconfirmed_stop: None,
             machine: None,
+            personal_token: None,
         }
     }
 
@@ -974,7 +1020,10 @@ mod tests {
             supervisor_harnesses: Vec::new(),
             efforts: Vec::new(),
             pools: Vec::new(),
+            form_kinds: Vec::new(),
             streams: Vec::new(),
+            worker_kinds: Vec::new(),
+            keyed_providers: Vec::new(),
         };
 
         let rid = detail.run.id.clone();
@@ -1266,8 +1315,8 @@ mod tests {
 
         // 1. Approval waiting: Approve primary, Cancel in overflow.
         let mut approval = sample_detail("r-app", "Waiting");
-        approval.run.can_approve = true;
-        approval.run.can_cancel = true;
+        approval.run.can.approve = usine_rune_core::api::types::Can::allowed();
+        approval.run.can.cancel = usine_rune_core::api::types::Can::allowed();
         let p1 = action_plan(&approval);
         assert_eq!(p1.primary, Some(PlannedAction::Approve));
         assert_eq!(p1.secondary, None);

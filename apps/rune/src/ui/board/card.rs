@@ -43,7 +43,7 @@ pub(crate) fn is_open_run_state(state: &str) -> bool {
 
 /// Returns whether the operator must resolve `run`'s failure: unresolved and not on a settled item.
 pub(crate) fn failure_needs_you(item: &BoardTaskView, run: &RunSummaryView) -> bool {
-    run.can_resolve_failure
+    (run.failure_unresolved || run.can.resolve_failure.allowed)
         && !item
             .items
             .iter()
@@ -53,7 +53,7 @@ pub(crate) fn failure_needs_you(item: &BoardTaskView, run: &RunSummaryView) -> b
 /// Returns the card's displayed run: an open run or an unresolved failed run on an open item.
 pub(crate) fn current_run(item: &BoardTaskView) -> Option<&RunSummaryView> {
     let run = item.run.as_ref()?;
-    (is_open_run_state(&run.state) || failure_needs_you(item, run)).then_some(run)
+    (is_open_run_state(run.state.as_str()) || failure_needs_you(item, run)).then_some(run)
 }
 
 /// Resolves a harness display label strictly from `state.capabilities` (never hardcoded).
@@ -549,7 +549,9 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     };
 
     let unexplained = item.needs_you
-        && !run.is_some_and(|r| r.can_approve || r.can_resolve_failure)
+        && !run.is_some_and(|r| {
+            r.can.approve.allowed || r.failure_unresolved || r.can.resolve_failure.allowed
+        })
         && stall.is_none();
 
     // 1. Item Marks row (`pr(24.0)` clears top-right `⋯` button).
@@ -744,7 +746,7 @@ fn run_line(
         el().size(6.0, 6.0)
             .radius(3.0)
             .shrink_by(0.0)
-            .fill(theme.colors.state_tone(&run.state))
+            .fill(theme.colors.state_tone(run.state.as_str()))
             .a11y_hidden()
     };
 
@@ -763,7 +765,7 @@ fn run_line(
 
     if run.state != "AwaitingCi" {
         main = main.child(
-            text(run.state.clone())
+            text(run.state.label_text())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0),
         );
@@ -774,7 +776,7 @@ fn run_line(
             text(elapsed_label(since))
                 .font(theme.mono_sm())
                 .color(theme.colors.subtext0)
-                .help(run_line_time_title(&run.state, since))
+                .help(run_line_time_title(run.state.as_str(), since))
         } else {
             let handle = state.live_clocks.bind(
                 format!("board-run-elapsed-{}", run.id),
@@ -785,7 +787,7 @@ fn run_line(
             text(LiveClockKind::BoardElapsed.placeholder())
                 .font(theme.mono_sm())
                 .color(theme.colors.subtext0)
-                .help(run_line_time_title(&run.state, since))
+                .help(run_line_time_title(run.state.as_str(), since))
                 .live_text(&handle)
         };
         main = main.child(elapsed_el);
@@ -920,7 +922,7 @@ fn retry_button(
     theme: &UsineTheme,
 ) -> Option<El> {
     if read_only
-        || !failure.run.can_retry
+        || !failure.run.can.retry.allowed
         || state
             .board_ui
             .pending_run_actions

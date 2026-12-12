@@ -133,6 +133,8 @@ pub struct InstanceTokenView {
     #[serde(default)]
     pub operations: Option<Vec<String>>,
     #[serde(default)]
+    pub plugin_operations: Vec<String>,
+    #[serde(default)]
     pub unknown_operations: Option<Vec<String>>,
     #[serde(default)]
     pub expires_at: Option<i64>,
@@ -182,6 +184,8 @@ pub struct CreateTokenRequest {
     pub scopes: Vec<PermissionGrant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operations: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_operations: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<i64>,
 }
@@ -235,6 +239,8 @@ pub struct SetTokenScopesRequest {
     pub scopes: Vec<PermissionGrant>,
     #[serde(default, skip_serializing_if = "TokenOperationsUpdate::is_keep")]
     pub operations: TokenOperationsUpdate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_operations: Option<Vec<String>>,
 }
 
 #[cfg(test)]
@@ -283,6 +289,7 @@ mod tests {
             name: "cli".to_owned(),
             scopes: vec![grant.clone()],
             operations: None,
+            plugin_operations: None,
             expires_at: None,
         };
         assert_eq!(
@@ -300,6 +307,7 @@ mod tests {
             name: "ci".to_owned(),
             scopes: vec![grant.clone()],
             operations: Some(vec!["operator.approve".to_owned()]),
+            plugin_operations: Some(vec!["github.poll".to_owned()]),
             expires_at: Some(1_900_000_000_000),
         };
         assert_eq!(
@@ -311,6 +319,7 @@ mod tests {
                     "scope": { "_tag": "Project", "project": "core" }
                 }],
                 "operations": ["operator.approve"],
+                "pluginOperations": ["github.poll"],
                 "expiresAt": 1_900_000_000_000i64
             })
         );
@@ -319,9 +328,14 @@ mod tests {
         let keep = SetTokenScopesRequest {
             scopes: vec![grant.clone()],
             operations: TokenOperationsUpdate::Keep,
+            plugin_operations: None,
         };
         let keep_str = serde_json::to_string(&keep).expect("keep");
         assert!(!keep_str.contains("operations"), "Keep must omit operations key: {keep_str}");
+        assert!(
+            !keep_str.contains("pluginOperations"),
+            "None must omit pluginOperations key: {keep_str}"
+        );
         assert_eq!(
             serde_json::from_str::<SetTokenScopesRequest>(&keep_str).expect("round-trip keep"),
             keep
@@ -330,9 +344,14 @@ mod tests {
         let clear = SetTokenScopesRequest {
             scopes: vec![grant.clone()],
             operations: TokenOperationsUpdate::Clear,
+            plugin_operations: Some(vec!["github.poll".to_owned()]),
         };
         let clear_val = serde_json::to_value(&clear).expect("clear");
         assert_eq!(clear_val.get("operations"), Some(&serde_json::Value::Null));
+        assert_eq!(
+            clear_val.get("pluginOperations"),
+            Some(&json!(["github.poll"]))
+        );
         assert_eq!(
             serde_json::from_value::<SetTokenScopesRequest>(clear_val).expect("round-trip clear"),
             clear
@@ -341,6 +360,7 @@ mod tests {
         let replace = SetTokenScopesRequest {
             scopes: vec![grant],
             operations: TokenOperationsUpdate::Replace(vec!["operator.retry".to_owned()]),
+            plugin_operations: None,
         };
         let replace_val = serde_json::to_value(&replace).expect("replace");
         assert_eq!(replace_val.get("operations"), Some(&json!(["operator.retry"])));

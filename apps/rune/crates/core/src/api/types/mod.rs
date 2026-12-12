@@ -6,6 +6,7 @@
 mod admin;
 mod board;
 mod configuration;
+mod contract;
 mod conversations;
 mod overview;
 mod requests;
@@ -16,6 +17,7 @@ mod statistics;
 pub use admin::*;
 pub use board::*;
 pub use configuration::*;
+pub use contract::*;
 pub use conversations::*;
 pub use overview::*;
 pub use requests::*;
@@ -24,14 +26,19 @@ pub use setup::*;
 pub use statistics::*;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct OkResponse {
     pub ok: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct ApiErrorBody {
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub data: Option<Value>,
     #[serde(default)]
     pub error: Option<String>,
     #[serde(default)]
@@ -115,6 +122,12 @@ pub struct AuthSessionResponse {
     #[serde(default)]
     pub operations: Option<Vec<String>>,
     #[serde(default)]
+    pub plugin_operations: Vec<String>,
+    #[serde(default)]
+    pub can: Option<InstanceCan>,
+    #[serde(default)]
+    pub grantable: Vec<PermissionGrant>,
+    #[serde(default)]
     pub csrf: Option<String>,
     #[serde(default)]
     pub refusal: Option<String>,
@@ -138,6 +151,8 @@ pub struct ChangeNotice {
 pub struct ChangeTarget {
     pub kind: String,
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
 }
 
 #[cfg(test)]

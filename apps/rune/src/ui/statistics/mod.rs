@@ -1556,6 +1556,9 @@ mod tests {
             efforts: Vec::new(),
             pools: Vec::new(),
             streams: Vec::new(),
+            form_kinds: Vec::new(),
+            worker_kinds: Vec::new(),
+            keyed_providers: Vec::new(),
         };
         state
             .statistics
@@ -1764,6 +1767,7 @@ mod tests {
                         conflicting: false,
                         loops: Vec::new(),
                         usage: UsageSummary::default(),
+                        can: None,
                     }],
                     total_items: Some(1),
                 }],
@@ -1772,6 +1776,7 @@ mod tests {
             },
             labels: None,
             preflight_findings: Vec::new(),
+            can: None,
         }
     }
 

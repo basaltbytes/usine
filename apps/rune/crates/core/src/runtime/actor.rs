@@ -986,6 +986,10 @@ impl RuntimeActor {
                     }
                     ConfigSection::Tokens => {
                         self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
+                        self.dispatch_refresh_slot(
+                            RefreshSlot::PluginOperations,
+                            SlotOptions::default(),
+                        );
                     }
                     ConfigSection::SupervisorPermissions => {
                         self.dispatch_refresh_slot(
@@ -1084,8 +1088,10 @@ impl RuntimeActor {
             }
             AppCommand::LoadConfigurationRevision { number } => {
                 if let Some(ctx) = self.fetch_ctx() {
+                    let project = self.active_view.revisions_filter.project.clone();
                     tokio::spawn(async move {
-                        ctx.fetch_configuration_revision(number).await;
+                        ctx.fetch_configuration_revision(number, project.as_deref())
+                            .await;
                     });
                 } else {
                     self.sink.emit(BackendEvent::ConfigurationRevisionLoaded {
@@ -1195,6 +1201,26 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::TokensLoaded(Err(
                         "Local server is not running".to_owned(),
                     )));
+                }
+            }
+            AppCommand::LoadPlugins => {
+                if self.client.is_some() {
+                    self.dispatch_refresh_slot(RefreshSlot::Plugins, SlotOptions::default());
+                } else {
+                    self.sink.emit(BackendEvent::PluginsLoaded(Err(
+                        "Local server is not running".to_owned(),
+                    )));
+                }
+            }
+            AppCommand::LoadPluginOperations => {
+                if self.client.is_some() {
+                    self.dispatch_refresh_slot(
+                        RefreshSlot::PluginOperations,
+                        SlotOptions::default(),
+                    );
+                } else {
+                    self.sink
+                        .emit(BackendEvent::PluginOperationsLoaded(Vec::new()));
                 }
             }
             AppCommand::SignOut { revoke_remote } => {
@@ -1475,6 +1501,26 @@ impl RuntimeActor {
                                 error: Some("Local server is not running".to_owned()),
                             });
                         }
+                        AppCommand::CallOperation {
+                            operation, label, ..
+                        } => {
+                            let message = "Local server is not running".to_owned();
+                            self.sink.emit(BackendEvent::OperationResult {
+                                operation,
+                                label: label.clone(),
+                                result: Err(message.clone()),
+                            });
+                            self.sink.emit(BackendEvent::ActionFinished {
+                                label,
+                                error: Some(message),
+                            });
+                        }
+                        AppCommand::RunPluginPreflight { name } => {
+                            self.sink.emit(BackendEvent::PluginPreflightLoaded {
+                                name,
+                                result: Err("Local server is not running".to_owned()),
+                            });
+                        }
                         _ => {
                             self.sink.emit(BackendEvent::ActionFinished {
                                 label: "Server action".to_owned(),
@@ -1598,6 +1644,7 @@ impl RuntimeActor {
                 );
                 self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
                 self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
+                self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
                 self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
                 self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
                 self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
@@ -1628,6 +1675,10 @@ impl RuntimeActor {
                     } else {
                         self.dispatch_refresh_slot(
                             RefreshSlot::Capabilities,
+                            SlotOptions::default(),
+                        );
+                        self.dispatch_refresh_slot(
+                            RefreshSlot::PluginOperations,
                             SlotOptions::default(),
                         );
                         self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
@@ -1892,6 +1943,12 @@ impl RuntimeActor {
                 RefreshSlot::RepoLabels(repository) => {
                     ctx.fetch_repository_labels(repository.clone()).await;
                 }
+                RefreshSlot::Plugins => {
+                    ctx.fetch_plugins().await;
+                }
+                RefreshSlot::PluginOperations => {
+                    ctx.fetch_plugin_operations().await;
+                }
             }
             ctx.send_internal(InternalEvent::RefreshSlotDone {
                 generation: ctx.my_gen,
@@ -2013,6 +2070,9 @@ impl RuntimeActor {
         if plan.capabilities && !fetched_capabilities {
             self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
         }
+        if plan.plugins && (!respect_route_focus || self.active_view.is_configuration_active()) {
+            self.dispatch_refresh_slot(RefreshSlot::Plugins, SlotOptions::default());
+        }
         if plan.agents {
             self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
         }
@@ -2078,6 +2138,7 @@ impl RuntimeActor {
             run_github_changes: self.active_view.run_id.is_some(),
             configuration: self.active_view.loops_open
                 || self.active_view.is_configuration_active(),
+            plugins: self.active_view.is_configuration_active(),
             capabilities: true,
             agents: true,
             flow_project: self.active_view.loops_open && self.active_view.project.is_some(),
@@ -2099,6 +2160,7 @@ impl RuntimeActor {
         }
         if self.active_view.is_tokens_active() {
             self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
         }
     }
 
@@ -2442,6 +2504,7 @@ mod tests {
             changes: vec![crate::api::types::ChangeTarget {
                 kind: "run".to_owned(),
                 id: "run-99".to_owned(),
+                repository: None,
             }],
         });
         assert!(actor.pending_sse_plan.is_none());
@@ -2454,6 +2517,7 @@ mod tests {
             changes: vec![crate::api::types::ChangeTarget {
                 kind: "attention".to_owned(),
                 id: "instance".to_owned(),
+                repository: None,
             }],
         });
         let first_deadline = actor.sse_flush_deadline.expect("deadline armed");
@@ -2464,6 +2528,7 @@ mod tests {
             changes: vec![crate::api::types::ChangeTarget {
                 kind: "activity".to_owned(),
                 id: "instance".to_owned(),
+                repository: None,
             }],
         });
         assert_eq!(
@@ -2871,8 +2936,34 @@ mod tests {
                     name: "cli".to_owned(),
                     scopes: Vec::new(),
                     operations: None,
+                    plugin_operations: None,
                     expires_at: None,
                 }),
+                &mut cmd_rx,
+            )
+            .await;
+        actor
+            .handle_command(AppCommand::LoadPlugins, &mut cmd_rx)
+            .await;
+        actor
+            .handle_command(AppCommand::LoadPluginOperations, &mut cmd_rx)
+            .await;
+        actor
+            .handle_command(
+                AppCommand::RunPluginPreflight {
+                    name: "linear".to_owned(),
+                },
+                &mut cmd_rx,
+            )
+            .await;
+        actor
+            .handle_command(
+                AppCommand::CallOperation {
+                    operation: "linear.sync".to_owned(),
+                    parameters: serde_json::Map::new(),
+                    repository: None,
+                    label: "Sync Linear".to_owned(),
+                },
                 &mut cmd_rx,
             )
             .await;
@@ -2904,6 +2995,27 @@ mod tests {
         assert!(events.iter().any(|ev| matches!(
             ev,
             BackendEvent::TokenCreated { name, result: Err(_) } if name == "cli"
+        )));
+        assert!(
+            events
+                .iter()
+                .any(|ev| matches!(ev, BackendEvent::PluginsLoaded(Err(_))))
+        );
+        assert!(events.iter().any(|ev| matches!(
+            ev,
+            BackendEvent::PluginOperationsLoaded(ops) if ops.is_empty()
+        )));
+        assert!(events.iter().any(|ev| matches!(
+            ev,
+            BackendEvent::PluginPreflightLoaded { name, result: Err(_) } if name == "linear"
+        )));
+        assert!(events.iter().any(|ev| matches!(
+            ev,
+            BackendEvent::OperationResult {
+                operation,
+                label,
+                result: Err(_),
+            } if operation == "linear.sync" && label == "Sync Linear"
         )));
         assert!(events.iter().any(|ev| matches!(
             ev,

@@ -1,15 +1,15 @@
 //! Shared stall reason note and action button (`StallAction`) reused across the Kanban Board,
 //! Overview `Stalled` table, and `TaskDetail` screen.
 
-use rune::{El, Span, col, rich, text};
+use rune::{El, Span, Tx, col, rich, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptOutcomeView, FailureView, StallReasonView, StalledItemView,
+    Action, AgentBrain, AttemptOutcomeView, FailureView, StallReasonView, StalledItemView,
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::AppState;
-use crate::theme::UsineTheme;
+use crate::theme::{UsineTheme, icons};
 
 /// Controls sizing and key namespace for a rendered [`stall_action_button`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,7 +121,7 @@ pub fn stall_action_button(
     let prefix = appearance.key_prefix();
 
     match &stalled.reason {
-        StallReasonView::AwaitingApproval { run } if run.can_approve => {
+        StallReasonView::AwaitingApproval { run } if run.can.approve.allowed => {
             let pending = state.board_ui.pending_run_actions.contains_key(&run.id);
             let rid = run.id.clone();
             Some(
@@ -142,7 +142,7 @@ pub fn stall_action_button(
                     .key(format!("{prefix}-approve-{}", run.id)),
             )
         }
-        StallReasonView::SuppressedForOperator { run } if run.can_resolve_failure => {
+        StallReasonView::SuppressedForOperator { run } if run.can.resolve_failure.allowed => {
             let attempt = run.attempts.last()?;
             let is_question = attempt
                 .outcome
@@ -179,7 +179,7 @@ pub fn stall_action_button(
                     .key(format!("{prefix}-resolve-{}", run.id)),
             )
         }
-        StallReasonView::ConfigurationHeld { run } if run.can_retry => {
+        StallReasonView::ConfigurationHeld { run } if run.can.retry.allowed => {
             let pending = state.board_ui.pending_run_actions.contains_key(&run.id);
             let rid = run.id.clone();
             let tip = retry_description(&run.agent_brain, state);
@@ -223,7 +223,10 @@ pub fn stall_action_button(
         StallReasonView::RunFailed {
             run,
             agent_changed_since_configuration_failure,
-        } if run.can_retry => {
+        } if run.can.retry.allowed
+            || (*agent_changed_since_configuration_failure
+                && run.can.retry_with_current_agent.allowed) =>
+        {
             let pending = state.board_ui.pending_run_actions.contains_key(&run.id);
             let rid = run.id.clone();
             if *agent_changed_since_configuration_failure {
@@ -270,7 +273,7 @@ pub fn stall_action_button(
                 )
             }
         }
-        StallReasonView::ClosedUnchanged { run } if run.can_run_again => {
+        StallReasonView::ClosedUnchanged { run } if run.can.run_again.allowed => {
             let pending = state.board_ui.pending_run_actions.contains_key(item_key);
             let rid = run.id.clone();
             let ik = item_key.to_owned();
@@ -309,6 +312,60 @@ pub fn stall_action_button(
                     .key(format!("{prefix}-resume-{item_key}-{}", stalled.loop_name)),
             )
         }
-        _ => None,
+        _ => stalled.action.clone().and_then(|action| {
+            render_notice_action_button(
+                action,
+                format!("{prefix}-action-{item_key}-{}", stalled.loop_name),
+                size,
+                theme,
+            )
+        }),
+    }
+}
+
+/// Renders a server-declared [`Action`] (`Action::Open` or `Action::Operation`) as a button wired
+/// to [`AppState::trigger_operation_action`].
+pub(crate) fn render_notice_action_button(
+    action: Action,
+    key: String,
+    size: ControlSize,
+    theme: &UsineTheme,
+) -> Option<El> {
+    match &action {
+        Action::Open { label, .. } => {
+            let label = label.clone();
+            let action_c = action.clone();
+            Some(
+                Button::new(label)
+                    .icon(&icons::EXTERNAL)
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(size)
+                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        s.trigger_operation_action(action_c.clone(), tx);
+                    })
+                    .build(&theme.kit)
+                    .key(key),
+            )
+        }
+        Action::Operation { label, can, .. } => {
+            let label = label.clone();
+            let allowed = can.allowed;
+            let refusal = can.reason_plain();
+            let action_c = action.clone();
+            let mut btn = Button::new(label)
+                .variant(ButtonVariant::Outline)
+                .control_size(size)
+                .disabled(!allowed);
+            if let Some(reason) = refusal {
+                btn = btn.help(reason);
+            }
+            if allowed {
+                btn = btn.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.trigger_operation_action(action_c.clone(), tx);
+                });
+            }
+            Some(btn.build(&theme.kit).key(key))
+        }
+        Action::Unknown => None,
     }
 }

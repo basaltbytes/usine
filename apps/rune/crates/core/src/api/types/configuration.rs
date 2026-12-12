@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    MachineView, PermissionScope, PreflightCheckView, ProvisioningPauseView, WorkerSlots,
+    ConfigurationEntityCan, ConfigurationRevisionCan, LoopCan, MachineView, PermissionScope,
+    PreflightCheckView, ProvisioningPauseView, WorkerCan, WorkerSlots,
 };
 
 /// The parsed instance configuration and runtime pause state from `GET /api/configuration`.
@@ -143,6 +144,8 @@ pub struct WorkerConfigurationView {
     pub harnesses: Vec<HarnessPreflightView>,
     #[serde(default)]
     pub findings: Vec<String>,
+    #[serde(default)]
+    pub can: Option<WorkerCan>,
 }
 
 /// A worker removed from configuration that still has running attempts draining.
@@ -205,7 +208,9 @@ pub struct TracingSettingsView {
 #[serde(rename_all = "camelCase")]
 pub struct InstanceSettingsView {
     #[serde(default)]
-    pub poll_interval: u64,
+    pub ci_poll_interval: Option<u64>,
+    #[serde(default)]
+    pub poll_interval: Option<u64>,
     #[serde(default)]
     pub max_children: u64,
     #[serde(default)]
@@ -227,7 +232,7 @@ pub struct InstanceSettingsView {
     #[serde(default)]
     pub operator: Option<String>,
     #[serde(default)]
-    pub webhooks: String,
+    pub webhooks: Option<String>,
     #[serde(default)]
     pub webhooks_public_url: Option<String>,
     #[serde(default)]
@@ -546,6 +551,8 @@ pub struct LoopFileView {
     pub undeclared_labels: Vec<String>,
     #[serde(default)]
     pub undeclared_label_changes: Vec<String>,
+    #[serde(default)]
+    pub can: Option<LoopCan>,
 }
 
 impl LoopFileView {
@@ -618,6 +625,8 @@ pub struct ConfigurationEntityView {
     pub number: u64,
     #[serde(default)]
     pub quarantine: Option<Value>,
+    #[serde(default)]
+    pub can: Option<ConfigurationEntityCan>,
 }
 
 /// Response from `GET /api/configuration/head`.
@@ -657,7 +666,7 @@ pub struct ConfigurationWrite {
     pub save: Option<String>,
 }
 
-/// One entity change inside a [`ConfigurationRevisionView`].
+/// One entity change inside a [`ConfigurationRevisionView`] or [`ConfigurationRevisionDetailView`].
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigurationRevisionChange {
@@ -668,9 +677,16 @@ pub struct ConfigurationRevisionChange {
     pub after: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_text: Option<String>,
 }
 
-/// Stored configuration revision returned by entity write and revision endpoints.
+/// Wire alias for a change entry with optional rendered file texts (`beforeText` / `afterText`).
+pub type ConfigurationRevisionChangeView = ConfigurationRevisionChange;
+
+/// Stored configuration revision returned by entity write and revision detail endpoints.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigurationRevisionView {
@@ -685,7 +701,12 @@ pub struct ConfigurationRevisionView {
     pub entities: Vec<ConfigurationEntityKey>,
     #[serde(default)]
     pub changes: Vec<ConfigurationRevisionChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can: Option<ConfigurationRevisionCan>,
 }
+
+/// Wire alias matching `@usine/api`'s `ConfigurationRevisionDetailView`.
+pub type ConfigurationRevisionDetailView = ConfigurationRevisionView;
 
 /// A field-level configuration validation diagnostic.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -971,6 +992,14 @@ pub struct HarnessPresentationView {
     pub own_tools: Option<String>,
 }
 
+/// Model provider that a worker's API-key variables can name (`KeyedProviderView`).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyedProviderView {
+    pub id: String,
+    pub label: String,
+}
+
 /// Descriptor for one loop trigger stream returned by `GET /api/configuration/capabilities`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -983,6 +1012,8 @@ pub struct StreamCapabilityView {
     #[serde(default)]
     pub subject: String,
     #[serde(default)]
+    pub repository: Option<String>,
+    #[serde(default)]
     pub labels: bool,
     #[serde(default)]
     pub pull_request: bool,
@@ -994,7 +1025,7 @@ pub struct StreamCapabilityView {
 
 /// Capabilities returned by `GET /api/configuration/capabilities`: supported harnesses,
 /// supervisor-capable harnesses, reasoning efforts, harness marks/handoffs, billing pools,
-/// and registered loop streams.
+/// form kinds, registered loop streams, worker kinds, and API-key providers.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigurationCapabilitiesView {
@@ -1009,7 +1040,13 @@ pub struct ConfigurationCapabilitiesView {
     #[serde(default)]
     pub pools: Vec<PoolDescriptorView>,
     #[serde(default)]
+    pub form_kinds: Vec<String>,
+    #[serde(default)]
     pub streams: Vec<StreamCapabilityView>,
+    #[serde(default)]
+    pub worker_kinds: Vec<String>,
+    #[serde(default)]
+    pub keyed_providers: Vec<KeyedProviderView>,
 }
 
 impl ConfigurationCapabilitiesView {
