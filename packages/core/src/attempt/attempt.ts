@@ -298,11 +298,7 @@ export const windowHolds = (window: AttemptWindow, at: DateTime.Utc): boolean =>
 export const windowsOverlap = (left: AttemptWindow, right: AttemptWindow): boolean =>
   reaches(left, opening(right)) && reaches(right, opening(left));
 
-/**
- * The windows used to attribute writes on a Run's Item to one Attempt. A write belongs to the
- * Attempt only if its time is inside `own` and outside every `overlapping` window, which are the
- * same Agent's other Attempts on the Item.
- */
+/** Windows for attributing comments to an Attempt and reported issues to its Run. */
 export class AttemptWindows extends Schema.Class<
   AttemptWindows,
   Brand.Brand<"@usine/core/attempt/attempt/AttemptWindows">
@@ -311,6 +307,15 @@ export class AttemptWindows extends Schema.Class<
   own: Schema.Option(AttemptWindow),
   /** Other attempts by the same agent on the same item whose windows overlap this one. */
   overlapping: Schema.Array(AttemptWindow),
+  /** Issue verification uses the attempt's own windows when no run history is supplied. */
+  run: Schema.OptionFromOptionalKey(
+    Schema.Struct({
+      /** The individual attempt windows, excluding gaps between attempts. */
+      attempts: Schema.Array(AttemptWindow),
+      /** Attempts of other runs by the same agent on the item that overlap a run window. */
+      overlapping: Schema.Array(AttemptWindow),
+    }),
+  ).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
 
 /** Returns the capacity refusal that ended `attempt`, or `None`. */

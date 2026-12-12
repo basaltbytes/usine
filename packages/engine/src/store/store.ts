@@ -134,15 +134,16 @@ const makeRunStore = Effect.gen(function* () {
   const attemptWindows = Effect.fn("RunStore.attemptWindows")(function* (attemptId: AttemptId) {
     yield* Effect.annotateCurrentSpan({ attemptId });
     const windows = yield* queries.attemptWindows(attemptId);
-    yield* Effect.logDebug(
-      "Read the Attempt's window and the Attempts of the same Agent that overlap it on its Item",
-      {
-        attemptId,
-        recorded: Option.isSome(windows.own),
-        ended: Option.exists(windows.own, ({ endedAt }) => Option.isSome(endedAt)),
-        overlapping: windows.overlapping.map((window) => window.attemptId),
-      },
-    );
+    yield* Effect.logDebug("Read the attempt and run windows for GitHub attribution", {
+      attemptId,
+      recorded: Option.isSome(windows.own),
+      ended: Option.exists(windows.own, ({ endedAt }) => Option.isSome(endedAt)),
+      overlapping: windows.overlapping.map((window) => window.attemptId),
+      run: Option.map(windows.run, ({ attempts, overlapping }) => ({
+        attempts: attempts.map((window) => window.attemptId),
+        overlapping: overlapping.map((window) => window.attemptId),
+      })),
+    });
     return windows;
   }, persistence("read attempt windows"));
 
@@ -377,8 +378,7 @@ export class RunStore extends Context.Service<
       kills: ContainerOutOfMemoryKills,
     ) => Effect.Effect<void, RunStoreError>;
     /**
-     * Returns the Attempt's window and the overlapping windows of the same Agent's other Attempts
-     * on the Item, oldest first (#429).
+     * Returns the attempt and run windows, with the same agent's overlapping windows on the item.
      */
     readonly attemptWindows: (attemptId: AttemptId) => Effect.Effect<AttemptWindows, RunStoreError>;
     /** The persisted Attempts that startup reconciliation visits, excluding discarded leftovers. */

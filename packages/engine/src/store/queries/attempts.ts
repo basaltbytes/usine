@@ -137,10 +137,8 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
   });
 
   /**
-   * Returns the window of `attemptId` and the overlapping windows of the same Agent's other
-   * Attempts on the Item. An Attempt that ended before end times were recorded has no window: for
-   * `attemptId` the result is empty, and other such Attempts are left out. Dies if `attemptId`
-   * isn't recorded.
+   * Returns the windows for comment and issue attribution. Omits attempts that ended before
+   * end times were recorded. Dies if `attemptId` isn't recorded.
    */
   const attemptWindows = Effect.fn("RunStoreQueries.attemptWindows")(function* (
     attemptId: AttemptId,
@@ -166,6 +164,11 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
       .from(runs)
       .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))
       .where(eq(runs.runId, own.runId));
+    // An operator can change the agent when retrying a run.
+    const agents = database
+      .select({ agent: attempts.agent })
+      .from(attempts)
+      .where(eq(attempts.runId, own.runId));
     const others = yield* database
       .select(attemptSelection)
       .from(attempts)
@@ -174,18 +177,43 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
       .where(
         and(
           inArray(triggerEvents.itemKey, item),
-          eq(attempts.agent, own.agent),
+          inArray(attempts.agent, agents),
           ne(attempts.attemptId, attemptId),
         ),
       )
       .orderBy(attempts.startedAt)
       .execute()
       .pipe(Effect.flatMap(decodeAttemptRows));
+    const windows = others.flatMap((row) =>
+      Option.toArray(windowOf(attemptFromRow(row))).map((window) => ({
+        runId: row.runId,
+        agent: row.agent,
+        window,
+      })),
+    );
+    const run = [
+      ...windows.filter(({ runId }) => runId === own.runId),
+      { agent: own.agent, window: ownWindow.value },
+    ];
     return AttemptWindows.make({
       own: ownWindow,
-      overlapping: others
-        .flatMap((row) => Option.toArray(windowOf(attemptFromRow(row))))
-        .filter((window) => windowsOverlap(ownWindow.value, window)),
+      overlapping: windows
+        .filter(
+          ({ agent, window }) => agent === own.agent && windowsOverlap(ownWindow.value, window),
+        )
+        .map(({ window }) => window),
+      run: Option.some({
+        attempts: run.map(({ window }) => window),
+        overlapping: windows
+          .filter(
+            ({ runId, agent, window }) =>
+              runId !== own.runId &&
+              run.some(
+                (attempt) => attempt.agent === agent && windowsOverlap(attempt.window, window),
+              ),
+          )
+          .map(({ window }) => window),
+      }),
     });
   });
 

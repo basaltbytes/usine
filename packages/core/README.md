@@ -89,9 +89,11 @@ Infrastructure failures (`InfraFailure`) retry automatically up to a cap, and pr
 
 `Attempt.workerKind` is the kind of the attempt's worker when the attempt started, which decides the GitHub account it writes as; it is none for older records. `AttemptWindow` is when an attempt worked on its run's item: `startedAt` to `endedAt` from its record, with no end while open. `windowOf(attempt)` returns none for an attempt that ended before usine recorded end times. `windowHolds(window, at)` opens a window at its start second, since GitHub records times to the second. `windowsOverlap` says whether GitHub can record a time inside both windows.
 
-Attempts on local and SSH workers all write as the same GitHub App, so a write inside two attempts' windows belongs to neither, in the run reader and in the harvest. The harvest keeps a comment only if the bot login wrote it with the agent's signature, after the worker prepared the checkout (creation, or a review's submission), inside the attempt's own window, and in no window of the agent's other overlapping attempts.
+Attempts on local and SSH workers all write as the same GitHub App. The harvest keeps a comment only if the bot login wrote it with the agent's signature, after the worker prepared the checkout (creation, or a review's submission), inside the attempt's own window, and in no window of the agent's other overlapping attempts.
 
-The harvest reads `AttemptWindows` (`own`, `overlapping`) through `AttemptWindowsRead` after GitHub lists the comments, so they include attempts started during the harvest and any end the orchestrator recorded first, as a cancel does before the executor stops. Comments after that end, and attempts started after it, don't count.
+For comments and reviews, the harvest reads `own` and `overlapping` from `AttemptWindows` through `AttemptWindowsRead` after GitHub lists the comments, so they include attempts started during the harvest and any end the orchestrator recorded first, as a cancel does before the executor stops. Comments after that end, and attempts started after it, don't count.
+
+For reported issues, `harvestFacts` checks the creation time against `AttemptWindows.run`. It must fall inside an attempt of this run and outside the same agent's attempts on the item in other runs. If the caller omits `run`, verification uses `own` and `overlapping`.
 
 ## Sessions and usage
 
