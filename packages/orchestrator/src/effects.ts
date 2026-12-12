@@ -4,16 +4,15 @@ import { interpolations } from "@usine/config/parser";
 import { StreamCatalog } from "@usine/config/stream";
 import { afterCommit, BoundEffect, EffectRefusedError, runValues } from "@usine/core/effect";
 import type { InstanceId } from "@usine/core/instance";
-import { rawItemRef } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
-import { PluginName } from "@usine/core/plugin";
 import { effectContext, LoopEffects, type PreparedEffect } from "@usine/engine/effects";
 import { CodeHost } from "@usine/executor";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { workContext } from "./credentials.ts";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
-import { RunningSources, TriggerSources } from "./plugins/supervisor.ts";
+import { itemRefFor } from "./plugins/source/item.ts";
+import { RunningSources } from "./plugins/supervisor.ts";
 
 const renderJson = (
   value: Schema.Json,
@@ -36,8 +35,8 @@ export const loopEffectsLayer = (instance: InstanceId) =>
       const current = yield* CurrentInstance;
       const registry = yield* EffectRegistry;
       const supervisor = yield* RunningSources;
-      const sources = yield* TriggerSources;
       const streams = yield* StreamCatalog;
+      const itemRef = yield* itemRefFor;
       const engine = yield* ExpressionEngine;
       const host = yield* CodeHost;
       const configured = (name: LoopName) =>
@@ -50,17 +49,9 @@ export const loopEffectsLayer = (instance: InstanceId) =>
         outcomes: (name) => configured(name).pipe(Effect.map(Option.flatMap(loopOutcomes))),
         context: Effect.fn("LoopEffects.context")(function* (run, moment, outcome) {
           const loop = yield* configured(run.loop);
-          const item = Option.flatMap(loop, (value) => {
-            const stream = value.trigger.on;
-            const descriptor = streams.get(stream);
-            if (!Option.exists(descriptor, (entry) => entry.subject === "item"))
-              return Option.none();
-            const source = PluginName.make(stream.split(".")[0] ?? "unknown");
-            return Option.orElse(
-              sources.describe(source, stream, run.itemKey, run.event.payload),
-              () => Option.some(rawItemRef(run.itemKey, source, stream)),
-            );
-          });
+          const item = Option.flatMap(loop, (value) =>
+            itemRef(value.trigger.on, run.itemKey, run.event.payload),
+          );
           return effectContext(run, moment, outcome, instance, item);
         }),
         idempotent: (name) =>

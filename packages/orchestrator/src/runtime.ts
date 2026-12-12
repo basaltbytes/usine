@@ -153,6 +153,7 @@ export const engineItemChecksLayer = <E, R>(
   | CurrentInstance
   | EffectRegistry
   | StreamCatalog
+  | PluginRegistry
   | TriggerSources
   | RunningSources
   | ItemProjectionReader

@@ -1,16 +1,6 @@
-import {
-  ToolHandlers,
-  type ToolHandler,
-  type ToolName,
-  ToolRefusedError,
-} from "@usine/plugin/tool";
-import {
-  EffectHandlers,
-  type EffectHandler,
-  type EffectName,
-  EffectRefusedError,
-} from "@usine/plugin/effect";
-import { type EffectDispatch, effectDispatch } from "./effects.ts";
+import { ToolHandlers, type ToolHandler, type ToolName } from "@usine/plugin/tool";
+import { EffectHandlers, type EffectHandler, type EffectName } from "@usine/plugin/effect";
+import { type PluginDispatch, pluginDispatch } from "./dispatch.ts";
 import { unservedOperations, unservedStreams, unservedEffects, unservedTools } from "./handlers.ts";
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
@@ -226,6 +216,7 @@ const makeSources = Effect.gen(function* () {
     effect: Effect.Effect<A, E>,
     isAnswer: (error: E) => boolean = () => false,
     bound: Duration.Duration = HANDLER_TIMEOUT,
+    describeFailure: (cause: Cause.Cause<unknown>) => string = reasonOf,
   ): Effect.Effect<A, E | SourceHandlerError> =>
     Effect.gen(function* () {
       const exit = yield* answerWithin(effect, bound).pipe(Effect.exit);
@@ -248,8 +239,7 @@ const makeSources = Effect.gen(function* () {
       if (Option.isSome(failure) && isAnswer(failure.value))
         return yield* Effect.fail(failure.value);
       const message =
-        (handler === "tool" ? "" : reasonOf(exit.cause)) ||
-        `The ${plugin} plugin failed in its ${handler} handler`;
+        describeFailure(exit.cause) || `The ${plugin} plugin failed in its ${handler} handler`;
       if (Cause.hasDies(exit.cause))
         yield* Effect.logError("Plugin handler crashed", { plugin, handler, message });
       yield* reportHandlerFailure({ plugin, handler, reason: message });
@@ -473,9 +463,7 @@ const makeSources = Effect.gen(function* () {
         }),
     ).pipe(Effect.asVoid);
 
-  const dispatch = yield* effectDispatch(registry.plugins, runningPlugin, (owner, call) =>
-    supervised(owner, "effect", call, Schema.is(EffectRefusedError), Duration.seconds(45)),
-  );
+  const dispatch = yield* pluginDispatch(registry.plugins, runningPlugin, supervised);
   return Context.make(
     TriggerSources,
     TriggerSources.of({
@@ -506,34 +494,6 @@ const makeSources = Effect.gen(function* () {
         attach,
         running: runningPlugin,
         ...dispatch,
-        tool: Effect.fn("PluginSupervisor.tool")(function* <A>(
-          name: ToolName,
-          call: (handler: ToolHandler) => Effect.Effect<A, ToolRefusedError>,
-        ) {
-          const owner = PluginName.make(name.split(".")[0] ?? "");
-          yield* Effect.annotateCurrentSpan({ plugin: owner, tool: name });
-          const handler = Option.getOrUndefined(runningPlugin(owner))?.tools?.get(name);
-          if (handler === undefined)
-            return yield* ToolRefusedError.make({ message: `The ${owner} plugin isn't running` });
-          return yield* supervised(
-            owner,
-            "tool",
-            Effect.suspend(() => call(handler)),
-            Schema.is(ToolRefusedError),
-            Duration.seconds(30),
-          ).pipe(
-            Effect.mapError((error) =>
-              error._tag === "ToolRefusedError"
-                ? error
-                : ToolRefusedError.make({
-                    message:
-                      error.reason === "timeout"
-                        ? `${name} timed out after 30 seconds`
-                        : `${name} failed internally`,
-                  }),
-            ),
-          );
-        }),
       }),
     ),
   );
@@ -961,11 +921,7 @@ export class TriggerSources extends Context.Service<
  */
 export class RunningSources extends Context.Service<
   RunningSources,
-  EffectDispatch & {
-    readonly tool: <A>(
-      name: ToolName,
-      call: (handler: ToolHandler) => Effect.Effect<A, ToolRefusedError>,
-    ) => Effect.Effect<A, ToolRefusedError>;
+  PluginDispatch & {
     /** Attaches a plugin's handlers until the current scope closes. */
     readonly attach: (handlers: RunningPlugin) => Effect.Effect<void, never, Scope.Scope>;
     /** The handlers of `plugin`, while it runs. */

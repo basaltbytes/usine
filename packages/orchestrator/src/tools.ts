@@ -1,17 +1,15 @@
 import type { HostTool, HostToolResult } from "@usine/agents/runtime";
 import { ToolRegistry } from "@usine/config/tool";
-import { StreamCatalog } from "@usine/config/stream";
 import type { RunSpec } from "@usine/core/attempt/channel";
 import { EffectKey } from "@usine/core/effect";
-import { rawItemRef } from "@usine/core/item";
-import { PluginName } from "@usine/core/plugin";
 import { INTERRUPTED_TOOL_ACTION, toolSelection } from "@usine/core/tool";
 import { ToolCalls } from "@usine/engine/effects";
 import { AttemptTools } from "@usine/executor";
 import { ToolCallId, ToolRefusedError, type ToolSpec, type ToolContext } from "@usine/plugin/tool";
 import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { RunningSources, TriggerSources } from "./plugins/supervisor.ts";
+import { itemRefFor } from "./plugins/source/item.ts";
+import { RunningSources } from "./plugins/supervisor.ts";
 
 const error = (text: string): HostToolResult => ({ isError: true, text });
 const maximum = 24_000;
@@ -21,7 +19,7 @@ const limited = (result: HostToolResult) => {
   const bytes = encoder.encode(result.text);
   if (bytes.length <= maximum) return result;
   const prefix = bytes.subarray(0, maximum - encoder.encode(note).length);
-  return error(new TextDecoder().decode(prefix, { stream: true }) + note);
+  return { ...result, text: new TextDecoder().decode(prefix, { stream: true }) + note };
 };
 
 const parameters = (spec: ToolSpec) => {
@@ -34,8 +32,7 @@ export const attemptToolsLayer = Layer.effect(
   Effect.gen(function* () {
     const registry = yield* ToolRegistry;
     const calls = yield* ToolCalls;
-    const streams = yield* StreamCatalog;
-    const sources = yield* TriggerSources;
+    const itemRef = yield* itemRefFor;
     const supervisor = yield* RunningSources;
     const random = yield* SecureRandom.SecureRandom;
     const newId = random.uuidV4();
@@ -95,35 +92,38 @@ export const attemptToolsLayer = Layer.effect(
           function* (input, harnessCallId, delivery) {
             const id = yield* newId;
             const callId = ToolCallId.make(id);
-            yield* Effect.annotateCurrentSpan({ attemptId, tool: name, callId });
+            const fields = { attemptId, tool: name, callId };
+            yield* Effect.annotateCurrentSpan(fields);
+            const refuse = (reason: string) =>
+              Effect.logInfo("Refused plugin tool call", { ...fields, reason }).pipe(
+                Effect.as(error(reason)),
+              );
             const { runId, loopName, count, itemKey } = yield* calls.count(attemptId);
             const key = EffectKey.make(
               `tool:${attemptId}:${Option.getOrElse(harnessCallId, () => callId)}`,
             );
             if (count > toolBudget || tool === undefined) {
               const prior = yield* calls.lookup(key);
-              if (Option.isSome(prior)) return prior.value;
+              if (Option.isSome(prior)) {
+                yield* Effect.logInfo("Replayed a recorded plugin tool call", {
+                  ...fields,
+                  key,
+                  reason: count > toolBudget ? "budget exhausted" : "plugin unavailable",
+                });
+                return prior.value;
+              }
               if (count > toolBudget)
-                return error(
+                return yield* refuse(
                   `This attempt has used its budget of ${toolBudget} tool calls. Finish with what you have.`,
                 );
-              return error(stopped);
+              return yield* refuse(stopped);
             }
             if (tool.acts && delivery === "replayable" && Option.isNone(harnessCallId))
-              return error("An acting tool requires a tool use ID for replay");
+              return yield* refuse("An acting tool requires a tool use ID for replay");
             const payload = spec.payload;
             if (!Schema.is(Schema.JsonObject)(payload))
-              return error("The event payload is not an object");
-            const item = Option.flatMap(toolStream, (stream) => {
-              if (
-                !Option.exists(streams.get(stream), (descriptor) => descriptor.subject === "item")
-              )
-                return Option.none();
-              const source = PluginName.make(stream.split(".")[0] ?? "unknown");
-              return Option.orElse(sources.describe(source, stream, itemKey, payload), () =>
-                Option.some(rawItemRef(itemKey, source, stream)),
-              );
-            });
+              return yield* refuse("The event payload is not an object");
+            const item = Option.flatMap(toolStream, (stream) => itemRef(stream, itemKey, payload));
             const run = { id: runId, loop: loopName, attempt: attemptId };
             const execute = invoke(tool, input, bounds, {
               run,
@@ -141,13 +141,22 @@ export const attemptToolsLayer = Layer.effect(
           },
           (effect) =>
             effect.pipe(
-              Effect.catch((cause) =>
-                Effect.logError("Could not record plugin tool call", {
+              Effect.catch((cause) => {
+                if (cause._tag !== "EnginePersistenceError") {
+                  const reason =
+                    cause._tag === "AttemptNotFoundError" ? "Unknown attempt" : "Unknown run";
+                  return Effect.logInfo("Refused plugin tool call", {
+                    attemptId,
+                    tool: name,
+                    reason: cause._tag,
+                  }).pipe(Effect.as(error(reason)));
+                }
+                return Effect.logError("Could not record plugin tool call", {
                   attemptId,
                   tool: name,
                   cause,
-                }).pipe(Effect.as(error("Could not record this tool call"))),
-              ),
+                }).pipe(Effect.as(error("Could not record this tool call")));
+              }),
               Effect.tap((result) =>
                 Effect.logInfo("Plugin tool call finished", {
                   attemptId,

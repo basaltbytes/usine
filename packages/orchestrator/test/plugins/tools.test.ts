@@ -6,7 +6,8 @@ import { PluginEntries } from "@usine/config/plugin";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AttemptId, AttemptTask } from "@usine/core/attempt";
 import { RunSpec } from "@usine/core/attempt/channel";
-import { ItemKey } from "@usine/core/item";
+import { ItemKey, rawItemRef } from "@usine/core/item";
+import { PluginName } from "@usine/core/plugin";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -19,18 +20,37 @@ import {
   ToolName,
   ToolRefusedError,
   ToolHandlers,
+  toolHandlers,
   type ToolHandler,
   type ToolSpec,
 } from "@usine/plugin/tool";
-import { ConfigProvider, Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { PluginSettingsSource } from "../../src/plugins/host/host.ts";
+import { admitPlugins } from "../../src/plugins/registry.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor } from "../../src/plugins/supervisor.ts";
 import { attemptToolsLayer } from "../../src/tools.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
 import { developer } from "../support/task.ts";
-import { instanceWith, repository, supervisedRuntime, testPlugin } from "./support.ts";
+import {
+  instanceWith,
+  pingStream,
+  repository,
+  supervisedRuntime,
+  testPlugin,
+  testSource,
+} from "./support.ts";
 
 const read = ToolName.make("test.read");
 const act = ToolName.make("test.act");
@@ -59,13 +79,27 @@ it.effect("publishes data schemas and rejects a plugin with unmatched tools", ()
     assert.isDefined(manifest.tools?.[1]?.bounds?.properties);
     assert.isDefined(manifest.tools?.[0]?.parameters.properties);
     assert.isFalse(Schema.is(ToolName)("test." + "a".repeat(44)));
+    const foreign = testPlugin("other", { tools: [spec] });
+    const { refused } = yield* admitPlugins([foreign], new Set());
+    assert.include(refused[0]?.message ?? "", "Invalid or duplicate tool name test.read");
+    const extra = ToolName.make("extra.read");
+    const undeclared = testPlugin("extra", {
+      streams: [],
+      layer: Layer.merge(
+        Sources.none,
+        toolHandlers(new Map([[extra, { call: () => Effect.succeed("unexpected") }]])),
+      ),
+    });
     const instance = yield* instanceWith([]);
     yield* Effect.gen(function* () {
       yield* Effect.forkScoped((yield* PluginSupervisor).run);
       yield* settle;
       const failures = yield* (yield* SourceFailures).current;
-      assert.include(failures[0]?.failure.message ?? "", "Missing handler for test.read");
-    }).pipe(Effect.provide(supervisedRuntime([plugin], instance).layer));
+      const failure = (name: string) =>
+        failures.find(({ plugin }) => plugin === name)?.failure.message ?? "";
+      assert.include(failure("test"), "Missing handler for test.read");
+      assert.include(failure("extra"), "Undeclared tool extra.read");
+    }).pipe(Effect.provide(supervisedRuntime([plugin, undeclared], instance).layer));
   }).pipe(Effect.scoped),
 );
 
@@ -102,6 +136,10 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
                   assert(Option.isSome(credential));
                   assert.equal(Redacted.value(credential.value), secret);
                   assert.deepEqual(context.payload, { event: "ping" });
+                  if (project === "item") {
+                    assert(Option.isSome(context.item));
+                    return context.item.value.key;
+                  }
                   if (
                     Option.isSome(context.bounds) &&
                     !context.bounds.value.projects.includes(project)
@@ -123,16 +161,52 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
         ),
       ),
     });
+    const stream = pingStream("other.ping");
+    const otherRead = ToolName.make("other.read");
+    const otherSecret = "other-fixture-secret";
+    const source = PluginName.make("other");
+    const other = testPlugin(source, {
+      streams: [{ ...stream, subject: "item" }],
+      tools: [{ ...spec, name: otherRead }],
+      secrets: [{ id: token, description: "Other token", required: true }],
+      layer: Layer.merge(
+        Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([stream.name], undefined, {
+              current: Option.some(() => Effect.never),
+              describe: (key) => rawItemRef(key, source, stream.name),
+            }),
+          ),
+        }),
+        Layer.effect(
+          ToolHandlers,
+          Effect.gen(function* () {
+            yield* Effect.sleep("1 second");
+            const credential = yield* (yield* PluginSecrets).get(token);
+            const handler: ToolHandler = {
+              call: () =>
+                Effect.sync(() => {
+                  assert(Option.isSome(credential));
+                  assert.equal(Redacted.value(credential.value), otherSecret);
+                  return "other";
+                }),
+            };
+            return new Map([[otherRead, handler]]);
+          }),
+        ),
+      ),
+    });
     const base = yield* instanceWith([]);
     const plugins = yield* Schema.decodeEffect(PluginEntries)({
       test: { secrets: { token: "TEST_TOKEN" } },
+      other: { secrets: { token: "OTHER_TOKEN" } },
     });
     const instance = LoadedInstance.make({
       ...base,
       config: UsineConfig.make({ ...base.config, plugins }),
     });
     const { layer } = supervisedRuntime(
-      [plugin],
+      [plugin, other],
       instance,
       [],
       undefined,
@@ -162,8 +236,22 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
     );
     yield* Effect.gen(function* () {
       const supervisor = yield* Effect.forkScoped((yield* PluginSupervisor).run);
-      yield* settle;
       const bind = yield* AttemptTools;
+      const selection = RunSpec.make({
+        ...run,
+        tools: [otherRead, read],
+        toolStream: Option.some(stream.name),
+      });
+      const [otherTool, itemTool] = (yield* bind(selection)).tools;
+      assert(otherTool !== undefined && itemTool !== undefined);
+      const starting = yield* otherTool
+        .call({ project: "api" }, Option.none())
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      const started = yield* Fiber.join(starting);
+      assert.deepEqual(started, { text: "other", isError: false });
+      const item = yield* itemTool.call({ project: "item" }, Option.none());
+      assert.deepEqual(item, { text: "key", isError: false });
       const empty = yield* bind(run);
       assert.deepEqual(empty.tools, []);
       const select = (project: string) =>
@@ -184,7 +272,15 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
       const readResult = yield* reader.call(input, Option.none());
       assert.deepEqual(readResult, { text: "b", isError: false });
       assert.deepEqual(recorded, []);
-      assert.isTrue((yield* a.call(input, Option.none(), "replayable")).isError);
+      const logs: unknown[] = [];
+      const logger = Logger.make<unknown, void>(({ message }) => {
+        logs.push(message);
+      });
+      const refused = yield* a
+        .call(input, Option.none(), "replayable")
+        .pipe(Effect.withLogger(logger));
+      assert.isTrue(refused.isError);
+      assert.include(refused.text, "requires a tool use ID");
       assert.deepEqual(recorded, []);
       assert.equal((yield* a.call(input, Option.some("call"))).text, "Project refused");
       assert.equal((yield* b.call(input, Option.some("call"))).text, "b");
@@ -199,12 +295,21 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
       const [unlimited] = (yield* bind(RunSpec.make({ ...run, tools: [read] }))).tools;
       assert(unlimited !== undefined);
       const large = yield* unlimited.call({ project: "large" }, Option.none());
-      assert.isTrue(large.isError);
+      assert.isFalse(large.isError);
       assert.include(large.text, "truncated");
       assert.isAtMost(new TextEncoder().encode(large.text).length, 24000);
-      const died = yield* unlimited.call({ project: "defect" }, Option.none());
+      const died = yield* unlimited
+        .call({ project: "defect" }, Option.none())
+        .pipe(Effect.withLogger(logger));
       assert.isTrue(died.isError);
       assert.notInclude(died.text, secret);
+      const [failure] = yield* (yield* SourceFailures).current;
+      assert.equal(failure?.failure.code, "usine.plugin_handler_failed");
+      const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+      const diagnostics = yield* encode({ logs, failure });
+      assert.include(diagnostics, "Plugin handler crashed");
+      assert.include(diagnostics, refused.text);
+      assert.notInclude(diagnostics, secret);
       const slow = yield* unlimited.call({ project: "slow" }, Option.none()).pipe(Effect.forkChild);
       yield* Deferred.await(waiting);
       yield* TestClock.adjust("30 seconds");
@@ -225,7 +330,9 @@ it.effect("binds tools per attempt and supervises plugin calls with the server c
       Effect.provide(
         Layer.merge(
           bound,
-          ConfigProvider.layer(ConfigProvider.fromUnknown({ TEST_TOKEN: secret })),
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({ TEST_TOKEN: secret, OTHER_TOKEN: otherSecret }),
+          ),
         ),
       ),
     );
