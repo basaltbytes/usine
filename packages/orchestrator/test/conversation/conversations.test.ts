@@ -89,7 +89,8 @@ import { PermissionStore } from "../../src/conversation/permissions/store.ts";
 import { ConversationStore } from "../../src/conversation/store.ts";
 import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
-import { fixedInstanceLayer } from "../support/current-instance.ts";
+import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
+import { fixedInstance, fixedInstanceLayer } from "../support/current-instance.ts";
 
 const project = ProjectScope.make({ project: ProjectId.make("factory") });
 const ada = TurnMember.make({ id: GitHubUserId.make(7), login: OperatorLogin.make("ada") });
@@ -315,6 +316,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
     const refused = yield* Ref.make(Option.none<string>());
     const calls = yield* Ref.make<ReadonlyArray<OperationCall>>([]);
     const loaded = yield* instance(setup.settings ?? { supervisor: brain });
+    const current = yield* Ref.make(loaded);
     const layer = conversationsLayer.pipe(
       Layer.provideMerge(permissionsLayer),
       Layer.provide(
@@ -323,7 +325,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
           access(grants, refused, calls, prompts, seats),
           acting(grants, ran),
           scriptedHarness(setup.scripts, starts),
-          fixedInstanceLayer(loaded),
+          Layer.succeed(CurrentInstance)({ ...fixedInstance(loaded), get: Ref.get(current) }),
           Layer.succeed(SupervisorSourceTrees)({
             prepare: (repositories) =>
               Effect.succeed(
@@ -351,7 +353,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
       ),
       Layer.provide(Layer.succeed(SupervisorPlacement, setup.sandbox ?? available)),
     );
-    return { layer, starts, grants, refused, calls, prompts, ran, seats };
+    return { layer, starts, grants, refused, calls, prompts, ran, seats, current };
   });
 
 const message = (text: string) => ({
@@ -415,6 +417,40 @@ const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._t
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
 describe("conversations with the supervisor", () => {
+  it.live("uses the current admin persona across conversations and replaces it on resume", () =>
+    Effect.gen(function* () {
+      const first = "# Reviews\nAsk the owner before merging.";
+      const next = "Check the queue before reviewing.";
+      const store = yield* memoryStore;
+      const { layer, prompts, current } = yield* conversations(store, {
+        scripts: [script("one"), script("two"), script("three"), script("four")],
+        settings: { supervisor: brain, supervisor_persona: first },
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("What is ready?"), as(ada));
+        yield* until(conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+        const edited = yield* instance({ supervisor: brain, supervisor_persona: next });
+        yield* Ref.set(current, edited);
+        yield* service.post(conversation.id, message("And now?"), as(ada));
+        yield* until(conversation.id, (turns) => turns[1]?.state._tag === "Succeeded");
+        const other = yield* service.start(request("What needs me?"), as(grace));
+        yield* until(other.conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+        const cleared = yield* instance({ supervisor: brain });
+        yield* Ref.set(current, cleared);
+        yield* service.post(conversation.id, message("Check again."), as(ada));
+        yield* until(conversation.id, (turns) => turns[2]?.state._tag === "Succeeded");
+        const trusted = prompts.map((prompt) => prompt.split("<usine-data>")[0]);
+        assert.include(trusted[0], first);
+        assert.include(trusted[1], next);
+        assert.notInclude(prompts[1], first);
+        assert.include(trusted[2], next);
+        assert.notInclude(prompts[3], next);
+        assert.include(trusted[3], "The instance admin has set no supervisor persona.");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("queues a message posted during a running turn and runs it after", () =>
     Effect.gen(function* () {
       const gate = yield* Deferred.make<void>();
@@ -766,6 +802,7 @@ describe("conversations with the supervisor", () => {
       const store = yield* memoryStore;
       const setup = yield* conversations(store, {
         scripts: [script("asked for a retry"), script("the run is retrying")],
+        settings: { supervisor: brain, supervisor_persona: "Include run IDs in reports." },
       });
       yield* Ref.set(setup.calls, [
         OperationCall.make({
@@ -794,6 +831,7 @@ describe("conversations with the supervisor", () => {
           done.messages.map(({ role }) => role),
           ["member", "supervisor", "usine", "supervisor"],
         );
+        assert.include(setup.prompts[1], "Include run IDs in reports.");
         assert.include(
           setup.prompts[1],
           "Outcomes of the permission requests of the previous turn:",
