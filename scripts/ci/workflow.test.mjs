@@ -815,6 +815,7 @@ test("pull requests and main pushes run Git tests on Debian bookworm", () => {
   assert.equal(job["runs-on"], "ubuntu-latest");
   assert.equal(job.container, "node:22-bookworm");
   const commands = job.steps.map((step) => step.run).join("\n");
+  assert.match(commands, /apt-get install .*\bgh\b[\s\S]*pnpm turbo run test/u);
   assert.match(
     commands,
     /git --version[\s\S]*pnpm install --frozen-lockfile[\s\S]*pnpm turbo run test/u,
