@@ -12,16 +12,30 @@ name: Release
 # prerelease under the `next` dist-tag, only when the workflow is started by hand
 # (`gh workflow run release.yml`), so prereleases collect several changes. Both
 # jobs are in this file because npm accepts one trusted publisher per package.
+#
+# When @usine/server publishes a stable or next release, desktop-release.yml
+# builds, signs, verifies, and publishes Usine Desktop at the exact same version.
+# Dispatching with `-f channel=check` runs only the desktop dry-run pipeline
+# without touching npm.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Manual release channel (next publishes npm + desktop; check runs desktop dry run only)
+        type: choice
+        default: next
+        options:
+          - next
+          - check
 
 permissions:
   contents: read
 
 jobs:
   changes:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.channel == 'check') }}
     runs-on: ubuntu-latest
     outputs:
       release: ${{ steps.paths.outputs.release }}
@@ -51,6 +65,9 @@ jobs:
       contents: write
       pull-requests: write
       id-token: write # OIDC exchange with the npm registry
+    outputs:
+      published: ${{ steps.server-release.outputs.published }}
+      server_version: ${{ steps.server-release.outputs.server_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -68,15 +85,47 @@ jobs:
             turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - name: Create release PR or publish
+        id: changesets
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           version-script: pnpm changeset:version
           publish-script: pnpm changeset:publish
+      - name: Resolve published @usine/server version
+        id: server-release
+        env:
+          PUBLISHED: ${{ steps.changesets.outputs.published }}
+          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
+        run: |
+          set -euo pipefail
+          server_version=""
+          if [ "$PUBLISHED" = "true" ] && [ -n "$PUBLISHED_PACKAGES" ]; then
+            server_version=$(printf '%s' "$PUBLISHED_PACKAGES" \
+              | jq -r '[.[] | select(.name == "@usine/server") | .version][0] // empty')
+          fi
+          if [ -n "$server_version" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "server_version=${server_version}" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "server_version=" >> "$GITHUB_OUTPUT"
+          fi
+
+  desktop-stable:
+    needs: release
+    if: needs.release.outputs.published == 'true' && needs.release.outputs.server_version != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop-release.yml
+    with:
+      channel: stable
+      version: ${{ needs.release.outputs.server_version }}
+      commit_sha: ${{ github.sha }}
+    secrets: inherit
 
   # Waits for the release job, so a release and a prerelease of the same commit never publish at once.
   next:
     needs: [changes, release]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.release.result != 'failure' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.channel != 'check' && needs.release.result != 'failure' }}
     runs-on: ubuntu-latest
     concurrency:
       group: next-${{ github.ref }}
@@ -84,6 +133,8 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC exchange with the npm registry
+    outputs:
+      server_version: ${{ steps.publish.outputs.server_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -101,4 +152,47 @@ jobs:
             turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - name: Publish snapshots with retries
+        id: publish
         run: pnpm prerelease:publish ${{ github.run_number }} ${{ github.sha }} ${{ github.run_attempt }}
+
+  desktop-next:
+    needs: next
+    if: needs.next.outputs.server_version != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop-release.yml
+    with:
+      channel: next
+      version: ${{ needs.next.outputs.server_version }}
+      commit_sha: ${{ github.sha }}
+    secrets: inherit
+
+  desktop-check-version:
+    if: github.event_name == 'workflow_dispatch' && inputs.channel == 'check'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: apps/server/package.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Compute desktop check version
+        id: version
+        run: |
+          set -euo pipefail
+          base=$(jq -r .version apps/server/package.json)
+          echo "version=${base}-check.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+  desktop-check:
+    needs: desktop-check-version
+    if: github.event_name == 'workflow_dispatch' && inputs.channel == 'check'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-release.yml
+    with:
+      channel: check
+      version: ${{ needs.desktop-check-version.outputs.version }}
+      commit_sha: ${{ github.sha }}
+    secrets: inherit

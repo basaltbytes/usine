@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Intentionally minimal entitlements for Hardened Runtime without App Sandbox.
+
+  Usine runs unsandboxed because it manages local @usine/server child
+  processes, reads operator-selected instance directories, and invokes
+  login-shell tooling (such as Node.js and coding-agent harnesses). Hardened
+  Runtime already allows outbound network connections, loopback listeners,
+  OS Keychain access, and subprocess execution without extra entitlements or
+  runtime-exception flags (no JIT, unsigned-executable-memory, or disabled
+  library validation). Do not add com.apple.security.app-sandbox here.
+-->
+<plist version="1.0">
+<dict/>
+</plist>
