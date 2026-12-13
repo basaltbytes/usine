@@ -15,13 +15,16 @@ If your instance uses a gateway, upgrade the gateway first; see [Upgrade the gat
 
 ## Procedure
 
-1. From the instance folder, check the running and available versions:
+1. Choose the npm channel for the instance.
+   - For an instance-local pin, run `usine config edit settings instance` in the instance folder. Set `upgrade_channel` under `settings` to `latest` (the default) or `next`.
+   - For a managed server, open **Instance > Settings** to select the channel and mode (`propose`, `automatic`, or `off`). Proposed upgrades appear there, and automatic upgrades wait for active attempts to finish.
+2. From the instance folder, check the running and available versions:
 
    ```sh
    usine upgrade --check
    ```
 
-2. For a managed server, open **Instance > Settings** to select the upgrade channel (`latest` or `next`) and mode (`propose`, `automatic`, or `off`). Proposed upgrades appear there, and automatic upgrades wait for active attempts to finish.
+   For an instance-local pin, check the channel in the output. If the pin is newer than the channel release, `usine upgrade` leaves the pin unchanged. To switch channels for one upgrade, pass `--channel latest` or `--channel next` to both commands. This can install an older release.
 3. Start the upgrade:
 
    ```sh

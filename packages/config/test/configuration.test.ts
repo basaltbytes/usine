@@ -80,7 +80,10 @@ import {
 import { replay } from "../src/configuration/commit.ts";
 import { LoopJson } from "../src/configuration/entities.ts";
 import { memoryConfigurationLayer } from "../src/configuration/memory.ts";
-import { sqliteConfigurationLayer } from "../src/configuration/sqlite/store.ts";
+import {
+  sqliteConfigurationLayer,
+  storedUpgradeChannel,
+} from "../src/configuration/sqlite/store.ts";
 
 const parser = makeConfigParser(makeExpressionEngine(), testStreamCatalog);
 
@@ -968,6 +971,43 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect("reads the stored upgrade channel independently of the configuration parser", () =>
+  Effect.gen(function* () {
+    const store = yield* ConfigurationStore;
+    const missing = yield* storedUpgradeChannel.pipe(Effect.flip);
+    expect(missing.operation).toBe("read stored upgrade channel");
+    const instance = yield* fixture;
+    const initial = yield* store.commit({
+      expected: zero,
+      changes: yield* initialChanges,
+      ...metadata,
+    });
+    const defaultChannel = yield* storedUpgradeChannel;
+    expect(defaultChannel).toBe("latest");
+    const next = LoadedInstance.make({
+      ...instance,
+      config: UsineConfig.make({
+        ...instance.config,
+        settings: Settings.make({ ...instance.config.settings, upgradeChannel: "next" }),
+      }),
+    });
+    yield* store.commit({
+      expected: initial.number,
+      changes: configurationDiff(configurationEntities(instance), configurationEntities(next)),
+      ...metadata,
+    });
+    const channel = yield* storedUpgradeChannel;
+    expect(channel).toBe("next");
+  }).pipe(
+    Effect.provide(
+      sqliteConfigurationLayer.pipe(
+        Layer.provide(testParserLayer),
+        Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })),
+      ),
+    ),
+  ),
 );
 
 it.live("observes another SQLite connection and preserves history after reopening", () =>
