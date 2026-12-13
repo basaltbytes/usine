@@ -55,12 +55,12 @@ PATH="\${PATH#*:}" exec pnpm "$@"
   assert.equal(readFileSync(join(pkg, "count"), "utf8"), "xxx");
 });
 
-test("the gate skips adding or removing only the timing tag but repeats a test edit", (t) => {
+test("the gate skips adding or removing only module tags but repeats a test edit", (t) => {
   const { cwd, pkg, git, run } = timingFixture(t);
   const added = join(pkg, "test/added.test.mjs");
   const removed = join(pkg, "test/removed.test.mjs");
   const edited = join(pkg, "test/edited test.test.mjs");
-  const tag = "// @module-tag timing\n";
+  const tag = "// @module-tag git\n// @module-tag timing\n";
   const source = 'import { it } from "vitest";\nit("runs", () => {});\n';
   writeFileSync(added, source);
   writeFileSync(removed, tag + source);

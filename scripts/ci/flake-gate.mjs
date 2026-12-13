@@ -52,7 +52,7 @@ const gate = async (leg) => {
       "--numstat",
       "-z",
       "--diff-filter=AM",
-      "--ignore-matching-lines=^[[:space:]]*//[[:space:]]*@module-tag[[:space:]]+timing[[:space:]]*$",
+      "--ignore-matching-lines=^[[:space:]]*//[[:space:]]*@module-tag[[:space:]]+(timing|git)[[:space:]]*$",
       "origin/main...HEAD",
       "--",
       "*.test.*",

@@ -5,7 +5,40 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { timingFixture } from "./timing-fixture.mjs";
-import { missingTimingTag } from "./test-tags.mjs";
+import { missingGitTag, missingTimingTag } from "./test-tags.mjs";
+
+test("the tag check rejects spawn with git until the file has the git tag", (t) => {
+  const { pkg, git, run } = timingFixture(t);
+  const path = join(pkg, "test/clone.test.ts");
+  const source = `// @module-tag timing
+import { spawn } from "node:child_process";
+spawn("git", ["clone", url]);`;
+  writeFileSync(path, source);
+  git("add", path);
+  const missing = run("./test-tags.mjs");
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /clone\.test\.ts needs \/\/ @module-tag git/u);
+  writeFileSync(path, `// @module-tag git\n${source}`);
+  const tagged = run("./test-tags.mjs");
+  assert.equal(tagged.status, 0, tagged.stderr);
+});
+
+test("the git tag applies to command names, including the first argument in an array", () => {
+  for (const command of [
+    'Command.make("git", "status")',
+    "ChildProcess.make('git', args)",
+    'spawnSync("git", args)',
+    'execFile(\n  "git", args, callback)',
+    'execFileSync("git")',
+    'const argv = ["git", ...args]',
+  ]) {
+    assert.ok(missingGitTag(command), command);
+    assert.ok(!missingGitTag(`// @module-tag git\n${command}`), command);
+  }
+  assert.ok(!missingGitTag('spawn("echo", ["the tool", "git"])'));
+  assert.ok(!missingGitTag('// spawn("git", args)'));
+  assert.ok(!missingGitTag('command === "git"'));
+});
 
 test("the tag check rejects an untagged process test under test/ until the file is tagged", (t) => {
   const { pkg, git, run } = timingFixture(t);

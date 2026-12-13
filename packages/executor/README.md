@@ -385,6 +385,10 @@ Worker liveness notices report the first unanswered SSH probe and the third cons
 
 Removing a provisioned worker performs one final sweep before discarding its provider token. A failed final deletion logs the instance and worker labels for manual cleanup. Startup can discover removed workers' machines only in provider accounts accessible through a configured worker's token; restore a removed account's worker configuration to sweep that account.
 
+## Git and shell tests
+
+Add `// @module-tag git` to test files that run Git, including tests that use `withStand`. CI runs these tests with Git 2.39. The macOS job runs the executor suite with `USINE_SANDBOX_TEST_RUNTIME` unset, so the container runtime tests skip.
+
 ## Test storage
 
 Durable-session test databases use the shared [SQLite fixture directory helper](../../tooling/test/sqlite.mts). Executable fixtures use the OS temporary directory.

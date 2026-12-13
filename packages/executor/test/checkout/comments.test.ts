@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import { singleAttemptWindows } from "../windows.ts";
 import { assert, describe, it } from "@effect/vitest";

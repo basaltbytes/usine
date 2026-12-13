@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { SessionTokensUpdated, TokenCount } from "@usine/core/agent/session";

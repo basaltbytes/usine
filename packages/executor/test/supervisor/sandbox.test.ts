@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import {
   gatewayRoute,

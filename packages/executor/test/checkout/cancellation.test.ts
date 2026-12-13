@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import type { StubParent } from "@usine/durable/testing";

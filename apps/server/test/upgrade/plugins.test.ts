@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 // These fixtures use synchronous subprocess operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
