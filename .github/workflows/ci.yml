@@ -290,7 +290,7 @@ jobs:
   flake:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 25
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
@@ -320,6 +320,7 @@ jobs:
         run: |
           if [ "${{ matrix.leg }}" = server ]; then
             chown -R pwuser:pwuser "$GITHUB_WORKSPACE"
+            chown pwuser:pwuser "$GITHUB_STEP_SUMMARY"
             runuser -u pwuser -- env "PATH=$PATH" node scripts/ci/flake-gate.mjs server
           else
             git config --global --add safe.directory "$GITHUB_WORKSPACE"

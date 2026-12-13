@@ -842,6 +842,7 @@ test("CI checks timing tags and requires the repeat gate on pull requests", () =
   assert.equal(steps[scripts + 1].run, "node scripts/ci/test-tags.mjs");
   const job = workflow.jobs.flake;
   assert.equal(job.if, "github.event_name == 'pull_request'");
+  assert.equal(job["timeout-minutes"], 25);
   assertTimingLegs(job);
   assert.equal(job.steps[0].with["fetch-depth"], 0);
   assert.ok(job.steps.some(({ run }) => run?.includes("node scripts/ci/flake-gate.mjs")));
