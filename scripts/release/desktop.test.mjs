@@ -22,6 +22,7 @@ const releaseDir = join(rootDir, ".github", "release");
 const writeChecksumsScript = join(releaseDir, "write-checksums.sh");
 const verifyArtifactsScript = join(releaseDir, "verify-artifacts.sh");
 const planDesktopScript = join(releaseDir, "plan-desktop.sh");
+const signMacosScript = join(releaseDir, "sign-macos.sh");
 const signLinuxScript = join(releaseDir, "sign-linux.sh");
 const checkGlibcScript = join(releaseDir, "check-glibc-floor.sh");
 const generateManifestScript = join(releaseDir, "generate-manifest.mjs");
@@ -457,6 +458,19 @@ test("sign-linux.sh produces verifiable Ed25519 signatures and check-glibc-floor
   });
   assert.notEqual(badFloor.status, 0);
   assert.match(badFloor.stderr, /GLIBC_2\.38/u);
+});
+
+test("sign-macos.sh builds APFS ULFO disk images and preserves resource forks with ditto", () => {
+  const script = readFileSync(signMacosScript, "utf8");
+  assert.match(script, /hdiutil create[\s\S]*-fs APFS/u);
+  assert.match(script, /hdiutil create[\s\S]*-format ULFO/u);
+  assert.doesNotMatch(script, /-format UDZO/u);
+  const dittoZipCalls = script.match(/\/usr\/bin\/ditto -c -k[^\n]*/gu) ?? [];
+  assert.equal(dittoZipCalls.length, 2);
+  for (const call of dittoZipCalls) {
+    assert.match(call, /--sequesterRsrc/u);
+    assert.match(call, /--keepParent/u);
+  }
 });
 
 test("Usine.entitlements stays minimal, non-sandboxed, and mirrors packaging/macos/Usine.entitlements", () => {
