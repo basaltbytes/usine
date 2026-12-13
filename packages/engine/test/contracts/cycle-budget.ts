@@ -53,6 +53,12 @@ const begin = (runId: RunId) =>
 const done = StepResult.make({ message: "Done", facts: [] });
 const moved = OutcomeName.make("head-moved");
 const passed = OutcomeName.make("passed");
+const ciRefund = Option.some(
+  BaseBranchFailsRefund.make({
+    base: CommitSha.make("a".repeat(40)),
+    checks: [ObservedCheckName.make("test (web)")],
+  }),
+);
 
 export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} CycleBudgets contract`, () => {
@@ -104,6 +110,54 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           ),
       );
     }
+
+    it.effect("shares three refunds across CI and outcomes, then charges until CycleBlocked", () =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const store = yield* RunStore;
+          const picked = Option.some({
+            name: moved,
+            declaration: LoopOutcome.make({ when: "The head moved.", charge: false }),
+            outcomes: [moved, passed] as const,
+          });
+          const budgets = yield* CycleBudgets;
+          for (const generation of [0, 1]) {
+            const claim = (index: number, ci: boolean) => {
+              const id = RunId.make(`refundable-${generation}-${index}`);
+              return store.recordAndClaim(
+                Submission.make({
+                  ...cycle(id, 1),
+                  cycleGeneration: CycleGeneration.make(generation),
+                  ciRefund: ci ? ciRefund : Option.none(),
+                }),
+                id,
+              );
+            };
+            for (let index = 1; index <= 4; index++) {
+              const ci = (generation + index) % 2 === 0;
+              const { result } = yield* claim(index, ci);
+              assert(result._tag === "Claimed");
+              const attempt = yield* begin(result.runId);
+              yield* store.finishAttempt(
+                attempt,
+                Result.succeed(done),
+                "UnlessUnmatched",
+                ci ? noGreenLabels : { ...noGreenLabels, picked },
+              );
+            }
+            const { result } = yield* claim(5, false);
+            assert(result._tag === "CycleBlocked");
+            const [counts] = result.ask.counts;
+            assert.strictEqual(counts.refunded, 3);
+            assert.strictEqual(counts.admitted, 1);
+            assert.strictEqual(counts.completed, 1);
+            if (generation === 0)
+              yield* budgets.reset(result.ask.id, cycle("reset-refunds", 1).event);
+          }
+        }),
+      ),
+    );
 
     it.effect("refunds a failed report when the operator picks an uncharged outcome", () =>
       withPersistence(
@@ -171,12 +225,6 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           const first = RunId.make("first");
           yield* store.recordAndClaim(cycle(first, 2), first);
           const attempt = yield* begin(first);
-          const ciRefund = Option.some(
-            BaseBranchFailsRefund.make({
-              base: CommitSha.make("a".repeat(40)),
-              checks: [ObservedCheckName.make("test (web)")],
-            }),
-          );
           const fix = Submission.make({ ...cycle("queued-fix", 2), ciRefund });
           yield* store.recordAndClaim(fix, RunId.make("queued-fix"));
           yield* store.finishAttempt(

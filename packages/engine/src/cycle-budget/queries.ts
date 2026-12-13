@@ -14,7 +14,8 @@ import { EnginePersistenceError } from "../engine/error.ts";
 import { EventId } from "@usine/core/event";
 import * as RunState from "@usine/core/run/state";
 import { RunId } from "@usine/core/run";
-import { and, asc, eq, exists, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect, Option, Schema } from "effect";
 import { jsonExtract } from "../database/dialect.ts";
 import type { RunDatabaseClient } from "../database/database.ts";
@@ -28,6 +29,8 @@ import {
 } from "../database/schema.ts";
 import type { Submission } from "../engine/submission.ts";
 import { BudgetRow } from "./model.ts";
+
+const REFUNDS_PER_BUDGET = 3;
 
 const budgetSelection = {
   itemKey: itemCycleBudgets.itemKey,
@@ -212,6 +215,43 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     return Option.some(ask);
   });
 
+  const refunded = alias(cycleReservations, "refunded");
+  const refundCount = database
+    .select({ count: sql<number>`count(*)` })
+    .from(refunded)
+    .where(
+      and(
+        eq(refunded.itemKey, cycleReservations.itemKey),
+        eq(refunded.generation, cycleReservations.generation),
+        eq(refunded.loop, cycleReservations.loop),
+        isNotNull(refunded.refundJson),
+      ),
+    );
+
+  const refund = Effect.fn("CycleBudget.refund")(function* (runId: RunId, reason: CycleRefund) {
+    yield* Effect.annotateCurrentSpan({ runId, reason: reason._tag });
+    const refundJson = yield* Schema.encodeEffect(CycleRefund)(reason);
+    const rows = yield* database
+      .update(cycleReservations)
+      .set({ refundJson })
+      .where(
+        and(
+          eq(cycleReservations.runId, runId),
+          isNull(cycleReservations.refundJson),
+          lt(refundCount, REFUNDS_PER_BUDGET),
+        ),
+      )
+      .returning({ runId: cycleReservations.runId })
+      .execute();
+    yield* Effect.logInfo(
+      rows.length > 0 ? "Cycle refunded" : "No charged reservation or refund cap reached",
+      { runId, reason, limit: REFUNDS_PER_BUDGET },
+    );
+  });
+
+  const refundOutcome = (runId: RunId, outcome: OutcomeName) =>
+    refund(runId, OutcomeRefund.make({ outcome }));
+
   const reserve = Effect.fn("CycleBudget.reserve")(function* (
     submission: Submission,
     runId: RunId,
@@ -225,47 +265,27 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     const budget = yield* get(submission.itemKey);
     if (Option.isNone(budget))
       return yield* Effect.die(new Error("Run admitted without its cycle budget"));
-    yield* database
+    const inserted = yield* database
       .insert(cycleReservations)
       .values({
         runId,
         itemKey: submission.itemKey,
         loop: submission.loop,
         generation: budget.value.generation,
-        refundJson: yield* Option.match(submission.ciRefund, {
-          onNone: () => Effect.succeed(null),
-          onSome: Schema.encodeEffect(CycleRefund),
-        }),
       })
       .onConflictDoNothing()
+      .returning({ runId: cycleReservations.runId })
       .execute();
+    if (inserted.length > 0 && Option.isSome(submission.ciRefund))
+      yield* refund(runId, submission.ciRefund.value);
 
     yield* Effect.logInfo("Item cycle reserved", {
       runId,
       itemKey: submission.itemKey,
       loop: submission.loop,
       generation: budget.value.generation,
-      refund: Option.getOrNull(submission.ciRefund),
       counts: yield* counts(budget.value),
     });
-  });
-
-  const refundOutcome = Effect.fn("CycleBudget.refundOutcome")(function* (
-    runId: RunId,
-    outcome: OutcomeName,
-  ) {
-    yield* Effect.annotateCurrentSpan({ runId, outcome });
-    const refundJson = yield* Schema.encodeEffect(CycleRefund)(OutcomeRefund.make({ outcome }));
-    const rows = yield* database
-      .update(cycleReservations)
-      .set({ refundJson })
-      .where(and(eq(cycleReservations.runId, runId), isNull(cycleReservations.refundJson)))
-      .returning({ runId: cycleReservations.runId })
-      .execute();
-    yield* Effect.logInfo(
-      rows.length > 0 ? "Outcome refunded the run's cycle" : "Outcome has no charged reservation",
-      { runId, outcome },
-    );
   });
 
   const asks = Effect.fn("CycleBudget.asks")(function* () {

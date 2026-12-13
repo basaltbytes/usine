@@ -129,7 +129,9 @@ Approval required: with a personal identity, label actors and authors can't tell
 
 ## Cycle budget
 
-A CI fix gets a refund when every failed check on the pull request also has the conclusion `failure` on the base branch’s head commit. The fix task lists the checks and that commit. A missing, passing, or unfinished check on the base leaves the fix charged. **Needs attention** and the desk show refunded runs separately from charged runs.
+Each loop can refund up to three runs per item between budget resets. Outcomes with `charge: false` and CI fixes share these three refunds. After the third refund, every subsequent run counts toward `max_cycles` until the next reset.
+
+A CI fix qualifies for a refund when every failed check run and commit status on the pull request also reports `failure` on the base branch’s head commit. The fix task lists the matching checks and that commit. A missing, passing, or unfinished check on the base leaves the fix charged. If GitHub refuses access to commit statuses, the fix stays charged. **Needs attention** and the desk show refunded runs separately from charged runs.
 
 Each loop tracks its own `max_cycles` count per item (retries reuse the reservation; cancellations before the first attempt return it; schedule loops have no cycle budget). When exhausted, **Cycle budget exhausted** appears in **Needs attention** until an operator selects **Reset cycle budget**.
 
@@ -209,7 +211,7 @@ labels:
       add: [ready-for-review]
 ```
 
-The optional boolean `charge` defaults to `true`. Set `charge: false` on an outcome under `labels.outcomes` or top-level `outcomes` to refund the cycle when the run succeeds with that outcome. For example, the `head-moved` outcome above lets the loop review the new commit without spending a cycle on the old one. An operator who picks the same outcome also refunds the cycle.
+The optional boolean `charge` defaults to `true`. Set `charge: false` on an outcome under `labels.outcomes` or top-level `outcomes` to refund the cycle when the run succeeds with that outcome. For example, the `head-moved` outcome above lets the loop review the new commit without spending a cycle on the old one. An operator who picks the same outcome also qualifies the run for a refund. The [three-refund limit](#cycle-budget) applies in both cases.
 
 Each outcome has a unique kebab-case key, a required `when` description, and optional `add` / `remove` lists. usine appends the outcome list to the prompt; the agent begins its final report with `[usine:outcome <name>]` (`[usine:question]`, `[usine:blocked]`, and `[usine:failed]` take precedence).
 
