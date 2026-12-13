@@ -588,8 +588,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
 test("the watchdog retries a failed jobs poll and cancels only on evidence of queued jobs", () => {
   const watchdog = workflow.jobs.watchdog;
   const script = watchdog.steps[0].run;
-  // Every gh call has its own time limit, and 24 polls that each fail at that limit, plus
-  // the cancel, fit in the job timeout.
+  // The last poll and the cancel must fit even if both time out.
   const calls = script.split("\n").filter((line) => /\bgh api\b/u.test(line));
   const limits = calls.map((line) => {
     const [, kill, limit] = line.match(/\btimeout -k (\d+) (\d+) gh api /u) ?? [];
@@ -597,10 +596,10 @@ test("the watchdog retries a failed jobs poll and cancels only on evidence of qu
     return Number(kill) + Number(limit);
   });
   assert.equal(limits.length, 2);
-  const polls = Number(script.match(/seq 1 (\d+)/u)[1]);
+  const deadline = Number(script.match(/SECONDS >= (\d+)/u)[1]);
   const interval = Number(script.match(/sleep (\d+)/u)[1]);
-  assert.ok(polls * (interval + limits[0]) + limits[1] < watchdog["timeout-minutes"] * 60 - 30);
-  // Each response is one jobs-list poll: "fail" exits 1 like a 502, otherwise "<total> <queued>".
+  assert.ok(deadline + interval + limits[0] + limits[1] < watchdog["timeout-minutes"] * 60 - 30);
+
   // The last response repeats once the list runs out.
   const runWatchdog = (responses) => {
     const dir = mkdtempSync(join(tmpdir(), "watchdog-"));
@@ -623,11 +622,12 @@ echo "$n" >"${dir}/count"
 line=$(sed -n "\${n}p" "${dir}/responses")
 [ -n "$line" ] || line=$(tail -n 1 "${dir}/responses")
 if [ "$line" = fail ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
-echo "$line"
+jq -r "$4" <<<"$line"
 `,
         { mode: 0o755 },
       );
-      writeFileSync(join(dir, "responses"), `${responses.join("\n")}\n`);
+      const lines = responses.map((jobs) => (jobs === "fail" ? jobs : JSON.stringify({ jobs })));
+      writeFileSync(join(dir, "responses"), `${lines.join("\n")}\n`);
       const result = spawnSync("bash", ["-c", script], {
         env: {
           ...process.env,
@@ -649,7 +649,13 @@ echo "$line"
     }
   };
 
-  const recovered = runWatchdog(["fail", "fail", "3 0"]);
+  const active = { name: "test (web)", status: "in_progress", runner_id: 1 };
+  const finished = { ...active, status: "completed" };
+  const queued = [
+    { name: "static", status: "queued", runner_id: 0 },
+    { name: "test (server)", status: "queued", runner_id: null },
+  ];
+  const recovered = runWatchdog(["fail", "fail", [active]]);
   assert.equal(recovered.status, 0);
   assert.equal(recovered.polls, 3);
   assert.equal(recovered.cancelled, false);
@@ -661,17 +667,19 @@ echo "$line"
   assert.equal(unreachable.cancelled, false);
   assert.match(unreachable.stdout, /^::warning::/m);
 
-  const stuck = runWatchdog(["3 1"]);
+  const stuck = runWatchdog([[...queued, finished, { name: "watchdog", status: "in_progress" }]]);
   assert.equal(stuck.polls, 24);
   assert.equal(stuck.cancelled, true);
-  assert.match(
-    stuck.stdout,
-    /^::error::1 job\(s\) remained queued after 6 minutes; cancelling run\./m,
-  );
+  assert.match(stuck.stdout, /^::notice::.*ubuntu-latest.*: static, test \(server\)$/m);
 
-  const stuckThenUnreachable = runWatchdog(["fail", "3 2", "fail"]);
-  assert.equal(stuckThenUnreachable.cancelled, true);
-  assert.match(stuckThenUnreachable.stdout, /^::error::2 job\(s\) remained queued/m);
+  const draining = runWatchdog([...Array(24).fill([...queued, active]), [...queued, finished]]);
+  assert.equal(draining.cancelled, true);
+  assert.equal(draining.polls, 25);
+
+  // A stale poll could cancel a job that picked up a runner in the meantime.
+  const started = runWatchdog([...Array(23).fill(queued), "fail", [active]]);
+  assert.equal(started.cancelled, false);
+  assert.equal(started.polls, 25);
 });
 
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
