@@ -706,7 +706,7 @@ describe("the supervisor's source", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("finishes automatic cache maintenance before preparation returns", () =>
+  it.live("finishes automatic cache maintenance before the next concurrent turn fetches", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const native = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -714,6 +714,7 @@ describe("the supervisor's source", () => {
       const origin = yield* originRepository();
       const cache = `${root}/repos/${directoryName(repository)}.git`;
       yield* git(root, "init", "--bare", "--quiet", cache);
+      yield* git(cache, "config", "maintenance.strategy", "gc");
       yield* git(cache, "config", "gc.autoPackLimit", "1");
       yield* git(cache, "config", "fetch.unpackLimit", "1");
       yield* git(cache, "config", "maintenance.autoDetach", "true");
@@ -728,7 +729,9 @@ describe("the supervisor's source", () => {
 
       for (const round of [1, 2]) {
         yield* origin.commit(`round ${round}\n`);
-        yield* sources.prepare([repository]).pipe(Effect.scoped);
+        yield* Effect.forEach([1, 2], () => sources.prepare([repository]).pipe(Effect.scoped), {
+          concurrency: "unbounded",
+        });
         const packs = yield* fs.readDirectory(`${cache}/objects/pack`);
         // The cache has no refs, so gc writes one cruft pack from Git 2.41 and loose objects before.
         assert.isAtMost(
@@ -753,13 +756,23 @@ describe("the supervisor's source", () => {
       const fetches = logged.filter(
         (event) => event.event === "start" && event.argv?.includes("fetch") === true,
       );
-      assert.lengthOf(fetches, 2);
-      for (const fetch of fetches) {
+      assert.lengthOf(fetches, 4);
+      for (const [index, fetch] of fetches.entries()) {
         // Git gives each child process its parent's session id followed by `/`.
         const tree = logged.filter(
           (event) => event.sid === fetch.sid || event.sid.startsWith(`${fetch.sid}/`),
         );
-        assert.strictEqual(tree.at(-1)?.sid, fetch.sid, "no process the fetch started outlives it");
+        const last = tree.at(-1);
+        assert(last !== undefined);
+        assert.strictEqual(last.sid, fetch.sid, "no child outlives its fetch");
+        const next = fetches[index + 1];
+        if (next !== undefined) {
+          assert.isBelow(
+            logged.indexOf(last),
+            logged.indexOf(next),
+            "fetches of the same cache do not overlap",
+          );
+        }
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
