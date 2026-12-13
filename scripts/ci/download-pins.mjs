@@ -30,12 +30,9 @@ function* downloads(line) {
     for (const [i, word] of words.entries()) {
       const url = word.replace(/^--url=/u, "").replace(/^['"]|['"]$/gu, "");
       if (/^https?:\/\//iu.test(url)) yield url;
-      else if (
-        /^\$/u.test(url) &&
-        !/^(?:-o|-O|--output|--output-document|-H|-X|--max-time)$/u.test(words[i - 1])
-      ) {
-        if (/^\$(?:\{?\w*url\b|\w+\/|\{[^}]+\}\/)/iu.test(url)) yield url;
-      }
+      // Shell scripts also pass a URL variable or append a path to a base URL.
+      if (/^(?:-o|-O|--output|--output-document)$/u.test(words[i - 1])) continue;
+      if (/^\$(?:\{?\w*url\b|\w+\/|\{[^}]+\}\/)/iu.test(url)) yield url;
     }
   }
 }
