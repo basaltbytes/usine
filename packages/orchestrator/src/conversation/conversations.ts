@@ -181,6 +181,8 @@ export class Conversations extends Context.Service<
       key: Option.Option<AnchorKey>,
       reader: Option.Option<GitHubUserId>,
     ) => Effect.Effect<ReadonlyArray<ConversationSummary>, ConversationStoreError>;
+    /** Counts conversations the caller can read that have unread activity for `member`. */
+    readonly unreadCount: (member: GitHubUserId) => Effect.Effect<number, ConversationStoreError>;
     /**
      * Marks `id` read by `member` through the message `through`, or through its last message if
      * `through` is later. Needs `read` on the scope. A marker never moves back, and marking read
@@ -840,6 +842,11 @@ export const conversationsLayer = Layer.effect(
           .map((summary) => ({ summary, at: DateTime.toEpochMillis(lastActivity(summary)) }))
           .sort((left, right) => right.at - left.at)
           .map(({ summary }) => summary);
+      }),
+      unreadCount: Effect.fn("Conversations.unreadCount")(function* (member) {
+        yield* Effect.annotateCurrentSpan({ member });
+        const grants = yield* RequestPermissions;
+        return yield* store.unreadCount(member, (scope) => permits(grants, "read", scope));
       }),
       markRead: Effect.fn("Conversations.markRead")(function* (id, through, member) {
         yield* Effect.annotateCurrentSpan({ conversation: id, through });
