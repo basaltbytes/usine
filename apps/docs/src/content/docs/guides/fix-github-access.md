@@ -124,6 +124,10 @@ When the entry says **GitHub App permissions missing**, the App settings don't r
 
 When the entry says **Permission change not accepted**, the App settings request the permission, and the installation doesn't grant it yet. An owner of the account selects **Open installation** on the entry, reviews the requested permissions, and accepts them.
 
+### Optional access for workflow reruns
+
+If a rerun reports that the App lacks `actions: write`, open the GitHub App settings. Under **Permissions & events > Repository permissions**, set **Actions** to **Read and write** and select **Save changes**. Ask the installation owner to approve the change. The orchestrator uses the grant on its next installation token. Attempt tokens omit it. Without this grant, usine still starts and polls repositories.
+
 ## Renamed, transferred, or deleted repository
 
 When the entry says that a repository is now another one, GitHub redirects the old name to the new one after a rename or a transfer. Replace the old name with the new one in the registry, as described in [Change the registry](#change-the-registry). If the repository moved to another account, the installation must cover that account too.

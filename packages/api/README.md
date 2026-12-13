@@ -10,6 +10,8 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 
 `@usine/api` has its own version number, which is the API's version, and is released apart from `@usine/server`, so that its number changes only when the contract does. Its 0.x versions carry no compatibility promise: before v1, a client must have the release of its server. A client reads `GET /api/versions` (`VersionsApi`) before any other request, and sends its release in the `X-Usine-Api-Version` header; the server names its release in the same header of every response, and answers a request whose header names another release with HTTP 426 `api.version_mismatch`.
 
+`POST /api/github/actions/rerun` accepts a `WorkflowRerun` with `repository`, `workflowRunId`, and `failedOnly`. The `operator.rerunWorkflow` endpoint requires project `operate` access. A `RunFailureNeed` with `incompleteWorkflowRunIds` offers a `usine.rerun_workflow` action for each ID.
+
 ## Agent tools
 
 A run’s changes include `ToolActionView` entries for plugin actions. Each entry identifies the application, tool, arguments, start time, state, and any failure. A failed action has an `EffectFailureView` with moment `tool`. Clients can display it but cannot retry it.

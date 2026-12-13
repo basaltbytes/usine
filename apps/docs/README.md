@@ -30,6 +30,8 @@ Link to site routes, such as `/guides/follow-a-run/`. Update `astro.config.mjs` 
 
 Custom styling lives in `src/styles/theme.css` (palette tokens, typography, clean tabs, Expressive Code copy controls, and 44-pixel mobile menu targets). After generating the site, `test/built-navigation.mjs` verifies that Starlight's `#starlight__sidebar` renders every guide group and its links.
 
+The [CI wait guide](src/content/docs/guides/review-fix-loops.md) covers workflow reruns and completion labels. The [CLI reference](src/content/docs/reference/cli.md) and [Operator API reference](src/content/docs/reference/operator-api.mdx) describe how to request a rerun.
+
 ## Landing page
 
 The landing page is `src/pages/index.astro`, a page of its own outside Starlight, in the web UI's dark theme only. Its components are in `src/components/landing/` and its styles in `src/styles/landing.css`, which copies the dark tokens of `apps/web/src/index.css`.

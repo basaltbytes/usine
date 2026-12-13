@@ -269,6 +269,8 @@ An admitted CI fix closes its source run as `HandedOff` with the fix run ID and 
 
 `CiTimedOut` settles a pending CI deadline, and `CiIncomplete` a partially run workflow, as an `InfraFailure`, preserving the session end time and pushed result. The failed run requires operator attention; settlement does not restart the agent. Its `Failed` state keeps the recorded wait in `unfinishedCi`, so `operatorActions` reports `canApplyCiLabels` and the operator can apply its label changes after CI on the same head passes.
 
+`RunEngine.watchCiRerun` registers an accepted rerun for unresolved incomplete waits with the same repository, workflow run ID, and head. `awaitingCi` includes those failed runs for another CI timeout period, including after a restart. The attempt and its original failure stay in history.
+
 Polling run summaries omit task prompts, step results, attempt prompts, harvested comments, and agent personas from SQL selections. They extract only the pull request URL from a step result. Run and task detail use full snapshots. Board reads select current runs with SQL windows and aggregate historical counts, timing, loop states, and PR links; token attribution reads only run and attempt identities and terminal status. Recent closed-run lists apply their limits in SQL.
 
 ## Persistence contracts
