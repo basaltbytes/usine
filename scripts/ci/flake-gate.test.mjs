@@ -55,15 +55,17 @@ PATH="\${PATH#*:}" exec pnpm "$@"
   assert.equal(readFileSync(join(pkg, "count"), "utf8"), "xxx");
 });
 
-test("the gate skips adding or removing only module tags but repeats a test edit", (t) => {
+test("the gate skips only timing and git tag changes and repeats other edits", (t) => {
   const { cwd, pkg, git, run } = timingFixture(t);
   const added = join(pkg, "test/added.test.mjs");
   const removed = join(pkg, "test/removed.test.mjs");
+  const other = join(pkg, "test/other.test.mjs");
   const edited = join(pkg, "test/edited test.test.mjs");
   const tag = "// @module-tag git\n// @module-tag timing\n";
   const source = 'import { it } from "vitest";\nit("runs", () => {});\n';
   writeFileSync(added, source);
   writeFileSync(removed, tag + source);
+  writeFileSync(other, source);
   writeFileSync(edited, source);
   git("add", "packages/example/test");
   git("commit", "-qm", "base");
@@ -77,10 +79,12 @@ test("the gate skips adding or removing only module tags but repeats a test edit
   assert.match(skipped.stdout, /No changed test files/u);
 
   writeFileSync(edited, tag + source.replace("runs", "edited"));
+  writeFileSync(other, "// @module-tag github\n" + source);
   git("commit", "-qam", "tag and edit a test");
   const mixed = run("./flake-gate.mjs", "node");
   assert.equal(mixed.status, 0, mixed.stderr);
   assert.match(mixed.stdout, /edited test\.test\.mjs/u);
+  assert.match(mixed.stdout, /other\.test\.mjs/u);
   assert.doesNotMatch(mixed.stdout, /(?:added|removed)\.test\.mjs/u);
 });
 

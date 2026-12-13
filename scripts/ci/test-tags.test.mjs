@@ -30,6 +30,8 @@ test("the git tag applies to command names, including the first argument in an a
     'spawnSync("git", args)',
     'execFile(\n  "git", args, callback)',
     'execFileSync("git")',
+    'run("git", args)',
+    'output("git", args)',
     'const argv = ["git", ...args]',
   ]) {
     assert.ok(missingGitTag(command), command);
