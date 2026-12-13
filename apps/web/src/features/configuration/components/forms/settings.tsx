@@ -8,7 +8,7 @@ import {
   withField,
 } from "~/features/configuration/lib/forms";
 import { formCopy, settingsFormFields, settingsExtraCopy } from "~/features/configuration/strings";
-import { Fields } from "./fields";
+import { Fields, FormField } from "./fields";
 
 export const SettingsFields = (fields: FormFieldsProps) => (
   <div className="flex flex-col gap-4">
@@ -56,6 +56,14 @@ export const SettingsFields = (fields: FormFieldsProps) => (
         problems={supervisorProblems(fields.problems)}
       />
     )}
+    <FormField
+      {...fields}
+      path="settings.supervisor_persona"
+      label={settingsExtraCopy.supervisorPersona}
+      description={settingsExtraCopy.supervisorPersonaHint}
+      kind="textarea"
+      optional
+    />
     <Label>
       <Checkbox
         checked={fields.value.tracing !== undefined}

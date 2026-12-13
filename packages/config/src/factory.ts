@@ -1,6 +1,7 @@
 import { catalog } from "@usine/agents/harness";
 import { RoleBinding } from "@usine/core/access";
 import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
+import { AgentPersona } from "@usine/core/agent";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { GitHubIdentityKind } from "@usine/core/github-identity";
@@ -729,6 +730,10 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
   supervisor: Schema.OptionFromOptionalKey(BrainSpec).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /** Trusted Markdown instructions for every supervisor turn in this instance. */
+  supervisorPersona: Schema.OptionFromOptionalKey(AgentPersona).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** Maximum image pull time in minutes, or `None` for no timeout. */
   supervisorImagePullTimeoutMinutes: Schema.OptionFromOptionalKey(PositiveInt).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
@@ -813,6 +818,7 @@ const SettingsFromYaml = Settings.pipe(
     maxAttemptTokens: "max_attempt_tokens",
     maxBackgroundWaitMinutes: "max_background_wait_minutes",
     allowUsageCredits: "allow_usage_credits",
+    supervisorPersona: "supervisor_persona",
     supervisorLimits: "supervisor_limits",
     supervisorImagePullTimeoutMinutes: "supervisor_image_pull_timeout_minutes",
     outputRetentionDays: "output_retention_days",
