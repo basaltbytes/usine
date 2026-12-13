@@ -132,7 +132,7 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { BoardLaneId, BoardMove, boardTaskRuns } from "@usine/api/board";
+import { BoardLaneId, BoardLaneReference, BoardMove, boardTaskRuns } from "@usine/api/board";
 import {
   ColdTranscriptRequest,
   EarlierTranscriptRequest,
@@ -2815,19 +2815,6 @@ describe("Operator", () => {
           runId,
           decision: "approved",
         });
-
-        yield* Ref.set(currentInstance, fixtureInstance);
-        yield* operator.moveBoardItem(
-          BoardMove.make({
-            repository,
-            item: CoreItemNumber.make(31),
-            toLane: BoardLaneId.make("authored:In review"),
-          }),
-        );
-        const mutation = yield* Ref.get(movedLabels);
-        assert(mutation !== null);
-        assert.deepStrictEqual(mutation.add, ["ready-for-review"]);
-        assert.deepStrictEqual(mutation.remove, ["ready"]);
       }).pipe(
         Effect.provide(
           testLayer(approved, movedLabels, overviewReads, projectionRevision).pipe(
@@ -2836,6 +2823,34 @@ describe("Operator", () => {
         ),
       );
     }),
+  );
+
+  it.effect.each(["In review", "authored:In review"])(
+    "applies the authored lane's labels when a move requests %s",
+    (toLane) =>
+      Effect.gen(function* () {
+        const loaded = yield* instance;
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const movedLabels = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const move = BoardMove.make({
+          repository,
+          item: CoreItemNumber.make(31),
+          toLane: BoardLaneReference.make(toLane),
+        });
+        yield* Effect.flatMap(Operator, (operator) => operator.moveBoardItem(move)).pipe(
+          Effect.provide(
+            testLayer(approved, movedLabels, reads, revision).pipe(
+              Layer.provide(fixedInstanceLayer(loaded)),
+            ),
+          ),
+        );
+        const mutation = yield* Ref.get(movedLabels);
+        assert(mutation !== null);
+        assert.deepStrictEqual(mutation.add, ["ready-for-review"]);
+        assert.deepStrictEqual(mutation.remove, ["ready"]);
+      }),
   );
 
   it.effect(
@@ -2857,7 +2872,7 @@ describe("Operator", () => {
                 BoardMove.make({
                   repository: target,
                   item: CoreItemNumber.make(item),
-                  toLane: BoardLaneId.make(toLane),
+                  toLane: BoardLaneReference.make(toLane),
                 }),
               )
               .pipe(Effect.flip);
@@ -5116,6 +5131,19 @@ describe("Operator write access", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
           for (const operation of operations) yield* verify(operator, operation);
+          const hiddenMove = yield* operator
+            .resolveWrite({
+              operation: "moveBoardItem",
+              input: BoardMove.make({ ...move, toLane: BoardLaneReference.make("Nowhere") }),
+            })
+            .pipe(
+              Effect.provideService(RequestPermissions, [
+                PermissionGrant.make({ permission: "read", scope: beta }),
+              ]),
+              Effect.flip,
+            );
+          assert.strictEqual(hiddenMove._tag, "CallTargetNotFoundError");
+          assert.strictEqual(hiddenMove.message, "The repository of the call was not found.");
           assert.isTrue(writeDeclarations.rerunWorkflow.grantable);
           const unregistered = WorkflowRerun.make({
             ...samples.rerunWorkflow.input,

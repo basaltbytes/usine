@@ -3,7 +3,7 @@ import { apiError } from "@usine/api/messages";
 import type { ConfigurationEntityRequest } from "@usine/api/configuration";
 import type { TranscriptRequest } from "@usine/api/transcript";
 import type { ConfigurationRevisionNumber } from "@usine/config/configuration";
-import type { BoardLaneId } from "@usine/api/board";
+import { type BoardLaneId, laneErrorData, writableLaneIds } from "@usine/api/board";
 import type { GitHubItemNumber } from "@usine/github/item";
 import type { ProjectId } from "@usine/core/project";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -101,16 +101,19 @@ export const navigationRead = Effect.map(fullOverviewRead, navigationView);
 /** Serves `GET /api/views/attention`: the attention entries for the caller. */
 export const attentionRead = Effect.map(fullOverviewRead, attentionView);
 
-/** Serves `GET /api/views/projects/:project`: the whole project for the caller. */
-export const fullProjectRead = (id: ProjectId) =>
+const findProject = (id: ProjectId) =>
   fromOperator((operator) => operator.overview).pipe(
     Effect.flatMap((overview) => {
       const project = overview.projects.find((candidate) => candidate.id === id);
       return project === undefined
         ? Effect.fail(apiError(ProjectNotFound, { project: id }))
-        : forCaller(personalProject)(project);
+        : Effect.succeed(project);
     }),
   );
+
+/** Serves `GET /api/views/projects/:project`: the whole project for the caller. */
+export const fullProjectRead = (id: ProjectId) =>
+  findProject(id).pipe(Effect.flatMap(forCaller(personalProject)));
 
 /** Serves `GET /api/projects/:project`: the project's summary for the caller. */
 export const projectRead = (id: ProjectId) => Effect.map(fullProjectRead(id), projectSummary);
@@ -120,18 +123,14 @@ export const projectBoardRead = (id: ProjectId) => Effect.map(fullProjectRead(id
 
 /** Serves the page of a project lane's cards from `offset`, for the caller. */
 export const laneItemsRead = (project: ProjectId, laneId: BoardLaneId, offset: number) =>
-  fromOperator((operator) => operator.overview).pipe(
-    Effect.flatMap((overview) => {
-      const lane = overview.projects
-        .find(({ id }) => id === project)
-        ?.board.lanes.find(({ id }) => id === laneId);
+  findProject(project).pipe(
+    Effect.flatMap(({ board }) => {
+      const lane = board.lanes.find(({ id }) => id === laneId);
       if (lane === undefined)
         return Effect.fail(
           apiError(LaneNotFound, {
-            lane: laneId,
-            reason: "read",
-            writableLanes: "",
-            writableCount: 0,
+            ...laneErrorData(laneId, writableLaneIds(board)),
+            reason: "missing",
           }),
         );
       const page = pageOf(lane.items, offset, LANE_PAGE_CARDS);

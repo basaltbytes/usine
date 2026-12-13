@@ -1,7 +1,7 @@
 import { GitHubItemNumber } from "@usine/github/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
-import { BoardLaneId } from "@usine/api/board";
+import { BoardLaneId, BoardLaneReference, laneErrorData } from "@usine/api/board";
 import { LaneNotFound, LaneReadOnly } from "@usine/api/errors";
 import { apiError, mergeRefusalError } from "@usine/api/messages";
 import { MergeRefusal } from "@usine/core/merge";
@@ -44,16 +44,9 @@ export class BoardItemNotFoundError extends Schema.TaggedError<
 
 const laneDestination = {
   repository: RepositoryName,
-  /** The requested ID or name. */
-  lane: BoardLaneId,
+  lane: BoardLaneReference,
   writableLaneIds: Schema.Array(BoardLaneId),
 };
-
-const laneData = ({ lane, writableLaneIds }: BoardLaneNotFoundError | BoardLaneReadOnlyError) => ({
-  lane,
-  writableLanes: writableLaneIds.join(", "),
-  writableCount: writableLaneIds.length,
-});
 
 /** No lane ID or unique lane name matches the requested destination. */
 export class BoardLaneNotFoundError extends Schema.TaggedError<
@@ -64,7 +57,10 @@ export class BoardLaneNotFoundError extends Schema.TaggedError<
   ambiguous: Schema.Boolean,
 }) {
   get data(): LaneNotFound["data"] {
-    return { ...laneData(this), reason: this.ambiguous ? "ambiguous" : "missing" };
+    return {
+      ...laneErrorData(this.lane, this.writableLaneIds),
+      reason: this.ambiguous ? "ambiguous" : "missing",
+    };
   }
   override get message() {
     return plainText(apiError(LaneNotFound, this.data).message);
@@ -77,7 +73,7 @@ export class BoardLaneReadOnlyError extends Schema.TaggedError<
   Brand.Brand<"@usine/orchestrator/operator/errors/BoardLaneReadOnlyError">
 >("@usine/orchestrator/BoardLaneReadOnlyError")("BoardLaneReadOnlyError", laneDestination) {
   get data() {
-    return laneData(this);
+    return laneErrorData(this.lane, this.writableLaneIds);
   }
   override get message() {
     return plainText(apiError(LaneReadOnly, this.data).message);

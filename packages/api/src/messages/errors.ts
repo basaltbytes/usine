@@ -192,7 +192,7 @@ export const errorEntries = {
   "usine.item_not_found": error(ItemNotFound, "Item {repository}#{item} isn't on the board."),
   "usine.lane_not_found": error(
     LaneNotFound,
-    `{reason, select, ambiguous {More than one lane is named {lane}.} other {Lane {lane} was not found on the board.}}{reason, select, read {} other { ${laneAdvice}}}`,
+    `{reason, select, ambiguous {More than one lane is named {lane}.} other {Lane {lane} was not found on the board.}} ${laneAdvice}`,
   ),
   "usine.lane_read_only": error(LaneReadOnly, `Lane {lane} is read-only. ${laneAdvice}`),
   "usine.loop_not_found": error(

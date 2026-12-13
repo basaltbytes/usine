@@ -1536,7 +1536,12 @@ describe("operator HTTP API", () => {
 
         // Authored fields are validated strictly, although JSON is accepted regardless of
         // Content-Type.
-        for (const body of ["{", '{"toLane":"authored:Review","typo":true}', '{"toLane":42}']) {
+        for (const body of [
+          "{",
+          '{"toLane":"authored:Review","typo":true}',
+          '{"toLane":42}',
+          '{"toLane":""}',
+        ]) {
           const invalid = yield* Effect.promise(() =>
             rejectingApp.handler(
               new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {

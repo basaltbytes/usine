@@ -46,6 +46,7 @@ it.each([
     'HTTP 409 usine.lane_read_only: Read-only.\n{"code":"usine.lane_read_only","message":"Read-only."}',
     "Read-only.",
   ],
+  ['HTTP 500\n{"message":"First.\\nSecond."}', "First."],
   ['HTTP 500\n{"message":', "HTTP 500"],
   ['HTTP 500\n{"message":" "}', "HTTP 500"],
   ['HTTP 2 stream reset\n{"message":"Retry later."}', "HTTP 2 stream reset"],

@@ -28,6 +28,7 @@ import {
   BoardTaskView,
   BoardItemLink,
   BoardLaneId,
+  BoardLaneReference,
   BoardMove,
   BoardPullRequestView,
   BoardView,
@@ -503,7 +504,7 @@ describe("Board projection", () => {
           BoardMove.make({
             repository,
             item: CoreItemNumber.make(33),
-            toLane: BoardLaneId.make(lane),
+            toLane: BoardLaneReference.make(lane),
           }),
         );
       assert.strictEqual((yield* resolve("Ready")).id, "authored:Ready");

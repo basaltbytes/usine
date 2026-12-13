@@ -1,4 +1,4 @@
-import type { BoardMove, BoardView } from "@usine/api/board";
+import { type BoardMove, type BoardView, writableLaneIds } from "@usine/api/board";
 import type { LoadedInstance } from "@usine/config/instance";
 import { boardRepositories } from "@usine/config/project";
 import type { BillingPools } from "@usine/core/agent/pool";
@@ -6,7 +6,7 @@ import { canonicalRepositoryName } from "@usine/core/repository";
 import type { ItemProjectionReader } from "@usine/engine/item-projection";
 import type { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import type { RunReader } from "@usine/engine/run-reader";
-import { Effect, Option } from "effect";
+import { Effect, Option, String } from "effect";
 import { projectBoard } from "../board/projection.ts";
 import { readBoardItems } from "../board/selection.ts";
 import { readRunningEvents, runSummaryView, declaredWorkers } from "./projection.ts";
@@ -24,16 +24,14 @@ export const resolveBoardLane = Effect.fn("Board.resolveLane")(function* (
 ) {
   yield* Effect.annotateCurrentSpan({ repository, item, lane: toLane });
   const byId = board.lanes.find(({ id }) => id === toLane);
-  const requested: string = toLane;
-  const named = byId === undefined ? board.lanes.filter(({ name }) => name === requested) : [];
+  const named =
+    byId === undefined ? board.lanes.filter(({ name }) => String.Equivalence(name, toLane)) : [];
   const target = byId ?? (named.length === 1 ? named[0] : undefined);
   if (target?._tag === "WritableBoardLane") return target;
   const destination = {
     repository,
     lane: toLane,
-    writableLaneIds: board.lanes.flatMap((lane) =>
-      lane._tag === "WritableBoardLane" ? [lane.id] : [],
-    ),
+    writableLaneIds: writableLaneIds(board),
   };
   if (target !== undefined) return yield* BoardLaneReadOnlyError.make(destination);
   return yield* BoardLaneNotFoundError.make({
