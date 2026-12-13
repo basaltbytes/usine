@@ -12,7 +12,6 @@ import { BoardMove } from "@usine/api/board";
 import type { ConfigurationInputs } from "../configuration/declarations.ts";
 import { LoopDraft } from "@usine/api/configuration";
 import {
-  ConfigurationEntityRequest,
   ConfigurationDraft,
   ConfigurationReplacement,
   ConfigurationWrite,
@@ -131,15 +130,18 @@ const upgradeRequestOf = decodePayload(UpgradeRequest);
 const nothing: Decode<void> = () => Effect.void;
 const loopDraftOf = decodePayload(LoopDraft);
 const entityParamsOf = decodeParams(entityParams);
-const entityRequestWith = <S extends Schema.Codec<unknown, unknown>>(
+const entityRequestWith = <
+  S extends Schema.Codec<ConfigurationDraft | ConfigurationReplacement, unknown>,
+>(
   payload: S,
-): Decode<ConfigurationEntityRequest> => {
+): Decode<ConfigurationInputs["replaceConfigurationEntity"]> => {
   const payloadOf = decodePayload(payload);
   return (raw) =>
-    Effect.map(entityParamsOf(raw), (params) => ConfigurationEntityRequest.make(params)).pipe(
-      Effect.tap(() => payloadOf(raw)),
+    Effect.zipWith(entityParamsOf(raw), payloadOf(raw), (params, body) =>
+      params.kind === "project" ? { ...params, body } : params,
     );
 };
+const configurationWriteOf = decodePayload(ConfigurationWrite);
 
 /**
  * Decodes the input of each write operation from its path parameters and body, with the
@@ -219,7 +221,8 @@ const callInputs: CallInputDecoders = {
   checkLoop: (raw) => Effect.map(loopDraftOf(raw), (draft) => draft.name),
   draftConfigurationEntity: entityRequestWith(ConfigurationDraft),
   replaceConfigurationEntity: entityRequestWith(ConfigurationReplacement),
-  deleteConfigurationEntity: entityRequestWith(ConfigurationWrite),
+  deleteConfigurationEntity: (raw) =>
+    Effect.tap(entityParamsOf(raw), () => configurationWriteOf(raw)),
   // A supervisor turn can't request a revert; its arguments decide nothing.
   revertConfigurationRevision: nothing,
 };
@@ -251,7 +254,7 @@ type ResolvedParameters = {
   readonly [K in CallOperation]?: (input: CallInputs[K]) => Readonly<Record<string, string>>;
 };
 
-const entityIdentifier = (request: ConfigurationEntityRequest) => ({
+const entityIdentifier = (request: ConfigurationInputs["replaceConfigurationEntity"]) => ({
   identifier: request.identifier,
 });
 const resolvedParameters: ResolvedParameters = {

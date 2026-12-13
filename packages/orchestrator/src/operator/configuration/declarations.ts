@@ -14,7 +14,7 @@ import {
 import type { LoopName } from "@usine/core/loop";
 import type { WritePermission } from "@usine/core/permission-request";
 import { Effect, Option, Schema } from "effect";
-import { entityRequirement, loopScope } from "../access.ts";
+import { entityRequirement, entityWriteOf, loopScope } from "../access.ts";
 import type { GrantStatement } from "../operations/declarations.ts";
 import {
   CallRefusedError,
@@ -24,7 +24,18 @@ import {
   findable,
   readable,
 } from "../operations/resolution.ts";
-import { ConfigurationEntityRequest } from "@usine/api/configuration";
+import type {
+  ConfigurationDraft,
+  ConfigurationEntityRequest,
+  ConfigurationReplacement,
+} from "@usine/api/configuration";
+import type { ConfigParser } from "@usine/config/parser";
+import { parseConfigurationEntity } from "@usine/config/folder-codec";
+
+/** A project draft or replacement needs its proposed value to distinguish lane edits. */
+type EntityInput = Pick<ConfigurationEntityRequest, "kind" | "identifier"> & {
+  readonly body?: ConfigurationDraft | ConfigurationReplacement;
+};
 
 /**
  * The input that decides the target of each configuration write: the operations of the operator
@@ -34,9 +45,9 @@ export interface ConfigurationInputs {
   /** The loop that the draft names. */
   readonly checkLoop: LoopName;
   /** The entity that the draft is of; the draft is stored nowhere. */
-  readonly draftConfigurationEntity: ConfigurationEntityRequest;
-  readonly replaceConfigurationEntity: ConfigurationEntityRequest;
-  readonly deleteConfigurationEntity: ConfigurationEntityRequest;
+  readonly draftConfigurationEntity: EntityInput;
+  readonly replaceConfigurationEntity: EntityInput;
+  readonly deleteConfigurationEntity: EntityInput;
   /** A supervisor turn can't request a revert, so nothing decides its target. */
   readonly revertConfigurationRevision: void;
 }
@@ -60,11 +71,7 @@ export interface ConfigurationTarget {
   readonly scope: AccessScope;
   /** The permission that the editor checks on `scope` before it saves. */
   readonly permission: "maintain" | "admin";
-  /**
-   * The permission that a request of the write states. A maintainer can change only a project's
-   * lanes, which the editor checks against the stored value when it saves. A request can't compare
-   * the change with the stored value, so a project write states `admin`.
-   */
+  /** A project write requests admin unless it changes only the stored project's lanes. */
   readonly requested: WritePermission;
 }
 
@@ -111,6 +118,7 @@ interface ConfigurationDeclaration<Input> extends GrantStatement {
   readonly resolve: (
     input: Input,
     entities: ReadonlyArray<ConfigurationEntity>,
+    parser: ConfigParser["Service"],
   ) => Effect.Effect<FoundConfigurationTarget<Input>, CallTargetNotFoundError | CallRefusedError>;
 }
 
@@ -145,9 +153,9 @@ const ambiguousLoop = Effect.fnUntraced(function* (
   });
 });
 
-const entityWrite: Omit<ConfigurationDeclaration<ConfigurationEntityRequest>, "grantable"> = {
+const entityWrite: Omit<ConfigurationDeclaration<EntityInput>, "grantable"> = {
   permission: "maintain",
-  resolve: Effect.fnUntraced(function* (request, entities) {
+  resolve: Effect.fnUntraced(function* (request, entities, parser) {
     const key = Schema.decodeUnknownOption(ConfigurationEntityKey)(request);
     if (Option.isNone(key))
       return yield* refuse("Pass kind as a configuration entity kind, and identifier.");
@@ -161,15 +169,28 @@ const entityWrite: Omit<ConfigurationDeclaration<ConfigurationEntityRequest>, "g
     if (Option.isNone(resolved)) return yield* ambiguousLoop(entities, key.value);
     const lookup = Effect.map(Effect.fromOption(entityWriteTarget(resolved.value)), (found) => ({
       found,
-      input: ConfigurationEntityRequest.make({
-        kind: resolved.value.kind,
-        identifier: resolved.value.identifier,
-      }),
+      input: { ...request, identifier: resolved.value.identifier },
     }));
     // As for a worker, the scope of an instance entity is not read.
-    return yield* kind === "loop" || kind === "project" || kind === "label"
+    const target = yield* kind === "loop" || kind === "project" || kind === "label"
       ? readable(kind, lookup, ({ found }) => found.scope)
       : findable(kind, lookup);
+    if (kind !== "project" || request.body === undefined) return target;
+    const before = entities.find(({ key }) => key.key === resolved.value.key);
+    if (before === undefined) return target;
+    const after =
+      request.body.text === undefined
+        ? request.body.value
+        : yield* parseConfigurationEntity(parser, resolved.value, request.body.text).pipe(
+            Effect.mapBoth({
+              onSuccess: ({ value }) => value,
+              onFailure: () => CallRefusedError.make({ message: "The project text is invalid." }),
+            }),
+          );
+    const write = entityWriteOf({ before: Option.some(before.value), after: Option.some(after) });
+    return write === "lanes"
+      ? { ...target, found: { ...target.found, requested: target.found.permission } }
+      : target;
   }),
 };
 
@@ -218,9 +239,10 @@ export const isConfigurationOperation = (name: string): name is ConfigurationOpe
 export const resolveConfigurationRequest = <K extends ConfigurationOperation>(
   entities: ReadonlyArray<ConfigurationEntity>,
   request: ConfigurationRequest<K>,
+  parser: ConfigParser["Service"],
 ): Effect.Effect<ConfigurationResolution<K>, CallTargetNotFoundError | CallRefusedError> => {
   const declaration = configurationDeclarations[request.operation];
-  return Effect.map(declaration.resolve(request.input, entities), ({ found, input }) => ({
+  return Effect.map(declaration.resolve(request.input, entities, parser), ({ found, input }) => ({
     target: callTarget(found.target),
     scope: found.scope,
     permission: found.requested,
