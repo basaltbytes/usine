@@ -2,9 +2,22 @@ import { assert } from "@effect/vitest";
 import { catalog } from "@usine/api/messages";
 import { type Can, allowed, refused } from "@usine/core/can";
 import { Message, MessageCode, type MessageEntry, renderMessageResult } from "@usine/core/message";
-import { Result, Schema } from "effect";
+import { ConversationId } from "@usine/core/conversation";
+import { CallTarget, PermissionRequestId } from "@usine/core/permission-request";
+import { PermissionRequestFact } from "../../src/operator/needs/fact.ts";
+import { DateTime, Result, Schema } from "effect";
 import type { KnownRunStateView, RunCan, RunStateTag } from "@usine/api/run";
 import type { KnownNeedView, NeedView } from "@usine/api/needs";
+
+/** A waiting request that can only be cleared by answering it. */
+export const permissionRequestFact = PermissionRequestFact.make({
+  id: "permission:r1",
+  conversation: ConversationId.make("c1"),
+  request: PermissionRequestId.make("r1"),
+  summary: "Approve a run",
+  target: CallTarget.make("run run-1"),
+  since: DateTime.makeUnsafe("2026-12-01T10:00:00.000Z"),
+});
 
 const notAllowed = refused(
   Message.make({
