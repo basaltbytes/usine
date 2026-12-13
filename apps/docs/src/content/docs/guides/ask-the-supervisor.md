@@ -35,7 +35,13 @@ curl --fail-with-body https://usine.example.com/api/conversations \
   -d '{"scope":{"_tag":"Project","project":"alpha"},"message":{"body":"Which runs need attention?"}}'
 ```
 
-Use the returned `conversation.id` in `POST /api/conversations/:conversation/messages` to send a follow-up. If the token limits operations, include `conversation.startConversation` to start threads and `conversation.postMessage` to reply.
+Use the returned `conversation.id` in `GET /api/conversations/:conversation` to read the answer and in `POST /api/conversations/:conversation/messages` to send a follow-up.
+
+If you restrict **Operations** on the device token, the same limits apply to the supervisor's reads on each turn. Allow the operations the script and the supervisor need.
+
+- To start a thread, allow `conversation.startConversation`. To send follow-ups, allow `conversation.postMessage`.
+- To read the answer, allow `conversation.conversation`. If the script reads turn events instead, allow `conversation.conversationEvents`.
+- For the question above, allow `operator.desk` so the supervisor can see which runs need attention. Add `operator.detail` if it needs to inspect individual runs.
 
 ## Links in answers
 
