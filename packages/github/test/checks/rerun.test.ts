@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { WorkflowRerun, WorkflowRunId } from "@usine/core/ci";
 import { Effect } from "effect";
 import { GitHubChecks } from "../../src/checks.ts";
-import { head, json, repository, withClient } from "./support.ts";
+import { head, json, repository, withClient, withoutActions } from "./support.ts";
 
 const request = WorkflowRerun.make({
   repository,
@@ -84,5 +84,15 @@ it.effect("names actions: write when GitHub refuses a rerun", () =>
         method === "GET" ? json(run) : new Response(null, { status: 403 }),
       ),
     ),
+  ),
+);
+
+it.effect("refuses a withheld Actions grant before contacting GitHub", () =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip((yield* GitHubChecks).rerunWorkflow(request));
+    assert.equal(error._tag, "AppPermissionError");
+    assert.include(error.message, "actions: write");
+  }).pipe(
+    Effect.provide(withClient(() => assert.fail("unexpected GitHub request"), withoutActions)),
   ),
 );

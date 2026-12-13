@@ -15,35 +15,39 @@ import {
 } from "../../src/installation.ts";
 
 export const repository = RepositoryName.make("basaltbytes/usine");
-const token = InstallationToken.make({
-  actionsWrite: true,
-  value: Redacted.make("item-writer-token"),
-  expiresAt: DateTime.makeUnsafe("2026-09-01T22:00:00Z"),
-  scope: InstallationWide.make(),
-});
+const token = (actionsWrite: boolean) =>
+  InstallationToken.make({
+    actionsWrite,
+    value: Redacted.make("item-writer-token"),
+    expiresAt: DateTime.makeUnsafe("2026-09-01T22:00:00Z"),
+    scope: InstallationWide.make(),
+  });
 
-const appLayer = Layer.succeed(GitHubApp)({
-  installation: Effect.succeed(
-    Installation.make({
-      id: InstallationId.make(77),
-      accountLogin: "basaltbytes",
-      appSlug: AppSlug.make("usine-basaltbytes"),
-      workflows: "granted",
-      checks: "granted",
-    }),
-  ),
-  repositories: Effect.die("unused installation repositories"),
-  installationToken: Effect.succeed(token),
-  botAccount: Effect.die("unused"),
-  projectAccess: () => Effect.die("unused"),
-  installationUrl: Effect.die("unused installation URL"),
-  configureWebhook: () => Effect.die("unused webhook configuration"),
-  deliveries: () => Effect.die("unused webhook deliveries"),
-  workerToken: () => Effect.die("unused"),
-});
+const appLayer = (actionsWrite: boolean) =>
+  Layer.succeed(GitHubApp)({
+    installation: Effect.succeed(
+      Installation.make({
+        id: InstallationId.make(77),
+        accountLogin: "basaltbytes",
+        appSlug: AppSlug.make("usine-basaltbytes"),
+        workflows: "granted",
+        checks: "granted",
+        actions: actionsWrite ? "granted" : "withheld",
+      }),
+    ),
+    repositories: Effect.die("unused installation repositories"),
+    installationToken: Effect.succeed(token(actionsWrite)),
+    botAccount: Effect.die("unused"),
+    projectAccess: () => Effect.die("unused"),
+    installationUrl: Effect.die("unused installation URL"),
+    configureWebhook: () => Effect.die("unused webhook configuration"),
+    deliveries: () => Effect.die("unused webhook deliveries"),
+    workerToken: () => Effect.die("unused"),
+  });
 
 /** The App identity of the App `usine-basaltbytes`, which posts the check runs left out of CI. */
-export const identityLayer = appIdentityLayer.pipe(Layer.provide(appLayer));
+export const identityLayer = appIdentityLayer.pipe(Layer.provide(appLayer(true)));
+export const withoutActions = appIdentityLayer.pipe(Layer.provide(appLayer(false)));
 
 export const head = CommitSha.make("a".repeat(40));
 export const withClient = (

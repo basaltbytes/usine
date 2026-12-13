@@ -5,6 +5,7 @@ import {
   describeUnverifiedHandoff,
   distinctEffects,
   UnverifiedHandoff,
+  WorkflowRerun,
 } from "../src/ci.ts";
 it.effect("upgrades old CI changes to bound effects and removes duplicate actions", () =>
   Effect.gen(function* () {
@@ -57,4 +58,18 @@ it.effect.each([
       assert.strictEqual(reason._tag, stored._tag);
       assert.include(describeUnverifiedHandoff(reason), described);
     }),
+);
+
+it.effect("requires a repository, a positive workflow run ID and a choice of jobs", () =>
+  Effect.gen(function* () {
+    const decode = Schema.decodeUnknownEffect(WorkflowRerun);
+    const input = { repository: "owner/repo", workflowRunId: 12345678901, failedOnly: false };
+    const request = yield* decode(input);
+    assert.strictEqual(request.workflowRunId, input.workflowRunId);
+    assert.isFalse(request.failedOnly);
+    yield* Effect.flip(decode({ ...input, repository: "repo" }));
+    yield* Effect.flip(decode({ ...input, workflowRunId: 0 }));
+    yield* Effect.flip(decode({ ...input, workflowRunId: 1.5 }));
+    yield* Effect.flip(decode({ ...input, failedOnly: "false" }));
+  }),
 );
