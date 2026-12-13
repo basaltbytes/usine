@@ -44,6 +44,7 @@ export interface WriteInputs {
   readonly discardLeftovers: WorkerName;
   readonly runPluginPreflight: PluginName;
   readonly upgradeStatus: void;
+  readonly checkUpgrade: void;
   readonly cancelUpgrade: void;
   readonly requestUpgrade: void;
   readonly workers: void;
@@ -113,6 +114,7 @@ export interface WriteLookups {
   readonly discardLeftovers: never;
   readonly runPluginPreflight: never;
   readonly upgradeStatus: never;
+  readonly checkUpgrade: never;
   readonly cancelUpgrade: never;
   readonly requestUpgrade: never;
   readonly workers: never;
@@ -269,6 +271,7 @@ export const writeDeclarations: WriteDeclarations = {
   discardLeftovers: { ...worker, grantable: false },
   runPluginPreflight: { ...plugin, grantable: false },
   upgradeStatus: { ...instance, grantable: false },
+  checkUpgrade: { ...instance, grantable: false },
   cancelUpgrade: { ...instance, grantable: false },
   requestUpgrade: { ...instance, grantable: false },
   workers: { ...instance, grantable: false },

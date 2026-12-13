@@ -176,6 +176,8 @@ For an instance that pins `@usine/server` in `package.json`, `usine status` and 
 
 A global npm installation managed by systemd or launchd checks for upgrades every five minutes. Run `usine config edit settings instance` to configure `settings.upgrade_channel: latest` or `next` and `settings.upgrade_mode: off`, `propose`, or `automatic`. The defaults are `latest` and `propose`. Before offering an upgrade or draining attempts, the server checks that every `@usine/*` dependency, including transitive dependencies, resolves on the registry. If a package is unavailable, the server keeps admitting attempts and checks again in the next cycle.
 
+Instance admins can send `POST /api/upgrade/check` without a body to refresh the release shown in Settings and by `GET /api/upgrade`. The response contains the updated status. Only the scheduled check can start an automatic upgrade.
+
 Upgrade status retains the last fully verified version for the selected channel while a check is running or a newer release is incomplete. Registry probe details stay in the server log; the status message explains pending upgrade waits and upgrade failures.
 
 Managed upgrades are available after GitHub App setup finishes. During setup, upgrade requests explain that setup must finish first. If the service stops during the helper's health check, the recorded failure includes its state and exit status or signal. A failed start reports the start command's exit status; a readiness timeout means the service kept running until the deadline passed.

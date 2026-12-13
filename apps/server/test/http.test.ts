@@ -1049,6 +1049,20 @@ describe("operator HTTP API", () => {
           (yield* Schema.decodeUnknownEffect(UpgradeView)(actual2)).channel,
           "next",
         );
+        const checked = yield* Effect.promise(() =>
+          upgradeApp.handler(
+            new Request("http://localhost/api/upgrade/check", {
+              headers: authorization,
+              method: "POST",
+            }),
+          ),
+        );
+        assert.strictEqual(checked.status, 200);
+        const refreshed = yield* Effect.promise(() => checked.json());
+        assert.strictEqual(
+          (yield* Schema.decodeUnknownEffect(UpgradeView)(refreshed)).available,
+          "1.0.1",
+        );
         const invalid = yield* Effect.promise(() =>
           upgradeApp.handler(
             new Request("http://localhost/api/upgrade", {

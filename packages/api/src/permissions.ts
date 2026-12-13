@@ -28,6 +28,7 @@ type MemberPermission = "public" | "read" | "operate" | "maintain" | "admin";
  */
 export const operatorPermissions = {
   upgradeStatus: "admin",
+  checkUpgrade: "admin",
   cancelUpgrade: "admin",
   requestUpgrade: "admin",
   serverVersion: "public",

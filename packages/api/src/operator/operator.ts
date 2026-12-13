@@ -359,6 +359,15 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Returns the running release, available release, and upgrade progress.",
         ),
+      HttpApiEndpoint.post("checkUpgrade", "/api/upgrade/check", {
+        error: upgradeErrors,
+        success: UpgradeView,
+      })
+        .annotate(OpenApi.Summary, "Check for an upgrade")
+        .annotate(
+          OpenApi.Description,
+          "Checks the configured channel and returns the updated upgrade status without requesting installation. Skips the registry lookup when upgrades are off or unsupported. If verification fails, the server keeps the last verified release.",
+        ),
       HttpApiEndpoint.delete("cancelUpgrade", "/api/upgrade", {
         error: upgradeErrors,
         success: acknowledged,

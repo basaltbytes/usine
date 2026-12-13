@@ -14,6 +14,8 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 
 `POST /api/github/actions/rerun` accepts a `WorkflowRerun` with `repository`, `workflowRunId`, and `failedOnly`. The `operator.rerunWorkflow` endpoint requires project `operate` access. A `RunFailureNeed` with `incompleteWorkflowRunIds` offers a `usine.rerun_workflow` action for each ID.
 
+`operator.checkUpgrade` (`POST /api/upgrade/check`) takes no body and returns the refreshed `UpgradeView`. It requires instance `admin` access. Use `operator.upgradeStatus` to read the cached result.
+
 ## Agent tools
 
 A run’s changes include `ToolActionView` entries for plugin actions. Each entry identifies the application, tool, arguments, start time, state, and any failure. A failed action has an `EffectFailureView` with moment `tool`. Clients can display it but cannot retry it.
