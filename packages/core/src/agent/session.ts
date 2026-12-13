@@ -163,6 +163,15 @@ export class TextOutput extends Schema.TaggedClass<
   text: Schema.NonEmptyString,
 }) {}
 
+/** The reasoning text that the harness exposed for a completed block. */
+export class ReasoningOutput extends Schema.TaggedClass<
+  ReasoningOutput,
+  Brand.Brand<"@usine/core/agent/session/ReasoningOutput">
+>("Agent/ReasoningOutput")("ReasoningOutput", {
+  session: AgentSession,
+  text: Schema.NonEmptyString,
+}) {}
+
 /** The start of a tool call; `callId` matches the corresponding `ToolFinished`. */
 export class ToolStarted extends Schema.TaggedClass<
   ToolStarted,
@@ -518,6 +527,7 @@ export class ProviderAnswered extends Schema.TaggedClass<
 export const AgentSessionEvent = Schema.Union([
   SessionStarted,
   TextOutput,
+  ReasoningOutput,
   ToolStarted,
   ToolFinished,
   PoolRateLimitsUpdated,

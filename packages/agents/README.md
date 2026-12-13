@@ -231,6 +231,8 @@ At `session.execution.succeeded`, the runtime judges by the events that it handl
 
 ## Session events and operator actions
 
+Claude Code and Pi record completed assistant thinking blocks as `ReasoningOutput`. Codex records the content of each completed reasoning item, or its summary when the provider supplies only a summary. These events preserve the text separately from the session's answer.
+
 Child output becomes typed events: `SessionStarted`, `TextOutput` for completed assistant text (streaming deltas stay out of the transcript), tool calls, pool observations, and `SessionFinished`. Each child session has one parent session; recursive child events can't enter the public model.
 
 `ChildRequest.idle` restores a completed report without starting a turn. Release returns that report unless the child is paused; operator guidance starts another turn. `SessionIdle.message` supplies the report for durable recovery.

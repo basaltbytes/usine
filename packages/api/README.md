@@ -14,6 +14,8 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 
 `POST /api/github/actions/rerun` accepts a `WorkflowRerun` with `repository`, `workflowRunId`, and `failedOnly`. The `operator.rerunWorkflow` endpoint requires project `operate` access. A `RunFailureNeed` with `incompleteWorkflowRunIds` offers a `usine.rerun_workflow` action for each ID.
 
+Conversation events and run transcripts carry completed reasoning as `ReasoningOutput`. Its `text` field contains the full text supplied by the harness. Read assistant messages from `TextOutput`.
+
 `conversation.unreadConversations` (`GET /api/conversations/unread`) returns `{ count }` for the calling member’s readable conversations. A conversation change invalidates the count and the list. Marking a conversation read updates only that member’s state and sends no change notice.
 
 ## Agent tools

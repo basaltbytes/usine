@@ -9,6 +9,7 @@ import {
   SessionFinished,
   SessionTokensUpdated,
   TokenCount,
+  ReasoningOutput,
   TextOutput,
   ToolFinished,
   ToolStarted,
@@ -384,6 +385,12 @@ export const subscribePiSession = (
             }),
           );
           offer(ProviderAnswered.make({ session }));
+        }
+        if (message.role === "assistant") {
+          for (const block of message.content) {
+            if (block.type === "thinking" && block.redacted !== true && block.thinking.length > 0)
+              offer(ReasoningOutput.make({ session, text: block.thinking }));
+          }
         }
       }
       if (event.type === "auto_retry_start") {

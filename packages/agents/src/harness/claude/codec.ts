@@ -5,6 +5,7 @@ import {
   type AgentSession,
   BackgroundWork,
   type BackgroundWorkKind,
+  ReasoningOutput,
   TextOutput,
   ToolFinished,
   ToolStarted,
@@ -21,6 +22,10 @@ import { Receipt } from "../receipts.ts";
 const ClaudeTextBlock = Schema.Struct({
   type: Schema.Literal("text"),
   text: Schema.NonEmptyString,
+});
+const ClaudeThinkingBlock = Schema.Struct({
+  type: Schema.Literal("thinking"),
+  thinking: Schema.NonEmptyString,
 });
 const ClaudeContentMessage = Schema.Struct({
   type: Schema.Literals(["assistant", "user"]),
@@ -263,9 +268,10 @@ export const sessionEventsFrom = (
   const open = new Map(tools.map(({ callId, tool }) => [callId, tool]));
   if (Schema.is(ClaudeContentMessage)(message))
     for (const block of message.message.content) {
-      // Emits only text blocks of completed assistant messages; streaming deltas are not recorded.
       if (message.type === "assistant" && Schema.is(ClaudeTextBlock)(block)) {
         events.push(TextOutput.make({ session, text: block.text }));
+      } else if (message.type === "assistant" && Schema.is(ClaudeThinkingBlock)(block)) {
+        events.push(ReasoningOutput.make({ session, text: block.thinking }));
       } else if (Schema.is(ClaudeToolUseBlock)(block)) {
         const tool = toolName(block.name);
         open.set(block.id, tool);

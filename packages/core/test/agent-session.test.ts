@@ -33,6 +33,27 @@ describe("agent sessions", () => {
     }),
   );
 
+  it.effect("replays the entire reasoning block separately from answer text", () =>
+    Effect.gen(function* () {
+      const session = {
+        _tag: "RoleSession",
+        id: "turn-1",
+        role: "supervisor",
+        agent: "supervisor",
+        brain,
+      };
+      const stored = {
+        _tag: "ReasoningOutput",
+        session,
+        text: "  Checking the board.\nWhich lane?\n",
+      };
+      const codec = Schema.toCodecJson(AgentSessionEvent);
+      const event = yield* Schema.decodeEffect(codec)(stored);
+      const encoded = yield* Schema.encodeEffect(codec)(event);
+      expect(encoded).toEqual(stored);
+    }),
+  );
+
   it.effect("rejects a role name that is not kebab-case", () =>
     Effect.gen(function* () {
       for (const role of ["Decision", "decision_session", "-decision", ""]) {

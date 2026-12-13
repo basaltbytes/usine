@@ -104,7 +104,7 @@ For reported issues, `harvestFacts` checks the creation time against `AttemptWin
 
 ## Sessions and usage
 
-Outbound `SessionEvent` envelopes keep parent and first-level child session identity.
+Outbound `SessionEvent` envelopes keep parent and first-level child session identity. `ReasoningOutput` stores the full reasoning text supplied by the harness separately from the assistant's `TextOutput` and final answer.
 
 `Steer` and `OperatorMessage` carry an `OperatorMessageId` UUID, assigned by usine when the action is constructed. `@usine/core/agent/session` owns the ID, and the session event `OperatorMessageRead` names the message that a session read. Encoding preserves it across retries and restarts. Legacy actions without an ID receive one when decoded. `HarnessSession.make` takes the harness's conversation ID; the Claude adapter draws a UUID for a new conversation, because Claude Code takes its ID from the caller.
 

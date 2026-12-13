@@ -283,6 +283,11 @@ export const AgentMessageItem = AgentMessageThreadItem.mapFields(({ type, id, te
   text,
   phase,
 }));
+export const ReasoningItem = ReasoningThreadItem.mapFields(({ type, content, summary }) => ({
+  type,
+  content,
+  summary,
+}));
 /** Tool kinds are closed because toolName branches on each recognized kind. */
 export const ToolItem = Schema.Struct({
   type: Schema.Union([

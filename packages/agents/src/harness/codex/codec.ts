@@ -10,6 +10,7 @@ import {
   ErrorNotification,
   isCodexErrorCode,
   ModelItemType,
+  ReasoningItem,
   type RateLimitsUpdated,
   type RateLimitWindow,
   ToolItem,
@@ -137,7 +138,12 @@ export const AgentMessageKindItem = Schema.Struct({ type: AgentMessageItem.field
 export const UserMessageKindItem = Schema.Struct({ type: UserMessageItem.fields.type });
 /** Matches a thread item that only the model produces, whether or not it decodes. */
 export const ModelKindItem = Schema.Struct({ type: ModelItemType });
-const MessageKindItem = Schema.Union([AgentMessageKindItem, UserMessageKindItem]);
+export const ReasoningKindItem = Schema.Struct({ type: ReasoningItem.fields.type });
+const MessageKindItem = Schema.Union([
+  AgentMessageKindItem,
+  UserMessageKindItem,
+  ReasoningKindItem,
+]);
 const ItemKind = Schema.Struct({ type: Schema.String });
 
 /**
@@ -154,8 +160,8 @@ export const decodeToolItem = (
 
 /**
  * Decodes a notified thread item as a tool item, like `decodeToolItem`. Returns `None` for message
- * items: each notification handler decodes the message kind it handles before calling this, and
- * the other message kind has no event there. Logs every other skipped kind at Info.
+ * and reasoning items, which the notification handlers process separately. Logs every other
+ * skipped kind at Info.
  */
 export const decodeNotifiedToolItem = (
   sessionId: AgentSessionId,
