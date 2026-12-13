@@ -371,6 +371,200 @@
         "usine/require-safety-comment-for-type-assertion": "off",
         "import/no-default-export": "off"
       }
+    },
+    {
+      "files": ["packages/**", "apps/**", "tooling/**"],
+      "rules": { "max-lines": ["error", { "max": 1000 }] }
+    },
+    {
+      "files": ["apps/server/test/configuration-http/configuration.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1367 }] }
+    },
+    {
+      "files": ["apps/server/test/http.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 3417 }] }
+    },
+    {
+      "files": ["apps/server/test/mcp/http.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1202 }] }
+    },
+    {
+      "files": ["apps/server/test/setup/setup.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1226 }] }
+    },
+    {
+      "files": ["apps/server/test/upgrade/helper.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1037 }] }
+    },
+    {
+      "files": ["apps/web/src/components/needs-you/needs-you.browser.test.tsx"],
+      "rules": { "max-lines": ["error", { "max": 1004 }] }
+    },
+    {
+      "files": ["apps/web/src/components/runs/drawer.browser.test.tsx"],
+      "rules": { "max-lines": ["error", { "max": 1238 }] }
+    },
+    {
+      "files": ["apps/web/src/components/runs/transcript/conversation.browser.test.tsx"],
+      "rules": { "max-lines": ["error", { "max": 1199 }] }
+    },
+    {
+      "files": ["apps/web/src/features/configuration/components/editor/entity.browser.test.tsx"],
+      "rules": { "max-lines": ["error", { "max": 1661 }] }
+    },
+    {
+      "files": ["apps/web/src/features/configuration/components/loops/flow/flow.browser.test.tsx"],
+      "rules": { "max-lines": ["error", { "max": 1374 }] }
+    },
+    {
+      "files": ["apps/web/src/features/setup/setup.page.browser.test.tsx"],
+      "rules": { "max-lines": ["error", { "max": 1101 }] }
+    },
+    {
+      "files": ["apps/web/src/lib/runs/transcript/model.test.tsx"],
+      "rules": { "max-lines": ["error", { "max": 1140 }] }
+    },
+    {
+      "files": ["packages/agents/src/protocol/codex/generated.ts"],
+      "rules": {
+        "max-lines": "off"
+      }
+    },
+    {
+      "files": ["packages/agents/test/child-host.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1119 }] }
+    },
+    {
+      "files": ["packages/agents/test/pi/claude.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 3956 }] }
+    },
+    {
+      "files": ["packages/agents/test/pi/codex/codex.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 4391 }] }
+    },
+    {
+      "files": ["packages/agents/test/pi/pi.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1316 }] }
+    },
+    {
+      "files": ["packages/api/src/operator/operator.ts"],
+      "rules": { "max-lines": ["error", { "max": 1168 }] }
+    },
+    {
+      "files": ["packages/config/src/parser.ts"],
+      "rules": { "max-lines": ["error", { "max": 1286 }] }
+    },
+    {
+      "files": ["packages/config/test/config.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 2460 }] }
+    },
+    {
+      "files": ["packages/config/test/configuration.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1778 }] }
+    },
+    {
+      "files": ["packages/core/src/step/harvest.ts"],
+      "rules": { "max-lines": ["error", { "max": 1223 }] }
+    },
+    {
+      "files": ["packages/durable/test/contracts/attempt-journal.ts"],
+      "rules": { "max-lines": ["error", { "max": 1410 }] }
+    },
+    {
+      "files": ["packages/durable/test/coordinator-operator-input.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1538 }] }
+    },
+    {
+      "files": ["packages/durable/test/coordinator-runtime.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 2520 }] }
+    },
+    {
+      "files": ["packages/engine/test/engine.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1315 }] }
+    },
+    {
+      "files": ["packages/engine/test/restart.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1882 }] }
+    },
+    {
+      "files": ["packages/executor/src/ssh/provisioner/machines.ts"],
+      "rules": { "max-lines": ["error", { "max": 1014 }] }
+    },
+    {
+      "files": ["packages/executor/test/ssh/container.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1994 }] }
+    },
+    {
+      "files": ["packages/executor/test/ssh/gateway/gateway.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1239 }] }
+    },
+    {
+      "files": ["packages/executor/test/ssh/provisioner/provisioned.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1245 }] }
+    },
+    {
+      "files": ["packages/executor/test/ssh/support.ts"],
+      "rules": { "max-lines": ["error", { "max": 1306 }] }
+    },
+    {
+      "files": ["packages/executor/test/supervisor/sandbox.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1017 }] }
+    },
+    {
+      "files": ["packages/gateway/test/credentials.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1335 }] }
+    },
+    {
+      "files": ["packages/gateway/test/proxy.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1203 }] }
+    },
+    {
+      "files": ["packages/github/test/polling.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1203 }] }
+    },
+    {
+      "files": ["packages/orchestrator/src/operator/operator.ts"],
+      "rules": { "max-lines": ["error", { "max": 1648 }] }
+    },
+    {
+      "files": ["packages/orchestrator/src/plugins/intake/intake.ts"],
+      "rules": { "max-lines": ["error", { "max": 1005 }] }
+    },
+    {
+      "files": ["packages/orchestrator/src/scheduler/scheduler.ts"],
+      "rules": { "max-lines": ["error", { "max": 1149 }] }
+    },
+    {
+      "files": ["packages/orchestrator/test/ci.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 3954 }] }
+    },
+    {
+      "files": ["packages/orchestrator/test/conversation/conversations.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1089 }] }
+    },
+    {
+      "files": ["packages/orchestrator/test/local-worker/local-worker.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1445 }] }
+    },
+    {
+      "files": ["packages/orchestrator/test/operator.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 6193 }] }
+    },
+    {
+      "files": ["packages/orchestrator/test/polling-triggers.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 2144 }] }
+    },
+    {
+      "files": ["packages/orchestrator/test/scheduler-machines.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1038 }] }
+    },
+    {
+      "files": ["packages/orchestrator/test/scheduler.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 2731 }] }
+    },
+    {
+      "files": ["packages/orchestrator/test/statistics.test.ts"],
+      "rules": { "max-lines": ["error", { "max": 1097 }] }
     }
   ],
   "ignorePatterns": [
