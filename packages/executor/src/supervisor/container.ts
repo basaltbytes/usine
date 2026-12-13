@@ -231,8 +231,8 @@ export interface ContainerSandboxOptions {
   readonly root: string;
   /** The image of each sandbox, with Node.js, a POSIX shell, tar, and the harness CLIs. */
   readonly image: ContainerImage;
-  /** Whether a supervisor is configured, initially and on reload. Defaults to always configured. */
-  readonly configured?: Stream.Stream<boolean>;
+  /** Whether a supervisor is configured, initially and on reload. */
+  readonly configured: Stream.Stream<boolean>;
   /** Image pulls have no timeout when omitted. */
   readonly imagePullTimeout?: Duration.Duration | undefined;
   readonly limits?: SupervisorLimits;
@@ -625,7 +625,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
         }),
       ),
     );
-    const prepared = yield* (options.configured ?? Stream.make(true)).pipe(
+    const prepared = yield* options.configured.pipe(
       Stream.changes,
       Stream.switchMap((configured) =>
         configured

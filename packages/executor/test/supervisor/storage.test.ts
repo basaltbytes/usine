@@ -35,6 +35,7 @@ const sandboxAt = (root: string, limits = SupervisorLimits.make({})) =>
   containerSandboxLayer({
     root,
     image: ContainerImage.make("node:22-slim"),
+    configured: Stream.make(true),
     runtime: Option.some("podman"),
     limits,
     route: gatewayRoute({

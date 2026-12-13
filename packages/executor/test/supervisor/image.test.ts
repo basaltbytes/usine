@@ -14,6 +14,7 @@ import {
   Layer,
   Logger,
   Option,
+  Schedule,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -28,7 +29,9 @@ const image = ContainerImage.make("docker.io/library/node:22-slim");
 const pullCommand = ["podman", "pull", image];
 const sandboxAt = (
   root: string,
-  options: Pick<ContainerSandboxOptions, "imagePullTimeout" | "configured"> = {},
+  options: Pick<ContainerSandboxOptions, "imagePullTimeout" | "configured"> = {
+    configured: Stream.make(true),
+  },
 ) =>
   containerSandboxLayer({
     root,
@@ -110,7 +113,7 @@ describe("supervisor image preparation", () => {
   );
 
   it.effect(
-    "cancels a stalled pull when the supervisor is removed and resumes on reconfiguration",
+    "keeps a pull running across reloads, cancels it on removal and resumes on reconfiguration",
     () => {
       const calls: Array<ReadonlyArray<string>> = [];
       const releases: Array<ReadonlyArray<string>> = [];
@@ -118,7 +121,7 @@ describe("supervisor image preparation", () => {
       return Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const root = yield* fs.makeTempDirectoryScoped();
-        const configured = yield* SubscriptionRef.make(true);
+        const configured = yield* SubscriptionRef.make(false);
         const sandbox = yield* sandboxAt(root, { configured: SubscriptionRef.changes(configured) });
         const waitForPull = (commands: ReadonlyArray<ReadonlyArray<string>>) =>
           TestClock.withLive(
@@ -127,8 +130,33 @@ describe("supervisor image preparation", () => {
               Effect.timeout("25 seconds"),
             ),
           );
+        yield* TestClock.withLive(
+          sandbox.unavailable.pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced("10 millis"),
+              until: (reason) =>
+                Option.exists(reason, ({ message }) =>
+                  message.includes("waiting for a supervisor configuration"),
+                ),
+            }),
+            Effect.timeout("25 seconds"),
+          ),
+        );
+
+        yield* SubscriptionRef.set(configured, true);
         yield* waitForPull(calls);
+        const preparing = yield* sandbox.unavailable;
+        assert(Option.isSome(preparing));
+        assert.include(preparing.value.message, "preparing the supervisor image");
+
+        yield* SubscriptionRef.set(configured, true);
+        yield* TestClock.adjust("1 minute");
+        assert.lengthOf(
+          calls.filter(([, command]) => command === "pull"),
+          1,
+        );
         assert.notDeepInclude(releases, pullCommand);
+
         yield* SubscriptionRef.set(configured, false);
         yield* waitForPull(releases);
         assert.deepInclude(releases, pullCommand);
@@ -255,7 +283,10 @@ describe("supervisor image preparation", () => {
       const releases: Array<ReadonlyArray<string>> = [];
       const runtime: RuntimeState = { starts: true, pull: "hang" };
       yield* Effect.gen(function* () {
-        const sandbox = yield* sandboxAt(root, { imagePullTimeout: Duration.minutes(5) });
+        const sandbox = yield* sandboxAt(root, {
+          configured: Stream.make(true),
+          imagePullTimeout: Duration.minutes(5),
+        });
         const preparing = yield* sandbox.unavailable;
         assert(Option.isSome(preparing));
         assert.include(preparing.value.message, "preparing the supervisor image");
