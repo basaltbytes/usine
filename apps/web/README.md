@@ -339,6 +339,8 @@ Polling pages show **Last updated** in the heading, using the newest successful 
 
 ## Browser tests
 
+Vitest omits the development server's `/api` proxy and returns 404 for unstubbed API requests. Stub API calls with Playwright routes so a test can run independently of a local usine instance.
+
 Install the pinned Chromium once with `pnpm --filter @usine/web exec playwright install chromium`, then run `pnpm --filter @usine/web test`. Unit tests run in Node, and interaction tests in Chromium with the real MessageScroller, Base UI disclosures, sidebar, and layout. Board move tests replay stale refreshes, failures, concurrent card moves, and navigation during a request through the real HTTP client with controlled responses. CI installs Chromium and its OS dependencies first.
 
 To run the reader browser tests alone:

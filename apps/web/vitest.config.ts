@@ -126,9 +126,14 @@ const projectResponses = async (page: Page, overview: () => string) => {
   await page.route("**/api/views/projects/*/board", (route) => overviewAnswer(route, overview()));
 };
 
+// An unstubbed API request must stay on the test server.
+const { proxy: _proxy, ...server } = vite.server ?? {};
+
 export default mergeConfig(
-  vite,
+  { ...vite, server },
   defineConfig({
+    // Return 404 for unmatched paths instead of serving index.html with status 200.
+    appType: "mpa",
     test: {
       tags: testTags,
       // Limits browser test workers so they do not oversubscribe the monorepo test run.
