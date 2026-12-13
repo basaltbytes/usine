@@ -104,22 +104,13 @@ jobs:
             echo "build_channel=next" >> "$GITHUB_OUTPUT"
           fi
 
-  build-macos:
-    name: Build macOS (${{ matrix.arch }})
+  build-macos-arm64:
+    name: Build macOS (arm64)
     needs: plan
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-          - arch: x64
-            runner: macos-15-intel
     outputs:
-      digest_arm64: ${{ steps.checksums.outputs.digest_arm64 }}
-      digest_x64: ${{ steps.checksums.outputs.digest_x64 }}
+      digest: ${{ steps.checksums.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,7 +122,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "apps/rune -> target"
-          key: macos-${{ matrix.arch }}
+          key: macos-arm64
       - name: Build release binary
         env:
           CARGO_INCREMENTAL: "0"
@@ -144,7 +135,7 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
-          ARCH: ${{ matrix.arch }}
+          ARCH: arm64
         run: |
           set -euo pipefail
           apps/rune/scripts/bundle-macos.sh \
@@ -164,7 +155,7 @@ jobs:
         id: checksums
         env:
           VERSION: ${{ needs.plan.outputs.version }}
-          ARCH: ${{ matrix.arch }}
+          ARCH: arm64
         run: |
           set -euo pipefail
           out_dir="$RUNNER_TEMP/unsigned"
@@ -172,18 +163,86 @@ jobs:
           mkdir -p "$out_dir"
           cp "$RUNNER_TEMP/bundle/usine-${VERSION}-macos-${ARCH}-unsigned.zip" "$out_dir/"
           digest=$(.github/release/write-checksums.sh "$out_dir")
-          echo "digest_${ARCH}=${digest}" >> "$GITHUB_OUTPUT"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
       - name: Upload unsigned macOS archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: desktop-unsigned-macos-${{ matrix.arch }}
+          name: desktop-unsigned-macos-arm64
+          path: ${{ runner.temp }}/unsigned
+          retention-days: 5
+          if-no-files-found: error
+
+  build-macos-x64:
+    name: Build macOS (x64)
+    needs: plan
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    outputs:
+      digest: ${{ steps.checksums.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/rune -> target"
+          key: macos-x64
+      - name: Build release binary
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_TERM_COLOR: always
+          USINE_RELEASE: ${{ needs.plan.outputs.version }}
+          USINE_BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
+          USINE_SIGNING_TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: cargo build --manifest-path apps/rune/Cargo.toml --release --locked
+      - name: Bundle and validate ad-hoc Usine.app
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
+          ARCH: x64
+        run: |
+          set -euo pipefail
+          apps/rune/scripts/bundle-macos.sh \
+            --binary apps/rune/target/release/usine-rune \
+            --version "$VERSION" \
+            --channel "$BUILD_CHANNEL" \
+            --arch "$ARCH" \
+            --out-dir "$RUNNER_TEMP/bundle" \
+            --ad-hoc
+          apps/rune/scripts/validate-macos-app.sh \
+            --bundle "$RUNNER_TEMP/bundle/Usine.app" \
+            --version "$VERSION" \
+            --channel "$BUILD_CHANNEL" \
+            --arch "$ARCH" \
+            --mode ad-hoc
+      - name: Checksum unsigned macOS bundle archive
+        id: checksums
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          ARCH: x64
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/unsigned"
+          rm -rf "$out_dir"
+          mkdir -p "$out_dir"
+          cp "$RUNNER_TEMP/bundle/usine-${VERSION}-macos-${ARCH}-unsigned.zip" "$out_dir/"
+          digest=$(.github/release/write-checksums.sh "$out_dir")
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+      - name: Upload unsigned macOS archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-unsigned-macos-x64
           path: ${{ runner.temp }}/unsigned
           retention-days: 5
           if-no-files-found: error
 
   sign-macos:
     name: Sign and notarize macOS
-    needs: [plan, build-macos]
+    needs: [plan, build-macos-arm64, build-macos-x64]
     runs-on: macos-15
     timeout-minutes: 90
     environment: release
@@ -216,8 +275,8 @@ jobs:
           USINE_CHANNEL: ${{ needs.plan.outputs.channel }}
           USINE_VERSION: ${{ needs.plan.outputs.version }}
           USINE_DIGESTS: >-
-            desktop-unsigned-macos-arm64=${{ needs.build-macos.outputs.digest_arm64 }}
-            desktop-unsigned-macos-x64=${{ needs.build-macos.outputs.digest_x64 }}
+            desktop-unsigned-macos-arm64=${{ needs.build-macos-arm64.outputs.digest }}
+            desktop-unsigned-macos-x64=${{ needs.build-macos-x64.outputs.digest }}
           APPLE_SIGNING_CERTIFICATE_BASE64: ${{ secrets.APPLE_SIGNING_CERTIFICATE_BASE64 }}
           APPLE_SIGNING_PASSWORD: ${{ secrets.APPLE_SIGNING_PASSWORD }}
           APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
