@@ -71,6 +71,8 @@ Parent and child sessions record the resolved `pool` at launch. API-key sessions
 
 ## Runs
 
+`@usine/core/loop` defines `ItemMode`. Exclusive loops can change the branch. Shared loops can run together on an item and leave its branch unchanged.
+
 Each source builds its own opaque `ItemKey`. An `ItemRef` carries the source, stream, label, and optional URL for display. `reportedIssues` reads issue markers outside fenced code blocks. Harvesting verifies the named issues against the work repository, account, and attempt windows before recording any `Issue` facts.
 
 The run state machine is `pending → waiting → queued → running → succeeded / failed / canceled`, plus `running → awaiting CI → succeeded / handed off / failed / canceled` for CI waits and `failed → running` on operator retry. `RunState.operatorActions(state)` returns which of approval, retry, failure resolution, cancel, and run again apply. Command handlers share these typed transitions.

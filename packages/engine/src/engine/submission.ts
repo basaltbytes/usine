@@ -13,7 +13,13 @@ import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { PluginName } from "@usine/core/plugin";
 import { ItemKey, ItemRef } from "@usine/core/item";
-import { LoopName, ApprovalRequirement, LoopPermissions } from "@usine/core/loop";
+import {
+  ItemMode,
+  DEFAULT_ITEM_MODE,
+  LoopName,
+  ApprovalRequirement,
+  LoopPermissions,
+} from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
@@ -118,6 +124,11 @@ export class Submission extends Schema.Class<
   check: Schema.Option(CheckRunName).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
+  ),
+  /** Branch access, or None for a stream without items. */
+  itemMode: Schema.OptionFromNullOr(ItemMode).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed<ItemMode>(DEFAULT_ITEM_MODE)),
+    Schema.withConstructorDefault(Effect.succeedSome<ItemMode>(DEFAULT_ITEM_MODE)),
   ),
   /** The repository access of the Run's Attempts, from the Loop at match time. */
   permissions: LoopPermissions.pipe(

@@ -825,7 +825,13 @@ describe("durable run engine", () => {
           yield* Effect.gen(function* () {
             const engine = yield* RunEngine;
             const unconfirmed = yield* UnconfirmedStops;
-            const canceled = submission({ number: 46, item: "unstoppable-cancel" });
+            const shared = (number: number, loop = "review") =>
+              Submission.make({
+                ...submission({ number, item: "unstoppable-cancel" }),
+                loop: LoopName.make(loop),
+                itemMode: Option.some("shared"),
+              });
+            const canceled = shared(46);
             const running = yield* engine.submit(canceled);
             assert(running._tag === "Claimed");
             const [attempt] = (yield* waitFor(
@@ -834,8 +840,7 @@ describe("durable run engine", () => {
               ({ attempts }) => attempts.length === 1,
             )).attempts;
             assert(attempt !== undefined);
-            const behind = submission({ number: 47, item: "unstoppable-cancel" });
-
+            const behind = shared(47);
             assert.strictEqual((yield* engine.submit(behind))._tag, "Queued");
 
             yield* Ref.set(worker.unstoppable, true);
@@ -853,12 +858,7 @@ describe("durable run engine", () => {
               }),
             ]);
 
-            const otherLoop = yield* engine.submit(
-              Submission.make({
-                ...submission({ number: 49, item: "unstoppable-cancel" }),
-                loop: LoopName.make("another-loop"),
-              }),
-            );
+            const otherLoop = yield* engine.submit(shared(49, "another-loop"));
             assert(otherLoop._tag === "Claimed");
 
             // A Run on another Item takes the free slot.

@@ -262,6 +262,7 @@ export type ProblemField =
   | "approval"
   | "ci"
   | "cycles"
+  | "item"
   | "permissions"
   | "check"
   | "step"
@@ -280,6 +281,8 @@ const fieldOf = (key: string | number | undefined): ProblemField | "loop" => {
       return "ci";
     case "maxCycles":
       return "cycles";
+    case "item":
+      return "item";
     case "permissions":
       return "permissions";
     case "check":

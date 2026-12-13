@@ -510,6 +510,7 @@ const transcript = [
 
 const deskLayer = (
   stopped: {
+    readonly queued?: LoopSighting;
     readonly runs: ReadonlyArray<RunSummary>;
     readonly unconfirmed: ReadonlyArray<UnconfirmedStop>;
   } = { runs: [], unconfirmed: [] },
@@ -558,7 +559,12 @@ const deskLayer = (
     transcript: (query) =>
       Effect.succeed(query.attemptId === AttemptId.make("running-8-attempt") ? transcript : []),
     attemptsByWorker: Effect.die("unused"),
-    sightings: (keys) => Effect.succeed(sightings.filter(({ itemKey }) => keys.includes(itemKey))),
+    sightings: (keys) =>
+      Effect.succeed(
+        [...(stopped.queued === undefined ? [] : [stopped.queued]), ...sightings].filter(
+          ({ itemKey }) => keys.includes(itemKey),
+        ),
+      ),
   });
   // The desk reads when the GitHub source last read each repository from the status reports.
   const reports = sourceReportsLayer();
@@ -655,6 +661,31 @@ const deskLayer = (
 };
 
 describe("Operator desk", () => {
+  it.effect(
+    "names the other loop and run holding a queued event instead of awaiting a poll",
+    () => {
+      const blocker = summary("review-7", 7, RunState.Pending.make(), "09:00:00", [], review);
+      const behind = { runId: blocker.run.id, loop: review.name };
+      return Effect.gen(function* () {
+        const desk = yield* (yield* OperatorObservation).desk;
+        const stalled = desk.notMoving.filter(({ item }) => item.number === 7);
+        assert.lengthOf(stalled, 1);
+        const reason = stalled[0]?.reason;
+        assert(reason?._tag === "BehindRun");
+        assert.strictEqual(reason.loop, behind.loop);
+        assert.strictEqual(reason.runId, behind.runId);
+      }).pipe(
+        Effect.provide(
+          deskLayer({
+            runs: [blocker],
+            unconfirmed: [],
+            queued: LoopSighting.make({ ...sighting(7, null), behind: Option.some(behind) }),
+          }),
+        ),
+      );
+    },
+  );
+
   it.effect("says why each Item a Loop matches has no Attempt running on it", () =>
     Effect.gen(function* () {
       const desk = yield* (yield* OperatorObservation).desk;

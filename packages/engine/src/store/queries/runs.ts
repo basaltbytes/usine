@@ -8,9 +8,9 @@ import { changeRecorder } from "../changes.ts";
 import type { AttemptContext, AttemptId, FailureResolution } from "@usine/core/attempt";
 import type { OperatorRetryStart, StartedAfterRestart } from "@usine/core/attempt/start";
 import type { Event, EventId } from "@usine/core/event";
-import type { ItemKey } from "@usine/core/item";
-import type { LoopName } from "@usine/core/loop";
-import type { RunId } from "@usine/core/run";
+import { ItemKey } from "@usine/core/item";
+import { ItemMode, LoopName } from "@usine/core/loop";
+import { RunId } from "@usine/core/run";
 import type { ApprovalSource } from "@usine/core/run/approval";
 import type { StepName } from "@usine/core/step";
 import * as RunState from "@usine/core/run/state";
@@ -56,6 +56,21 @@ import {
 } from "../codec.ts";
 import { attemptQueries } from "./attempts.ts";
 import { eventQueries } from "./events.ts";
+
+const decodeNewestRun = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ runId: RunId, tag: Schema.Literals(RunState.STATE_TAGS) })),
+);
+const decodeOpenRuns = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      itemKey: ItemKey,
+      runId: RunId,
+      loop: LoopName,
+      itemMode: Schema.OptionFromNullOr(ItemMode),
+      state: RunState.RunState,
+    }),
+  ),
+);
 
 export const approvalEvents = alias(events, "approval_event");
 
@@ -159,6 +174,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       revision: storedRun.revision,
       task: storedRun.task,
       agent: storedRun.agent,
+      itemMode: route.itemMode,
       permissions: route.permissions,
       ciPolicy: Option.fromNullishOr(route.ciPolicy),
       check: Option.fromNullishOr(route.check),
@@ -469,19 +485,28 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     yield* changedRun(runId);
   });
 
-  const blockingRun = Effect.fn("RunStoreQueries.blockingRun")(function* (
-    loop: LoopName,
-    itemKey: ItemKey,
+  const openOnItems = Effect.fn("RunStoreQueries.openOnItems")(function* (
+    keys: ReadonlyArray<ItemKey>,
   ) {
     const rows = yield* database
-      .select({ runId: runs.runId })
-      .from(runs)
-      .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))
-      .where(and(eq(triggerEvents.loopName, loop), eq(triggerEvents.itemKey, itemKey), openState))
-      .orderBy(desc(runs.openedAt))
-      .limit(1)
+      .select({
+        itemKey: triggerEvents.itemKey,
+        runId: runs.runId,
+        loop: triggerEvents.loopName,
+        itemMode: triggerEvents.itemMode,
+        state: runs.stateJson,
+      })
+      .from(triggerEvents)
+      .innerJoin(runs, eq(runs.eventId, triggerEvents.eventId))
+      .where(and(inArray(triggerEvents.itemKey, keys), openState))
+      .orderBy(desc(runs.openedAt), desc(runs.runId))
       .execute();
-    return yield* decodeRunIds(rows);
+    return yield* decodeOpenRuns(rows);
+  });
+
+  const blockingRun = Effect.fn("RunStoreQueries.blockingRun")(function* (itemKey: ItemKey) {
+    yield* Effect.annotateCurrentSpan({ itemKey });
+    return yield* openOnItems([itemKey]);
   });
 
   /** Returns the newest Run of `loop` on the Item, open or closed. */
@@ -490,14 +515,14 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     itemKey: ItemKey,
   ) {
     const rows = yield* database
-      .select({ runId: runs.runId })
+      .select({ runId: runs.runId, tag: storedStateTag })
       .from(runs)
       .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))
       .where(and(eq(triggerEvents.loopName, loop), eq(triggerEvents.itemKey, itemKey)))
       .orderBy(desc(runs.openedAt))
       .limit(1)
       .execute();
-    return yield* decodeRunIds(rows);
+    return yield* decodeNewestRun(rows);
   });
 
   const runIdsToDrive = Effect.fn("RunStoreQueries.runIdsToDrive")(function* () {
@@ -533,6 +558,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     recordApproval,
     approvalExists,
     blockingRun,
+    openOnItems,
     newestRun,
     runIdsToDrive,
     awaitingCiRuns,

@@ -336,6 +336,7 @@ const makeRunEngine = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ loop, itemKey, scope });
     const revoked = yield* store.revoke(loop, itemKey, scope);
     yield* Effect.forEach(revoked, driver.stop, { concurrency: "unbounded", discard: true });
+    if (revoked[0] !== undefined) yield* driver.continueWithNewest(revoked[0]);
     return revoked;
   }, Effect.uninterruptible);
 

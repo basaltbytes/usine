@@ -15,6 +15,12 @@ export const APPROVAL_REQUIREMENTS = ["none", "required"] as const;
 export const ApprovalRequirement = Schema.Literals(APPROVAL_REQUIREMENTS);
 export type ApprovalRequirement = typeof ApprovalRequirement.Type;
 
+/** A shared loop reads the item's branch. An exclusive loop can change it. */
+export const ITEM_MODES = ["exclusive", "shared"] as const;
+export const ItemMode = Schema.Literals(ITEM_MODES);
+export type ItemMode = typeof ItemMode.Type;
+export const DEFAULT_ITEM_MODE = "exclusive";
+
 /**
  * The repository access modes. With `write`, Attempts can push and merge. With `read`, they can
  * read code and post reviews and comments but can't push; a Worker kind that can't issue such a

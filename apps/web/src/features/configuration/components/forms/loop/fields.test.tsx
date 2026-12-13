@@ -72,6 +72,7 @@ it("lists a stream that the capabilities add, with its label and its settings", 
   // Its items carry no labels and its loops post no check run.
   expect(markup).not.toContain("Labels: at least one");
   expect(markup).not.toContain("Check run");
+  expect(markup).not.toContain("Item access");
 });
 
 it("shows the label and check run fields on a stream whose flags allow them", async () => {
@@ -83,4 +84,5 @@ it("shows the label and check run fields on a stream whose flags allow them", as
   expect(markup).toMatch(/<option value="github\.pr" selected="">Pull request<\/option>/u);
   expect(markup).toContain("Labels: at least one");
   expect(markup).toContain("Check run");
+  expect(markup).toContain("Item access");
 });

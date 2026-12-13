@@ -160,7 +160,11 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
     case "BackendUnavailableError":
       return apiError(Unavailable, { feature: error.feature });
     case "RunRetryBlockedError":
-      return apiError(RunRetryBlocked, { runId: error.runId, openRunId: error.openRunId });
+      return apiError(RunRetryBlocked, {
+        runId: error.runId,
+        openRunId: error.openRunId,
+        openLoop: error.openLoop,
+      });
     case "RunInterventionRejectedError":
       return apiError(RunInterventionRejected, {
         runId: error.runId,

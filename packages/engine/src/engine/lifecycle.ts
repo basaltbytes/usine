@@ -1,6 +1,6 @@
 import type { BoundEffect } from "@usine/core/effect";
 import { type Agent, sameAgent } from "@usine/core/agent";
-import type { LoopOutcome, OutcomeName } from "@usine/core/loop";
+import type { ItemMode, LoopName, LoopOutcome, OutcomeName } from "@usine/core/loop";
 import type { CommitSha } from "@usine/core/repository";
 import { PullRequestNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
@@ -44,7 +44,7 @@ import { EventId } from "@usine/core/event";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { StepResult } from "@usine/core/step/result";
-import { Array as EffectArray, Data, Effect, Match, Option, Result } from "effect";
+import { Array as EffectArray, Data, DateTime, Effect, Match, Option, Result } from "effect";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import type { CapacityWait } from "./capacity/state.ts";
 import type { IgnoreReason } from "@usine/core/run/submission";
@@ -611,34 +611,108 @@ export const suppressionDecision = (
       suppressed === eventId ? { _tag: "Suppress" } : { _tag: "Lift" },
   });
 
-type ClaimDecision =
+export interface OpenRun {
+  readonly runId: RunId;
+  readonly loop: LoopName;
+  readonly itemMode: Option.Option<ItemMode>;
+  readonly state: RunState.RunState;
+}
+
+interface ItemAccess {
+  readonly loop: LoopName;
+  readonly itemMode: Option.Option<ItemMode>;
+}
+
+/** Operator actions require the loop itself to be idle, even for an unstarted run. */
+export const conflictingRun = (access: ItemAccess, runs: ReadonlyArray<OpenRun>) =>
+  runs.find(
+    (run) =>
+      run.loop === access.loop ||
+      (Option.isSome(access.itemMode) &&
+        Option.isSome(run.itemMode) &&
+        (access.itemMode.value === "exclusive" || run.itemMode.value === "exclusive")),
+  );
+
+export interface AdmissionCandidate extends ItemAccess {
+  readonly eventId: EventId;
+  readonly ciFailureHead: Option.Option<CommitSha>;
+  readonly oldest: DateTime.Utc;
+  readonly held: boolean;
+  readonly source: "sighting" | "queue";
+}
+
+export type ClaimDecision =
   | { readonly _tag: "OpenRun" }
-  | { readonly _tag: "QueueEvent" }
+  | { readonly _tag: "BehindOwnRun"; readonly run: OpenRun }
+  | { readonly _tag: "BehindRun"; readonly run: OpenRun }
+  | { readonly _tag: "BehindWriter"; readonly loop: LoopName }
+  | { readonly _tag: "BehindReader"; readonly loop: LoopName }
   | { readonly _tag: "SupersedeRun"; readonly runId: RunId; readonly state: RunState.Canceled };
 
-/**
- * Returns what an unclaimed Event does: open a Run, queue behind the Item's running Run, or
- * supersede the Item's unstarted Run.
- */
-export const claimRun = (
-  blocking: Option.Option<Run>,
-  eventId: EventId,
-  ciFailureHead: Option.Option<CommitSha> = Option.none(),
-): ClaimDecision => {
-  if (Option.isNone(blocking)) return { _tag: "OpenRun" };
-  const run = blocking.value;
-  if (
-    run.state._tag === "AwaitingCi" &&
-    run.state.handoff.fixLoop === run.loop &&
-    Option.contains(ciFailureHead, run.state.handoff.head)
-  )
+/** A reader tied with a writer has no earlier writer. */
+const byArrival = (a: AdmissionCandidate, b: AdmissionCandidate) =>
+  DateTime.Order(a.oldest, b.oldest) ||
+  Number(Option.contains(a.itemMode, "exclusive")) -
+    Number(Option.contains(b.itemMode, "exclusive")) ||
+  a.loop.localeCompare(b.loop);
+
+/** Derives the group to recheck and the decision for each loop on one item. */
+export const claimRun = <A extends AdmissionCandidate>(
+  candidates: ReadonlyArray<A>,
+  open: ReadonlyArray<OpenRun>,
+) => {
+  const admissible: A[] = [];
+  const decisions = new Map<LoopName, ClaimDecision>();
+  let writer: A | undefined;
+  let reader: A | undefined;
+
+  const decide = (event: A): ClaimDecision => {
+    const others = open.filter(
+      ({ state }) =>
+        !(
+          state._tag === "AwaitingCi" &&
+          state.handoff.fixLoop === event.loop &&
+          Option.contains(event.ciFailureHead, state.handoff.head)
+        ),
+    );
+    const behind = conflictingRun(
+      event,
+      others.filter((run) => run.loop !== event.loop),
+    );
+    if (behind !== undefined) return { _tag: "BehindRun", run: behind };
+
+    const same = others.find((run) => run.loop === event.loop);
+    const earlierWriter = others.length === open.length ? writer : undefined;
+    if (earlierWriter !== undefined && Option.contains(event.itemMode, "shared"))
+      return { _tag: "BehindWriter", loop: earlierWriter.loop };
+    if (same !== undefined) {
+      if (event.source === "sighting" && RunState.isUnstarted(same.state)) {
+        return {
+          _tag: "SupersedeRun",
+          runId: same.runId,
+          state: RunState.supersede(same.state, event.eventId),
+        };
+      }
+      return { _tag: "BehindOwnRun", run: same };
+    }
+    if (Option.contains(event.itemMode, "exclusive")) {
+      if (reader !== undefined) return { _tag: "BehindReader", loop: reader.loop };
+      if (earlierWriter !== undefined) return { _tag: "BehindWriter", loop: earlierWriter.loop };
+    }
     return { _tag: "OpenRun" };
-  if (run.state._tag === "Running" || run.state._tag === "AwaitingCi")
-    return { _tag: "QueueEvent" };
-  if (RunState.isUnstarted(run.state)) {
-    return { _tag: "SupersedeRun", runId: run.id, state: RunState.supersede(run.state, eventId) };
+  };
+
+  for (const candidate of [...candidates].sort(byArrival)) {
+    const decision = decide(candidate);
+    decisions.set(candidate.loop, decision);
+    if (decision._tag === "OpenRun") admissible.push(candidate);
+    // Recheck held queues for agent edits without reserving the item for them.
+    if (candidate.held) continue;
+    if (Option.contains(candidate.itemMode, "exclusive")) writer ??= candidate;
+    if (decision._tag === "OpenRun" && Option.contains(candidate.itemMode, "shared"))
+      reader ??= candidate;
   }
-  return { _tag: "OpenRun" };
+  return { admissible, decisions };
 };
 
 /** Why the operator can't pick `outcome` for an Attempt. */

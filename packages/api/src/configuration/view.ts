@@ -11,6 +11,7 @@ import {
   LoopLabelChange,
   LoopName,
   LoopOutcome,
+  ItemMode,
   LoopPermissions,
   OutcomeName,
   LoopApproval,
@@ -111,6 +112,8 @@ export class LoopFileView extends Schema.Class<
   approval: LoopApproval,
   /** The maximum cycles on one item before an operator reset. */
   maxCycles: CycleLimit,
+  /** The branch access of an item loop. */
+  item: Schema.optionalKey(ItemMode),
   /** The GitHub permission level for attempt credentials. */
   permissions: LoopPermissions,
   /** The loop's literal priority or expression, or null for the default zero. */

@@ -2,6 +2,7 @@ import { UpgradeWait } from "@usine/core/upgrade";
 import { AgentName } from "@usine/core/agent";
 import { ProviderRetries } from "@usine/core/agent/session";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
+import { RunId } from "@usine/core/run";
 import { LoopName, PriorityValue } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
@@ -205,6 +206,17 @@ export class WaitingForUpgradeView extends Schema.TaggedClass<
   wait: UpgradeWait,
 }) {}
 
+/** The queued event waits for another loop to release the item. */
+export class BehindRunView extends Schema.TaggedClass<
+  BehindRunView,
+  Brand.Brand<"@usine/api/desk/BehindRunView">
+>("@usine/orchestrator/BehindRunView")("BehindRun", {
+  /** The run that holds the item. */
+  runId: RunId,
+  /** The loop of the blocking run. */
+  loop: LoopName,
+}) {}
+
 /** No Event of the Loop has a Run for the Item's current state yet. The next poll acts on it. */
 export class AwaitingPollView extends Schema.TaggedClass<
   AwaitingPollView,
@@ -222,6 +234,7 @@ export const StallReasonView = Schema.Union([
   ClosedUnchangedView,
   LoopPausedView,
   WaitingForStopView,
+  BehindRunView,
   QueuedForWorkerView,
   AwaitingPollView,
 ]);

@@ -24,10 +24,11 @@ import { ItemProjectionWriter } from "../item-projection/item-projection.ts";
 import { EffectRunner, LoopEffects } from "../effects/effects.ts";
 import { type StepExecution, StepExecutor, type WorkerLease } from "../step-executor.ts";
 import { RunStore } from "../store/store.ts";
-import type { PendingQueue, QueuedEvents } from "../store/queries/queue.ts";
+import type { QueuedEvents } from "../store/queries/queue.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
 import { TranscriptAllQuery } from "../transcript.ts";
 import { savedSettings, TriggerCondition } from "../trigger-condition.ts";
+import { queueAdmission, isCiFix } from "./queues.ts";
 import { AttemptAdmission } from "./admission.ts";
 import { type CapacityObserver, type CapacityTurn, ProviderCapacity } from "./capacity/capacity.ts";
 import { checkoutRecoveryFor, without } from "./checkout-recovery.ts";
@@ -354,14 +355,16 @@ export class RunDriver extends Context.Service<
         return Option.none<RunId>();
       });
 
+      const admitQueues = queueAdmission(store.queuesOn, continueQueued);
+
       const continueWithNewest = Effect.fn("RunDriver.continueWithNewest")(function* (
         closedRunId: RunId,
       ) {
         yield* Effect.annotateCurrentSpan({ runId: closedRunId });
         const queued = yield* store
-          .nextQueued(closedRunId)
+          .queuesAfter(closedRunId)
           .pipe(retryingStore(closedRunId, "read the queued events"));
-        if (Option.isSome(queued)) yield* continueQueued(queued.value, Option.some(closedRunId));
+        yield* admitQueues(queued);
       });
 
       /**
@@ -912,27 +915,9 @@ export class RunDriver extends Context.Service<
         );
       }).pipe(Effect.withSpan("RunDriver.recoverWorkspaces"));
 
-      /** Admits each queue in turn and returns the Runs it opened. */
-      const admitQueues = (queues: ReadonlyArray<PendingQueue>) =>
-        Effect.forEach(queues, ({ queued, closedRunId }) =>
-          continueQueued(queued, closedRunId).pipe(
-            Effect.tapError((error) =>
-              Effect.logError("Could not admit the queued Events; the next reconcile retries", {
-                eventId: queued.submission.event.id,
-                loop: queued.submission.loop,
-                itemKey: queued.submission.itemKey,
-                errorTag: error._tag,
-              }),
-            ),
-            Effect.orElseSucceed(Option.none<RunId>),
-          ),
-        ).pipe(Effect.map((admitted) => admitted.flatMap(Option.toArray)));
-
       const admitCiFixes = Effect.gen(function* () {
-        const queues = (yield* store.pendingQueues).filter(({ queued }) =>
-          Option.isSome(queued.submission.ciFailureHead),
-        );
-        const opened = yield* admitQueues(queues);
+        const queues = (yield* store.pendingQueues).filter(isCiFix);
+        const opened = yield* admitQueues(queues, isCiFix);
         const fields = {
           ciFixEventIds: queues.map(({ queued }) => queued.submission.event.id),
           openedRunIds: opened,

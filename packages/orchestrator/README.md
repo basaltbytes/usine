@@ -195,6 +195,8 @@ The `github` plugin's source runs the poll and webhook delivery reading below, a
 
 ## Polling triggers
 
+Queued trigger matches keep their rendered task and take the current loop’s item access mode. The desk names the blocking run and loop when an event waits for another loop on its item.
+
 After a trigger matches, `resolveWorkRepository` checks the loop's repository against its project and selector. The source repository supplies `repo` for `if`. The work repository supplies it for the task, approval, and priority, and `gitHubCodeHostLayer` supplies the checkout URL and credentials. Only the original repository keeps the observed revision. A different repository starts at `HEAD`.
 
 `PollingTriggers.poll(context)` runs one cycle over the source's `SourceContext`. `PollingTriggers.run(context)` repeats them every `poll_interval` of the plugin's settings, longer under rate-limit pressure, reading the subscriptions before each cycle and hint. `context.changed` starts the next cycle at once, or when GitHub asked, if later. Repo failures are isolated and reported on the cycle.

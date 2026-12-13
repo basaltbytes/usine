@@ -233,10 +233,10 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
             "UnlessUnmatched",
             noGreenLabels,
           );
-          const queued = yield* store.nextQueued(first);
-          assert(Option.isSome(queued));
-          assert.deepStrictEqual(queued.value.submission.ciRefund, ciRefund);
-          const claimed = yield* store.claimQueued(queued.value.submission, RunId.make("fix"));
+          const [pending] = yield* store.queuesAfter(first);
+          assert(pending !== undefined);
+          assert.deepStrictEqual(pending.queued.submission.ciRefund, ciRefund);
+          const claimed = yield* store.claimQueued(pending.queued.submission, RunId.make("fix"));
           assert(Option.isSome(claimed));
           const fixAttempt = yield* begin(claimed.value);
           yield* store.finishAttempt(

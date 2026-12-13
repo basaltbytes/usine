@@ -20,6 +20,8 @@ A run’s changes include `ToolActionView` entries for plugin actions. Each entr
 
 ## Item references
 
+`LoopFileView.item` gives the branch access mode for item streams. The desk’s `BehindRun` stall reason identifies the blocking run in `runId` and its loop in `loop`. For retry and run again, `run.retry_blocked` includes `openRunId` and `openLoop`.
+
 Use `RunView.item` for the source label and optional link. Treat its key as opaque. An item change target carries the source repository when one exists. `RunView.issues` lists verified issues opened by the run, and the task page of each issue names its origin in `openedBy`.
 
 ## Published artifacts

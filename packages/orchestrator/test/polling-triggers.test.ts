@@ -16,8 +16,6 @@ import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-
 import { createHash } from "node:crypto";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { Harness, ModelId } from "@usine/core/agent/brain";
-import { AgentName, AgentPersona } from "@usine/core/agent";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
@@ -26,15 +24,13 @@ import { ApprovalSource } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
-import { AgentFile } from "@usine/config/agent";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { Trigger } from "@usine/config/stream";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
-import { LoopLabelChange, LoopName } from "@usine/core/loop";
+import { LoopLabelChange, LoopName, LoopOutcome } from "@usine/core/loop";
 import { CheckRunName } from "@usine/core/check-run";
 import { GitHubLabelName } from "@usine/core/label";
-import { Selector } from "@usine/config/selector";
 import { UsineConfig } from "@usine/config/factory";
 import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -49,8 +45,6 @@ import {
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { RunReader } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
-import type { TriggerCondition } from "@usine/engine/trigger-condition";
-import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import {
@@ -113,165 +107,161 @@ import {
   baseBranches,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
-import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { issueStream, pullRequestStream } from "./support/streams.ts";
 import { intakeLayer } from "./support/intake.ts";
 
-const watchedRepository = RepositoryName.make("basaltbytes/usine");
-const emptyLabelCatalog = RepositoryLabelCatalog.make({
-  entityTag: Option.none(),
-  labels: [],
-});
-
-const config = Schema.decodeEffect(UsineConfig)({
-  version: 1,
-  repos: [
-    { name: watchedRepository, tags: ["active"] },
-    { name: "basaltbytes/unwatched", tags: ["inactive"] },
-  ],
-  settings: { ci_poll_interval: 60 },
-});
-
-const agent = AgentFile.make({
-  name: AgentName.make("developer"),
-  harness: Harness.make("codex"),
-  model: ModelId.make("gpt-5.6-sol"),
-  effort: "high",
-  persona: AgentPersona.make("Implement the issue."),
-});
-
-const issueLoop = (name: string) =>
-  Effect.gen(function* () {
-    return LoopFile.make({
-      name: LoopName.make(name),
-      trigger: Trigger.make({
-        on: issueStream.name,
-        if: Source.make(
-          'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready")',
-        ),
-      }),
-      selector: Option.some(
-        Selector.make({
-          repos: Option.some([
-            (yield* config).repos[0]?.name ?? assert.fail("missing watched repo"),
-          ]),
-          tags: Option.none(),
-        }),
-      ),
-      approval: "required",
-      step: StepName.make("run"),
-      agent: agent.name,
-      body: PromptTemplate.make("Implement issue {{ item.number }}."),
-    });
-  });
-
-const instanceWith = (loops: ReadonlyArray<LoopFile>) =>
-  Effect.gen(function* () {
-    return LoadedInstance.make({
-      config: yield* config,
-      agents: [agent],
-      invalidAgents: [],
-      loops,
-      quarantinedLoops: [],
-      warnings: [],
-    });
-  });
-
-const issuePayload = (labels: ReadonlyArray<string>, number = 28): IssuePayload => ({
-  number,
-  title: "Polling triggers",
-  body: "Build the trigger path.",
-  url: "https://github.com/basaltbytes/usine/issues/28",
-  state: "OPEN",
-  stateReason: null,
-  createdAt: "2026-08-30T10:00:00Z",
-  updatedAt: "2026-08-30T20:00:00Z",
-  closedAt: null,
-  author: { login: "PhilDL" },
-  issueType: null,
-  milestone: null,
-  labelEvents: {},
-  labels: { totalCount: labels.length, nodes: labels.map((name) => ({ name })) },
-  assignees: { totalCount: 0, nodes: [] },
-  comments: { totalCount: 0, nodes: [] },
-  closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
-});
+import {
+  watchedRepository,
+  emptyLabelCatalog,
+  config,
+  agent,
+  issueLoop,
+  instanceWith,
+  issuePayload,
+  waitForState,
+  claimedRun,
+  successfulExecutor,
+  runtimeLayer,
+} from "./support/triggers.ts";
 
 interface RemoteState {
   readonly hash: ContentHash;
   readonly payload: IssuePayload;
 }
 
-const waitForState = Effect.fn("test.waitForState")(function* (
-  engine: RunEngine["Service"],
-  runId: RunId,
-  tag: "Canceled" | "Running" | "Succeeded" | "Waiting",
-) {
-  for (let poll = 0; poll < 500; poll += 1) {
-    const snapshot = yield* engine.inspect(runId);
-    if (snapshot.run.state._tag === tag) return snapshot;
-    yield* Effect.sleep("10 millis");
-  }
-  return yield* Effect.die(`Run ${runId} did not reach ${tag}`);
-});
-
-const claimedRun = (cycle: Effect.Success<ReturnType<TestPolling["Service"]["poll"]>>) => {
-  const submission = cycle.submissions[0];
-  assert(submission !== undefined && submission._tag === "Claimed");
-  return submission.runId;
-};
-
-const gatedExecutor = Layer.succeed(StepExecutor)({
-  workers: Effect.succeed([WorkerName.make("local")]),
-  isLive: () => Effect.succeed(false),
-  outcome: () => Effect.succeedNone,
-  recover: () => Effect.succeed("found" as const),
-  intervene: () => Effect.void,
-  interrupt: () => Effect.void,
-  occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
-  sweep: Effect.void,
-  discard: () => Effect.void,
-  reserve: () => Effect.die("an approval-gated test run must not reserve a worker"),
-  execute: () => Effect.die("an approval-gated test run must not start an Attempt"),
-});
-
-const runtimeLayer = (
-  directory: InstanceDirectory,
-  github: GitHubPolling["Service"],
-  executor: Layer.Layer<StepExecutor> = gatedExecutor,
-  condition: Layer.Layer<TriggerCondition> = alwaysHoldsLayer,
-  labels: Layer.Layer<LoopEffects> = LoopEffects.none,
-) => {
-  const engine = localEngineLayer(directory).pipe(
-    Layer.provide(catalogPools),
-    Layer.provide(executor),
-    Layer.provide(condition),
-    Layer.provide(labels),
-  );
-  const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
-  const dependencies = Layer.mergeAll(
-    appIdentityKind,
-    engine,
-    celWithStreams,
-    parser,
-    inertGitHubLabelWriterLayer,
-    inertGitHubLabelWriterLayer,
-    Layer.succeed(GitHubPolling, github),
-  );
-  return Layer.merge(
-    dependencies,
-    testPollingLayer().pipe(
-      Layer.provide(gitHubHostOverStore),
-      Layer.provide(intakeLayer),
-      Layer.provide(idleCiMonitor),
-      Layer.provide(dependencies),
-    ),
-  );
-};
-
 describe("TestPolling", () => {
+  it.live.each([true, false])(
+    "two shared loops on one label (remove at start %s)",
+    (removeAtStart) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* fs.makeTempDirectoryScoped({
+          directory: sqliteTempDirectory(),
+          prefix: "usine-shared-label-",
+        });
+        const directory = InstanceDirectory.make(path);
+        const loops = yield* Effect.forEach(["walkthrough", "ticket"], (name) =>
+          issueLoop(name).pipe(
+            Effect.map((loop) =>
+              LoopFile.make({
+                ...loop,
+                item: "shared",
+                trigger: Trigger.make({
+                  on: issueStream.name,
+                  label: [GitHubLabelName.make("ready")],
+                  without: [GitHubLabelName.make(`${name}-done`)],
+                }),
+              }),
+            ),
+          ),
+        );
+        const instance = yield* instanceWith(loops);
+        const remote = new Set(["ready"]);
+        const at = DateTime.makeUnsafe("2026-08-30T20:00:00Z");
+        const github: GitHubPolling["Service"] = {
+          itemLabels: () => Effect.die("unused item labels"),
+          baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
+          changes: (_repository, cursor) =>
+            Effect.succeed(
+              RepositoryChanges.make({
+                cursor,
+                items: [ChangedIssue.make({ number: 28, updatedAt: at })],
+                backlog: false,
+                nextPollAt: Option.none(),
+              }),
+            ),
+          labels: () => Effect.succeed(emptyLabelCatalog),
+          snapshot: () =>
+            Effect.succeed(
+              IssueSnapshot.make({
+                payload: issuePayload([...remote]),
+                contentHash: ContentHash.make(
+                  createHash("sha256")
+                    .update(jsonKey([...remote]))
+                    .digest("hex"),
+                ),
+              }),
+            ),
+        };
+        const labels = Layer.succeed(LoopEffects)({
+          ...LoopEffects.empty,
+          outcomes: () =>
+            Effect.succeedSome({ done: LoopOutcome.make({ when: "The work is complete." }) }),
+          declared: (run, context, deferred) => {
+            const change =
+              removeAtStart && context.moment === "start"
+                ? { remove: ["ready"] }
+                : !removeAtStart && context.moment === "outcome"
+                  ? { add: [`${run.loop}-done`] }
+                  : undefined;
+            return Effect.succeedSome(
+              deferred || change === undefined
+                ? []
+                : [
+                    {
+                      bound: BoundEffect.make({
+                        effect: GITHUB_LABELS,
+                        target: Option.none(),
+                        args: change,
+                      }),
+                      idempotent: true,
+                      refusal: Option.none(),
+                    },
+                  ],
+            );
+          },
+          apply: (bound) =>
+            Effect.gen(function* () {
+              const change = yield* Schema.decodeUnknownEffect(LoopLabelChange)(bound.args).pipe(
+                Effect.orDie,
+              );
+              for (const added of change.add) remote.add(added);
+              for (const removed of change.remove) remote.delete(removed);
+            }),
+        });
+        const executor = successfulExecutor("Done");
+        yield* Effect.gen(function* () {
+          const polling = yield* TestPolling;
+          const engine = yield* RunEngine;
+          const [first, second] = (yield* polling.poll(instance)).submissions;
+          assert(first?._tag === "Claimed" && second?._tag === "Claimed");
+          const approve = (id: RunId) =>
+            engine.approve(
+              id,
+              Event.make({
+                id: EventId.make(id),
+                dedupKey: DedupKey.make(id),
+                payload: {},
+                receivedAt: at,
+              }),
+              ApprovalSource.make({ channel: "ui", approver: Option.none() }),
+            );
+          yield* waitForState(engine, first.runId, "Waiting");
+          yield* waitForState(engine, second.runId, "Waiting");
+          yield* approve(first.runId);
+          yield* waitForState(engine, first.runId, "Succeeded");
+          if (removeAtStart) {
+            const cycle = yield* polling.poll(instance);
+            assert.strictEqual(cycle.revokedRuns, 1);
+            const revoked = yield* engine.inspect(second.runId);
+            assert(revoked.run.state._tag === "Canceled");
+            assert.strictEqual(revoked.run.state.reason._tag, "Revoked");
+            assert.isEmpty(revoked.attempts);
+          } else {
+            yield* approve(second.runId);
+            yield* waitForState(engine, second.runId, "Succeeded");
+            assert.sameMembers([...remote], ["ready", "walkthrough-done", "ticket-done"]);
+            assert.isEmpty((yield* polling.poll(instance)).submissions);
+          }
+        }).pipe(
+          Effect.provide(runtimeLayer(directory, github, executor, alwaysHoldsLayer, labels)),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.live("refreshes legacy PR bases once across restarts and reacts to base branch moves", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -864,28 +854,7 @@ describe("TestPolling", () => {
               remote.labels = remote.labels.filter((label) => !removed.has(label));
             }),
         });
-        const executor = Layer.succeed(StepExecutor)({
-          workers: Effect.succeed([WorkerName.make("local")]),
-          isLive: () => Effect.succeed(false),
-          outcome: () => Effect.succeedNone,
-          recover: () => Effect.succeed("found" as const),
-          intervene: () => Effect.void,
-          interrupt: () => Effect.void,
-          occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
-          sweep: Effect.void,
-          discard: () => Effect.void,
-          reserve: () =>
-            Effect.succeed({
-              worker: WorkerName.make("local"),
-              kind: "local",
-              release: Effect.void,
-            }),
-          execute: () =>
-            Effect.succeed(
-              StepCompletion.fromResult(StepResult.make({ message: "Wrote it", facts: [] })),
-            ),
-        });
-
+        const executor = successfulExecutor("Wrote it");
         yield* Effect.gen(function* () {
           const polling = yield* TestPolling;
           const engine = yield* RunEngine;
@@ -1332,7 +1301,9 @@ describe("TestPolling", () => {
             }),
         };
 
-        const firstInstance = yield* instanceWith([yield* issueLoop("start-dev")]);
+        const sharedLoop = (name: string) =>
+          issueLoop(name).pipe(Effect.map((loop) => LoopFile.make({ ...loop, item: "shared" })));
+        const firstInstance = yield* instanceWith([yield* sharedLoop("start-dev")]);
         const firstScope = yield* Scope.make();
         const firstContext = yield* Scope.provide(
           Layer.build(runtimeLayer(directory, github)),
@@ -1410,8 +1381,8 @@ describe("TestPolling", () => {
         assert(restartCursor !== undefined && Option.isSome(restartCursor.entityTag));
 
         const expandedInstance = yield* instanceWith([
-          yield* issueLoop("start-dev"),
-          yield* issueLoop("triage-ready"),
+          yield* sharedLoop("start-dev"),
+          yield* sharedLoop("triage-ready"),
         ]);
         const newLoopColdStart = yield* secondPolling.poll(expandedInstance);
         assert.strictEqual(newLoopColdStart.submissions.length, 2);

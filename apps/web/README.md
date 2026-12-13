@@ -486,6 +486,10 @@ Each button reads the `can` entry of the action it calls, on the object it draws
 
 Members without role bindings can still open Tokens and sign out. Other pages explain that an instance admin must grant access.
 
+## Item access
+
+The loop editor offers **Exclusive** and **Shared** on item streams. The desk and board name the loop that holds the item while another loop's event waits.
+
 ## Waiting answers and cycle refunds
 
 After a session waits 15 minutes for background work, Needs attention lists the work and offers **Return the answer now** to project operators. Cycle budget details and the desk distinguish refunded runs from charged runs.

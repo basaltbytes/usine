@@ -47,6 +47,7 @@ import { stallAction } from "../core-operations/actions.ts";
 import {
   AwaitingApprovalView,
   AwaitingPollView,
+  BehindRunView,
   ClosedRunView,
   ClosedUnchangedView,
   ConfigurationHeldView,
@@ -186,6 +187,8 @@ const stallReason = ({
         : ClosedUnchangedView.make({ run: owner.value }),
     );
   }
+  const behind = Option.flatMap(sighting, (current) => current.behind);
+  if (Option.isSome(behind)) return Option.some(BehindRunView.make(behind.value));
   return Option.some(AwaitingPollView.make());
 };
 
@@ -202,6 +205,7 @@ const REASON_ORDER: ReadonlyArray<StallReasonView["_tag"]> = [
   "ClosedUnchanged",
   "LoopPaused",
   "WaitingForStop",
+  "BehindRun",
   "QueuedForWorker",
   "WaitingForUpgrade",
   "AwaitingPoll",
@@ -537,6 +541,7 @@ const makeDesk = Effect.gen(function* () {
           }),
           WaitingForUpgrade: ({ run, wait }) => ({ runId: run.id, target: wait.target }),
           QueuedForWorker: ({ run, ahead }) => ({ runId: run.id, ahead }),
+          BehindRun: ({ runId, loop }) => ({ blockingRunId: runId, blockingLoop: loop }),
           AwaitingPoll: () => ({}),
         }),
       });

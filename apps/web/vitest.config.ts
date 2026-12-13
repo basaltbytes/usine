@@ -364,9 +364,13 @@ export default mergeConfig(
                       contentType: "application/json",
                       body: JSON.stringify({
                         code: "run.retry_blocked",
-                        data: { runId: "resolution-run", openRunId: "newer-run" },
+                        data: {
+                          runId: "resolution-run",
+                          openRunId: "newer-run",
+                          openLoop: "merge-base",
+                        },
                         message:
-                          "Run resolution-run can't run again while run newer-run of its loop is open on the same item. Cancel run newer-run, or try again after it closes.",
+                          "Run resolution-run can't run again while run newer-run of loop merge-base is open on the same item. Cancel run newer-run, or try again after it closes.",
                       }),
                     }),
                   );

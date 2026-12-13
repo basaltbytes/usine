@@ -561,6 +561,10 @@ export const workerFormCopy = {
 };
 
 export const loopFormCopy = {
+  item: "Item access",
+  itemModes: { exclusive: "Exclusive", shared: "Shared" },
+  itemHint:
+    "Exclusive runs alone because the loop can change the branch. Shared runs alongside other shared loops and leaves the branch unchanged.",
   check: "Check run",
   checkHint:
     "The GitHub check run that usine posts on the pull request's head for each run, such as usine/walkthrough. Blank posts none.",

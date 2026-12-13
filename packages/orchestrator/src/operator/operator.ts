@@ -119,7 +119,7 @@ import { loadedOperations, PluginOperations } from "../plugins/operations/operat
 import { subscribedLoop } from "../plugins/intake/intake.ts";
 import { GitHubBackoff } from "../github-client/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
-import { cycleLimitOf } from "../trigger-submission.ts";
+import { runSettings } from "../trigger-submission.ts";
 import { CycleBudgetResetView } from "@usine/api/needs";
 import type { BoardMove } from "@usine/api/board";
 import {
@@ -857,10 +857,7 @@ const makeOperator = Effect.gen(function* () {
             { name: current.repository },
             current.event.payload,
           )),
-          cycleLimit: cycleLimitOf(loop, stream),
-          permissions: loop.permissions,
-          ciPolicy: loop.ci,
-          check: loop.check,
+          ...runSettings(loop, stream),
           context: AttemptContext.make({ task: edit.task, agent }),
           requestedBy: yield* requestActor(instance.config.operator),
         }),

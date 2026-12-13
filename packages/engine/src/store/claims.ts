@@ -7,7 +7,7 @@ import { CycleGeneration } from "@usine/core/cycle-budget";
 import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
 import * as RunState from "@usine/core/run/state";
-import { type Brand, DateTime, Effect, Match, Option, Schema } from "effect";
+import { type Brand, DateTime, Effect, Equal, Match, Option, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { RunDatabase } from "../database/database.ts";
 import { reopeningOf, runIdFor, Submission } from "../engine/submission.ts";
@@ -24,7 +24,7 @@ import { RunOperationRejectedError, RunRetryBlockedError } from "../engine/error
 import { type RunAgainRequest, runAgainSubmission } from "../engine/run-again.ts";
 import {
   cameBack,
-  claimRun,
+  conflictingRun,
   holdsForConfiguration,
   resightEvent,
   suppressionDecision,
@@ -33,7 +33,7 @@ import {
 import { savedSettings } from "../trigger-condition.ts";
 import { persistence } from "./codec.ts";
 import { type RunQueries, runTransaction } from "./queries/queries.ts";
-import { queueQueries, type QueuedEvents } from "./queries/queue.ts";
+import { decisionFields, queueQueries, type QueuedEvents } from "./queries/queue.ts";
 import { TranscriptCodec } from "./transcript/codec.ts";
 
 const OptionalRunId = Schema.Option(RunId).pipe(
@@ -116,7 +116,7 @@ export const claimOperations = Effect.gen(function* () {
     agent: Agent,
   ) {
     const [newest] = yield* tx.newestRun(submission.loop, submission.itemKey);
-    if (newest === undefined) return Option.none<RunId>();
+    if (newest?.tag !== "Failed") return Option.none<RunId>();
     const snapshot = yield* tx.snapshot(newest.runId);
     if (!holdsForConfiguration(snapshot, agent)) return Option.none<RunId>();
     yield* Effect.logInfo(
@@ -134,25 +134,36 @@ export const claimOperations = Effect.gen(function* () {
   });
 
   /**
-   * Returns `recorded` with the settings of `sighted` if its Agent changed since the Event was
-   * recorded, as for an Event that a configuration hold kept unclaimed, and saves them.
+   * Refreshes the item mode on a new sighting. If the Agent changed, also save its other
+   * settings so a configuration hold can clear.
    */
   const withSightedAgent = Effect.fn("RunStore.withSightedAgent")(function* (
     tx: RunQueries,
     recorded: Submission,
     sighted: Submission,
   ) {
-    if (sameAgent(recorded.agent, sighted.agent)) return recorded;
-    const refreshed = Submission.make({ ...recorded, ...savedSettings(sighted) });
+    const fields = { loop: recorded.loop, itemKey: recorded.itemKey, eventId: recorded.event.id };
+    yield* Effect.annotateCurrentSpan(fields);
+    const agentChanged = !sameAgent(recorded.agent, sighted.agent);
+    const modeChanged = !Equal.equals(recorded.itemMode, sighted.itemMode);
+    if (!agentChanged && !modeChanged) return recorded;
+    const refreshed = Submission.make({
+      ...recorded,
+      ...(agentChanged ? savedSettings(sighted) : { itemMode: sighted.itemMode }),
+    });
     yield* tx.recordSettings(refreshed);
-    yield* Effect.logInfo(
-      "The Agent changed since the Event was recorded; its Run opens with the current Agent",
-      {
-        eventId: refreshed.event.id,
+    if (modeChanged)
+      yield* Effect.logInfo("A new sighting changed the queued event's item access", {
+        ...fields,
+        previous: Option.getOrNull(recorded.itemMode),
+        current: Option.getOrNull(sighted.itemMode),
+      });
+    if (agentChanged)
+      yield* Effect.logInfo("A new sighting changed the queued event's agent", {
+        ...fields,
         agent: refreshed.agent.name,
         model: refreshed.agent.brain.model,
-      },
-    );
+      });
     return refreshed;
   });
 
@@ -214,22 +225,27 @@ export const claimOperations = Effect.gen(function* () {
         result: Suppressed.make({ eventId: recorded.event.id, runId: held.value }),
       });
     const opening = yield* withSightedAgent(tx, recorded, sighted);
-    const blocking = yield* tx.blockingRun(opening.loop, opening.itemKey);
-    const blockedBy = blocking[0];
-    const decision = claimRun(
-      blockedBy === undefined
-        ? Option.none()
-        : Option.some((yield* tx.snapshot(blockedBy.runId)).run),
-      opening.event.id,
-      opening.ciFailureHead,
-    );
+    const decision = yield* tx.admission(opening, "sighting");
     yield* Effect.logInfo("Event claim decided", {
       eventId: opening.event.id,
       decision: decision._tag,
+      ...decisionFields(decision),
+      loop: opening.loop,
+      itemKey: opening.itemKey,
     });
     switch (decision._tag) {
-      case "QueueEvent":
+      case "BehindOwnRun":
         return Claim.make({ result: Queued.make({ eventId: opening.event.id }) });
+      case "BehindRun":
+      case "BehindReader":
+      case "BehindWriter": {
+        const ask = yield* tx.cycles.admit(opening);
+        return Claim.make({
+          result: Option.isSome(ask)
+            ? CycleBlocked.make({ eventId: opening.event.id, ask: ask.value })
+            : Queued.make({ eventId: opening.event.id }),
+        });
+      }
       case "SupersedeRun":
         yield* tx.updateState(decision.runId, decision.state);
         return yield* openRun(tx, opening, runId, Option.some(decision.runId));
@@ -329,18 +345,21 @@ export const claimOperations = Effect.gen(function* () {
             state: current.run.state._tag,
           });
         }
-        const blocking = (yield* tx.blockingRun(loop, itemKey))[0];
+        const open = yield* tx.blockingRun(itemKey);
+        const blocking = conflictingRun({ loop, itemMode: request.itemMode }, open);
         if (blocking !== undefined) {
           yield* Effect.logInfo("Run again rejected; another Run is open on the Item", {
             runId,
             openRunId: blocking.runId,
+            openLoop: blocking.loop,
             loop,
             itemKey,
           });
           return yield* RunRetryBlockedError.make({
             runId,
             openRunId: blocking.runId,
-            message: `Run ${runId} cannot run again: run ${blocking.runId} of loop "${loop}" is open on the same item. Cancel run ${blocking.runId}, or try again after it closes.`,
+            openLoop: blocking.loop,
+            message: `Run ${runId} cannot run again: run ${blocking.runId} of loop "${blocking.loop}" is open on the same item. Cancel run ${blocking.runId}, or try again after it closes.`,
           });
         }
         const reopenedEvent = yield* tx.reopenedEvent(current.event.id);
@@ -435,6 +454,13 @@ export const claimOperations = Effect.gen(function* () {
     submission: Submission,
     runId: RunId,
   ) {
+    const fields = {
+      loop: submission.loop,
+      itemKey: submission.itemKey,
+      eventId: submission.event.id,
+      runId,
+    };
+    yield* Effect.annotateCurrentSpan(fields);
     return yield* inTransaction((tx) =>
       Effect.gen(function* () {
         const existing = yield* tx.runForEvent(submission.event.id);
@@ -446,19 +472,40 @@ export const claimOperations = Effect.gen(function* () {
           return Option.none<RunId>();
         }
         if ((yield* tx.ignoredEvent(submission.event.id)).length > 0) {
-          return Option.none<RunId>();
-        }
-        if ((yield* tx.blockingRun(submission.loop, submission.itemKey)).length > 0) {
+          yield* Effect.logInfo("Queued event was ignored during recheck", fields);
           return Option.none<RunId>();
         }
         const suppression = yield* tx.loopItems.suppression(submission.loop, submission.itemKey);
         if (Option.isSome(suppression)) {
+          yield* Effect.logInfo("Queued event waits for the operator to lift the suppression", {
+            ...fields,
+            suppressedBy: suppression.value.runId,
+          });
           return Option.none<RunId>();
         }
         const held = yield* configurationHold(tx, submission, submission.agent);
         if (Option.isSome(held)) return Option.none<RunId>();
-        if (!(yield* tx.cycles.isCurrentEvent(submission))) return Option.none<RunId>();
+        if (!(yield* tx.cycles.isCurrentEvent(submission))) {
+          yield* Effect.logInfo("Queued event belongs to a previous cycle generation", fields);
+          return Option.none<RunId>();
+        }
+        const newest = yield* tx.queuedOn(submission.loop, submission.itemKey);
+        if (Option.isNone(newest) || newest.value.submission.event.id !== submission.event.id) {
+          yield* Effect.logInfo("A newer event replaced the queued event during recheck", {
+            eventId: submission.event.id,
+          });
+          return Option.none<RunId>();
+        }
         yield* tx.recordSettings(submission);
+        const decision = yield* tx.admission(submission, "queue");
+        if (decision._tag !== "OpenRun") {
+          yield* Effect.logInfo("Queued event still waits for item access after recheck", {
+            ...fields,
+            decision: decision._tag,
+            ...decisionFields(decision),
+          });
+          return Option.none<RunId>();
+        }
         return (yield* openRun(tx, submission, runId)).openedRun;
       }),
     );

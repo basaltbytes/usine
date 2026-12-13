@@ -191,6 +191,7 @@ const fakeOperator = (state: OperatorState) => {
   const blocked = RunRetryBlockedError.make({
     runId,
     openRunId: RunId.make("run-2"),
+    openLoop: loop,
     message: "Run run-2 of the same loop and item is open.",
   });
   return Layer.mock(Operator)({

@@ -1,7 +1,8 @@
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import { Array as Arr, Option, Result, Schema, SchemaAST, SchemaIssue } from "effect";
 import type { ConfigProblem } from "../file.ts";
-import type { LoopFile } from "../loop.ts";
+import { DEFAULT_ITEM_MODE } from "@usine/core/loop";
+import { LoopFile } from "../loop.ts";
 import { Trigger } from "./trigger.ts";
 
 type Problem = typeof ConfigProblem.Type;
@@ -45,11 +46,10 @@ const toProblems = (issue: SchemaIssue.Issue, prefix: ReadonlyArray<string>) =>
   }));
 
 /**
- * Returns the problems of `trigger` on its stream: its settings, which `descriptor.settings`
- * decodes with no extra key, its `if` condition, its label lists, and its `backfill`, and the
- * settings as the descriptor encodes them, defaults included, when they decode.
+ * Checks the trigger's settings, condition, label lists, and backfill. When the settings decode,
+ * the returned trigger includes the stream's defaults.
  */
-const triggerProblems = (trigger: Trigger, descriptor: StreamDescriptor) => {
+const checkTrigger = (trigger: Trigger, descriptor: StreamDescriptor) => {
   const problems: Array<Problem> = [];
   const loop = withArticle(descriptor.label);
   if (trigger.if === undefined) {
@@ -90,8 +90,11 @@ const triggerProblems = (trigger: Trigger, descriptor: StreamDescriptor) => {
     Result.flatMap((decoded) => Schema.encodeResult(descriptor.settings)(decoded)),
     Result.mapError(({ issue }) => toProblems(issue, ["trigger"])),
   );
-  if (Result.isFailure(settings)) problems.push(...settings.failure);
-  return { problems, settings: Result.getSuccess(settings) };
+  if (Result.isFailure(settings)) {
+    problems.push(...settings.failure);
+    return { problems, trigger };
+  }
+  return { problems, trigger: Trigger.make({ ...trigger, settings: settings.success }) };
 };
 
 /**
@@ -101,13 +104,18 @@ const triggerProblems = (trigger: Trigger, descriptor: StreamDescriptor) => {
  * and no pull request change in `on_green` on a pull request stream.
  */
 const loopKeyProblems = (
-  loop: Pick<LoopFile, "ci" | "check" | "labels" | "repository" | "outcomes">,
+  loop: Pick<LoopFile, "item" | "ci" | "check" | "labels" | "repository" | "outcomes">,
   descriptor: StreamDescriptor,
   keys: LoopKeyNames,
 ): ReadonlyArray<Problem> => {
   const problems: Array<Problem> = [];
   const label = descriptor.label;
   const lists = (key: "labels" | "ci" | "check") => descriptor.loopKeys.includes(key);
+  if (descriptor.subject === "none" && loop.item !== undefined)
+    problems.push({
+      path: ["item"],
+      message: `Expected no \`item\` on ${withArticle(label)} loop, whose events have no item`,
+    });
   if (descriptor.repository === "none" && Option.isNone(loop.repository))
     problems.push({
       path: ["repository"],
@@ -183,15 +191,14 @@ export const streamRules = (
   loop: LoopFile,
   descriptor: StreamDescriptor,
   keys: LoopKeyNames,
-): Result.Result<Trigger, Arr.NonEmptyReadonlyArray<Problem>> => {
-  const trigger = triggerProblems(loop.trigger, descriptor);
-  const problems = [...trigger.problems, ...loopKeyProblems(loop, descriptor, keys)];
+): Result.Result<LoopFile, Arr.NonEmptyReadonlyArray<Problem>> => {
+  const checked = checkTrigger(loop.trigger, descriptor);
+  const problems = [...checked.problems, ...loopKeyProblems(loop, descriptor, keys)];
   if (Arr.isReadonlyArrayNonEmpty(problems)) return Result.fail(problems);
   return Result.succeed(
-    Trigger.make({
-      ...loop.trigger,
-      settings: Option.getOrElse(trigger.settings, () => loop.trigger.settings),
-    }),
+    descriptor.subject === "item"
+      ? LoopFile.make({ ...loop, trigger: checked.trigger, item: loop.item ?? DEFAULT_ITEM_MODE })
+      : LoopFile.make({ ...loop, trigger: checked.trigger }),
   );
 };
 

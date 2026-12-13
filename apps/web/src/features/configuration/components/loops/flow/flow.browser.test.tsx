@@ -703,9 +703,7 @@ it("pans a focused node into view at once", async () => {
 
 it("pans a node that the keyboard focuses clear of the open drawer", async () => {
   await mount();
-  await page.getByRole("button", { name: /^start-dev/ }).click();
-  const drawer = page.getByRole("complementary", { name: "start-dev" });
-  await expect.element(drawer).toBeVisible();
+  const drawer = await openDrawer("start-dev");
   const header = document.getElementById("flow-loop-usine/review-pr");
   const left = drawer.element().getBoundingClientRect().left;
   // The drawer covers the right of review-pr's header.
@@ -756,9 +754,7 @@ it("fits the flow in view at once", async () => {
 
 it("fits the flow in the part of the canvas that the open drawer leaves", async () => {
   await mount();
-  await page.getByRole("button", { name: /^review-pr/ }).click();
-  const drawer = page.getByRole("complementary", { name: "review-pr" });
-  await expect.element(drawer).toBeVisible();
+  const drawer = await openDrawer("review-pr");
   await page.getByRole("button", { name: "Fit the flow in view" }).click();
   const left = drawer.element().getBoundingClientRect().left;
   const nodes = [...document.querySelectorAll(".react-flow__node")];
@@ -901,6 +897,7 @@ it("edits each section of the drawer and saves every field it changed", async ()
   await drawer.getByRole("checkbox", { name: "Wait for CI after the agent pushes" }).click();
   await drawer.getByRole("spinbutton", { name: "Timeout, minutes" }).fill("45");
   await drawer.getByRole("spinbutton", { name: "Cycle limit" }).fill("5");
+  await drawer.getByRole("combobox", { name: "Item access" }).selectOptions("Shared");
   await drawer.getByRole("combobox", { name: "Permissions" }).selectOptions("Read");
   await drawer.getByRole("textbox", { name: "Priority" }).fill("2");
   await drawer.getByRole("textbox", { name: "Check run" }).fill("usine/walkthrough");
@@ -918,6 +915,7 @@ it("edits each section of the drawer and saves every field it changed", async ()
       approval: "required",
       ci: { _tag: "Some", value: { fixLoop: "usine/review-pr", timeoutSeconds: 2700 } },
       maxCycles: 5,
+      item: "shared",
       permissions: "read",
       priority: { _tag: "Some", value: 2 },
       check: { _tag: "Some", value: "usine/walkthrough" },

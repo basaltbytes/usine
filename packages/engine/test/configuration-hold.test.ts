@@ -4,6 +4,7 @@ import { Agent } from "@usine/core/agent";
 import { BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptContext } from "@usine/core/attempt";
 import { ConfigurationFailure } from "@usine/core/attempt/failure";
+import { LoopName } from "@usine/core/loop";
 import { Run } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { Deferred, Effect, Option, Ref } from "effect";
@@ -125,7 +126,7 @@ describe("Runs that fail on their Agent's configuration", () => {
     ),
   );
 
-  it.live("does not open the Event that the Item queued while the failed Attempt ran", () =>
+  it.live("holds the queued writer after a configuration failure but admits a later reader", () =>
     withInstance((directory) =>
       Effect.gen(function* () {
         const launching = yield* Deferred.make<void>();
@@ -149,6 +150,12 @@ describe("Runs that fail on their Agent's configuration", () => {
           const noQueuedRun = yield* hasNoRun(engine, queued);
           assert(noQueuedRun);
           assert.strictEqual((yield* engine.submit(queued))._tag, "Suppressed");
+          const reader = Submission.make({
+            ...submission({ number: 5, item: "queued-behind", approval: "required" }),
+            loop: LoopName.make("reader"),
+            itemMode: Option.some("shared"),
+          });
+          assert.strictEqual((yield* engine.submit(reader))._tag, "Claimed");
         }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans))));
       }),
     ),

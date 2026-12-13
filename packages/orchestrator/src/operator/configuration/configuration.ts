@@ -11,7 +11,7 @@ import { boardRepositories, matchesLoop, repositoryProject } from "@usine/config
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
-import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Result, Struct } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
 import { LabelPreflightFinding } from "@usine/api/needs";
@@ -217,6 +217,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
           .map(({ name }) => name),
         approval: loop.approval,
         maxCycles: loop.maxCycles,
+        ...Struct.pick(loop, ["item"]),
         permissions: loop.permissions,
         priority: Option.getOrNull(loop.priority),
         check: Option.getOrNull(loop.check),

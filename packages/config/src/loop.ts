@@ -7,6 +7,7 @@ import { AgentName } from "@usine/core/agent";
 import { CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cycle-budget";
 import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import {
+  ItemMode,
   LoopApproval,
   LoopFileName,
   LoopGreenLabels,
@@ -205,6 +206,8 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
      * `ConfigParser` checks it against its stream's descriptor.
      */
     trigger: TriggerFromFlat,
+    /** Set by the stream rules for item streams only. */
+    item: Schema.optionalKey(ItemMode),
     /**
      * The repository names or tags that narrow project membership; `None` selects the whole project.
      */

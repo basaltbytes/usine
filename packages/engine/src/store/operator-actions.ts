@@ -15,7 +15,7 @@ import { RunDatabase } from "../database/database.ts";
 import { RunOperationRejectedError, RunRetryBlockedError } from "../engine/error.ts";
 import type { CapacityWait } from "../engine/capacity/state.ts";
 import type { RetryOutcome, RetryRequest } from "../engine/retry.ts";
-import { cancelRun, pickableAttempt, retryRun } from "../engine/lifecycle.ts";
+import { conflictingRun, cancelRun, pickableAttempt, retryRun } from "../engine/lifecycle.ts";
 import { persistence } from "./codec.ts";
 import { runTransaction } from "./queries/queries.ts";
 import { TranscriptCodec } from "./transcript/codec.ts";
@@ -173,20 +173,24 @@ export const operatorActions = Effect.gen(function* () {
           decision: decision._tag,
         });
         if (decision._tag === "Resume") {
-          // A later Event can have opened another Run of this Loop on the Item; reopening this one
-          // would run both.
-          const blocking = (yield* tx.blockingRun(current.run.loop, current.itemKey))[0];
+          const open = yield* tx.blockingRun(current.itemKey);
+          const blocking = conflictingRun(
+            { loop: current.run.loop, itemMode: current.itemMode },
+            open,
+          );
           if (blocking !== undefined) {
             yield* Effect.logInfo("Operator retry rejected; another Run is open on the Item", {
               runId,
               openRunId: blocking.runId,
+              openLoop: blocking.loop,
               loop: current.run.loop,
               itemKey: current.itemKey,
             });
             return yield* RunRetryBlockedError.make({
               runId,
               openRunId: blocking.runId,
-              message: `Cannot retry run ${runId}: run ${blocking.runId} of loop "${current.run.loop}" is open on the same item. Cancel run ${blocking.runId}, or try again after it closes.`,
+              openLoop: blocking.loop,
+              message: `Cannot retry run ${runId}: run ${blocking.runId} of loop "${blocking.loop}" is open on the same item. Cancel run ${blocking.runId}, or try again after it closes.`,
             });
           }
           // Preserve attribution for results stored before producing attempt IDs were recorded.

@@ -1,5 +1,5 @@
 import { AttemptId } from "@usine/core/attempt";
-import { OutcomeName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Schema } from "effect";
@@ -34,15 +34,17 @@ export class RunOperationRejectedError extends Schema.TaggedError<
   state: Schema.String,
 }) {}
 
-/** An error for a retry or run again while `openRunId`, another Run of the same Loop and Item, is open. */
+/** An error for a retry or run again while `openRunId`, a conflicting Run on the Item, is open. */
 export class RunRetryBlockedError extends Schema.TaggedError<
   RunRetryBlockedError,
   Brand.Brand<"@usine/engine/engine/error/RunRetryBlockedError">
 >("@usine/engine/RunRetryBlockedError")("RunRetryBlockedError", {
   /** The closed run for which a retry or run-again request was rejected. */
   runId: RunId,
-  /** The other open run of the same loop and item that prevents admission. */
+  /** The open run on the item that prevents admission. */
   openRunId: RunId,
+  /** The loop of the conflicting run. */
+  openLoop: LoopName,
   /** An operator-facing explanation; its wording is not a stable error code. */
   message: Schema.NonEmptyString,
 }) {}

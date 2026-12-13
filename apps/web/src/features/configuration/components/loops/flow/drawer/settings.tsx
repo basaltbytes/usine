@@ -3,6 +3,7 @@ import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { NativeSelect } from "~/components/ui/native-select";
 import { useStream } from "~/lib/configuration/capabilities";
+import { ItemModeField } from "~/features/configuration/components/forms/loop/item-mode";
 import { ExpressionField } from "~/features/configuration/components/forms/loop/expression";
 import { shortName } from "~/features/configuration/lib/flow/model";
 import { stringValue, type FormProblem } from "~/features/configuration/lib/forms";
@@ -211,6 +212,14 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
           )
         }
       </Field>
+      {stream?.subject === "item" && (
+        <ItemModeField
+          value={value.item}
+          errors={messagesAt(problems, "item")}
+          readOnly={!editable}
+          onChange={(item) => set("item", item)}
+        />
+      )}
       <Field
         label={copy.permissions}
         hint={copy.permissionHints[permissions]}

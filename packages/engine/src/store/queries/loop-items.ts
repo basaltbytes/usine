@@ -1,6 +1,7 @@
 import { EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
+import { queueQueries } from "./queue.ts";
 import { RunId } from "@usine/core/run";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Array as EffectArray, Effect, Option, Schema } from "effect";
@@ -218,12 +219,24 @@ export const loopItemQueries = (database: RunDatabaseClient) => {
         .flat()
         .map(({ eventId, runId }) => [eventId, runId] as const),
     );
+    const waiting = new Set(
+      rows.flatMap(({ itemKey, observedEventId }) =>
+        observedEventId !== null && !owners.has(current(observedEventId)) ? [itemKey] : [],
+      ),
+    );
+    const { blockersOn } = queueQueries(database);
+    const blockers = new Map(
+      (yield* Effect.forEach(EffectArray.chunksOf([...waiting], 100), blockersOn)).flatMap(
+        (chunk) => [...chunk],
+      ),
+    );
     return rows.map(({ loop, itemKey, observedEventId, suppressedByRunId }) => {
       const event = Option.map(Option.fromNullishOr(observedEventId), current);
       return LoopSighting.make({
         loop,
         itemKey,
         event,
+        behind: Option.flatMap(event, (id) => Option.fromNullishOr(blockers.get(id))),
         run: Option.flatMap(event, (eventId) => Option.fromNullishOr(owners.get(eventId))),
         suppressedBy: Option.fromNullishOr(suppressedByRunId),
       });

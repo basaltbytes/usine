@@ -41,3 +41,23 @@ Create a loop that runs an agent on open issues labeled `ready-for-agent` and re
 Confirm that the run appears on **Overview** and under **History** on the project's task page, starts once a worker slot is available, renders the issue number and title in **Prompt**, removes `ready-for-agent` at attempt start, and opens a pull request after checks pass.
 
 You can also edit loops from the CLI with `EDITOR=vi usine config edit loop <project>/start-dev`. See [Loops](/reference/configuration/loops/) for every field, or [Write a schedule loop](/guides/write-a-schedule-loop/) for clock-based runs.
+
+## Two loops on one label
+
+Suppose a walkthrough loop and a ticket update loop both start when a pull request gets `ready-for-human`. Neither changes the branch. Set **Item access** to **Shared** in both loops. Leave the trigger label in place. If one loop removes it at the start, the next poll can revoke the other loop's run before its first attempt.
+
+Give each loop a separate completion label. Add it when the run succeeds and list it in that loop's `without` field so the loop skips work it already finished. Use these settings in the walkthrough loop's frontmatter.
+
+```yaml
+item: shared
+trigger:
+  on: github.pr
+  label: ready-for-human
+  without: [walkthrough-done]
+effects:
+  - use: github.labels
+    on: [succeeded]
+    with: { add: [walkthrough-done] }
+```
+
+In the ticket update loop, use the same settings with `ticket-updated` in both `without` and `add`. After both runs finish, the pull request has all three labels.

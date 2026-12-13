@@ -2,10 +2,21 @@ import type { RecordChange } from "../changes.ts";
 import { EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
-import type { RunId } from "@usine/core/run";
-import { and, desc, eq, inArray, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { RunId } from "@usine/core/run";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  or,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Effect, Option, Schema } from "effect";
+import { Array as Arr, Effect, Match, Option, Schema } from "effect";
 import type { RunDatabaseClient } from "../../database/database.ts";
 import {
   events,
@@ -15,12 +26,17 @@ import {
   runs,
   triggerEvents,
 } from "../../database/schema.ts";
+import {
+  type AdmissionCandidate,
+  type ClaimDecision,
+  claimRun,
+  holdsForConfiguration,
+} from "../../engine/lifecycle.ts";
 import type { Submission } from "../../engine/submission.ts";
 import type { RevokeScope } from "@usine/core/run/submission";
 import { cycleQueries } from "../../cycle-budget/queries.ts";
 import { decodeEventRoutes, decodeRunIds, submissionFromRow } from "../codec.ts";
 import { eventQueries, eventRouteSelection } from "./events.ts";
-import { loopItemQueries } from "./loop-items.ts";
 import { runQueries, unstartedState } from "./runs.ts";
 
 /** The newest queued submission and the Events read with it. */
@@ -36,10 +52,35 @@ export interface PendingQueue {
   readonly closedRunId: Option.Option<RunId>;
 }
 
+const CandidateRow = Schema.Struct({
+  loop: LoopName,
+  itemKey: ItemKey,
+  oldest: Schema.DateTimeUtcFromString,
+  suppressedBy: Schema.OptionFromNullOr(RunId),
+});
+const decodeCandidates = Schema.decodeUnknownEffect(Schema.Array(CandidateRow));
+
+export const decisionFields = (decision: ClaimDecision) =>
+  Match.valueTags(decision, {
+    OpenRun: () => ({}),
+    SupersedeRun: ({ runId }) => ({ supersededRunId: runId }),
+    BehindRun: ({ run }) => ({ blockingRunId: run.runId, blockingLoop: run.loop }),
+    BehindOwnRun: ({ run }) => ({ blockingRunId: run.runId, blockingLoop: run.loop }),
+    BehindWriter: ({ loop }) => ({ blockingLoop: loop }),
+    BehindReader: ({ loop }) => ({ blockingLoop: loop }),
+  });
+
+const accessOf = (submission: Submission) => ({
+  eventId: submission.event.id,
+  loop: submission.loop,
+  itemMode: submission.itemMode,
+  ciFailureHead: submission.ciFailureHead,
+});
+
 /** Returns the Queued Event queries that run on the caller's transaction. */
 export const queueQueries = (database: RunDatabaseClient, record?: RecordChange) => {
   const { eventRouteByRun } = eventQueries(database);
-  const { blockingRun } = runQueries(database, record);
+  const { blockingRun, openOnItems, newestRun, snapshot } = runQueries(database, record);
 
   /**
    * Returns the current unclaimed Events of a Loop's Item, newest first, with the newest as the
@@ -78,14 +119,17 @@ export const queueQueries = (database: RunDatabaseClient, record?: RecordChange)
     );
   });
 
-  /**
-   * Returns the Loops' Items with a current queued Event and no open Run, excluding Items waiting
-   * for a cycle-budget reset or under a suppression.
-   */
-  const admissibleItems = Effect.fn("RunStoreQueries.admissibleItems")(function* () {
-    const items = yield* database
-      .selectDistinct({ loop: triggerEvents.loopName, itemKey: triggerEvents.itemKey })
+  /** A loop keeps the place of its oldest event, even when a newer one replaces its task. */
+  const candidates = Effect.fn("RunStoreQueries.candidates")(function* (scope: SQL | undefined) {
+    const rows = yield* database
+      .select({
+        loop: triggerEvents.loopName,
+        itemKey: triggerEvents.itemKey,
+        oldest: sql`min(${events.receivedAt})`,
+        suppressedBy: loopItems.suppressedByRunId,
+      })
       .from(triggerEvents)
+      .innerJoin(events, eq(events.eventId, triggerEvents.eventId))
       .leftJoin(runs, eq(runs.eventId, triggerEvents.eventId))
       .leftJoin(ignoredEvents, eq(ignoredEvents.eventId, triggerEvents.eventId))
       .leftJoin(itemCycleBudgets, eq(itemCycleBudgets.itemKey, triggerEvents.itemKey))
@@ -98,94 +142,153 @@ export const queueQueries = (database: RunDatabaseClient, record?: RecordChange)
       )
       .where(
         and(
+          scope,
           isNull(runs.runId),
           isNull(ignoredEvents.eventId),
           isNull(itemCycleBudgets.askJson),
-          isNull(loopItems.suppressedByRunId),
           cycleQueries(database, record).currentEvent,
         ),
       )
+      .groupBy(triggerEvents.itemKey, triggerEvents.loopName, loopItems.suppressedByRunId)
+      .orderBy(triggerEvents.itemKey)
       .execute();
-    const decoded = yield* Schema.decodeEffect(
-      Schema.Array(Schema.Struct({ loop: LoopName, itemKey: ItemKey })),
-    )(items);
-    const unblocked = yield* Effect.forEach(decoded, (item) =>
-      blockingRun(item.loop, item.itemKey).pipe(
-        Effect.map((blocking) => (blocking.length === 0 ? [item] : [])),
-      ),
-    );
-    return unblocked.flat();
+    return yield* decodeCandidates(rows);
   });
 
-  /** Returns the queued Events of a Loop's Item, or `None` during a suppression. */
-  const unsuppressedQueue = Effect.fn("RunStoreQueries.unsuppressedQueue")(function* (
-    loop: LoopName,
-    itemKey: ItemKey,
+  const loadQueues = Effect.fn("RunStoreQueries.loadQueues")(function* (
+    rows: ReadonlyArray<typeof CandidateRow.Type>,
   ) {
-    const suppression = yield* loopItemQueries(database).suppression(loop, itemKey);
-    if (Option.isSome(suppression)) {
-      yield* Effect.logInfo("Queued Events wait while a suppression keeps the Item", {
-        suppressedBy: suppression.value.runId,
-        loop,
-        itemKey,
+    yield* Effect.annotateCurrentSpan({
+      loops: rows.map(({ loop }) => loop),
+      itemKey: rows[0]?.itemKey,
+    });
+    const queues: Array<AdmissionCandidate & PendingQueue> = [];
+    for (const { loop, itemKey, oldest, suppressedBy } of rows) {
+      if (Option.isSome(suppressedBy)) {
+        yield* Effect.logInfo("Queued events wait for the operator to lift the suppression", {
+          loop,
+          itemKey,
+          suppressedBy: suppressedBy.value,
+        });
+        continue;
+      }
+      const queued = yield* queuedOn(loop, itemKey);
+      if (Option.isNone(queued)) continue;
+      const [last] = yield* newestRun(loop, itemKey);
+      const submission = queued.value.submission;
+      const latest = last?.tag === "Failed" ? yield* snapshot(last.runId) : undefined;
+      const held = latest !== undefined && holdsForConfiguration(latest, submission.agent);
+      if (held) {
+        yield* Effect.logInfo("Queued events need an agent change before the loop can open", {
+          loop,
+          itemKey,
+          eventId: submission.event.id,
+          heldBy: latest.run.id,
+        });
+      }
+      queues.push({
+        ...accessOf(submission),
+        source: "queue",
+        oldest,
+        held,
+        queued: queued.value,
+        closedRunId: Option.fromNullishOr(last?.runId),
       });
-      return Option.none<QueuedEvents>();
     }
-    return yield* queuedOn(loop, itemKey);
+    return queues;
   });
 
-  const nextQueued = Effect.fn("RunStoreQueries.nextQueued")(function* (runId: RunId) {
-    const routes = yield* eventRouteByRun(runId);
-    const current = routes[0];
-    if (current === undefined) return Option.none<QueuedEvents>();
-    return yield* unsuppressedQueue(current.loop, current.itemKey);
+  /** Rechecks the submitted settings against the other queues in the claiming transaction. */
+  const admission = Effect.fn("RunStoreQueries.admission")(function* (
+    submission: Submission,
+    source: AdmissionCandidate["source"],
+  ) {
+    const { itemKey, loop } = submission;
+    yield* Effect.annotateCurrentSpan({ itemKey, loop, eventId: submission.event.id });
+    const waiting = yield* candidates(eq(triggerEvents.itemKey, itemKey));
+    const oldest = waiting.find((row) => row.loop === loop)?.oldest ?? submission.event.receivedAt;
+    const others = yield* loadQueues(waiting.filter((row) => row.loop !== loop));
+    const current = { ...accessOf(submission), source, oldest, held: false };
+    const open = yield* blockingRun(itemKey);
+    const plan = claimRun<AdmissionCandidate>([...others, current], open);
+    const decision = plan.decisions.get(loop);
+    if (decision === undefined)
+      return yield* Effect.die("Missing admission decision for the submitted loop");
+    return decision;
   });
 
-  /**
-   * Returns the queued Events of a Loop's Item, or `None` while the Item has an open Run or a
-   * suppression, either of which refuses the claim.
-   */
+  const plans = Effect.fn("RunStoreQueries.plans")(function* (scope: SQL | undefined) {
+    const waiting = yield* candidates(scope);
+    if (!Arr.isReadonlyArrayNonEmpty(waiting)) return [];
+    const items = Arr.groupWith(waiting, (a, b) => a.itemKey === b.itemKey);
+    const keys = items.map(([row]) => row.itemKey);
+    yield* Effect.annotateCurrentSpan({ itemKeys: keys });
+    const open = (yield* Effect.forEach(Arr.chunksOf(keys, 100), openOnItems)).flat();
+    return yield* Effect.forEach(items, (rows) =>
+      Effect.gen(function* () {
+        const itemKey = rows[0].itemKey;
+        const queues = yield* loadQueues(rows);
+        const plan = claimRun(
+          queues,
+          open.filter((run) => run.itemKey === itemKey),
+        );
+        return { itemKey, queues, ...plan };
+      }),
+    );
+  });
+
+  const blockersOn = Effect.fn("RunStoreQueries.blockersOn")(function* (
+    keys: ReadonlyArray<ItemKey>,
+  ) {
+    yield* Effect.annotateCurrentSpan({ itemKeys: keys });
+    const blockers = new Map<EventId, { readonly runId: RunId; readonly loop: LoopName }>();
+    for (const { queues, decisions } of yield* plans(inArray(triggerEvents.itemKey, keys))) {
+      for (const { loop, eventId } of queues) {
+        const decision = decisions.get(loop);
+        if (decision?._tag === "BehindRun")
+          blockers.set(eventId, {
+            loop: decision.run.loop,
+            runId: decision.run.runId,
+          });
+      }
+    }
+    return blockers;
+  });
+
+  const pending = Effect.fn("RunStoreQueries.pending")(function* (scope: SQL | undefined) {
+    const result: PendingQueue[] = [];
+    for (const { itemKey, decisions, admissible } of yield* plans(scope)) {
+      for (const [loop, decision] of decisions) {
+        if (decision._tag !== "OpenRun")
+          yield* Effect.logInfo("Queued events wait for item access", {
+            itemKey,
+            loop,
+            decision: decision._tag,
+            ...decisionFields(decision),
+          });
+      }
+      for (const { queued, closedRunId } of admissible) result.push({ queued, closedRunId });
+    }
+    return result;
+  });
+
+  const queuesOn = (itemKey: ItemKey) => pending(eq(triggerEvents.itemKey, itemKey));
+  const pendingQueues = () => pending(undefined);
+
+  const queuesAfter = Effect.fn("RunStoreQueries.queuesAfter")(function* (runId: RunId) {
+    yield* Effect.annotateCurrentSpan({ runId });
+    const [route] = yield* eventRouteByRun(runId);
+    return route === undefined ? [] : yield* queuesOn(route.itemKey);
+  });
+
   const admissibleQueue = Effect.fn("RunStoreQueries.admissibleQueue")(function* (
     loop: LoopName,
     itemKey: ItemKey,
   ) {
-    const blocking = yield* blockingRun(loop, itemKey);
-    if (blocking[0] !== undefined) {
-      yield* Effect.logInfo("Queued Events wait behind the Item's open Run", {
-        openRunId: blocking[0].runId,
-        loop,
-        itemKey,
-      });
-      return Option.none<QueuedEvents>();
-    }
-    return yield* unsuppressedQueue(loop, itemKey);
-  });
-
-  /** Returns the queue of every admissible Item, with the newest closed Run of its Loop's Item. */
-  const pendingQueues = Effect.fn("RunStoreQueries.pendingQueues")(function* () {
-    const items = yield* admissibleItems();
-    const queues = yield* Effect.forEach(items, ({ loop, itemKey }) =>
-      Effect.gen(function* () {
-        const queued = yield* queuedOn(loop, itemKey);
-        if (Option.isNone(queued)) return [];
-        const rows = yield* database
-          .select({ runId: runs.runId })
-          .from(runs)
-          .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))
-          .where(and(eq(triggerEvents.loopName, loop), eq(triggerEvents.itemKey, itemKey)))
-          .orderBy(desc(runs.openedAt), desc(runs.runId))
-          .limit(1)
-          .execute();
-        const closed = yield* decodeRunIds(rows);
-        return [
-          {
-            queued: queued.value,
-            closedRunId: Option.fromNullishOr(closed[0]?.runId),
-          } satisfies PendingQueue,
-        ];
-      }),
+    const queues = yield* queuesOn(itemKey);
+    return Option.fromNullishOr(
+      queues.find(({ queued }) => queued.submission.loop === loop)?.queued,
     );
-    return queues.flat();
   });
 
   const revokeQueued = Effect.fn("RunStoreQueries.revokeQueued")(function* (
@@ -257,7 +360,11 @@ export const queueQueries = (database: RunDatabaseClient, record?: RecordChange)
   });
 
   return {
-    nextQueued,
+    queuedOn,
+    admission,
+    queuesAfter,
+    queuesOn,
+    blockersOn,
     admissibleQueue,
     pendingQueues,
     revokeQueued,

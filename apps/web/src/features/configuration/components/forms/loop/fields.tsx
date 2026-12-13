@@ -16,6 +16,7 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { Fields, type FieldDefinition } from "~/features/configuration/components/forms/fields";
 import { ExpressionField } from "./expression";
 import { SelectorFields } from "./selector";
+import { ItemModeField } from "./item-mode";
 import { LoopPreview } from "./preview";
 import { TriggerLabelFields } from "./trigger-labels";
 import type { StreamView } from "@usine/api/configuration";
@@ -82,7 +83,10 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           const next = objectValue(value.trigger);
           if (next.on !== trigger.on) {
             const to = streamNamed(streams, stringValue(next.on));
-            const switched = { ...value, trigger: switchedTrigger(next, stream, to) };
+            const switched = {
+              ...(to?.subject === "none" ? withField(value, "item", undefined) : value),
+              trigger: switchedTrigger(next, stream, to),
+            };
             // Only a loop on a stream that lists `check` posts a check run, and the field hides on
             // any other one.
             fields.onChange(
@@ -108,6 +112,14 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           ),
         ]}
       />
+      {stream?.subject === "item" && (
+        <ItemModeField
+          value={fields.value.item}
+          errors={problems.filter(({ path }) => path[0] === "item").map(({ message }) => message)}
+          readOnly={false}
+          onChange={(item) => fields.onChange({ ...fields.value, item })}
+        />
+      )}
       {stream?.labels === true && <TriggerLabelFields {...props} labels={project?.labels ?? []} />}
       <ExpressionField
         {...props}

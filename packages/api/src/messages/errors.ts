@@ -214,7 +214,7 @@ export const errorEntries = {
   ),
   "run.retry_blocked": error(
     RunRetryBlocked,
-    "Run {runId} can't run again while run {openRunId} of its loop is open on the same item. Cancel run {openRunId}, or try again after it closes.",
+    "Run {runId} can't run again while run {openRunId} of loop {openLoop} is open on the same item. Cancel run {openRunId}, or try again after it closes.",
   ),
   "run.intervention_rejected": error(
     RunInterventionRejected,

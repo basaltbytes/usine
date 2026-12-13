@@ -146,6 +146,7 @@ class LoopFrontmatter extends Schema.Class<
     approval: LoopApproval.pipe(Schema.withDecodingDefaultKey(Effect.succeed("none"))),
     step: StepName.pipe(Schema.withDecodingDefaultKey(Effect.succeed("run"))),
     agent: AgentName,
+    item: LoopFile.fields.item,
     maxCycles: LoopFile.fields.maxCycles,
     permissions: LoopFile.fields.permissions,
     ci: Schema.OptionFromOptionalKey(
@@ -623,10 +624,7 @@ const checkStream = (
   keys: LoopKeyNames,
 ): Result.Result<LoopFile, ConfigFileError> =>
   streamRules(loop, descriptor, keys).pipe(
-    Result.mapBoth({
-      onFailure: (problems) => problemsError(file, problems),
-      onSuccess: (trigger) => LoopFile.make({ ...loop, trigger }),
-    }),
+    Result.mapError((problems) => problemsError(file, problems)),
   );
 
 /** The plugin that names `stream`: its first segment, such as `github` for `github.issue`. */

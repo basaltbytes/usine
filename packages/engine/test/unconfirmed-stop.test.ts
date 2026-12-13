@@ -2,7 +2,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { LoopName } from "@usine/core/loop";
-import { Deferred, Effect, Fiber, Layer, Ref, Schedule } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Ref, Schedule } from "effect";
 import {
   ReconcileInterval,
   RunEngine,
@@ -54,7 +54,10 @@ describe("pending parent stops", () => {
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
           const stops = yield* UnconfirmedStops;
-          const first = submission({ number: 1, item: "same-item" });
+          const first = Submission.make({
+            ...submission({ number: 1, item: "same-item" }),
+            itemMode: Option.some("shared"),
+          });
           const accepted = yield* engine.submit(first);
           assert(accepted._tag === "Claimed");
           yield* waitFor(engine, accepted.runId, ({ attempts }) => attempts.length === 1);
@@ -67,6 +70,7 @@ describe("pending parent stops", () => {
             Submission.make({
               ...submission({ number: 2, item: "same-item" }),
               loop: LoopName.make("another-loop"),
+              itemMode: Option.some("shared"),
             }),
           );
           assert(sameItem._tag === "Claimed");

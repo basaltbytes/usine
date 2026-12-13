@@ -20,7 +20,7 @@ import { CiFixRecheck } from "./ci/fix-recheck.ts";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { evaluateTrigger } from "./plugins/intake/evaluation.ts";
 import { TriggerSources } from "./plugins/supervisor.ts";
-import { resolveTriggerLoop } from "./trigger-submission.ts";
+import { resolveTriggerLoop, runSettings } from "./trigger-submission.ts";
 
 const logFields = (submission: Submission) => ({
   loop: submission.loop,
@@ -104,12 +104,13 @@ export const triggerConditionLayer: Layer.Layer<
       loop: LoopFile,
       repository: ManagedRepo,
       submission: Submission,
-      settings: AdmissionSettings,
+      saved: AdmissionSettings,
     ) {
+      const stream = yield* descriptorOf(loop);
+      const settings = { ...saved, itemMode: runSettings(loop, stream).itemMode };
       const fields = { ...logFields(submission), stream: loop.trigger.on };
       const matches = TriggerRecheck.Matches({ settings });
       const undetermined = TriggerRecheck.Undetermined({ settings });
-      const stream = yield* descriptorOf(loop);
       if (stream.subject === "none") return matches;
       const projection = yield* Effect.result(
         stream.projectsItem ? projections.get(submission.itemKey) : Effect.succeedNone,
