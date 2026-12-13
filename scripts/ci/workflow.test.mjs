@@ -596,8 +596,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
 test("the watchdog retries a failed jobs poll and cancels only on evidence of queued jobs", () => {
   const watchdog = workflow.jobs.watchdog;
   const script = watchdog.steps[0].run;
-  // Every gh call has its own time limit, and 24 polls that each fail at that limit, plus
-  // the cancel, fit in the job timeout.
+  // The last poll and the cancel must fit even if both time out.
   const calls = script.split("\n").filter((line) => /\bgh api\b/u.test(line));
   const limits = calls.map((line) => {
     const [, kill, limit] = line.match(/\btimeout -k (\d+) (\d+) gh api /u) ?? [];
@@ -605,10 +604,10 @@ test("the watchdog retries a failed jobs poll and cancels only on evidence of qu
     return Number(kill) + Number(limit);
   });
   assert.equal(limits.length, 2);
-  const polls = Number(script.match(/seq 1 (\d+)/u)[1]);
+  const deadline = Number(script.match(/SECONDS >= (\d+)/u)[1]);
   const interval = Number(script.match(/sleep (\d+)/u)[1]);
-  assert.ok(polls * (interval + limits[0]) + limits[1] < watchdog["timeout-minutes"] * 60 - 30);
-  // Each response is one jobs-list poll: "fail" exits 1 like a 502, otherwise "<total> <queued>".
+  assert.ok(deadline + interval + limits[0] + limits[1] < watchdog["timeout-minutes"] * 60 - 30);
+
   // The last response repeats once the list runs out.
   const runWatchdog = (responses) => {
     const dir = mkdtempSync(join(tmpdir(), "watchdog-"));
@@ -631,11 +630,12 @@ echo "$n" >"${dir}/count"
 line=$(sed -n "\${n}p" "${dir}/responses")
 [ -n "$line" ] || line=$(tail -n 1 "${dir}/responses")
 if [ "$line" = fail ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
-echo "$line"
+jq -r "$4" <<<"$line"
 `,
         { mode: 0o755 },
       );
-      writeFileSync(join(dir, "responses"), `${responses.join("\n")}\n`);
+      const lines = responses.map((jobs) => (jobs === "fail" ? jobs : JSON.stringify({ jobs })));
+      writeFileSync(join(dir, "responses"), `${lines.join("\n")}\n`);
       const result = spawnSync("bash", ["-c", script], {
         env: {
           ...process.env,
@@ -657,7 +657,13 @@ echo "$line"
     }
   };
 
-  const recovered = runWatchdog(["fail", "fail", "3 0"]);
+  const active = { name: "test (web)", status: "in_progress", runner_id: 1 };
+  const finished = { ...active, status: "completed" };
+  const queued = [
+    { name: "static", status: "queued", runner_id: 0 },
+    { name: "test (server)", status: "queued", runner_id: null },
+  ];
+  const recovered = runWatchdog(["fail", "fail", [active]]);
   assert.equal(recovered.status, 0);
   assert.equal(recovered.polls, 3);
   assert.equal(recovered.cancelled, false);
@@ -669,17 +675,108 @@ echo "$line"
   assert.equal(unreachable.cancelled, false);
   assert.match(unreachable.stdout, /^::warning::/m);
 
-  const stuck = runWatchdog(["3 1"]);
+  const stuck = runWatchdog([[...queued, finished, { name: "watchdog", status: "in_progress" }]]);
   assert.equal(stuck.polls, 24);
   assert.equal(stuck.cancelled, true);
-  assert.match(
-    stuck.stdout,
-    /^::error::1 job\(s\) remained queued after 6 minutes; cancelling run\./m,
-  );
+  assert.match(stuck.stdout, /^::notice::.*ubuntu-latest.*: static, test \(server\)$/m);
 
-  const stuckThenUnreachable = runWatchdog(["fail", "3 2", "fail"]);
-  assert.equal(stuckThenUnreachable.cancelled, true);
-  assert.match(stuckThenUnreachable.stdout, /^::error::2 job\(s\) remained queued/m);
+  const draining = runWatchdog([...Array(24).fill([...queued, active]), [...queued, finished]]);
+  assert.equal(draining.cancelled, true);
+  assert.equal(draining.polls, 25);
+
+  for (const [reason, jobs] of [
+    ["a hosted job is queued", [...queued, { name: "packed", status: "queued", runner_id: 0 }]],
+    ["a queued job has a runner", [...queued, { ...active, status: "queued" }]],
+    ["a job is waiting for approval", [...queued, { ...active, status: "waiting", runner_id: 0 }]],
+    ["no ephemeral jobs are listed", [{ name: "packed", status: "completed" }]],
+  ]) {
+    const result = runWatchdog([...Array(24).fill(jobs), [finished]]);
+    assert.equal(result.status, 0, reason);
+    assert.equal(result.cancelled, false, reason);
+    assert.equal(result.polls, 25, reason);
+  }
+
+  // A stale poll could cancel a job that picked up a runner in the meantime.
+  const started = runWatchdog([...Array(23).fill(queued), "fail", [active]]);
+  assert.equal(started.cancelled, false);
+  assert.equal(started.polls, 25);
+});
+
+test("only the watchdog's first cancellation retries failed CI jobs on hosted runners", () => {
+  const retry = parse(readFileSync(new URL(".github/workflows/ci-rerun.yml", root), "utf8"));
+  assert.deepEqual(retry.on, {
+    workflow_run: { workflows: [workflow.name], types: ["completed"] },
+  });
+  assert.deepEqual(retry.permissions, { actions: "write", checks: "read" });
+  const job = retry.jobs.rerun;
+  assert.match(job.if, /github\.event\.workflow_run\.conclusion == 'cancelled'/u);
+  assert.match(job.if, /github\.event\.workflow_run\.run_attempt == 1\b/u);
+  assert.match(
+    job.if,
+    /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/u,
+  );
+  assert.equal(job.steps.length, 1, "the privileged workflow runs without checking out PR code");
+  const [step] = job.steps;
+  assert.equal(step.env.GH_TOKEN, "${{ secrets.GITHUB_TOKEN }}");
+  assert.equal(step.env.RUN_ID, "${{ github.event.workflow_run.id }}");
+
+  const watchdog = { name: "watchdog", id: 8, conclusion: "cancelled" };
+  const jobs = [
+    watchdog,
+    { name: "test (server)", conclusion: "cancelled", runner_id: 0 },
+    { name: "static", conclusion: "success" },
+    { name: "latency", conclusion: "skipped" },
+    { name: "ci", conclusion: "failure" },
+  ];
+  const notice = workflow.jobs.watchdog.steps[0].run.match(/::notice::(.*)\$queued/u)[1];
+  const request = { message: notice + "test (server)" };
+  const bot = { message: "The run was canceled by @github-actions[bot]." };
+  const runRetry = ({ attempt = 1, results = jobs, annotations = [bot, request] } = {}) => {
+    const stub = `
+      gh() {
+        case "$*" in
+          "api repos/org/repo/actions/runs/42/attempts/1/jobs?per_page=100") echo "$JOBS" ;;
+          "api repos/org/repo/check-runs/8/annotations") echo "$ANNOTATIONS" ;;
+          "api repos/org/repo/actions/runs/42") echo "$CURRENT" ;;
+          "run rerun "*) echo "$*" ;;
+          *) echo "Unexpected gh command: $*" >&2; return 1 ;;
+        esac
+      }
+    `;
+    const result = spawnSync("bash", ["-c", stub + step.run], {
+      env: {
+        ...process.env,
+        RUN_ID: "42",
+        GITHUB_REPOSITORY: "org/repo",
+        JOBS: JSON.stringify({ jobs: results }),
+        ANNOTATIONS: JSON.stringify(annotations),
+        CURRENT: JSON.stringify({ run_attempt: attempt, conclusion: "cancelled" }),
+      },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const rerun = (options) =>
+    runRetry(options)
+      .split("\n")
+      .filter((line) => line.startsWith("run rerun "));
+
+  assert.deepEqual(rerun(), ["run rerun 42 --failed --repo org/repo"]);
+  assert.deepEqual(rerun({ attempt: 2 }), []);
+  assert.deepEqual(rerun({ annotations: [bot] }), []);
+  assert.deepEqual(
+    rerun({ annotations: [request, { message: "The run was canceled by @user." }] }),
+    [],
+  );
+  const missingWatchdog = runRetry({ results: jobs.slice(1) });
+  assert.match(missingWatchdog, /Skipping retry because the run has no watchdog job/);
+  assert.doesNotMatch(missingWatchdog, /^run rerun /m);
+  assert.deepEqual(rerun({ results: [...jobs, { name: "packed", conclusion: "failure" }] }), []);
+  assert.deepEqual(
+    rerun({ results: [...jobs, { name: "test (web)", conclusion: "cancelled", runner_id: 5 }] }),
+    [],
+  );
 });
 
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {

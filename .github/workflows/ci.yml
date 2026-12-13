@@ -37,38 +37,49 @@ jobs:
   watchdog:
     if: vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 24
     permissions:
       actions: write
     steps:
-      - name: Cancel run if an ephemeral runner does not connect
+      - name: Check for jobs waiting for ephemeral runners
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          queued=0
-          polled=false
-          # Each call has its own time limit so that 24 slow failures and the cancel fit in the job timeout.
-          for _ in $(seq 1 24); do
+          # After six minutes, allow jobs with runners to finish before cancelling
+          # the attempt. GitHub can only cancel the entire run.
+          # Leave time for the last poll and cancellation within the job timeout.
+          queued=
+          for poll in $(seq 1 88); do
+            if (( SECONDS >= 1320 )); then break; fi
             sleep 15
-            if ! counts=$(timeout -k 5 20 gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.name == "static" or (.name | startswith("test (")))] | "\(length) \([.[] | select(.status == "queued")] | length)"'); then
-              echo "Could not list the run's jobs; polling again."
+            if ! snapshot=$(timeout -k 5 20 gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+              --jq '
+                def ephemeral: .name == "static" or (.name | startswith("test ("));
+                def waiting: ephemeral and .status == "queued" and (.runner_id // 0) == 0;
+                [.jobs[] | select(.name != "watchdog" and .name != "ci")] |
+                [(map(select(ephemeral)) | length),
+                 (map(select(.status != "completed" and (waiting | not))) | length),
+                 (map(select(waiting) | .name) | join(", "))] | join(" ")'); then
+              if (( poll >= 24 )) && [[ -z "$queued" ]]; then break; fi
+              echo "Could not list the run's jobs. Polling again."
               continue
             fi
-            read -r total queued <<<"$counts"
-            polled=true
-            if [ "$total" -gt 0 ] && [ "$queued" -eq 0 ]; then
+            read -r total busy queued <<<"$snapshot"
+            if (( total > 0 )) && [[ -z "$queued" ]]; then
               echo "All jobs have started."
               exit 0
             fi
-          done
-          if [ "$polled" = false ]; then
-            echo "::warning::Every poll of the run's jobs failed for 6 minutes; the watchdog can't tell whether a job is stuck."
+            if (( poll < 24 || total == 0 )); then continue; fi
+            if (( busy > 0 )); then
+              echo "Waiting for $busy other job(s) to finish before retrying $queued."
+              continue
+            fi
+            echo "::notice::Requesting ubuntu-latest for queued jobs after 6 minutes: $queued"
+            timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
             exit 0
-          fi
-          echo "::error::${queued} job(s) remained queued after 6 minutes; cancelling run. Re-run the workflow to fall back to ubuntu-latest."
-          timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
+          done
+          echo "::warning::Could not confirm that only queued jobs remain. Leaving the run in progress."
 
   static:
     runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
