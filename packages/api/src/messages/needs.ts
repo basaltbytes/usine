@@ -70,6 +70,10 @@ export const needData = {
   "run.failed": RunFailureData,
   "run.question": RunFailureData,
   "run.blocked": RunFailureData,
+  "run.background_wait": Schema.Struct({
+    loop: Schema.String,
+    work: Schema.String,
+  }),
   "run.approval_needed": Schema.Struct({
     loop: Schema.String,
     repository: Schema.String,
@@ -85,7 +89,13 @@ export const needData = {
     itemLabel: Schema.String,
     repository: Schema.String,
     completedCycles: Schema.Int,
-    counts: Schema.Array(Schema.Struct({ loop: Schema.String, admitted: Schema.Int })),
+    counts: Schema.Array(
+      Schema.Struct({
+        loop: Schema.String,
+        admitted: Schema.Int,
+        refunded: Schema.optionalKey(Schema.Int),
+      }),
+    ),
     /** `loop: runs` for each loop, separated by semicolons. */
     runsByLoop: Schema.String,
   }),
@@ -259,6 +269,10 @@ export const needEntries: {
   "run.blocked": {
     title: "{loop}: blocked",
     template: `${fixRunPart}${labelPart}{effectErrors}{detail}`,
+  },
+  "run.background_wait": {
+    title: "{loop} is waiting for background work",
+    template: "The session has answered. Returning the answer stops the remaining work. {work}",
   },
   "run.approval_needed": {
     title: "{loop}: approval needed",

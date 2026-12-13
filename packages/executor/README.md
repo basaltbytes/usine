@@ -44,6 +44,8 @@ Turn end, shutdown and startup remove containers by `usine.supervisor.root` and 
 
 `makeSupervisorSources(root, origin)` prepares shallow source exports. Repository names reject `.` and `..` segments; cache and tree directories use SHA-256 names. Fetch sets `transfer.fsckObjects=true`, and exports remove absolute symlinks before publication. Preparations of one repository run one at a time. Automatic Git maintenance finishes under the repository lock before preparation returns, so cache cleanup can safely follow scope closure. A tree stays available while a turn holds it and is removed when it is no longer the head and has no holders.
 
+`test/supervisor/sources.test.ts` selects Git's `gc` maintenance strategy, sets `gc.autoPackLimit` to one pack, and prepares the same repository for concurrent turns. It checks Git's trace to verify that each fetch and its child processes finish before the next fetch starts.
+
 `test/supervisor/container-runtime.test.ts` runs on `USINE_SANDBOX_TEST_RUNTIME`, with `USINE_SANDBOX_TEST_IMAGE` (default `docker.io/library/node:22-slim`). CI runs it on Docker. The suite checks the startup check, including its request through the model relay, the exec channel with a streamed response, eight concurrent requests, a 5 MiB body each way, a killed bridge, and a removed container, isolation, persistence through a saved home, relay-stop cleanup and restart, and disk, process and memory exhaustion while an outside SQLite database remains writable.
 
 ## Attempt lifetime
@@ -384,6 +386,12 @@ Long-lived SSH machines can set `machine.tailnet` to `Option.some({ gatewayAddre
 Worker liveness notices report the first unanswered SSH probe and the third consecutive unanswered probe, with `unansweredProbes` and `lastAnsweredAt`. A new attempt on a silent worker receives the current count. Recovery emits `WorkerResponsive`; connectivity loss leaves attempts running.
 
 Removing a provisioned worker performs one final sweep before discarding its provider token. A failed final deletion logs the instance and worker labels for manual cleanup. Startup can discover removed workers' machines only in provider accounts accessible through a configured worker's token; restore a removed account's worker configuration to sweep that account.
+
+## Git and shell tests
+
+Add `// @module-tag git` to test files that run Git, including tests that use `withStand`. CI runs these tests with Git 2.39.
+
+The macOS job skips the container runtime tests because `USINE_SANDBOX_TEST_RUNTIME` is unset. The SSH tests in `test/ssh/attempt-homes.test.ts` and `test/ssh/codex-connection.test.ts` run only on Linux. All CI jobs skip the live boxd test.
 
 ## Test storage
 

@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { InfraFailure } from "@usine/core/attempt/failure";

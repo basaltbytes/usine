@@ -64,7 +64,11 @@ function pushFixture(t, step) {
   mkdirSync(join(cwd, ".githooks"));
   copyFileSync(new URL("../.githooks/pre-push", import.meta.url), join(cwd, ".githooks/pre-push"));
   copyFileSync(new URL("./gate.mjs", import.meta.url), join(cwd, "gate.mjs"));
-  git("add", ".githooks", "gate.mjs");
+  mkdirSync(join(cwd, "scripts/ci"), { recursive: true });
+  for (const name of ["name-prefixes", "download-pins", "effect-suppressions"]) {
+    writeFileSync(join(cwd, `scripts/ci/${name}.mjs`), "");
+  }
+  git("add", ".githooks", "gate.mjs", "scripts/ci");
   git("commit", "-qm", "base");
   git("init", "-q", "--bare", "remote.git");
   git("remote", "add", "origin", join(cwd, "remote.git"));

@@ -27,16 +27,16 @@ jobs:
           set -euo pipefail
           run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
           jobs=$(gh api "$run/attempts/1/jobs?per_page=100")
-          # --failed would also retry genuine failures. Only the aggregate and
-          # watchdog may have failed alongside the jobs that never got a runner.
+          # --failed also retries genuine failures. Require a missed runner and
+          # allow other jobs interrupted by the same cancellation.
           if ! jq -e '
             [.jobs[] | select(.name != "watchdog" and .name != "ci" and
               .conclusion != "success" and .conclusion != "skipped")] |
-            length > 0 and all(.[];
-              .conclusion == "cancelled" and (.runner_id // 0) == 0 and
+            all(.[]; .conclusion == "cancelled") and
+            any(.[]; (.runner_id // 0) == 0 and
               (.name == "static" or (.name | startswith("test ("))))
           ' <<<"$jobs" >/dev/null; then
-            echo "Skipping retry because the run has no isolated queue failure."
+            echo "Skipping retry because no ephemeral job missed a runner or another job failed."
             exit 0
           fi
 
@@ -53,6 +53,18 @@ jobs:
             echo "The watchdog did not cancel this run."
             exit 0
           fi
+
+          # GitHub also marks jobs that hit timeout-minutes as cancelled.
+          interrupted=$(jq -r '.jobs[] | select(.name != "watchdog" and
+            .conclusion == "cancelled" and (.runner_id // 0) != 0) | .id' <<<"$jobs")
+          for job in $interrupted; do
+            timed_out=$(gh api --paginate "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" |
+              jq -s 'any(.[][]; .message | contains("exceeded the maximum execution time"))')
+            if [[ "$timed_out" == true ]]; then
+              echo "Skipping retry because job $job timed out."
+              exit 0
+            fi
+          done
 
           # A maintainer can rerun CI before this workflow starts.
           current=$(gh api "$run")

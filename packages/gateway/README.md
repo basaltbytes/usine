@@ -261,6 +261,8 @@ Each reload ends with `Reloaded the gateway settings`, which gives the environme
 
 ## Tests
 
+CI runs the Git clone test in `test/e2e/e2e.test.ts` with Git 2.39. Add `// @module-tag git` to other test files that run Git through the gateway.
+
 `pnpm --filter @usine/gateway test` runs the unit tests and an end-to-end test that starts the gateway on loopback ports, clones `octocat/Hello-World` through it, calls `gh api` through a Unix socket as a worker does, and opens a tunnel to `registry.npmjs.org`. It needs network access but no secret.
 
 `test/proxy.test.ts` registers a provider that only the test defines, with one key for two protocols that take it in different headers, and checks the slot's upstreams, headers, refused routes, and unchanged error bodies. `test/credentials.test.ts` connects a static key for a provider that only the test defines through the admin API, and checks that requests leave the gateway with it through a reload and a restart until a disconnect, that the key appears in no log, span attribute, or admin response, and that the credential file stays readable by gateways up to 0.3.0.

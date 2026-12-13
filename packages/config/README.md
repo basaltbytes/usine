@@ -106,7 +106,7 @@ The configuration store keeps each entry as a `plugin` entity named after the pl
 
 `settings.ci_poll_interval` (default 60) is the number of seconds between two reconciliations of CI by the core. `settings.max_children` (default 4) limits the child sessions, sequential and concurrent, that one attempt can start. Without a `workers` key, the parser adds a local worker named `local` that runs one attempt at a time. A worker's `kind` (`local`, `exe.dev`, or `ssh`) selects its executor. An SSH worker's `container` (`WorkerContainer`) sets the image and the `cpus`, `memory_mib`, and `pids` limits of each attempt container; each limit is optional, and the executor derives an unset one from the machine at preflight. `shm_size_mib` and `tmpfs_size_mib` set the capacities of `/dev/shm` and `/tmp` in MiB. Each defaults to 2048 and is capped at the container memory limit. An SSH worker's `min_free_disk_gib` sets the free disk space in GiB that its machine needs before an attempt starts; the executor defaults it to 10, and `0` turns the check off.
 
-Issue and pull request loops accept `max_cycles`, a positive integer (default 3): the number of runs each loop can open on an item between operator resets. The first admission past it blocks runs from every loop on the item. Schedule loops are exempt. See [Write review and fix loops](https://docs.usine.dev/guides/review-fix-loops/).
+Issue and pull request loops accept `max_cycles`, a positive integer (default 3): the number of charged runs per loop and item between operator resets. Outcomes accept a boolean `charge` (default `true`). A successful outcome with `charge: false` qualifies for a refund. Each loop can refund three cycles per item between resets, including CI fixes. The first admission past `max_cycles` blocks runs from every loop on the item. Schedule loops are exempt. See [Write review and fix loops](https://docs.usine.dev/guides/review-fix-loops/).
 
 A loop's optional `priority` (`LoopFile.priority`, `LoopPriority`) accepts a safe integer or a CEL expression returning `int`. `evaluateLoopPriority` evaluates it over the supplied item and repository context and returns a `PriorityValue`, defaulting to zero. Higher values go first; ties use lane rank and event arrival. The parser checks priority expressions against the trigger stream. See [Loop files](https://docs.usine.dev/reference/configuration/loop-files/#priority).
 
@@ -145,6 +145,8 @@ Historical revisions that record positions in the combined entity list require c
 
 `commit(parser, current, expected, changes, metadata)` performs deterministic validation without filesystem, database, or clock services. Supply the parser explicitly with `makeConfigParser(makeExpressionEngine())`, and supply the actor and time. It returns the new configuration and revision or `StaleRevision` or `ConfigurationInvalid`. Validation uses the file schemas, CEL checks, and reference checks. `ConfigurationInvalid.problems` contains the errors collected across the candidate.
 
+Use `storedUpgradeChannel` from `@usine/config/sqlite` with a read-only `SqlClient` to check the instance's upgrade channel without running migrations or loading plugins. It returns `latest` when the settings omit the channel and fails with `ConfigurationStoreError` when it can't read the stored settings.
+
 `memoryConfigurationLayer` from `/memory` uses a `Ref`. `sqliteConfigurationLayer` from `/sqlite` requires `SqlClient` and `ConfigParser`; the application supplies the connection. SQLite commits update the revision log and entity rows in one transaction. The Drizzle schema and migrations are in this package, with their own `usine_configuration_migrations` ledger. Run `pnpm db:generate` after changing the schema; the command embeds the generated SQL so the adapter needs no filesystem or Node driver. Revision streams poll the durable log every 500 ms while idle, including commits from other processes.
 
 `ConfigurationFolder` from `/folder-codec` imports a folder strictly and exports the current format. It rejects invalid configuration as a whole, including invalid loop and agent files. `InstanceFolder.load` remains the permissive inspection API for callers that need quarantine diagnostics. Export writes complete YAML and Markdown files; it does not preserve YAML comments and removes stale Markdown entity files in the destination. It does not export secrets or loop pause state.
@@ -179,7 +181,7 @@ Configuration version 2 stores projects separately from the repository registry.
 
 ## Test storage
 
-The SQLite reopen test uses the shared [SQLite fixture directory helper](../../tooling/test/sqlite.mts). The adapter contract tests use in-memory databases.
+The SQLite reopen test in [the configuration store suite](test/configuration/store.test.ts) uses the shared [SQLite fixture directory helper](../../tooling/test/sqlite.mts). The adapter contract tests use in-memory databases.
 
 See [Development](../../CONTRIBUTING.md#development) for temporary storage selection and worker concurrency.
 

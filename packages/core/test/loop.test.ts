@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import {
   DEFAULT_ITEM_MODE,
   ItemMode,
+  LoopOutcome,
   LoopOutcomes,
   markedOutcome,
   OutcomeName,
@@ -43,13 +44,15 @@ describe("markedOutcome", () => {
 });
 
 describe("LoopOutcomes", () => {
-  it.effect("keeps the declaration order and defaults the label lists", () =>
+  it.effect("keeps declaration order and defaults to charging without changing labels", () =>
     Effect.gen(function* () {
       const outcomes = yield* Schema.decodeEffect(LoopOutcomes)({
         passed: { when: "No blocking finding.", add: ["ready-to-merge"] },
         findings: { when: "At least one blocking finding." },
       });
       assert.deepStrictEqual(Object.keys(outcomes), ["passed", "findings"]);
+      assert.isTrue(outcomes["findings"]?.charge);
+      assert.isTrue(LoopOutcome.make({ when: "At least one blocking finding." }).charge);
       assert.deepStrictEqual(outcomes["findings"]?.add, []);
       assert.deepStrictEqual(outcomes["findings"]?.remove, []);
     }),

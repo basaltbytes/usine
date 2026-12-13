@@ -41,9 +41,17 @@ const usesTiming = (file, source, helpers, visited) => {
   return false;
 };
 
+const withoutComments = (source) => source.replace(/\/\/.*|\/\*[\s\S]*?\*\//gu, "");
+
+const gitCommand =
+  /(?:\b(?:(?:Command|ChildProcess)\.make|(?:spawn|execFile)(?:Sync)?|run|output)\s*\(|(?<![\w$])\[)\s*["']git["']\s*[,\])]/u;
+
+export const missingGitTag = (source) =>
+  !/^\s*\/\/\s*@module-tag\s+git\s*$/mu.test(source) && gitCommand.test(withoutComments(source));
+
 export const missingTimingTag = (file, source, helpers = new Set()) =>
   !/^\s*\/\/\s*@module-tag\s+timing\s*$/mu.test(source) &&
-  !/\btags\s*:\s*\[[^\]]*["']timing["']/u.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//gu, "")) &&
+  !/\btags\s*:\s*\[[^\]]*["']timing["']/u.test(withoutComments(source)) &&
   (file.includes(".browser.test.") || usesTiming(file, source, helpers, new Set()));
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -55,7 +63,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       files.filter((file) => !file.includes("/src/") && /\.[cm]?[jt]sx?$/u.test(file)),
     );
     for (const file of files.filter((name) => name.includes(".test."))) {
-      if (missingTimingTag(file, readFileSync(file, "utf8"), helpers)) {
+      const source = readFileSync(file, "utf8");
+      if (missingGitTag(source)) {
+        console.error(`${file} needs // @module-tag git`);
+        process.exitCode = 1;
+      }
+      if (missingTimingTag(file, source, helpers)) {
         console.error(`${file} needs // @module-tag timing or a test with { tags: ["timing"] }`);
         process.exitCode = 1;
       }

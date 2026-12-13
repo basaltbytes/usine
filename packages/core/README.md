@@ -47,7 +47,7 @@ The `@usine/core/tool` entry defines `ToolName`, the bare and bounded forms of `
 | `@usine/core/checks` | `nonBlankString`, a string schema that rejects text without a non-whitespace character with a given message |
 | `@usine/core/pull-request` | `ReviewState`, the state of a submitted pull request review |
 | `@usine/core/worker`, `/item`, `/loop`, `/instance` | `WorkerName`, `WorkerKind`, `GatewayCredentialKind`, `ContainerId`; `ItemKey`, `sourceItemKey`, `ItemRef`, `PullRequestNumber`; `LoopName`, `ApprovalRequirement`, `LoopFileName`, `PromptTemplate`, `PriorityValue`, `LoopPriority`, `LoopApproval`; `InstanceDirectory`, `InstanceId` |
-| `@usine/core/cycle-budget` | `CycleLimit`, `CycleGeneration`, `CycleCount`, `LoopCycleCount`, `CycleBudgetBlock`, `CycleBudgetAsk` |
+| `@usine/core/cycle-budget` | `CycleRefund`, `CycleLimit`, `CycleGeneration`, `CycleCount`, `LoopCycleCount`, `CycleBudgetBlock`, `CycleBudgetAsk` |
 | `@usine/core/merge` | `MergeMethod`, `BranchPattern` and `matchesBranchPattern` (`*` matches any characters except `/`, `**` any characters), and the `MergeRefusal` union of the reasons usine refuses a pull request merge, whose sentences are in the catalog of `@usine/api/messages` |
 | `@usine/core/message` | `MessageCode` and `Message`: a text that usine writes for a person, as a code, its data, and a default English sentence |
 | `@usine/core/can` | `Can`, whether one action on an object is allowed now for the member who read it, with the `Message` that says why when it is refused; `allowed`, `refused`, and `refusal` |
@@ -65,6 +65,8 @@ Parent and child sessions record the resolved `pool` at launch. API-key sessions
 
 `Started.parentModel` is `None` for every new attempt. A `Started` that an earlier version stored for an attempt with a Pi parent session has that parent's model. A stored `Started` without the key decodes as `None`.
 
+`AnswerWaiting` records when a session began waiting for background work. `AnswerWaitEnded` clears a wait that ends without a returned answer. `ReturnAnswer` asks the session to finish the wait as if the configured limit had passed.
+
 `SessionStarted.prompt` records the exact initial prompt sent to a child. It is `None` for parents and older transcripts.
 
 ## Runs
@@ -78,7 +80,7 @@ The run state machine is `pending → waiting → queued → running → succeed
 - Run again opens a new run for the item state of a succeeded or canceled run. `RunAgain` (`/run/again`) records the original run and who asked.
 - Failure resolution applies only in the failed state; operator views also hide it once the latest failed attempt is resolved.
 
-An item-level `CycleBudgetAsk`, which can exist before another run opens, records the exhausted loop, its limit, and the participating loops' admitted and completed runs. Its `blocks` record the latest refused event per loop. `recordBlock` preserves repeated sightings, and `blockedLoop` identifies the most recently changed block. Older asks decode with empty `blocks` and use the exhausted loop as `blockedLoop`.
+An item-level `CycleBudgetAsk`, which can exist before another run opens, records the exhausted loop, its limit, and each participating loop's charged admissions, charged completions, and refunded runs. A `CycleRefund` identifies the outcome or the base commit and failing checks. Its `blocks` record the latest refused event per loop. `recordBlock` preserves repeated sightings, and `blockedLoop` identifies the most recently changed block. Older asks decode with empty `blocks` and use the exhausted loop as `blockedLoop`.
 
 ## Attempts
 

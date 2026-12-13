@@ -96,6 +96,7 @@ const fakeLayers = (
               accountLogin: "acme",
               appSlug: AppSlug.make("usine-acme"),
               workflows: "granted",
+              statuses: "granted",
               checks: "granted",
             }),
           ),

@@ -1,5 +1,7 @@
 # @usine/api
 
+`BackgroundWaitNeed` identifies the run, item, attempt, and session, with the time the session answered and its latest background work. With `can.intervene.allowed`, send `ReturnAnswer` to the run’s `intervene` endpoint using the need’s `attemptId` and `target`. Cycle budget needs and desk entries report refunded runs separately in each loop’s counts.
+
 The plugin manifest lists the factory events that the plugin receives across the instance. The `plugin.factory_event_skipped` message identifies the plugin, event kind, and sequence after six failed deliveries.
 
 Run history includes `EffectAppliedView` and GitHub label changes. `EffectFailureNeed` can offer `usine.retry_effect`, also available as `retryEffect` with run ID and application ID. HTTP 409 `effect.not_retryable` reports the latest state.

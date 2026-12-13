@@ -1,9 +1,29 @@
+import { ObservedCheckName } from "./check-run.ts";
 import { closedStruct } from "./closed-struct.ts";
 import { EventId } from "./event.ts";
 import { ItemKey } from "./item.ts";
-import { LoopName } from "./loop.ts";
-import { RepositoryName } from "./repository.ts";
+import { LoopName, OutcomeName } from "./loop.ts";
+import { CommitSha, RepositoryName } from "./repository.ts";
 import { type Brand, Effect, Schema } from "effect";
+
+/** The loop declares that this successful outcome costs no cycle. */
+export class OutcomeRefund extends Schema.TaggedClass<
+  OutcomeRefund,
+  Brand.Brand<"@usine/core/cycle-budget/OutcomeRefund">
+>()("OutcomeRefund", { outcome: OutcomeName }) {}
+
+/** Every check that triggered the fix also failed on the base head. */
+export class BaseBranchFailsRefund extends Schema.TaggedClass<
+  BaseBranchFailsRefund,
+  Brand.Brand<"@usine/core/cycle-budget/BaseBranchFailsRefund">
+>()("BaseBranchFailsRefund", {
+  base: CommitSha,
+  checks: Schema.NonEmptyArray(ObservedCheckName),
+}) {}
+
+/** Why a reservation is excluded from the cycle budget. */
+export const CycleRefund = Schema.Union([OutcomeRefund, BaseBranchFailsRefund]);
+export type CycleRefund = typeof CycleRefund.Type;
 
 /** The maximum number of Runs one Loop can open for an Item between operator resets. */
 export const CycleLimit = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
@@ -34,10 +54,15 @@ export class LoopCycleCount extends Schema.Class<
   closedStruct({
     /** The loop whose runs are counted in this cycle generation. */
     loop: LoopName,
-    /** The runs opened for this loop and item since the last reset. */
+    /** The charged runs opened for this loop and item since the last reset. */
     admitted: CycleCount,
     /** The admitted runs that have completed; never greater than `admitted`. */
     completed: CycleCount,
+    /** Reservations excluded from both charged counts. */
+    refunded: CycleCount.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(CycleCount.make(0))),
+      Schema.withConstructorDefault(Effect.succeed(CycleCount.make(0))),
+    ),
   }).check(
     Schema.makeFilter(({ admitted, completed }) => completed <= admitted, {
       message: "Completed runs can't exceed admitted runs",

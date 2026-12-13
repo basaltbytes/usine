@@ -1,6 +1,6 @@
 import type { NeedView } from "@usine/api/needs";
 import type { LoopName } from "@usine/core/loop";
-import { Match, Option } from "effect";
+import { DateTime, Match, Option } from "effect";
 import type { ReactNode } from "react";
 import { messageText, nextTryLabel, resetsLabel } from "~/lib/needs-you/strings";
 import { SeverityIcon } from "~/components/display/severity-icon";
@@ -34,6 +34,12 @@ const workerMessage = ({
 /** Returns the heading, detail, loop, and times of `need`'s row, from the fields the server sent. */
 export const needRow = (need: NeedView): NeedRow =>
   Match.valueTags(need, {
+    BackgroundWaitNeed: ({ loop, since, notice }) => ({
+      loop,
+      heading: notice.title,
+      description: notice.message,
+      since: DateTime.formatIso(since),
+    }),
     ApprovalNeed: ({ loop, approvalReason }) => ({
       heading: loop,
       loop,

@@ -124,6 +124,8 @@ One read asks GitHub once per distinct bot, including the App for board moves, f
 
 The overview builds each need as a fact (`NeedFact`, `operator/needs/fact.ts`), and `partitionNeeds` completes it with its attention key, the projects that `needProjects` finds, and the notice that `needNotice` writes (`operator/needs/notice.ts`, one code per need kind): it derives the data of the code's entry in the catalog of `@usine/api/messages` and renders the title and the sentence from it. `needProjects` gives the projects of the repositories that a need names, and every project for the GitHub token need, a GitHub access need whose problem names no repository, and failing access checks. `needRepositories` still decides who receives a need, and `filterOverview` computes each project's status from the needs that the caller receives. Access problems carry the notice that `accessProblemNotice` (`src/github-access/explanation.ts`) renders from the catalog, with a button that opens the fix; `accessProblemText` gives the same title and sentence as plain text, with the fix's address, for conversations, attempt failures, and logs. A `SourceFailureNeed`'s notice carries the code, data, severity, title, and sentence that its source built from the catalog, and its repairs as buttons; a failure without a repository affects no project.
 
+CI reconciliation compares failed check runs and commit statuses with their counterparts on the base head. When all report `failure` there, the CI fix task names the checks and base commit. The fix qualifies for one of three refunds per item and loop between budget resets.
+
 Cycle exhaustion is a `CycleBudgetNeed` in the overview and marks the card as needing attention. `Operator.resetCycleBudget` answers the exact ask at `POST /api/cycle-budgets/reset` with `{ "askId": "…" }`. It returns the CI fix event IDs that the reset replayed in `replayedCiFixEventIds`, and the web app reports their number in a toast. A stale or differently answered ask returns 409. The reset needs `operate` on the project of the ask's repository, also when the ask is already answered, so a repeated reset returns an empty list to a project operator as it does to an admin. A permission request for an ask that isn't open is refused. GitHub delivery of these asks is [#36](https://github.com/basaltbytes/usine/issues/36).
 
 After a reset, polling restarts the repo cursor, fetches current items, and evaluates active loops before opening runs. It retries a failed refresh. Each item fetch captures its budget generation, so a reset supersedes in-flight observations, and new events use the current loop configuration. A reset whose repository is no longer configured is acknowledged on the next poll.
@@ -402,6 +404,8 @@ The Node runtime and worker compositions accept a supplied `RunDatabase` layer. 
 
 `Operator.dismissNeed(key)` and `Operator.undoDismissNeed(key)` record or remove an acknowledgement for the entry ID and revision returned by `attentionKey(need)`. The HTTP endpoints are `POST /api/attention/dismiss` and `POST /api/attention/undo`, each with `{ "id": "...", "revision": "..." }`.
 
+For a running attempt, the overview checks the latest background work for each session with a waiting answer. After 15 minutes, `BackgroundWaitNeed` lists the remaining work. The threshold refreshes attention and leaves the session running.
+
 The overview returns visible entries in `needsYou` and matching acknowledged entries in `dismissedNeeds`. Project status and task and board attention badges use the visible list. A change to the entry's content makes it visible again, except for pool usage updates within a threshold band; a later failed attempt has its own entry identity. Dismissal preserves approval gates, unresolved failures, and cycle-budget asks.
 
 After polling and schedule triggers each report their first cycle, and the CI reconcile its first reconcile, the overview prunes acknowledgements on refresh for entries it no longer reports or whose content revision changed. Before both reports arrive, including in setup mode, it retains acknowledgements because an empty source can still be uninitialized. It retains acknowledgements for current dismissed entries. If an entry disappears during a refresh and later returns with the same content, it needs a new dismissal. Each failed schedule tick and each change to an unconfigured worker's attempt counts still produces a new revision.
@@ -453,6 +457,10 @@ Configuration views include project entities. Overview project views include the
 ## Member authentication
 
 HTTP actions use the authenticated member for approvals, retries, interventions, board moves, and configuration revisions. Non-HTTP operations can supply an actor through `ActingMember` from `@usine/core/operator`.
+
+## Git tests
+
+Add `// @module-tag git` to tests that use `makeRemote`, `withLocalEngine`, or another helper that runs Git. CI runs tagged files in the standard suite with Git 2.39. Live integration tests remain separate.
 
 ## Test storage
 

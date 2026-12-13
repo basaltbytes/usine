@@ -56,6 +56,31 @@ const spec = AttemptChannel.RunSpec.make({
 });
 
 describe("attempt channel", () => {
+  it("publishes distinct JSON Schema definitions for the wait events and operator action", () => {
+    const { definitions } = AttemptChannel.Envelope.pipe(
+      Schema.toCodecJson,
+      Schema.toJsonSchemaDocument,
+    );
+    assert.containsAllKeys(definitions, [
+      "Agent/AnswerWaitingEncoded",
+      "Agent/AnswerWaitEndedEncoded",
+      "AttemptChannel/ReturnAnswerEncoded",
+    ]);
+  });
+
+  it.effect("preserves the child target in a ReturnAnswer intervention", () =>
+    Effect.gen(function* () {
+      const request = {
+        operator: "reviewer",
+        target: { _tag: "Child", sessionId: "child-1" },
+        action: { _tag: "ReturnAnswer" },
+      } as const;
+      const intervention = yield* Schema.decodeEffect(AttemptChannel.Intervention)(request);
+      const encoded = yield* Schema.encodeEffect(AttemptChannel.Intervention)(intervention);
+      assert.deepStrictEqual(encoded, request);
+    }),
+  );
+
   it.effect("reads older delivery receipts and round-trips the forwarded child identity", () =>
     Effect.gen(function* () {
       const decode = Schema.decodeUnknownEffect(AttemptChannel.InterventionState);

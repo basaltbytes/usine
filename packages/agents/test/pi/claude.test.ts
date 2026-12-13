@@ -2380,15 +2380,10 @@ describe("Claude child backend", () => {
           ]);
           assert.strictEqual(result.message, "Gate passed; PR published");
           assert.deepStrictEqual(
-            events.map((event) => event._tag),
-            [
-              "SessionStarted",
-              "BackgroundWorkUpdated",
-              "BackgroundWorkUpdated",
-              "ProviderAnswered",
-              "TextOutput",
-              "SessionFinished",
-            ],
+            events.flatMap(({ _tag }) =>
+              _tag === "AnswerWaiting" || _tag === "AnswerWaitEnded" ? [_tag] : [],
+            ),
+            ["AnswerWaiting", "AnswerWaitEnded"],
           );
           assert.deepStrictEqual(
             events.flatMap((event) =>

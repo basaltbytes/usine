@@ -285,8 +285,7 @@ const sessionEntries = (
             : {
                 kind: "status",
                 label: `${group.session.agent} finished`,
-                detail:
-                  "Its background work outlasted the wait limit, so usine returned its last answer",
+                detail: "usine returned the last answer before background work finished",
                 format: "plain",
                 tone: "warning",
               },
@@ -307,6 +306,20 @@ const sessionEntries = (
         kind: "status",
         label: `${group.session.agent} started`,
         detail: brainLine(group.session.brain, harnessLabel),
+        format: "plain",
+        tone: "plain",
+      }),
+      AnswerWaiting: (): NoticeContent => ({
+        kind: "status",
+        label: `${group.session.agent} answered`,
+        detail: "Waiting for background work",
+        format: "plain",
+        tone: "plain",
+      }),
+      AnswerWaitEnded: (): NoticeContent => ({
+        kind: "status",
+        label: `${group.session.agent} stopped waiting for background work`,
+        detail: "",
         format: "plain",
         tone: "plain",
       }),
@@ -373,7 +386,9 @@ const interventionNotice = (record: InterventionRecord): TranscriptNotice => {
           ? operator
           : action._tag === "Release"
             ? released
-            : `${operator} paused the session`,
+            : action._tag === "ReturnAnswer"
+              ? `${operator} requested the waiting answer`
+              : `${operator} paused the session`,
       detail: rejected
         ? `${message ? `${action.message}\n\n` : ""}${record.payload.message}`
         : message
@@ -488,6 +503,13 @@ export const projectTranscript = (
             label: "Operator",
             detail: message,
             format: "markdown",
+            tone: "plain",
+          }),
+          ReturnAnswer: (): NoticeContent => ({
+            kind: "status",
+            label: "Waiting answer requested",
+            detail: "Sent by the operator",
+            format: "plain",
             tone: "plain",
           }),
           Release: (): NoticeContent => ({

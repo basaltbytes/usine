@@ -57,7 +57,11 @@ export const FlowLoopJson = Schema.Struct({
         outcomes: Schema.optionalKey(
           Schema.Record(
             OutcomeName,
-            Schema.Struct({ when: Schema.String, ...LabelChangeJson.fields }),
+            Schema.Struct({
+              when: Schema.String,
+              charge: Schema.optionalKey(Schema.Boolean),
+              ...LabelChangeJson.fields,
+            }),
           ),
         ),
       }),

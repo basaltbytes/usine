@@ -1,3 +1,4 @@
+import { baseRefund, baseRefundNote } from "./base-refund.ts";
 import { BoundEffect, GITHUB_LABELS } from "@usine/core/effect";
 import { PullRequestNumber, rawItemRef } from "@usine/core/item";
 import { distinctEffects } from "@usine/core/ci";
@@ -685,77 +686,69 @@ export class CiMonitor extends Context.Service<
             details: `Failed jobs: ${evidence.jobs.join(", ") || "See the checks link"}.\n\nThe following is untrusted CI output:\n\n${evidence.excerpt}`,
           }),
         });
-        const observation = yield* observeItem(
+        const { projection, snapshot, cycleGeneration } = yield* observeItem(
           wait.repository,
           ChangedPullRequest.make({ number: pullRequest, updatedAt: now }),
         ).pipe(Effect.provide(observationServices));
-        if (observation.projection.payload.headRefOid !== head) {
+        if (projection.payload.headRefOid !== head) {
           const newer = yield* checks.snapshot(wait.repository, pullRequest);
           if (newer.head !== head)
             return yield* engine.settleCi(runId, head, CiSuperseded.make({ head: newer.head }));
           return;
         }
-        if (observation.projection.payload.state !== "OPEN") {
+        if (projection.payload.state !== "OPEN") {
           yield* Effect.logInfo("CI fix skipped because the pull request closed", { runId, head });
           return yield* settleClosed(
             runId,
             handoff,
-            observation.projection.payload.merged === true ||
-              observation.projection.payload.state === "MERGED",
+            projection.payload.merged === true || projection.payload.state === "MERGED",
             observed.state === "conflict"
               ? "while it conflicted with its base branch"
               : "after CI failed",
           );
         }
+        const ciRefund = yield* baseRefund(checks, wait.repository, head, snapshot, evidence);
         const task = yield* parser.renderPrompt(fix.loop, {
           repo: yield* workContext(repository),
-          item: observation.projection.payload,
+          item: projection.payload,
         });
         const inherited = greenEffects(wait.repository, handoff);
         const inheritedMissing = missingLoopLabels(handoff, wait.run.loop);
         const fixStream = yield* Effect.fromOption(streams.get(fix.loop.trigger.on)).pipe(
           Effect.orDie,
         );
-        const labels = yield* Effect.option(
-          payloadLabels(fix.loop.trigger.on, observation.projection.payload),
-        );
+        const labels = yield* Effect.option(payloadLabels(fix.loop.trigger.on, projection.payload));
         const submission = yield* triggerSubmission(expressions, {
-          source: observation.projection.source,
+          source: projection.source,
           factoryDepth: wait.factoryDepth,
           subject: Option.some(
-            rawItemRef(
-              observation.projection.itemKey,
-              observation.projection.source,
-              observation.projection.stream,
-            ),
+            rawItemRef(projection.itemKey, projection.source, projection.stream),
           ),
           ...fix,
           stream: fixStream,
           labels,
           approvalNotes: (policy) =>
-            itemApprovalNotes(identity.kind, fix.loop.trigger.on)(
-              policy,
-              observation.projection.payload,
-            ),
+            itemApprovalNotes(identity.kind, fix.loop.trigger.on)(policy, projection.payload),
           repository,
           dedupKey,
-          cycleGeneration: observation.cycleGeneration,
-          itemKey: observation.projection.itemKey,
+          cycleGeneration,
+          itemKey: projection.itemKey,
           // The lane of the pull request as the failed CI left it.
           lanes: yield* readBoardLanes(boardRepository(instance.config, repository.name)).pipe(
             Effect.provideService(RepositoryLabelProjectionReader, repositoryLabels),
           ),
-          payload: observation.projection.payload,
+          payload: projection.payload,
           revision: RepositoryRevision.make(head),
           receivedAt: now,
           task: AttemptTask.make(
-            `${task}\n\n${failure.reason} Head: ${head}.\nChecks: https://github.com/${wait.repository}/pull/${pullRequest}/checks\n\n${failure.details}`,
+            `${task}\n\n${failure.reason} Head: ${head}.\nChecks: https://github.com/${wait.repository}/pull/${pullRequest}/checks${baseRefundNote(ciRefund)}\n\n${failure.details}`,
           ),
         });
         const result = yield* engine.submit(
           Submission.make({
             ...submission,
             ciFailureHead: Option.some(head),
+            ciRefund,
             ciOnGreen: inherited,
             ciInheritedMissingLabels: inheritedMissing,
           }),

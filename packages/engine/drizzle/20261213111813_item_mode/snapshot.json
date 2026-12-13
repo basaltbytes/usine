@@ -2,7 +2,7 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "20a9107a-2983-4c9e-b5b6-cd8314f56352",
-  "prevIds": ["72f35c04-44df-4d21-b1b7-cfb769fc640d"],
+  "prevIds": ["2067fc98-d0f6-47ed-868a-5f363d0eeca0"],
   "ddl": [
     {
       "name": "usine_approvals",
@@ -726,6 +726,16 @@
       "name": "loop",
       "type": "text",
       "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_cycle_reservations",
+      "name": "refund_json",
+      "type": "text",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -2234,6 +2244,16 @@
     {
       "table": "usine_trigger_events",
       "name": "ci_failure_head",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_trigger_events",
+      "name": "ci_refund_json",
       "type": "text",
       "notNull": false,
       "autoincrement": false,

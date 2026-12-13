@@ -168,6 +168,8 @@ After the first poll cycle and schedule check finish, refreshing the overview re
 
 ## Server upgrades
 
+For an instance that pins `@usine/server` in `package.json`, `usine status` and `usine upgrade --check` compare the pin with the newest release on `settings.upgrade_channel`. Run `usine upgrade` to install a newer release. To change the pin to an older release, specify a version or pass `--channel latest` or `--channel next`.
+
 A global npm installation managed by systemd or launchd checks for upgrades every five minutes. Run `usine config edit settings instance` to configure `settings.upgrade_channel: latest` or `next` and `settings.upgrade_mode: off`, `propose`, or `automatic`. The defaults are `latest` and `propose`. Before offering an upgrade or draining attempts, the server checks that every `@usine/*` dependency, including transitive dependencies, resolves on the registry. If a package is unavailable, the server keeps admitting attempts and checks again in the next cycle.
 
 Upgrade status retains the last fully verified version for the selected channel while a check is running or a newer release is incomplete. Registry probe details stay in the server log; the status message explains pending upgrade waits and upgrade failures.
@@ -305,6 +307,8 @@ Run `pnpm --filter @usine/server check` after building dependencies to check Typ
 `pnpm turbo run test --filter=@usine/server` builds the server and runs the functional Vitest project. `pnpm --filter @usine/server test:latency` runs the latency project, the 500 ms concurrent overview and desk read budget; its result depends on the machine, so it isn't part of the local gate. CI runs the functional project on pull requests and `main`, and the latency project in a separate job on `main`.
 
 Use `formPage` for each server-rendered form. Add its name to `FormPage` in [auth/page.ts](src/auth/page.ts) and its Chromium test to [forms.browser.test.ts](test/forms.browser.test.ts). Submit the form with its button so Chromium supplies the origin and cookies. Only the GitHub App test intercepts requests, and only to `github.com`.
+
+CI also runs the functional project on macOS for changes to the server, agents, or executor and nightly on `main`. Add `// @module-tag git` to test files that run Git, including the upgrade tests, so CI checks them with Git 2.39.
 
 The upgrade helper shell scenarios require GNU coreutils, GNU findutils, and `flock` on PATH. They skip when these tools are unavailable, including on a standard macOS checkout. The upgrade HTTP health checks run independently of these tools.
 

@@ -17,6 +17,15 @@ export const StoredTranscriptRow = Schema.Struct({
 const StoredRowJson = Schema.fromJsonString(StoredTranscriptRow);
 const Segment = Schema.Struct({ codec: Schema.Literal("brotli"), body: Schema.Uint8Array });
 
+export const backgroundEvents = new Set([
+  "AnswerWaiting",
+  "AnswerWaitEnded",
+  "SessionStarted",
+  "SessionFinished",
+  "SessionIdle",
+  "BackgroundWorkUpdated",
+]);
+
 const bySequence = (left: TranscriptEntry, right: TranscriptEntry) =>
   left.sequence - right.sequence;
 
@@ -38,6 +47,16 @@ const selectEntries = (entries: Array<TranscriptEntry>, query: TranscriptQuery) 
               envelope.payload._tag === "WorkerUnresponsive"),
         )
         .slice(-1);
+    case "TranscriptBackgroundQuery": {
+      const latest = new Map<string, TranscriptEntry>();
+      for (const entry of entries) {
+        const payload = entry.envelope.payload;
+        if (payload._tag !== "SessionEvent" || !backgroundEvents.has(payload.event._tag)) continue;
+        const { session, _tag } = payload.event;
+        latest.set(`${_tag === "BackgroundWorkUpdated" ? "work" : "state"}:${session.id}`, entry);
+      }
+      return [...latest.values()].sort(bySequence);
+    }
     case "TranscriptSessionsQuery": {
       const latest = new Map<string, TranscriptEntry>();
       for (const entry of entries) {

@@ -1,7 +1,7 @@
 import { CheckRunName } from "@usine/core/check-run";
 import { CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
 import { Agent, AgentName } from "@usine/core/agent";
-import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
+import { BaseBranchFailsRefund, CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   Attempt,
@@ -51,6 +51,7 @@ export const EventRouteRow = Schema.Struct({
   check: Schema.NullOr(CheckRunName),
   ciPolicy: Schema.NullOr(CiPolicy),
   ciInstructions: Schema.NullOr(Schema.NonEmptyString),
+  ciRefund: Schema.NullOr(BaseBranchFailsRefund),
   ciFailureHead: Schema.NullOr(CommitSha),
   ciOnGreen: Submission.fields.ciOnGreen,
   ciInheritedMissingLabels: Schema.NullOr(CiMissingLoopLabels),
@@ -236,6 +237,7 @@ export const submissionFromRow = (row: EventRouteRow): Submission =>
     check: Option.fromNullishOr(row.check),
     ciPolicy: Option.fromNullishOr(row.ciPolicy),
     ciInstructions: Option.fromNullishOr(row.ciInstructions),
+    ciRefund: Option.fromNullishOr(row.ciRefund),
     ciFailureHead: Option.fromNullishOr(row.ciFailureHead),
     ciOnGreen: row.ciOnGreen,
     ciInheritedMissingLabels: Option.fromNullishOr(row.ciInheritedMissingLabels),

@@ -129,7 +129,7 @@ export const declaredLabelNames = (
 
 export const OutcomeDescriptions = Schema.Record(
   Schema.String,
-  Schema.Struct({ when: LoopOutcome.fields.when }),
+  Schema.Struct({ when: LoopOutcome.fields.when, charge: LoopOutcome.fields.charge }),
 ).check(
   Schema.makeFilter((values) => Object.keys(values).length > 0 || "Expected at least one outcome"),
   Schema.makeFilter((values) => {

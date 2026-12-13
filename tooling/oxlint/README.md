@@ -10,4 +10,6 @@ Application modules use named exports, enforced by `import/no-default-export`. V
 
 `usine/no-manual-memo` rejects React `useMemo`, `useCallback`, and `memo` calls, including aliased and namespace imports. `usine/no-unreasoned-effect` requires a disable comment explaining the external synchronization for each React `useEffect` and `useLayoutEffect`. `usine/require-react-disable-reason` checks their exclusions: use an explicit rule name in a next-line directive followed by `--` and a nonempty reason. The compiler coverage test in `apps/web/react-compiler.test.ts` independently checks source comments with the same parser, honoring `.oxlintrc.json` ignore patterns. It rejects blanket directives and attempts to disable the guard itself, including directives that can suppress lint diagnostics. Both rules cover registry components and resolve import bindings so unrelated or shadowed functions are unaffected.
 
+`usine/no-effect-run-sync` rejects the synchronous Effect runners `runSync`, `runSyncExit`, `runSyncWith`, and `runSyncExitWith` in package and server source files. Compose effects in the caller or use a synchronous API in a synchronous handler.
+
 Run `pnpm --filter @usine/oxlint test` to check these rules through the oxlint CLI.

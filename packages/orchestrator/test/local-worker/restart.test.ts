@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import { LoopEffects } from "@usine/engine/effects";
 import { harnessesLive } from "@usine/agents/harness/node";

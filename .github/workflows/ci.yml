@@ -46,10 +46,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # After six minutes, allow jobs with runners to finish before cancelling
-          # the attempt. GitHub can only cancel the entire run.
+          # GitHub can only cancel the entire run. Give active jobs up to
+          # 22 minutes to finish if the queue hasn't cleared after six minutes.
           # Leave time for the last poll and cancellation within the job timeout.
           queued=
+          snapshot=
           for poll in $(seq 1 88); do
             if (( SECONDS >= 1320 )); then break; fi
             sleep 15
@@ -61,6 +62,8 @@ jobs:
                 [(map(select(ephemeral)) | length),
                  (map(select(.status != "completed" and (waiting | not))) | length),
                  (map(select(waiting) | .name) | join(", "))] | join(" ")'); then
+              # Never cancel based on a previous poll if the last request failed.
+              snapshot=
               if (( poll >= 24 )) && [[ -z "$queued" ]]; then break; fi
               echo "Could not list the run's jobs. Polling again."
               continue
@@ -71,21 +74,26 @@ jobs:
               exit 0
             fi
             if (( poll < 24 || total == 0 )); then continue; fi
-            if (( busy > 0 )); then
-              echo "Waiting for $busy other job(s) to finish before retrying $queued."
-              continue
-            fi
-            echo "::notice::Requesting ubuntu-latest for queued jobs after 6 minutes: $queued"
-            timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
-            exit 0
+            if (( busy == 0 )); then break; fi
+            echo "Waiting for $busy other job(s) to finish before retrying $queued."
           done
-          echo "::warning::Could not confirm that only queued jobs remain. Leaving the run in progress."
+          if [[ -z "$snapshot" || -z "$queued" ]]; then
+            echo "::warning::Could not confirm that jobs still need runners. Leaving the run in progress."
+            exit 0
+          fi
+          if (( busy > 0 )); then
+            echo "Watchdog deadline reached with $busy other job(s) still active."
+          fi
+          echo "::notice::Requesting ubuntu-latest for queued jobs after 6 minutes: $queued"
+          timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   static:
     runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -132,6 +140,9 @@ jobs:
       - run: pnpm test:scripts
       - run: node scripts/ci/test-tags.mjs
       - run: node scripts/ci/github-writes.mjs
+      - run: node scripts/ci/name-prefixes.mjs
+      - run: node scripts/ci/download-pins.mjs
+      - run: node scripts/ci/effect-suppressions.mjs
       - name: Keep this commit's builds in the turbo cache
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: node scripts/ci/turbo-cache.mjs prune
@@ -287,10 +298,58 @@ jobs:
         timeout-minutes: 10
       - run: node scripts/ci/turbo-cache.mjs verify
 
+  git-oldest:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: node:22-bookworm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: git --version
+      - name: Install GitHub CLI for credential renewal and jq for server test collection
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends gh jq
+      - *pnpm
+      - *install
+      # Vitest starts the web browser during collection. The oxlint tests use
+      # node:test, which ignores Vitest tags.
+      - run: >-
+          pnpm turbo run test --concurrency=1
+          --filter='!@usine/web' --filter='!@usine/oxlint'
+          -- --tags-filter=git --passWithNoTests
+      - run: node scripts/ci/turbo-cache.mjs verify
+
+  macos-changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.paths.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          paths=$(git diff --name-only --no-renames "$BASE...$HEAD" -- packages/agents packages/executor apps/server)
+          if [ -n "$paths" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  macos:
+    needs: macos-changes
+    if: needs.macos-changes.outputs.changed == 'true'
+    uses: ./.github/workflows/macos.yml
+
   flake:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 25
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
@@ -320,6 +379,7 @@ jobs:
         run: |
           if [ "${{ matrix.leg }}" = server ]; then
             chown -R pwuser:pwuser "$GITHUB_WORKSPACE"
+            chown pwuser:pwuser "$GITHUB_STEP_SUMMARY"
             runuser -u pwuser -- env "PATH=$PATH" node scripts/ci/flake-gate.mjs server
           else
             git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -450,7 +510,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, test, flake, packed, mutation, latency, rune]
+    needs: [static, test, git-oldest, macos-changes, macos, flake, packed, mutation, latency, rune]
     runs-on: ubuntu-latest
     steps:
       - name: Require successful jobs
