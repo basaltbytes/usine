@@ -576,7 +576,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   const watchdog = workflow.jobs.watchdog;
   assert.ok(watchdog, "watchdog job exists to bound queued runs");
   assert.equal(watchdog.needs, undefined);
-  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "packed", "latency"]);
+  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "packed", "mutation", "latency"]);
 
   const workerImage = parse(
     readFileSync(new URL("../../.github/workflows/worker-image.yml", import.meta.url), "utf8"),
@@ -672,6 +672,22 @@ echo "$line"
   const stuckThenUnreachable = runWatchdog(["fail", "3 2", "fail"]);
   assert.equal(stuckThenUnreachable.cancelled, true);
   assert.match(stuckThenUnreachable.stdout, /^::error::2 job\(s\) remained queued/m);
+});
+
+test("mutation testing checks the pull request diff before installing or building", () => {
+  const job = workflow.jobs.mutation;
+  assert.equal(job.if, "github.event_name == 'pull_request'");
+  assert.equal(job["timeout-minutes"], 30);
+  const [checkout, changes, ...steps] = job.steps;
+  assert.ok(checkout.uses.startsWith("actions/checkout@"));
+  assert.equal(checkout.with["fetch-depth"], 0);
+  assert.equal(changes.run, "node scripts/ci/mutation.mjs --check");
+  for (const step of steps) assert.equal(step.if, `steps.${changes.id}.outputs.changed == 'true'`);
+  assert.deepEqual(steps.at(-1).run.trim().split("\n"), [
+    "pnpm install --frozen-lockfile",
+    "pnpm turbo run build --filter='@usine/config^...' --filter='@usine/core^...'",
+    "node scripts/ci/mutation.mjs",
+  ]);
 });
 
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
