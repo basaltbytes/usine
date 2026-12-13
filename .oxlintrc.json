@@ -511,10 +511,6 @@
       "rules": { "max-lines": ["error", { "max": 1306 }] }
     },
     {
-      "files": ["packages/executor/test/supervisor/sandbox.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1017 }] }
-    },
-    {
       "files": ["packages/gateway/test/credentials.test.ts"],
       "rules": { "max-lines": ["error", { "max": 1335 }] }
     },
