@@ -4,8 +4,11 @@ import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
 import { TaskItemView, TaskOutputView, TaskPullRequestState, TaskView } from "@usine/api/task";
-import { Array as EffectArray, type Schema } from "effect";
+import { Array as EffectArray, Schema } from "effect";
 import { fullTask, taskRepository } from "~/lib/tasks/fixture";
+import { WalkthroughContent } from "./outputs";
+
+const encodeContent = Schema.encodeSync(WalkthroughContent);
 
 /** The head of pull request #42 in `walkthroughTask`. */
 export const walkthroughHead = CommitSha.make("a".repeat(40));
@@ -77,10 +80,11 @@ export const walkthroughContent = (
   head: string,
   pin = head,
   distance = 0,
-): Schema.Json => ({
-  payload: payloadFields(title, head, pin, distance),
-  source: `# ${title}\n`,
-});
+): Schema.Json =>
+  encodeContent({
+    payload: payloadFields(title, head, pin, distance),
+    source: `# ${title}\n`,
+  });
 
 /** The blob of `src/reader.ts` at the head of the walkthrough that `referencedWalkthroughContent` returns. */
 export const readerBlob = "2".repeat(40);
@@ -95,47 +99,48 @@ export const readerText = Array.from(
  * content: its section `overview` lists file `src/reader.ts`, which holds only the hunk that
  * changes line 15 and references both sides by blob SHA.
  */
-export const referencedWalkthroughContent = (title: string, head: string): Schema.Json => ({
-  payload: {
-    ...payloadFields(title, head),
-    format: 2,
-    sections: [
-      {
-        id: "overview",
-        title: "Overview",
-        hash: "1",
-        blocks: [{ b: "files", paths: ["src/reader.ts"] }],
-      },
-    ],
-    nav: [{ kind: "section", label: "Overview", ref: "overview" }],
-    files: [
-      {
-        path: "src/reader.ts",
-        status: "M",
-        additions: 1,
-        deletions: 1,
-        hash: "4",
-        lang: "typescript",
-        diff: {
-          unified: [
-            "@@ -13,5 +13,5 @@",
-            " export const line13 = 13;",
-            " export const line14 = 14;",
-            "-export const line15 = 0;",
-            "+export const line15 = 15;",
-            " export const line16 = 16;",
-            " export const line17 = 17;",
-            "",
-          ].join("\n"),
-          contentOmitted: "referenced",
-          oldBlob: "1".repeat(40),
-          newBlob: readerBlob,
+export const referencedWalkthroughContent = (title: string, head: string): Schema.Json =>
+  encodeContent({
+    payload: {
+      ...payloadFields(title, head),
+      format: 2,
+      sections: [
+        {
+          id: "overview",
+          title: "Overview",
+          hash: "1",
+          blocks: [{ b: "files", paths: ["src/reader.ts"] }],
         },
-      },
-    ],
-  },
-  source: `# ${title}\n`,
-});
+      ],
+      nav: [{ kind: "section", label: "Overview", ref: "overview" }],
+      files: [
+        {
+          path: "src/reader.ts",
+          status: "M",
+          additions: 1,
+          deletions: 1,
+          hash: "4",
+          lang: "typescript",
+          diff: {
+            unified: [
+              "@@ -13,5 +13,5 @@",
+              " export const line13 = 13;",
+              " export const line14 = 14;",
+              "-export const line15 = 0;",
+              "+export const line15 = 15;",
+              " export const line16 = 16;",
+              " export const line17 = 17;",
+              "",
+            ].join("\n"),
+            contentOmitted: "referenced",
+            oldBlob: "1".repeat(40),
+            newBlob: readerBlob,
+          },
+        },
+      ],
+    },
+    source: `# ${title}\n`,
+  });
 
 const hostileText = `<script>window.hostileRan = true</script><img src="https://evil.example/text.png" onerror="window.hostileRan = true"><a href="javascript:window.hostileRan = true">link</a> ![remote](https://evil.example/markdown.png)`;
 

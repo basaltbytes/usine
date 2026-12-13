@@ -6,6 +6,7 @@ import {
   type ModelProvider,
   type ProviderProtocol,
 } from "@usine/core/agent/provider";
+import type { CredentialHeader } from "@usine/core/credential/request";
 import type { GatewayCredentialKind } from "@usine/core/worker";
 import { type Brand, Option, Redacted, Schema } from "effect";
 import { Headers } from "effect/http";
@@ -90,18 +91,20 @@ export type LlmProviders = Readonly<Record<GatewaySlot, LlmProvider>>;
 export const credentialKind = ({ credential }: LlmProvider): GatewayCredentialKind =>
   credential._tag === "ApiKey" ? "api-key" : "subscription";
 
+export const llmBase = (held: LlmProvider, protocol: ProviderProtocol): CredentialUpstream =>
+  Option.getOrElse(held.upstream, () => protocol.upstream);
+
 /**
  * Returns the upstream URL of `rest`, a path that `protocol` serves, without the query. The ChatGPT
  * backend serves Codex's routes without `/v1`, so with a ChatGPT login `/v1/responses` is the
  * backend's `/responses`.
  */
 export const llmUpstream = (held: LlmProvider, protocol: ProviderProtocol, rest: string) => {
-  const base = Option.getOrElse(held.upstream, () => protocol.upstream);
   const path =
     held.credential._tag === "ChatGptLogin" && rest.startsWith("/v1/")
       ? rest.slice("/v1".length)
       : rest;
-  return `${base}${path}`;
+  return `${llmBase(held, protocol)}${path}`;
 };
 
 /**
@@ -140,26 +143,49 @@ const withBeta = (incoming: Option.Option<string>, flag: string): string => {
 /** A credential sent as it's configured, without a refresh. */
 export type StaticCredential = ApiKey | AnthropicSubscriptionToken;
 
-/**
- * Adds `credential` to headers without the caller's credential: an API key in `key`, the key
- * header of the request's protocol, or a Claude subscription token as a bearer token with the
- * OAuth beta flag merged into the harness's flags.
- */
+/** Keeps the credential separate until the forwarder checks the destination. */
+export interface LlmHeaders {
+  readonly credential: CredentialHeader;
+  readonly headers: Headers.Headers;
+}
+
+const combinedHeaders = ({ credential, headers }: LlmHeaders) =>
+  Headers.set(headers, credential.name, credential.value);
+
+const bearer = (token: Redacted.Redacted<string>): CredentialHeader => ({
+  name: "authorization",
+  value: `Bearer ${Redacted.value(token)}`,
+});
+
+/** Merges the OAuth beta flag into the harness's flags for a Claude subscription. */
+export const staticCredentialHeaders = (
+  credential: StaticCredential,
+  key: KeyHeader,
+  headers: Headers.Headers,
+): LlmHeaders => {
+  switch (credential._tag) {
+    case "ApiKey":
+      return {
+        credential: { name: key.header, value: key.value(Redacted.value(credential.key)) },
+        headers,
+      };
+    case "AnthropicSubscriptionToken":
+      return {
+        credential: bearer(credential.token),
+        headers: Headers.set(
+          headers,
+          "anthropic-beta",
+          withBeta(Headers.get(headers, "anthropic-beta"), OAUTH_BETA),
+        ),
+      };
+  }
+};
+
 export const withStaticCredential = (
   credential: StaticCredential,
   key: KeyHeader,
   headers: Headers.Headers,
-): Headers.Headers => {
-  switch (credential._tag) {
-    case "ApiKey":
-      return Headers.set(headers, key.header, key.value(Redacted.value(credential.key)));
-    case "AnthropicSubscriptionToken":
-      return Headers.setAll(headers, {
-        authorization: `Bearer ${Redacted.value(credential.token)}`,
-        "anthropic-beta": withBeta(Headers.get(headers, "anthropic-beta"), OAUTH_BETA),
-      });
-  }
-};
+): Headers.Headers => combinedHeaders(staticCredentialHeaders(credential, key, headers));
 
 /** A ChatGPT login's current access token and account, as Codex sends them to the ChatGPT backend. */
 export interface ChatGptAccess {
@@ -169,25 +195,19 @@ export interface ChatGptAccess {
   readonly accountId: Option.Option<string>;
 }
 
-/**
- * Adds a ChatGPT login's access token as a bearer token and its account as `ChatGPT-Account-ID`,
- * replacing any account header the caller sent. Other headers, such as Codex's `originator` and
- * `session-id`, pass unchanged.
- */
+/** Replaces the caller's account ID with the login's account ID, if any. */
+export const chatGptHeaders = (access: ChatGptAccess, headers: Headers.Headers): LlmHeaders => ({
+  credential: bearer(access.accessToken),
+  headers: Option.match(access.accountId, {
+    onNone: () => Headers.remove(headers, "chatgpt-account-id"),
+    onSome: (accountId) => Headers.set(headers, "chatgpt-account-id", accountId),
+  }),
+});
+
 export const withChatGptAccess = (
   access: ChatGptAccess,
   headers: Headers.Headers,
-): Headers.Headers => {
-  const bearer = Headers.set(
-    Headers.remove(headers, "chatgpt-account-id"),
-    "authorization",
-    `Bearer ${Redacted.value(access.accessToken)}`,
-  );
-  return Option.match(access.accountId, {
-    onNone: () => bearer,
-    onSome: (accountId) => Headers.set(bearer, "chatgpt-account-id", accountId),
-  });
-};
+): Headers.Headers => combinedHeaders(chatGptHeaders(access, headers));
 
 export {
   ChatGptAuthFileError,

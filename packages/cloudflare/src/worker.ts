@@ -20,9 +20,9 @@ import { type AccessToken, accessGranted } from "./access.ts";
 import { ProcessId, SandboxName, SandboxSummary } from "./api/api.ts";
 import { AttachOffsets } from "./api/stream.ts";
 import { registryRoutes, RegistryStorage, SandboxLookup, SandboxLookupFailed } from "./registry.ts";
+import { forwardRequest } from "./forward.ts";
 import {
   allowedHostsOf,
-  forwardRequest,
   GitHubProps,
   gitHubRequest,
   providerOutbound,

@@ -31,9 +31,10 @@ import {
   WireProtocol,
 } from "@usine/core/agent/provider";
 import { harnessEnvironment, SANDBOX_HOME, sandboxHost } from "../src/api/harness.ts";
+import { credentialFixture } from "../../core/test/credential-fixture.ts";
+import { forwardRequest } from "../src/forward.ts";
 import {
   allowedHostsOf,
-  forwardRequest,
   gitHubRequest,
   interceptionsFor,
   providerOutbound,
@@ -251,39 +252,63 @@ describe("sandbox outbound handlers", () => {
 
   it.live("forwards a provider request to its upstream over HTTPS with the API key", () =>
     Effect.gen(function* () {
-      const toAnthropic = Option.getOrThrow(
-        providerRequest(
-          new Request(`http://${sandboxHost(anthropic.id)}/v1/messages?beta=true`, {
-            method: "POST",
-            headers: { "x-api-key": "usine-placeholder", "anthropic-version": "2023-06-01" },
-            body: '{"model":"claude"}',
-            redirect: "follow",
+      const { providers } = credentialFixture("https://upstream.test");
+      const catalog = ModelProviderCatalog.make({
+        providers: providers.map(({ provider, upstream }) =>
+          ModelProvider.make({
+            ...provider,
+            protocols: [
+              ProviderProtocol.make({
+                ...provider.protocols[0],
+                upstream: CredentialUpstream.make(upstream),
+              }),
+            ],
           }),
-          anthropic,
-          ApiKeyCredential.make({ key: Redacted.make("sk-ant-key") }),
-          withPlan,
         ),
+      });
+      const grants = SandboxCredentials.make({
+        issuedAt,
+        github: Option.none(),
+        providers: providers
+          .map(({ provider, key }) =>
+            ProviderGrant.make({
+              provider: provider.id,
+              credential: ApiKeyCredential.make({ key: Redacted.make(key) }),
+            }),
+          )
+          .reverse(),
+      });
+      const interceptions = interceptionsFor(catalog, grants, []);
+      const forward = (request: Request) => {
+        const route = interceptions.find(({ host }) => host === new URL(request.url).host);
+        assert(route?._tag === "Provider");
+        return Option.getOrThrow(
+          providerRequest(request, route.provider, route.credential, catalog),
+        );
+      };
+      const toAnthropic = forward(
+        new Request(`http://${sandboxHost(anthropic.id)}/v1/messages?beta=true`, {
+          method: "POST",
+          headers: { "x-api-key": "usine-placeholder", "anthropic-version": "2023-06-01" },
+          body: '{"model":"claude"}',
+          redirect: "follow",
+        }),
       );
-      const toOpenai = Option.getOrThrow(
-        providerRequest(
-          new Request(`http://${sandboxHost(openai.id)}/v1/responses`, {
-            method: "POST",
-            headers: { authorization: "Bearer usine-placeholder" },
-          }),
-          openai,
-          ApiKeyCredential.make({ key: Redacted.make("sk-openai-key") }),
-          withPlan,
-        ),
+      const toOpenai = forward(
+        new Request(`http://${sandboxHost(openai.id)}/v1/responses`, {
+          method: "POST",
+          headers: { authorization: "Bearer usine-placeholder" },
+        }),
       );
 
-      expect(toAnthropic.url).toBe("https://api.anthropic.com/v1/messages?beta=true");
+      expect(toAnthropic.url).toBe("https://upstream.test/anthropic/v1/messages?beta=true");
       expect(toAnthropic.method).toBe("POST");
       expect([toAnthropic.redirect, toOpenai.redirect]).toEqual(["manual", "manual"]);
       expect(toAnthropic.headers.get("x-api-key")).toBe("sk-ant-key");
       expect(toAnthropic.headers.get("anthropic-version")).toBe("2023-06-01");
       const actual1 = yield* Effect.promise(() => toAnthropic.text());
       expect(actual1).toBe('{"model":"claude"}');
-      expect(toOpenai.url).toBe("https://api.openai.com/v1/responses");
+      expect(toOpenai.url).toBe("https://upstream.test/openai/v1/responses");
       expect(toOpenai.headers.get("authorization")).toBe("Bearer sk-openai-key");
     }),
   );

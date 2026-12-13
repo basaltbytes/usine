@@ -27,7 +27,7 @@ import {
   walkthroughOutput,
   walkthroughContent,
   walkthroughTask,
-} from "~/lib/tasks/walkthrough-fixture";
+} from "~/features/tasks/lib/walkthrough-fixture";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
