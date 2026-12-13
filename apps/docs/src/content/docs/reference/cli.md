@@ -94,6 +94,8 @@ usine status
 
 Exits with `0` when running and `3` when stopped, reporting stale process records and active drains.
 
+For an instance that runs from a local `@usine/server` pin, the `update` line compares the pin in `package.json` with the newest release on `settings.upgrade_channel` (`latest` by default). It shows the channel and suggests `usine upgrade` only when the channel has a newer release.
+
 The `github` line names the account that usine acts as on GitHub, from `GET /api/github`:
 
 ```text
@@ -156,8 +158,8 @@ Restarts a running instance while keeping its launch flags, reloading `.env`, an
 
 | Argument or option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `<version>` | registry version, range, or tag | configured channel (managed), or `latest` | Release to install (mutually exclusive with `--channel`). |
-| `--channel` | `latest` or `next` | configured channel | npm channel for managed global upgrades (mutually exclusive with `<version>`). |
+| `<version>` | registry version, range, or tag | configured channel | Release to install (mutually exclusive with `--channel`). |
+| `--channel` | `latest` or `next` | configured channel | npm channel for this command (mutually exclusive with `<version>`). |
 | `--check` | flag | off | Print current and available versions without changing anything. |
 | `--timeout` | integer seconds > 0 | `120` | Lifecycle wait for local pin upgrades. |
 | `--force` | flag | off | Restart immediately and reattach active attempts. |
@@ -166,6 +168,10 @@ Restarts a running instance while keeping its launch flags, reloading `.env`, an
 usine upgrade --check
 usine upgrade
 ```
+
+For an instance-local pin or a managed global installation, `usine upgrade` uses `settings.upgrade_channel` (`latest` by default). For a local pin, the CLI reads the stored setting even when the instance is stopped. If it can't read the setting, it logs a warning and uses `latest`.
+
+With a local pin, `--check` shows the channel and its newest release. If the pin is newer, `usine upgrade` leaves it unchanged. An explicit `<version>` or `--channel` overrides the setting for one command and can select an older release.
 
 For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper (draining active attempts by default), which downloads the package, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. Before it installs, it refuses a release whose `@usine/plugin` version a declared plugin doesn't accept, and writes the `overrides` entries of the plugins of the previous major that the release serves through an adapter. See [Upgrade an instance](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
 
