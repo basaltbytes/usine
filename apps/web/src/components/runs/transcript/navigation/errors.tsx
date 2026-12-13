@@ -74,26 +74,28 @@ export const ErrorControls = ({
           {index < 0 ? count : `${index + 1} of ${count}`}
         </span>
       </TextTooltip>
-      <Button
-        tone={kind === "recovered" ? "muted" : undefined}
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Previous ${words.name}`}
-        title={`Previous ${words.name}`}
-        onClick={() => onSelect(previous)}
-      >
-        <ArrowUpIcon aria-hidden="true" />
-      </Button>
-      <Button
-        tone={kind === "recovered" ? "muted" : undefined}
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Next ${words.name}`}
-        title={`Next ${words.name}`}
-        onClick={() => onSelect(next)}
-      >
-        <ArrowDownIcon aria-hidden="true" />
-      </Button>
+      <TextTooltip text={`Previous ${words.name}`} repeats>
+        <Button
+          tone={kind === "recovered" ? "muted" : undefined}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Previous ${words.name}`}
+          onClick={() => onSelect(previous)}
+        >
+          <ArrowUpIcon aria-hidden="true" />
+        </Button>
+      </TextTooltip>
+      <TextTooltip text={`Next ${words.name}`} repeats>
+        <Button
+          tone={kind === "recovered" ? "muted" : undefined}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Next ${words.name}`}
+          onClick={() => onSelect(next)}
+        >
+          <ArrowDownIcon aria-hidden="true" />
+        </Button>
+      </TextTooltip>
     </div>
   );
 };

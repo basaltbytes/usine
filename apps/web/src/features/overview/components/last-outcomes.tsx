@@ -41,7 +41,7 @@ const OutcomeRow = ({ closed, overview, now }: OutcomeRowProps) => {
   return (
     <RunRow run={run}>
       <FillCell size="roomy" className="whitespace-normal">
-        <RunPageLink run={run}>
+        <RunPageLink run={run} title={origin?.title}>
           {origin === null ? (
             <span className="block truncate text-sm font-medium">
               Run <span className="font-mono text-xs">{run.id.slice(0, 8)}</span>
@@ -52,6 +52,7 @@ const OutcomeRow = ({ closed, overview, now }: OutcomeRowProps) => {
               item={Option.some(origin)}
               title={origin.title}
               linked={false}
+              tooltip={false}
             />
           )}
         </RunPageLink>

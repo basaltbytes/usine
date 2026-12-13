@@ -1,3 +1,4 @@
+import { TextTooltip } from "~/components/text-tooltip";
 import type { Harness } from "@usine/core/agent/brain";
 import type {
   DurationSummaryView,
@@ -112,13 +113,11 @@ export const Breakdown = ({ statistics }: BreakdownProps) => {
             <TableBody>
               {rows.map(({ name, shown, outcomes, time, usage }) => (
                 <TableRow variant="static" key={name}>
-                  <FillCell
-                    variant={dimension === "model" ? "mono" : undefined}
-                    truncate
-                    title={name}
-                  >
-                    {shown ?? name}
-                  </FillCell>
+                  <TextTooltip text={name} repeats>
+                    <FillCell variant={dimension === "model" ? "mono" : undefined} truncate>
+                      {shown ?? name}
+                    </FillCell>
+                  </TextTooltip>
                   <TableCell variant="count" className="text-right">
                     {outcomeTotal(outcomes).toLocaleString("en")}
                   </TableCell>
@@ -131,21 +130,21 @@ export const Breakdown = ({ statistics }: BreakdownProps) => {
                   <TableCell variant="count" className="text-right max-md:hidden">
                     {usage.meanTokens === null ? "None" : tokensLabel(usage.meanTokens)}
                   </TableCell>
-                  <TableCell
-                    variant="count"
-                    className="text-right max-sm:hidden"
-                    title={
+                  <TextTooltip
+                    text={
                       usage.cost === null
                         ? `No ${unit} has a price for every session`
                         : `${usage.cost.priced} of ${usage.measured} priced${usage.cost.estimate ? ", estimate" : ""}`
                     }
                   >
-                    {usage.cost === null ? (
-                      <span className="text-muted-foreground">No price</span>
-                    ) : (
-                      usdLabel(usage.cost.meanUsd)
-                    )}
-                  </TableCell>
+                    <TableCell variant="count" className="text-right max-sm:hidden">
+                      {usage.cost === null ? (
+                        <span className="text-muted-foreground">No price</span>
+                      ) : (
+                        usdLabel(usage.cost.meanUsd)
+                      )}
+                    </TableCell>
+                  </TextTooltip>
                 </TableRow>
               ))}
             </TableBody>

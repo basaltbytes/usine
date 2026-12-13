@@ -1,3 +1,4 @@
+import { TextTooltip } from "~/components/text-tooltip";
 import { useQuery } from "@tanstack/react-query";
 import { searchQuery } from "~/lib/overview";
 import { defaultFilter } from "cmdk";
@@ -65,17 +66,18 @@ export const CommandPalette = ({ overview }: CommandPaletteProps) => {
   };
   return (
     <>
-      <Button
-        ref={trigger}
-        variant="ghost"
-        size="icon"
-        aria-label={paletteCopy.open}
-        aria-keyshortcuts="Meta+K Control+K"
-        title="Commands (⌘K / Ctrl+K)"
-        onClick={show}
-      >
-        <MagnifyingGlassIcon aria-hidden="true" />
-      </Button>
+      <TextTooltip text="Commands (⌘K / Ctrl+K)">
+        <Button
+          ref={trigger}
+          variant="ghost"
+          size="icon"
+          aria-label={paletteCopy.open}
+          aria-keyshortcuts="Meta+K Control+K"
+          onClick={show}
+        >
+          <MagnifyingGlassIcon aria-hidden="true" />
+        </Button>
+      </TextTooltip>
       <CommandDialog
         title={paletteCopy.title}
         description={paletteCopy.description}

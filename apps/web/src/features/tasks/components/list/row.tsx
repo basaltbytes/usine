@@ -88,20 +88,23 @@ export const TaskListRow = ({
 }: TaskListRowProps) => (
   <LinkedRow>
     <FillCell size="roomy" className="align-top">
-      <Link
-        data-row-link
-        to="/projects/$project/tasks/$number"
-        params={{ project, number: taskNumber(row.task) }}
-        search={{ repository }}
-        className={cn("block min-w-0", rowLink)}
-      >
-        <ItemHeading
-          variant="row"
-          item={Option.some(cardIdentity(row.task).origin)}
-          title={row.task.title}
-          linked={false}
-        />
-      </Link>
+      <TextTooltip text={row.task.title} repeats>
+        <Link
+          data-row-link
+          to="/projects/$project/tasks/$number"
+          params={{ project, number: taskNumber(row.task) }}
+          search={{ repository }}
+          className={cn("block min-w-0", rowLink)}
+        >
+          <ItemHeading
+            variant="row"
+            item={Option.some(cardIdentity(row.task).origin)}
+            title={row.task.title}
+            linked={false}
+            tooltip={false}
+          />
+        </Link>
+      </TextTooltip>
       {showRepository && (
         <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
           <RepositoryMark repository={repository} />

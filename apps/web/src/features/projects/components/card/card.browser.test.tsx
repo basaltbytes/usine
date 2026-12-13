@@ -44,6 +44,7 @@ import {
 } from "~/lib/projects/fixture";
 import { memoryRouter } from "~/lib/testing/memory-router";
 import { TextTooltipProvider } from "~/components/text-tooltip";
+import { tooltipText } from "~/lib/testing/tooltip";
 import { runLineTimeTitle } from "~/features/projects/strings";
 import "~/index.css";
 import { runState } from "~/lib/testing/run-state";
@@ -181,6 +182,21 @@ it("puts the lanes that accept moves first, Done and Unmapped last, and folds Do
   await expect.element(lane("Done").getByText(/^Show the salvage branch/u)).toBeVisible();
   await lane("Done").getByRole("button", { name: "Fold Done", exact: true }).click();
   await expect.element(lane("Done").getByRole("button", { name: "Done 1" })).toBeVisible();
+});
+
+it("shows the lane label description and names the fold button on hover and keyboard focus", async () => {
+  const ready = lane("Ready");
+  expect(await tooltipText(ready.getByText("ready-for-agent", { exact: true }))).toBe(
+    "An agent may start work",
+  );
+  await openDone();
+  const fold = lane("Done").getByRole("button", { name: "Fold Done", exact: true });
+  expect(await tooltipText(fold)).toBe("Fold Done");
+  fold.element().focus();
+  await userEvent.tab();
+  await userEvent.tab({ shift: true });
+  await expect.element(fold).toHaveFocus();
+  await expect.element(page.getByText("Fold Done", { exact: true })).toBeVisible();
 });
 
 it("shows an empty lane at full width with its name, count, and labels", async () => {

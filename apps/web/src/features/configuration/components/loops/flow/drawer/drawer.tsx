@@ -250,17 +250,18 @@ export const LoopDrawer = ({
             problems={messagesAt(problems, "prompt")}
             editorClassName="h-72 flex-none"
             actions={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                tone="muted"
-                aria-label={copy.larger}
-                title={copy.larger}
-                aria-pressed={writing}
-                onClick={() => setWriting(!writing)}
-              >
-                <ArrowsOutSimpleIcon />
-              </Button>
+              <TextTooltip text={copy.larger} repeats>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  tone="muted"
+                  aria-label={copy.larger}
+                  aria-pressed={writing}
+                  onClick={() => setWriting(!writing)}
+                >
+                  <ArrowsOutSimpleIcon />
+                </Button>
+              </TextTooltip>
             }
           />
         </Section>

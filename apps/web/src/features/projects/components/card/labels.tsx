@@ -1,3 +1,4 @@
+import { TextTooltip } from "~/components/text-tooltip";
 import { LabelBadge } from "~/components/label-badge";
 import { Badge } from "~/components/ui/badge";
 import { type LabelCatalog } from "~/lib/projects/card";
@@ -18,13 +19,11 @@ export const CardLabels = ({ labels, catalog }: CardLabelsProps) => {
         <LabelBadge key={label} name={label} label={catalog.get(label)} />
       ))}
       {hidden.length > 0 && (
-        <Badge
-          variant="muted-count"
-          title={hidden.join(", ")}
-          aria-label={`${hidden.length} more: ${hidden.join(", ")}`}
-        >
-          +{hidden.length}
-        </Badge>
+        <TextTooltip text={hidden.join(", ")} repeats>
+          <Badge variant="muted-count" aria-label={`${hidden.length} more: ${hidden.join(", ")}`}>
+            +{hidden.length}
+          </Badge>
+        </TextTooltip>
       )}
     </div>
   );

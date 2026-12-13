@@ -1,3 +1,4 @@
+import { TextTooltip } from "~/components/text-tooltip";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -52,17 +53,20 @@ export const LoopPreview = ({ name, value }: LoopPreviewProps) => {
             {data.items.map((item) => (
               <TableRow key={item.itemKey}>
                 <FillCell>
-                  <Link
-                    {...projectLinks.task(item.repository, String(item.number))}
-                    className="text-primary"
-                  >
-                    <ItemHeading
-                      item={Option.some(item)}
-                      title={item.title}
-                      variant="row"
-                      linked={false}
-                    />
-                  </Link>
+                  <TextTooltip text={item.title} repeats>
+                    <Link
+                      {...projectLinks.task(item.repository, String(item.number))}
+                      className="text-primary"
+                    >
+                      <ItemHeading
+                        item={Option.some(item)}
+                        title={item.title}
+                        variant="row"
+                        linked={false}
+                        tooltip={false}
+                      />
+                    </Link>
+                  </TextTooltip>
                   <p className="text-xs text-muted-foreground">{item.repository}</p>
                 </FillCell>
                 <TableCell>{loopFormCopy.evaluatedPriority(item.priority)}</TableCell>

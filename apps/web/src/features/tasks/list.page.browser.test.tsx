@@ -349,7 +349,7 @@ it("keeps every title on one line beside all the columns and wide figures, the l
   await expect.element(merged).toMatchTextContent(/1 h 21 min1\.3M\$12\.62\*$/u);
   // The titles differ only in the package name near the end, so each one is shown in full.
   const titles = table()
-    .getByTitle(/^Document the public API of @usine\//u)
+    .getByText(/^Document the public API of @usine\//u)
     .elements();
   expect(titles).toHaveLength(6);
   for (const title of titles) expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);

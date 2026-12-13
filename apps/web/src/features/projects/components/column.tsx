@@ -166,18 +166,19 @@ export const BoardColumn = ({
           </h2>
           {flow !== undefined && <FlowArrow flow={flow} />}
           {foldable && (
-            <Button
-              tone="muted"
-              variant="ghost"
-              size="icon-xs"
-              aria-expanded={true}
-              aria-label={`Fold ${lane.name}`}
-              title={`Fold ${lane.name}`}
-              className="ml-auto"
-              onClick={() => setFolded(true)}
-            >
-              <ArrowsInLineHorizontalIcon aria-hidden="true" />
-            </Button>
+            <TextTooltip text={`Fold ${lane.name}`} repeats>
+              <Button
+                tone="muted"
+                variant="ghost"
+                size="icon-xs"
+                aria-expanded={true}
+                aria-label={`Fold ${lane.name}`}
+                className="ml-auto"
+                onClick={() => setFolded(true)}
+              >
+                <ArrowsInLineHorizontalIcon aria-hidden="true" />
+              </Button>
+            </TextTooltip>
           )}
         </div>
         <div className="min-h-5">

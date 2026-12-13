@@ -1,4 +1,5 @@
 // Adapted from Vercel AI Elements. See README.md and LICENSE in this folder.
+import { TextTooltip } from "~/components/text-tooltip";
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 
@@ -30,19 +31,21 @@ export const CopyButton = ({
     }
   };
 
+  const actionLabel = status === "copied" ? "Copied" : label;
   return (
     <>
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        aria-label={status === "copied" ? "Copied" : label}
-        title={status === "copied" ? "Copied" : label}
-        disabled={status === "copying"}
-        onClick={copy}
-        {...props}
-      >
-        {status === "copied" ? <CheckIcon /> : <CopyIcon />}
-      </Button>
+      <TextTooltip text={actionLabel} repeats>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={actionLabel}
+          disabled={status === "copying"}
+          onClick={copy}
+          {...props}
+        >
+          {status === "copied" ? <CheckIcon /> : <CopyIcon />}
+        </Button>
+      </TextTooltip>
       <span role="status" className={status === "failed" ? "text-xs text-destructive" : "sr-only"}>
         {status === "failed"
           ? "Copy failed. Select the text to copy it."
