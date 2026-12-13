@@ -25,10 +25,7 @@ export const PreflightAction = ({ worker }: PreflightActionProps) => {
         disabled={mutation.isPending || reason !== undefined}
         aria-label={preflightCommand(worker.name)}
         aria-describedby={reason === undefined ? undefined : `preflight-${worker.name}-reason`}
-        onClick={(event) => {
-          event.stopPropagation();
-          mutation.mutate();
-        }}
+        onClick={() => mutation.mutate()}
       >
         {running && <Spinner />}
         {running ? runningPreflightLabel : runPreflightLabel}
