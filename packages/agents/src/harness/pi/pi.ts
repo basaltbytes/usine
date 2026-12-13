@@ -16,7 +16,6 @@ import { Harness, BrainSpec, type ModelId } from "@usine/core/agent/brain";
 import type { BillingPool } from "@usine/core/agent/pool";
 import {
   EndpointName,
-  sessionPool,
   SessionStarted,
   SessionTokensUpdated,
   TokenCount,
@@ -116,10 +115,8 @@ const rejected = Effect.fn("Pi.rejected")(function* (spec: SessionSpec, rejectio
 });
 
 /** The billing pool, and for an API key the provider, that a Pi session or completion records. */
-const resolvedPi = (spec: SessionSpec, model: ModelId, sdkPool: BillingPool) => {
-  // Pi sees the gateway's placeholder as an API key, even when the slot holds a login.
-  const pool = Option.getOrElse(spec.admitted.pool, () => sdkPool);
-  return resolvedSession(spec.session, {
+const resolvedPi = (spec: SessionSpec, model: ModelId, pool: BillingPool) =>
+  resolvedSession(spec.session, {
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model,
@@ -133,7 +130,6 @@ const resolvedPi = (spec: SessionSpec, model: ModelId, sdkPool: BillingPool) => 
           )
         : Option.none(),
   });
-};
 
 const piCatalog = HarnessCatalog.make({ descriptors: [pi] });
 
@@ -255,10 +251,9 @@ const makePiSessions = Effect.gen(function* () {
           Effect.gen(function* () {
             const started = acquired.result;
             if (started._tag !== "Started") return yield* rejected(spec, started);
-            const session = resolvedPi(spec, started.model, started.pool);
             yield* Effect.logInfo("Pi child session started", {
               model: started.model,
-              pool: sessionPool(session),
+              pool: started.pool,
               tools: started.tools,
               ...Option.match(started.harnessSession, {
                 onNone: () => ({}),
@@ -269,6 +264,7 @@ const makePiSessions = Effect.gen(function* () {
                 }),
               }),
             });
+            const session = resolvedPi(spec, started.model, started.pool);
             const channel = yield* sessionChannel({
               label: "Pi child session",
               sessionId: session.id,

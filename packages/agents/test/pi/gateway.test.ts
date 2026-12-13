@@ -1,11 +1,7 @@
-// @module-tag timing
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { NodeFileSystem, NodeServices } from "@effect/platform-node";
+import { NodeFileSystem } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
-import { Effect, FileSystem, Option, Result } from "effect";
-import { openPiFixture } from "../replay/fixture.ts";
-import { runCompletion } from "../replay/completion.ts";
-import { piRuntime } from "../../src/harness/pi/pi.ts";
+import { Effect, FileSystem, Option } from "effect";
 import { pi } from "../../src/harness/pi/descriptor.ts";
 
 it.live("Pi sends the caller token separately from its ChatGPT placeholder over SSE", () =>
@@ -64,25 +60,4 @@ it.live("Pi sends the caller token separately from its ChatGPT placeholder over 
     assert.strictEqual(request.headers.get("chatgpt-account-id"), "usine");
     assert.notInclude(request.headers.get("authorization") ?? "", "test-caller");
   }).pipe(Effect.provide(NodeFileSystem.layer)),
-);
-
-it.live("charges a gateway subscription to the ChatGPT plan when Pi reports an API key", () =>
-  Effect.gen(function* () {
-    const fixture = yield* openPiFixture("structured-result", "replay");
-    const completion = yield* piRuntime.pipe(
-      Effect.flatMap((runtime) =>
-        runCompletion("pi", "structured-result", runtime, fixture.request, {
-          placement: "orchestrator",
-          credential: "gateway-subscription",
-        }),
-      ),
-      Effect.provide(fixture.harness),
-      fixture.tape.guard,
-    );
-    assert(Result.isSuccess(completion));
-    const { session } = completion.success.usage;
-    assert.deepStrictEqual(session.pool, Option.some("chatgptPlan"));
-    assert.deepStrictEqual(session.endpoint, Option.none());
-    yield* fixture.save;
-  }).pipe(Effect.provide(NodeServices.layer)),
 );
