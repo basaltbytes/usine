@@ -15,12 +15,7 @@ import { boardRepositories, loopProject, repositoryProject } from "./project/ope
 import type { Project } from "./project/project.ts";
 import { StepName } from "@usine/core/step";
 import { CiPolicy } from "@usine/core/ci";
-import {
-  DEFAULT_ITEM_MODE,
-  ApprovalRequirement,
-  LoopGreenLabels,
-  LoopName,
-} from "@usine/core/loop";
+import { ApprovalRequirement, LoopGreenLabels, LoopName } from "@usine/core/loop";
 import {
   ExpressionEngine,
   type ExpressionCheckError,
@@ -629,13 +624,7 @@ const checkStream = (
   keys: LoopKeyNames,
 ): Result.Result<LoopFile, ConfigFileError> =>
   streamRules(loop, descriptor, keys).pipe(
-    Result.mapBoth({
-      onFailure: (problems) => problemsError(file, problems),
-      onSuccess: (trigger) =>
-        descriptor.subject === "item"
-          ? LoopFile.make({ ...loop, trigger, item: loop.item ?? DEFAULT_ITEM_MODE })
-          : LoopFile.make({ ...loop, trigger }),
-    }),
+    Result.mapError((problems) => problemsError(file, problems)),
   );
 
 /** The plugin that names `stream`: its first segment, such as `github` for `github.issue`. */

@@ -224,11 +224,19 @@ interface TriggerSubmissionOptions extends ResolvedLoop {
  * Returns the Loop's `max_cycles`, or `None` on a stream without items, whose Runs no budget
  * counts.
  */
-export const cycleLimitOf = (
+const cycleLimitOf = (
   loop: LoopFile,
   stream: Pick<StreamDescriptor, "subject">,
 ): Option.Option<CycleLimit> =>
   stream.subject === "none" ? Option.none() : Option.some(loop.maxCycles);
+
+export const runSettings = (loop: LoopFile, stream: Pick<StreamDescriptor, "subject">) => ({
+  itemMode: loop.item ?? DEFAULT_ITEM_MODE,
+  permissions: loop.permissions,
+  ciPolicy: loop.ci,
+  check: loop.check,
+  cycleLimit: cycleLimitOf(loop, stream),
+});
 
 /**
  * Returns the Submission settings that come from the Loop and its Agent: approval, evaluated
@@ -246,11 +254,7 @@ export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   const decision = yield* approvalFor(expressions, approvalNotes, loop, repository, payload);
   return {
     ...decision,
-    itemMode: loop.item ?? DEFAULT_ITEM_MODE,
-    permissions: loop.permissions,
-    ciPolicy: loop.ci,
-    check: loop.check,
-    cycleLimit: cycleLimitOf(loop, stream),
+    ...runSettings(loop, stream),
     agent,
   };
 });

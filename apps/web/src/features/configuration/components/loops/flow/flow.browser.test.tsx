@@ -703,9 +703,7 @@ it("pans a focused node into view at once", async () => {
 
 it("pans a node that the keyboard focuses clear of the open drawer", async () => {
   await mount();
-  await page.getByRole("button", { name: /^start-dev/ }).click();
-  const drawer = page.getByRole("complementary", { name: "start-dev" });
-  await expect.element(drawer).toBeVisible();
+  const drawer = await openDrawer("start-dev");
   const header = document.getElementById("flow-loop-usine/review-pr");
   const left = drawer.element().getBoundingClientRect().left;
   // The drawer covers the right of review-pr's header.
@@ -756,9 +754,7 @@ it("fits the flow in view at once", async () => {
 
 it("fits the flow in the part of the canvas that the open drawer leaves", async () => {
   await mount();
-  await page.getByRole("button", { name: /^review-pr/ }).click();
-  const drawer = page.getByRole("complementary", { name: "review-pr" });
-  await expect.element(drawer).toBeVisible();
+  const drawer = await openDrawer("review-pr");
   await page.getByRole("button", { name: "Fit the flow in view" }).click();
   const left = drawer.element().getBoundingClientRect().left;
   const nodes = [...document.querySelectorAll(".react-flow__node")];

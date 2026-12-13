@@ -74,7 +74,7 @@ import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
 import { CycleBudgets, CycleBudgetResetRejectedError } from "@usine/engine/cycle-budget";
-import { DEFAULT_ITEM_MODE, LoopName, type OutcomeName } from "@usine/core/loop";
+import { LoopName, type OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
 import type { WorkerName } from "@usine/core/worker";
@@ -122,7 +122,7 @@ import { loadedOperations, PluginOperations } from "../plugins/operations/operat
 import { subscribedLoop } from "../plugins/intake/intake.ts";
 import { GitHubBackoff } from "../github-client/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
-import { cycleLimitOf } from "../trigger-submission.ts";
+import { runSettings } from "../trigger-submission.ts";
 import { CycleBudgetResetView } from "@usine/api/needs";
 import type { BoardMove } from "@usine/api/board";
 import {
@@ -882,11 +882,7 @@ const makeOperator = Effect.gen(function* () {
             { name: current.repository },
             current.event.payload,
           )),
-          cycleLimit: cycleLimitOf(loop, stream),
-          itemMode: loop.item ?? DEFAULT_ITEM_MODE,
-          permissions: loop.permissions,
-          ciPolicy: loop.ci,
-          check: loop.check,
+          ...runSettings(loop, stream),
           context: AttemptContext.make({ task: edit.task, agent }),
           requestedBy: yield* requestActor(instance.config.operator),
         }),

@@ -1,7 +1,8 @@
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import { Array as Arr, Option, Result, Schema, SchemaAST, SchemaIssue } from "effect";
 import type { ConfigProblem } from "../file.ts";
-import type { LoopFile } from "../loop.ts";
+import { DEFAULT_ITEM_MODE } from "@usine/core/loop";
+import { LoopFile } from "../loop.ts";
 import { Trigger } from "./trigger.ts";
 
 type Problem = typeof ConfigProblem.Type;
@@ -188,15 +189,18 @@ export const streamRules = (
   loop: LoopFile,
   descriptor: StreamDescriptor,
   keys: LoopKeyNames,
-): Result.Result<Trigger, Arr.NonEmptyReadonlyArray<Problem>> => {
+): Result.Result<LoopFile, Arr.NonEmptyReadonlyArray<Problem>> => {
   const trigger = triggerProblems(loop.trigger, descriptor);
   const problems = [...trigger.problems, ...loopKeyProblems(loop, descriptor, keys)];
   if (Arr.isReadonlyArrayNonEmpty(problems)) return Result.fail(problems);
+  const normalized = Trigger.make({
+    ...loop.trigger,
+    settings: Option.getOrElse(trigger.settings, () => loop.trigger.settings),
+  });
   return Result.succeed(
-    Trigger.make({
-      ...loop.trigger,
-      settings: Option.getOrElse(trigger.settings, () => loop.trigger.settings),
-    }),
+    descriptor.subject === "item"
+      ? LoopFile.make({ ...loop, trigger: normalized, item: loop.item ?? DEFAULT_ITEM_MODE })
+      : LoopFile.make({ ...loop, trigger: normalized }),
   );
 };
 

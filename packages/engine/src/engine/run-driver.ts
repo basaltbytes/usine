@@ -8,7 +8,6 @@ import { type AttemptFailure, DefectFailure, InfraFailure } from "@usine/core/at
 import type { RunId } from "@usine/core/run";
 import type { StepCompletion } from "@usine/core/step/result";
 import {
-  Array as Arr,
   Cause,
   Context,
   DateTime,
@@ -25,10 +24,11 @@ import { ItemProjectionWriter } from "../item-projection/item-projection.ts";
 import { EffectRunner, LoopEffects } from "../effects/effects.ts";
 import { type StepExecution, StepExecutor, type WorkerLease } from "../step-executor.ts";
 import { RunStore } from "../store/store.ts";
-import type { PendingQueue, QueuedEvents } from "../store/queries/queue.ts";
+import type { QueuedEvents } from "../store/queries/queue.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
 import { TranscriptAllQuery } from "../transcript.ts";
 import { savedSettings, TriggerCondition } from "../trigger-condition.ts";
+import { queueAdmission, isCiFix } from "./queues.ts";
 import { AttemptAdmission } from "./admission.ts";
 import { type CapacityObserver, type CapacityTurn, ProviderCapacity } from "./capacity/capacity.ts";
 import { checkoutRecoveryFor, without } from "./checkout-recovery.ts";
@@ -355,63 +355,7 @@ export class RunDriver extends Context.Service<
         return Option.none<RunId>();
       });
 
-      /** Admits each queue in turn and returns the Runs it opened. */
-      const admitGroup = (queues: ReadonlyArray<PendingQueue>) =>
-        Effect.forEach(queues, ({ queued, closedRunId }) =>
-          continueQueued(queued, closedRunId).pipe(
-            Effect.tapError((error) =>
-              Effect.logError("Could not admit the queued Events; the next reconcile retries", {
-                eventId: queued.submission.event.id,
-                loop: queued.submission.loop,
-                itemKey: queued.submission.itemKey,
-                errorTag: error._tag,
-              }),
-            ),
-            Effect.orElseSucceed(Option.none<RunId>),
-          ),
-        ).pipe(Effect.map((admitted) => admitted.flatMap(Option.toArray)));
-
-      /** Revoking a queue or refreshing its mode can expose another group in the same pass. */
-      const admitQueues = Effect.fn("RunDriver.admitQueues")(function* (
-        initial: ReadonlyArray<PendingQueue>,
-        fixesOnly: boolean = false,
-      ) {
-        const opened: Array<RunId> = [];
-        if (!Arr.isReadonlyArrayNonEmpty(initial)) return opened;
-        for (const group of Arr.groupWith(
-          initial,
-          (a, b) => a.queued.submission.itemKey === b.queued.submission.itemKey,
-        )) {
-          const key = group[0].queued.submission.itemKey;
-          const checked = new Set<Submission["loop"]>();
-          let queues: ReadonlyArray<PendingQueue> = group;
-          while (queues.length > 0) {
-            for (const { queued } of queues) checked.add(queued.submission.loop);
-            const admitted = yield* admitGroup(queues);
-            opened.push(...admitted);
-            if (
-              admitted.length === queues.length &&
-              queues.every(({ queued }) => queued.submission.itemMode === "shared")
-            )
-              break;
-            const remaining = yield* store.queuesOn(key).pipe(
-              Effect.tapError((error) =>
-                Effect.logError("Could not read the remaining queues; the next reconcile retries", {
-                  itemKey: key,
-                  errorTag: error._tag,
-                }),
-              ),
-              Effect.orElseSucceed(() => []),
-            );
-            queues = remaining.filter(
-              ({ queued }) =>
-                !checked.has(queued.submission.loop) &&
-                (!fixesOnly || Option.isSome(queued.submission.ciFailureHead)),
-            );
-          }
-        }
-        return opened;
-      });
+      const admitQueues = queueAdmission(store.queuesOn, continueQueued);
 
       const continueWithNewest = Effect.fn("RunDriver.continueWithNewest")(function* (
         closedRunId: RunId,
@@ -972,10 +916,8 @@ export class RunDriver extends Context.Service<
       }).pipe(Effect.withSpan("RunDriver.recoverWorkspaces"));
 
       const admitCiFixes = Effect.gen(function* () {
-        const queues = (yield* store.pendingQueues).filter(({ queued }) =>
-          Option.isSome(queued.submission.ciFailureHead),
-        );
-        const opened = yield* admitQueues(queues, true);
+        const queues = (yield* store.pendingQueues).filter(isCiFix);
+        const opened = yield* admitQueues(queues, isCiFix);
         const fields = {
           ciFixEventIds: queues.map(({ queued }) => queued.submission.event.id),
           openedRunIds: opened,

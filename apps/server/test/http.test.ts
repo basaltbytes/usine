@@ -1469,11 +1469,10 @@ describe("operator HTTP API", () => {
           message: `Run ${runId} can't run again while run run-open of loop merge-base is open on the same item. Cancel run run-open, or try again after it closes.`,
         });
 
-        const json2 = jsonKey({
+        const edit = jsonKey({
           task: "Look again",
           agent: agentName,
         });
-        const edit = json2;
         const open = yield* Effect.promise(() =>
           rejectingApp.handler(
             new Request(`http://localhost/api/runs/${runId}/run-again`, {
