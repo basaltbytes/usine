@@ -2,6 +2,8 @@
 
 Native Rust desktop client for `usine` in essential mode, built with [Rune](https://github.com/anomalyco/rune) (`wgpu` / Metal) and `rune-kit`.
 
+Saving instance settings preserves the supervisor persona. Edit its Markdown in the web UI under **Instance > Settings** or with `usine config edit settings instance`.
+
 ## Architecture
 
 The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
