@@ -5,6 +5,7 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import { noChainedTypeAssertionsRule } from "./rules/no-chained-type-assertions.ts";
 import { noConditionalEmptyObjectSpreadRule } from "./rules/no-conditional-empty-object-spread.ts";
+import { noEffectRunSyncRule } from "./rules/no-effect-run-sync.ts";
 import { noEmDashCopyRule } from "./rules/no-em-dash-copy.ts";
 import { noKnownValueWideningRule } from "./rules/no-known-value-widening.ts";
 import { noModuleMockingRule } from "./rules/no-module-mocking.ts";
@@ -38,6 +39,7 @@ const usinePlugin = eslintCompatPlugin({
     "no-manual-memo": noManualMemoRule,
     "no-unreasoned-effect": noUnreasonedEffectRule,
     "web-import-direction": webImportDirectionRule,
+    "no-effect-run-sync": noEffectRunSyncRule,
     "no-em-dash-copy": noEmDashCopyRule,
     "no-native-title-tooltip": noNativeTitleTooltipRule,
     "no-outset-state-indicators": noOutsetStateIndicatorsRule,

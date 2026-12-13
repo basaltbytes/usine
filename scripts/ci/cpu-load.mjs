@@ -8,7 +8,7 @@ if (!isMainThread) {
   for (;;) Math.random();
 }
 
-export const repeat = async (idle, loaded, run) => {
+export const repeat = async (idle, loaded, run, adjust) => {
   const workers = [];
   try {
     for (let number = 1; number <= idle + loaded; number++) {
@@ -19,8 +19,10 @@ export const repeat = async (idle, loaded, run) => {
       }
       const load = workers.length ? `under load, ${workers.length} workers` : "idle";
       console.log(`Run ${number} of ${idle + loaded} (${load})`);
-      run(number);
+      run(number, workers.length > 0);
+      if (adjust) ({ idle, loaded } = adjust(number, idle, loaded));
     }
+    return { idle, loaded };
   } finally {
     await Promise.all(workers.map((worker) => worker.terminate()));
   }

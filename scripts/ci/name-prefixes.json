@@ -1,0 +1,46 @@
+{
+  "packages/durable/src/coordinator/journal": {
+    "files": ["journal-error.ts", "journal.ts"],
+    "reason": "predates the check"
+  },
+  "packages/engine/src/engine/run": {
+    "files": ["run-again.ts", "run-driver.ts"],
+    "reason": "predates the check"
+  },
+  "packages/executor/src/child": {
+    "files": ["child-command.ts", "child-environment.ts"],
+    "reason": "predates the check"
+  },
+  "packages/executor/src/supervisor/host": {
+    "files": ["host-route.ts", "host.ts"],
+    "reason": "predates the check"
+  },
+  "packages/github/src/failure": {
+    "files": ["failure-streaks.ts", "failure.ts"],
+    "reason": "predates the check"
+  },
+  "packages/github/src/item": {
+    "files": ["item-history.ts", "item-writer.ts", "item.ts"],
+    "reason": "predates the check"
+  },
+  "packages/orchestrator/src/loop": {
+    "files": ["loop-matches.ts", "loop-trigger.ts"],
+    "reason": "predates the check"
+  },
+  "packages/orchestrator/src/supervisor": {
+    "files": ["supervisor-placement.ts", "supervisor-sandbox.ts"],
+    "reason": "predates the check"
+  },
+  "packages/orchestrator/src/trigger": {
+    "files": ["trigger-condition.ts", "trigger-submission.ts"],
+    "reason": "predates the check"
+  },
+  "packages/orchestrator/src/worker": {
+    "files": ["worker-engine.ts", "worker-status.ts"],
+    "reason": "predates the check"
+  },
+  "packages/plugin-github/src/polling/open": {
+    "files": ["open-issues.ts", "open-pull-requests.ts"],
+    "reason": "predates the check"
+  }
+}

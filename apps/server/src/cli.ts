@@ -96,7 +96,9 @@ Options:
   --detach                     Start in the background, with the output in .usine/usine.log
   --timeout <seconds>          Wait this long for the instance to stop, and for the new one to listen or log a line (default: ${DEFAULT_LIFECYCLE_TIMEOUT_SECONDS})
   --force                      Stop without waiting for running attempts; the next start reattaches them
-  --check                      Print the running and the latest @usine/server version, and change nothing
+  --check                      Show the target @usine/server release without installing it
+                               Local pins and managed installs default to the configured channel.
+                               Unmanaged global installs default to latest.
   -o, --output <path>          Write the run evidence to this file (default: run-<encoded-runId>.json)
   -h, --help                   Print this help
   -v, --version                Print the installed @usine/server version
@@ -219,7 +221,10 @@ export class UpgradeCommand extends Schema.TaggedClass<
   UpgradeCommand,
   Brand.Brand<"@usine/server/cli/UpgradeCommand">
 >("@usine/server/UpgradeCommand")("UpgradeCommand", {
-  /** A version or dist-tag; `latest` if absent. */
+  /**
+   * A version or dist-tag. Local pins and managed installs default to the configured channel.
+   * Checks for unmanaged global installs default to `latest`.
+   */
   version: Schema.Option(Schema.NonEmptyString),
   check: Schema.Boolean,
   options: LifecycleOptions,
