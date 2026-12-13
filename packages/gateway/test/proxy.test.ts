@@ -597,10 +597,10 @@ describe("GatewayProxy", () => {
         );
 
         for (const path of [
-          // Other parts of the providers' APIs.
           "/anthropic-messages/v1/files",
           "/anthropic-messages/v1/messages/batches",
           "/anthropic-messages/v1/organizations/api_keys",
+          "/openai-responses/v1/codex/responses",
           "/openai-responses/v1/files",
           "/anthropic/v1/files",
           "/openai/v1/chat/completions",

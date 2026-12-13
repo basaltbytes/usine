@@ -14,12 +14,15 @@ export type PiAuthentication =
       /** Whether the provider identifies the login as a subscription credential. */
       readonly subscription: boolean;
     };
+
+export const chatgptProvider = "openai-codex";
+
 /**
  * The plan pool of each Pi subscription login that usine accepts, by Pi provider. Pi refuses the
  * other logins, whose billing no pool states.
  */
 export const piLoginPools: ReadonlyMap<string, PoolDescriptor> = new Map([
-  ["openai-codex", chatgptPlan],
+  [chatgptProvider, chatgptPlan],
 ]);
 
 /** Splits `provider/model` into provider and model ID; `undefined` unless both parts are present. */

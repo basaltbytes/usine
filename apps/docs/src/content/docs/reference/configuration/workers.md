@@ -104,7 +104,7 @@ gateway:
 Each catalog provider maps to one gateway slot served under `http://llm.<domain>/<slot>`:
 
 - `anthropic-messages`: Anthropic Messages API (Claude subscription or API key)
-- `openai-responses`: OpenAI Responses API or ChatGPT backend
+- `openai-responses`: OpenAI Responses API or ChatGPT backend. With a ChatGPT login, the gateway also accepts Pi's `POST /openai-responses/v1/codex/responses` and forwards it to `/responses`. With an API key, this path returns `404`.
 - `opencode-go`: OpenCode Go plan (routes OpenAI, Anthropic, and Google wire protocols with session headers preserved)
 
 Attempts receive short-lived caller tokens while real GitHub installation tokens and provider credentials remain on the gateway (and each harness gets an isolated attempt home under `<root>/workers/<worker>/<harness>/<attempt>` that persists across restarts while the checkout exists). Upgrade `@usine/gateway` before `@usine/server` so slot routes match; see [Upgrade the gateway](/guides/configure-a-gateway/#upgrade-the-gateway).

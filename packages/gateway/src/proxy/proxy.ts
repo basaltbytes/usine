@@ -31,6 +31,7 @@ import { githubDownloadClient } from "../github/download.ts";
 import { type ChatGptLoginUnavailable, ChatGptLogins } from "../chatgpt/logins.ts";
 import {
   type ChatGptLogin,
+  credentialKind,
   llmUpstream,
   passingHeaders,
   withChatGptAccess,
@@ -354,7 +355,7 @@ export class GatewayProxy extends Context.Service<
             "unsupported-path",
             `The gateway serves the provider slots ${slots} on ${hosts.llm}, not ${target.pathname}.`,
           );
-        const { provider, rest, legacy } = destination.value;
+        const { provider, rest: path, legacy } = destination.value;
         if (legacy)
           yield* Effect.logWarning("Deprecated LLM path prefix; update the attempt configuration", {
             worker: claims.worker,
@@ -369,6 +370,8 @@ export class GatewayProxy extends Context.Service<
             "provider-not-configured",
             `The gateway has no credential for ${provider.slot}.`,
           );
+        const aliases = provider.aliasesFor(credentialKind(held));
+        const rest = aliases.find((alias) => alias.path === path)?.target ?? path;
         const protocol = provider.protocolFor(rest);
         if (Option.isNone(protocol))
           return yield* refusedCaller(

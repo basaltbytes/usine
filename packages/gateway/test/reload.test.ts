@@ -432,6 +432,14 @@ describe("reloading the gateway", () => {
             `OPENAI_API_KEY=${OPENAI_KEY}`,
           ]);
           yield* reload;
+          const client = yield* adminClient;
+          const servesPi = Effect.map(client.llm.providers(), ({ slots }) =>
+            slots
+              ?.find(({ slot }) => slot === "openai-responses")
+              ?.routes.some((path) => path === "/v1/codex/responses"),
+          );
+          const withKeyServesPi = yield* servesPi;
+          assert.isFalse(withKeyServesPi);
           const withKey = [
             { provider: "anthropic-messages", credential: "api-key" },
             { provider: "openai-responses", credential: "api-key" },
@@ -462,6 +470,8 @@ describe("reloading the gateway", () => {
 
           yield* files.write("auth.json", [authFileText({ access, refresh: CHATGPT_REFRESH })]);
           yield* reload;
+          const withLoginServesPi = yield* servesPi;
+          assert.isTrue(withLoginServesPi);
           const updatedProviders = yield* reportedProviders;
           assert.deepStrictEqual(updatedProviders, [
             { provider: "anthropic-messages", credential: "api-key" },

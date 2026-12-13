@@ -148,11 +148,16 @@ export class LlmProviderList extends Schema.Class<
 }) {
   /** Lists every slot of `catalog` in catalog order, exposing only the credential kinds of `providers`. */
   static fromProviders(catalog: ModelProviderCatalog, providers: LlmProviders): LlmProviderList {
-    const slots = catalog.providers.map(({ slot, routes }) => {
+    const slots = catalog.providers.map((provider) => {
+      const { slot, routes } = provider;
       const held = providers[slot];
-      return ServedSlot.make(
-        held === undefined ? { slot, routes } : { slot, routes, credential: credentialKind(held) },
-      );
+      if (held === undefined) return ServedSlot.make({ slot, routes });
+      const credential = credentialKind(held);
+      return ServedSlot.make({
+        slot,
+        routes: [...routes, ...provider.aliasesFor(credential).map(({ path }) => path)],
+        credential,
+      });
     });
     return LlmProviderList.make({
       providers: slots.flatMap(({ slot, credential }) =>
