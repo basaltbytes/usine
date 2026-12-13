@@ -168,6 +168,8 @@ After the first poll cycle and schedule check finish, refreshing the overview re
 
 ## Server upgrades
 
+For an instance that pins `@usine/server` in `package.json`, `usine status` and `usine upgrade --check` compare the pin with the newest release on `settings.upgrade_channel`. Run `usine upgrade` to install a newer release. To change the pin to an older release, specify a version or pass `--channel latest` or `--channel next`.
+
 A global npm installation managed by systemd or launchd checks for upgrades every five minutes. Run `usine config edit settings instance` to configure `settings.upgrade_channel: latest` or `next` and `settings.upgrade_mode: off`, `propose`, or `automatic`. The defaults are `latest` and `propose`. Before offering an upgrade or draining attempts, the server checks that every `@usine/*` dependency, including transitive dependencies, resolves on the registry. If a package is unavailable, the server keeps admitting attempts and checks again in the next cycle.
 
 Upgrade status retains the last fully verified version for the selected channel while a check is running or a newer release is incomplete. Registry probe details stay in the server log; the status message explains pending upgrade waits and upgrade failures.

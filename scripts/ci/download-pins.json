@@ -1,0 +1,51 @@
+{
+  ".agents/skills/orchestrating-usine/scripts/lib.sh": {
+    "$USINE_URL$path": "The skill calls the configured orchestrator API."
+  },
+  "apps/server/src/upgrade/helper.sh": {
+    "${api_url-http://127.0.0.1:$port}/api/version": "The upgrade checks the running server's version.",
+    "${api_url-http://127.0.0.1:$port}/api/ready": "The upgrade checks the running server's readiness."
+  },
+  "apps/server/test/upgrade/legacy-health.sh": {
+    "http://127.0.0.1:$port/api/version": "The legacy health check queries the local server."
+  },
+  "infra/boat/build-snapshot.sh": {
+    "https://boat.dev/api/v1$path": "The snapshot builder manages sandboxes through the Boat API.",
+    "https://tailscale.com/install.sh": "The snapshot installs Tailscale with its distribution installer."
+  },
+  "infra/boxd/build-snapshot.mjs": {
+    "https://tailscale.com/install.sh": "The snapshot installs Tailscale with its distribution installer."
+  },
+  "infra/ci-runner/bake-image.sh": {
+    "https://download.docker.com/linux/ubuntu/gpg": "Docker publishes the signing key for its Ubuntu apt repository here.",
+    "https://cli.github.com/packages/githubcli-archive-keyring.gpg": "GitHub publishes the signing key for the CLI apt repository here.",
+    "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key": "NodeSource publishes its apt repository signing key here.",
+    "https://raw.githubusercontent.com/actions/node-versions/main/versions-manifest.json": "The runner warms the setup-node cache with the latest release of each configured Node.js major.",
+    "$node_url": "The setup-node manifest supplies the Linux x64 archive URL for the selected release."
+  },
+  "infra/ci-runner/webhook/gce.mjs": {
+    "http://metadata.google.internal/computeMetadata/v1/instance/attributes/expected-env": "The startup script reads the expected job context from instance metadata.",
+    "http://metadata.google.internal/computeMetadata/v1/instance/attributes/jit-config": "The runner reads its job configuration from instance metadata."
+  },
+  "infra/hetzner/cloud-init.yaml": {
+    "https://cli.github.com/packages/githubcli-archive-keyring.gpg": "GitHub publishes the signing key for the CLI apt repository here.",
+    "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key": "NodeSource publishes its apt repository signing key here."
+  },
+  "infra/hetzner/gateway/gateway-cloud-init.yaml": {
+    "https://nodejs.org/dist/$version/node-$version-linux-$arch.tar.xz": "The gateway pins the local version variable and verifies the archive checksum for each architecture."
+  },
+  "infra/hetzner/orchestrator-cloud-init.yaml": {
+    "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key": "NodeSource publishes its apt repository signing key here."
+  },
+  "infra/worker-image/Dockerfile": {
+    "https://cli.github.com/packages/githubcli-archive-keyring.gpg": "GitHub publishes the signing key for the CLI apt repository here.",
+    "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key": "NodeSource publishes its apt repository signing key here."
+  },
+  "infra/worker-image/install-boxd.sh": {
+    "$downloads/latest-linux-$arch.json": "The warning reports the version that boxd serves when installation fails.",
+    "$downloads/boxd-linux-$arch": "The installer checks the pinned checksum and reported version before installing the binary."
+  },
+  "packages/cloudflare/image/Dockerfile": {
+    "https://cli.github.com/packages/githubcli-archive-keyring.gpg": "GitHub publishes the signing key for the CLI apt repository here."
+  }
+}

@@ -1,3 +1,4 @@
+import { instanceUpgradeChannel } from "./channel.ts";
 import { requestSystemUpgrade } from "./client.ts";
 import type { InstanceDirectory } from "@usine/core/instance";
 import {
@@ -247,15 +248,15 @@ const updateOverrides = Effect.fn("Cli.updatePluginOverrides")(function* (
 const printLines = (lines: ReadonlyArray<string>) =>
   Effect.forEach(lines, (line) => Console.log(line), { discard: true });
 
-const targetLabel = (command: UpgradeCommand) =>
-  Option.isSome(command.version) ? "requested " : "latest    ";
+const targetLabel = (command: UpgradeCommand, spec: string) =>
+  (Option.isSome(command.version) ? "requested" : spec).padEnd(10);
 
 const runningLine = (record: InstanceRecord, from: string) =>
   `running   ${SERVER_PACKAGE} ${record.version}${from}`;
 
 /**
- * Moves the instance's `@usine/*` pins to `command.version`, or to `latest`. Refuses while
- * Attempts are live, unless `--force`, and when a declared plugin doesn't accept the release's
+ * Updates the instance's `@usine/*` pins to the requested release or the configured channel.
+ * Refuses while attempts are live, unless `--force`, and when a plugin doesn't accept the release's
  * `@usine/plugin`. Writes the `overrides` entries of the plugins that an adapter serves, also when
  * the pin is already at the release. Backs up the stores to `.usine/backups/`, stops the
  * instance, installs with the instance's package manager, commits the pin change, and starts the
@@ -276,8 +277,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
   }
   const running: Option.Option<InstanceRecord> =
     state._tag === "Running" ? Option.some(state.record) : Option.none();
-  const spec = Option.getOrElse(command.version, () => "latest");
-  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, spec });
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory });
 
   // Only a running engine shows where it runs from. A stopped one is whatever the pin installs.
   if (Option.isSome(running)) {
@@ -300,9 +300,10 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
         });
       }
 
+      const spec = Option.getOrElse(command.version, () => "latest");
       return yield* printLines([
         runningLine(running.value, ` from ${script}`),
-        `${targetLabel(command)}${yield* resolveVersion(directory, SERVER_PACKAGE, spec)}`,
+        `${targetLabel(command, spec)}${yield* resolveVersion(directory, SERVER_PACKAGE, spec)}`,
         "The engine runs from outside the instance's node_modules, so usine upgrade doesn't change it.",
       ]);
     }
@@ -321,28 +322,52 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
       linked: manifest.value.linkedServer,
     });
   }
+  const spec = Option.isSome(command.version)
+    ? command.version.value
+    : yield* instanceUpgradeChannel(directory);
+  yield* Effect.annotateCurrentSpan({ spec });
   const previous = pin.value.spec;
   const target = yield* resolveVersion(directory, SERVER_PACKAGE, spec);
-  const planned = planPlugins(directory, target, manifest.value.path, manifest.value.text).pipe(
+  const older = Option.isNone(command.version) && compareVersions(target, previous) < 0;
+  const olderMessage = `The ${spec} release, ${target}, is older than the pinned ${previous}.`;
+  if (older) {
+    yield* Effect.logInfo("Skipping an older channel release", {
+      directory,
+      spec,
+      target,
+      previous,
+    });
+    if (!command.check) {
+      return yield* Console.log(`${olderMessage} To change the pin, run usine upgrade <version>.`);
+    }
+  }
+
+  const plugins = yield* planPlugins(
+    directory,
+    target,
+    manifest.value.path,
+    manifest.value.text,
+  ).pipe(
     Effect.catchTag("PlatformError", (error) =>
       Effect.fail(UpgradeFileError.make({ path: directory, reason: error.message })),
     ),
   );
   if (command.check) {
-    const plugins = yield* planned;
-    return yield* printLines([
+    yield* printLines([
       ...Option.toArray(Option.map(running, (record) => runningLine(record, ""))),
       `pinned    ${previous} in package.json`,
-      `${targetLabel(command)}${target}`,
+      `${targetLabel(command, spec)}${target}`,
       ...pluginLines(plugins),
-      previous === target
-        ? "The pin is up to date."
-        : `Run usine upgrade${Option.isSome(command.version) ? ` ${spec}` : ""} to move the pin to ${target}.`,
     ]);
+    if (older) return yield* Console.log(olderMessage);
+    if (previous === target) return yield* Console.log("The pin is up to date.");
+    if (yield* Effect.isFailure(refuseIncompatiblePlugins(target, plugins))) return;
+    return yield* Console.log(
+      `Run usine upgrade${Option.isSome(command.version) ? ` ${spec}` : ""} to move the pin to ${target}.`,
+    );
   }
+  yield* refuseIncompatiblePlugins(target, plugins);
   if (previous === target) {
-    const plugins = yield* planned;
-    yield* refuseIncompatiblePlugins(target, plugins);
     const changed = plugins.text !== manifest.value.text;
     if (changed) {
       yield* updateOverrides(directory, manifest.value, plugins.text);
@@ -358,15 +383,6 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     }
     return;
   }
-  if (Option.isNone(command.version) && compareVersions(target, previous) < 0) {
-    yield* Console.log(
-      `The latest release, ${target}, is older than the pinned ${previous}. To change the pin, run usine upgrade <version>.`,
-    );
-    return;
-  }
-
-  const plugins = yield* planned;
-  yield* refuseIncompatiblePlugins(target, plugins);
   const versions = yield* targetVersions(directory, manifest.value, target);
   const { restore } = yield* restorableFiles(directory, manifest.value);
   const bumped = bumpPins(plugins.text, manifest.value.pins, versions);

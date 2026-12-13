@@ -852,8 +852,7 @@ describe("local worker", () => {
         const abandoned = path.join(workerRoot, "attempts", "abandoned");
         const turbo = path.join(reposRoot, ".turbo");
         const turboMarker = path.join(turbo, "marker");
-        // A plain file must not abort the sweep: probing `<entry>/HEAD` on it
-        // fails with ENOTDIR before any cache gets pruned.
+        // The sweep must continue when probing `<file>/HEAD` fails with ENOTDIR.
         const strayFile = path.join(reposRoot, ".DS_Store");
         yield* fileSystem.makeDirectory(reposRoot, { recursive: true });
         yield* run("git", ["clone", "--bare", remote, cache]);

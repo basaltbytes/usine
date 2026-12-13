@@ -4,7 +4,7 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { timingFixture } from "./timing-fixture.mjs";
-import { legPackages } from "./flake-gate.mjs";
+import { legPackages, repeatGate, runBudget } from "./flake-gate.mjs";
 import { vitestPackages } from "./test-tags.mjs";
 
 test("the three legs partition the Vitest packages", () => {
@@ -88,7 +88,7 @@ test("the gate skips only timing and git tag changes and repeats other edits", (
   assert.doesNotMatch(mixed.stdout, /(?:added|removed)\.test\.mjs/u);
 });
 
-test("the gate runs ten times idle and ten times with a worker per CPU", (t) => {
+test("a fast leg runs ten times idle and ten times with a worker per CPU", (t) => {
   const { cwd, pkg, git, run } = timingFixture(t);
   git("commit", "--allow-empty", "-qm", "base");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -108,4 +108,48 @@ test("the gate runs ten times idle and ten times with a worker per CPU", (t) => 
       return [`Run ${i + 1} of 20 (${load})`, "test"];
     }).flat(),
   );
+});
+
+const minute = 60 * 1000;
+const gateStart = 60 * minute;
+
+test("the budget uses the slowest run even after a faster run", () => {
+  const remainingRuns = runBudget(gateStart);
+  assert.equal(remainingRuns(gateStart + 3 * minute), 4);
+  assert.equal(remainingRuns(gateStart + 4 * minute), 3);
+});
+
+const timedRuns = async (t, minutes) => {
+  const { cwd } = timingFixture(t);
+  const summary = join(cwd, "summary");
+  let time = gateStart;
+  const runs = [];
+  await repeatGate(
+    "node",
+    (number, underLoad) => {
+      runs.push(`${number} ${underLoad ? "loaded" : "idle"}`);
+      time += minutes(number) * minute;
+    },
+    summary,
+    () => time,
+  );
+  return { runs, summary: readFileSync(summary, "utf8") };
+};
+
+test("the gate runs at least three times even when each run takes eight minutes", async (t) => {
+  const { runs, summary } = await timedRuns(t, () => 8);
+  assert.deepEqual(runs, ["1 idle", "2 idle", "3 loaded"]);
+  assert.match(summary, /node.*3 of 20.*2 idle, 1 under load/u);
+});
+
+test("the gate cuts back when runs slow down under load", async (t) => {
+  const { runs, summary } = await timedRuns(t, (number) => (number <= 3 ? 2.5 : 3.5));
+  assert.deepEqual(runs, ["1 idle", "2 idle", "3 idle", "4 loaded", "5 loaded"]);
+  assert.match(summary, /node.*5 of 20.*3 idle, 2 under load/u);
+});
+
+test("the gate reserves one loaded run even if an idle run exhausts the budget", async (t) => {
+  const { runs, summary } = await timedRuns(t, (number) => (number === 4 ? 14 : 0.5));
+  assert.deepEqual(runs, ["1 idle", "2 idle", "3 idle", "4 idle", "5 loaded"]);
+  assert.match(summary, /node.*5 of 20.*4 idle, 1 under load/u);
 });

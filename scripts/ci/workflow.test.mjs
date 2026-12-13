@@ -934,12 +934,23 @@ const assertTimingLegs = (job) => {
   assert.match(commands, /runuser -u pwuser/u);
 };
 
+test("static checks have the merge base and run after the script tests", () => {
+  const steps = workflow.jobs.static.steps;
+  assert.equal(steps[0].with["fetch-depth"], 0);
+  const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
+  assert.ok(scripts >= 0);
+  for (const check of ["name-prefixes", "download-pins", "effect-suppressions"]) {
+    assert.ok(steps.findIndex(({ run }) => run === `node scripts/ci/${check}.mjs`) > scripts);
+  }
+});
+
 test("CI checks timing tags and requires the repeat gate on pull requests", () => {
   const steps = workflow.jobs.static.steps;
   const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
   assert.equal(steps[scripts + 1].run, "node scripts/ci/test-tags.mjs");
   const job = workflow.jobs.flake;
   assert.equal(job.if, "github.event_name == 'pull_request'");
+  assert.equal(job["timeout-minutes"], 25);
   assertTimingLegs(job);
   assert.equal(job.steps[0].with["fetch-depth"], 0);
   assert.ok(job.steps.some(({ run }) => run?.includes("node scripts/ci/flake-gate.mjs")));

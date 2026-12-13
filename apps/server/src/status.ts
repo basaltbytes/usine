@@ -1,3 +1,4 @@
+import semver from "semver";
 import { localUrl } from "./deployment.ts";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
@@ -22,6 +23,7 @@ import {
 import { type InstanceState, probeInstance } from "./instance/state.ts";
 import { supervisingService } from "./instance/service.ts";
 import { LaunchdService } from "./instance/launchd.ts";
+import { instanceUpgradeChannel } from "./upgrade/channel.ts";
 import { resolveVersion } from "./registry.ts";
 
 /** What `usine status` prints, and whether a process holds the instance. */
@@ -155,15 +157,28 @@ const updateLine = Effect.fn("Cli.statusUpdate")(function* (
     ),
     Effect.orElseSucceed(() => Option.none()),
   );
-  if (Option.isNone(Option.flatMap(manifest, serverPin))) return Option.none<string>();
-  const updateStatusLine = yield* resolveVersion(directory, SERVER_PACKAGE, "latest").pipe(
-    Effect.map((latest) =>
-      compareVersions(latest, record.version) > 0
-        ? field("update", `@usine/server ${latest} is available. Run usine upgrade.`)
-        : field("update", `none, ${record.version} is the latest release`),
-    ),
+  const pin = Option.flatMap(manifest, serverPin);
+  if (Option.isNone(pin)) return Option.none<string>();
+  const channel = yield* instanceUpgradeChannel(directory);
+  const pinned = semver.valid(pin.value.spec) ?? record.version;
+  const updateStatusLine = yield* resolveVersion(directory, SERVER_PACKAGE, channel).pipe(
+    Effect.map((release) => {
+      const comparison = compareVersions(release, pinned);
+      if (comparison > 0) {
+        return field(
+          "update",
+          `${SERVER_PACKAGE} ${release} is available on ${channel}. Run usine upgrade.`,
+        );
+      }
+      return field(
+        "update",
+        comparison < 0
+          ? `none, ${pinned} is newer than the ${channel} release (${release})`
+          : `none, ${pinned} is the newest ${channel} release`,
+      );
+    }),
     Effect.catchTag("PackageLookupError", (error) =>
-      Effect.succeed(field("update", `unknown: ${error.reason}`)),
+      Effect.succeed(field("update", `unknown on ${channel}: ${error.reason}`)),
     ),
   );
   return Option.some(updateStatusLine);
