@@ -30,14 +30,19 @@ import { env } from "node:process";
 import { ContainerRuntime } from "../../src/remote/runtime.ts";
 import type { ModelRoute } from "../../src/supervisor/route.ts";
 import { gatewayRoute } from "./runtime-fixture.ts";
-import { containerSandboxLayer } from "../../src/supervisor/container.ts";
+import {
+  containerSandboxLayer,
+  type ContainerSandboxOptions,
+} from "../../src/supervisor/container.ts";
 import { MODEL_RELAY_PORT, RELAY_BRIDGE_SOCKET } from "../../src/supervisor/relay-channel.ts";
 import { fileHomesLayer } from "../../src/supervisor/homes/file.ts";
 import { conversationKey } from "../../src/supervisor/names.ts";
 
 /** The real sandbox at `root`, with its saved homes in `root/homes`. */
-const sandboxLayer = (options: Parameters<typeof containerSandboxLayer>[0]) =>
-  containerSandboxLayer(options).pipe(Layer.provide(fileHomesLayer(`${options.root}/homes`)));
+const sandboxLayer = (options: Omit<ContainerSandboxOptions, "configured">) =>
+  containerSandboxLayer({ ...options, configured: Stream.make(true) }).pipe(
+    Layer.provide(fileHomesLayer(`${options.root}/homes`)),
+  );
 
 /**
  * The container runtime that this suite runs real sandboxes on. CI sets it; without it, the suite

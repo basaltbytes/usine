@@ -2,9 +2,14 @@ import type { Harness } from "@usine/core/agent/brain";
 import type { HarnessCatalog } from "@usine/agents/harness";
 import type { GatewaySlot, ModelProvider } from "@usine/core/agent/provider";
 import type { RepositoryName } from "@usine/core/repository";
-import type { GatewayCredentialKind, GatewayDomain } from "@usine/core/worker";
+import type {
+  GatewayCredentialKind,
+  GatewayDomain,
+  SshDestination,
+  WorkerName,
+} from "@usine/core/worker";
 import { type CallerToken, GATEWAY_TOKEN_HEADER } from "@usine/gateway/admin";
-import { Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted, Ref, Schema } from "effect";
 
 /** The directory of the Unix socket that gh reaches the Gateway through. */
 export const GH_GATEWAY_SOCKET_DIRECTORY = "/run/usine-gateway";
@@ -30,6 +35,35 @@ export const forwardProxyUrl = (domain: GatewayDomain): string =>
  */
 export const GatewayLlmPrefixes = Schema.Literals(["slot", "provider"]);
 export type GatewayLlmPrefixes = typeof GatewayLlmPrefixes.Type;
+
+/** Records the prefixes for subsequent requests and logs each change for the consumer. */
+export const recordLlmPrefixes = Effect.fn("Gateway.recordLlmPrefixes")(function* (
+  consumer: "attempts" | "model-route",
+  current: Ref.Ref<GatewayLlmPrefixes>,
+  prefixes: GatewayLlmPrefixes,
+  context: {
+    readonly worker: WorkerName;
+    readonly gateway: SshDestination;
+    readonly paths?: string;
+  },
+) {
+  const fields = { ...context, llmPrefixes: prefixes };
+  yield* Effect.annotateCurrentSpan(fields);
+  const previous = yield* Ref.getAndSet(current, prefixes);
+  if (previous === prefixes) {
+    if (consumer === "attempts")
+      yield* Effect.logDebug("The Gateway serves the same LLM path prefixes", fields);
+    return;
+  }
+  const gateway = consumer === "attempts" ? "The Gateway" : "The gateway";
+  const use = consumer === "attempts" ? "Attempts use" : "the orchestrator model route uses";
+  if (prefixes === "provider")
+    return yield* Effect.logWarning(
+      `${gateway} predates protocol path prefixes; ${use} its provider prefixes until @usine/gateway is upgraded on it`,
+      fields,
+    );
+  yield* Effect.logInfo(`${gateway} serves protocol path prefixes; ${use} them`, fields);
+});
 
 /** Returns the `llm.<domain>` path prefix of `provider` on a Gateway that serves `prefixes`. */
 export const llmPrefixOf = (provider: ModelProvider, prefixes: GatewayLlmPrefixes): string =>

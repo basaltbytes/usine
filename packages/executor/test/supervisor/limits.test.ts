@@ -4,7 +4,7 @@ import { SeatRequest, SupervisorPlacement } from "@usine/agents/supervisor";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { ContainerImage, MessageSizeMib, SupervisorLimits } from "@usine/core/worker";
-import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { Context, Effect, FileSystem, Layer, Option, Schema, Stream } from "effect";
 import { containerSandboxLayer } from "../../src/supervisor/container.ts";
 import { fakeBridge, httpRequest, statusOf } from "./relay-frames.ts";
 import { podman, gatewayRoute } from "./runtime-fixture.ts";
@@ -19,6 +19,7 @@ it.live("passes configured message limits to the supervisor seat and its model r
       containerSandboxLayer({
         root,
         image: ContainerImage.make("docker.io/library/node:22-slim"),
+        configured: Stream.make(true),
         runtime: Option.some("podman"),
         limits: SupervisorLimits.make({
           protocolFrameMib: MessageSizeMib.make(9),

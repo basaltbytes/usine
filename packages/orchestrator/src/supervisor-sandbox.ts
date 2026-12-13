@@ -17,7 +17,7 @@ import {
   GitHubIdentity,
   type RepositoryUnreachableError,
 } from "@usine/github/identity";
-import { Context, Duration, Effect, Layer, Option } from "effect";
+import { Context, Duration, Effect, Layer, Option, Stream } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { GitHubAccess, unreachableMessage } from "./github-access/github-access.ts";
 import { instanceModelRoute } from "./model-route.ts";
@@ -51,12 +51,16 @@ export const supervisorSandboxLayer = (
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const startup = yield* (yield* CurrentInstance).get;
+      const instances = yield* CurrentInstance;
+      const startup = yield* instances.get;
       const route = yield* instanceModelRoute(startup, WorkerName.make(`supervisor-${instanceId}`));
       const root = `${instanceDirectory}/.usine/supervisor`;
       return containerSandboxLayer({
         root,
         image: ATTEMPT_IMAGE,
+        configured: Stream.map(instances.changes, ({ config }) =>
+          Option.isSome(config.settings.supervisor),
+        ),
         imagePullTimeout: startup.config.settings.supervisorImagePullTimeoutMinutes.pipe(
           Option.map(Duration.minutes),
           Option.getOrUndefined,

@@ -86,7 +86,7 @@ const ProviderReport = Schema.Struct({
     credential: Schema.optionalKey(Schema.String),
   }).pipe(Schema.Array, Schema.optionalKey),
 });
-export type ProviderReport = typeof ProviderReport.Type;
+type ProviderReport = typeof ProviderReport.Type;
 
 /** The LLM providers a Gateway reports, by slot, the path prefixes it serves, and its slots' routes. */
 export interface ReportedProviders {
