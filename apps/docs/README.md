@@ -6,6 +6,8 @@ Give coding agents [llms.txt](https://docs.usine.dev/llms.txt) for a page index 
 
 The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
 
+The [upgrade guide](src/content/docs/guides/upgrade-an-instance.md) explains how to refresh the release that a managed server offers. The [supervisor guide](src/content/docs/guides/ask-the-supervisor.md) covers device tokens for scripts.
+
 The [standing instructions reference](src/content/docs/reference/configuration/settings.md#standing-instructions) describes how to edit and revert the supervisor persona.
 
 ## Build and preview

@@ -55,6 +55,7 @@ const noAccess: Access = {
     setScopes: unread,
     revokeToken: unread,
     upgradeStatus: unread,
+    checkUpgrade: unread,
     requestUpgrade: unread,
     cancelUpgrade: unread,
     checkGitHubAccess: unread,
