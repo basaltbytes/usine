@@ -38,7 +38,7 @@ References inside fenced code blocks or outside your read scope stay plain text.
 
 **Needs attention** lists the waiting requests you can answer. Select **Open conversation** to review a request. The entry disappears when a member answers it.
 
-Pending permission requests appear inline with the operation, target, scope (**Instance** or project), and arguments.
+Pending permission requests appear inline with the operation, target, scope (**Instance** or project), and arguments. Project maintainers can allow changes to their project's lanes. Changes to other project settings require an instance admin.
 
 1. Review the operation and exact arguments.
 2. Choose an action:
@@ -46,6 +46,8 @@ Pending permission requests appear inline with the operation, target, scope (**I
    - **Allow always for `<project>`**: runs the operation and creates a standing grant so future calls to that operation in the same project run without prompting. (Instance-level operations, agent messages, pull request merges, configuration writes, and all requests under `web_pages: essential` offer **Allow once** and **Deny** only.)
    - **Deny**: cancels the operation.
 3. Check the recorded outcome beneath the request (**Ran**, **Failed**, or **Interrupted by a restart, outcome unknown**). Once every request in the turn has an answer, the supervisor resumes with the outcomes.
+
+If a call fails unexpectedly, check the target before you try again. The supervisor receives the failure in the follow-up turn. When the combined outcomes exceed 48,000 characters, the supervisor can read each stored result or error separately.
 
 ## Review standing grants
 
