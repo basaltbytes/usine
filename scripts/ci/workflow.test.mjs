@@ -577,7 +577,14 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   const watchdog = workflow.jobs.watchdog;
   assert.ok(watchdog, "watchdog job exists to bound queued runs");
   assert.equal(watchdog.needs, undefined);
-  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "flake", "packed", "latency", "rune"]);
+  assert.deepEqual(workflow.jobs.ci.needs, [
+    "static",
+    "test",
+    "flake",
+    "packed",
+    "latency",
+    "rune",
+  ]);
 
   const workerImage = parse(
     readFileSync(new URL("../../.github/workflows/worker-image.yml", import.meta.url), "utf8"),
