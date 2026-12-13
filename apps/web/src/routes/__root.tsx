@@ -14,7 +14,7 @@ import {
   conversationQuery,
   conversationsQuery,
   conversationStatusQuery,
-  unreadCount,
+  unreadConversationsQuery,
 } from "~/lib/conversations/queries";
 import {
   conversationsTitle,
@@ -111,7 +111,8 @@ const RootSearch = Schema.toStandardSchemaV1(
 /** The header control that opens the supervisor inbox, with the member's unread count. */
 const InboxButton = () => {
   const openConversation = useOpenConversation();
-  const { data: unread = 0 } = useQuery({ ...conversationsQuery(), select: unreadCount });
+  const { data } = useQuery(unreadConversationsQuery());
+  const unread = data?.count ?? 0;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -149,7 +150,7 @@ const loadConversations = (
   queryClient: QueryClient,
   conversation: ConversationId | "inbox" | "new" | undefined,
 ) => {
-  void queryClient.prefetchQuery(conversationsQuery());
+  void queryClient.prefetchQuery(unreadConversationsQuery());
   return Promise.allSettled(
     conversation === undefined
       ? []
@@ -293,6 +294,19 @@ const Shell = () => {
   const queryClient = useQueryClient();
   // oxlint-disable-next-line usine/no-unreasoned-effect -- Subscribe the query cache to server change events.
   useEffect(() => connectChanges(queryClient), [queryClient]);
+  // oxlint-disable-next-line usine/no-unreasoned-effect -- A visible window can regain focus without a visibility change.
+  useEffect(() => {
+    const refreshInbox = () => {
+      for (const { queryKey } of [unreadConversationsQuery(), conversationsQuery()]) {
+        void queryClient.refetchQueries(
+          { queryKey, type: "active", exact: true },
+          { cancelRefetch: false },
+        );
+      }
+    };
+    window.addEventListener("focus", refreshInbox);
+    return () => window.removeEventListener("focus", refreshInbox);
+  }, [queryClient]);
   const { data } = useSuspenseQuery(overviewQuery());
   const { data: needs } = useSuspenseQuery({
     ...attentionQuery(),

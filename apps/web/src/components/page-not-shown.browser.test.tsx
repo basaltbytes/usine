@@ -93,6 +93,8 @@ const serverFetch = async (input: RequestInfo | URL) => {
       return server.status === "failing"
         ? Response.json({ message: "The status read failed" }, { status: 500 })
         : Response.json(server.status);
+    case "/api/conversations/unread":
+      return Response.json({ count: 0 });
     case "/api/conversations":
       return Response.json({ conversations: [] });
     default:
@@ -159,8 +161,10 @@ describe("each page that the essential pages hide", () => {
 
   // The breadcrumb of /conversations is a link named Conversations too, so this is the sidebar's.
   const conversationsLink = () => document.querySelectorAll('a[href="/conversations"]');
-  /** The requests for the conversations list, which a hidden inbox never sends. */
-  const listRequests = () => server.requests.filter((path) => path === "/api/conversations");
+  const inboxRequests = () =>
+    server.requests.filter(
+      (path) => path === "/api/conversations" || path === "/api/conversations/unread",
+    );
   // An open modal panel hides the page from the accessibility tree, so the wait includes it.
   const overviewHeading = () =>
     page.getByRole("heading", { name: "Overview", includeHidden: true });
@@ -193,7 +197,7 @@ describe("each page that the essential pages hide", () => {
         expect(router.state.location.pathname).toBe("/conversations");
         expect(inboxButton().elements()).toHaveLength(0);
         expect(conversationsLink()).toHaveLength(0);
-        expect(listRequests()).toEqual([]);
+        expect(inboxRequests()).toEqual([]);
       } finally {
         unmount();
       }
@@ -215,7 +219,7 @@ describe("each page that the essential pages hide", () => {
           expect(inboxButton().elements()).toHaveLength(0);
           expect(conversationsLink()).toHaveLength(0);
           expect(server.requests).toContain("/api/conversations/status");
-          expect(listRequests()).toEqual([]);
+          expect(inboxRequests()).toEqual([]);
         } finally {
           unmount();
         }
@@ -295,7 +299,7 @@ describe("each page that the essential pages hide", () => {
         await settle();
         expect(statusRequests()).toBe(reads);
         expect(reads).toBeLessThanOrEqual(3);
-        expect(listRequests()).toEqual([]);
+        expect(inboxRequests()).toEqual([]);
       } finally {
         unmount();
       }
@@ -311,7 +315,7 @@ describe("each page that the essential pages hide", () => {
         expect(page.getByRole("dialog").elements()).toHaveLength(0);
         expect(inboxButton().elements()).toHaveLength(0);
         expect(router.state.location.search).toEqual({ conversation: "inbox" });
-        expect(listRequests()).toEqual([]);
+        expect(inboxRequests()).toEqual([]);
       } finally {
         unmount();
       }
@@ -347,6 +351,7 @@ describe("each page that the essential pages hide", () => {
       await expect.element(inboxButton()).toBeVisible();
       await settle();
       expect(server.requests).not.toContain("/api/conversations/status");
+      expect(inboxRequests()).toEqual(["/api/conversations/unread"]);
     } finally {
       atRoot.unmount();
     }

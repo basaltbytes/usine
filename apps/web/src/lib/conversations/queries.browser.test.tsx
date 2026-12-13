@@ -2,12 +2,14 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { ConversationId } from "@usine/core/conversation";
 import { ChangeNotice } from "@usine/api/changes";
-import { afterEach, expect, it } from "vitest";
-import { invalidateChanges } from "~/lib/changes";
+import { afterEach, expect, it, vi } from "vitest";
+import { connectChanges, invalidateChanges } from "~/lib/changes";
 import {
   conversationEventsQuery,
   conversationQuery,
   conversationsQuery,
+  conversationStatusQuery,
+  unreadConversationsQuery,
 } from "~/lib/conversations/queries";
 import {
   ada,
@@ -24,9 +26,10 @@ import { overviewViewAnswer } from "~/lib/testing/views";
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  vi.useRealTimers();
 });
 
-it("reads only the new events, the conversation, and the list on the conversation's change notice", async () => {
+it("keeps a connected inbox idle and reads only new events after a conversation change", async () => {
   const overviewReads: Array<string> = [];
   const fake = conversationServer(async (url) => {
     overviewReads.push(url.pathname);
@@ -45,7 +48,16 @@ it("reads only the new events, the conversation, and the list on the conversatio
   fake.server.events.set(conversationId, turnEvents("t-1", 1, false));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ignore = () => undefined;
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const disconnect = connectChanges(client, {
+    connect(on) {
+      on.state("connected");
+      return ignore;
+    },
+  });
   const observed = [
+    new QueryObserver(client, conversationStatusQuery()).subscribe(ignore),
+    new QueryObserver(client, unreadConversationsQuery()).subscribe(ignore),
     new QueryObserver(client, conversationQuery(conversationId)).subscribe(ignore),
     new QueryObserver(client, conversationEventsQuery(client, conversationId)).subscribe(ignore),
     new QueryObserver(client, conversationsQuery()).subscribe(ignore),
@@ -59,6 +71,16 @@ it("reads only the new events, the conversation, and the list on the conversatio
     ).toHaveLength(2);
     fake.server.requests.length = 0;
     overviewReads.length = 0;
+    await vi.advanceTimersByTimeAsync(300_000);
+    await invalidateChanges(
+      client,
+      ChangeNotice.make({
+        revision: 1,
+        reset: false,
+        changes: [{ kind: "project", id: "factory" }],
+      }),
+    );
+    expect(fake.server.requests).toEqual([]);
     fake.server.events.set(conversationId, turnEvents("t-1", 1, true));
     await invalidateChanges(
       client,
@@ -72,6 +94,7 @@ it("reads only the new events, the conversation, and the list on the conversatio
     expect([...fake.server.requests].sort()).toEqual(
       [
         "GET /api/conversations",
+        "GET /api/conversations/unread",
         `GET /api/conversations/${conversationId}`,
         `GET /api/conversations/${conversationId}/events?after=2`,
       ].sort(),
@@ -81,6 +104,7 @@ it("reads only the new events, the conversation, and the list on the conversatio
       client.getQueryData(conversationEventsQuery(client, conversationId).queryKey),
     ).toHaveLength(4);
   } finally {
+    disconnect();
     for (const unsubscribe of observed) unsubscribe();
     client.clear();
   }

@@ -204,6 +204,7 @@ Members interact with the [supervisor](/reference/configuration/settings/#superv
 
 - `GET /api/conversations/status` reports `ready` or `setup-required` with a reason, `placement` (`host` on local-worker instances, else `container`), `tools` (`all` or `read`), and any caller `refusal`.
 - `POST /api/conversations` creates a thread with a scope, optional `anchor` (`kind` and `reference`, indexed by SHA-256 `key`), optional title, and initial message. `GET /api/conversations` lists readable threads sorted by `lastActivity` (filtering by `?anchor=<key>` when given), including `preview` and per-member `unread`.
+- `GET /api/conversations/unread` returns `{"count": 3}` for a member with three unread conversations in scopes they can read. A credential without a member gets a count of zero.
 - `POST /api/conversations/:conversation/read` advances the caller's read marker (`{"through": <sequence>}`).
 - `GET /api/conversations/:conversation/events?after=<sequence>` streams up to 200 session events per page.
 

@@ -55,4 +55,6 @@ With `web_pages: essential`, Settings pages are hidden while earlier standing gr
 
 Open the header inbox or **Conversations** in the sidebar to see threads sorted by latest activity, with unread badges and keyboard navigation (arrow keys or `J`/`K`, Enter, Escape). Each open conversation updates the `?conversation=` query parameter for sharing or reloading.
 
+The header shows how many conversations have unread activity for you. Opening a conversation marks it read. When you return to another tab or window, the header and any open inbox refresh your unread state. While live updates are connected, an idle conversation makes no periodic requests. When the conversation changes, the page fetches only events after the last one it received.
+
 If an orchestrator restart interrupts a turn, it displays **The orchestrator restarted during the turn**; resend your message to retry. If the inbox shows **Supervisor not set up**, check the displayed reason (such as a missing harness login or container runtime) at `/setup`. See [Conversations](/reference/operator-api/#conversations) in the API reference.

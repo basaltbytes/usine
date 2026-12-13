@@ -3,7 +3,12 @@ import type { ConversationId, MessageSequence } from "@usine/core/conversation";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useMember } from "~/hooks/use-conversation-access";
 import { conversationApi } from "~/lib/api";
-import { type ConversationList, conversationsQuery, withRead } from "~/lib/conversations/queries";
+import {
+  type ConversationList,
+  conversationsQuery,
+  unreadConversationsQuery,
+  withRead,
+} from "~/lib/conversations/queries";
 import { type Conversation, isPending } from "~/lib/conversations/timeline";
 
 const subscribeVisibility = (change: () => void) => {
@@ -37,10 +42,14 @@ export const useMarkRead = (id: ConversationId, record: Conversation) => {
       if (context?.previous !== undefined) queryClient.setQueryData(listKey, context.previous);
     },
     // A list read that started before the marker was stored still says unread.
-    onSuccess: (marker) =>
+    onSuccess: async (marker) => {
       queryClient.setQueryData<ConversationList>(listKey, (current) =>
         current === undefined ? current : withRead(current, id, marker.through),
-      ),
+      );
+      const count = { queryKey: unreadConversationsQuery().queryKey };
+      await queryClient.cancelQueries(count);
+      await queryClient.invalidateQueries(count);
+    },
   });
   const sent = record.messages.filter(
     (message) => !record.turns.some((turn) => turn.id === message.turn && isPending(turn)),
