@@ -135,6 +135,7 @@ jobs:
       - run: node scripts/ci/api-compatibility.mjs
       - run: pnpm test:scripts
       - run: node scripts/ci/test-tags.mjs
+      - run: node scripts/ci/github-writes.mjs
       - name: Keep this commit's builds in the turbo cache
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: node scripts/ci/turbo-cache.mjs prune
@@ -415,6 +416,31 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:plugin-install
 
+  mutation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: changes
+        run: node scripts/ci/mutation.mjs --check
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.changes.outputs.changed == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          check-latest: true
+          cache: pnpm
+      - name: Test mutations on changed lines
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm turbo run build --filter='@usine/config^...' --filter='@usine/core^...'
+          node scripts/ci/mutation.mjs
+
   latency:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -492,7 +518,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, test, git-oldest, macos-changes, macos, flake, packed, latency, rune]
+    needs: [static, test, git-oldest, macos-changes, macos, flake, packed, mutation, latency, rune]
     runs-on: ubuntu-latest
     steps:
       - name: Require successful jobs

@@ -33,6 +33,8 @@
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/tsgo": "catalog:",
     "@shadcn/lint": "0.2.5",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
     "effect": "catalog:",
     "knip": "catalog:",
     "oxfmt": "catalog:",

@@ -13,37 +13,10 @@ import {
   Schema,
   SchemaTransformation,
 } from "effect";
-import { FetchHttpClient, HttpClientError, HttpClientRequest } from "effect/http";
+import { credentialRequest } from "@usine/core/credential/request";
+import { forwardRequest } from "../forward.ts";
 import { ProviderCredential, type SandboxCredentials } from "../api/api.ts";
 import { GITHUB_HOSTS, type GitHubHost, sandboxHost } from "../api/harness.ts";
-
-export const forwardRequest = Effect.fn("Sandbox.forwardRequest")(function* (
-  handler: string,
-  request: Request,
-  forwarded: Request = request,
-) {
-  const route = {
-    handler,
-    method: request.method,
-    host: new URL(request.url).host,
-    path: new URL(request.url).pathname,
-  };
-  yield* Effect.annotateCurrentSpan(route);
-  // Cloudflare fetch supports WebSocket upgrades; Effect's HTTP client rejects them.
-  const platformFetch = yield* FetchHttpClient.Fetch;
-  const response = yield* Effect.tryPromise({
-    try: () => platformFetch(forwarded),
-    catch: (cause) =>
-      new HttpClientError.HttpClientError({
-        reason: new HttpClientError.TransportError({
-          request: HttpClientRequest.fromWeb(forwarded),
-          cause,
-        }),
-      }),
-  }).pipe(Effect.tapError(() => Effect.logWarning("Failed to forward a sandbox request", route)));
-  yield* Effect.logInfo("Forwarded a sandbox request", { ...route, status: response.status });
-  return response;
-});
 
 /** GitHub requests over HTTPS, with the Attempt's installation token added. */
 interface GitHubInterception {
@@ -226,14 +199,18 @@ export const providerRequest = (
         ([name]) => !dropped.has(name) && provider.passes(name),
       ),
     );
-    Match.valueTags(credential, {
-      ApiKey: ({ key }) =>
-        headers.set(protocol.key.header, protocol.key.value(Redacted.value(key))),
+    const header = Match.valueTags(credential, {
+      ApiKey: ({ key }) => ({
+        name: protocol.key.header,
+        value: protocol.key.value(Redacted.value(key)),
+      }),
     });
     const upstream = new URL(
       `${protocol.upstream}${incoming.pathname}${upstreamSearch(incoming.search)}`,
     );
-    return new Request(upstream, new Request(request, { headers, redirect: "manual" }));
+    // The sandbox uses an internal HTTP host. Bind the route to the catalog origin first.
+    const routed = new Request(protocol.upstream, new Request(request, { headers }));
+    return credentialRequest(upstream, routed, header);
   });
 };
 

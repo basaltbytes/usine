@@ -167,6 +167,14 @@ const entry = {
   projects: ["web"],
 };
 
+const stored = ConfigurationEntityView.make({
+  key: entityKey("plugin", "sentry"),
+  value: entry,
+  text: "",
+  number: ConfigurationRevisionNumber.make(4),
+  can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
+});
+
 let host: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
@@ -184,13 +192,6 @@ beforeEach(() => {
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   queryClient.setQueryData(pluginsQuery().queryKey, view);
-  const stored = ConfigurationEntityView.make({
-    key: entityKey("plugin", "sentry"),
-    value: entry,
-    text: "",
-    number: ConfigurationRevisionNumber.make(4),
-    can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
-  });
   queryClient.setQueryData(entityQuery(entityKey("plugin", "sentry")).queryKey, stored);
   queryClient.setQueryData(pluginEntryQuery(sentry.name).queryKey, {
     entity: stored,
@@ -227,13 +228,15 @@ const mount = async (path: string) => {
 
 type Sent = { readonly method: string; readonly path: string; readonly body: unknown };
 
-/** Answers the plugin's save and preflight requests, and records each. */
+/** Records saves and preflights. A refused save reloads the unchanged entry. */
 const interceptRequests = () => {
   const sent: Sent[] = [];
   const send = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const path = new URL(request.url, location.origin).pathname;
+    if (path === "/api/configuration/entities/plugin/sentry" && request.method === "GET")
+      return Response.json(stored);
     if (path === "/api/configuration/entities/plugin/sentry" && request.method === "PUT") {
       sent.push({ method: request.method, path, body: await request.clone().json() });
       return Response.json(

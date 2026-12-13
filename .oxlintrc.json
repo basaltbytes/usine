@@ -44,6 +44,34 @@
   },
   "overrides": [
     {
+      "files": ["packages/cloudflare/src/sandbox/**", "packages/executor/src/supervisor/**"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "Build provider requests with credentialRequest from @usine/core/credential/request."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "effect/http",
+                "importNames": ["FetchHttpClient"],
+                "message": "Build provider requests with credentialRequest from @usine/core/credential/request."
+              },
+              {
+                "name": "effect/http/FetchHttpClient",
+                "message": "Build provider requests with credentialRequest from @usine/core/credential/request."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["apps/web/src/**"],
       "rules": {
         "usine/web-import-direction": "error",
