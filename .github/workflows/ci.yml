@@ -299,10 +299,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: git --version
-      - name: Install GitHub CLI for the credential renewal test
+      - name: Install GitHub CLI for credential renewal and jq for server test collection
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends gh
+          apt-get install -y --no-install-recommends gh jq
       - *pnpm
       - *install
       # Vitest starts the web browser during collection. The oxlint tests use
